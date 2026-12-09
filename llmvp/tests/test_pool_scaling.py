@@ -1576,7 +1576,7 @@ def _graft_batched(monkeypatch, heads, **kw):
     b._batched_map = plan_seq_map(4, [], list(b._reasoning_pins))
     monkeypatch.setattr(
         "preprocessing.static_tokens.get_static_tokens",
-        lambda persona, config=None: list(_G_STATIC),
+        lambda persona, config=None, raw=False: list(_G_STATIC),
     )
     primary = _graft_instance(static=())
     b._primary_instance = primary

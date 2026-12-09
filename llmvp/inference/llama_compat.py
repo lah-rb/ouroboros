@@ -19,15 +19,19 @@ reset() calls was written against the 0.3.46 meaning; on 0.4.2 the head pinning 
 drafted nothing (2026-10-10). A call site that wants native memory cleared says so with an explicit
 ``memory_clear`` -- as the vision pool's release already does. ouro's compat Llama keeps the 0.4.x meaning for
 reset() too, so soft_reset is the call on both.
+
+apply_kv_rows -- llama.cpp reads LLAMA_KV_ROWS_DISABLE when a context is made and has no parameter for it, so
+``model.kv_rows`` reaches it through the environment, before the first context of the process.
 """
 
 from __future__ import annotations
 
 import ctypes
 import functools
+import os
 import threading
 from types import SimpleNamespace
-from typing import Any, Callable, Optional
+from typing import Any, Callable, MutableMapping, Optional
 
 FORK = "fork"
 OURO = "ouro"
@@ -54,6 +58,29 @@ def soft_reset(llama: Any) -> None:
     for attr, value in _CURSORS:
         if hasattr(llama, attr):
             setattr(llama, attr, value)
+
+
+#: llama.cpp (llama-context.cpp): set, at any value, it drops the per-sequence
+#: attention slices of a unified cache for one dense-mask attention.
+KV_ROWS_DISABLE = "LLAMA_KV_ROWS_DISABLE"
+
+
+def apply_kv_rows(
+    setting: Optional[bool], environ: Optional[MutableMapping[str, str]] = None
+) -> Optional[bool]:
+    """Carry ``model.kv_rows`` into the environment llama.cpp reads when it
+    makes a context. Call it BEFORE the first context of the process: every
+    context made after it (the drafter's too) reads the same switch.
+
+    None leaves the environment as the operator set it. Returns what the next
+    context will get: True = per-sequence slices (llama.cpp's default),
+    False = one dense-mask attention."""
+    env = os.environ if environ is None else environ
+    if setting is False:
+        env[KV_ROWS_DISABLE] = "1"
+    elif setting is True:
+        env.pop(KV_ROWS_DISABLE, None)
+    return KV_ROWS_DISABLE not in env
 
 
 # ---- which binding ----------------------------------------------------------------------------------------------
@@ -163,7 +190,9 @@ def is_eog(model: Any, token: int) -> bool:
         return bool(model.token_is_eog(int(token)))
     import llama_cpp
 
-    return bool(llama_cpp.llama_token_is_eog(model.vocab, int(token)))
+    # llama_vocab_is_eog: the name fork 0.4.2 and 0.4.8 both export (the Mac's line, 9cb2ca4c); 0.4.8 dropped
+    # llama_token_is_eog
+    return bool(llama_cpp.llama_vocab_is_eog(model.vocab, int(token)))
 
 
 def install_log_callback(cb: Callable[[int, bytes], None]) -> Any:

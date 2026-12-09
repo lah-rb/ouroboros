@@ -274,6 +274,32 @@ class DirectiveReport(BaseModel):
     # testing standard — a veto is never evidence of a code defect, so the
     # sweep dispatches a plain retest instead of a diagnosis.
     acceptance_vetoed: bool = False
+    # Edit refused (FIX_LIST tier_20260924 §11.4). True when this failed
+    # file_ops report wrote NOTHING because the dispatch's shape was refused
+    # before any model ran — rewrite's size gate ("a symbol-scoped fix is
+    # required"). A refusal is not a fix attempt: the sweep neither books it
+    # as one nor lets it replace the play-test as the next diagnosis's
+    # "What happened". A bail (a patch that did not apply) is NOT this — a
+    # bail did target a diagnosed symbol, and it keeps counting.
+    edit_refused: bool = False
+    # Conclusion rejected (FIX_LIST tier_20260924 §20.2). True when this
+    # failed diagnose report ended because the conclusion named, again after
+    # being told, a target the project does not hold. Unlike a diagnosis
+    # that never started (infrastructure), this round RAN and produced
+    # nothing usable: the sweep books it as an attempt, so repeated
+    # rejections reach the stuck-goal escalation instead of spinning.
+    conclusion_rejected: bool = False
+    # A contradiction the diagnosis stood by (§16.6): a test it says is
+    # failing passed when run at conclude time. The conclusion was accepted
+    # — one run is a challenge, not a verdict — and this is the record,
+    # also appended to `summary` so the fixer and the next seed read it.
+    contradiction: str = ""
+    # Verdict lost (FIX_LIST tier_20260924 §6.1). True when this failed
+    # interact report has NO verdict: the evaluation turn produced no answer
+    # (an over-window prompt, a busy pool, a degenerate generation) and the
+    # session's behaviour was never judged. Not evidence of a defect — the
+    # sweep retests instead of diagnosing, and the summary names the cause.
+    verdict_lost: bool = False
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete
@@ -362,6 +388,14 @@ class GoalRecord(BaseModel):
     # map blind. The seed renders this so round N+1 starts from the ledger.
     # Cleared with failed_attempts when the goal completes (archive.py).
     diagnosis_traced: list[str] = Field(default_factory=list)
+    # Names a diagnosis round asked to trace that are NOT in the project
+    # (FIX_LIST tier_20260924 §20.1): a file:symbol the trace could not
+    # resolve, where the model was shown the file itself instead. Kept apart
+    # from the ledger above, which used to absorb them as "already traced" —
+    # six invented engine.py methods rode that ledger into a later round's
+    # seed as facts, and the conclusion targeted one of them. Union across
+    # rounds; cleared with the ledger on completion.
+    diagnosis_unresolved: list[str] = Field(default_factory=list)
     interaction_mode: Literal["deterministic", "exploratory"] | None = None
     # Provenance: "design" (planned at build time) vs "quality_gate" (harvested
     # from a gate finding). finding_signature is the normalized finding text —
@@ -467,6 +501,13 @@ class GoalRecord(BaseModel):
     # has looped (len(failed_attempts) >= 2). One-shot sentinel — set once
     # (even to the no-results marker) so the gate never re-searches.
     search_findings: str = ""
+    # WHO WROTE search_findings. Since the 2026-08-07 escalation port the field
+    # holds an escalation's summary, not web hits, yet the diagnose seed kept
+    # labelling it "(web search)" — fresh outside information. A wrong
+    # escalation conclusion then read as independent evidence (FIX_LIST
+    # tier_20260924 §8.3). Writers set this ("stuck-goal escalation",
+    # "common-cause escalation"); the seed labels the block from it.
+    search_findings_source: str = ""
     # Repair test loop (Phase B.5): for a repair-profile functional goal, the
     # repo's OWN failing tests are the goal's ground truth. Derived once
     # (action_derive_repair_tests): {command, test_files, failing_nodes,

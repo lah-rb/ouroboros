@@ -59,6 +59,15 @@ class TokenSpec(_StrictSpec):
     # 2026-07-29 incident burned 70k tokens on via <|user|>. Audited by
     # dev/stop_token_audit.py against GGUF eot/eom headers.
     extra_gen_stops: list = []
+    # The header token of the family's NATIVE tool message, where it has one
+    # (inkling: <|message_model|>card_lookup<|content_invoke_tool_json|>{...}).
+    # The tools protocol is text inside an answer message, and a model that
+    # falls back on its own form writes a message that is neither reasoning
+    # nor answer: the extraction read it as nothing, and the asker got an
+    # empty answer. Declared, the renderer rewrites such a message as the
+    # protocol's text before the phases are read (tool_messages_as_text).
+    # Empty = the family has no such message; nothing is rewritten.
+    tool_invoke: str = ""
     # Wrappers around each media marker in a vision prompt, as TEMPLATE TEXT.
     # Only for a family whose image brackets llama.cpp's mtmd does NOT emit
     # itself: mtmd brackets every image of most projectors (PaddleOCR-VL's
@@ -159,6 +168,16 @@ class ThinkingSpec(_StrictSpec):
     # attempt, got 115 tokens of clean CoT, a self-chosen close, and the
     # correct answer. 0 = disabled. See inference/think_hold.py.
     force_open_hold_tokens: int = 0
+    # THINK-SHUT (Qwen 3.8, 2026-11-27): the close tag cannot be sampled while
+    # no thought is open, whenever the generation prompt opens none (a
+    # thinking-off config, a gate-closed level, a think prefilled closed).
+    # For families that write the closer now and then with their thinking
+    # off: Qwen 3.8 27B did in five or six answers of 175, after its answer
+    # or its tool call, and then answered again. The ban lifts within a
+    # stream when the model opens a thought itself. A prompt that prefills
+    # the opener never engages it, so a thinking variant cannot inherit the
+    # ban the way it can a config's logit_bias. See inference/think_shut.py.
+    ban_unopened_close: bool = False
     # Whether a newline follows the prefilled opener (and separates opener
     # from closer in the pre-closed form). Byte fidelity to the family's own
     # template is the lesson the gemma golden test taught: gemma's official
@@ -340,6 +359,11 @@ class TraitsSpec(_StrictSpec):
     # to put in it — a system message, or the thinking-mode effort line. An
     # empty system body renders NO frame at all, not an empty <｜System｜>.
     omit_empty_system: bool = False
+    # Qwen 4 (2026-12-06): the template's own system turn holds the
+    # reasoning line alone, and a system message the caller supplies (the
+    # persona) follows as a SECOND system turn. True renders the persona,
+    # and tools after it, in a system turn of their own.
+    persona_own_system_turn: bool = False
 
 
 class GenerationSpec(_StrictSpec):

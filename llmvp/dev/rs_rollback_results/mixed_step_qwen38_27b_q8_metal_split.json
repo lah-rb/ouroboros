@@ -1,0 +1,23 @@
+{
+ "args": {
+  "model": "Qwen3.8-27B-Q8_0.gguf",
+  "out": "mixed_step_qwen38_27b_q8_metal_split.json",
+  "steps": 300,
+  "seed": 0,
+  "mode": "split",
+  "block": 3,
+  "check": 0.35
+ },
+ "stats": {
+  "steps": 300,
+  "cuts": 1935,
+  "refused": 0,
+  "refused_after_mixed": 0,
+  "checked": 1768,
+  "checked_after_cut_in_mixed": 1768,
+  "wrong": 0,
+  "largest_difference_right": 0.024303674697875977,
+  "seconds": 743.4
+ },
+ "events": []
+}

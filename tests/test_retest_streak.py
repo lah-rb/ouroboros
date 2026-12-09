@@ -204,6 +204,12 @@ async def test_escalation_summary_lands_on_every_affected_goal():
     assert out.result["stored"] == 2
     assert "pyvenv.cfg" in g1.search_findings and "pyvenv.cfg" in g2.search_findings
     assert g1.search_findings.startswith("[common-cause escalation]")
+    # The seed labels the block from its source (FIX_LIST tier_20260924 §8.3).
+    assert (
+        g1.search_findings_source
+        == g2.search_findings_source
+        == "common-cause escalation"
+    )
     assert any(n.source_flow == "regression_sweep_env" for n in m.notes)
 
 

@@ -35,8 +35,12 @@ data_patch: #FlowDefinition & {
 		// patch's cross-file walk already carries files_changed for the
 		// code files it edited, so its data hop publishes these aliases
 		// and finalize_edit_session merges them in.
-		data_files_changed: {type: "list",   from: "context.files_changed", optional: true}
-		data_edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
+		// Published by the steps under these same names (2026-11-18): they
+		// were aliases of the two returns above, and a parent step only
+		// receives keys found in the sub-flow's CONTEXT — an alias exists
+		// only under `_returns`, so the walk never received either one.
+		data_files_changed: {type: "list",   from: "context.data_files_changed", optional: true}
+		data_edit_summary:  {type: "string", from: "context.data_edit_summary",  optional: true}
 	}
 
 	input: {
@@ -62,10 +66,12 @@ data_patch: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.ops_ready == true", transition: "apply_ops"},
+					// The file is context for the change, not part of it.
+					{condition: "result.status == 'no_change'", transition: "no_change"},
 					{condition: "true", transition:                     "request_rewrite"},
 				]
 			}
-			publishes: ["data_patched_text", "data_ops_summary"]
+			publishes: ["data_patched_text", "data_ops_summary", "data_edit_summary"]
 		}
 
 		apply_ops: #StepDefinition & {
@@ -88,7 +94,7 @@ data_patch: #FlowDefinition & {
 					{condition: "true", transition:                       "request_rewrite"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary"]
+			publishes: ["files_changed", "edit_summary", "data_files_changed", "data_edit_summary"]
 		}
 
 		finalize: #StepDefinition & _templates.terminal_success & {
@@ -98,6 +104,17 @@ data_patch: #FlowDefinition & {
 		// Defer to the full rewrite path. file_ops' run_data_patch resolver
 		// routes this status to run_rewrite — so a miss costs one cheap
 		// translation turn, never a worse outcome than today.
+		// The translator read the file and the change and found nothing to
+		// change here. Its own status: file_ops (the file is the diagnosed
+		// target) still falls back to the rewrite; the patch walk books it
+		// and moves on.
+		no_change: #StepDefinition & {
+			action:      "noop"
+			description: "Nothing in this file is part of the change"
+			terminal:    true
+			status:      "no_change"
+		}
+
 		request_rewrite: #StepDefinition & {
 			action:      "noop"
 			description: "Data patch not applicable — defer to full rewrite"

@@ -8,6 +8,8 @@ The registry provides:
   - synchronous dispatch by name
   - a helper that renders all registered tools as a system-prompt fragment
     so an LLM can decide when to call them
+  - notes on the question: one line a tool may add to the user's turn about
+    what it sees in the question (``register_note``, ``question_notes``)
 """
 
 from __future__ import annotations
@@ -35,12 +37,19 @@ class Tool:
         execute:     ``(params: dict) -> str`` — runs the tool and returns
                      a string result suitable for injection into an LLM
                      context window.
+        notice:      ``(params: dict) -> str``, optional — what the tool is
+                     doing, in a few words for the person waiting on the
+                     answer ("Looking up Hilbert..."). Never shown to the
+                     model. A public streaming caller is sent it while the
+                     tool runs and the model reads its result
+                     (api/public_face.py).
     """
 
     name: str
     description: str
     parameters: Dict[str, Any]
     execute: Callable[[Dict[str, Any]], str]
+    notice: Optional[Callable[[Dict[str, Any]], str]] = None
 
 
 # ------------------------------------------------------------------
@@ -51,6 +60,7 @@ class ToolRegistry:
 
     def __init__(self) -> None:
         self._tools: Dict[str, Tool] = {}
+        self._notes: Dict[str, Callable[[str], Optional[str]]] = {}
 
     # ---- mutation ----
 
@@ -88,6 +98,45 @@ class ToolRegistry:
         if tool is None:
             raise KeyError(f"Tool not found: {name!r}")
         return tool.execute(params)
+
+    def notice_for(self, name: str, params: Dict[str, Any]) -> str:
+        """What the tool *name* says it is doing with *params* (Tool.notice),
+        "" when it is not registered, says nothing, or fails to say: a call
+        is never held up by its notice."""
+        tool = self._tools.get(name)
+        if tool is None or tool.notice is None:
+            return ""
+        try:
+            return str(tool.notice(params if isinstance(params, dict) else {}) or "")
+        except Exception:  # noqa: BLE001
+            log.debug("🔧 notice of %s failed", name, exc_info=True)
+            return ""
+
+    # ---- notes on the question ----
+
+    def register_note(self, name: str, note: Callable[[str], Optional[str]]) -> None:
+        """Register something a tool can say of a question BEFORE the model
+        reads it: ``note(question)`` gives one line, or None when it has
+        nothing to say. What a tool can see at a glance (a card's name written
+        out in the question) the model then need not work out for itself.
+        The lines are added to the user's turn only where the config asks for
+        them (tools.question_notes, core/inference.py)."""
+        self._notes[name] = note
+
+    def question_notes(self, question: str) -> List[str]:
+        """Every registered note's line on ``question``, those with nothing
+        to say left out. A note that fails says nothing: a question is never
+        refused over one."""
+        lines: List[str] = []
+        for name, note in self._notes.items():
+            try:
+                line = note(question)
+            except Exception:  # noqa: BLE001
+                log.exception("🔧 question note %s failed", name)
+                continue
+            if line:
+                lines.append(line)
+        return lines
 
     # ---- LLM helpers ----
 

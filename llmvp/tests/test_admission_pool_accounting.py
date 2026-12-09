@@ -622,3 +622,127 @@ class TestTheQueueBackstop:
         eng._drain_waiting()
         assert eng._waiting == [req] and req.stalled_since is None
         assert not req.out.done and not eng._queue_stalled
+
+
+class TestASharedHeadIsCountedOnce:
+    """2026-11-22: Kippa's rules assistant puts a 21,621-token head under 1k
+    answers. A seat is a FORK of the pinned head (memory_seq_cp) and under
+    kv_unified a fork shares the head's cells — 24 forks of that head decoded
+    side by side in a 32,768-cell context — but admission counted every seat
+    at its full length, so a 53,248-cell pool admitted two streams and a third
+    was refused as impossible. `count_shared_head_once` counts each pinned
+    head once and each seat by what lies beyond its fork. It is opt-in: off,
+    every number is what it was."""
+
+    HEAD = 21_621
+    POOL = 45_056  # head + 16 seats x ~1.2k + two batches
+
+    def _eng(self, on, seats=16):
+        from inference.batched_engine import PersonaHead
+
+        eng = _engine_with(
+            FakeCtx(decode_script=[0]),
+            samplers={
+                k: FakeSampler([1, 2, 3, 4, EOG])
+                for k in ["x", *(f"s{i}" for i in range(24))]
+            },
+        )
+        eng._n_batch = 2048
+        eng._llama._n_ctx = 32_768  # one stream's ceiling
+        eng._llama._n_ctx_pool = self.POOL
+        eng._persona_heads = {
+            "default": PersonaHead(name="default", seq=seats, tokens=[1] * self.HEAD)
+        }
+        eng._seats = [self._seat(i) for i in range(seats)]
+        eng.count_shared_head_once = on
+        return eng
+
+    def _seat(self, seq, pinned=False, n_tokens=None):
+        slot = _seat(seq, n_ctx=32_768, pinned=pinned, n_tokens=n_tokens or self.HEAD)
+        slot.static_len = self.HEAD
+        return slot
+
+    def _answering(self, eng, i, question=40, budget=1024):
+        """Seat i answering: a question appended to its fork of the head and
+        an answer budget above it."""
+        req = _req(f"s{i}", [1], max_tokens=8, slot=eng._seats[i])
+        req._stream_id = f"s{i}"
+        eng._admit(req)
+        st = eng._streams[f"s{i}"]
+        st.phase = StreamPhase.DECODING
+        st.gen_start_pos = self.HEAD + question
+        st.effective_max = budget
+        return st
+
+    def test_off_every_seat_is_counted_with_its_head_as_before(self):
+        eng = self._eng(on=False)
+        assert eng._pinned_occupancy() == 16 * self.HEAD
+        assert eng._occupancy() == 16 * self.HEAD
+        # ... which is why the pool that physically seats sixteen admits none.
+        req = _req("x", _prompt(40), max_tokens=1024, slot=eng._seats[0])
+        verdict = eng._size_against_pool(req, 32_768, self.HEAD + 40)[1]
+        assert verdict is _AdmitVerdict.IMPOSSIBLE
+
+    def test_on_idle_seats_cost_the_head_once(self):
+        eng = self._eng(on=True)
+        assert eng._pinned_occupancy() == self.HEAD
+        assert eng._occupancy() == self.HEAD
+        assert eng._free_cells(self.POOL) == self.POOL - self.HEAD - eng._pool_slack
+
+    def test_on_a_live_stream_costs_what_lies_beyond_its_fork(self):
+        eng = self._eng(on=True)
+        for i in range(3):
+            self._answering(eng, i)
+        assert eng._live_occupancy() == 3 * (40 + 1024)
+        assert eng._occupancy() == self.HEAD + 3 * (40 + 1024)
+
+    def test_on_all_sixteen_seats_admit_their_full_answer(self):
+        eng = self._eng(on=True)
+        for i, seat in enumerate(eng._seats):
+            req = _req("x", _prompt(40), max_tokens=1024, slot=seat)
+            got, verdict = eng._size_against_pool(req, 32_768, self.HEAD + 40)
+            assert verdict is _AdmitVerdict.ADMIT and got == 1024, i
+            self._answering(eng, i)
+        # Sixteen answers and their questions, and the head once.
+        assert eng._occupancy() == self.HEAD + 16 * (40 + 1024)
+
+    def test_on_the_pool_still_fills_and_then_queues(self):
+        """Counting the head once frees nothing that is not free. Above the
+        head and the slack this pool has 19,339 cells: eighteen answers at
+        1,064 each, and 187 over. The nineteenth does not get its full ask."""
+        eng = self._eng(on=True, seats=24)
+        for i in range(18):
+            self._answering(eng, i)
+        assert eng._free_cells(self.POOL) == 187
+        req = _req("x", _prompt(40), max_tokens=1024, slot=eng._seats[18])
+        got, verdict = eng._size_against_pool(req, 32_768, self.HEAD + 40)
+        assert verdict in (_AdmitVerdict.QUEUE, _AdmitVerdict.ADMIT)
+        assert got < 1024  # shrunk or queued, never the full ask
+
+    def test_on_a_pinned_session_keeps_what_it_added_to_the_head(self):
+        eng = self._eng(on=True, seats=2)
+        eng._seats[0] = self._seat(0, pinned=True, n_tokens=self.HEAD + 5_000)
+        assert eng._pinned_occupancy() == self.HEAD + 5_000
+
+    def test_on_a_seat_without_a_head_is_counted_in_full(self):
+        eng = self._eng(on=True, seats=2)
+        bare = _seat(1, n_ctx=32_768, pinned=True, n_tokens=3_000)
+        bare.static_len = 0  # cleared without a fork: every cell is its own
+        eng._seats[1] = bare
+        assert eng._pinned_occupancy() == self.HEAD + 3_000
+
+    def test_on_every_pinned_head_is_counted_reasoning_heads_too(self):
+        from inference.batched_engine import PersonaHead
+
+        eng = self._eng(on=True, seats=2)
+        eng._reasoning_heads = {
+            "high": PersonaHead(name="high", seq=3, tokens=[1] * self.HEAD)
+        }
+        assert eng._pinned_occupancy() == 2 * self.HEAD
+
+    def test_the_setting_is_off_unless_asked_for(self):
+        from core.config import ResourcesConfig
+        from inference.batched_engine import BatchedEngine
+
+        assert BatchedEngine.count_shared_head_once is False
+        assert ResourcesConfig(cpu_threads=1).count_shared_head_once is False

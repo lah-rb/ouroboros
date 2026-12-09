@@ -18,7 +18,8 @@ content: |
        "kind": "<code_fix | module_fix | enhancement>",
        "module_statement": "<kind module_fix ONLY: the literal module-level line(s), exactly as they should appear in the file — else empty>",
        "related_symbols": ["file.py:co_dependent_symbol"],
-       "recommended_flow": "<file_ops | project_ops | retest>"}
+       "recommended_flow": "<file_ops | project_ops | retest>",
+       "test_guidance": "<optional for any flow: the steps a player takes to reach the behavior — commands typed into the running program>"}
 
   A module_fix is a missing or wrong MODULE-LEVEL line (an import, a
   shebang) — the fix is applied by splicing "module_statement" into the
@@ -44,8 +45,20 @@ content: |
                    failing session simply never reached the behavior.
                    Add "test_guidance": the concrete steps that reach it
 
+  With a fix, "test_guidance" is still worth giving when you know the
+  route: the steps that reach the behavior once your change is in. The
+  flow stays file_ops (or project_ops); the retest after the fix uses it.
+
   If success means an input must now RAISE, add "expected_error": the
   exception type.
+
+  "test_guidance" is PLAY: what a tester types into the running program
+  to reach the behavior (and a quit and relaunch, when the behavior is
+  about state that must survive one). The project's automated tests are
+  not part of it — the framework runs them itself, by their declared
+  commands, before every verdict, so a step that runs a test suite or
+  reads the source tells the tester to do the framework's job and not
+  its own.
 
   Placeholder format reference only (do NOT pick this symbol —
   it's not in the project):

@@ -1,0 +1,27 @@
+# Inkling 2 Mini as a BATCHED server: seats in ONE context, for concurrent
+# fan-out.
+#
+# n_ctx is the SHARED cell pool across the seats; model_max_context bounds
+# one stream. 262,144 cells: 51.5 GB of KV at the measured 192 KiB/token
+# beside 20.7 GB of weights. Batched forfeits what reference.yaml step 4 lists
+# (the session flow-fork, the prior-reasoning strip, per-request sampling
+# and levels, the cold snapshot rebuild); it buys concurrency. The thinking
+# effort is therefore the baked head's (thinking_mode), for every seat.
+extends: inkling-2-mini-26b-a3
+
+cache_strategy: batched
+
+model:
+  name: "inkling-2-mini-26b-a3-batched"
+  # llama.cpp reports this model's memory as hybrid/recurrent (the looped
+  # arch carries a short convolution cache per sequence), and batched on
+  # such a model is the restricted profile: fork / append / clear seats,
+  # nothing else. Without this flag the boot is refused, by name.
+  hybrid_batched: true
+
+knowledge:
+  tokens_bin: "./data/inkling-2-mini-26b-a3-batched.tokens.bin"
+
+resources:
+  decode_mode: batched
+  max_concurrent_requests: 8

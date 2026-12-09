@@ -29,6 +29,8 @@ gets missed.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from agent.effects.inference import InferenceEffect, InferenceResult
@@ -280,3 +282,67 @@ async def test_a_session_the_server_lost_drops_its_claim():
     await fx.session_turn("sess-a", "hello")
 
     assert not fx._open_sessions
+
+
+# ── a claim expires with the server's reaper (FIX_LIST tier_20260924 §11.2) ──
+#
+# tier_20260924-191710: a flow edge skipped the close and leaked 24 tester
+# sessions. The server reaped each one 300–600 s later; the client's claim
+# never went — the STALENESS ESCAPE needs a later turn on that id, and a leaked
+# id is never spoken to again — so from the first leak to the end of the run,
+# eight days later, every "busy" failed fast on a seat nobody held.
+
+
+@pytest.mark.asyncio
+async def test_a_claim_idle_past_the_reaper_bound_no_longer_fails_fast():
+    fx = _effects([_busy(), _ok()], retries=3)
+    fx._open_sessions.add("sess-leaked")
+    fx._claim_live_until["sess-leaked"] = time.monotonic() - 1.0
+
+    result = await _run(fx)
+
+    assert fx.attempts == 2  # the ladder ran: the seat was not ours any more
+    assert result.tokens_generated == 42
+    assert not fx._open_sessions  # ...and the dead claim is gone
+
+
+@pytest.mark.asyncio
+async def test_a_turn_in_flight_keeps_its_claim_however_long_it_runs():
+    """A generation longer than the reaper bound is not idleness: the seat
+    is busy with OUR turn, and a stateless call beside it must still fail
+    fast rather than wait the ladder on itself."""
+    fx = _effects([_busy()], retries=3)
+    fx._open_sessions.add("sess-live")
+    fx._claim_live_until["sess-live"] = float("inf")
+
+    await _run(fx)
+
+    assert fx.attempts == 1
+
+
+def test_a_claim_is_trusted_for_twice_its_ttl_plus_one_reaper_sweep():
+    fx = InferenceEffect(endpoint="http://unused")
+    assert fx._claim_bound(300) == 660.0
+    assert fx._claim_bound(120) == 300.0
+
+
+@pytest.mark.asyncio
+async def test_a_session_turn_renews_its_claim():
+    fx = InferenceEffect(endpoint="http://unused")
+    fx._open_sessions.add("sess-a")
+    fx._claim_bound_s["sess-a"] = fx._claim_bound(300)
+    fx._claim_live_until["sess-a"] = time.monotonic() - 1.0  # about to lapse
+
+    async def _client():
+        return object()
+
+    async def _turn(*a, **kw):
+        return _ok("fine")
+
+    fx._get_client = _client  # type: ignore[method-assign]
+    fx._request_with_health_watchdog = _turn  # type: ignore[method-assign]
+
+    await fx.session_turn("sess-a", "hello")
+
+    assert fx._claim_live_until["sess-a"] > time.monotonic() + 600
+    assert "sess-a" in fx._open_sessions

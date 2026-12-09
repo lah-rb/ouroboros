@@ -210,6 +210,24 @@ def _channel_vocab(
         (getattr(s.tokens, name, "") or "").strip("<|>").lower()
         for name in ("thinking_close", "msg_close", "gen_stop", "history_close")
     }
+    # The REST of the stop set closes a turn just as surely: the extra
+    # terminators a family declares, and the opener of a turn the model must
+    # not write, when that opener is one pipe token. Flint (and glm4) end an
+    # assistant turn ON <|user|>, not on EOS — so a stream that ran past its
+    # stop had nothing to close the answer with: `user` leaked into content as
+    # a bare word and the model's next self-played answer was concatenated
+    # onto the real one (flint onboarding, 2026-11-22: C == "943user944").
+    # Only whole `<|word|>` tokens count; an opener like `<|start|>user` is
+    # two atoms and is left to the markers it already has.
+    _stops = list(getattr(s.tokens, "extra_gen_stops", None) or [])
+    for _role in ("user", "system"):
+        _rt = (getattr(s, "role_tokens", None) or {}).get(_role)
+        if _rt is not None:
+            _stops.append(getattr(_rt, "msg_open", "") or "")
+    for _tok in _stops:
+        _m = re.fullmatch(r"<\|(\w+)\|>", _tok or "")
+        if _m:
+            closes.add(_m.group(1).lower())
     closes.discard("")
     return names, word, sep, closes - set(_MARKER_WORDS), inv_channel
 

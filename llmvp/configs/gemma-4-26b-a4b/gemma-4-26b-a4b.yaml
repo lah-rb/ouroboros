@@ -1,3 +1,24 @@
+# ── RESTORED 2026-11-22, ON NEW WEIGHTS ──────────────────────────────
+# Out of configs/archive/ at the operator's word, for the Kippa model queue
+# ("trades some polish for speed, might have gains with thinking on").
+# The tier judgement at the foot of this file stands as written: it placed
+# the model below the floor as a coding agent and says nothing about a
+# rules assistant.
+#
+# THE WEIGHTS ARE A DIFFERENT FILE. Everything below was written against
+# unsloth's UD-Q4_K_XL QAT (14.2 GB). This config now loads
+#   mudler/gemma-4-26B-A4B-it-APEX-GGUF  gemma-4-26B-A4B-APEX-I-Quality.gguf
+#   https://huggingface.co/mudler/gemma-4-26B-A4B-it-APEX-GGUF
+# which is 20.6 GB decimal: APEX keeps more bits on the edge layers and the
+# attention. Same architecture (gemma4, 30 layers, 128 experts / 8 used,
+# interleaved SWA, trained ctx 262,144, add_bos_token=true), so the family,
+# the thinking levers and the KV per token carry over; the 14.2 GB figures
+# in the notes below are the old file's. probe_verified_weights_bytes and
+# probe_verified_n_ctx were re-measured on the new file (see model:).
+# The quant's card gives no sampling of its own; Google's profile for
+# gemma-4 (temperature 1.0, top-p 0.95, top-k 64) is what this config
+# already carried.
+#
 # Gemma-4 26B-A4B (unsloth UD-QAT) — the FIRST MoE gemma in the fleet.
 #
 # gemma-4-31b is dense; this one is 128 experts with 8 active, 4B live params on
@@ -42,7 +63,7 @@ graphql:
 model:
   name: "gemma-4-26b-a4b"
   family: "gemma"
-  path: /Users/lah-rb/.lmstudio/models/unsloth/gemma-4-26B-A4B-it-qat-GGUF/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf
+  path: /Users/lah-rb/.lmstudio/models/mudler/gemma-4-26B-A4B-it-APEX-GGUF/gemma-4-26B-A4B-APEX-I-Quality.gguf
   # RAISED 65536 -> 262144 on 2026-07-29 from the measured ceiling
   # (probe_verified_n_ctx below). KV 21 KiB/token x 262144 = 5.7GB
   # + 14.2GB weights = 20.0GB resident at boot.
@@ -57,7 +78,12 @@ model:
   # the probe consumed it and under-predicted by 100GB (harmless here
   # only because the whole trained range fits: 14.2GB weights + 55GB KV).
   kv_bytes_per_token_measured: 225280
-  probe_verified_weights_bytes: 14249047104
+  # RE-MEASURED 2026-11-22 on the APEX I-Quality file (run
+  # ctx_probe_20261122-124151): the trained 262,144 loaded and decoded three
+  # generations on the first rung, 56,320 MiB of live KV — the same 225,280
+  # B/tok as on the old weights, as the architecture says it should be —
+  # beside 20.6 GB of weights (was 14,249,047,104 for the unsloth QAT file).
+  probe_verified_weights_bytes: 20576637248
   # DERIVED, not measured — operator decision 2026-07-29, no retest.
   # The probe stopped at 246784 and it was OUR ARITHMETIC that stopped it: every
   # failing rung was `preflight_refused` against the 480 KiB/token formula, at a
@@ -215,6 +241,8 @@ logging:
 # Full record: llmvp/configs/archive/TIER_JUDGEMENTS.md · dev/blind_panel/LADDER.md
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
+  # Left as it was when the config came back out of the archive (2026-11-22):
+  # the placement is history, and it was made on the unsloth QAT weights.
   status: archived  # placed BELOW THE FLOOR anchor; see the note above
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results)) ─

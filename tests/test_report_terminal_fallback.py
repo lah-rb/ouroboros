@@ -106,3 +106,21 @@ async def test_no_output_anywhere_stays_empty():
     out = await action_compile_directive_report(si)
     report = out.context_updates["directive_report"]
     assert report["terminal_output"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refused", [True, False], ids=["size-gate-refusal", "ordinary-failure"]
+)
+async def test_a_size_gate_refusal_rides_the_report(refused):
+    """FIX_LIST tier_20260924 §11.4. rewrite's too_large terminal publishes
+    edit_refused; the report must carry it so the sweep can tell a refused
+    dispatch (nothing written, not an attempt) from a failed edit."""
+    ctx = {"headline": "engine.py is too large (50KB) for a whole-file rewrite"}
+    if refused:
+        ctx["edit_refused"] = True
+    out = await action_compile_directive_report(
+        _step_input(MockEffects(), "file_ops", "failed", **ctx)
+    )
+    report = out.context_updates["directive_report"]
+    assert report["edit_refused"] is refused

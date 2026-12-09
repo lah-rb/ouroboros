@@ -9,6 +9,8 @@ Now uses the pluggable backend system for backend-agnostic inference.
 """
 
 import logging
+import re
+import time
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, List, Optional, Tuple
 
@@ -25,6 +27,7 @@ from inference.tokenizer import (
 )
 from core.interaction_logger import log_interaction
 from formats.effort import request_effort
+from core.pair_times import PairTimes
 from formats.registry import get_renderer as _get_format_renderer
 
 # Live view, not a snapshot — a snapshot here outlives a model swap.
@@ -210,6 +213,30 @@ def _text_renderer(backend: Any = None):
     return _get_format_renderer(family).for_config(mcfg)
 
 
+def _with_question_notes(prompt: str) -> str:
+    """The user's turn as the model is given it on the tool paths: ``prompt``
+    and, under it, what the registered tools have to say of it
+    (tools/registry.py question_notes), when the config asks for that
+    (tools.question_notes). The pair's log line and the interaction log keep
+    the question as it was asked; the lines added are logged here.
+
+    Best-effort by construction: a failure here must never fail a request.
+    """
+    if not prompt or not getattr(config.tools, "question_notes", False):
+        return prompt
+    try:
+        from tools.registry import get_registry
+
+        notes = get_registry().question_notes(prompt)
+    except Exception:  # noqa: BLE001
+        log.debug("question notes failed", exc_info=True)
+        return prompt
+    if not notes:
+        return prompt
+    log.info("🗒️ question notes: %s", " | ".join(notes))
+    return prompt.rstrip() + "\n\n" + "\n".join(notes)
+
+
 def _resolve_think_hold(effort: "int | None", renderer: Any) -> "dict | None":
     """Request-level think-hold payload (see inference/think_hold.py), or None.
 
@@ -225,6 +252,36 @@ def _resolve_think_hold(effort: "int | None", renderer: Any) -> "dict | None":
     except Exception:  # noqa: BLE001
         log.debug("think_hold resolution failed", exc_info=True)
         return None
+
+
+def _resolve_think_shut(effort: "int | None", renderer: Any) -> "dict | None":
+    """Request-level think-shut payload (see inference/think_shut.py), or None:
+    on a family that declares it, the close tag cannot be sampled while no
+    thought is open, when the generation prompt rendered at ``effort`` opens
+    none. Pass the SAME effort and renderer the prompt was rendered with (None
+    for the chat and tool paths).
+
+    Best-effort by construction: a failure here must never fail a request.
+    """
+    try:
+        from inference.think_shut import resolve_think_shut_kwargs
+
+        return resolve_think_shut_kwargs(renderer, get_cached_tokenizer(), effort)
+    except Exception:  # noqa: BLE001
+        log.debug("think_shut resolution failed", exc_info=True)
+        return None
+
+
+def _with_think_shut(
+    gen_kwargs: dict, effort: "int | None" = None, renderer: Any = None
+) -> dict:
+    """``gen_kwargs`` with this request's think-shut payload, when it has one.
+    The key is left out otherwise: a backend is not sent what it need not read.
+    ``renderer`` None = the primary's bound renderer (``_text_renderer()``)."""
+    shut = _resolve_think_shut(
+        effort, renderer if renderer is not None else _text_renderer()
+    )
+    return {**gen_kwargs, "think_shut": shut} if shut else gen_kwargs
 
 
 def _prefills_think(effort: "int | None", renderer: Any) -> bool:
@@ -254,6 +311,36 @@ def _effort_report(effort: "int | None", model_cfg: Any = None) -> tuple:
         return effort, None
 
 
+def _with_prefilled_header(text: str) -> str:
+    """``text`` with the answer header the generation prompt already supplied
+    put back in front of it (formats/renderer.py prefilled_content_header).
+
+    Only a channel family whose thinking-off form opens the answer message in
+    the prompt has one (inkling). Its stream begins inside the answer, and the
+    extraction — which finds the answer by its header — returned nothing at
+    all for it. The chat and tool paths render the generation prompt at the
+    default level, which is the level asked here.
+    """
+    try:
+        head = _get_format_renderer(config.model.family).prefilled_content_header(None)
+    except Exception:  # noqa: BLE001 — a renderer without it has no such form
+        return text
+    if head and not text.startswith(head):
+        return head + text
+    return text
+
+
+def _tool_messages_as_text(text: str) -> str:
+    """``text`` with a tool call the model put in a message of its own
+    rewritten as the tools protocol's text in an answer message
+    (formats/renderer.py tool_messages_as_text). For the tool loops only:
+    where no tool can run, a call is not something to show the asker."""
+    try:
+        return _get_format_renderer(config.model.family).tool_messages_as_text(text)
+    except Exception:  # noqa: BLE001 — a renderer without it has no such form
+        return text
+
+
 def _get_fsm_family() -> str:
     """Return the model family name to drive FSM phase transitions.
 
@@ -265,7 +352,9 @@ def _get_fsm_family() -> str:
     return config.model.family
 
 
-def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
+def _strip_delimiter(
+    text: str, prefilled_think: bool | None = None, tool_calls: bool = False
+) -> str:
     """Strip delimiter tokens from model output using the FSM labeller.
 
     The FSM walks the atom stream produced by ``training.featurizer``
@@ -288,6 +377,10 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
             stream-content inference; True lets it label an UNTERMINATED
             prefilled think as thinking rather than content — see
             ``fsm_labeller.label_atoms``.
+        tool_calls: The caller runs tools: a call the model wrote in a
+            message of its own is read as the tools protocol's text
+            (``_tool_messages_as_text``). False leaves such a message out of
+            the content, as it always was.
 
     Returns:
         Cleaned response text (content phase only). Empty string if no
@@ -309,6 +402,9 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
         from core.generation_tracker import get_tracker
 
         family = _get_fsm_family()
+        text = _with_prefilled_header(text)
+        if tool_calls:
+            text = _tool_messages_as_text(text)
         phases = fsm_extract_phases(
             text, family=family, prefilled_think=prefilled_think
         )
@@ -356,6 +452,55 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
         # can still see something rather than silently empty output.
         log.error("❌ FSM extraction failed: %s — returning raw text", e)
         return text.strip()
+
+
+#: A stream's phases are re-read at every marker boundary, and otherwise only
+#: every this-many chunks: the FSM walks the whole text each time.
+_PHASE_EVERY_CHUNKS = 8
+
+#: ... or, once the answer's text has begun, when this many seconds have
+#: passed since the last read, whatever the count. Eight chunks are a short
+#: wait at 30 tokens a second and most of a second at 10: under load the
+#: reader got the answer in bursts of five or six words, 800 ms apart (Kippa,
+#: 2026-12-02, four askers). A read costs 2 to 5 ms for an answer of some
+#: thousands of characters, its reasoning included, so this holds a stream
+#: to about ten a second; while the model is still reasoning nothing is read
+#: early (the end of a thought is a marker, which is read at once).
+_PHASE_EVERY_SECONDS = 0.1
+_phase_clock = time.monotonic
+
+
+def _content_so_far(raw: str, prefilled_think: bool | None = None) -> str:
+    """The CONTENT phase of a stream that is still being written.
+
+    The same extraction ``_strip_delimiter`` gives a finished completion,
+    for the streaming tool loop: reasoning and structural markers never
+    reach the reader, and a tool call is looked for in the answer, not in
+    the model's thoughts about making one. Leading whitespace is dropped
+    (the gap a model leaves after closing its reasoning); the tail is left
+    as it is, so that successive calls extend one another.
+
+    A family without a delimiter has nothing to strip and gets its text
+    back unchanged.
+    """
+    if not _get_delimiter():
+        return raw
+    try:
+        from core.featurizer import featurize
+        from core.fsm_labeller import label_atoms
+
+        family = _get_fsm_family()
+        labelled = label_atoms(
+            featurize(
+                _tool_messages_as_text(_with_prefilled_header(raw)), family=family
+            ),
+            family=family,
+            prefilled_think=prefilled_think,
+        )
+        return "".join(text for text, label in labelled if label == "C").lstrip()
+    except Exception as e:  # noqa: BLE001 — as _strip_delimiter: show something
+        log.error("❌ FSM extraction failed mid-stream: %s — passing raw text", e)
+        return raw
 
 
 def _approximate_token_count(text: str) -> int:
@@ -422,6 +567,102 @@ async def _get_backend(model: Optional[str] = None):
     return backend
 
 
+async def _take_instance(backend, times: PairTimes) -> Any:
+    """backend.acquire_instance(), with the wait for it counted in the pair's
+    times (core/pair_times.py), and the stage told to whoever listens: why
+    the seat will not come at once, if it will not."""
+    outlook = None
+    seat_outlook = getattr(backend, "seat_outlook", None)
+    if callable(seat_outlook):
+        try:
+            outlook = seat_outlook()
+        except Exception:  # noqa: BLE001 — only ever a word for the asker
+            outlook = None
+    times.stage("asking", outlook=outlook)
+    asked = time.monotonic()
+    instance = await backend.acquire_instance()
+    times.seat_taken(backend, time.monotonic() - asked)
+    return instance
+
+
+def _generation_over(
+    times: PairTimes,
+    backend: Any,
+    target: Any,
+    raw: str,
+    wrote_from: Optional[float],
+    already: Any = None,
+) -> Any:
+    """Fold a generation that has just closed into its pair's times.
+
+    ``target`` is what the backend leaves its token count on (the instance,
+    or the backend itself); ``wrote_from`` is when the generation's first
+    token came, None if none did. ``already`` is the count a previous round on
+    the same seat was counted by: a round that left no count of its own is
+    estimated from ``raw``, never counted by its predecessor's. Returns the
+    count this round was counted by, for the next round's ``already``."""
+    tokens = getattr(target, "_last_completion_tokens", None)
+    if tokens is already:
+        tokens = None
+    seconds = time.monotonic() - wrote_from if wrote_from is not None else 0.0
+    if tokens is None:
+        times.generation(_approximate_token_count(raw), seconds, estimated=bool(raw))
+    else:
+        times.generation(len(tokens), seconds)
+    times.seats(backend)
+    return already if tokens is None else tokens
+
+
+def _whole_generation_over(
+    times: PairTimes,
+    backend: Any,
+    target: Any,
+    raw: str,
+    started: float,
+    already: Any = None,
+) -> Any:
+    """_generation_over for a generation that came back whole. Its writing is
+    the span the backend measured (a batched seat keeps one), else all the
+    time since ``started``; its first token is placed where the writing
+    began."""
+    wrote = float(getattr(target, "_last_decode_s", 0) or 0) or (
+        time.monotonic() - started
+    )
+    times.token(ago=wrote)
+    return _generation_over(
+        times, backend, target, raw, time.monotonic() - wrote, already
+    )
+
+
+async def _pair_stream(
+    pieces: AsyncGenerator[Tuple[str, bool], None], times: PairTimes, own: bool
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """A completion's stream handed on, with the pair's first text marked.
+
+    When the pair is this completion's own (``own``), its line is written
+    here: BEFORE the last piece is handed over, because a consumer that has
+    its answer need not come back for more, or when the stream ends any other
+    way. Whatever ends this stream, the inner one is closed here and in
+    order, not left for the collector."""
+    try:
+        async for text, is_complete in pieces:
+            if text.strip():
+                times.text()
+            if is_complete and own:
+                times.log()
+            yield (text, is_complete)
+        if own:
+            times.log()
+    except Exception:
+        if own:
+            times.log("failed")
+        raise
+    finally:
+        await pieces.aclose()
+        if own:
+            times.log("asker left")
+
+
 async def run_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
@@ -432,6 +673,7 @@ async def run_completion(
     reasoning: Optional[str] = None,
     request_id: Optional[str] = None,
     effort: Optional[int] = None,
+    times: Optional[PairTimes] = None,
 ) -> Tuple[str, int]:
     """
     Run a non-streaming completion.
@@ -457,6 +699,11 @@ async def run_completion(
         RuntimeError: If static buffer not loaded
         ValueError: If prompt is empty or exceeds context window
     """
+    # The line this question and its answer leave in the log: ours to
+    # write unless the caller keeps the pair's times itself.
+    own_times = times is None
+    times = times or PairTimes(prompt or "", "whole")
+
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
     effort = request_effort(effort, reasoning)  # raises on an invalid value
@@ -542,7 +789,7 @@ async def run_completion(
     instance = None
 
     if backend.capabilities.manual_pooling:
-        instance = await backend.acquire_instance()
+        instance = await _take_instance(backend, times)
 
     try:
         # Build extra kwargs for grammar support
@@ -565,11 +812,15 @@ async def run_completion(
         _hold = _resolve_think_hold(point, renderer)
         if _hold:
             gen_kwargs["think_hold"] = _hold
+        # Think-shut (inference/think_shut.py), its mirror: when the genprompt
+        # opens no thought, the close tag cannot be sampled until one is open.
+        gen_kwargs = _with_think_shut(gen_kwargs, point, renderer)
 
         # Use backend's async generation. gen_target is where the backend
         # stashes per-request cache telemetry (_last_*) — the pooled instance,
         # or the backend itself when not manually pooled.
         gen_target = instance or backend
+        started = time.monotonic()
         answer = await backend.generate_async(
             instance=gen_target,
             prompt_tokens=full_prompt,
@@ -577,6 +828,8 @@ async def run_completion(
             temperature=temperature,
             **gen_kwargs,
         )
+
+        _whole_generation_over(times, backend, gen_target, answer, started)
 
         # Capture raw output for training before any post-processing
         from core.interaction_logger import log_raw_generation
@@ -654,6 +907,10 @@ async def run_completion(
                 reasoning_tokens * 100.0 / real_gen,
             )
 
+        if answer.strip():
+            times.text()
+        if own_times:
+            times.log()
         # The served point: the resolution the gate rendered at.
         _req_effort, _effort_point = point.requested, point.at
         return CompletionOutcome(
@@ -693,9 +950,15 @@ async def run_completion(
             ),
         )
 
+    except Exception:
+        if own_times:
+            times.log("failed")
+        raise
     finally:
         if backend.capabilities.manual_pooling and instance is not None:
             await backend.release_instance(instance)
+        if own_times:
+            times.log("asker left")
 
 
 async def run_raw_completion(
@@ -785,6 +1048,7 @@ async def run_raw_completion(
         _hold = _resolve_think_hold(point, renderer)
         if _hold:
             gen_kwargs["think_hold"] = _hold
+        gen_kwargs = _with_think_shut(gen_kwargs, point, renderer)
 
         answer = await backend.generate_async(
             instance=instance or backend,
@@ -805,13 +1069,14 @@ async def run_raw_completion(
             await backend.release_instance(instance)
 
 
-async def stream_completion(
+def stream_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
     effort: Optional[int] = None,
     reasoning: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
     Run a streaming completion.
@@ -824,6 +1089,9 @@ async def stream_completion(
             think gate and the per-request head-swap, as run_completion. The
             streaming path took no level at all until 2026-12-04.
         reasoning: DEPRECATED alias for ``effort``
+        times: The pair's times, when the caller keeps them and writes the
+            pair's log line itself (core/pair_times.py); else made and
+            written here.
 
     Yields:
         Tuple of (text_chunk, is_complete)
@@ -832,9 +1100,28 @@ async def stream_completion(
         RuntimeError: If static buffer not loaded
         ValueError: If prompt is empty or exceeds context window
     """
+    effort = request_effort(effort, reasoning)  # raises on an invalid value
+    own = times is None
+    times = times or PairTimes(prompt or "", "stream")
+    return _pair_stream(
+        _stream_plain(prompt, max_tokens, temperature, grammar, effort, times),
+        times,
+        own,
+    )
+
+
+async def _stream_plain(
+    prompt: str,
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    grammar: Optional[str],
+    effort: Optional[int],
+    times: PairTimes,
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """stream_completion's stream, before the pair's line is seen to.
+    ``effort``: already parsed by the caller (formats/effort.py request_effort)."""
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
-    effort = request_effort(effort, reasoning)  # raises on an invalid value
 
     max_tokens = resolve_max_tokens(max_tokens)
     temperature = resolve_temperature(temperature)
@@ -867,8 +1154,10 @@ async def stream_completion(
     instance = None
 
     if backend.capabilities.manual_pooling:
-        instance = await backend.acquire_instance()
+        instance = await _take_instance(backend, times)
 
+    wrote_from = None  # when the first token came
+    written: List[str] = []  # every chunk, reasoning too
     try:
         delim = _get_delimiter()
         buffer = ""
@@ -897,8 +1186,12 @@ async def stream_completion(
             prompt_tokens=full_prompt,
             max_tokens=max_tokens,
             temperature=temperature,
-            **stream_kwargs,
+            **_with_think_shut(stream_kwargs, point, renderer),
         ):
+            if wrote_from is None:
+                wrote_from = time.monotonic()
+                times.token()
+            written.append(chunk)
             if not delim:
                 # No delimiter, yield everything
                 if chunk:
@@ -964,6 +1257,9 @@ async def stream_completion(
         yield ("", True)
 
     finally:
+        _generation_over(
+            times, backend, instance or backend, "".join(written), wrote_from
+        )
         if backend.capabilities.manual_pooling and instance is not None:
             await backend.release_instance(instance)
 
@@ -1043,7 +1339,9 @@ async def run_chat_completion(
     if backend.capabilities.manual_pooling:
         instance = await backend.acquire_instance()
     try:
-        gen_kwargs = {"grammar": grammar} if grammar else {}
+        gen_kwargs = _with_think_shut(
+            {"grammar": grammar} if grammar else {}, None, renderer
+        )
         answer = await backend.generate_async(
             instance=instance or backend,
             prompt_tokens=full_prompt,
@@ -1062,12 +1360,302 @@ async def run_chat_completion(
             await backend.release_instance(instance)
 
 
+# ── The seat a tool-using answer runs on ─────────────────────────────────
+#
+# Until 2026-11-25 every round of a tool loop was a request of its own: the
+# seat was given back when a call was read, and the next round took a seat
+# again and read the question, the model's call and the tool's result from
+# the head up. Three costs, all seen on Kippa that day: about a fifth of what
+# a lookup-heavy run read was read a second time; between rounds a
+# half-answered asker went to the back of the line behind new arrivals; and
+# the hand-back in the middle of an answer is where a seat was once lost for
+# good (2026-11-21).
+#
+# Now the answer keeps its seat from its first generation to its last. After
+# a round whose turn ended cleanly, the next round APPENDS to what the seat
+# holds: the close of the model's turn, the tool's result as a user turn, and
+# the generation prompt. The model's turn stays as it wrote it, reasoning
+# included. When the seat cannot be shown to end exactly on the model's turn
+# (the loop cut the stream short, the model wrote past its call, a stop that
+# was more than one token), the seat is put back to its head and the round is
+# read in full, as every round used to be: slower, never wrong. A recurrent
+# model's state can be added to but not cut back, which is why nothing here
+# cuts: it appends, or it starts the seat over.
+#
+# Only seats of the batched engine are kept (they can be put back to their
+# head, SeqSlot.purge_to). A pool instance is taken and returned round by
+# round as before, and a backend that pools for itself has nothing to keep.
+
+#: Structural markers of the channel families (<|end_message|> and the like):
+#: not counted when a round's writing is measured.
+_STRUCTURAL_MARKER_RE = re.compile(r"<\|[^|<>]{1,40}\|>")
+
+#: Chunks read after a call's closer on a kept seat, waiting for the turn to
+#: end itself (a model writes its end-of-turn right after the closer, in a
+#: token or two). More than this and it is writing on: the stream is cut.
+_AFTER_CALL_CHUNKS = 6
+
+
+def _one_token_stops(backend) -> set:
+    """The stop strings of the active family that are ONE token. A turn that
+    ends on one of them leaves nothing of it in the cache (the token that
+    stops a stream is never fed); a stop of several tokens leaves its first
+    tokens behind."""
+    out = set()
+    tokenize = getattr(backend, "tokenize", None)
+    if tokenize is None:
+        return out
+    for text in _get_format_renderer(config.model.family).stop_tokens():
+        try:
+            ids = tokenize(text, special=True)
+        except Exception:  # noqa: BLE001 — a stop that cannot be read is not one token
+            continue
+        if len(ids) == 1:
+            out.add(int(ids[0]))
+    return out
+
+
+def _seat_ends_on_the_turn(seat, backend) -> bool:
+    """Whether the seat's cache ends exactly where the model's turn ended:
+    every token the model wrote is in it, and nothing of what stopped it.
+    Decided on the engine's own count of what was sampled and what was fed
+    (SeqSlot._last_* and n_tokens), not on the text."""
+    try:
+        if getattr(seat, "dead", False) or getattr(
+            seat, "_needs_context_refresh", False
+        ):
+            return False
+        if getattr(seat, "_last_end_reason", "") != "completed":
+            return False
+        written = list(getattr(seat, "_last_completion_tokens", None) or [])
+        start = getattr(seat, "_last_gen_start_pos", None)
+        if start is None or not written:
+            return False
+        fed = int(seat.n_tokens) - int(start)
+        if fed == len(written):
+            return True  # stopped on an end-of-generation token
+        if fed == len(written) - 1:
+            return int(written[-1]) in _one_token_stops(backend)
+        return False
+    except Exception:  # noqa: BLE001 — any doubt reads the round in full
+        return False
+
+
+def _tool_result_turn_tokens(result_text: str, tokenizer, renderer: Any = None) -> list:
+    """What is appended to a seat that ends on the model's turn: the close of
+    that turn, the tool's result as a user turn, the generation prompt. The
+    same three pieces a session's next turn is built from. ``renderer``: the
+    round's ``_text_renderer`` (None = the primary's), so the generation
+    prompt is the one the first round's prompt was built with."""
+    if renderer is None:
+        renderer = _text_renderer()
+    segments: list = []
+    segments += renderer.render_turn_transition_segments()
+    segments += renderer.render_user_segments(result_text)
+    segments += renderer.render_generation_prompt_segments()
+    return tokenize_segments(tokenizer, segments)
+
+
+def _nothing_after_call(tail: str) -> bool:
+    """Whether the answer held nothing after its call but the closing of a
+    code fence the call was written in."""
+    tail = tail.strip()
+    return not tail or tail == "```"
+
+
+def _unopened_think_close(raw: str, prefilled_think: bool) -> int:
+    """Where ``raw`` closes a thought that was never opened, or -1.
+
+    A model whose thinking is off sometimes writes its answer, or its tool
+    call, then the mark that closes a thought, then an answer (Qwen 3.8 with
+    its thinking prefilled closed: 6 of Kippa's 175 answers, raw text read
+    2026-11-27). Four times the answer came twice over, word for word; once
+    it came again in other words; once a card lookup was written, then the
+    mark, then an answer saying the card could not be found.
+
+    By the format's grammar a closer with no opener in the stream means the
+    opener was in the prompt, so all that came before it is thought
+    (fsm_labeller, _chatml_start_phase). Here the caller knows the prompt
+    opened none (``prefilled_think`` is False: a thinking-off config, a think
+    prefilled closed), so what came before the mark was written as the
+    answer: it has been sent to the reader as it came, and a call in it was
+    meant. The streaming tool loop reads the two sides of the mark apart.
+
+    Only the tag-shaped families have such a mark.
+    """
+    if prefilled_think:
+        return -1
+    try:
+        thinking = _get_format_renderer(config.model.family).s.thinking
+    except Exception:  # noqa: BLE001 — a family that cannot be read has none
+        return -1
+    if thinking.style != "inline_tags" or not thinking.close_tag:
+        return -1
+    close_at = raw.find(thinking.close_tag)
+    if close_at == -1:
+        return -1
+    opened = raw.find(thinking.open_tag) if thinking.open_tag else -1
+    return close_at if opened == -1 or opened > close_at else -1
+
+
+def _second_writing_from(
+    shown: str, text: str, firm: int, call_at: int
+) -> Optional[int]:
+    """Where the reader stands in ``text``, a SECOND writing of an answer
+    whose first writing they have already been sent (``shown``): what a model
+    wrote after closing a thought it never opened (_unopened_think_close).
+
+    The first writing has been sent as it came and cannot be taken back.
+    Sending the second from the length already sent, as this loop did until
+    2026-11-27, spliced the two wherever they differed ("What would you
+    l.cards/using_the_binder#kippa)"), and left the first eleven characters
+    short where the second was the shorter ("...game_rules/index.h").
+
+    ``firm`` is how much of ``text`` could be sent were it a first writing
+    (the rest is held back: a marker or a call may be in the making);
+    ``call_at`` is where a tool call opens in it, or -1.
+
+    Returns the index up to which ``text`` is what the reader has, for the
+    loop to go on from: the second writing goes on from the first, or makes a
+    call (the words before a call are not sent a second time). -1: it says
+    the same again so far, wait. None: it says something else, so the first
+    writing stands and nothing more of this one is for the reader.
+    """
+    if call_at != -1:
+        return len(shown) if text[:call_at].startswith(shown) else call_at
+    said = text[:firm]
+    if said.startswith(shown):
+        return len(shown)
+    if shown.startswith(said):
+        return -1
+    return None
+
+
+class _ToolSeat:
+    """The seat (or pool instance) of one tool-using answer."""
+
+    def __init__(self, times: Optional[PairTimes] = None) -> None:
+        self.backend: Any = None
+        self.instance: Any = None
+        # The pair's times (core/pair_times.py). Kept by whoever asked; a
+        # seat nobody keeps times for has its own, which are never written.
+        self.times = times or PairTimes("", "seat")
+        self._counted: Any = None  # the token count the last round left
+        self.kept = False  # a batched seat: ours until the answer is done
+        self._append: Optional[list] = None  # next round's tokens, on top
+        self.rounds_appended = 0
+        self.rounds_reread = 0
+
+    async def take(self, backend) -> Any:
+        """The instance this round generates on (None when the backend pools
+        for itself)."""
+        self.backend = backend
+        if self.instance is None and backend.capabilities.manual_pooling:
+            self.instance = await _take_instance(backend, self.times)
+            self.kept = hasattr(self.instance, "purge_to")
+            self._append = None
+            self._counted = None
+        return self.instance
+
+    def round_written(self, raw: str, wrote_from: Optional[float]) -> None:
+        """A streamed round is closed: fold it into the pair's times. Called
+        BEFORE round_over, which may give the instance and its count back."""
+        target = self.instance if self.instance is not None else self.backend
+        self._counted = _generation_over(
+            self.times, self.backend, target, raw, wrote_from, self._counted
+        )
+
+    def whole_round_written(self, raw: str, started: float) -> None:
+        """round_written for a round that came back whole."""
+        target = self.instance if self.instance is not None else self.backend
+        self._counted = _whole_generation_over(
+            self.times, self.backend, target, raw, started, self._counted
+        )
+
+    def prompt(
+        self, static_tokens, messages: list, tokenizer, renderer: Any = None
+    ) -> tuple:
+        """(prompt tokens, generate kwargs, tokens the stream will hold).
+        ``renderer``: the round's ``_text_renderer`` (None = the primary's)."""
+        if self._append is not None:
+            total = int(self.instance.n_tokens) + len(self._append)
+            return self._append, {"static_in_prompt": False}, total
+        full = list(static_tokens) + _build_messages_tokens(
+            messages,
+            tokenizer,
+            renderer if renderer is not None else _text_renderer(),
+        )
+        return full, {}, len(full)
+
+    async def round_over(self) -> None:
+        """A round's generation is closed. An instance that is not kept goes
+        back now, as it always did."""
+        if self.instance is not None and not self.kept:
+            await self.release()
+
+    async def next_round(self, result_text: str, clean: bool, tokenizer) -> None:
+        """Make the kept seat ready for the round that reads ``result_text``:
+        append to it when it ends on the model's turn, else put it back to
+        its head."""
+        self._append = None
+        seat = self.instance
+        if seat is None or not self.kept:
+            return
+        if clean and _seat_ends_on_the_turn(seat, self.backend):
+            self._append = _tool_result_turn_tokens(
+                result_text, tokenizer, _text_renderer(self.backend)
+            )
+            self.rounds_appended += 1
+            log.info(
+                "🪑 tool seat seq %s kept: next round appends %d tokens to %d",
+                getattr(seat, "seq", "?"),
+                len(self._append),
+                int(seat.n_tokens),
+            )
+            return
+        self.rounds_reread += 1
+        log.info(
+            "🪑 tool seat seq %s kept, started over: %s",
+            getattr(seat, "seq", "?"),
+            (
+                "the turn did not end on its call"
+                if not clean
+                else f"the cache does not end on the turn "
+                f"({getattr(seat, '_last_end_reason', '?')})"
+            ),
+        )
+        from fastapi.concurrency import run_in_threadpool
+
+        try:
+            await run_in_threadpool(seat.purge_to, int(seat.static_len))
+            fresh = (
+                int(seat.n_tokens) == int(seat.static_len)
+                and not getattr(seat, "_needs_context_refresh", False)
+                and not getattr(seat, "dead", False)
+            )
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 — a seat that cannot be reset is returned
+            log.warning("⚠️ seat could not be put back to its head: %s", exc)
+            fresh = False
+        if not fresh:
+            # Not a seat to build on: return it and take another next round.
+            await self.release()
+
+    async def release(self) -> None:
+        instance, self.instance = self.instance, None
+        self._append = None
+        if instance is not None:
+            await self.backend.release_instance(instance)
+
+
 async def run_tool_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
     request_id: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> Tuple[str, int]:
     """
     Run a completion with tool-call support.
@@ -1082,22 +1670,62 @@ async def run_tool_completion(
     logical request from the caller's side, so a polling client stays matched
     across the tool round-trips rather than losing its identity mid-turn.
     """
-    from tools.protocol import parse_tool_call, has_tool_call, format_tool_result
-    from tools.registry import get_registry
-
     tools_cfg = config.tools
     if not tools_cfg.enabled:
         return await run_completion(
-            prompt, max_tokens, temperature, request_id=request_id
+            prompt, max_tokens, temperature, request_id=request_id, times=times
         )
 
+    own_times = times is None
+    times = times or PairTimes(prompt or "", "tool")
     max_tokens = resolve_max_tokens(max_tokens)
     temperature = resolve_temperature(temperature)
-    registry = get_registry()
 
     # Start with the user's original prompt
-    messages: list = [{"role": "user", "content": prompt}]
+    messages: list = [{"role": "user", "content": _with_question_notes(prompt)}]
+    seat = _ToolSeat(times)
+    try:
+        outcome = await _run_tool_rounds(
+            prompt, messages, seat, max_tokens, temperature, request_id
+        )
+        if outcome.text.strip():
+            times.text()
+        if own_times:
+            times.log()
+        return outcome
+    except Exception:
+        if own_times:
+            times.log("failed")
+        raise
+    finally:
+        await seat.release()
+        if own_times:
+            times.log("asker left")
+
+
+async def _run_tool_rounds(
+    prompt: str,
+    messages: list,
+    seat: "_ToolSeat",
+    max_tokens: int,
+    temperature: float,
+    request_id: Optional[str],
+) -> "CompletionOutcome":
+    """run_tool_completion's rounds, on one seat (see _ToolSeat)."""
+    from tools.protocol import (
+        bare_call_as_tagged,
+        parse_tool_call,
+        has_tool_call,
+        format_tool_result,
+        strip_tool_calls,
+        unreadable_bare_call_from,
+    )
+    from tools.registry import get_registry
+
+    tools_cfg = config.tools
+    registry = get_registry()
     total_tokens = 0
+    json_calls = getattr(tools_cfg, "call_format", "markup") == "json"
 
     for iteration in range(tools_cfg.max_iterations):
         # The serving backend's config resolves the default effort (D14).
@@ -1107,38 +1735,65 @@ async def run_tool_completion(
         # Build full token sequence: static knowledge + conversation
         static_tokens = static_tokens_manager.get_static_tokens()
         tokenizer = get_cached_tokenizer()
-        dynamic_ids = _build_messages_tokens(messages, tokenizer, renderer)
-        full_prompt = list(static_tokens) + dynamic_ids
+        instance = await seat.take(backend)
+        prompt_tokens, gen_kwargs, held = seat.prompt(
+            static_tokens, messages, tokenizer, renderer
+        )
+        gen_kwargs = _with_think_shut(gen_kwargs, None, renderer)
 
-        if len(full_prompt) > config.model.stream_context_limit:
+        if held > config.model.stream_context_limit:
             raise ValueError(
-                f"Combined prompt length ({len(full_prompt)}) exceeds "
+                f"Combined prompt length ({held}) exceeds "
                 f"per-stream context limit ({config.model.stream_context_limit})."
             )
 
-        instance = None
-        if backend.capabilities.manual_pooling:
-            instance = await backend.acquire_instance()
-
+        started = time.monotonic()
+        whole = ""  # the round as the model wrote it
         try:
             answer = await backend.generate_async(
                 instance=instance or backend,
-                prompt_tokens=full_prompt,
+                prompt_tokens=prompt_tokens,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                **gen_kwargs,
                 **({"request_id": str(request_id)} if request_id else {}),
             )
-            answer = _strip_delimiter(
-                answer, prefilled_think=_prefills_think(None, renderer)
-            )
+            whole = answer
+            prefilled = _prefills_think(None, renderer)
+
+            def content_of(text: str) -> str:
+                return bare_call_as_tagged(
+                    _strip_delimiter(text, prefilled_think=prefilled, tool_calls=True),
+                    anywhere=json_calls,
+                )
+
+            answer = content_of(whole)
+            # A thought closed that was never opened (_unopened_think_close).
+            # Nothing has been sent here, so what follows the mark is the
+            # answer, as the grammar has it, with two exceptions: a call
+            # written before the mark is made (what follows it answers a
+            # result the model was never given), and text that nothing
+            # follows is the answer.
+            close_at = _unopened_think_close(whole, prefilled)
+            if close_at != -1:
+                first = content_of(whole[:close_at])
+                if has_tool_call(first) or not answer.strip():
+                    answer = first
             total_tokens += _approximate_token_count(answer)
         finally:
-            if backend.capabilities.manual_pooling and instance is not None:
-                await backend.release_instance(instance)
+            seat.whole_round_written(whole, started)
+            await seat.round_over()
 
         # Check for a tool call in the output
         if not has_tool_call(answer):
-            # No tool call — we're done
+            # No tool call — we're done. What set out to be a call without
+            # tags and cannot be read is not the answer: the reader gets the
+            # words before it (tools/protocol.py, unreadable_bare_call_from).
+            cut = unreadable_bare_call_from(answer, anywhere=json_calls)
+            if cut != -1:
+                log.warning("⚠️ Unreadable tool call (no tags) — answering without it")
+                log.info("🔧 unreadable call as written: %r", answer[cut:][-360:])
+                answer = answer[:cut].rstrip()
             log_interaction(prompt=prompt, response=answer, mode="tool")
             return CompletionOutcome(
                 text=answer,
@@ -1147,9 +1802,25 @@ async def run_tool_completion(
             )
 
         tc = parse_tool_call(answer)
-        if tc is None:
-            # Malformed tool call — return as-is
-            log_interaction(prompt=prompt, response=answer, mode="tool")
+        if tc is None or iteration + 1 == tools_cfg.max_iterations:
+            # A call that cannot be run: unreadable, or made in the last
+            # round, where no generation is left to read its result (running
+            # it would be work nobody sees). The reader gets the words before
+            # it and NEVER the markup — until 2026-11-22 both cases returned
+            # the raw <tool_call> text as the answer.
+            if tc is None:
+                log.warning("⚠️ Unreadable tool call — answering without it")
+                log.info("🔧 unreadable call as written: %r", whole[-360:])
+            else:
+                log.warning(
+                    "⚠️ Tool loop hit max iterations (%d)", tools_cfg.max_iterations
+                )
+            answer = strip_tool_calls(answer)
+            log_interaction(
+                prompt=prompt,
+                response=answer,
+                mode="tool" if tc is None else "tool-max-iter",
+            )
             return CompletionOutcome(
                 text=answer,
                 tokens_generated=total_tokens,
@@ -1167,30 +1838,41 @@ async def run_tool_completion(
 
         # Build the next conversation turn
         # Strip everything after the tool call from the assistant message
-        pre_call = answer[: answer.index(tc.raw_match)].strip()
+        at = answer.index(tc.raw_match)
+        pre_call = answer[:at].strip()
         assistant_msg = f"{pre_call}\n{tc.raw_match}" if pre_call else tc.raw_match
+        # The round that reads this result is the last: it is told so.
+        result_text = format_tool_result(
+            tc.name, result_json, last=iteration + 2 == tools_cfg.max_iterations
+        )
         messages.append({"role": "assistant", "content": assistant_msg})
-        messages.append(
-            {"role": "user", "content": format_tool_result(tc.name, result_json)}
+        messages.append({"role": "user", "content": result_text})
+        # A whole generation always ends by itself: the seat can be built on
+        # when the call was the last thing in the answer. (Not when the turn
+        # closed a thought it never opened: what it wrote after the mark is
+        # in the seat too.)
+        await seat.next_round(
+            result_text,
+            clean=close_at == -1
+            and _nothing_after_call(answer[at + len(tc.raw_match) :]),
+            tokenizer=tokenizer,
         )
 
-    # Exhausted iterations — return last answer
-    log.warning("⚠️ Tool loop hit max iterations (%d)", tools_cfg.max_iterations)
-    log_interaction(prompt=prompt, response=answer, mode="tool-max-iter")
-    # Same shape as every other exit — the GraphQL resolver reads .text, so a
-    # bare tuple here crashed completion(use_tools=true) on iteration exhaustion.
-    return CompletionOutcome(
-        text=answer,
-        tokens_generated=total_tokens,
-        generated_tokens=total_tokens,
+    # Not reached while max_iterations >= 1: the last round returns above.
+    # Kept so that a configuration of zero rounds still answers in the shape
+    # the GraphQL resolver reads (.text) instead of falling off the end.
+    log.warning(
+        "⚠️ Tool loop ran no round (max_iterations=%d)", tools_cfg.max_iterations
     )
+    return CompletionOutcome(text="", tokens_generated=0, generated_tokens=0)
 
 
-async def stream_tool_completion(
+def stream_tool_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
     Streaming completion with inline tool detection.
@@ -1205,27 +1887,81 @@ async def stream_tool_completion(
        its tokens resume streaming to the client.
 
     Falls back to plain ``stream_completion()`` when tools are disabled.
-    """
-    from tools.protocol import (
-        TOOL_CALL_START,
-        TOOL_CALL_END,
-        parse_tool_call,
-        format_tool_result,
-    )
-    from tools.registry import get_registry
 
+    ``times``: the pair's times, when the caller keeps them and writes the
+    pair's log line itself (core/pair_times.py); else made and written here.
+    """
+    own = times is None
+    times = times or PairTimes(prompt or "", "stream-tool")
+    return _pair_stream(
+        _stream_tool(prompt, max_tokens, temperature, times), times, own
+    )
+
+
+async def _stream_tool(
+    prompt: str,
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    times: PairTimes,
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """stream_tool_completion's stream, before the pair's line is seen to."""
     tools_cfg = config.tools
     if not tools_cfg.enabled:
-        async for chunk in stream_completion(prompt, max_tokens, temperature):
-            yield chunk
+        plain = stream_completion(prompt, max_tokens, temperature, times=times)
+        try:
+            async for chunk in plain:
+                yield chunk
+        finally:
+            await plain.aclose()
         return
 
     max_tokens = resolve_max_tokens(max_tokens)
     temperature = resolve_temperature(temperature)
-    registry = get_registry()
 
     # Conversation turns for multi-round tool use
-    messages: list = [{"role": "user", "content": prompt}]
+    messages: list = [{"role": "user", "content": _with_question_notes(prompt)}]
+    seat = _ToolSeat(times)
+    rounds = _stream_tool_rounds(prompt, messages, seat, max_tokens, temperature)
+    try:
+        async for piece in rounds:
+            yield piece
+    finally:
+        # Whatever ends the answer (its last round, an error, the asker
+        # hanging up), the seat goes back once, here: AFTER the rounds are
+        # closed. An asker who hangs up leaves a round suspended with its
+        # generation still open; closing the rounds closes that first, so the
+        # seat is never given back with a stream alive on it.
+        await rounds.aclose()
+        await seat.release()
+
+
+async def _stream_tool_rounds(
+    prompt: str,
+    messages: list,
+    seat: "_ToolSeat",
+    max_tokens: int,
+    temperature: float,
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """stream_tool_completion's rounds, on one seat (see _ToolSeat)."""
+    from tools.protocol import (
+        TOOL_CALL_START,
+        TOOL_CALL_END,
+        bare_call_as_tagged,
+        bare_call_hold_from,
+        open_call_is_whole,
+        open_fence_start,
+        parse_tool_call,
+        format_tool_result,
+        strip_tool_calls,
+        unreadable_bare_call_from,
+    )
+    from tools.registry import get_registry
+
+    tools_cfg = config.tools
+    registry = get_registry()
+    # The JSON call format: a call is fenced JSON, read wherever it starts a
+    # line. Under markup only a call the answer opens with is read that way.
+    json_calls = getattr(tools_cfg, "call_format", "markup") == "json"
 
     for iteration in range(tools_cfg.max_iterations):
         # The serving backend's config resolves the default effort (D14).
@@ -1235,55 +1971,191 @@ async def stream_tool_completion(
         # Build token sequence
         static_tokens = static_tokens_manager.get_static_tokens()
         tokenizer = get_cached_tokenizer()
-        dynamic_ids = _build_messages_tokens(messages, tokenizer, renderer)
-        full_prompt = list(static_tokens) + dynamic_ids
+        instance = await seat.take(backend)
+        prompt_tokens, gen_kwargs, held = seat.prompt(
+            static_tokens, messages, tokenizer, renderer
+        )
+        gen_kwargs = _with_think_shut(gen_kwargs, None, renderer)
 
-        if len(full_prompt) > config.model.stream_context_limit:
+        if held > config.model.stream_context_limit:
             raise ValueError(
-                f"Combined prompt length ({len(full_prompt)}) exceeds "
+                f"Combined prompt length ({held}) exceeds "
                 f"per-stream context limit ({config.model.stream_context_limit})."
             )
 
-        instance = None
-        if backend.capabilities.manual_pooling:
-            instance = await backend.acquire_instance()
-
+        stream = None
+        ended = False  # the stream ran to its own end (we did not cut it)
+        wrote_from = None  # when this round's first token came
         try:
-            accumulated = ""  # Full text for this generation
-            yielded_up_to = 0  # How much we've already sent to client
+            raw = ""  # Everything the model wrote, reasoning and markers too
+            accumulated = ""  # Its CONTENT phase so far — all a reader sees
+            yielded_up_to = 0  # How much of that we've already sent
+            shown = ""  # This round's text as it was sent
+            # A thought closed that was never opened (_unopened_think_close):
+            marked = False  # ... has been seen in this round
+            second = False  # ... after text was sent: what follows rewrites it
+            parted = False  # ... and says something else than what was sent
+            unsent = ""  # ... before any was sent: the answer, if none follows
             found_tool = False
+            unread = 0  # Chunks since the phases were last read
+            last_read = _phase_clock()  # ... and when they were
+            after_call = 0  # Chunks read past a closed call, on a kept seat
+            prefilled = _prefills_think(None, renderer)
+            # Held back from the reader at the end of what has been read: a
+            # marker or a call's opener may be arriving across chunks.
+            safety = len(TOOL_CALL_START)
 
-            async for chunk in backend.generate_stream_async(
+            def content_of(text: str) -> str:
+                return bare_call_as_tagged(
+                    _content_so_far(text, prefilled), anywhere=json_calls
+                )
+
+            stream = backend.generate_stream_async(
                 instance=instance or backend,
-                prompt_tokens=full_prompt,
+                prompt_tokens=prompt_tokens,
                 max_tokens=max_tokens,
                 temperature=temperature,
-            ):
-                # Handle delimiter stripping on first chunk
-                delim = _get_delimiter()
-                if delim and not accumulated and chunk:
-                    idx = chunk.find(delim)
-                    if idx != -1:
-                        chunk = chunk[idx + len(delim) :]
-
-                accumulated += chunk
+                **gen_kwargs,
+            )
+            async for chunk in stream:
+                if wrote_from is None:
+                    wrote_from = time.monotonic()
+                    seat.times.token()
+                raw += chunk
+                if found_tool:
+                    # The call is closed and the seat is kept: nothing more
+                    # is for the reader. Wait for the turn to end itself, so
+                    # that the seat ends on it; a model that writes on is cut.
+                    after_call += 1
+                    if after_call > _AFTER_CALL_CHUNKS:
+                        break
+                    continue
+                unread += 1
+                # CONTENT ONLY (2026-11-22). This loop used to stream the raw
+                # text, which was right for the one model it had ever served
+                # (no reasoning). A thinking model's whole deliberation, and
+                # markers like <|end_message|>, went to the reader with it.
+                # Markers arrive as whole tokens, so a chunk without a marker
+                # character cannot change the phase: those are batched, and
+                # once the answer's text has begun, read again as often as
+                # _PHASE_EVERY_SECONDS allows (see there).
+                if (
+                    unread < _PHASE_EVERY_CHUNKS
+                    and not any(c in chunk for c in "<>[]")
+                    and not (
+                        accumulated
+                        and _phase_clock() - last_read >= _PHASE_EVERY_SECONDS
+                    )
+                ):
+                    continue
+                unread = 0
+                last_read = _phase_clock()
+                accumulated = content_of(raw)
+                if not marked:
+                    close_at = _unopened_think_close(raw, prefilled)
+                    if close_at != -1:
+                        # The model closed a thought it never opened. What
+                        # it wrote before the mark was written as its answer.
+                        marked = True
+                        first = content_of(raw[:close_at])
+                        call_at = first.find(TOOL_CALL_START)
+                        log.warning(
+                            "🧠 a thought closed that was never opened, after "
+                            "%d characters (%d of them sent): %s",
+                            len(first),
+                            len(shown),
+                            (
+                                "they hold a call, which is made"
+                                if call_at != -1
+                                else (
+                                    "they stand, and what follows is read "
+                                    "against them"
+                                    if shown
+                                    else "what follows is the answer"
+                                )
+                            ),
+                        )
+                        if call_at != -1:
+                            # A call: it is made. What follows the mark
+                            # answers a result the model has not been given.
+                            accumulated = first
+                            if call_at > yielded_up_to:
+                                cut = open_fence_start(first[:call_at])
+                                pre = first[yielded_up_to : max(cut, yielded_up_to)]
+                                if pre:
+                                    yield (pre, False)
+                            found_tool = True
+                            break
+                        if shown:
+                            # The reader has most of it: they are sent the
+                            # rest now, and what the model writes next is
+                            # read against it (_second_writing_from).
+                            second = True
+                            rest = ""
+                            if first.startswith(shown):
+                                rest = first[len(shown) :].rstrip()
+                            if rest:
+                                yield (rest, False)
+                                shown += rest
+                        else:
+                            unsent = first
+                if not second and len(accumulated) < yielded_up_to:
+                    continue  # a marker took back what was held; wait
+                # What may yet be a call with no tags is not shown until it
+                # is one, or is not (tools/protocol.py, bare_call_hold_from).
+                hold_from = bare_call_hold_from(accumulated, anywhere=json_calls)
 
                 # Check if we've started seeing a tool call marker
                 start_idx = accumulated.find(TOOL_CALL_START)
+                if second:
+                    firm = max(0, min(len(accumulated) - safety, hold_from))
+                    at = _second_writing_from(shown, accumulated, firm, start_idx)
+                    if at is None:
+                        parted = True
+                        break
+                    if at < 0:
+                        continue
+                    yielded_up_to = at
                 if start_idx != -1:
                     # Yield everything BEFORE the marker that hasn't
-                    # been yielded yet
+                    # been yielded yet — but not a code fence opened for
+                    # the call (tools/protocol.py, open_fence_start)
                     if start_idx > yielded_up_to:
-                        pre = accumulated[yielded_up_to:start_idx]
+                        cut = open_fence_start(accumulated[:start_idx])
+                        pre = accumulated[yielded_up_to : max(cut, yielded_up_to)]
                         if pre:
                             yield (pre, False)
+                            shown += pre
                         yielded_up_to = start_idx
 
                     # Check if the closing marker has arrived
                     end_idx = accumulated.find(TOOL_CALL_END, start_idx)
                     if end_idx != -1:
-                        # Full tool call captured — stop streaming
+                        # Full tool call captured — stop streaming. On a kept
+                        # seat the stream is read to the turn's own end (see
+                        # the top of this loop); elsewhere it is cut here.
                         found_tool = True
+                        if seat.kept:
+                            continue
+                        break
+                    # A second call opened after a first one with a body and
+                    # no closer: the first is the call (tools/protocol.py,
+                    # _TOOL_CALL_RE), and nothing written after it is read.
+                    body_from = start_idx + len(TOOL_CALL_START)
+                    next_idx = accumulated.find(TOOL_CALL_START, body_from)
+                    if next_idx != -1 and accumulated[body_from:next_idx].strip():
+                        found_tool = True
+                        break
+                    # The call is whole though no closer has come. A model
+                    # that ends its turn there (a native tool message has no
+                    # closer of ours) does so within a token or two, and on a
+                    # kept seat that end is waited for; one that writes on is
+                    # making up a result, and is cut: at once where the seat
+                    # is not kept, after the wait where it is.
+                    if open_call_is_whole(accumulated[start_idx:]):
+                        found_tool = True
+                        if seat.kept:
+                            continue
                         break
                     # else: keep accumulating until </tool_call> arrives
                 else:
@@ -1291,20 +2163,127 @@ async def stream_tool_completion(
                     if len(accumulated) > yielded_up_to:
                         new_text = accumulated[yielded_up_to:]
                         # Hold back a small buffer in case TOOL_CALL_START
-                        # is being received across chunk boundaries
-                        safety = len(TOOL_CALL_START)
-                        if len(new_text) > safety:
-                            emit = new_text[:-safety]
+                        # is being received across chunk boundaries (the
+                        # same buffer keeps a marker's first character
+                        # back until the FSM has seen the rest of it)
+                        upto = min(len(accumulated) - safety, hold_from)
+                        if upto > yielded_up_to:
+                            emit = accumulated[yielded_up_to:upto]
                             yield (emit, False)
+                            shown += emit
                             yielded_up_to += len(emit)
+            else:
+                ended = True
+            if found_tool and ended:
+                # Read to the turn's end: what came after the closer counts.
+                accumulated = content_of(raw)
+                if TOOL_CALL_START not in accumulated:
+                    # ... unless it was the mark that closes a thought, the
+                    # turn ending on it: read whole, the call is thought.
+                    close_at = _unopened_think_close(raw, prefilled)
+                    if close_at != -1:
+                        marked = True
+                        accumulated = content_of(raw[:close_at])
+            if not found_tool and not parted:
+                # The stream ended: read its phases one last time. A call
+                # still open here is a call all the same — the model ended
+                # its turn on it and left the closer off (Flint, 2026-11-22;
+                # until then the open call was flushed to the reader as text).
+                accumulated = content_of(raw)
+                if second:
+                    # All of it is firm now. A second writing that ended
+                    # short of the first, or on other last words, adds nothing.
+                    at = _second_writing_from(
+                        shown,
+                        accumulated,
+                        len(accumulated),
+                        accumulated.find(TOOL_CALL_START),
+                    )
+                    parted = at is None or at < 0
+                    if not parted:
+                        yielded_up_to = at
+                elif unsent and not accumulated.strip():
+                    # Nothing followed the mark: what came before it is the
+                    # answer, where the grammar alone gives none at all.
+                    accumulated = unsent
+            if second:
+                log.info(
+                    "🧠 the second writing %s",
+                    (
+                        "made a call"
+                        if found_tool
+                        else (
+                            "said something else and was cut"
+                            if parted and not ended
+                            else (
+                                "added nothing"
+                                if parted or len(accumulated) <= len(shown)
+                                else "went on from the first"
+                            )
+                        )
+                    ),
+                )
+            if parted:
+                # The first writing is the answer: the reader has all of it.
+                accumulated = shown
+                yielded_up_to = len(shown)
+            elif not found_tool:
+                start_idx = accumulated.find(TOOL_CALL_START)
+                if start_idx != -1:
+                    found_tool = True
+                    if start_idx > yielded_up_to:
+                        cut = open_fence_start(accumulated[:start_idx])
+                        pre = accumulated[
+                            yielded_up_to : max(cut, yielded_up_to)
+                        ].rstrip()
+                        if pre:
+                            yield (pre, False)
+                    yielded_up_to = max(yielded_up_to, start_idx)
         finally:
-            if backend.capabilities.manual_pooling and instance is not None:
-                await backend.release_instance(instance)
+            # A tool call ends the loop above while the model may still be
+            # writing. Close the stream HERE, before the seat or instance is
+            # given back and before the next iteration opens a stream. Left
+            # to lazy asyncgen finalization, the abandoned stream's release
+            # reached a batched seat the engine still held as live: the clear
+            # was refused and the seat was never issued again (2026-11-21,
+            # Kippa under decode_mode batched: one seat lost for good per
+            # tool call the model wrote past).
+            _close = getattr(stream, "aclose", None)
+            if _close is not None:
+                await _close()
+            seat.round_written(raw, wrote_from)
+            await seat.round_over()
+            # What the model wrote this round and how much of it the reader
+            # is given: the rest is reasoning. Logged because a thinking
+            # setting is judged by exactly this.
+            log.info(
+                "🧠 round written: %d characters, %d of them answer",
+                len(_STRUCTURAL_MARKER_RE.sub("", raw)),
+                len(accumulated),
+            )
 
         if not found_tool:
-            # No tool call — flush remaining buffer and finish
+            # No tool call — flush remaining buffer and finish. The seat goes
+            # back FIRST: what is left to send needs no seat, and a consumer
+            # is not obliged to come back for it promptly (a socket that has
+            # its answer may leave this generator suspended at its last yield
+            # until it is collected; 24 seats were held that way by 16 askers,
+            # 2026-11-25).
+            await seat.release()
+            # What was held back as a call that may yet come, and at the end
+            # is one that cannot be read, is not sent: the reader has the
+            # words before it (tools/protocol.py, unreadable_bare_call_from).
+            cut = unreadable_bare_call_from(accumulated, anywhere=json_calls)
+            if cut != -1:
+                log.warning(
+                    "⚠️ Unreadable tool call (no tags) in stream — ending without it"
+                )
+                # As written, as a readable call's is: which form a model
+                # falls into is what the reading is mended by.
+                log.info("🔧 unreadable call as written: %r", accumulated[cut:][-360:])
+                accumulated = accumulated[:cut]
             if len(accumulated) > yielded_up_to:
-                remaining = accumulated[yielded_up_to:].strip()
+                remaining = accumulated[yielded_up_to:].rstrip()
                 if remaining:
                     yield (remaining, False)
             log_interaction(
@@ -1315,18 +2294,38 @@ async def stream_tool_completion(
 
         # ── Tool call detected — execute it ──────────────────
         tc = parse_tool_call(accumulated)
-        if tc is None:
-            # Malformed — flush everything and finish
-            if len(accumulated) > yielded_up_to:
-                yield (accumulated[yielded_up_to:], False)
+        if tc is None or iteration + 1 == tools_cfg.max_iterations:
+            # A call that cannot be run: unreadable, or made in the last
+            # round, where no generation is left to read its result. The
+            # words before it have been sent; the markup never is.
+            await seat.release()  # before the last yield, as above
+            if tc is None:
+                log.warning("⚠️ Unreadable tool call in stream — ending without it")
+                log.info("🔧 unreadable call as written: %r", raw[-360:])
+            else:
+                log.warning(
+                    "⚠️ Stream tool loop hit max iterations (%d)",
+                    tools_cfg.max_iterations,
+                )
             log_interaction(
-                prompt=prompt, response=accumulated.strip(), mode="stream-tool"
+                prompt=prompt,
+                response=strip_tool_calls(accumulated),
+                mode="stream-tool",
             )
             yield ("", True)
             return
 
         log.info(
             "🔧 Stream tool call [iter %d]: %s(%s)", iteration + 1, tc.name, tc.params
+        )
+        # As the model wrote it, markers and all: which form a model falls
+        # into is what a call format is chosen by.
+        log.info("🔧 call as written: %r", raw[-360:])
+        notice_for = getattr(registry, "notice_for", None)
+        seat.times.stage(
+            "tool",
+            tool=tc.name,
+            notice=notice_for(tc.name, tc.params) if notice_for else "",
         )
         try:
             result_json = registry.execute(tc.name, tc.params)
@@ -1336,16 +2335,29 @@ async def stream_tool_completion(
             result_json = f'{{"error": "{exc}"}}'
 
         # Build next conversation turn
-        pre_call = accumulated[: accumulated.index(tc.raw_match)].strip()
+        at = accumulated.index(tc.raw_match)
+        pre_call = accumulated[:at].strip()
         assistant_msg = f"{pre_call}\n{tc.raw_match}" if pre_call else tc.raw_match
+        # The round that reads this result is the last: it is told so.
+        result_text = format_tool_result(
+            tc.name, result_json, last=iteration + 2 == tools_cfg.max_iterations
+        )
         messages.append({"role": "assistant", "content": assistant_msg})
-        messages.append(
-            {"role": "user", "content": format_tool_result(tc.name, result_json)}
+        messages.append({"role": "user", "content": result_text})
+        # The seat is built on when the stream ended by itself with the call
+        # as the last thing in the answer; otherwise it starts over. (A turn
+        # that closed a thought it never opened is not one to build on: the
+        # mark stays out of what the next round reads.)
+        await seat.next_round(
+            result_text,
+            clean=ended
+            and not marked
+            and _nothing_after_call(accumulated[at + len(tc.raw_match) :]),
+            tokenizer=tokenizer,
         )
         # Loop continues — next iteration streams the tool-augmented response
 
-    # Exhausted iterations
-    log.warning("⚠️ Stream tool loop hit max iterations (%d)", tools_cfg.max_iterations)
+    # Not reached while max_iterations >= 1 (the last round returns above).
     yield ("", True)
 
 

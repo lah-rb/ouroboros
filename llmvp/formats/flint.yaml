@@ -1,0 +1,174 @@
+# Flint format schema — Recursive Flint (40B-A2.5B)
+#
+# Reference (model card, read 2026-11-22):
+#   https://huggingface.co/RecursiveSI/flint
+#   https://huggingface.co/RecursiveSI/flint-int4-gguf   (the Q4_1 GGUF's card)
+#
+# Read out of flint-int4-q4_1.gguf (tokenizer.chat_template + the vocab) and
+# OBSERVED the same day: rendering diffed against the GGUF's own template, and
+# a raw capture of the model's stream with no stop strings (see STATUS below).
+#
+#     <|system|>{system}<|user|>{user}<|assistant|><think>…</think>{answer}
+#
+# generation prompt: "<|assistant|>" and nothing else — the model opens its
+# own <think>.
+#
+# ── WHAT IT SHARES WITH GLM-4, AND WHAT IT DOES NOT ──────────────────
+# Same role tokens (<|system|> <|user|> <|assistant|> <|observation|>), same
+# bare <think>/</think>, same absence of any turn closer: the next role token
+# is the delimiter. It is not a glm4 alias, for three reasons:
+#   * NO document prefix. GLM opens with `[gMASK]<sop>`; Flint's template
+#     emits no BOS at all and the GGUF says add_bos_token=false, so the
+#     canonical prompt starts at the first role token (`bos: ""` below, and
+#     the tokenizer adds none).
+#   * NO thinking switch in the template. GLM's generation prompt is
+#     `<|assistant|><think>` or `<|assistant|></think>`; Flint's is the bare
+#     role token, always. See THINKING below for what "off" means here.
+#   * History keeps nothing after an assistant turn — no <|endoftext|>.
+#
+# ── HOW A TURN ENDS: ON <|user|>, NOT ON EOS ─────────────────────────
+# tokenizer.ggml.eog_token_ids = [150001 <|end_of_text|>, 150003 <|user|>,
+# 150005 <|observation|>, 150018 <|developer|>]. The raw capture ended every
+# answer on <|user|> (150003) and never on <|end_of_text|> — the glm4 shape
+# that burned 83 minutes on 2026-07-29 when only EOS was declared. All four
+# are stops here: gen_stop is the EOS, <|observation|> and <|developer|> are
+# extra_gen_stops, and <|user|> / <|system|> come from the fake-turn opener
+# derivation in stop_tokens(). llama.cpp flags the same four as EOG
+# (llama_vocab_is_eog), so the engine's own end check agrees.
+#
+# ── TOKEN TYPES, CHECKED ─────────────────────────────────────────────
+#   <|begin_of_text|> 150000 · <|end_of_text|> 150001 · <|system|> 150002
+#   <|user|> 150003 · <|assistant|> 150004 · <|observation|> 150005
+#   <|developer|> 150018                                  type-3 CONTROL
+#   <think> 150006 · </think> 150007 · <tool_call> 150010 … type-4 USER_DEFINED
+# Role tokens are CONTROL, so they live in framing segments (role_tokens and
+# the generation prompt are framing by construction).
+#
+# ── STATUS: RENDERED AND OBSERVED 2026-11-22 ─────────────────────────
+#   * Rendering: system + two turns with reasoning + generation prompt,
+#     byte-identical to the GGUF's template rendered by jinja2.
+#   * Raw stream (the GGUF driven directly, the card's sampling, no stops):
+#     `<think>…</think>943<|user|>` — the model opens its own think block,
+#     closes it, answers, and ends on <|user|>.
+#   * Extraction: the FSM returns non-empty T and non-empty C on that stream.
+
+family: flint
+display_name: "Flint (Recursive)"
+
+tokens:
+  # Generic fallbacks spelling the <|role|> pattern, so
+  # render_generation_prompt — which rebuilds the assistant opener as
+  # msg_open + roles["assistant"] + msg_content and does not read
+  # role_tokens — reconstructs <|assistant|> exactly (the glm4 note).
+  msg_open: "<|"
+  msg_content: "|>"
+  msg_close: ""
+  gen_stop: "<|end_of_text|>"
+  # The two EOG tokens the fake-turn derivation cannot reach. <|observation|>
+  # is the tool reply's opener: after a tool call the model would otherwise
+  # write the tool's answer itself. <|developer|> is a turn the model must
+  # never open.
+  extra_gen_stops: ["<|observation|>", "<|developer|>"]
+  # The template renders NOTHING after a prior assistant turn.
+  history_close: ""
+  # No BOS anywhere: the template emits none and add_bos_token is false.
+  bos: ""
+
+roles:
+  system: "system"
+  user: "user"
+  assistant: "assistant"
+
+role_tokens:
+  system:
+    msg_open: "<|system|>"
+    msg_content: ""
+    msg_close: ""
+  user:
+    msg_open: "<|user|>"
+    msg_content: ""
+    msg_close: ""
+  assistant:
+    msg_open: "<|assistant|>"
+    msg_content: ""
+    msg_close: ""
+
+thinking:
+  style: inline_tags
+  open_tag: "<think>"
+  close_tag: "</think>"
+  # Opener directly against the reasoning, closer directly against the
+  # answer: `<think>{reasoning}</think>{content}` in the template.
+  open_tag_newline: false
+  # The official generation prompt is the bare role token; the model opens
+  # its own block (raw capture: <think> is the first token it emits).
+  # Prefilling the opener would be a form the template never produces.
+  open_tag_prefill_when_enabled: false
+  # ── "OFF" IS NOT IN THE TEMPLATE. IT IS MEASURED. ──────────────────
+  # Flint's template has no enable_thinking and the card documents no
+  # effort setting, so there is no official disabled form. Left alone, a
+  # thinking-off config or a `low` request would be a silent no-op: the
+  # model thinks regardless (a three-sentence rules answer cost 655 tokens,
+  # about 590 of them reasoning, 2026-11-22).
+  # What was measured instead: with an EMPTY CLOSED block prefilled —
+  # `<|assistant|><think></think>` — the model answered the same question
+  # directly in 66 tokens, with the same substance, and ended on <|user|>.
+  # That is the gemma/glm mechanic (declare the think block finished), and
+  # the closest form to the template's own history rendering of a turn
+  # whose reasoning is empty. It is one probe, not a study: treat a
+  # thinking-off Flint as an experiment and say so where it is used.
+  prefill_closed_when_disabled: true
+  # low -> the pre-closed form above; medium/high/xhigh -> the bare
+  # generation prompt (the model decides how long to think; there is no
+  # graded dial). The same gate every bimodal family declares: since the
+  # effort line it is the two points at the foot of this file (written as
+  # `gate_levels: ["medium", "high"]` on the Mac's line until the 2026-12-07
+  # sync).
+
+system_block:
+  # The template has no default system message: what the caller supplies
+  # is the whole block.
+  identity: ""
+  reasoning_prefix: ""
+  channel_directive: ""
+  template: "{persona}"
+
+traits:
+  fold_system_into_first_user: false
+  # The template knows a developer role (<|developer|>) beside system. The
+  # persona goes in the system message here, the plain reading of the
+  # template; nothing published says which of the two an agent prompt
+  # belongs in, and the harmony reflex (persona in `developer`) is what
+  # broke muse-glimmer.
+  supports_developer_role: false
+
+generation:
+  # The card's one published profile: "Flint results use temperature 1.0,
+  # top-p 0.95, and top-k 20", repeated under Recommended generation
+  # settings and in the GGUF card's llama-server line (with min-p 0).
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  repeat_penalty: 1.0
+
+turn_transition:
+  # Nothing closes an assistant turn: the stop token IS the next turn's
+  # opener (<|user|>), which the next render supplies.
+  needs_close: false
+  after_generation: ""
+
+# THE EFFORT LINE (2026-12-07, the sync with the box's line): a bimodal gate,
+# as glm4, laguna, mimo2, nemotron and qwen declare it. 0 = the pre-closed
+# form; 100 = the bare generation prompt. A request between goes to the nearer
+# point and a tie to the higher (formats/effort.py), so low (10) is off and
+# medium (50) and up think: the old gate_levels exactly. No line: the
+# template has no effort text.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+    - at: 100
+      think: true
+      line: ""

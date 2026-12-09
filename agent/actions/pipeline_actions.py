@@ -2087,15 +2087,43 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
     # authored check goes advisory and the dispute is raised, exactly as the
     # quarantine would have. Nothing is deleted; the test stays readable.
     if getattr(goal, "authored_test", None) and checks:
-        attempts = len(getattr(goal, "failed_attempts", None) or [])
+        # FIX attempts: a rejected diagnosis (§20.2) is booked on the goal so
+        # it reaches the stuck-goal escalation, but it edited nothing and is
+        # no evidence about the test.
+        attempts = sum(
+            1
+            for a in (getattr(goal, "failed_attempts", None) or [])
+            if getattr(a, "flow", "") != "diagnose_issue"
+        )
         armed = [
             c
             for c in checks
             if c.get("source") == "authored" and c.get("required", True)
         ]
-        if armed and attempts >= _AUTHORED_ATTEMPT_CEILING:
+        # RUN IT BEFORE CALLING IT RED (FIX_LIST tier_20260924 §15.1/§15.2).
+        # The ceiling used to demote on the attempt COUNT alone and write
+        # "has stayed RED" into the warning without running anything. Live
+        # 2026-09-29 the test was GREEN, and the warning's diagnosis spent 59
+        # minutes confirming that. A green test at the ceiling is not the
+        # blocker — leave it armed; the evidence states what the run showed.
+        observed = (
+            await _run_authored_checks(effects, armed)
+            if armed and attempts >= _AUTHORED_ATTEMPT_CEILING
+            else None
+        )
+        if observed is not None and observed["passed"]:
+            logger.info(
+                "goal-acceptance: authored test GREEN at the attempt ceiling "
+                "(%d fix attempts, '%s') — not demoted; the goal is blocked "
+                "elsewhere",
+                attempts,
+                goal.description[:50],
+            )
+        elif observed is not None:
+            from agent.actions.authored_test_actions import authored_test_exhibit
             from agent.persistence.models import WarningRecord
 
+            exhibit = await authored_test_exhibit(effects, goal)
             for c in armed:
                 c["required"] = False
             mission.pending_warnings.append(
@@ -2106,12 +2134,15 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
                     )[:120],
                     evidence=(
                         f"The authored regression test for "
-                        f"'{goal.description[:70]}' has stayed RED across "
-                        f"{attempts} fix attempts. The behaviour never passed "
-                        f"either, so the contradiction quarantine could not "
-                        f"fire. Either the fix is genuinely out of reach, or "
-                        f"the test cannot reach the state it asserts (e.g. it "
-                        f"drives a scenario that cannot succeed)."
+                        f"'{goal.description[:70]}' was run at the attempt "
+                        f"ceiling ({attempts} fix attempts) and did not pass:\n"
+                        f"{observed['report']}\n"
+                        f"The behaviour never passed either, so the "
+                        f"contradiction quarantine could not fire. Either the "
+                        f"fix is genuinely out of reach, or the test cannot "
+                        f"reach the state it asserts (e.g. it drives a "
+                        f"scenario that cannot succeed)."
+                        + (f"\n\n{exhibit}" if exhibit else "")
                     ),
                     prescribed_fix=(
                         "Read the test and decide which: repair the code, or "
@@ -2290,6 +2321,94 @@ _AUTHORED_QUARANTINE_K = 3
 _AUTHORED_ATTEMPT_CEILING = 4
 
 
+async def _run_authored_checks(effects, checks: list[dict]) -> dict:
+    """Run each authored check once, as acceptance would, and report it.
+
+    Returns ``{"passed": bool, "report": str}``. ``passed`` is True only when
+    every check ran and exited 0. A check that could not be run at all is NOT
+    a pass — the ceiling exists so an unrunnable or red test cannot block a
+    goal forever — but the report says it could not run rather than calling
+    it red. The output is kept whole: the warning it feeds is read by a
+    diagnosis.
+    """
+    passed = True
+    lines: list[str] = []
+    for c in checks:
+        command = str(c.get("command", "") or "")
+        if effects is None or not command:
+            passed = False
+            lines.append(f"$ {command or '(no command)'}\n(could not be run)")
+            continue
+        try:
+            res = await effects.run_command(
+                ["/bin/sh", "-c", command], timeout=int(c.get("timeout", 30) or 30)
+            )
+        except Exception as e:  # noqa: BLE001 - report, never break the gate
+            passed = False
+            lines.append(f"$ {command}\n(could not be run: {e})")
+            continue
+        rc = getattr(res, "return_code", 1)
+        out = (
+            (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+        ).strip()
+        if rc != 0:
+            passed = False
+        lines.append(f"$ {command}\nexit {rc}\n{out}".rstrip())
+    return {"passed": passed, "report": "\n\n".join(lines)}
+
+
+async def _quarantine_authored_file(effects, path: str, who: str) -> None:
+    """RELOCATE a retired authored test to .agent/quarantine/ (best-effort).
+    Left in tests/ it is harness residue wearing project clothes: it keeps
+    `pytest tests/` red in the deliverable, and scanners treat its imports as
+    project imports (a 2026-08-22 quality gate added pytest to a game's
+    runtime dependencies that way). .agent/ is excluded from staging, scans
+    and judging."""
+    if not path:
+        return
+    try:
+        await effects.makedirs(".agent/quarantine", exist_ok=True)
+        mv = await effects.run_command(
+            ["mv", path, f".agent/quarantine/{path.rsplit('/', 1)[-1]}"]
+        )
+        if getattr(mv, "return_code", 1) != 0:
+            logger.warning(
+                "%s: could not relocate quarantined test %s (left in place): %s",
+                who,
+                path,
+                str(getattr(mv, "stderr", ""))[:200],
+            )
+    except Exception as e:  # noqa: BLE001 — relocation is best-effort
+        logger.warning("%s: quarantine relocation failed for %s: %s", who, path, e)
+
+
+# What identifies WHICH assertion a pytest red stopped at: the failure site
+# (`file.py:LINE: Error`) and the first `E` line beneath it.
+_FAIL_SITE_RE = re.compile(r"(?m)^(\S+\.py:\d+): (\w+)$")
+_E_LINE_RE = re.compile(r"(?m)^E\s+(.*)$")
+
+
+def _failure_signature(output: str) -> tuple[str, str, str]:
+    """(first failing node, first failure site, first E line) of a pytest
+    run — empty strings for whatever the output lacks."""
+    nodes, _ok = _parse_pytest_output(output or "")
+    site = _FAIL_SITE_RE.search(output or "")
+    e_line = _E_LINE_RE.search(output or "")
+    return (
+        nodes[0] if nodes else "",
+        f"{site.group(1)}: {site.group(2)}" if site else "",
+        e_line.group(1).strip() if e_line else "",
+    )
+
+
+def _same_failure(red_before: str, red_after: str) -> bool:
+    """True when two reds stopped at the same node, site and message — the
+    test never reached what changed between them (FIX_LIST tier_20260924
+    §1.1: commit 6131's test was red at line 56 before and after the fix)."""
+    a, b = _failure_signature(red_before), _failure_signature(red_after)
+    return bool(a[0]) and a == b
+
+
 def _harness_red(output: str) -> bool:
     """True when a red never reached an assertion — a broken test harness.
 
@@ -2396,8 +2515,11 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
     quarantined: set[str] = set()
     advisory: set[str] = set()  # authored + already quarantined = no veto left
     harness: set[str] = set()  # red on its own setup — not a contradiction at all
+    # What each failing check printed this round, for the warning's reader.
+    printed: dict[str, str] = {}
     for row in failed:
         k = _key(row)
+        printed[k] = f"{row.get('stdout', '') or ''}\n{row.get('stderr', '') or ''}"
         # A CONTRADICTION IS AN ASSERTION THAT DISAGREES WITH THE EVALUATOR.
         # A test that never reached its assertion contradicts nothing — it is
         # red on its own harness, and counting that as evidence against the
@@ -2425,6 +2547,16 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
         if goal.acceptance_conflicts[k] >= _ACCEPTANCE_DISARM_K:
             disarmed.add(k)
 
+    if harness or quarantined:
+        # Read the test BEFORE it is moved: the diagnosis this warning opens
+        # cannot trace into .agent/, and without the source it guessed (§1.4).
+        from agent.actions.authored_test_actions import authored_test_exhibit
+
+        exhibits = {
+            k: await authored_test_exhibit(effects, goal, printed.get(k, ""))
+            for k in (harness | quarantined)
+        }
+
     if harness:
         from agent.persistence.models import WarningRecord
 
@@ -2443,6 +2575,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
                         f"the test changes the working directory and the "
                         f"program then cannot find its own data files. "
                         f"Command: {k[:200]}."
+                        + (f"\n\n{exhibits[k]}" if exhibits.get(k) else "")
                     ),
                     prescribed_fix=(
                         "Repair the TEST, not the code: the behaviour it "
@@ -2484,6 +2617,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
                         f"Either the test asserts something the code no longer "
                         f"owes, or the behaviour is passing for the wrong "
                         f"reason and the evaluator is being fooled."
+                        + (f"\n\n{exhibits[k]}" if exhibits.get(k) else "")
                     ),
                     prescribed_fix=(
                         "Read the test and decide which side is wrong: correct "
@@ -2504,29 +2638,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
             # .agent/ is already excluded from staging, scans, and judging,
             # and the pending warning above names the new location.
             _qpath = str((getattr(goal, "authored_test", None) or {}).get("path") or "")
-            if _qpath:
-                try:
-                    await effects.makedirs(".agent/quarantine", exist_ok=True)
-                    _mv = await effects.run_command(
-                        [
-                            "mv",
-                            _qpath,
-                            f".agent/quarantine/{_qpath.rsplit('/', 1)[-1]}",
-                        ]
-                    )
-                    if getattr(_mv, "return_code", 1) != 0:
-                        logger.warning(
-                            "reconcile: could not relocate quarantined test "
-                            "%s (left in place): %s",
-                            _qpath,
-                            str(getattr(_mv, "stderr", ""))[:200],
-                        )
-                except Exception as _e:  # noqa: BLE001 — relocation is best-effort
-                    logger.warning(
-                        "reconcile: quarantine relocation failed for %s: %s",
-                        _qpath,
-                        _e,
-                    )
+            await _quarantine_authored_file(effects, _qpath, "reconcile")
             logger.warning(
                 "reconcile: QUARANTINED authored test on '%s' after %d "
                 "behaviour contradictions",

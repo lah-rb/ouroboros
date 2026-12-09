@@ -408,8 +408,8 @@ wheels = [
 
 [[package]]
 name = "llama-cpp-python"
-version = "0.4.2"
-source = { git = "https://github.com/JamePeng/llama-cpp-python.git?rev=528cf248#528cf248460b49312597db98eb4f4e74a73214b8" }
+version = "0.4.8"
+source = { git = "https://github.com/JamePeng/llama-cpp-python.git?rev=ef94af52#ef94af52be6d1d9ab22a5905eec1aec9d411de30" }
 dependencies = [
     { name = "diskcache" },
     { name = "jinja2" },
@@ -453,7 +453,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.128.0" },
     { name = "gguf", specifier = ">=0.10.0" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "llama-cpp-python", git = "https://github.com/JamePeng/llama-cpp-python.git?rev=528cf248" },
+    { name = "llama-cpp-python", git = "https://github.com/JamePeng/llama-cpp-python.git?rev=ef94af52" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "psutil", specifier = ">=7.2.2" },
     { name = "pydantic", specifier = ">=2.12.5" },

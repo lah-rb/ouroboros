@@ -131,7 +131,9 @@ interact: #FlowDefinition & {
 					{condition: "true", transition: "flush_transient_failure"},
 				]
 			}
-			publishes: ["headline"]
+			// summary rides to the report compiler verbatim (FIX_LIST
+			// tier_20260924 §2.1): the verdict IS the report.
+			publishes: ["headline", "summary"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -491,7 +493,11 @@ interact: #FlowDefinition & {
 				response: schema_id: "evaluation"
 				transitions: {
 					default:   "parse_evaluation"
-					no_answer: "flush_transient_failure"
+					// Through the close, never straight to flush (FIX_LIST
+					// tier_20260924 §11.2): a lost verdict left the tester's
+					// session open on this edge 24 times, and the seat it held
+					// cost the next two stateless calls 180 s each.
+					no_answer: "end_eval_session_failure"
 				}
 				config: temperature: "t*0.4"
 				retries: 3
@@ -595,7 +601,11 @@ interact: #FlowDefinition & {
 				response: schema_id: "evaluation"
 				transitions: {
 					default:   "parse_evaluation"
-					no_answer: "flush_transient_failure"
+					// Through the close, never straight to flush (FIX_LIST
+					// tier_20260924 §11.2): a lost verdict left the tester's
+					// session open on this edge 24 times, and the seat it held
+					// cost the next two stateless calls 180 s each.
+					no_answer: "end_eval_session_failure"
 				}
 				// Bumped from t*0.2 — see Site #7 record: over-rigid charter
 				// adherence at low temp, need flexibility to weight "objective
@@ -648,7 +658,9 @@ interact: #FlowDefinition & {
 					{condition: "true", transition: "end_eval_session_failure"},
 				]
 			}
-			publishes: ["headline"]
+			// summary rides to the report compiler verbatim (FIX_LIST
+			// tier_20260924 §2.1): the verdict IS the report.
+			publishes: ["headline", "summary"]
 		}
 
 		// Behavior refutes an acceptance check (goal_met=true but a required
@@ -776,7 +788,7 @@ interact: #FlowDefinition & {
 		compile_report_success: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize successful interaction for goal report"
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline"]
+			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary"]
 			params: {
 				flow_name: "interact"
 				status:    "success"
@@ -794,7 +806,10 @@ interact: #FlowDefinition & {
 			// acceptance_vetoed (2026-08-07): behaviour passed, replay check
 			// failed — LOAD-BEARING declaration; the sweep reads it off the
 			// report to dispatch a retest instead of a diagnosis.
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "acceptance_vetoed"]
+			// summary + headline: the evaluator's verdict, verbatim. inference_error:
+			// why the evaluation turn had NO answer (§6.1) — the report names it
+			// as a lost verdict and the sweep retests instead of diagnosing.
+			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"

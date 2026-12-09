@@ -1003,6 +1003,16 @@ class SessionManager:
             if _hold:
                 gen_kwargs["think_hold"] = _hold
 
+            # Think-shut, its mirror: when THIS turn's genprompt opens no
+            # thought on a family that declares the ban, the close tag cannot
+            # be sampled until the model opens one. See
+            # inference/think_shut.py; no-op for every other family/level.
+            from inference.think_shut import resolve_think_shut_kwargs
+
+            _shut = resolve_think_shut_kwargs(renderer, get_cached_tokenizer(), effort)
+            if _shut:
+                gen_kwargs["think_shut"] = _shut
+
             # We already hold this turn's generation guard — the wrapper's
             # own guard entry must only balance the counter, not re-wait
             # the scaling gate (deadlock against a draining scaler).

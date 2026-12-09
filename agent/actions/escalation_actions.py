@@ -106,6 +106,7 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"session_started": False},
             observations="No effects interface — cannot start escalation",
+            context_updates={"escalation_started": False},
         )
     try:
         session_id = await effects.start_inference_session(
@@ -113,9 +114,14 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
         )
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to start escalation session: %s", e)
+        # escalation_started: False is the POSITIVE signal that no session
+        # ever opened (FIX_LIST tier_20260924 §11.1) — the invoker un-books
+        # an escalation that never ran. A crash later in the loop publishes
+        # nothing, and stays booked.
         return StepOutput(
             result={"session_started": False},
             observations=f"Failed to start escalation session: {e}",
+            context_updates={"escalation_started": False},
         )
 
     inputs = step_input.inputs or {}
@@ -174,6 +180,7 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
     updates: dict = {
         "inference_session_id": session_id,
         "escalation_session_id": session_id,
+        "escalation_started": True,
         "escalation_turn": 0,
         "escalation_corrections": 0,
         "escalation_files": [],

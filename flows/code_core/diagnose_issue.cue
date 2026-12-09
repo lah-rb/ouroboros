@@ -66,6 +66,12 @@ diagnose_issue: #FlowDefinition & {
 		"""
 
 	context_tier: "flow_directive"
+
+	// THE SESSION'S ONE ENGINE GUARD, stated once. Every lap in the
+	// session — a trace, a correction, a re-asked conclusion, a trace by
+	// the test author — counts toward it; check_budget and author_budget
+	// both read it, so the two loops cannot drift apart.
+	_engine_guard: "context.investigation_turn + context.get('trace_corrections', 0) >= 55"
 	returns: {
 		root_cause:        {type: "string", from: "context.diagnosis.root_cause", optional: true}
 		fix_task_created:  {type: "bool",   from: "context.fix_task_created",     optional: true}
@@ -127,7 +133,10 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "start_session"},
 				]
 			}
-			publishes: ["mission", "search_brief", "expected_outcome", "force_consult"]
+			// escalation_prior: the goal's counters before this gate booked the
+			// escalation — restored by store_search_findings when the escalation
+			// never started (§11.1).
+			publishes: ["mission", "search_brief", "expected_outcome", "force_consult", "escalation_prior"]
 		}
 
 		do_escalate: #StepDefinition & {
@@ -149,7 +158,7 @@ diagnose_issue: #FlowDefinition & {
 			// nothing in diagnose consumes it (the escalation's edits show up
 			// in the traced code itself), and an unconsumed publish is lint
 			// noise. The summary is the contract.
-			publishes: ["escalation_summary"]
+			publishes: ["escalation_summary", "escalation_started"]
 		}
 
 		store_search_findings: #StepDefinition & {
@@ -157,7 +166,7 @@ diagnose_issue: #FlowDefinition & {
 			description: "Store the escalation summary on the goal (freshest wins)"
 			context: {
 				required: ["mission"]
-				optional: ["escalation_summary", "research_summary"]
+				optional: ["escalation_summary", "research_summary", "escalation_started", "escalation_prior"]
 			}
 			resolver: {
 				type: "rule"
@@ -192,7 +201,7 @@ diagnose_issue: #FlowDefinition & {
 			// traced_symbols mirrors investigation_turn: seed it here so the
 			// initial [] is in the accumulator from turn 0, the gate reads a
 			// real (growing) list, and the conclude recap shows the full trail.
-			publishes: ["diagnosis_session_id", "inference_session_id", "investigation_turn", "traced_symbols"]
+			publishes: ["diagnosis_session_id", "inference_session_id", "investigation_turn", "traced_symbols", "unresolved_symbols"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -346,6 +355,9 @@ diagnose_issue: #FlowDefinition & {
 					// action reads 0 every turn, the guard never sees the
 					// correction laps, and an invalid-target loop runs to the
 					// max-step crash.
+					// Names the project does not define (§20.1): refused on a
+					// repeat, never entered into traced_symbols.
+					"unresolved_symbols",
 					"trace_corrections",
 					"file_context",
 					"working_directory",
@@ -360,7 +372,7 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["investigation_turn", "traced_symbols", "trace_corrections"]
+			publishes: ["investigation_turn", "traced_symbols", "unresolved_symbols", "trace_corrections"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -395,7 +407,7 @@ diagnose_issue: #FlowDefinition & {
 					// instead of dying as a failed sub-flow. Corrections
 					// count here too (2026-09-26, replacing their own cap
 					// of 8): a lap is a lap.
-					{condition: "context.investigation_turn + context.get('trace_corrections', 0) >= 55", transition: "conclude"},
+					{condition: _engine_guard, transition: "conclude"},
 					{condition: "true", transition:                  "investigate"},
 				]
 			}
@@ -438,6 +450,12 @@ diagnose_issue: #FlowDefinition & {
 				required: ["diagnosis_session_id"]
 				optional: [
 					"investigation_turn", "traced_symbols",
+					// §20.1: persisted onto the goal as diagnosis_unresolved.
+					"unresolved_symbols",
+					// §16.6/§20.2: the names this session's conclusions were
+					// already refuted for — a missing symbol named twice ends
+					// the round; a passing test shown once is not shown again.
+					"conclusion_refuted",
 					// The investigate turn's full response object. When it
 					// carries choice=="conclude" with usable diagnosis
 					// fields, the action records THAT payload and skips its
@@ -454,6 +472,14 @@ diagnose_issue: #FlowDefinition & {
 					// correction injection names the missing keys and the
 					// session resumes (uncapped, so the retry is cheap and
 					// in-vocabulary).
+					// The same missing target named again after being told is not
+					// a diagnosis: the round ends failed with the reason
+					// (bail_reason), the sweep books it as an attempt and
+					// re-diagnoses from the play-test (§11.3).
+					{condition: "result.conclusion_rejected == true", transition: "end_session_failure"},
+					// A refuted conclusion is re-asked THROUGH the budget gate: a
+					// re-ask is a lap, bounded by the one engine guard.
+					{condition: "result.conclusion_refuted == true", transition: "check_budget"},
 					{condition: "result.payload_incomplete == true", transition: "investigate"},
 					// Diagnosis ready — widen by pattern before closing.
 					{condition: "true", transition: "systemic_scan"},
@@ -484,6 +510,14 @@ diagnose_issue: #FlowDefinition & {
 				// recommended_flow == "retest". LOAD-BEARING — undeclared,
 				// _build_step_input filters it out before compile_diagnosis.
 				"test_guidance",
+				// §16.6/§20.2: what was already refuted; why a rejected
+				// conclusion ended the round (read by compile_report_failure);
+				// and a test contradiction the model stood by (read by
+				// compile_report_done).
+				"conclusion_refuted", "bail_reason", "conclusion_rejected",
+				"diagnosis_contradiction",
+				// A refuted target joins the not-in-this-project names (§20.1).
+				"unresolved_symbols",
 			]
 		}
 
@@ -552,11 +586,110 @@ diagnose_issue: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.should_author == true", transition: "author_test"},
+					{condition: "result.should_author == true", transition: "author_prepare"},
 					{condition: "true", transition: "end_session"},
 				]
 			}
 			publishes: ["author_test_brief"]
+		}
+
+		// The author may READ before it writes (FIX_LIST tier_20260924 §1.2).
+		// The authoring turn used to be one shot with no way to look anything
+		// up: a helper the traced code called had been seen only as a
+		// signature, the author guessed what it did ("_clean_target doesn't
+		// lower. So target in name true"), and the test asserted the guess —
+		// red before the fix and red after it, at the same line, vetoing a
+		// working feature for three rounds. Same menu as the investigation:
+		// trace a symbol, or go on and write.
+		//
+		// The arm's invariant holds: every exit of these three steps leads to
+		// author_test (a mute model goes straight there), and the loop is
+		// bounded by the session's one engine guard.
+		author_prepare: #StepDefinition & {
+			action:      "inference"
+			description: "Before writing the regression test: trace what it needs, or write"
+			context: {
+				required: ["diagnosis_session_id"]
+				optional: ["investigation_turn"]
+			}
+			turn: #Turn & {
+				response_shape: "menu_compound"
+				sections: [
+					{type: "role", template:        "personas/diagnose_issue"},
+					{type: "instruction", template: "diagnose_issue/author_prepare_instruction"},
+					{type: "options"},
+					{type: "envelope"},
+				]
+				response: {
+					options: {
+						trace: #MenuOption & {
+							key:         "trace"
+							description: "Read a symbol's body and every place it's called from"
+							arg: {
+								name:        "symbol_ref"
+								description: "file:symbol — e.g. parser.py:CommandParser._normalize"
+							}
+						}
+						write: #MenuOption & {
+							key:         "write"
+							description: "I have read what the test needs — ask me for the test"
+						}
+					}
+					// The SAME selection key as investigate, so execute_symbol_trace
+					// reads its argument from the same place.
+					publish_selection: "investigation_choice"
+				}
+				transitions: {
+					options: {
+						trace: "author_trace"
+						write: "author_test"
+					}
+					default:   "author_test"
+					no_answer: "author_test"
+				}
+				// EFFORT 10: which symbol to read, or go on — a menu pick.
+				config: effort:      10
+				config: temperature: "t*0.3"
+				retries: 2
+			}
+		}
+
+		author_trace: #StepDefinition & {
+			action:      "execute_symbol_trace"
+			description: "Trace the symbol the test author asked for; queue its body for the next turn"
+			context: {
+				required: ["diagnosis_session_id"]
+				optional: [
+					"investigation_choice_arg",
+					"investigation_turn",
+					"traced_symbols",
+					"unresolved_symbols",
+					"trace_corrections",
+					"file_context",
+					"working_directory",
+				]
+			}
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "author_budget"}]
+			}
+			publishes: ["investigation_turn", "traced_symbols", "unresolved_symbols", "trace_corrections"]
+		}
+
+		author_budget: #StepDefinition & {
+			action:      "noop"
+			description: "Back to the author's menu, or on to the test at the engine guard"
+			context: {
+				required: ["investigation_turn"]
+				optional: ["trace_corrections"]
+			}
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: _engine_guard, transition: "author_test"},
+					{condition: "true", transition:       "author_prepare"},
+				]
+			}
 		}
 
 		author_test: #StepDefinition & {
@@ -638,7 +771,7 @@ diagnose_issue: #FlowDefinition & {
 		compile_report_done: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize diagnosis for goal report"
-			context: optional: ["diagnosis", "diagnosis_text", "fix_task_created"]
+			context: optional: ["diagnosis", "diagnosis_text", "fix_task_created", "diagnosis_contradiction"]
 			params: {
 				flow_name: "diagnose_issue"
 				status:    "diagnosed"
@@ -653,7 +786,7 @@ diagnose_issue: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed diagnosis for goal report"
-			context: optional: ["diagnosis_text"]
+			context: optional: ["diagnosis_text", "bail_reason", "conclusion_rejected", "target_file", "target_symbol"]
 			params: {
 				flow_name: "diagnose_issue"
 				status:    "failed"

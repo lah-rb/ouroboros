@@ -41,6 +41,12 @@
 # attention class — it decides `swa_full` (step 4), and nothing else will tell
 # you: SWA/iSWA (gpt-oss, gemma, laguna) NEED swa_full for any pinned prefix;
 # MLA (glm) and dense (hy3) do not and are correct without it.
+# The formula can also be SHORT. A looped arch (inkling2_loop: 24 layers of
+# weights, the middle 12 run three times) keeps a cache per layer
+# APPLICATION, not per layer of weights: the headers gave 96 KiB/token and
+# the first boot allocated 192 (2026-11-22). Read the `llama_kv_cache: size`
+# lines of that boot and state kv_bytes_per_token_measured before trusting
+# the preflight on any arch the reader has not seen.
 #
 # ── 2. WEB-SEARCH THE MODEL CARD. THIS IS THE STEP THAT GETS SKIPPED ──
 # Look up the vendor/community sampling profile before the first run, and put
@@ -583,6 +589,20 @@ app:
   # [O] Type: int — seconds `--backend` waits for the pool to be ready.
   # Default: 120
   backend_timeout: 120
+  # [O] Type: bool — the public face (api/public_face.py), for a server that
+  # anyone can reach. The schema then holds ONLY health, completion and
+  # streamCompletion; a completion takes a prompt and nothing else (budget
+  # and temperature are the generation defaults). No mutations, so no model
+  # swap/load/unload, no sessions, no vision, no raw completion; no
+  # per-request max_tokens, grammar, static prefix or model. Introspection is
+  # off whatever graphql.introspection_enabled says, and the GraphQL IDE,
+  # queries over GET and FastAPI's /docs are not served. Cannot be combined
+  # with openai_shim (refused at load). Default: false
+  public: false
+  # [O] Type: int — longest prompt, in characters, the public face reads; a
+  # longer one is refused before it is tokenized. Only consulted when
+  # public is true. Default: 48000
+  public_prompt_chars: 48000
 
 # -----------------------------------------------------------------------------
 # GRAPHQL SECURITY - query limits (all [O])
@@ -718,6 +738,24 @@ model:
   # pairs with swa_full to bound memory on unified-memory (Metal) hardware.
   # Required for decode_mode: batched. Default: false
   kv_unified: true
+  # [O] Type: bool | null — how attention reads the unified cache when several
+  # sequences write in one pass (llama.cpp's "kv_rows"). null: llama.cpp's
+  # default, one attention slice a sequence. false: one attention over the
+  # whole cache for every row of the pass (sets LLAMA_KV_ROWS_DISABLE before
+  # the context is made). true: the default, and the switch is cleared if
+  # the environment had it. Turn it off for many seats sharing a long head
+  # and writing a few rows a step: a backend picks its attention kernel by
+  # the rows in a slice (ggml-metal's few-query kernel under 20), so a slice
+  # a sequence keeps every writer on the slow one. Then measure
+  # speculative_scheme again (dev/draft_scheme.py). Default: null
+  kv_rows: null
+  # [O] Type: map of str to bool | int | float | str | null — GGUF metadata
+  # the model is loaded with, over the file's own (llama.cpp's kv_overrides),
+  # at every load: the backend's instance and the tokenizer. For metadata
+  # naming something this llama.cpp does not know yet, when it is known under
+  # another name and shown to be the same: Qwen 4's tokenizer.ggml.pre
+  # "qwen4" is read as "qwen35" (configs/qwen4-35b-a3). Default: null
+  kv_overrides: null
   # [O] Type: str — flash attention: "auto" | "on" | "off". Default: "auto"
   flash_attn_type: "auto"
   # [O] Type: int — logical prefill batch. Default: 2048 (the known-good
@@ -749,11 +787,21 @@ model:
   # stream per step; the target verifies them in the same batch (lossless in
   # distribution). The drafter loads with the TARGET's placement (it borrows
   # the target's output weight) and keeps a KV cache the size of the target's
-  # cell count. Costs ~15% prefill. Unset/null = plain decoding.
+  # cell count. Costs ~15% prefill. Unset/null = plain decoding. With
+  # hybrid_batched the target also keeps a rollback ring (see there).
   # speculative_type: dflash                 # [O] null | "dflash"
   # speculative_draft_model: /path/to/dflash-kquant.gguf  # [O] required with dflash
   # speculative_n_max: 3                     # [O] int >= 1, default 3 (measured best)
   # speculative_draft_cache_type: q8_0       # [O] f16 | q8_0 | q4_0 | bf16 | f32, default q8_0
+  # speculative_draft_kv_overrides: null     # [O] map | null: GGUF metadata over the drafter
+  #                                          #     file's own, as kv_overrides is for the model
+  #                                          #     (Qwen 4's drafter: tokenizer.ggml.pre "qwen35")
+  # speculative_max_streams: 4               # [O] int >= 1 | null: draft only while at most
+  #                                          #     this many streams write in a step (decided each step)
+  # speculative_scheme: [4, 3, 1, 1]         # [O] list of int 0..speculative_n_max | null: drafts a
+  #                                          #     stream when 1, 2, 3 ... streams write in the step;
+  #                                          #     0 or past the end = plain. Replaces max_streams.
+  #                                          #     Measure it per machine: dev/draft_scheme.py
 
   # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
   # [O] Which binding loads the model. "fork": the JamePeng llama-cpp-python
@@ -1017,14 +1065,17 @@ model:
   # [O] Type: bool — decode_mode: batched on a HYBRID / recurrent model
   # (qwen3-next, the qwen3.5/3.8 GDN line) in the restricted memory profile:
   # whole-seq fork / append / clear seats, N streams per step; windowing,
-  # head splices, partial flow pins and speculative drafts refused; sessions
-  # full-replay; no snapshot / flow / reasoning band. Needs decode_mode:
-  # batched + kv_unified (not the resident stack). Probed on CPU, CUDA and
-  # Metal (dev/hybrid_seq_ops_probe.py). Since 2026-12-01 it also serves a
-  # sliding-window model on WINDOWED caches (swa_full: false; cache_strategy:
-  # windowed_batched): the pressure rewind checks the window, and the seq map adds
-  # reserve ids for the pinned heads' out-of-window cells
-  # (dev/llama_bindings/RESULTS.md, M3d). Default: false
+  # head splices and partial flow pins refused; sessions full-replay; no
+  # snapshot / flow / reasoning band. Needs decode_mode: batched + kv_unified
+  # (not the resident stack). Probed on CPU, CUDA and Metal
+  # (dev/hybrid_seq_ops_probe.py). A DFlash drafter (speculative_type) works
+  # on the architectures whose recurrent state keeps a rollback ring (the
+  # qwen35 line): the context is then asked for speculative_n_max + 1
+  # snapshots a sequence (dev/rs_rollback_probe.py). Since 2026-12-01 the
+  # profile also serves a sliding-window model on WINDOWED caches (swa_full:
+  # false; cache_strategy: windowed_batched): the pressure rewind checks the
+  # window, and the seq map adds reserve ids for the pinned heads'
+  # out-of-window cells (dev/llama_bindings/RESULTS.md, M3d). Default: false
   hybrid_batched: false
   # [O] Type: bool — the legacy, resident-only spelling of
   # strip_prior_reasoning (below), kept as an alias: strip_prior_reasoning
@@ -1085,6 +1136,13 @@ model:
   # listener path; streams retire RETRIABLE — same client recovery as KV
   # eviction), then the context rebuilds in-process (~7s). Default: 0.0
   context_refresh_drain_s: 300.0
+  # [O] Type: float — quiet period in seconds before either trigger may fire:
+  # no request arrived and the pool not seen busy for this long. 0 = none
+  # (the triggers fire as soon as they are met; right for long missions).
+  # >0 puts the rebuild in a lull, never while busy and never just after the
+  # first question of a session, for servers whose static head is slow to
+  # pin again (Kippa: about two minutes). Default: 0.0
+  context_refresh_quiet_s: 0.0
 
 # -----------------------------------------------------------------------------
 # PROMPT - persona / developer instructions
@@ -1198,6 +1256,19 @@ knowledge:
   tokens_bin: "data/model-name.tokens.bin"
   # [M] Type: int — token budget for the static stream
   token_limit: 4096
+  # [O] Type: bool — images in the static head (default false). A persona
+  # marks an image with a comment tag: `![alt](path)<!-- vision -->` (the
+  # Markdown image it follows) or `<!-- vision: path -->` (lines after the
+  # path are a caption shown before the image); paths are relative to the
+  # persona file. true: each tagged image is read by model.mmproj_path and
+  # evaluated into the pinned head at warmup, so every seat forks a head
+  # that holds it (needs decode_mode: batched; give opaque PNG or JPEG, an
+  # alpha channel is dropped, not composited). false: the tags are removed,
+  # captions and all, and the head is its text alone.
+  images: false
+  # [O] Type: int — the projector's token budget per head image (mtmd
+  # image_max_tokens); omit for the projector's default
+  image_max_tokens: 1024
 
 # -----------------------------------------------------------------------------
 # RESOURCES - concurrency architecture
@@ -1222,6 +1293,16 @@ resources:
   # latency while a long prompt joins; higher = faster prompt ingestion.
   # null => model.n_batch.
   batched_prefill_chunk: null
+  # [O] Type: bool — batched pool accounting. A seat is a FORK of a pinned
+  # head, and under kv_unified a fork shares the head's cells; admission
+  # nevertheless counts every seat at its full length, head included. Exact
+  # for a short head under long generations; N times too much for a long
+  # head under short answers (a 21.6k-token knowledge head: 53,248 cells
+  # admitted two streams, 24 forks decode in 32,768). true counts each
+  # pinned head once and each seat by what lies beyond its fork, so size
+  # n_ctx as head + seats x (question + answer budget) + two batches.
+  # Default: false (the counting existing configs were tuned against).
+  count_shared_head_once: false
   # [O] Type: Optional[int] — JIT pool scaling limit. null = pre-allocate
   # all slots at startup.
   jit_concurrency_limit: null
@@ -1264,6 +1345,19 @@ personas: {}
 tools:
   enabled: false      # [O] bool, default false
   max_iterations: 3   # [O] int, default 3
+  # [O] "markup" | "json", default "markup" — how the model is asked to write
+  # a tool call, and how leniently one is read. markup: the object inside
+  # <tool_call> tags in the answer. json: the same object as fenced JSON and
+  # nothing else (what Ouroboros's own JSON prompts ask for, and what local
+  # models fall into unasked); a JSON object naming a registered tool is then
+  # a call wherever it starts a line. A call written the other way is read
+  # under either setting.
+  call_format: "markup"
+  # [O] bool, default false — let the tools add a line of their own under the
+  # user's question before the model reads it: what a tool sees in the
+  # question at a glance (the card tools: `card_match: {"cards": ["<title>", ...]}`, the
+  # cards the question names in full). The persona must say what the line is.
+  question_notes: false
 
 # -----------------------------------------------------------------------------
 # LOGGING - interaction logging (all [O])

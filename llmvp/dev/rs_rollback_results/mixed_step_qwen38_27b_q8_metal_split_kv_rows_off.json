@@ -1,0 +1,26 @@
+{
+ "args": {
+  "model": "Qwen3.8-27B-Q8_0.gguf",
+  "out": "mixed_step_qwen38_27b_q8_metal_split_kv_rows_off.json",
+  "steps": 200,
+  "seed": 1,
+  "mode": "split",
+  "block": 3,
+  "check": 0.35
+ },
+ "stats": {
+  "steps": 200,
+  "cuts": 1284,
+  "refused": 0,
+  "refused_after_mixed": 0,
+  "checked": 1143,
+  "checked_after_cut_in_mixed": 1141,
+  "wrong": 0,
+  "largest_difference_right": 0.012800216674804688,
+  "seconds": 483.9
+ },
+ "events": [],
+ "environment": {
+  "LLAMA_KV_ROWS_DISABLE": "1"
+ }
+}

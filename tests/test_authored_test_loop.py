@@ -625,6 +625,35 @@ async def test_an_uncompilable_candidate_is_dropped_before_it_ever_runs():
 
 
 @pytest.mark.asyncio
+async def test_a_trace_still_queued_is_delivered_with_the_authoring_prompt():
+    """The engine guard can route from the author's last trace straight to
+    this step. A custom action's session call does not drain the injection
+    queue the way a turn step does, so the body the author asked to read
+    would be lost at exactly the moment it was needed."""
+    goal = _goal()
+    m = _mission(goal)
+    fx = _probe_effects([(1, RED_OUT), (1, RED_OUT)], m)
+    body = "=== parser.py:CommandParser._normalize ===\n    return raw.strip().lower()"
+
+    out = await action_author_regression_test(
+        _si(
+            fx,
+            {
+                "diagnosis_session_id": "s1",
+                "author_test_brief": {"suggested_path": TEST_PATH},
+                "session_injections": [body],
+            },
+        )
+    )
+
+    first = fx.calls_to("session_inference")[0].args["prompt"]
+    # The trace leads, and the authoring prompt follows it in the same turn.
+    assert first.startswith(body + "\n\n")
+    assert first[len(body) :].strip()
+    assert out.context_updates["session_injections"] == []  # not replayed later
+
+
+@pytest.mark.asyncio
 async def test_a_vacuous_candidate_gets_one_repair_turn_then_is_dropped():
     goal = _goal()
     m = _mission(goal)
@@ -947,6 +976,61 @@ class TestTheArmCanNeverBlockTheFix:
         assert rules[0]["condition"] == "true"
         assert rules[0]["transition"] == "end_session"
 
+    # ── the author may read before it writes (FIX_LIST tier_20260924 §1.2) ──
+    #
+    # Author turn 6029 had seen `CommandParser._normalize` — the one place the
+    # parser lowercases its input — only as a signature under "Other symbols
+    # in the same file", and no way to look: "_clean_target doesn't lower. So
+    # target in name true". The test asserted the guess. Now the gate leads to
+    # a trace-or-write menu, the same shape as the investigation's.
+
+    def test_the_gate_leads_to_the_authors_menu(self, diagnose):
+        rules = diagnose["steps"]["author_test_gate"]["resolver"]["rules"]
+        assert rules[0]["transition"] == "author_prepare"
+        menu = diagnose["steps"]["author_prepare"]["turn"]
+        assert set(menu["response"]["options"]) == {"trace", "write"}
+        # Same selection key as investigate: execute_symbol_trace reads its
+        # argument from the same place whichever menu asked.
+        assert menu["response"]["publish_selection"] == "investigation_choice"
+        assert diagnose["steps"]["author_trace"]["action"] == "execute_symbol_trace"
+
+    def test_every_way_out_of_the_authors_menu_leads_to_the_test(self, diagnose):
+        """THE INVARIANT, extended to the new steps: with author_test taken
+        out of the graph, the menu loop can reach nothing — no path gets to
+        end_session or the fix dispatch without passing through it. A model
+        that answers nothing goes straight on to write."""
+        steps = diagnose["steps"]
+        transitions = steps["author_prepare"]["turn"]["transitions"]
+        assert transitions["no_answer"] == "author_test"
+        assert transitions["default"] == "author_test"
+
+        def successors(step):
+            out = {
+                r["transition"] for r in (step.get("resolver") or {}).get("rules") or []
+            }
+            t = (step.get("turn") or {}).get("transitions") or {}
+            out |= {t.get("default"), t.get("no_answer")} | set(
+                (t.get("options") or {}).values()
+            )
+            return {x for x in out if x}
+
+        seen, frontier = set(), ["author_prepare"]
+        while frontier:
+            name = frontier.pop()
+            if name in seen or name == "author_test":
+                continue
+            seen.add(name)
+            frontier.extend(successors(steps[name]))
+        assert seen == {"author_prepare", "author_trace", "author_budget"}
+
+    def test_the_authors_traces_are_laps_under_the_sessions_one_guard(self, diagnose):
+        """No count of its own: author_budget reads the very condition
+        check_budget does, and at the guard it goes on to write."""
+        guard = diagnose["steps"]["check_budget"]["resolver"]["rules"][0]["condition"]
+        rules = diagnose["steps"]["author_budget"]["resolver"]["rules"]
+        assert rules[0] == {"condition": guard, "transition": "author_test"}
+        assert rules[1] == {"condition": "true", "transition": "author_prepare"}
+
     def test_the_arm_publishes_nothing(self, diagnose):
         """In particular not files_changed — a test file is not a product edit
         and must not arm regression_dirty."""
@@ -1071,6 +1155,11 @@ def test_the_parser_never_mistakes_the_json_header_for_the_test_body():
 # ══════════════════════════════════════════════════════════════════════
 
 
+# What the ceiling runs: the authored check's own command, through the shell.
+_CEILING_RUN = f"/bin/sh -c {TEST_CMD}"
+_RED = _cmd(1, "FAILED tests/test_quit_saves.py::test_quit_saves - AssertionError")
+
+
 def _armed_goal(attempts: int) -> GoalRecord:
     from agent.persistence.models import FailedAttempt
 
@@ -1109,7 +1198,7 @@ async def test_an_unsatisfiable_test_is_demoted_on_effort_not_only_contradiction
 
     goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
     m = _mission(goal)
-    fx = MockEffects(mission=m)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
 
     out = await action_gate_goal_acceptance(_si(fx))
 
@@ -1120,15 +1209,22 @@ async def test_an_unsatisfiable_test_is_demoted_on_effort_not_only_contradiction
     warn = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
     assert warn, "the dispute must reach a reader"
     assert "cannot reach the state it asserts" in warn[0].evidence
+    # §15.2: the evidence is what the run showed, not an inference from a count.
+    assert "exit 1" in warn[0].evidence and "AssertionError" in warn[0].evidence
 
 
 @pytest.mark.asyncio
-async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
+async def test_a_green_authored_test_is_not_demoted_at_the_ceiling():
+    """FIX_LIST tier_20260924 §15.1. The ceiling demoted on the attempt COUNT
+    and wrote "has stayed RED" without running the test. Live 2026-09-29 the
+    test was GREEN, and the authored_test_unsatisfied warning's diagnosis
+    spent 59 minutes confirming it. A green test is not what blocks the goal,
+    so it stays armed and no warning is raised."""
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 
-    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING - 1)
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
     m = _mission(goal)
-    fx = MockEffects(mission=m)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _cmd(0, "1 passed")})
 
     await action_gate_goal_acceptance(_si(fx))
 
@@ -1137,12 +1233,108 @@ async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
 
 
 @pytest.mark.asyncio
+async def test_the_quarantine_warning_carries_the_test_and_its_failure():
+    """FIX_LIST tier_20260924 §1.4. The warning is the whole of what the
+    follow-up diagnosis is given, and it used to be two sentences about a
+    file that had just been moved where a trace cannot reach. That diagnosis
+    (6887) invented the assertion. The source is read BEFORE the move, and
+    the failing output of the round rides with it."""
+    source = "def test_quit_writes_save():\n    assert saved() == 'look'\n"
+    failure = (
+        "tests/test_quit_saves.py:2: AssertionError\n"
+        "E   assert 'examine' == 'look'\n1 failed"
+    )
+    check = {
+        "command": TEST_CMD,
+        "name": "authored regression test",
+        "required": True,
+        "source": "authored",
+    }
+    goal = _goal(
+        acceptance_checks=[check],
+        authored_test={"path": TEST_PATH, "command": TEST_CMD},
+    )
+    m = _mission(goal)
+    fx = MockEffects(mission=m, files={TEST_PATH: source})
+
+    for _ in range(_AUTHORED_QUARANTINE_K):
+        await action_reconcile_acceptance(_reconcile_si_out(m, fx, TEST_CMD, failure))
+
+    (warn,) = [w for w in m.pending_warnings if w.kind == "authored_test_contradicted"]
+    assert f"Test file: {TEST_PATH}" in warn.evidence
+    assert f"The framework runs it with: {TEST_CMD}" in warn.evidence
+    assert "assert saved() == 'look'" in warn.evidence
+    assert "E   assert 'examine' == 'look'" in warn.evidence
+
+
+@pytest.mark.asyncio
+async def test_the_ceiling_warning_carries_the_test_source():
+    from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
+
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
+    m = _mission(goal)
+    fx = MockEffects(
+        mission=m,
+        commands={_CEILING_RUN: _RED},
+        files={TEST_PATH: "def test_quit_saves():\n    assert wins_the_fight()\n"},
+    )
+
+    await action_gate_goal_acceptance(_si(fx))
+
+    (warn,) = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
+    assert "assert wins_the_fight()" in warn.evidence
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_diagnosis_is_not_a_fix_attempt_at_the_ceiling():
+    """FIX_LIST tier_20260924 §20.2. A conclusion rejected for naming a target
+    the project does not hold is booked on the goal (so it reaches the
+    stuck-goal escalation), but it edited nothing: it is no evidence about
+    the test, and must not bring the ceiling forward."""
+    from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
+    from agent.persistence.models import FailedAttempt
+
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING - 1)
+    goal.failed_attempts.append(
+        FailedAttempt(
+            target_file="game.py",
+            target_symbol="Game._dispatch",
+            flow="diagnose_issue",
+            reason="the conclusion named a target the project does not hold",
+            diagnosis_summary="",
+        )
+    )
+    m = _mission(goal)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
+
+    await action_gate_goal_acceptance(_si(fx))
+
+    assert goal.acceptance_checks[0]["required"] is True
+    assert not fx.calls_to("run_command"), "still below the ceiling"
+
+
+@pytest.mark.asyncio
+async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
+    from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
+
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING - 1)
+    m = _mission(goal)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
+
+    await action_gate_goal_acceptance(_si(fx))
+
+    assert goal.acceptance_checks[0]["required"] is True
+    assert not [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
+    assert not fx.calls_to("run_command"), "below the ceiling nothing is run"
+
+
+@pytest.mark.asyncio
 async def test_the_ceiling_does_not_fire_twice():
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 
     goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING + 5)
     m = _mission(goal)
-    fx = MockEffects(mission=m)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
 
     await action_gate_goal_acceptance(_si(fx))
     await action_gate_goal_acceptance(_si(fx))

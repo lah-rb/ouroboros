@@ -1893,6 +1893,13 @@ async def _execute_turn_inference(
 
     context_updates: dict[str, Any] = {
         "inference_response": response_text,
+        # WHY a turn produced no answer. A no_answer is either the model
+        # failing to answer or the call never being served ("All inference
+        # instances are busy"), and the step after it must be able to tell
+        # which. Published on EVERY turn — empty when there was no error —
+        # so a value from an earlier step can never be read as this turn's.
+        # flow_lint already models it as published by every inference step.
+        "inference_error": (result.error or "") if result else "",
         # Generation health signals for downstream actions. A multi-file
         # batch generation that hit the token ceiling (finish_reason ==
         # length) is sliced for whatever completed; the slicer reports

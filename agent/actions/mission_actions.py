@@ -3088,6 +3088,274 @@ async def _sweep_capability_build(goal: Any, last_report: Any) -> StepOutput:
     )
 
 
+# ── The authored test runs the moment the fix lands ──────────────────
+# (FIX_LIST tier_20260924 §1.1 / §5.1 / §12.2). The goal's authored
+# regression test — probed RED against the broken code when it was armed —
+# used to be consulted only by the next play-test's acceptance gate, three
+# behavioural rounds after the edit. Run at landing it answers three
+# questions at once: a test red at the SAME assertion as before the fix
+# never reached what the fix changed (drop it, before it vetoes a working
+# feature); a test that was green and is red now was broken BY the fix
+# (reject the fix, revert the tree, re-diagnose with the failure); a green
+# test is the behavioural check a syntax-and-startup "pass" never was.
+
+# Flows whose writes are "the fix" when the history store's commits are read
+# backwards from a landed edit. Any other flow's workspace change ends the
+# walk: no revert rather than a wrong one.
+_FIX_FLOWS = frozenset(
+    {
+        "file_ops",
+        "patch",
+        "rewrite",
+        "add_symbol",
+        "create_file",
+        "patch_module",
+        "data_patch",
+    }
+)
+
+
+def _fix_round_parent(commits: list[dict]) -> str:
+    """The tree before the latest run of fix-flow commits: the parent of the
+    oldest trailing commit a fix flow wrote. Commits that moved only mission
+    state (workspace_changed False — every save_mission makes one) are
+    stepped over. "" when the tail holds no fix commit."""
+    parent = ""
+    for row in reversed(commits or []):
+        if not row.get("workspace_changed", True):
+            continue
+        if str(row.get("flow", "") or "") not in _FIX_FLOWS:
+            break
+        parent = str(row.get("parent_sha", "") or "")
+    return parent
+
+
+def _load_fix_commits(effects: Any) -> list[dict]:
+    store = getattr(effects, "history", None)
+    working_dir = (
+        str(getattr(store, "working_dir", "") or "") if store is not None else ""
+    )
+    if not working_dir:
+        return []
+    from agent.history import reader
+
+    try:
+        return reader.load_commits(os.path.join(working_dir, ".agent"))
+    except Exception:  # noqa: BLE001 — no readable commits means no revert
+        logger.debug("history commits unreadable", exc_info=True)
+        return []
+
+
+async def _revert_fix_tree(effects: Any, trigger: str) -> str:
+    """Restore the workspace to the tree before the fix round through the
+    history store. Returns the commit the tree was restored to, "" when the
+    store cannot do it — the edit then stays, and the diagnosis is told."""
+    restore = getattr(effects, "history_restore", None)
+    if restore is None:
+        return ""
+    parent = _fix_round_parent(_load_fix_commits(effects))
+    if not parent:
+        return ""
+    try:
+        ok = await restore(parent, trigger=trigger)
+    except Exception:  # noqa: BLE001 — a failed revert is reported, never raised
+        logger.warning(
+            "authored test at landing: revert to %s failed", parent[:12], exc_info=True
+        )
+        return ""
+    return parent if ok else ""
+
+
+def _failed_attempts_context(goal: Any) -> list[dict]:
+    """The attempt dicts a diagnosis seed renders, each carrying the goal's
+    cross-round ledgers (the renderer reads them off the last one)."""
+    traced = list(getattr(goal, "diagnosis_traced", []) or [])
+    unresolved = list(getattr(goal, "diagnosis_unresolved", []) or [])
+    return [
+        {
+            "target_file": a.target_file,
+            "target_symbol": getattr(a, "target_symbol", ""),
+            "flow": a.flow,
+            "reason": a.reason,
+            "diagnosis_summary": a.diagnosis_summary,
+            "pre_headline": getattr(a, "pre_headline", ""),
+            "prior_traced": traced,
+            "prior_unresolved": unresolved,
+        }
+        for a in getattr(goal, "failed_attempts", None) or []
+    ]
+
+
+_PYTEST_SPOKE_RE = re.compile(r"(?m)^(FAILED|ERROR) |\b\d+ (passed|failed|errors?)\b")
+
+
+def _pytest_spoke(report: str) -> bool:
+    """True when the output carries a pytest result line — a verdict, as
+    opposed to a shell or interpreter error before any test ran."""
+    return bool(_PYTEST_SPOKE_RE.search(report or ""))
+
+
+def _failure_site(report: str) -> str:
+    from agent.actions.pipeline_actions import _failure_signature
+
+    node, site, e_line = _failure_signature(report)
+    return (
+        " ".join(x for x in (node, site, e_line) if x)
+        or "no failure site in the output"
+    )
+
+
+async def _authored_test_at_landing(
+    goal: Any,
+    mission: Any,
+    effects: Any,
+    goal_mode: str,
+    run_command: str,
+    interactive_prompt: str,
+) -> StepOutput | None:
+    """Run the goal's authored test now that a fix landed. None lets the
+    sweep carry on to the retest (the test is green, red for a new reason,
+    dropped, or could not be judged); a StepOutput is the regression
+    dispatch."""
+    from agent.actions.pipeline_actions import (
+        _quarantine_authored_file,
+        _run_authored_checks,
+        _same_failure,
+    )
+    from agent.persistence.models import NoteRecord
+
+    rec = dict(getattr(goal, "authored_test", None) or {})
+    command = str(rec.get("command", "") or "")
+    path = str(rec.get("path", "") or "")
+    if not command or effects is None or rec.get("quarantined"):
+        return None
+    observed = await _run_authored_checks(
+        effects, [{"command": command, "timeout": rec.get("timeout", 30)}]
+    )
+    report = str(observed.get("report", "") or "")
+    if "(could not be run" in report or not _pytest_spoke(report):
+        # No test result at all (a shell that could not find python, a
+        # missing pytest, a crash before collection) is neither red nor
+        # green: unjudged, and the record keeps its last real result.
+        logger.info(
+            "authored test at landing: %s produced no test result for '%s' — "
+            "unjudged (%s)",
+            path,
+            goal.description[:50],
+            report.strip().splitlines()[-1][:120] if report.strip() else "no output",
+        )
+        return None
+    was_green = rec.get("last_result") == "green"
+    rec["last_result"] = "green" if observed.get("passed") else "red"
+    rec["last_run"] = report
+    goal.authored_test = rec
+    if observed.get("passed"):
+        logger.info(
+            "authored test at landing: %s GREEN for '%s' — retesting",
+            path,
+            goal.description[:50],
+        )
+        return None
+    if was_green:
+        # §5.1: green before the edit, red after it — the fix broke the
+        # behaviour the test protects. Reject it: revert the tree where the
+        # store can, and re-diagnose with the failure as the evidence. The
+        # test is never quarantined for this.
+        reverted = await _revert_fix_tree(
+            effects, trigger=f"authored test {path} regressed"
+        )
+        if goal.failed_attempts:
+            goal.failed_attempts[-1].reason = (
+                f"regressed the authored test {path} (green before the edit, "
+                f"red after it): {_failure_site(report)}"
+            )
+        state = (
+            "The workspace was restored to the tree before the edit "
+            f"(commit {reverted[:12]})."
+            if reverted
+            else "The edit is still in place (the history store could not restore the tree)."
+        )
+        what = (
+            f"The fix regressed the authored test `{path}`: it was green before this "
+            f"edit and is red after it. {state}"
+        )
+        dispatch_config = {
+            "goal_id": goal.id,
+            "goal_description": goal.description,
+            "goal_type": "functional",
+            "goal_files": goal.associated_files or [],
+            "flow": "diagnose_issue",
+            "target_file_path": "",
+            "flow_directive": (
+                "The last edit broke the authored regression test that protects "
+                "this goal's behaviour (it was green before the edit). Diagnose "
+                "what the edit changed against what the test asserts:\n"
+                + goal.description
+            ),
+            "error_output": report,
+            "what_happened": what,
+            "error_headline": f"authored test {path} regressed by the fix",
+            "failed_attempts_context": _failed_attempts_context(goal),
+        }
+        logger.warning(
+            "authored test at landing: %s REGRESSED by the fix for '%s' — %s; "
+            "re-diagnosing",
+            path,
+            goal.description[:50],
+            "tree reverted" if reverted else "edit left in place",
+        )
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"sweep_complete": False, "needs_fix": True},
+            observations=(
+                f"Functional sweep: the fix regressed authored test {path} on "
+                f"'{goal.description[:50]}' — re-diagnosing"
+            ),
+            context_updates={"dispatch_config": dispatch_config},
+        )
+    if rec.get("red_evidence") and _same_failure(str(rec.get("red_evidence")), report):
+        # §1.1: red at the same assertion before and after the fix — the
+        # test never reached what the fix changed. Drop it now, before it
+        # vetoes a working feature; the play-test judges the fix.
+        rec["quarantined"] = (
+            "red at the same assertion before and after the fix — the test "
+            "never reached what the fix changed"
+        )
+        goal.authored_test = rec
+        for c in goal.acceptance_checks or []:
+            if c.get("source") == "authored":
+                c["required"] = False
+        await _quarantine_authored_file(effects, path, "landing")
+        mission.notes.append(
+            NoteRecord(
+                content=(
+                    f"authored regression test DROPPED at fix landing for "
+                    f"'{goal.description[:70]}': {rec['quarantined']} "
+                    f"({_failure_site(report)})"
+                ),
+                category="failure_analysis",
+                tags=["authored_test", "dropped"],
+                source_flow="functional_sweep",
+            )
+        )
+        logger.warning(
+            "authored test at landing: %s DROPPED for '%s' — red at the same "
+            "assertion before and after the fix",
+            path,
+            goal.description[:50],
+        )
+        return None
+    logger.info(
+        "authored test at landing: %s red for a new reason after the fix for "
+        "'%s' (%s) — the play-test decides",
+        path,
+        goal.description[:50],
+        _failure_site(report),
+    )
+    return None
+
+
 async def _sweep_after_file_ops(
     goal: Any,
     mission: Any,
@@ -3118,6 +3386,37 @@ async def _sweep_after_file_ops(
     # on target_file alone, still useful.
     fops_target_symbol = getattr(last_report, "target_symbol", "") or ""
 
+    # A REFUSED EDIT IS NOT A FIX ATTEMPT (FIX_LIST tier_20260924 §11.4 /
+    # §20.3). rewrite's size gate refuses the dispatch's SHAPE (whole file)
+    # before any model runs and writes nothing. Booking it as an attempt
+    # spent escalations on infrastructure, and its report as the seed's
+    # "What happened" ("file_ops completed with status: failed" / "engine.py
+    # is too large…") started twelve diagnoses of one run blind — eight of
+    # them dispatched edits, and four of those are the defects the frontier
+    # judges charged. The play-test leads the next seed; the gate's own
+    # headline ("a symbol-scoped fix is required") follows it as the note.
+    if getattr(last_report, "edit_refused", False):
+        logger.info(
+            "Functional sweep: the edit for '%s' was refused before it ran "
+            "(%s) — not an attempt; diagnosing again from the last play-test",
+            goal.description[:50],
+            (getattr(last_report, "headline", "") or "")[:80],
+        )
+        return await _sweep_rediagnose_from_play_test(
+            goal,
+            mission,
+            effects,
+            note=(
+                f"Previous round: the edit was refused before it ran — "
+                f"{getattr(last_report, 'headline', '') or fops_summary} "
+                f"Nothing was written."
+            ),
+            fallback_report=last_report,
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
+
     prior_diag_summary, prior_interact_headline = _prior_diagnosis_context(goal)
 
     # A fix attempt is landing: whatever retest streak was building, the
@@ -3135,6 +3434,12 @@ async def _sweep_after_file_ops(
     )
 
     if report_status == "success":
+        # The authored test runs the moment the fix lands (§1.1/§5.1/§12.2).
+        landing = await _authored_test_at_landing(
+            goal, mission, effects, goal_mode, run_command, interactive_prompt
+        )
+        if landing is not None:
+            return landing
         # Repair goal: re-test against the repo's OWN suite, and run a
         # cheap COLLECTION FLOOR first. An edit that breaks imports (the
         # astropy `str | None` on py3.9) fails the WHOLE suite at
@@ -3195,6 +3500,9 @@ async def _sweep_after_file_ops(
                                 "pre_headline": getattr(a, "pre_headline", ""),
                                 "prior_traced": list(
                                     getattr(goal, "diagnosis_traced", []) or []
+                                ),
+                                "prior_unresolved": list(
+                                    getattr(goal, "diagnosis_unresolved", []) or []
                                 ),
                             }
                             for a in goal.failed_attempts
@@ -3277,6 +3585,9 @@ async def _sweep_after_file_ops(
                 # dict (same value) — the seed renderer reads it off the last
                 # one. Rides existing plumbing: no new flow input needed.
                 "prior_traced": list(getattr(goal, "diagnosis_traced", []) or []),
+                "prior_unresolved": list(
+                    getattr(goal, "diagnosis_unresolved", []) or []
+                ),
             }
             for a in goal.failed_attempts
         ]
@@ -3456,6 +3767,61 @@ async def _sweep_after_diagnose(
     """After a diagnose_issue report: extract the structured fix target
     (Phase A operation spec) and dispatch file_ops/project_ops, with the
     junk-target and evasion-loop guards."""
+    # A DIAGNOSIS THAT DID NOT RUN RESOLVES NOTHING (FIX_LIST tier_20260924
+    # §11.3). A failed diagnose report (its session never started — the seat
+    # was busy — or it errored) has no conclusion to act on. This code used
+    # to read its empty target as "needs target resolution" and hand the
+    # goal to a file menu whose only evidence was "diagnose_issue completed
+    # with status: failed": all 15 target resolutions of that run followed a
+    # failed diagnosis, 12 picked engine.py into a size-gate refusal and 3
+    # fell back to a blind models.py rewrite. The menu is for a diagnosis
+    # that RAN and named a junk target (the b75 placeholder markers below).
+    if getattr(last_report, "status", "") == "failed":
+        if getattr(last_report, "conclusion_rejected", False):
+            # A REJECTED CONCLUSION IS AN ATTEMPT (§20.2). Unlike a diagnosis
+            # that never started, this round ran and named, twice, a target
+            # the project does not hold. Booked, a second such round reaches
+            # the stuck-goal escalation and a third the boss consult;
+            # unbooked, reject → re-diagnose would cycle with nothing
+            # counting. The retest streak is left alone: no code changed.
+            from agent.persistence.models import FailedAttempt
+
+            goal.failed_attempts.append(
+                FailedAttempt(
+                    target_file=getattr(last_report, "target_file", "") or "",
+                    target_symbol=getattr(last_report, "target_symbol", "") or "",
+                    flow="diagnose_issue",
+                    reason=getattr(last_report, "summary", "") or "",
+                    diagnosis_summary="",
+                    pre_headline=next(
+                        (
+                            getattr(r, "headline", "") or ""
+                            for r in reversed(goal.reports)
+                            if getattr(r, "flow", "") == "interact"
+                        ),
+                        "",
+                    ),
+                )
+            )
+        logger.info(
+            "Functional sweep: diagnosis for '%s' gave no usable conclusion (%s) — "
+            "diagnosing again from the last play-test, no target resolution",
+            goal.description[:50],
+            (getattr(last_report, "summary", "") or "")[:80],
+        )
+        return await _sweep_rediagnose_from_play_test(
+            goal,
+            mission,
+            effects,
+            note=(
+                f"Previous round: the diagnosis produced no usable conclusion "
+                f"({getattr(last_report, 'summary', '')})."
+            ),
+            fallback_report=last_report,
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
     diag_summary = getattr(last_report, "summary", "")
     diag_files = getattr(last_report, "files_affected", [])
     recommended_flow = getattr(last_report, "recommended_flow", "") or "file_ops"
@@ -3737,6 +4103,30 @@ async def _sweep_after_diagnose(
         )
 
 
+def _functional_retest_dispatch(
+    goal: Any,
+    *,
+    after: str,
+    goal_mode: str,
+    run_command: str,
+    interactive_prompt: str,
+) -> dict:
+    """The interact dispatch a DIRECT retest sends — no diagnosis between
+    the failed round and the next session."""
+    return {
+        "goal_id": goal.id,
+        "goal_description": goal.description,
+        "goal_type": "functional",
+        "goal_files": goal.associated_files or [],
+        "flow": "interact",
+        "target_file_path": "",
+        "flow_directive": _functional_retest_directive(goal, after=after),
+        "interaction_mode": goal_mode,
+        "run_command": run_command if goal_mode == "deterministic" else "",
+        "interactive_prompt": interactive_prompt,
+    }
+
+
 async def _sweep_interact_failure(
     goal: Any,
     mission: Any,
@@ -3749,6 +4139,39 @@ async def _sweep_interact_failure(
     """Fallback: interact failed — dispatch diagnose_issue with the
     accumulated attempt history. EXCEPT the acceptance veto: behaviour
     passed and only the deterministic replay check failed — retest."""
+    # Lost verdict (FIX_LIST tier_20260924 §6.1): the evaluation turn
+    # produced no answer — an over-window prompt, a busy pool, a degenerate
+    # generation — so the session's behaviour was never judged. Not evidence
+    # of a defect: 24 such rounds in one run became 24 blind diagnoses.
+    # Retest; the report names the cause. The streak is left alone, as 11.1
+    # leaves an escalation that never started alone — infrastructure never
+    # feeds an escalation.
+    if getattr(last_report, "verdict_lost", False):
+        goal.retest_count = int(getattr(goal, "retest_count", 0) or 0) + 1
+        lost = getattr(last_report, "summary", "") or "the evaluator returned no answer"
+        dispatch_config = _functional_retest_dispatch(
+            goal,
+            after=f"a lost verdict ({lost})",
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
+        logger.info(
+            "Functional sweep: lost verdict for '%s' — retesting directly "
+            "(no diagnosis; the behaviour was never judged)",
+            goal.description[:50],
+        )
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"sweep_complete": False, "needs_test": True},
+            observations=(
+                f"Functional sweep: lost verdict on "
+                f"'{goal.description[:50]}' — direct retest, no diagnosis"
+            ),
+            context_updates={"dispatch_config": dispatch_config},
+        )
+
     # Acceptance veto (operator, 2026-08-07): the checks were conceived as a
     # replay guard ("does the same session still work as when it passed"),
     # not a testing standard. A veto with passing behaviour is never
@@ -3759,24 +4182,16 @@ async def _sweep_interact_failure(
     if getattr(last_report, "acceptance_vetoed", False):
         goal.retest_count = int(getattr(goal, "retest_count", 0) or 0) + 1
         goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "interact",
-            "target_file_path": "",
-            "flow_directive": _functional_retest_directive(
-                goal,
-                after=(
-                    "deterministic-check veto (the session's behaviour "
-                    "PASSED; only the replay check failed)"
-                ),
+        dispatch_config = _functional_retest_dispatch(
+            goal,
+            after=(
+                "deterministic-check veto (the session's behaviour "
+                "PASSED; only the replay check failed)"
             ),
-            "interaction_mode": goal_mode,
-            "run_command": run_command if goal_mode == "deterministic" else "",
-            "interactive_prompt": interactive_prompt,
-        }
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
         logger.info(
             "Functional sweep: acceptance-vetoed round for '%s' — retesting "
             "directly (no diagnosis; behaviour passed)",
@@ -3838,6 +4253,9 @@ async def _sweep_interact_failure(
                 # dict (same value) — the seed renderer reads it off the last
                 # one. Rides existing plumbing: no new flow input needed.
                 "prior_traced": list(getattr(goal, "diagnosis_traced", []) or []),
+                "prior_unresolved": list(
+                    getattr(goal, "diagnosis_unresolved", []) or []
+                ),
             }
             for a in goal.failed_attempts
         ]
@@ -3853,6 +4271,74 @@ async def _sweep_interact_failure(
         observations=f"Functional sweep: diagnosing '{goal.description[:50]}'",
         context_updates={"dispatch_config": dispatch_config},
     )
+
+
+async def _sweep_after_unresolved_target(
+    goal: Any,
+    mission: Any,
+    effects: Any,
+    last_report: Any,
+    goal_mode: str = "",
+    run_command: str = "",
+    interactive_prompt: str = "",
+) -> StepOutput:
+    """Target resolution named no file last pass: re-diagnose the failure."""
+    return await _sweep_rediagnose_from_play_test(
+        goal,
+        mission,
+        effects,
+        note=(
+            f"Previous round: {getattr(last_report, 'summary', '')} Name the "
+            f"real file to change as target_file."
+        ),
+        fallback_report=last_report,
+        goal_mode=goal_mode,
+        run_command=run_command,
+        interactive_prompt=interactive_prompt,
+    )
+
+
+async def _sweep_rediagnose_from_play_test(
+    goal: Any,
+    mission: Any,
+    effects: Any,
+    *,
+    note: str,
+    fallback_report: Any,
+    goal_mode: str = "",
+    run_command: str = "",
+    interactive_prompt: str = "",
+) -> StepOutput:
+    """Re-diagnose a goal from its latest PLAY-TEST, with ``note`` as context.
+
+    Three rounds end here without a play-test of their own: target resolution
+    that named no file, a diagnosis that could not run, and an edit the size
+    gate refused. None of them is evidence about the goal, and a failure of
+    the repair machinery must never become the seed's "What happened" — that
+    is how a refused rewrite turned into a whole diagnosis's account of the
+    goal (FIX_LIST tier_20260924 §11.4, twelve times in one run). The
+    play-test leads; the round that sent us here follows it as a note.
+    ``fallback_report`` is used only when the goal has no play-test report
+    at all.
+    """
+    evidence = next(
+        (r for r in reversed(goal.reports) if getattr(r, "flow", "") == "interact"),
+        None,
+    )
+    out = await _sweep_interact_failure(
+        goal,
+        mission,
+        effects,
+        evidence if evidence is not None else fallback_report,
+        goal_mode=goal_mode,
+        run_command=run_command,
+        interactive_prompt=interactive_prompt,
+    )
+    dispatch = (out.context_updates or {}).get("dispatch_config") or {}
+    if dispatch.get("flow") == "diagnose_issue" and evidence is not None:
+        happened = str(dispatch.get("what_happened", "") or "").strip()
+        dispatch["what_happened"] = f"{happened}\n\n{note}" if happened else note
+    return out
 
 
 async def _verify_only_recert(goal: Any, effects: Any) -> bool:
@@ -4084,6 +4570,20 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
         # Last report was diagnose_issue — extract fix target and dispatch
         if report_flow == "diagnose_issue":
             return await _sweep_after_diagnose(
+                goal,
+                mission,
+                effects,
+                last_report,
+                goal_mode=goal_mode,
+                run_command=run_command,
+                interactive_prompt=interactive_prompt,
+            )
+
+        # Last report says target resolution produced no file — diagnose
+        # again rather than re-entering the same menu with the same
+        # diagnosis (the loop the record step exists to break).
+        if report_flow == UNRESOLVED_TARGET_FLOW:
+            return await _sweep_after_unresolved_target(
                 goal,
                 mission,
                 effects,
@@ -5042,6 +5542,7 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     ran = 0
     torn = 0  # reopen-direction failures that did not survive a quiet re-run
     common_cause = False
+    env_signature = ""
     env_evidence = env_expected = ""
     env_goal_ids: list[str] = []
     if complete_pairs or recomplete_pairs:
@@ -5203,6 +5704,7 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                 continue
             mission.common_cause_seen.append(sig)
             common_cause = True
+            env_signature = sig
             env_goal_ids = list(distinct)
             goal_lines = "\n".join(
                 f"- {g.description}\n    check: {c.get('command')}"
@@ -5355,6 +5857,9 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                 "env_failure_evidence": env_evidence,
                 "env_expected_outcome": env_expected,
                 "env_affected_goal_ids": env_goal_ids,
+                # Un-marked by store_env_escalation if the escalation never
+                # started, so the next wave tries it again.
+                "env_common_cause_signature": env_signature,
             }
         )
     return StepOutput(
@@ -5390,6 +5895,30 @@ async def action_store_env_escalation_findings(step_input: StepInput) -> StepOut
     if mission is None:
         return StepOutput(result={"stored": 0}, observations="env-store: no mission")
 
+    # AN ESCALATION THAT NEVER STARTED IS NOT AN ESCALATION (the §11.1 rule,
+    # here). The sweep marks a shared-cause signature as seen when it fires
+    # the escalation, and only a wave in which the signature no longer fails
+    # re-arms it. If the escalation's session could not open, nothing looked
+    # at the shared cause — so the mark comes off and the next wave fires it
+    # again, instead of every affected goal being diagnosed one at a time.
+    if step_input.context.get("escalation_started") is False:
+        signature = str(step_input.context.get("env_common_cause_signature") or "")
+        seen = list(getattr(mission, "common_cause_seen", None) or [])
+        if signature and signature in seen:
+            mission.common_cause_seen = [s for s in seen if s != signature]
+        logger.info(
+            "env-store: the common-cause escalation never started — its "
+            "signature is re-armed for the next wave (%s)",
+            signature[:100],
+        )
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"stored": 0, "escalation_unbooked": True},
+            observations="env-store: the escalation never started — re-armed",
+            context_updates={"mission": mission},
+        )
+
     summary = str(step_input.context.get("escalation_summary") or "").strip()
     ids = {str(i) for i in (step_input.context.get("env_affected_goal_ids") or [])}
     stored = 0
@@ -5400,6 +5929,7 @@ async def action_store_env_escalation_findings(step_input: StepInput) -> StepOut
                 # Same replace-don't-append contract as the stuck-goal path:
                 # each escalation's summary supersedes the previous one.
                 g.search_findings = text
+                g.search_findings_source = "common-cause escalation"
                 stored += 1
         mission.notes.append(
             NoteRecord(
@@ -5880,35 +6410,75 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
 # action step is required.
 
 
-async def action_fallback_fix_target(step_input: StepInput) -> StepOutput:
-    """Deterministic fix-target when the LLM menu can't answer.
+#: DirectiveReport.flow for a target resolution that produced no file. The
+#: functional sweep routes on it (re-diagnose), so the next pass cannot
+#: re-enter the same menu with the same diagnosis.
+UNRESOLVED_TARGET_FLOW = "fix_target_resolution"
 
-    LIVENESS backstop for resolve_fix_target: after the (token-capped)
-    menu retries exhaust, take the projection's top-ranked option
-    instead of looping back into the sweep — live failure: 43 runaway
-    generations cancelled at the watchdog ceiling with zero cycles of
-    progress. A wrong pick costs one budgeted dispatch and the gate
-    machinery self-corrects; spinning costs everything.
 
-    Params: options — the fix_target_menu projection (list of {id, ...})
-    Publishes: selected_fix_target
+async def action_record_unresolved_fix_target(step_input: StepInput) -> StepOutput:
+    """Record that target resolution produced no file, so the next pass differs.
+
+    Replaces a deterministic fallback (2026-06-11) that took the menu's
+    top-ranked file whenever resolve_fix_target gave no answer. That fallback
+    existed to break a HOT LOOP: no_answer went back to check_phase, the sweep
+    re-dispatched the same goal with the same diagnosis, and the same menu got
+    no answer again — no cycle budget consumed, no state changed, nothing to
+    stop it. But the pick was blind. In tier_20260924 it fired three times,
+    each time because the call was refused "busy" (an overflowed tester
+    session still held the only seat), and each time it took models.py into
+    a whole-file rewrite no diagnosis had asked for (FIX_LIST §11.1).
+
+    The loop is broken by STATE instead of by a guess: the goal gets a report
+    saying resolution failed and why, and the functional sweep reads that
+    report as "re-diagnose", not "resolve again". The step then ends the
+    cycle back to mission_control.
+
+    Context: mission, dispatch_config (goal_id), inference_error (empty when
+    the model was served but gave no usable answer).
     """
-    options = step_input.params.get("options") or []
-    first = ""
-    if options and isinstance(options, list):
-        head = options[0]
-        first = str(head.get("id", "")) if isinstance(head, dict) else str(head)
+    from agent.persistence.models import DirectiveReport
 
-    if not first:
+    mission = step_input.context.get("mission")
+    dispatch = step_input.context.get("dispatch_config") or {}
+    goal_id = str(dispatch.get("goal_id", "") or "")
+    error = str(step_input.context.get("inference_error", "") or "").strip()
+    cause = (
+        f"the call was not served ({error})"
+        if error
+        else "the model gave no usable answer"
+    )
+    goal = next(
+        (g for g in getattr(mission, "goals", []) or [] if g.id == goal_id), None
+    )
+    if goal is None:
         return StepOutput(
-            result={"has_target": False},
-            observations="Fallback fix target: no menu options available",
+            result={"recorded": False},
+            observations=f"Target resolution got no answer ({cause}); no goal to record it on",
         )
-    logger.info("Fallback fix target: deterministically selected %s", first)
+    goal.reports.append(
+        DirectiveReport(
+            flow=UNRESOLVED_TARGET_FLOW,
+            status="failed",
+            summary=(
+                f"Target resolution named no file to fix: {cause}. The "
+                f"diagnosis it was resolving had no usable target file."
+            ),
+            headline="no fix target resolved",
+        )
+    )
+    effects = step_input.effects
+    if effects:
+        await effects.save_mission(mission)
+    logger.info(
+        "Fix target unresolved for '%s' (%s) — recorded; the sweep re-diagnoses",
+        goal.description[:50],
+        cause,
+    )
     return StepOutput(
-        result={"has_target": True},
-        observations=f"Menu unanswerable — fell back to top-ranked target {first}",
-        context_updates={"selected_fix_target": first},
+        result={"recorded": True},
+        observations=f"Target resolution got no answer ({cause}); re-diagnosis follows",
+        context_updates={"mission": mission},
     )
 
 

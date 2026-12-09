@@ -50,6 +50,7 @@ escalate: #FlowDefinition & {
 	returns: {
 		escalation_summary: {type: "string", from: "context.escalation_summary", optional: true}
 		files_changed:      {type: "list", from: "context.escalation_files", optional: true}
+		escalation_started: {type: "bool", from: "context.escalation_started", optional: true}
 	}
 
 	input: {
@@ -102,6 +103,9 @@ escalate: #FlowDefinition & {
 			}
 			publishes: [
 				"inference_session_id", "escalation_session_id",
+				// False when no session could open: the invoker un-books an
+				// escalation that never ran (FIX_LIST tier_20260924 §11.1).
+				"escalation_started",
 				"escalation_turn", "escalation_corrections", "escalation_files",
 				// The forced-consult question (only set when force_consult).
 				"escalation_choice_arg",

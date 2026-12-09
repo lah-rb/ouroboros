@@ -423,7 +423,7 @@ quality_gate: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "true", transition: "evaluate_ux_session"},
+					{condition: "true", transition: "choose_ux_eval_mode"},
 				]
 			}
 			// launch_command: the session's actual interactive launch —
@@ -431,6 +431,65 @@ quality_gate: #FlowDefinition & {
 			// may be the self-terminating startup variant, which would
 			// leave probe stdin lines answering to the bare shell).
 			publishes: ["terminal_output", "inference_session_id", "launch_command"]
+		}
+
+		// IN SESSION WHEN THE ASSESSMENT FITS THERE, ELSE STATELESS (FIX_LIST
+		// tier_20260924 §6.2). The gate's UX session has no turn budget by
+		// design, so it is the session most likely to fill the window — and
+		// the assessment used to ride it unconditionally: refused at the
+		// window, it came back empty and the summary simply omitted it.
+		// interact got this chooser for its verdict (f6577f9f); same rule,
+		// same action, sized on this step's own prompt.
+		choose_ux_eval_mode: #StepDefinition & {
+			action:      "probe_eval_context"
+			description: "Assess in the tester's session when the assessment fits there, else stateless"
+			context: optional: ["inference_session_id"]
+			params: {
+				objective_key: "mission_objective"
+				templates: ["quality_gate/evaluate_ux_session"]
+			}
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.in_session_fits == true", transition: "evaluate_ux_session"},
+					{condition: "true", transition: "release_ux_session"},
+				]
+			}
+		}
+
+		// Ending the session clears the ambient id (the assessment routes
+		// stateless) and frees the seat it pinned; end_ux_session then
+		// no-ops on the cleared id.
+		release_ux_session: #StepDefinition & _templates.close_session & {
+			_next:       "evaluate_ux_stateless"
+			description: "Release the tester's session so the assessment runs stateless"
+			context: optional: ["inference_session_id"]
+		}
+
+		evaluate_ux_stateless: #StepDefinition & {
+			// The transcript is sized to the serving window at render: whole
+			// beside the prompt, else the most recent part.
+			fit: {ux_transcript: "tail"}
+			action:      "inference"
+			description: "Assess the UX session from its transcript (the session did not fit)"
+			context: optional: ["terminal_output"]
+			prompt_template: {
+				template: "quality_gate/evaluate_ux_session"
+				context_keys: ["ux_transcript"]
+				input_keys: ["mission_objective"]
+			}
+			// Its own key, so the in-session step — which renders the same
+			// template and already holds the transcript — never shows it twice.
+			pre_compute: [
+				{formatter: "format_session_tail", output_key: "ux_transcript"
+					params: {source: {$ref: "context.terminal_output"}}},
+			]
+			config: temperature: "t*0.2"
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "check_ux_assessment"}]
+			}
+			publishes: ["ux_session_assessment"]
 		}
 
 		// Evaluate UX session inside the same memoryful session that
@@ -452,6 +511,18 @@ quality_gate: #FlowDefinition & {
 			// and judge_finding sit behind it).
 			config: effort:      50
 			config: temperature: "t*0.2"
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "check_ux_assessment"}]
+			}
+			publishes: ["ux_session_assessment"]
+		}
+
+		// A lost assessment says so in the summary instead of dropping out.
+		check_ux_assessment: #StepDefinition & {
+			action:      "note_lost_ux_assessment"
+			description: "If the assessment came back empty, record that the UX half was not judged"
+			context: optional: ["ux_session_assessment", "inference_error"]
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "end_ux_session"}]

@@ -50,15 +50,35 @@ def test_hybrid_batched_needs_batched_and_shared_cells_only():
         Config.model_validate(_cfg("batched", {"kv_unified": True}))
 
 
-def test_hybrid_batched_refuses_speculative_drafts():
-    with pytest.raises(ValueError, match="hybrid_batched is incompatible"):
-        Config.model_validate(
-            _cfg(
-                "batched",
-                {"hybrid_batched": True, "kv_unified": True, "speculative_type": "dflash",
-                 "speculative_draft_model": "/x.gguf"},
-            )
-        )  # fmt: skip
+def test_hybrid_batched_takes_a_dflash_drafter():
+    """Refused until 2026-11-29 ("rejecting drafted rows needs a tail seq_rm,
+    which recurrent state refuses"). llama.cpp's rollback ring (n_rs_seq)
+    takes that cut on the qwen35 architectures; the engine tests below pin
+    that nothing is drafted without the ring."""
+    c = Config.model_validate(
+        _cfg(
+            "batched",
+            {"hybrid_batched": True, "kv_unified": True, "speculative_type": "dflash",
+             "speculative_draft_model": "/x.gguf"},
+        )
+    )  # fmt: skip
+    assert c.model.hybrid_batched and c.model.speculative_type == "dflash"
+
+
+def test_only_a_hybrid_model_with_a_drafter_asks_for_the_ring():
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    def ring(model):
+        b = LlamaCppBackend.__new__(LlamaCppBackend)
+        b.config = SimpleNamespace(model=SimpleNamespace(**model))
+        return b._rs_ring(), b._ring_kwargs()
+
+    drafter = {"speculative_type": "dflash", "speculative_n_max": 3}
+    assert ring({"hybrid_batched": True, **drafter}) == (4, {"n_rs_seq": 4})
+    assert ring({"hybrid_batched": True, **drafter, "speculative_n_max": 7})[0] == 8
+    # no drafter, or not hybrid: the context is built exactly as before
+    assert ring({"hybrid_batched": True, "speculative_type": None}) == (0, {})
+    assert ring({"hybrid_batched": False, **drafter}) == (0, {})
 
 
 # ── the engine ────────────────────────────────────────────────────────
@@ -195,12 +215,134 @@ def test_kv_pressure_rollback_is_verified_and_a_stream_that_cannot_rewind_fails_
     assert eng.health()["hybrid_scrubs"] == 1
 
 
-def test_drafts_are_never_requested_on_a_hybrid():
+def test_drafts_are_never_requested_on_a_hybrid_without_a_ring():
     eng = _hybrid_engine(HybridCtx())
     eng._spec = SimpleNamespace(enabled=True, n_max=4, covered=lambda *a: True)
     s = SimpleNamespace(phase=StreamPhase.DECODING, last_token=1, effective_max=99,
                         completion_tokens=[], slot=SimpleNamespace(seq=0), n_past=3, stream_id="x")  # fmt: skip
     assert eng._draft_for([s]) == {}
+    # ... nor with one too short to take a whole block back (last token and
+    # every draft): a step undone under KV pressure cuts them all.
+    eng._rs_ring = 4
+    assert eng._draft_for([s]) == {}
+
+
+# ── a drafter on the hybrid profile (the rollback ring, 2026-11-29) ───
+# llama.cpp keeps n_rs_seq snapshots of a sequence's recurrent state on the
+# qwen35 architectures, and takes a tail cut of the LAST decode's rows inside
+# that ring (dev/rs_rollback_probe.py on Qwen3.8-27B, Metal: exact; a cut past
+# the ring, or of rows an earlier decode wrote, is refused and changes
+# nothing). RingCtx is HybridCtx with that one concession.
+
+
+class RingCtx(HybridCtx):
+    def __init__(self, ring, decode_script=None):
+        super().__init__(decode_script)
+        self.ring = ring
+        self.last_rows = {}  # seq -> positions the last decode wrote
+
+    def decode(self, batch):
+        code = super().decode(batch)
+        self.last_rows = {}
+        for _, pos, seqs, _ in batch.rows:
+            for q in seqs:
+                if code == 0 or q in self.partial_apply:
+                    self.last_rows.setdefault(q, []).append(pos)
+        return code
+
+    def memory_seq_rm(self, seq, p0, p1):
+        end = self.end.get(seq, -1)
+        if p0 > 0 and p1 == -1 and end >= p0:
+            self.seq_rm_calls.append((seq, p0, p1))
+            cut = list(range(p0, end + 1))
+            mine = self.last_rows.get(seq, [])
+            if len(cut) > self.ring or any(pos not in mine for pos in cut):
+                return False
+            self.end[seq] = p0 - 1
+            self.last_rows[seq] = [pos for pos in mine if pos < p0]
+            return True
+        return super().memory_seq_rm(seq, p0, p1)
+
+
+def _ring_spec(drafts):
+    from tests.test_speculative_dflash import FakeSpec
+
+    class RingSpec(FakeSpec):
+        disabled = ""
+
+        def disable(self, why):
+            self.enabled, self.disabled = False, why
+
+        def stats(self):
+            return {"enabled": self.enabled}
+
+    return RingSpec(drafts=drafts)
+
+
+def _drafting(ctx, spec, script, ring, max_tokens=16):
+    """A hybrid stream past prefill: prompt [100, 101, 102] on seat 0 at
+    positions 2..4, first sampled token 10."""
+    sampler = FakeSampler([10, *script])
+    eng = _hybrid_engine(ctx, samplers={"a": sampler})
+    eng._spec, eng._rs_ring = spec, ring
+    req = _req("a", [100, 101, 102], max_tokens=max_tokens)
+    req._stream_id = "a"
+    eng._admit(req)
+    eng._step()  # prefill; samples 10
+    return eng, req
+
+
+def test_with_a_ring_a_hybrid_stream_drafts_and_the_rejected_rows_are_cut():
+    ctx = RingCtx(ring=4)
+    spec = _ring_spec([[11, 99, 98]])
+    eng, req = _drafting(ctx, spec, [11, 12, 15], ring=4)
+    eng._step()  # rows 10@5, 11@6, 99@7, 98@8: 11 accepted, 12 sampled at 7
+    s = eng._streams["a"]
+    assert spec.items == [[(0, 5, 10, 3)]], "a block was asked of the drafter"
+    assert s.completion_tokens == [10, 11, 12] and s.n_past == 7
+    assert ctx.seq_rm_calls == [(0, 7, -1)] and ctx.end[0] == 6
+    assert s.slot.input_ids[-2:] == [10, 11]
+    assert spec.records == [(3, 1)]
+    assert req.out.error is None and eng.health()["draft_cut_refusals"] == 0
+    eng._step()  # the correction is fed where the cut left the seat
+    assert ctx.decoded_batches[-1][0] == (12, 7, (0,), True)
+    assert eng.health()["rollback_ring"] == 4
+
+
+def test_a_fully_accepted_block_needs_no_cut_on_a_hybrid():
+    ctx = RingCtx(ring=4)
+    eng, req = _drafting(ctx, _ring_spec([[11, 12, 13]]), [11, 12, 13, 14], ring=4)
+    eng._step()
+    s = eng._streams["a"]
+    assert s.completion_tokens == [10, 11, 12, 13, 14] and ctx.seq_rm_calls == []
+    assert ctx.end[0] == 8 and s.n_past == 9
+
+
+def test_a_cut_the_ring_refuses_empties_the_seat_and_stops_drafting():
+    """The context has a shorter ring than the engine was told (it cannot
+    happen through the backend, which reads the ring off the context): the
+    cut of two rows is refused, and nothing is left half-rolled-back."""
+    ctx = RingCtx(ring=1)
+    spec = _ring_spec([[11, 99, 98]])
+    eng, req = _drafting(ctx, spec, [11, 12, 15], ring=4)
+    eng._step()
+    assert isinstance(req.out.error, RetriableEngineError)
+    assert "a" not in eng._streams and req.slot._needs_context_refresh
+    assert (0, 0, -1) in ctx.seq_rm_calls and ctx.end[0] == -1, "the seat is emptied"
+    assert spec.enabled is False and "refused" in spec.disabled
+    h = eng.health()
+    assert h["draft_cut_refusals"] == 1 and h["hybrid_scrubs"] == 1
+
+
+def test_kv_pressure_takes_a_whole_block_back_inside_the_ring():
+    # prefill lands, then the verify step's decode reports pressure although
+    # its rows landed (a partially applied batch)
+    ctx = RingCtx(ring=4, decode_script=[0, 1, 0, 0, 0])
+    ctx.partial_apply = {0}
+    eng, req = _drafting(ctx, _ring_spec([[11, 12, 13]]), [11, 12, 13, 14], ring=4)
+    eng._step()  # decode returns 1: last token and three drafts go back
+    assert (0, 5, -1) in ctx.seq_rm_calls and ctx.end[0] == 4
+    assert req.out.error is None, "four rows fit a ring of four"
 
 
 def test_the_full_profile_is_unchanged():
@@ -274,3 +416,164 @@ def test_a_replay_session_restores_a_seat_by_re_forking_its_head():
     assert not b.session_kv_matches(seat, list(range(36)))
     b.restore_session_static(seat)
     assert calls == ["control", ("prepare", 1, "default")] and seat.n_tokens == 3
+
+
+# ── rows that may be cut decode alone (2026-12-03) ────────────────────
+# llama.cpp runs a decode whose sequences bring different numbers of rows as
+# several passes (ubatches), and the ring holds a sequence's snapshots only
+# at the cell its LAST pass left it in: a later pass of the same decode can
+# move that cell. The cut is then refused, or read from another sequence's
+# snapshot (bare Qwen3.8-27B, 16 seats drafting 3 beside reads: 5 of 2,070
+# cuts refused, 31 seats left wrong). PassCtx is RingCtx with that rule: a
+# decode of unequal rows leaves no ring for any sequence in it.
+
+
+class PassCtx(RingCtx):
+    def __init__(self, ring, decode_script=None, n_ubatch=None):
+        super().__init__(ring, decode_script)
+        if n_ubatch is not None:
+            self.n_ubatch = lambda: n_ubatch
+
+    def decode(self, batch):
+        code = super().decode(batch)
+        per_seq = {}
+        for _, _, seqs, _ in batch.rows:
+            for q in seqs:
+                per_seq[q] = per_seq.get(q, 0) + 1
+        limit = self.n_ubatch() if hasattr(self, "n_ubatch") else len(batch.rows)
+        if len(set(per_seq.values())) > 1 or len(batch.rows) > limit:
+            self.last_rows = {}  # several passes: no snapshot can be trusted
+        return code
+
+
+def _seated(ctx, spec, scripts, ring=4, seats=2, max_tokens=None):
+    """Streams a, b, ... one a seat, each past a three-token prompt (positions
+    2..4) with its first sampled token (10, 20, ...) as its last token."""
+    names = "abc"[: len(scripts)]
+    samplers = {
+        n: FakeSampler([10 * (i + 1), *scripts[i]]) for i, n in enumerate(names)
+    }
+    eng = _hybrid_engine(ctx, samplers=samplers, seats=seats)
+    eng._spec, eng._rs_ring = spec, ring
+    reqs = {}
+    for i, n in enumerate(names):
+        cap = (max_tokens or {}).get(n, 16)
+        reqs[n] = _req(n, [100, 101, 102], max_tokens=cap, slot=_slot(i))
+        reqs[n]._stream_id = n
+        eng._admit(reqs[n])
+    eng._step()  # every prompt read, every first token sampled
+    return eng, reqs
+
+
+def test_a_drafting_stream_decodes_ahead_of_a_read_and_its_cut_holds():
+    ctx = PassCtx(ring=4)
+    spec = _ring_spec([[11, 99, 98]])
+    eng, reqs = _seated(ctx, spec, [[11, 12, 15]])
+    reader = FakeSampler([20])
+    late = _req("b", [200, 201, 202, 203, 204], slot=_slot(1))
+    late._stream_id = "b"
+    eng._sampler_factory = lambda req: reader
+    eng._admit(late)
+    before = len(ctx.decoded_batches)
+    eng._step()
+    first, second = ctx.decoded_batches[before:]
+    assert [r[:3] for r in first] == [
+        (10, 5, (0,)),
+        (11, 6, (0,)),
+        (99, 7, (0,)),
+        (98, 8, (0,)),
+    ], "the drafting stream's rows, alone"
+    assert [r[0] for r in second] == [200, 201, 202, 203, 204]
+    assert {r[2] for r in second} == {(1,)}, "then the read, alone"
+    a = eng._streams["a"]
+    assert a.completion_tokens == [10, 11, 12] and a.n_past == 7
+    assert (0, 7, -1) in ctx.seq_rm_calls and ctx.end[0] == 6
+    h = eng.health()
+    assert h["draft_cut_refusals"] == 0 and h["draft_split_steps"] == 1
+    assert reqs["a"].out.error is None and spec.enabled
+    assert eng._streams["b"].completion_tokens == [20]
+
+
+def test_whole_blocks_on_every_stream_stay_one_decode():
+    ctx = PassCtx(ring=4)
+    spec = _ring_spec([[11, 99, 98], [21, 22, 97]])
+    eng, reqs = _seated(ctx, spec, [[11, 12, 15], [21, 22, 23, 25]])
+    before = len(ctx.decoded_batches)
+    eng._step()
+    assert len(ctx.decoded_batches) == before + 1
+    assert len(ctx.decoded_batches[-1]) == 8, "two streams of four rows"
+    assert eng._streams["a"].completion_tokens == [10, 11, 12]
+    assert eng._streams["b"].completion_tokens == [20, 21, 22, 23]
+    h = eng.health()
+    assert h["draft_cut_refusals"] == 0 and h["draft_split_steps"] == 0
+
+
+def test_a_short_draft_is_dropped_and_its_stream_decodes_plainly_after():
+    """b has room for two more tokens: its draft would be one row against
+    a's three, and unequal rows are several passes."""
+    ctx = PassCtx(ring=4)
+    spec = _ring_spec([[11, 99, 98], [21, 22, 23]])
+    eng, reqs = _seated(ctx, spec, [[11, 12, 15], [21, 22]], max_tokens={"b": 3})
+    before = len(ctx.decoded_batches)
+    eng._step()
+    first, second = ctx.decoded_batches[before:]
+    assert {r[2] for r in first} == {(0,)} and len(first) == 4
+    assert [r[:3] for r in second] == [(20, 5, (1,))], "b's last token, no draft"
+    assert eng._streams["b"].completion_tokens == [20, 21]
+    assert eng.health()["draft_cut_refusals"] == 0 and spec.enabled
+
+
+def test_a_group_holds_no_more_rows_than_one_pass_takes():
+    ctx = PassCtx(ring=4, n_ubatch=8)  # two streams of four rows a pass
+    spec = _ring_spec([[11, 99, 98], [21, 99, 98], [31, 99, 98]])
+    eng, reqs = _seated(ctx, spec, [[11, 12, 15], [21, 22, 25], [31, 32, 35]], seats=3)
+    eng._consecutive_pressure = 2  # a landed step clears it, whatever its passes
+    before = len(ctx.decoded_batches)
+    eng._step()
+    passes = ctx.decoded_batches[before:]
+    assert [len(p) for p in passes] == [8, 4]
+    for name, first in (("a", 10), ("b", 20), ("c", 30)):
+        assert eng._streams[name].completion_tokens == [first, first + 1, first + 2]
+    h = eng.health()
+    assert h["draft_cut_refusals"] == 0 and h["draft_split_steps"] == 1
+    assert eng._consecutive_pressure == 0 and h["engine_steps"] == 2
+
+
+def test_pressure_on_the_reads_leaves_what_the_drafting_streams_wrote():
+    # the seated step, the drafting pass, then pressure on the read
+    ctx = PassCtx(ring=4, decode_script=[0, 0, 1])
+    spec = _ring_spec([[11, 99, 98]])
+    eng, reqs = _seated(ctx, spec, [[11, 12, 15]])
+    late = _req("b", [200, 201, 202], slot=_slot(1))
+    late._stream_id = "b"
+    eng._sampler_factory = lambda req: FakeSampler([20])
+    eng._admit(late)
+    ctx.end[1] = 1  # the seat holds the head's two tokens (as _slot says)
+    eng._step()
+    a, b = eng._streams["a"], eng._streams["b"]
+    assert a.completion_tokens == [10, 11, 12] and a.n_past == 7
+    assert b.phase is StreamPhase.PREFILL and b.prompt_pos == 0 and b.n_past == 2
+    assert reqs["a"].out.error is None and late.out.error is None
+    assert eng.health()["kv_pressure_events"] == 1 and eng._consecutive_pressure == 1
+
+
+def test_the_full_profile_decodes_drafts_and_reads_together():
+    from tests.test_batched_engine import FakeCtx
+
+    ctx = FakeCtx()
+    spec = _ring_spec([[11, 99, 98]])
+    a, reader = FakeSampler([10, 11, 12, 15]), FakeSampler([20])
+    eng = _engine_with(ctx, samplers={"a": a, "b": reader})
+    eng._spec = spec
+    first = _req("a", [100, 101, 102], max_tokens=16)
+    first._stream_id = "a"
+    eng._admit(first)
+    eng._step()
+    late = _req("b", [200, 201], slot=_slot(1))
+    late._stream_id = "b"
+    eng._admit(late)
+    before = len(ctx.decoded_batches)
+    eng._step()
+    assert len(ctx.decoded_batches) == before + 1
+    assert len(ctx.decoded_batches[-1]) == 6, "four rows of a, two of b"
+    assert eng.health()["draft_split_steps"] == 0

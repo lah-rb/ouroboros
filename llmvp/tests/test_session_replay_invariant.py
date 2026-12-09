@@ -80,7 +80,7 @@ class _Renderer:
 def _stubs(monkeypatch):
     import llama_cpp
 
-    monkeypatch.setattr(llama_cpp, "llama_token_is_eog", lambda vocab, t: t == 0)
+    monkeypatch.setattr(llama_cpp, "llama_vocab_is_eog", lambda vocab, t: t == 0)
     monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
     monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
     monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))

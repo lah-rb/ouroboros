@@ -605,6 +605,21 @@ class InferenceEffect:
         # non-empty we are holding a seat, and a "busy" verdict on any other
         # call may be us blocking ourselves. Used by _is_self_deadlock.
         self._open_sessions: set[str] = set()
+        # How long each claim can be TRUSTED (FIX_LIST tier_20260924 §11.2).
+        # The server reaps a session idle past its TTL — the TTL monitor
+        # between TTL and 2×TTL after the last turn, the orphan reaper at
+        # 2×TTL on a 60 s sweep — and nothing tells this client when it
+        # does: the STALENESS ESCAPE in session_turn needs a later turn on
+        # that id, and a session a flow leaked is never spoken to again. 24
+        # such claims by the end of one run made every later "busy" fail
+        # fast for a week. So a claim carries the moment the server can no
+        # longer be holding its seat (`inf` while a turn is in flight — a
+        # live generation is the opposite of idle, however long it runs) and
+        # its bound in seconds; _live_claims drops the ones past it. A claim
+        # with no stamp (set directly) is trusted: pessimism is the cheap
+        # side, as _is_self_deadlock explains.
+        self._claim_live_until: dict[str, float] = {}
+        self._claim_bound_s: dict[str, float] = {}
         # Whether the server answers the session query's turn fields
         # (sessionTurnId/turnCommitted/endReason). None = not yet known; False
         # = an older LLMVP, so session_turn sends the legacy field set.
@@ -1336,10 +1351,60 @@ class InferenceEffect:
         minutes of wall-clock per occurrence and, under an event-driven wait
         rather than a bounded ladder, a hang with no fallback at all.
         """
-        if not self._open_sessions:
+        if not self._live_claims():
             return False
         err = (result.error or "").lower()
         return "instances are busy" in err
+
+    # The server's defaults for a session's life: the TTL a start sends when
+    # the caller names none (SessionConfig.ttl_seconds), and the orphan
+    # reaper's sweep period (core/session_manager._orphan_reaper), which
+    # force-ends anything idle past 2×TTL.
+    _DEFAULT_SESSION_TTL_S = 300.0
+    _SESSION_REAPER_SWEEP_S = 60.0
+
+    def _claim_bound(self, ttl_seconds: float) -> float:
+        """Seconds of idleness after which the server has certainly released
+        the seat: the orphan reaper's 2×TTL plus one sweep."""
+        return 2.0 * float(ttl_seconds) + self._SESSION_REAPER_SWEEP_S
+
+    def _stamp_claim(self, session_id: str, *, in_flight: bool = False) -> None:
+        """Mark the claim live: indefinitely while its turn runs, else until
+        the server's reaper bound from now. A no-op for an id we never
+        claimed."""
+        if session_id not in self._open_sessions:
+            return
+        if in_flight:
+            self._claim_live_until[session_id] = float("inf")
+            return
+        bound = self._claim_bound_s.get(
+            session_id, self._claim_bound(self._DEFAULT_SESSION_TTL_S)
+        )
+        self._claim_live_until[session_id] = time.monotonic() + bound
+
+    def _drop_claim(self, session_id: str) -> None:
+        self._open_sessions.discard(session_id)
+        self._claim_live_until.pop(session_id, None)
+        self._claim_bound_s.pop(session_id, None)
+
+    def _live_claims(self) -> set[str]:
+        """The session ids the server can still be holding a seat for. A
+        claim idle past its bound is dropped here, with a note: the server
+        reaped it without telling us."""
+        now = time.monotonic()
+        for sid in list(self._open_sessions):
+            until = self._claim_live_until.get(sid)
+            if until is not None and until <= now:
+                logger.info(
+                    "Session claim %s dropped: idle past the server's reaper "
+                    "bound (%.0fs), so the seat is no longer ours",
+                    sid,
+                    self._claim_bound_s.get(
+                        sid, self._claim_bound(self._DEFAULT_SESSION_TTL_S)
+                    ),
+                )
+                self._drop_claim(sid)
+        return set(self._open_sessions)
 
     async def _request_with_health_watchdog(
         self,
@@ -1376,13 +1441,14 @@ class InferenceEffect:
                 # shape that cannot be served while we hold a session), not
                 # capacity weather, and the caller's fallback is about to be
                 # taken on the strength of it.
+                live = self._live_claims()
                 logger.error(
                     "Inference refused and NOT retried: the pool is at its "
                     "limit and this client holds %d open session(s) (%s) — "
                     "the seat is ours, so waiting cannot free it. Failing "
                     "fast to the caller's fallback. %s",
-                    len(self._open_sessions),
-                    ", ".join(sorted(self._open_sessions))[:120],
+                    len(live),
+                    ", ".join(sorted(live))[:120],
                     result.error,
                 )
                 return result
@@ -1925,6 +1991,8 @@ class InferenceEffect:
 
             session_id = data["data"]["startSession"]["sessionId"]
             self._open_sessions.add(session_id)
+            self._claim_bound_s[session_id] = self._claim_bound(ttl)
+            self._stamp_claim(session_id)
             return session_id
 
         except httpx.ConnectError as e:
@@ -2029,6 +2097,7 @@ class InferenceEffect:
         # its definition) — LLMVP's own guards own runaways otherwise. The
         # session id is what health publishes for these turns, so the watchdog
         # matches on it without anything extra being sent.
+        self._stamp_claim(session_id, in_flight=True)
         result = await self._request_with_health_watchdog(
             client,
             request_body,
@@ -2071,6 +2140,9 @@ class InferenceEffect:
                 runaway_token_ceiling=SESSION_RUNAWAY_TOKEN_CEILING,
             )
         result.temperature_sent = request_vars.get("temperature")
+        # The turn is over: the server's idle clock starts now, and so does
+        # the claim's (see _claim_live_until).
+        self._stamp_claim(session_id)
         # STALENESS ESCAPE. A session can die server-side without anyone
         # calling end_session — expiry, an eviction, a server bounce. The seat
         # went with it, so a claim we still hold is a lie, and _is_self_deadlock
@@ -2079,7 +2151,7 @@ class InferenceEffect:
         # longer has (core/session_manager.py) is the signal.
         err = (result.error or "").lower()
         if err and ("not found" in err or "expired" in err or "unknown session" in err):
-            self._open_sessions.discard(session_id)
+            self._drop_claim(session_id)
         return result
 
     async def rewind_session_turn(self, session_id: str, turn_id: int) -> dict:
@@ -2122,7 +2194,7 @@ class InferenceEffect:
         # of the run — turning a lost teardown into a permanent capability
         # loss. Over-claiming costs one wrong fail-fast; under-claiming costs
         # the whole run.
-        self._open_sessions.discard(session_id)
+        self._drop_claim(session_id)
 
         try:
             response = await client.post(

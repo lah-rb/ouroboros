@@ -11,6 +11,8 @@ text strings that the caller tokenizes.
 from __future__ import annotations
 
 import datetime
+import json
+import re
 
 from .effort import _ACTIVE, ResolvedEffort, request_effort, resolve_effort
 from .schema import FormatSchema
@@ -224,8 +226,12 @@ class FormatRenderer:
             "persona": "",  # persona goes in developer block for Harmony
         }
 
-        # For families without a developer role, persona goes in the system block
-        if not self.s.traits.supports_developer_role:
+        # For families without a developer role, persona goes in the system
+        # block, unless the family gives it a system turn of its own (below)
+        if (
+            not self.s.traits.supports_developer_role
+            and not self.s.traits.persona_own_system_turn
+        ):
             template_vars["persona"] = persona
 
         system_content = self.s.system_block.template.format(**template_vars)
@@ -285,6 +291,11 @@ class FormatRenderer:
             segments = []  # DeepSeek-V4.1: nothing to say, no <｜System｜> frame
         else:
             segments = self.render_message_segments("system", system_content)
+
+        # The persona's own system turn (Qwen 4), after the template's.
+        if self.s.traits.persona_own_system_turn and (persona or tools):
+            body = f"{persona}\n\n{tools}" if persona and tools else persona or tools
+            segments = segments + self.render_message_segments("system", body)
 
         # Template-supplied BOS (families whose GGUF sets add_bos_token=false,
         # so llama.cpp does NOT prepend it — the template owns it). Emitted
@@ -467,6 +478,14 @@ class FormatRenderer:
                     if self.s.thinking.open_tag_newline:
                         parts.append("\n")
                 parts.append(self.s.thinking.close_tag)
+        elif not thinking_enabled and self.s.thinking.prefill_closed_literal:
+            # A CHANNEL family that declares a disabled form (inkling,
+            # 2026-11-23): where reasoning is a message of its own, "off" can
+            # only be stated by supplying the messages — an empty reasoning
+            # message, and the answer message opened after it. No channel
+            # family declared one before, so harmony and muse render as they
+            # did: the role, and the model's own header.
+            parts.append(self.s.thinking.prefill_closed_literal)
 
         return "".join(parts)
 
@@ -474,6 +493,139 @@ class FormatRenderer:
         """Generation-prompt as a single framing segment (empty if none)."""
         s = self.render_generation_prompt(effort, reasoning=reasoning)
         return [(s, True)] if s else []
+
+    def prefilled_content_header(self, effort=None, *, reasoning=None) -> str:
+        """The answer channel's header, when THIS request's generation prompt
+        ends with it — so the output starts INSIDE the answer and never
+        announces it. Empty otherwise.
+
+        The mirror of ``prefills_think_opener`` for channel families: their
+        extraction finds the answer by its header, and a stream whose header
+        sits in the prompt has none. The caller puts this string back in front
+        of the stream before extracting (core/inference.py). Decided from the
+        rendered prompt, like its twin, so it cannot drift from it.
+        """
+        t = self.s.thinking
+        if t.style != "channel" or not t.content_channel:
+            return ""
+        header = f"{t.channel_token}{t.content_channel}{self.s.tokens.msg_content}"
+        prompt = self.render_generation_prompt(effort, reasoning=reasoning)
+        return header if prompt.endswith(header) else ""
+
+    def tool_messages_as_text(self, text: str) -> str:
+        """*text* (a generation, finished or still being written) with a tool
+        call the model put in a MESSAGE OF ITS OWN rewritten as text of an
+        answer message, in the tools protocol's tags. Unchanged for a family
+        that declares no ``tokens.tool_invoke``.
+
+        The protocol (tools/protocol.py) is ``<tool_call>{json}</tool_call>``
+        written in the answer. Inkling, on questions about a card, wrote
+        instead (2026-11-25, Kippa's expanded run; R = <|message_model|>,
+        E = <|end_message|>):
+
+            R card_lookup<|content_invoke_tool_json|>{"name": ..}E   native
+            R tool_call<|content_invoke_tool_json|>{"name": ..}E     both at once
+            R tool_call>{"name": ..}</tool_call>E     no header, '<' left off
+            R <tool_call>{"name": ..}</tool_call>E    no header
+
+        None of these messages has the answer's header, so none of it was
+        content: the asker got nothing, twice running (5 of the 6 card
+        questions at effort none). And with the answer message prefilled
+        (thinking "off"), the call came in a SECOND answer message, after a
+        line of intent had closed the first; the single-turn seal reads
+        nothing past a closed answer.
+
+        Each form becomes ``R<|content_text|><tool_call>…``; a native body
+        that is the tool's arguments alone is wrapped with the name the
+        header gave; and a call that opens the message after a closed ANSWER
+        message is joined to that answer, as if the model had written the
+        call where the protocol asks for it. A message after a closed
+        REASONING message is left where it is: it is the answer.
+        """
+        invoke = getattr(self.s.tokens, "tool_invoke", "")
+        t = self.s.thinking
+        if not invoke or t.style != "channel" or not t.content_channel:
+            return text
+        role = self.s.tokens.msg_open + self.s.roles.get("assistant", "")
+        if role not in text:
+            return text
+        mc = self.s.tokens.msg_content
+        header = f"{t.channel_token}{t.content_channel}{mc}"
+        think = f"{t.channel_token}{t.channel_name}{mc}"
+        end = self.s.tokens.thinking_close or self.s.tokens.msg_close
+        opened = role + header + "<tool_call>"
+
+        def native(m):
+            name, body, closed = m.group(1), m.group(2).strip(), m.group(3)
+            try:
+                args = json.loads(body)
+            except ValueError:
+                args = None  # still being written, or not JSON: as it stands
+            if (
+                isinstance(args, dict)
+                and "name" not in args
+                and name
+                and name != "tool_call"
+            ):
+                body = json.dumps({"name": name, "params": args})
+            return opened + body + ("</tool_call>" + closed if closed else "")
+
+        # The name and the blanks after it are one optional group: written as
+        # two runs of blanks around an optional name, a long run of blanks
+        # after the role was split between them every possible way.
+        text = re.sub(
+            re.escape(role)
+            + r"\s*(?:([A-Za-z_][\w.-]*)\s*)?"
+            + re.escape(invoke)
+            + r"(.*?)("
+            + re.escape(end)
+            + r"|\Z)",
+            native,
+            text,
+            flags=re.DOTALL,
+        )
+        text = re.sub(re.escape(role) + r"\s*<?tool_call>", lambda m: opened, text)
+
+        # A call that opens a message after a closed ANSWER message, with
+        # nothing between them but reasoning ("I'll look up that card
+        # first.", a thought, then the call: Inkling at effort none, the same
+        # day). The reasoning between is not the reader's and is dropped.
+        #
+        # Read with two plain searches, each linear in the text. Until
+        # 2026-11-29 it was one pattern,
+        #     end (?: \s* role think .*? end )* \s* opened
+        # and on a turn of many reasoning messages with no call after them
+        # the pattern tried every way of grouping those messages: its time
+        # doubled with each one. Inkling with its reasoning prefilled empty
+        # wrote such a turn, and the server's one thread stood in the search
+        # for a quarter of an hour, every other reader waiting behind it.
+        # What that pattern matched, and these searches find, is: from the
+        # first closed message that a reasoning message or the call follows,
+        # to the first call that opens a message after a closed one.
+        blanks_then = re.escape(end) + r"\s*"
+        lead = re.compile(
+            blanks_then
+            + "(?:"
+            + re.escape(role + think)
+            + "|"
+            + re.escape(opened)
+            + ")"
+        )
+        call = re.compile(blanks_then + re.escape(opened))
+        at = 0
+        while True:
+            first = lead.search(text, at)
+            if first is None:
+                return text
+            last = call.search(text, first.start())
+            if last is None:
+                return text  # no call after it, so none after a later one
+            start = first.start()
+            if text.rfind(header, 0, start) > text.rfind(think, 0, start):
+                text = text[:start] + "\n<tool_call>" + text[last.end() :]
+                at = start
+            else:
+                at = start + len(end)
 
     def prefills_think_opener(self, effort=None, *, reasoning=None) -> bool:
         """Whether THIS request's generation prompt ends with the think opener.
@@ -513,6 +665,25 @@ class FormatRenderer:
         if self.prefills_think_opener(effort, reasoning=reasoning):
             return (t.close_tag, n)
         return None
+
+    def think_shut(self, effort=None, *, reasoning=None) -> tuple | None:
+        """(close_tag, open_tag) when THIS request should think-shut.
+
+        Engages iff the family declares ``ban_unopened_close`` AND the
+        generation prompt this request would render opens NO thought: the
+        mirror of ``think_hold``, decided from the same rendered string
+        (``prefills_think_opener``), so the two can never both engage and
+        neither can drift from the prompt. A thinking config, or a level that
+        prefills the opener, returns None. See inference/think_shut.py.
+        """
+        t = self.s.thinking
+        if not getattr(t, "ban_unopened_close", False):
+            return None
+        if t.style != "inline_tags" or not t.open_tag or not t.close_tag:
+            return None
+        if self.prefills_think_opener(effort, reasoning=reasoning):
+            return None
+        return (t.close_tag, t.open_tag)
 
     def render_assistant_history_segments(
         self,

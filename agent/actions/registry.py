@@ -180,7 +180,10 @@ async def action_flag_rewrite_too_large(step_input: StepInput) -> StepOutput:
     return StepOutput(
         result={"too_large": True},
         observations=headline,
-        context_updates={"headline": headline},
+        # edit_refused rides the failed report (DirectiveReport.edit_refused):
+        # nothing was written, so the sweep must not book an attempt or seed
+        # the next diagnosis from this refusal (FIX_LIST tier_20260924 §11.4).
+        context_updates={"headline": headline, "edit_refused": True},
     )
 
 
@@ -240,7 +243,7 @@ def build_action_registry() -> ActionRegistry:
         action_persist_routing,
         # Fix target resolution
         action_apply_fix_target,
-        action_fallback_fix_target,
+        action_record_unresolved_fix_target,
     )
 
     # ── Diagnostic actions ────────────────────────────────────────
@@ -268,6 +271,7 @@ def build_action_registry() -> ActionRegistry:
         action_close_interactive_session,
         action_flush_transient_files,
         action_probe_eval_context,
+        action_note_lost_ux_assessment,
         action_size_world_view,
         action_fetch_world_entry,
         action_snapshot_workspace,
@@ -562,7 +566,9 @@ def build_action_registry() -> ActionRegistry:
     registry.register("router_run", action_router_run)
     registry.register("conclude_route", action_conclude_route)
     registry.register("apply_fix_target", action_apply_fix_target)
-    registry.register("fallback_fix_target", action_fallback_fix_target)
+    registry.register(
+        "record_unresolved_fix_target", action_record_unresolved_fix_target
+    )
 
     # ── File operations ───────────────────────────────────────────
 
@@ -653,6 +659,7 @@ def build_action_registry() -> ActionRegistry:
     registry.register("flush_transient_files", action_flush_transient_files)
     registry.register("snapshot_workspace", action_snapshot_workspace)
     registry.register("probe_eval_context", action_probe_eval_context)
+    registry.register("note_lost_ux_assessment", action_note_lost_ux_assessment)
     registry.register("size_world_view", action_size_world_view)
     registry.register("fetch_world_entry", action_fetch_world_entry)
     # Pre-close confirmation: the first model-chosen close draws a

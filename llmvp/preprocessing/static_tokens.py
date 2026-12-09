@@ -37,6 +37,10 @@ class StaticTokensManager:
         self._views: Dict[str, memoryview] = {}
         self._mmaps: Dict[str, mmap.mmap] = {}
         self._tokens: Dict[str, List[int]] = {}
+        # A head pinned with images (knowledge.images): the list as it sits in
+        # the KV, image slots replaced. What requests are built on; the bin's
+        # own list (raw=True) is what a re-pin starts from.
+        self._expanded: Dict[str, List[int]] = {}
 
     @staticmethod
     def _key(persona: str, config=None) -> str:
@@ -66,8 +70,13 @@ class StaticTokensManager:
             if len(view) != count:
                 raise ValueError(f"header says {count} ids, file holds {len(view)}")
             ids = list(view)
-            if ids and n_vocab and max(ids) >= n_vocab:
-                raise ValueError(f"id {max(ids)} outside the stamped vocab ({n_vocab})")
+            from preprocessing.head_images import IMAGE_SLOT
+
+            # An image's slot (a <!-- vision --> tag) is outside every vocab
+            # by design; the backend replaces it when it pins the head.
+            top = max((i for i in ids if i != IMAGE_SLOT), default=0)
+            if n_vocab and top >= n_vocab:
+                raise ValueError(f"id {top} outside the stamped vocab ({n_vocab})")
             return mm, view, ids
         except Exception:
             # Release the view BEFORE closing — an mmap with exported
@@ -124,6 +133,7 @@ class StaticTokensManager:
             self._views[key] = view
             self._mmaps[key] = mm
             self._tokens[key] = ids
+            self._expanded.pop(key, None)
 
             print(
                 f"✅ Loaded static token buffer [{persona}] ({len(view)} tokens) "
@@ -133,11 +143,20 @@ class StaticTokensManager:
         except Exception as exc:
             raise RuntimeError(f"❌ Failed to load static tokens [{persona}]: {exc}")
 
-    def get_static_tokens(self, persona: str = "default", config=None) -> List[int]:
+    def set_expanded(self, persona: str, config, tokens: List[int]) -> None:
+        """Record a head as pinned with its images (see _expanded)."""
+        self._expanded[self._key(persona, config)] = list(tokens)
+
+    def get_static_tokens(
+        self, persona: str = "default", config=None, raw: bool = False
+    ) -> List[int]:
         """
         Get a persona's loaded static tokens (resolved against ``config``,
         the ACTIVE config when None), lazily loading on first request for a
         named (non-default) persona or a non-active config.
+
+        A head pinned with images is returned as pinned (image slots
+        replaced) unless ``raw``, which gives the bin's own ids.
 
         Returns an empty list if tokens were not loaded (e.g. when
         --skip-knowledge is active). Callers should handle the
@@ -161,6 +180,8 @@ class StaticTokensManager:
             except Exception:  # noqa: BLE001 — lifecycle absent in tests
                 pass
             self.load_static_buffer(persona, config)
+        if not raw and key in self._expanded:
+            return self._expanded[key]
         return self._tokens.get(key) or []
 
     def cleanup(self) -> None:
@@ -173,18 +194,22 @@ class StaticTokensManager:
                 pass
         self._mmaps.clear()
         self._tokens.clear()
+        self._expanded.clear()
 
 
 # Global singleton manager
 manager = StaticTokensManager()
 
 
-def get_static_tokens(persona: str = "default", config=None) -> List[int]:
+def get_static_tokens(
+    persona: str = "default", config=None, raw: bool = False
+) -> List[int]:
     """
     Get a persona's static tokens list, resolved against ``config``
-    (the ACTIVE config when None).
+    (the ACTIVE config when None). ``raw``: the bin's ids, image slots and
+    all (see StaticTokensManager.get_static_tokens).
 
     Returns:
         List[int]: Static token IDs
     """
-    return manager.get_static_tokens(persona, config)
+    return manager.get_static_tokens(persona, config, raw=raw)

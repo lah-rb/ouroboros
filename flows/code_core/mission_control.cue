@@ -398,14 +398,14 @@ mission_control: #FlowDefinition & {
 				}
 				transitions: {
 					default:   "apply_fix_target"
-					no_answer: "fallback_fix_target"
+					no_answer: "record_unresolved_fix_target"
 				}
 				// Bounded-output site: the answer is one option key. Without
 				// the cap, a reasoning model that fails to converge burns the
 				// watchdog ceiling per attempt (live: 43 cancelled generations
 				// at up to 130k tokens each, zero cycles of progress). The cap
-				// turns a runaway into a fast no_answer; the deterministic
-				// fallback below guarantees the loop exits.
+				// turns a runaway into a fast no_answer; the record step below
+				// makes the next pass a re-diagnosis, so the loop exits.
 				//
 				// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a menu
 				// pick under a 4,096-token cap that cannot afford thinking. Undeclared
@@ -419,30 +419,31 @@ mission_control: #FlowDefinition & {
 			}
 		}
 
-		// LIVENESS: no_answer previously looped to check_phase → the same
-		// sweep re-entered the same menu with the same junk diagnosis —
-		// an unbounded hot loop consuming no cycle budget. After retries
-		// exhaust, pick the projection's top-ranked file deterministically;
-		// a wrong pick costs one budgeted file_ops dispatch and the gate
-		// machinery self-corrects, which is strictly better than spinning.
-		fallback_fix_target: #StepDefinition & {
-			action:      "fallback_fix_target"
-			description: "Menu unanswerable — take the top-ranked fix target deterministically"
+		// NO ANSWER ENDS THE CYCLE ON A CHANGED STATE (FIX_LIST tier_20260924
+		// §11.1, operator 2026-10-23). no_answer once looped to check_phase:
+		// the sweep re-entered the same menu with the same diagnosis — a hot
+		// loop that consumed no cycle budget. A deterministic fallback then
+		// broke it by taking the menu's top-ranked file, blindly; in
+		// tier_20260924 it fired only when the call was refused "busy", and
+		// each time sent models.py into a whole-file rewrite nothing had
+		// diagnosed. Now the goal gets a report that resolution failed and
+		// why (the turn's inference_error tells "never served" from "no
+		// usable answer"), and the functional sweep reads that report as
+		// "re-diagnose": the next pass is a new diagnosis — real work that
+		// resets the loop's livelock guard — never the same menu again.
+		record_unresolved_fix_target: #StepDefinition & {
+			action:      "record_unresolved_fix_target"
+			description: "No fix target resolved — record it on the goal; the sweep re-diagnoses next cycle"
 			context: {
 				required: ["mission"]
-				optional: ["dispatch_config"]
+				optional: ["dispatch_config", "inference_error"]
 			}
-			params: {
-				options: {$ref: "input.fix_target_menu", default: []}
+			tail_call: {
+				flow: "mission_control"
+				input_map: {
+					mission_id: {$ref: "input.mission_id"}
+				}
 			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.has_target == true", transition: "apply_fix_target"},
-					{condition: "true", transition: "check_phase"},
-				]
-			}
-			publishes: ["selected_fix_target"]
 		}
 
 		apply_fix_target: #StepDefinition & {
@@ -755,7 +756,7 @@ mission_control: #FlowDefinition & {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["mission", "env_failure_evidence", "env_expected_outcome", "env_affected_goal_ids"]
+			publishes: ["mission", "env_failure_evidence", "env_expected_outcome", "env_affected_goal_ids", "env_common_cause_signature"]
 		}
 
 		// Direct escalate dispatch for a common-cause failure (operator
@@ -777,7 +778,9 @@ mission_control: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "store_env_escalation"}]
 			}
-			publishes: ["escalation_summary"]
+			// escalation_started: False when no session could open — the
+			// store step then re-arms the signature instead of storing.
+			publishes: ["escalation_summary", "escalation_started"]
 		}
 
 		store_env_escalation: #StepDefinition & {
@@ -785,7 +788,7 @@ mission_control: #FlowDefinition & {
 			description: "Write the escalation's findings onto the affected goals"
 			context: {
 				required: ["mission"]
-				optional: ["escalation_summary", "env_affected_goal_ids"]
+				optional: ["escalation_summary", "env_affected_goal_ids", "escalation_started", "env_common_cause_signature"]
 			}
 			resolver: {
 				type: "rule"

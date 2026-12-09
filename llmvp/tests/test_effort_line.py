@@ -363,6 +363,27 @@ _WAVE2_POINTS = {
         (75, True, "Reasoning Effort: High"),
         (100, True, "Reasoning Effort: Max"),
     ],
+    # The Mac's three families, placed on the line at the 2026-12-07 sync from
+    # their level maps (none 0, low 10, medium 50, high 75, xhigh 100).
+    # Recursive Flint: a gate, no reasoning slot
+    "flint": [(0, False, ""), (100, True, "")],
+    # Inkling 2: the template's own effort number; 0 is its minimum and the
+    # off form (an empty reasoning message, the answer opened after it)
+    "inkling": [
+        (0, False, "0"),
+        (10, True, "0.2"),
+        (50, True, "0.7"),
+        (75, True, "0.9"),
+        (100, True, "0.99"),
+    ],
+    # Qwen 4: off / low / high / xhigh sentences; medium reads high, high xhigh
+    "qwen4": [
+        (0, False, "Reasoning effort is set to off."),
+        (10, True, "Reasoning effort is set to low."),
+        (50, True, "Reasoning effort is set to high."),
+        (75, True, "Reasoning effort is set to xhigh."),
+        (100, True, "Reasoning effort is set to xhigh."),
+    ],
 }
 
 

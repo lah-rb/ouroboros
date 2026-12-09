@@ -1395,6 +1395,43 @@ async def action_confirm_close_gate(step_input: StepInput) -> StepOutput:
 # ══════════════════════════════════════════════════════════════════════
 
 
+async def action_note_lost_ux_assessment(step_input: StepInput) -> StepOutput:
+    """An assessment that was lost says so, instead of vanishing.
+
+    FIX_LIST tier_20260924 §6.2. The quality gate's summary includes the UX
+    session's assessment only `when` it is non-empty, so a lost one — the
+    assessment turn refused at the window, a busy pool — simply dropped out
+    and the gate's verdict was formed without its UX half, with nothing
+    saying so. The same rule as the curator's: a gate must not read "nothing
+    was checked" as "nothing was wrong".
+
+    Context: ux_session_assessment, inference_error.
+    Publishes: ux_session_assessment (only when it was empty).
+    """
+    ctx = step_input.context
+    if str(ctx.get("ux_session_assessment", "") or "").strip():
+        return StepOutput(
+            result={"assessment_lost": False},
+            observations="UX assessment present",
+        )
+    reason = (
+        str(ctx.get("inference_error", "") or "").strip()
+        or "the assessment turn returned nothing"
+    )
+    logger.warning("quality gate: UX assessment LOST — %s", reason[:200])
+    return StepOutput(
+        result={"assessment_lost": True},
+        observations=f"UX assessment lost: {reason[:120]}",
+        context_updates={
+            "ux_session_assessment": (
+                f"(The UX session ran, but its assessment was lost: {reason}. "
+                f"The UX half of this gate was NOT judged — its absence is not "
+                f"a clean session.)"
+            )
+        },
+    )
+
+
 async def action_probe_eval_context(step_input: StepInput) -> StepOutput:
     """Choose the evaluation mode: in the tester's session when the verdict
     FITS there, else stateless over the fitted transcript.
@@ -1427,8 +1464,16 @@ async def action_probe_eval_context(step_input: StepInput) -> StepOutput:
             result={"in_session_fits": False, "n_ctx": window},
             observations=f"evaluation mode: stateless tail ({why})",
         )
-    parts = [str(step_input.inputs.get("flow_directive") or "")]
-    for tid in ("personas/interact_evaluator", "interact/evaluate_rules"):
+    # What the verdict turn will add to the session: the objective and the
+    # evaluator's own prompt. interact's by default; another caller (the
+    # quality gate's UX assessment) names its own.
+    objective_key = str(step_input.params.get("objective_key") or "flow_directive")
+    templates = step_input.params.get("templates") or (
+        "personas/interact_evaluator",
+        "interact/evaluate_rules",
+    )
+    parts = [str(step_input.inputs.get(objective_key) or "")]
+    for tid in templates:
         try:
             parts.append(load_prompt_text(tid))
         except Exception:  # noqa: BLE001 — a missing template only undercounts

@@ -47,14 +47,13 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
     logger.info("Diagnosis recommended flow: %s", recommended_flow)
 
     # Retest verdict (2026-08-06): charter steps accompanying
-    # recommended_flow == "retest". conclude_diagnosis already enforces the
-    # pairing (retest without guidance demotes; guidance without retest is
-    # zeroed) — mirror it here defensively since this step also runs on
-    # older flow paths that never published the key.
+    # recommended_flow == "retest". conclude_diagnosis already demotes a
+    # retest without guidance — mirror it here defensively since this step
+    # also runs on older flow paths that never published the key. Guidance on
+    # a fix verdict is KEPT: it is the post-fix retest's route (FIX_LIST
+    # tier_20260924 §12.5).
     test_guidance = str(step_input.context.get("test_guidance", "") or "")
-    if recommended_flow != "retest":
-        test_guidance = ""
-    elif not test_guidance:
+    if recommended_flow == "retest" and not test_guidance:
         recommended_flow = "file_ops"
 
     # Phase A (patch redesign): read the structured fields that
@@ -166,6 +165,7 @@ async def action_create_fix_task_from_diagnosis(step_input: StepInput) -> StepOu
     selected_fix = str(diagnosis.get("selected_fix", ""))
     root_cause = str(diagnosis.get("root_cause", ""))
     target_file = str(step_input.context.get("target_file_path", ""))
+    goal_id = str((step_input.inputs or {}).get("goal_id", "") or "")
 
     # Build note content from diagnosis
     note_parts = []
@@ -189,7 +189,13 @@ async def action_create_fix_task_from_diagnosis(step_input: StepInput) -> StepOu
     saved = await effects.push_note(
         content=note_content,
         category="failure_analysis",
-        tags=[target_file] if target_file else [],
+        # goal:<id> lets a reader of this note find what became of the fix
+        # it recommends (FIX_LIST tier_20260924 §14.2): the goal's report
+        # chain says whether an edit followed.
+        tags=[
+            *([target_file] if target_file else []),
+            *([f"goal:{goal_id}"] if goal_id else []),
+        ],
         source_flow="diagnose_issue",
     )
 

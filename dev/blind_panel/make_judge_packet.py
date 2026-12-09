@@ -306,7 +306,16 @@ def main() -> int:
             any(p.glob("*.py")) or any(p.glob("src/*.py")) or any(p.glob("*/main.py"))
         )
 
-    art = src if _is_artifact(src) else src / "alpha"
+    # A STAGED ARM DIR IS NOT AN ARTIFACT, even though `_is_artifact` says it
+    # is: its `*/main.py` glob matches `alpha/main.py`, so the whole arm dir —
+    # `alpha/` AND stage.py's `judge1/` play copy — was copied in as the
+    # artifact (2026-10-03: 66 files instead of 33, caught by listing the
+    # packet before dispatch). The arm's `alpha/` is the artifact whenever
+    # there is one.
+    if _is_artifact(src / "alpha"):
+        art = src / "alpha"
+    else:
+        art = src if _is_artifact(src) else src / "alpha"
     if not _is_artifact(art):
         for cand in (src / "judge1" / "alpha", src / "alpha"):
             if _is_artifact(cand):

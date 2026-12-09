@@ -402,6 +402,11 @@ file_ops: #FlowDefinition & {
 				rules: [
 					{condition: "result.status == 'success'", transition: "lookup_env"},
 					{condition: "result.status == 'full_rewrite_requested'", transition: "run_rewrite"},
+					// Here the data file IS the diagnosed target, so a translator
+					// that finds nothing to change does not get the last word:
+					// the rewrite decides, as it did when this arrived as an
+					// empty op list.
+					{condition: "result.status == 'no_change'", transition: "run_rewrite"},
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
@@ -432,7 +437,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "headline"]
+			publishes: ["files_changed", "headline", "edit_refused"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -701,7 +706,7 @@ file_ops: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed file operation for goal report"
-			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline"]
+			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline", "edit_refused"]
 			params: {
 				flow_name: "file_ops"
 				status:    "failed"

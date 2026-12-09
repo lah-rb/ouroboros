@@ -118,7 +118,8 @@ class MtmdEncoder:
         self.n_threads = n_threads
         self.projector_device = projector_device
         self.use_gpu = use_gpu
-        # model.vision_image_max_tokens: the projector's image budget (None = its own)
+        # model.vision_image_max_tokens: mtmd's per-image token budget (dynamic-resolution projectors);
+        # None leaves the projector's own.
         self.image_max_tokens = int(image_max_tokens) if image_max_tokens else None
         self.lock = threading.Lock()
         self._ctx: Any = None
@@ -148,8 +149,8 @@ class MtmdEncoder:
             params.print_timings = False
             params.n_threads = self.n_threads
             params.warmup = True
-            if self.image_max_tokens:
-                params.image_max_tokens = self.image_max_tokens
+            if self.image_max_tokens and hasattr(params, "image_max_tokens"):
+                params.image_max_tokens = int(self.image_max_tokens)
             prev = os.environ.get("MTMD_BACKEND_DEVICE")
             try:
                 if self.projector_device and self.use_gpu:
@@ -225,9 +226,17 @@ class MtmdEncoder:
         """mtmd_tokenize the marker-bearing prompt against the images and
         return the three-way split. Chunks are copied out of the
         container; the caller owns SplitPrompt.free()."""
+        return self._three_way(self.tokenize_chunks(prompt_text, images, add_special))
+
+    def tokenize_chunks(
+        self, prompt_text: str, images: List[bytes], add_special: bool
+    ) -> List[Any]:
+        """mtmd_tokenize the marker-bearing text against the images: text
+        token lists and MediaChunks in order (the caller frees the chunks).
+        Both bindings."""
         assert self._ctx is not None, "ensure() first"
         if getattr(self, "_ouro", False):
-            return self._split_prompt_ouro(prompt_text, images, add_special)
+            return self._tokenize_chunks_ouro(prompt_text, images, add_special)
         from llama_cpp import mtmd_cpp as M
 
         bitmaps = []
@@ -296,7 +305,9 @@ class MtmdEncoder:
                 except Exception:  # noqa: BLE001 — never break intake
                     log.exception("bitmap free failed")
 
-        return self._three_way(segments)
+        if not segments:
+            raise VisionInstallError("tokenize produced no chunks")
+        return segments
 
     @staticmethod
     def _three_way(segments: List[Any]) -> "SplitPrompt":
@@ -329,10 +340,16 @@ class MtmdEncoder:
             )
         return SplitPrompt(pre=pre, text2=text2)
 
-    def _split_prompt_ouro(
+    def non_causal(self, chunk: MediaChunk) -> bool:
+        """Does this image decode with non-causal attention (Gemma's)? Then
+        it must fit one micro-batch. Recorded on the chunk when it was
+        tokenized, on either binding."""
+        return bool(chunk.non_causal)
+
+    def _tokenize_chunks_ouro(
         self, prompt_text: str, images: List[bytes], add_special: bool
-    ) -> "SplitPrompt":
-        """split_prompt() on ouro_llama: the same chunks, through ouro_llama.Mtmd."""
+    ) -> List[Any]:
+        """tokenize_chunks() on ouro_llama: the same chunks, through ouro_llama.Mtmd."""
         mt = self._ctx
         bitmaps = []
         segments: List[Any] = []
@@ -376,7 +393,9 @@ class MtmdEncoder:
                     b.free()
                 except Exception:  # noqa: BLE001 — never break intake
                     log.exception("bitmap free failed")
-        return self._three_way(segments)
+        if not segments:
+            raise VisionInstallError("tokenize produced no chunks")
+        return segments
 
     def encode(self, chunk: MediaChunk, n_embd_inp: int) -> Any:
         """CLIP forward for one media chunk; returns a float32 numpy COPY
@@ -831,6 +850,11 @@ async def install_multimodal_prefix(
                             f"cells moved n_past by {delta} (expected "
                             "1..n_tokens) — refusing the install"
                         )
+                    # Past the drafter's decode hook too: keep the seat covered
+                    # (speculative_dflash.DFlashDrafter.bridge).
+                    drafter = getattr(engine._llama._ctx, "_dflash", None)
+                    if drafter is not None:
+                        drafter.bridge(slot.seq, before, new_past)
                     slot.input_ids.extend([engine.MEDIA_SENTINEL] * delta)
                     slot.cell_debt += seg.n_tokens - delta
                     slot.n_tokens = new_past

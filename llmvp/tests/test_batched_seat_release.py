@@ -612,3 +612,157 @@ def test_health_reports_seat_integrity_counters():
         assert info["stale_seat_releases"] == 3
 
     asyncio.run(scenario())
+
+
+# ── 2026-12-04: the reaper's strike two during a release in flight ────
+
+
+class HoldingEngine(FakeEngine):
+    """Control ops wait until the test runs them, so a test can lay out the
+    order in which a release's clear and a reaper sweep reach the engine."""
+
+    def __init__(self):
+        super().__init__()
+        self.held = []
+
+    def control(self, fn):
+        fut = concurrent.futures.Future()
+        self.held.append((fn, fut))
+        return fut
+
+    def run(self, i=0):
+        fn, fut = self.held.pop(i)
+        try:
+            fut.set_result(fn())
+        except BaseException as exc:  # noqa: BLE001 — surfaced via the Future
+            fut.set_exception(exc)
+
+
+async def _settle():
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
+def test_a_sweep_while_a_release_is_in_flight_never_issues_the_seat_twice():
+    """2026-12-04 22:23:55: seat 15's stream retired after 59.9 s; its
+    consumer's release passed the reclaim guard and waited on the seat's
+    clear; 17 ms later the reaper's second strike found the seat leased with
+    no live stream, reclaimed it and requeued it, and then the consumer's
+    clear came back and requeued it as well. The seat was in the pool twice,
+    and 34 streams on it failed before the run ended."""
+    be = _backend()
+    engine = HoldingEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine)
+        be._pool_queue.get_nowait()
+        be._checked_out = 1
+        seat._leased_at = 1.0
+        strikes = {id(seat): be._chaos_strike_one(seat)}  # strike one, earlier
+
+        release = asyncio.ensure_future(be.release_instance(seat))
+        await _settle()
+        assert len(engine.held) == 1  # the consumer's clear, waiting
+
+        sweep = asyncio.ensure_future(be._seat_reaper_sweep(strikes))
+        await _settle()
+        engine.run(1)  # the sweep's look at the live streams
+        await _settle()
+        while len(engine.held) > 1:  # anything the sweep sent after it
+            engine.run(1)
+            await _settle()
+        await sweep
+        engine.run(0)  # the consumer's clear comes back
+        await release
+
+        assert be._pool_queue.qsize() == 1, "the seat must be in the pool once"
+        assert be._checked_out == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_stream_between_two_strikes_keeps_the_lease():
+    """The other half of 2026-12-04: strike one landed in the lease's
+    acquire->submit gap and strike two after its stream retired, so neither
+    sweep saw the stream. A stream admitted onto the seat or retired from it
+    between two sweeps means the seat was working: the count starts again."""
+    be = _backend()
+    engine = FakeEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine)
+        be._pool_queue.get_nowait()
+        be._checked_out = 1
+        seat._leased_at = 1.0
+        strikes = {}
+        await be._seat_reaper_sweep(strikes)  # strike one: no stream yet
+        seat.streams_seen += 2  # admitted and retired between the sweeps
+        await be._seat_reaper_sweep(strikes)
+        assert be._pool_queue.qsize() == 0 and be._checked_out == 1  # kept
+        await be._seat_reaper_sweep(strikes)  # idle for a whole stretch now
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 0  # reclaimed
+
+    asyncio.run(scenario())
+
+
+def test_a_seat_already_waiting_in_the_pool_is_never_requeued():
+    be = _backend()
+    engine = FakeEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine)  # waiting in the pool
+        be._checked_out = 0
+        assert await be._release_seat(seat) is True
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 0
+        assert be._h_duplicate_requeues == 1
+        assert seat._releasing is False
+
+    asyncio.run(scenario())
+
+
+def test_chaos_race_reap_finds_the_release_in_flight_and_leaves_the_seat(
+    monkeypatch,
+):
+    from inference import chaos
+
+    monkeypatch.setitem(chaos.left, "race_reap", 1)
+    be = _backend()
+    engine = FakeEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine)
+        be._pool_queue.get_nowait()
+        be._checked_out = 1
+        seat._leased_at = 1.0
+        await be.release_instance(seat)
+        assert chaos.left["race_reap"] == 0  # the sweep ran mid-release
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 0
+        assert engine.cleared == [seat.seq]  # the release's clear alone
+        assert id(seat) not in be._reaper_reclaimed
+
+    asyncio.run(scenario())
+
+
+def test_chaos_leak_seat_is_reaped_and_the_seat_serves_again(monkeypatch):
+    """A rightful reap: the consumer is gone without releasing."""
+    from inference import chaos
+
+    monkeypatch.setitem(chaos.left, "leak_seat", 1)
+    be = _backend()
+    engine = FakeEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine)
+        assert await be.acquire_instance() is seat
+        await be.release_instance(seat)  # skipped: the lease is leaked
+        assert be._pool_queue.qsize() == 0 and be._checked_out == 1
+        strikes = {}
+        await be._seat_reaper_sweep(strikes)
+        await be._seat_reaper_sweep(strikes)
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 0
+        assert be._h_duplicate_requeues == 0
+        assert await be.acquire_instance() is seat
+        await be.release_instance(seat)
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 0
+
+    asyncio.run(scenario())

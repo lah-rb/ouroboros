@@ -128,6 +128,34 @@ class ModelConfig(_StrictSection):
     # Single unified KV cache cell allocation (vs per-sequence) — pairs with
     # swa_full to bound the memory cost on unified-memory (Metal) hardware.
     kv_unified: bool = False
+    # How attention reads a unified cache when several sequences write in one
+    # pass (llama.cpp's "kv_rows"). None = llama.cpp's default: ONE ATTENTION
+    # SLICE A SEQUENCE, each over that sequence's own cells. False = one
+    # attention over the whole cache with a dense mask, every row of the pass
+    # in it (the environment switch LLAMA_KV_ROWS_DISABLE, set before the
+    # context is made). True = the default, and the switch is cleared if the
+    # environment had it.
+    #
+    # Turn it OFF for many seats that share a long head and write a few rows
+    # a step. A backend picks its attention kernel by the rows in a slice
+    # (ggml-metal: the few-query kernel under 20 rows), so a slice a sequence
+    # leaves every writer on the slow kernel, each scanning the whole head.
+    # Qwen3.8-27B Q8_0, an M1 Ultra, a 31,500-token head forked to 16 seats
+    # (2026-12-03): 15 writers plain 56.0 -> 65.6 tok/s, drafting three a
+    # stream 54.7 -> 93.5. With it off a row scans every seat's cells, so
+    # measure on your own load; and measure speculative_scheme again, because
+    # where a draft pays moves with it. Only read under kv_unified.
+    kv_rows: Optional[bool] = None
+    # GGUF metadata the model is loaded with, over the file's own (llama.cpp's
+    # kv_overrides): each key to a bool, int, float or string. For a file whose
+    # metadata names something this llama.cpp does not know yet, when what it
+    # names is known under another name and is SHOWN to be the same. Qwen 4
+    # (2026-12-06): `tokenizer.ggml.pre` is "qwen4", which upstream reads as
+    # the QWEN35 pre-tokenizer plus ignore_merges; the vocab and merges equal
+    # Qwen 3.8's, and on Kippa's texts the merges reach every whole-token word
+    # ignore_merges would take (0 of 7,889), so "qwen35" tokenizes the same.
+    # Passed to every load of the model: the backend and the tokenizer.
+    kv_overrides: Optional[Dict[str, Any]] = None
     # Per-config ceiling (GB) for the swa_full KV preflight: weights + KV must
     # fit under it or the load is refused BEFORE touching Metal. Default 100
     # (see _kv_preflight). A model that legitimately sits above the default
@@ -264,6 +292,36 @@ class ModelConfig(_StrictSection):
     ouro_env: Dict[str, str] = Field(default_factory=dict)
     speculative_n_max: int = 3
     speculative_draft_cache_type: str = "q8_0"
+    # GGUF metadata the DRAFTER is loaded with, over its file's own: what
+    # kv_overrides below is for the model, for the drafter's own load. Kept
+    # apart because a drafter is another architecture, whose keys are not the
+    # model's. Qwen 4's drafter (2026-12-06) names the pre-tokenizer "qwen4"
+    # as the model does, and needs the same "qwen35".
+    speculative_draft_kv_overrides: Optional[Dict[str, Any]] = None
+    # Draft only while at most this many streams are writing in the step;
+    # with more, every stream decodes plainly that step. The choice is made
+    # each step, so drafting takes up again the moment streams finish: the
+    # drafter goes on reading every decoded row meanwhile, which is what
+    # standing down still costs. A verify step writes n_max + 1 rows a stream
+    # where a plain step writes one, and on a machine whose batches are
+    # already full that costs more than the accepted drafts give back
+    # (Qwen3.8-27B on Metal, 2026-11-29: 1.2-1.9x at 1 to 4 streams, 0.8-0.9x
+    # at 8 and 16). None = draft at any load.
+    speculative_max_streams: Optional[int] = None
+    # How many tokens each stream drafts, by the number of streams writing in
+    # the step: entry i is the block when i + 1 streams are writing; 0, or a
+    # load past the end of the list, decodes that step plainly. Decided each
+    # step, like speculative_max_streams, which it replaces (the list's length
+    # is where drafting stops). WHY a block by load: the cost of a decode step
+    # rises in flats by the rows in the whole batch (on Metal, tiles of eight
+    # rows), and a verify step writes streams x (block + 1) rows, so the block
+    # that pays best shrinks as streams are added (Qwen3.8-27B on an M1 Ultra,
+    # 2026-11-29: 4 a block for one stream, 3 for two, 1 for four, none from
+    # five). The flats are the machine's, the weights' and the build's:
+    # measure them with dev/draft_scheme.py, which writes this list. Every
+    # entry at most speculative_n_max, which sizes the rollback ring.
+    # None = speculative_n_max at every load (speculative_max_streams applies).
+    speculative_scheme: Optional[List[int]] = None
     # ── THE TWO THINKING LEVERS (operator design, 2026-08-03) ──────────
     # Together these make a config instantly auditable for how it will act
     # when called, replacing the old ambiguous bool.
@@ -439,14 +497,24 @@ class ModelConfig(_StrictSection):
     # ops hold on both families, while a partial seq_cp and a front seq_rm are
     # ACCEPTED and corrupt the recurrent state silently, and seq_add aborts the
     # process on GDN. So under this flag the engine refuses windowing, head
-    # splices, partial flow pins and speculative drafts; sessions run FULL
-    # REPLAY (the resident cache is forced off: its purge / strip / window are
-    # tail and middle surgery); the snapshot, flow and reasoning bands are not
-    # allocated (each reserved seq costs a whole recurrent state, 50-80 MB).
+    # splices and partial flow pins; sessions run FULL REPLAY (the resident
+    # cache is forced off: its purge / strip / window are tail and middle
+    # surgery); the snapshot, flow and reasoning bands are not allocated (each
+    # reserved seq costs a whole recurrent state, 50-80 MB).
     # Requires decode_mode: batched + kv_unified; not resident_seq_cache/swa_full.
     # Since 2026-12-01 the same profile also serves a sliding-window model run on
     # WINDOWED caches (cache_strategy: windowed_batched, swa_full false): its whole-
     # seq ops are exact on a window, and the pressure rewind checks the window.
+    #
+    # A DFlash drafter (speculative_type) is ALLOWED since 2026-11-29. Its
+    # rejected rows are cut with a tail seq_rm, which recurrent state refused;
+    # llama.cpp now keeps a ring of recurrent-state snapshots a sequence
+    # (context param n_rs_seq, the qwen35 architectures) and accepts a cut of
+    # the last decode's rows inside it. The backend asks for a ring of
+    # speculative_n_max + 1; the engine drafts only when the context granted
+    # it, and checks every cut. Probed on Qwen3.8-27B on Metal: exact
+    # (dev/rs_rollback_probe.py). A ring costs one recurrent state a snapshot
+    # a sequence (157 MB a seat at ring 4 on that model).
     hybrid_batched: bool = False
     # In-place reasoning strip for RESIDENT memoryful sessions (Factor 4). When on
     # (and resident_seq_cache is active and the model is a thinking family), each
@@ -535,6 +603,16 @@ class ModelConfig(_StrictSection):
     # streams retire RETRIABLE (same client recovery as KV eviction) —
     # and the context rebuilds in-process (~7s; weights stay loaded).
     context_refresh_drain_s: float = 0.0
+    # Quiet period before a proactive refresh, in seconds (0 = none: the two
+    # triggers above fire as soon as they are met, as long missions want).
+    # When > 0, neither fires until no request has arrived and nothing has
+    # been generated for this long, so the rebuild lands in a lull and not at
+    # the start of a burst of questions. For a server whose static head takes
+    # minutes to pin again (Kippa's 29k tokens: about two minutes) a refresh
+    # fired just after the first question of a session made the next one wait
+    # (2026-12-01). It also keeps a refresh from firing while busy, drain or
+    # not.
+    context_refresh_quiet_s: float = 0.0
 
     # Per-request reasoning HEAD-SWAP (OPT-IN, default off). When on (+ resident
     # cache active + a family whose effort points render distinct lines into
@@ -891,6 +969,14 @@ class KnowledgeConfig(_StrictSection):
 
     tokens_bin: Path
     token_limit: int
+    # <!-- vision --> tags in the persona (preprocessing/head_images.py):
+    # true evaluates each tagged image into the pinned head through
+    # model.mmproj_path; false (default) removes the tags, and the head is
+    # the text it would be without them.
+    images: bool = False
+    # The projector's token budget per head image (mtmd image_max_tokens);
+    # None leaves the projector's own default.
+    image_max_tokens: Optional[int] = None
 
 
 class PersonaConfig(_StrictSection):
@@ -919,6 +1005,33 @@ class AppConfig(_StrictSection):
     cors_origins: List[str] = Field(default_factory=lambda: ["*"])
     openai_shim: bool = False
     backend_timeout: int = 120  # Timeout in seconds for --backend pool ready wait
+    # The public face (api/public_face.py): for a server anyone can reach.
+    # The schema then holds a health check, a completion and a streamed
+    # completion and nothing else, each completion taking a prompt alone;
+    # introspection, the GraphQL IDE, queries over GET and FastAPI's own
+    # /docs are off. Everything the full schema adds (model swap/load/unload,
+    # sessions, vision, raw completion, per-request budget, grammar, static
+    # prefix and model) is absent, not guarded.
+    public: bool = False
+    # Longest prompt, in characters, the public face will read. A longer one
+    # is refused before it is tokenized. The per-stream token ceiling
+    # (model.stream_context_limit) still applies beneath it.
+    public_prompt_chars: int = 48000
+
+    @model_validator(mode="after")
+    def _public_face_stands_alone(self):
+        # The OpenAI shim is a second door with its own request fields
+        # (max_tokens, temperature, ...): it cannot stand beside a face whose
+        # point is that there is one door.
+        if self.public and self.openai_shim:
+            raise ValueError(
+                "app.public and app.openai_shim cannot both be true: the "
+                "public face offers GraphQL health, completion and "
+                "streamCompletion and nothing else."
+            )
+        if self.public_prompt_chars < 1:
+            raise ValueError("app.public_prompt_chars must be at least 1.")
+        return self
 
 
 class GraphQLSecurityConfig(_StrictSection):
@@ -961,6 +1074,20 @@ class ResourcesConfig(_StrictSection):
     # latency for live streams while a long prompt joins; higher = faster
     # prompt ingestion.
     batched_prefill_chunk: Optional[int] = None
+    # Batched pool accounting. A seat is prepared by FORKING a pinned head
+    # (memory_seq_cp), and under kv_unified a fork shares the head's cells: N
+    # seats behind one head hold the head ONCE plus each seat's own tokens.
+    # Admission has always counted positions instead — every seat at its full
+    # length, head included. That is exact for a short head under long
+    # generations (the swarm) and N times too much for a long head under short
+    # answers: Kippa's 21,621-token head needed 53,248 cells to admit two
+    # streams, where 24 forks of it decode side by side in 32,768
+    # (2026-11-22). True counts each pinned head once and each seat by what
+    # lies beyond its fork, so n_ctx is sized head + seats x (question +
+    # answer budget) + slack. Default False: the counting every existing
+    # deployment, and every scheduler reading free_cells, was tuned against.
+    # decode_mode batched only (the pool has one context per slot).
+    count_shared_head_once: bool = False
     jit_concurrency_limit: Optional[int] = None  # null = pre-allocate all at startup
     # Persona assignment per pool slot (index = slot). Length must equal
     # max_concurrent_requests when set. Names must exist in the root
@@ -989,6 +1116,30 @@ class ToolsConfig(_StrictSection):
 
     enabled: bool = False
     max_iterations: int = 3
+    # How the model is asked to write a tool call, and so how leniently one
+    # is read (tools/protocol.py):
+    #   "markup"  <tool_call>{"name": .., "params": {..}}</tool_call> in the
+    #             answer. The first protocol, and the default.
+    #   "json"    the same object as fenced JSON and nothing else, the form
+    #             local models fall into unasked and the one Ouroboros's own
+    #             prompts ask for. A fenced or bare JSON object that names a
+    #             registered tool is then a call wherever it starts a line.
+    # Either way a call written the OTHER way is still read; the setting says
+    # which one the instructions teach.
+    call_format: str = "markup"
+    # Whether the tools may add a line of their own under the user's question
+    # before the model reads it (tools/registry.py question_notes): what a
+    # tool sees in the question at a glance, such as the cards it names
+    # ("card_match", tools/card_lookup.py). Off by default: the model's
+    # instructions have to say what such a line is.
+    question_notes: bool = False
+
+    @field_validator("call_format")
+    @classmethod
+    def _known_call_format(cls, value: str) -> str:
+        if value not in ("markup", "json"):
+            raise ValueError("tools.call_format must be 'markup' or 'json'")
+        return value
 
 
 class LoggingConfig(_StrictSection):
@@ -1048,6 +1199,25 @@ class Config(_StrictSection):
         # tools that validate a resolved raw dict directly (onboarding/
         # parity.py, slot_sweep.py, the dev probes: `Config(**raw)`).
         return _drop_doc_only_keys(data)
+
+    @model_validator(mode="after")
+    def _validate_head_images(self) -> "Config":
+        """knowledge.images evaluates images into the pinned head: it needs a
+        projector, and the batched engine's pin (the pool's warmup does not
+        carry images)."""
+        if not self.knowledge.images:
+            return self
+        if not self.model.mmproj_path:
+            raise ValueError(
+                "knowledge.images: true needs model.mmproj_path (the projector "
+                "that reads the images)"
+            )
+        if self.resources.decode_mode != "batched":
+            raise ValueError(
+                "knowledge.images: true needs resources.decode_mode: batched "
+                "(images are evaluated into the batched engine's pinned heads)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_decode_mode(self) -> "Config":
@@ -1125,12 +1295,6 @@ class Config(_StrictSection):
                         if self.model.hybrid_batched
                         else " (resident single-context seq machinery)"
                     )
-                )
-            if self.model.hybrid_batched and self.model.speculative_type is not None:
-                raise ValueError(
-                    "model.hybrid_batched is incompatible with model.speculative_type "
-                    "— rejecting drafted rows needs a tail seq_rm, which recurrent "
-                    "state refuses"
                 )
             if self.model.speculative:
                 raise ValueError(
@@ -1210,6 +1374,36 @@ class Config(_StrictSection):
                 )
             if self.model.speculative_n_max < 1:
                 raise ValueError("model.speculative_n_max must be >= 1")
+            if (
+                self.model.speculative_max_streams is not None
+                and self.model.speculative_max_streams < 1
+            ):
+                raise ValueError(
+                    "model.speculative_max_streams must be >= 1 (or unset: draft "
+                    "at any load)"
+                )
+            scheme = self.model.speculative_scheme
+            if scheme is not None:
+                if not scheme:
+                    raise ValueError(
+                        "model.speculative_scheme is empty: give the block for one "
+                        "stream writing first (or unset it)"
+                    )
+                bad = [
+                    k for k in scheme if not 0 <= int(k) <= self.model.speculative_n_max
+                ]
+                if bad:
+                    raise ValueError(
+                        f"model.speculative_scheme {list(scheme)}: every block must be "
+                        f"0 to speculative_n_max ({self.model.speculative_n_max}), "
+                        "which sizes the rollback ring"
+                    )
+                if self.model.speculative_max_streams is not None:
+                    raise ValueError(
+                        "model.speculative_scheme and model.speculative_max_streams "
+                        "both say where drafting stops: keep the scheme (its length "
+                        "is the limit)"
+                    )
         # An INERT flow cache. Since the M8 save_state-blob path was deleted
         # (2026-07-30) the flow cache is a seq-ops mechanism only, so without
         # the resident cache there is nothing to pin onto: the request takes

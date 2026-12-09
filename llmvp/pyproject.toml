@@ -72,7 +72,35 @@ dependencies = [
 #     segfaulted at boot. speculative_dflash.fused_injection picks the path.
 # Workstation (CUDA, 2x3090 tensor split, DFlash): single stream 85 -> 97 tok/s,
 # 4 streams ~132 -> ~230 aggregate; vision batched path unchanged.
-llama-cpp-python = { git = "https://github.com/JamePeng/llama-cpp-python.git", rev = "528cf248" }
+# 0.4.8 / llama.cpp cbb1c1c5 of 2026-11-21 (was 528cf248 = 0.4.2 / b11372).
+# Bumped 2026-11-22 for two archs absent from b11372's libllama: `flint`
+# (Recursive Flint; upstream PR #30928, first release b11803) and
+# `inkling2_loop` (Inkling 2 Mini; PR #32694 of 2026-11-20 and its fix #32704
+# of 2026-11-21 — 0.4.8 vendors a commit 14 past that fix).
+# Validated in a throwaway venv first, ON THE MAC ONLY: the llmvp suite, and
+# a dump of the binding's whole surface (every ctypes signature, every member
+# of the classes LLMVP drives, the struct fields; 8,735 entries on 0.4.2)
+# diffed against 0.4.8 and read for every name llmvp's source mentions.
+# ONE CHANGE REACHED US:
+#   - llama_token_is_eog is no longer bound (the fork aligned with llama.cpp's
+#     1.0 native API and dropped the pruned exports). The pool generate loop
+#     and the batched engine's end check called it; both now call
+#     llama_vocab_is_eog, which 0.4.2 binds as well. The suite found it: 26
+#     errors, all the tests' monkeypatch of the missing name.
+# In the fork's changelog between 0.4.3 and 0.4.8, and not reaching us as far
+# as the source shows: defrag_thold gone from the context params (never set
+# here), LlamaModel.token_cls() gone (never called), the state-source API
+# renamed (never called), LlamaContext.decode grew keyword-only start/count
+# (additive), Llama.__init__ grew model_shards (additive). The fork also says
+# it removed a DUPLICATE application of user logit biases in its sampler;
+# whether LLMVP's own sampling path ever had the duplicate was not checked.
+# Seen on the Mac after the bump: qwen3-next batched boots, answers through
+# the tool loop and gives its seats back as before; flint and inkling2_loop
+# load and decode.
+# NOT VALIDATED: the workstation (CUDA wheel, DFlash, tensor split). The
+# 0.4.2 bump needed two ports there (c022993, ec96a14); this one has not been
+# run on it.
+llama-cpp-python = { git = "https://github.com/JamePeng/llama-cpp-python.git", rev = "ef94af52" }
 
 [dependency-groups]
 dev = [

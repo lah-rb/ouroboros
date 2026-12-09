@@ -655,6 +655,26 @@ async def action_load_next_file(step_input: StepInput) -> StepOutput:
     )
     unresolved = list(step_input.context.get("unresolved_symbols", []) or [])
 
+    # Fold the data hop that just ran, if one did, into the walk's own record
+    # (patch_data_file always returns to this step). The hop publishes
+    # data_files_changed / data_edit_summary and the NEXT hop would replace
+    # them, so they are appended here and cleared: finalize reports every hop
+    # — changed, no change needed, or not done.
+    hop_files = list(step_input.context.get("data_hop_files") or [])
+    hop_notes = list(step_input.context.get("data_hop_notes") or [])
+    for f in step_input.context.get("data_files_changed") or []:
+        if f and f not in hop_files:
+            hop_files.append(f)
+    note = str(step_input.context.get("data_edit_summary") or "").strip()
+    if note:
+        hop_notes.append(note)
+    folded: dict[str, Any] = {
+        "data_hop_files": hop_files,
+        "data_hop_notes": hop_notes,
+        "data_files_changed": [],
+        "data_edit_summary": "",
+    }
+
     def _exhausted(observation: str) -> StepOutput:
         return StepOutput(
             result={"has_next": False},
@@ -664,6 +684,7 @@ async def action_load_next_file(step_input: StepInput) -> StepOutput:
                 "unresolved_symbols": unresolved,
                 "current_symbol": None,
                 "rewrite_queue": [],
+                **folded,
             },
         )
 
@@ -723,6 +744,7 @@ async def action_load_next_file(step_input: StepInput) -> StepOutput:
                     # No symbol machinery for a data hop.
                     "current_symbol": None,
                     "rewrite_queue": [],
+                    **folded,
                 },
             )
 
@@ -756,6 +778,7 @@ async def action_load_next_file(step_input: StepInput) -> StepOutput:
             "file_content_updated": fc.content,
             "symbol_table": symbol_table,
             "unresolved_symbols": unresolved,
+            **folded,
         }
         queue_injection(
             updates,
@@ -1909,10 +1932,19 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     # Data hops ride ALIASED returns (data_files_changed / data_edit_summary)
     # because the data_patch sub-flow's own `files_changed` return would
     # REPLACE the walk's accumulated list on publish — merged here instead.
-    for f in step_input.context.get("data_files_changed") or []:
+    # Every hop the walk made: the ones advance_file folded (data_hop_*), plus
+    # a last one still under the hop's own keys.
+    for f in [
+        *(step_input.context.get("data_hop_files") or []),
+        *(step_input.context.get("data_files_changed") or []),
+    ]:
         if f and f not in files_changed:
             files_changed.append(f)
-    data_summary = str(step_input.context.get("data_edit_summary") or "").strip()
+    data_notes = [str(n) for n in (step_input.context.get("data_hop_notes") or []) if n]
+    last_note = str(step_input.context.get("data_edit_summary") or "").strip()
+    if last_note:
+        data_notes.append(last_note)
+    data_summary = "; ".join(data_notes)
 
     if summary_parts:
         edit_summary = "AST-edited " + "; ".join(summary_parts)

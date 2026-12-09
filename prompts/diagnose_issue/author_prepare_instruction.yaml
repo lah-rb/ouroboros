@@ -1,0 +1,18 @@
+id: diagnose_issue/author_prepare_instruction
+content: |
+  The diagnosis is concluded. Before the fix is applied you will write a
+  regression test for this goal — now, while the code is still broken, so
+  the test can be seen to fail for the right reason.
+
+  The test has to call the code as it is actually written. If something
+  the test will call — or something the traced code calls on the way —
+  is a function you have only seen as a signature, trace it now and read
+  its body. A test built on a guess about a helper fails for a reason
+  that has nothing to do with the defect.
+
+  Response format (`symbol_ref` is `file.py:symbol`):
+      {"choice": "trace", "symbol_ref": "<file>:<qualified_symbol>"}
+      {"choice": "write"}
+
+  Choose `write` once you have read what the test needs; the next turn
+  asks for the test itself. Emit one JSON action. No other text.

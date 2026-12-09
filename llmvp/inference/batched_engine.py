@@ -36,8 +36,16 @@ and append, N streams per step, per-seat state moves. A tail seq_rm is
 refused by the recurrent half (it returns False) and a partial seq_cp / a
 front seq_rm are ACCEPTED and corrupt the state silently, so in this profile
 every tail cut is verified against the cache and replaced by a refork or a
-scrub, and windowing, head splices, partial flow pins and speculative drafts
-are refused before they reach llama.cpp.
+scrub, and windowing, head splices and partial flow pins are refused before
+they reach llama.cpp. Speculative drafts are made only where the context
+keeps a ring of recurrent-state snapshots (llama.cpp n_rs_seq, the qwen35
+architectures; 2026-11-29): inside it a cut of the last decode's rows is
+accepted and exact (dev/rs_rollback_probe.py), and the engine still checks
+each one. "The last decode" holds only for a decode that llama.cpp runs as ONE
+pass, every sequence bringing the same number of rows: beside reads or
+shorter blocks a cut was refused or, worse, taken from another cell's
+snapshot (dev/rs_mixed_step_probe.py, 2026-12-03), so rows that may be cut
+decode on their own, ahead of the rest of the step (_cut_alone).
 """
 
 from __future__ import annotations
@@ -51,7 +59,8 @@ import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from inference import chaos
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
     TokenPipeline,
@@ -165,11 +174,17 @@ class FlowPin:
 
 @dataclass
 class PersonaHead:
-    """A pinned persona static head: its seq id and the tokens it holds."""
+    """A pinned persona static head: its seq id and the tokens it holds.
+
+    A head pinned with images (knowledge.images) holds MEDIA_SENTINEL for
+    each POSITION an image takes; under M-RoPE an image takes more cells than
+    positions, and ``cell_debt`` is the difference (the per-seat cell_debt
+    convention, for the head)."""
 
     name: str
     seq: int
     tokens: List[int]
+    cell_debt: int = 0
 
     @property
     def n_tokens(self) -> int:
@@ -275,6 +290,14 @@ class SeqSlot:
     # the backend's seat reaper to reclaim seats leaked by cancelled
     # consumers whose release never ran.
     _leased_at: Optional[float] = None
+    # Streams admitted onto this seat plus streams retired from it, counted
+    # on the decode thread. The reaper reclaims a lease only when this has
+    # not moved between its two strikes (2026-12-04): a seat that served a
+    # stream in between was in use, whatever it looked like at each sweep.
+    streams_seen: int = 0
+    # True while the backend releases the seat (its clear in flight): the
+    # reaper leaves such a seat alone (2026-12-04).
+    _releasing: bool = False
     _n_ctx: int = 0
     _needs_context_refresh: bool = False
     # Per-request telemetry contract (read by core/inference.py and
@@ -354,6 +377,10 @@ class StreamRequest:
     # When this request, at the head of the queue, first failed to fit with
     # nothing running (see _drain_waiting's backstop); None while it can wait.
     stalled_since: Optional[float] = None
+
+
+#: Whether the think-shut line has been logged in this process.
+_think_shut_said = False
 
 
 def build_sampling_params(
@@ -450,6 +477,31 @@ def build_sampling_params(
             int(th["token_id"]),
             int(th["n"]),
         )
+
+    # Think-shut — request-level close-tag ban while no thought is open
+    # (inference/think_shut.py; Qwen 3.8 closing a thought it never opened).
+    # A fresh sampler instance per stream: whether a thought is open is
+    # stream state. Never together with think-hold: that one engages when
+    # the prompt prefills the opener, this one when it does not.
+    ts = sampling_kwargs.get("think_shut")
+    if ts:
+        from inference.think_shut import ThinkShutSampler
+
+        CommonSamplerType = _s.CommonSamplerType
+        shut = ThinkShutSampler(int(ts["close_id"]), int(ts["open_id"]))
+        params.custom_samplers.append(shut.as_custom_sampler())
+        if CommonSamplerType.CUSTOM not in params.samplers:
+            params.samplers.insert(3, CommonSamplerType.CUSTOM)
+        # Said once: it is armed on every stream of a thinking-off config.
+        global _think_shut_said
+        if not _think_shut_said:
+            _think_shut_said = True
+            logger.info(
+                "🤔 think-shut armed (batched; said once): token %d cannot be "
+                "sampled until token %d has opened a thought",
+                int(ts["close_id"]),
+                int(ts["open_id"]),
+            )
 
     return params
 
@@ -655,6 +707,32 @@ class BatchedEngine:
         # Speculative drafter (inference/speculative_dflash.DFlashDrafter),
         # injected by the backend when the config asks for it. None = plain.
         self._spec: Any = None
+        # Recurrent-state snapshots a sequence the context keeps (llama.cpp
+        # n_rs_seq), set by the backend. On the hybrid profile a draft's
+        # rejected rows can only be cut inside this ring: 0 = no drafting.
+        self._rs_ring = 0
+        self.h_draft_cut_refusals = 0
+        # Draft only while at most this many streams are writing in a step
+        # (config model.speculative_max_streams); None = at any load.
+        self._spec_max_streams: Optional[int] = None
+        # Or the block by load (config model.speculative_scheme): entry i is
+        # the drafts a stream when i + 1 streams are writing; 0 or past the
+        # end = plain. Set with set_draft_scheme; None = n_max at any load.
+        self._spec_scheme: Optional[Tuple[int, ...]] = None
+        self.h_draft_stand_downs = 0  # steps decoded plainly by the load rule
+        # Steps whose drafting streams decoded ahead of the rest (_cut_alone).
+        self.h_split_steps = 0
+        self._step_decodes = 0  # decodes in the step under way
+        # The block the last _draft_for chose (0 = the step decodes plainly).
+        self._step_block = 0
+        # STEP PROFILE: what a step of pure decoding costs and yields, by
+        # (streams writing, block). Steps that also prefill, or that KV
+        # pressure undid, are left out: their rows are another cost. This is
+        # what dev/draft_scheme.py reads to choose a scheme -- tokens a second
+        # with exactly that many streams writing, with no tail of a stretch in
+        # it. A dict update a step; read with step_profile().
+        self._profile: Dict[Tuple[int, int], List[float]] = {}
+        self._profile_lock = threading.Lock()
 
     # -- lifecycle -------------------------------------------------------
 
@@ -860,6 +938,45 @@ class BatchedEngine:
 
     # -- admission ----------------------------------------------------------
 
+    # -- a forked head is the head's cells, not a copy of them ---------------
+    #
+    # A seat is prepared by forking a pinned head (memory_seq_cp), and under
+    # kv_unified — which this engine requires — a fork adds the seat's id to
+    # the head's cells: N seats behind one head hold the head ONCE. The
+    # counting below has always been by POSITION, every seat at its full
+    # length with its head in it. That is exact where it was written (a 2k
+    # head under 40k generations) and N times too much where the head is the
+    # bulk of every seat: Kippa's 21,621-token head under 1k answers needed a
+    # 53,248-cell pool to admit TWO streams, while 24 forks of that head
+    # decoded side by side in 32,768 cells (2026-11-22, gemma-4-31b driven
+    # directly). `count_shared_head_once` (resources.count_shared_head_once,
+    # default False) counts each pinned head once and each seat by what lies
+    # beyond its fork. Off, every number below is what it always was.
+    count_shared_head_once: bool = False
+
+    def _shared_len(self, seat: Any) -> int:
+        """Leading cells of `seat` that belong to a pinned head. `static_len`
+        is only ever set by a fork of one (prepare_seat, the refork paths, the
+        reasoning head swap) and zeroed by a bare clear."""
+        if not self.count_shared_head_once or seat is None:
+            return 0
+        return int(getattr(seat, "static_len", 0) or 0)
+
+    def _head_cells(self) -> int:
+        """The pinned heads themselves, once each — held on their own seqs,
+        which the per-seat sums never visit."""
+        if not self.count_shared_head_once:
+            return 0
+        heads = list(self._persona_heads.values()) + list(
+            self._reasoning_heads.values()
+        )
+        return sum(int(h.n_tokens) + int(getattr(h, "cell_debt", 0)) for h in heads)
+
+    def _fork_debt(self, head: "PersonaHead") -> int:
+        """The head's media cell debt as a seat forking it books it: none when
+        the head is counted once (_head_cells holds it), all of it otherwise."""
+        return 0 if self.count_shared_head_once else int(head.cell_debt)
+
     def _pinned_occupancy(self) -> int:
         """Cells that will still be held after every evictable stream is gone.
 
@@ -868,12 +985,13 @@ class BatchedEngine:
         request that cannot fit above it can never be admitted, however long it
         waits, so it is failed rather than queued forever.
         """
-        held = 0
+        held = self._head_cells()
         for seat in self._seats:
             if seat.pinned:
                 held += max(int(seat.n_tokens), int(seat.static_len))
             else:
                 held += int(seat.static_len)
+            held -= self._shared_len(seat)
         return held
 
     def _live_occupancy(self, exclude: Optional[StreamRequest] = None) -> int:
@@ -891,6 +1009,7 @@ class BatchedEngine:
             ):
                 continue
             held += int(s.gen_start_pos) + int(s.effective_max)
+            held -= self._shared_len(s.slot)
         return held
 
     def _band_occupancy(self) -> int:
@@ -974,7 +1093,7 @@ class BatchedEngine:
             live_by_seq[seq] = (
                 live_by_seq.get(seq, 0) + int(st.gen_start_pos) + int(st.effective_max)
             )
-        held, seen = 0, set()
+        held, seen = self._head_cells(), set()
         for seat in self._seats:
             seq = int(seat.seq)
             seen.add(seq)
@@ -986,6 +1105,9 @@ class BatchedEngine:
             # Media cell debt is PHYSICAL cache the position count cannot
             # see; it exists regardless of the pinned-vs-live view.
             held += max(pinned, live_by_seq.get(seq, 0)) + int(seat.cell_debt)
+            # The seat's fork of its head is the head's cells (counted once,
+            # above), whichever view — pinned or live — set the length.
+            held -= self._shared_len(seat)
         # A live stream on a seq with no seat still holds real cells.
         held += sum(v for seq, v in live_by_seq.items() if seq not in seen)
         return held
@@ -1218,6 +1340,7 @@ class BatchedEngine:
             req.out.finish(ValueError("empty dynamic prompt"))
             return
         self._streams[stream_id] = s
+        slot.streams_seen += 1
         logger.info(
             "🧵 stream %s admitted [seq %d, %s]: dynamic=%d tok, kv_base=%d, "
             "max_gen=%d%s",
@@ -1234,9 +1357,8 @@ class BatchedEngine:
     # -- the step loop -------------------------------------------------------
 
     def _step(self) -> None:
-        batch = self._ensure_batch()
-        batch.reset()
-        rows = 0
+        t_step = time.perf_counter()
+        self._step_decodes = 0
 
         active = [s for s in self._streams.values() if s.phase is not StreamPhase.DONE]
         active = self._drop_inconsistent_seqs(active)
@@ -1244,14 +1366,131 @@ class BatchedEngine:
             s.mark = (s.n_past, s.prompt_pos)
             s.i_batch = -1
             s.draft = []
+        writing = [
+            s
+            for s in active
+            if s.phase is StreamPhase.DECODING and s.last_token is not None
+        ]
+        written_before = sum(len(s.completion_tokens) for s in writing)
 
         # 0. Speculative drafts (DFlash): k tokens per DECODING stream whose
         # seq the drafter covers, never past the stream's own budget.
+        self._step_block = 0
         drafts = self._draft_for(active)
+
+        # 1-4. Rows, decode, sample: one pass, unless rows that may be cut
+        # share the step with rows of another shape (_cut_alone). Those
+        # streams decode first, a group at a time, and are sampled and cut
+        # before anything else is decoded.
+        rows = decode_rows = 0
+        rest = active
+        groups = self._cut_alone(active, drafts)
+        if groups:
+            self.h_split_steps += 1
+            first: set = set()
+            for group in groups:
+                got = self._decode_pass(group, drafts, active, last=False)
+                if got is None:
+                    return  # KV pressure, relieved: the rest waits a step
+                rows += got[0]
+                decode_rows += got[1]
+                first.update(s.stream_id for s in group)
+            rest = [s for s in active if s.stream_id not in first]
+        got = self._decode_pass(rest, drafts, active, last=True)
+        if got is None:
+            return
+        if groups and got[0] == 0:
+            # every row went in the passes above: the step landed with them
+            self._consecutive_pressure = 0
+            self._grow_prefill_budget()
+        rows += got[0]
+        decode_rows += got[1]
+
+        if rows and writing and rows == decode_rows:
+            self._profile_step(
+                len(writing),
+                self._step_block,
+                sum(len(s.completion_tokens) for s in writing) - written_before,
+                rows,
+                time.perf_counter() - t_step,
+            )
+
+    def _cut_alone(
+        self, active: List["StreamState"], drafts: Dict[str, List[int]]
+    ) -> List[List["StreamState"]]:
+        """The streams whose rows this step may have to cut, in groups that
+        each go through the context as ONE pass of equal rows ahead of the
+        rest of the step; [] when the step needs no such split. Drops from
+        ``drafts`` what cannot go that way. DECODE THREAD.
+
+        The hybrid profile's ring (llama.cpp n_rs_seq) holds the snapshots of
+        the LAST PASS that wrote a sequence, at the cell the sequence had
+        then. llama.cpp splits a decode whose sequences bring different
+        numbers of rows into several passes (ubatches), and a later pass can
+        move the cell of a sequence an earlier pass wrote and leave its
+        snapshots behind. The cut that follows is then refused -- or taken,
+        from a snapshot that is not the sequence's own, and the stream writes
+        on from the wrong state with nothing to show for it. Measured
+        2026-12-03 on bare Qwen3.8-27B, 16 seats drafting 3 beside reads: of
+        2,070 cuts 5 were refused and 31 times a seat was left wrong (its
+        next logits 2 to 10 off a clean recomputation; noise is 0.01). A
+        rollback that is PENDING when a later decode moves the cell is
+        carried along, so the cut only has to come before the next decode.
+
+        So rows that may be cut never share a decode with rows of another
+        shape: every stream with a whole block decodes first, is sampled and
+        cut, and only then the plain rows and the reads follow. A shorter
+        draft (a stream at the end of its budget) is dropped for the step,
+        and a group holds no more rows than one pass takes (n_ubatch)."""
+        if not drafts or not self._hybrid:
+            return []
+        block = max(len(d) for d in drafts.values())
+        whole: List[StreamState] = []
+        others = False
+        for s in active:
+            draft = drafts.get(s.stream_id)
+            if draft is not None and len(draft) == block:
+                whole.append(s)
+                continue
+            if draft is not None:
+                del drafts[s.stream_id]
+            if s.phase is StreamPhase.PREFILL or (
+                s.phase is StreamPhase.DECODING and s.last_token is not None
+            ):
+                others = True
+        per_pass = max(1, self._pass_rows() // (block + 1))
+        if not others and len(whole) <= per_pass:
+            return []  # the whole step is one pass of equal rows already
+        return [whole[i : i + per_pass] for i in range(0, len(whole), per_pass)]
+
+    def _pass_rows(self) -> int:
+        """Rows the context takes in one pass (llama.cpp n_ubatch)."""
+        fn = getattr(self._llama._ctx, "n_ubatch", None)
+        try:
+            n = int(fn()) if callable(fn) else 0
+        except Exception:  # noqa: BLE001 -- a fake or an older binding
+            n = 0
+        return n if n > 0 else int(self._n_batch)
+
+    def _decode_pass(
+        self,
+        streams: List["StreamState"],
+        drafts: Dict[str, List[int]],
+        active: List["StreamState"],
+        last: bool,
+    ) -> Optional[Tuple[int, int]]:
+        """One decode of ``streams``' rows and the sampling that follows it
+        (DECODE THREAD). ``last`` is the step's final pass: it alone carries
+        the reads. Returns (rows, generation rows), (0, 0) with nothing to
+        decode, or None when the decode met KV pressure -- handled here, and
+        the step ends with it."""
+        batch = self._ensure_batch()
+        batch.reset()
+        rows = 0
 
         # 1. Generation rows — one token per DECODING stream, then its drafted
         # tokens (logits on every row: each is a verification position).
-        for s in active:
+        for s in streams:
             if s.phase is StreamPhase.DECODING and s.last_token is not None:
                 batch.add_token(s.last_token, s.n_past, [s.slot.seq], True)
                 s.i_batch = rows
@@ -1266,8 +1505,9 @@ class BatchedEngine:
                     s.draft.append(tok)
 
         # 2. Chunked prefill interleave (join order).
-        budget = min(self._live_prefill_budget, self._n_batch - rows)
-        for s in active:
+        decode_rows = rows
+        budget = min(self._live_prefill_budget, self._n_batch - rows) if last else 0
+        for s in streams:
             if s.phase is not StreamPhase.PREFILL or budget <= 0:
                 continue
             take = min(budget, len(s.req.prompt_tokens) - s.prompt_pos)
@@ -1286,19 +1526,21 @@ class BatchedEngine:
             budget -= take
 
         if rows == 0:
-            return
+            return 0, 0
 
         # 3. Decode — fatal errors propagate to _run's handler; ret==1 is
         # KV pressure (recoverable): physically truncate every touched seq
         # back to its mark (sound even if the batch was PARTIALLY applied
-        # across ubatches), rewind bookkeeping, and relieve pressure.
+        # across ubatches), rewind bookkeeping, and relieve pressure. Streams
+        # an earlier pass of this step decoded keep what they wrote.
         ret = self._llama._ctx.decode(batch)
-        self._h_steps += 1
+        self._step_decodes += 1
+        if self._step_decodes == 1:
+            self._h_steps += 1
         if ret == 1:
             self._h_kv_pressure_events += 1
             self._consecutive_pressure += 1
-            kept: List[StreamState] = []
-            for s in active:
+            for s in streams:
                 mark_past, mark_pos = s.mark
                 if s.n_past != mark_past:
                     if not self._rewind_seq(s.slot.seq, mark_past):
@@ -1316,13 +1558,15 @@ class BatchedEngine:
                         s.phase = StreamPhase.PREFILL  # roll back mid-step join
                 s.i_batch = -1
                 s.draft = []
-                kept.append(s)
-            self._relieve_pressure(kept)
-            return
-        # The decode landed. This is the only evidence that justifies giving
-        # the prefill budget a rung back — see _grow_prefill_budget.
-        self._consecutive_pressure = 0
-        self._grow_prefill_budget()
+            self._relieve_pressure(
+                [s for s in active if s.phase is not StreamPhase.DONE]
+            )
+            return None
+        if last:
+            # The step landed. This is the only evidence that justifies giving
+            # the prefill budget a rung back — see _grow_prefill_budget.
+            self._consecutive_pressure = 0
+            self._grow_prefill_budget()
 
         # 4. Sample + per-stream hooks. A stream with drafts samples at each of
         # its rows in turn and keeps going while the sampled token IS the next
@@ -1331,7 +1575,9 @@ class BatchedEngine:
         # the output distribution is unchanged). Its position is set BEFORE
         # each token is consumed so a retire mid-acceptance books the right
         # n_past; rows past the last consumed token are rolled back after.
-        for s in sorted((x for x in active if x.i_batch >= 0), key=lambda x: x.i_batch):
+        for s in sorted(
+            (x for x in streams if x.i_batch >= 0), key=lambda x: x.i_batch
+        ):
             if s.phase is StreamPhase.DONE:
                 continue
             draft = s.draft
@@ -1368,26 +1614,136 @@ class BatchedEngine:
                     )
                 written = base_past + 1 + len(draft)
                 if s.n_past < written:
-                    # Mirrored onto the drafter's KV by the attachment.
-                    self._seat_rm(s.slot.seq, s.n_past, -1)
+                    # Mirrored onto the drafter's KV by the attachment. The
+                    # hybrid profile checks the cut (_rewind_seq): recurrent
+                    # state takes it only inside its ring.
+                    cut = self._rewind_seq(s.slot.seq, s.n_past)
                     del s.slot.input_ids[len(s.slot.input_ids) - (written - s.n_past) :]
+                    if not cut:
+                        self._draft_cut_refused(s, written - s.n_past)
             s.i_batch = -1
             s.draft = []
+        return rows, decode_rows
+
+    # -- the step profile (dev/draft_scheme.py) ------------------------------
+
+    def _profile_step(
+        self, writing: int, block: int, tokens: int, rows: int, seconds: float
+    ) -> None:
+        """Book one step of pure decoding: ``writing`` streams, drafting
+        ``block`` a stream (0 = plainly), ``tokens`` written in ``rows``
+        batch rows over ``seconds``. DECODE THREAD."""
+        with self._profile_lock:
+            got = self._profile.get((writing, block))
+            if got is None:
+                got = self._profile[(writing, block)] = [0, 0, 0, 0.0]
+            got[0] += 1
+            got[1] += int(tokens)
+            got[2] += int(rows)
+            got[3] += float(seconds)
+
+    def step_profile(self, reset: bool = False) -> Dict[str, dict]:
+        """{"<streams writing>,<block>": {steps, tokens, rows, seconds,
+        tokens_per_second}} over the steps of pure decoding so far; with
+        ``reset`` the counts start again from nothing. Any thread."""
+        with self._profile_lock:
+            items = sorted(self._profile.items())
+            if reset:
+                self._profile = {}
+        return {
+            f"{w},{k}": {
+                "steps": int(n),
+                "tokens": int(t),
+                "rows": int(r),
+                "seconds": round(sec, 4),
+                "tokens_per_second": round(t / sec, 3) if sec else None,
+            }
+            for (w, k), (n, t, r, sec) in items
+        }
+
+    def set_draft_scheme(self, scheme: Optional[Sequence[int]]) -> None:
+        """The block by load from now on (see _spec_scheme); None = n_max at
+        any load. Each entry 0 to the drafter's n_max: a longer block than
+        the rollback ring holds would draft rows it cannot cut. Any thread:
+        the decode thread reads the tuple once a step."""
+        if scheme is None:
+            self._spec_scheme = None
+            return
+        blocks = tuple(int(k) for k in scheme)
+        n_max = int(getattr(self._spec, "n_max", 0) or 0)
+        if not blocks or any(k < 0 or k > n_max for k in blocks):
+            raise ValueError(
+                f"draft scheme {list(blocks)}: every block 0 to n_max ({n_max})"
+            )
+        self._spec_scheme = blocks
+
+    def _block_for(self, writing: int, n_max: int) -> int:
+        """Drafts a stream this step, with ``writing`` streams writing."""
+        scheme = self._spec_scheme
+        if scheme is not None:
+            if not 0 < writing <= len(scheme):
+                return 0
+            return min(int(n_max), int(scheme[writing - 1]))
+        if self._spec_max_streams is not None and writing > int(self._spec_max_streams):
+            return 0
+        return int(n_max)
+
+    def _draft_cut_refused(self, s: "StreamState", rows: int) -> None:
+        """The target would not cut a draft's rejected rows (hybrid profile,
+        DECODE THREAD): the seat now holds rows its stream never accepted.
+        The seat is emptied -- a stream still writing fails alone with a
+        retriable error -- and drafting stops for the process: a ring that
+        refuses once would refuse again."""
+        self.h_draft_cut_refusals += 1
+        why = f"the cut of {rows} rejected draft row(s) was refused"
+        logger.error(
+            "🧬 seq %d: %s (ring %d) -- refusal #%d",
+            s.slot.seq,
+            why,
+            int(self._rs_ring),
+            self.h_draft_cut_refusals,
+        )
+        if s.phase is StreamPhase.DONE:
+            self._scrub_seat(s.slot, why)
+        else:
+            self._scrub_stream(s, why)
+        disable = getattr(self._spec, "disable", None)
+        if disable is not None:
+            disable(why)
+        else:
+            self._spec = None
 
     def _draft_for(self, active: List["StreamState"]) -> Dict[str, List[int]]:
         """{stream_id: drafted tokens} for this step (empty without a drafter)."""
         spec = self._spec
         if spec is None or not getattr(spec, "enabled", False):
             return {}
-        if self._hybrid:
-            # Rejected draft rows are cut with a tail seq_rm -- refused by
-            # recurrent state. Config validation already forbids the pairing.
+        if self._hybrid and int(self._rs_ring) <= int(spec.n_max):
+            # Rejected draft rows are cut with a tail seq_rm, which recurrent
+            # state takes only inside its rollback ring (n_rs_seq), and a
+            # step undone under KV pressure cuts the last token with them.
+            # No ring, or one too short for a whole block: plain decoding.
+            return {}
+        # Decided each step, on the streams writing in it: a verify step costs
+        # block + 1 rows a stream, and what a row costs depends on how many
+        # the batch already has (speculative_scheme, speculative_max_streams).
+        # The drafter keeps reading the rows this step decodes, so the next
+        # step may draft again.
+        writing = sum(
+            1
+            for s in active
+            if s.phase is StreamPhase.DECODING and s.last_token is not None
+        )
+        block = self._block_for(writing, int(spec.n_max))
+        if block <= 0:
+            if writing:
+                self.h_draft_stand_downs += 1
             return {}
         items, owners = [], []
         for s in active:
             if s.phase is not StreamPhase.DECODING or s.last_token is None:
                 continue
-            k = min(int(spec.n_max), s.effective_max - len(s.completion_tokens) - 1)
+            k = min(block, s.effective_max - len(s.completion_tokens) - 1)
             if k <= 0 or not spec.covered(s.slot.seq, s.n_past):
                 continue
             items.append((s.slot.seq, s.n_past, s.last_token, k))
@@ -1399,11 +1755,14 @@ class BatchedEngine:
         except Exception:  # noqa: BLE001 — a drafter fault never fails a stream
             logger.exception("DFlash draft failed — this step decodes plainly")
             return {}
-        return {
+        drafts = {
             s.stream_id: list(by_seq[s.slot.seq])
             for s in owners
             if by_seq.get(s.slot.seq)
         }
+        if drafts:
+            self._step_block = block  # the step profile books it under this block
+        return drafts
 
     def _consume_token(self, s: "StreamState", tok: int) -> bool:
         """One sampled token through the stream's hooks: EOG, pipeline, emit,
@@ -1586,6 +1945,7 @@ class BatchedEngine:
         s.phase = StreamPhase.DONE
         s.end_reason = reason or (str(error) if error else "completed")
         self._streams.pop(s.stream_id, None)
+        s.slot.streams_seen += 1
         self._publish_capacity()  # occupancy shrank — the seat is claimable
 
         # Telemetry contract (read by core/inference + session_manager).
@@ -1710,6 +2070,19 @@ class BatchedEngine:
         pos_max = getattr(self._llama._ctx, "memory_seq_pos_max", None)
         if pos_max is None:
             return active
+        if chaos.armed("seat_conflict"):
+            for s in active:
+                if (
+                    s.phase is StreamPhase.DECODING
+                    and s.last_token is not None
+                    and s.n_past > s.slot.static_len + 8
+                ):
+                    if chaos.take(
+                        "seat_conflict",
+                        f"stream {s.stream_id} put 3 ahead of seq {s.slot.seq}'s KV",
+                    ):
+                        s.n_past += 3
+                    break
         keep: List[StreamState] = []
         bad: List[tuple] = []
         for s in active:
@@ -1742,13 +2115,11 @@ class BatchedEngine:
                 ),
             )
             s.phase = StreamPhase.DONE
-            s.req.out.finish(
-                RetriableEngineError(
-                    f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
-                    "the seat disagreed with the cache; retry lands on a clean seat"
-                )
-            )
             self._streams.pop(s.stream_id, None)
+            s.slot.streams_seen += 1
+            # The seat is put right BEFORE the stream is failed: failing it
+            # wakes its consumer, whose release hands the seat on, and the
+            # next holder must find it scrubbed already (2026-12-04).
             if owner is None:
                 self._seat_rm(seq, 0, -1)
                 s.slot.n_tokens = 0
@@ -1760,6 +2131,12 @@ class BatchedEngine:
             elif owner.slot is not s.slot:
                 # Two seats on one seq: the intruder's seat is the stale one.
                 s.slot._needs_context_refresh = True
+            s.req.out.finish(
+                RetriableEngineError(
+                    f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
+                    "the seat disagreed with the cache; retry lands on a clean seat"
+                )
+            )
         return keep
 
     def _on_fatal(self, exc: BaseException) -> None:
@@ -1835,8 +2212,10 @@ class BatchedEngine:
         slot.static_len = head.n_tokens
         slot.n_tokens = head.n_tokens
         slot.input_ids = list(head.tokens)
+        # has_media is about rows ABOVE the head (they cannot be replayed); a
+        # head's own images stay below every rollback, window and snapshot.
         slot.has_media = False
-        slot.cell_debt = 0
+        slot.cell_debt = self._fork_debt(head)
         slot._needs_context_refresh = False
         slot._last_completion_tokens = None
         # The persona head IS the default effort point's head: reset the
@@ -1875,6 +2254,14 @@ class BatchedEngine:
         )
         if occupant is None:
             occupant = next((r for r in self._waiting if r.slot is slot), None)
+        if occupant is None:
+            # Submitted, not yet admitted (2026-12-04): the request waits in
+            # the join inbox on a seat already prepared for it, and a clear
+            # now would take the head from under its first chunk.
+            occupant = next(
+                (r for r in list(getattr(self, "_join_inbox", ())) if r.slot is slot),
+                None,
+            )
         if occupant is not None:
             self.h_clear_refusals += 1
             logger.warning(
@@ -2102,6 +2489,8 @@ class BatchedEngine:
             slot.n_tokens = head.n_tokens
             slot.static_len = head.n_tokens
             slot.input_ids = list(head.tokens)
+            slot.has_media = False
+            slot.cell_debt = self._fork_debt(head)
             # Whole-seq install = the head IS whatever we just put there; the
             # backend re-stamps the point's line right after a reasoning install.
             slot._reasoning_current = None
@@ -2444,6 +2833,14 @@ class BatchedEngine:
             "memory_profile": "hybrid" if self._hybrid else "full",
             "hybrid_refusals": self.h_hybrid_refusals,
             "hybrid_scrubs": self.h_hybrid_scrubs,
+            "rollback_ring": int(self._rs_ring),
+            "draft_cut_refusals": self.h_draft_cut_refusals,
+            "draft_max_streams": self._spec_max_streams,
+            "draft_scheme": (
+                list(self._spec_scheme) if self._spec_scheme is not None else None
+            ),
+            "draft_stand_downs": self.h_draft_stand_downs,
+            "draft_split_steps": self.h_split_steps,
             "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }

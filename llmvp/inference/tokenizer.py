@@ -35,12 +35,14 @@ def _create_llama_tokenizer(config):
     from inference.llama_compat import llama_class
 
     Llama = llama_class()
+    overrides = getattr(config.model, "kv_overrides", None)
     return Llama(
         model_path=str(config.model.path),
         n_ctx=4096,
         n_gpu_layers=-1,
         vocab_only=True,
         verbose=False,
+        **({"kv_overrides": dict(overrides)} if overrides else {}),
     )
 
 

@@ -1,0 +1,157 @@
+# Recursive Flint (40B-A2.5B) — RecursiveSI/flint-int4-gguf, Q4_1.
+#
+# Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
+# What each step found is recorded here, in the procedure's order.
+#
+# ── 1. HEADERS (dev/gguf_geometry.py --template) ─────────────────────
+#   arch=flint  49 layers (2 dense + 47 MoE)  256 experts, 6 used, 2 shared
+#   32 query heads / 4 KV heads, head_dim 128, embd 2048
+#   trained ctx 262,144 · vocab 150,144 · add_bos_token=false
+#   weights 26.0 GB decimal (one shard)
+#   ATTENTION CLASS: interleaved SWA. 35 of the 49 layers are sliding-window
+#   (flint.attention.sliding_window = 513), 14 are full attention. That
+#   decides swa_full below.
+#   KV by the header formula (every layer full, F16): 98 KiB/token
+#       n_ctx    KV GB   weights+KV GB
+#       32768      3.3       29.3
+#      131072     13.2       39.1
+#      262144     26.3       52.3     <- the whole trained range
+#
+# ── 2. MODEL CARD (read 2026-11-22) ──────────────────────────────────
+#   https://huggingface.co/RecursiveSI/flint            (base card)
+#   https://huggingface.co/RecursiveSI/flint-int4-gguf  (this file's card)
+# ONE published sampling profile, stated three times (the evaluation note,
+# "Recommended generation settings", and the GGUF card's llama-server line):
+#   temperature 1.0 · top-p 0.95 · top-k 20 · min-p 0
+#   "Output budget for hard problems: at least 32768 tokens, including
+#   reasoning."
+# CHOSEN: that profile, unchanged. The card's evaluations (Terminal-Bench 2.1
+# with Terminus 2, SWE-bench with mini-swe-agent) all ran on it, so there is
+# no separate agentic profile to prefer.
+# REJECTED: nothing published. Not taken from a neighbour either: glm4's
+# 0.6 / 0.95 / 20 looks close and is marked in its own yaml as conservative
+# defaults from nowhere.
+# The card's llama-server line also says `-ctk f16 -ctv f16` (the default
+# here), `-b 256 -ub 128` (NOT adopted: n_batch 2048 is the fleet's value and
+# the card gives no reason for the small batch), and "Leave --swa-full unset"
+# (NOT adopted — see step 4).
+# llama.cpp: Flint support is PR #30928 (merged 2026-10-21, first release
+# b11803). The fork pin 0.4.2 / b11372 cannot load it (the arch string is
+# absent from libllama); 0.4.8 can.
+#
+# ── 3. FAMILY ────────────────────────────────────────────────────────
+# formats/flint.yaml, written from this GGUF's own template and vocab. Role
+# tokens like glm4's, but no document prefix, no BOS, and no thinking switch
+# in the template. The turn ends on <|user|> (an EOG token), not on EOS.
+# Rendering is byte-identical to the GGUF's template (system + two turns
+# with reasoning + generation prompt; also without a system message and
+# without reasoning in history).
+#
+# ── 3b. EXTRACTION, ON A REAL COMPLETION ─────────────────────────────
+# Raw stream, GGUF driven directly, no stop strings, the card's sampling:
+#   <think>…29 tokens…</think>943<|user|>
+# The FSM returns T and C non-empty on it, and seals the answer when the
+# stream runs on past <|user|> (tests/test_fsm_labeller.py, the flint cases).
+#
+# ── 3c. PRIOR-TURN REASONING: KEPT ───────────────────────────────────
+# The template renders a prior turn's reasoning whenever the caller passes
+# it back (no last-turn gate), which by the procedure's reading alone would
+# mean "strip". The CARD overrides that reading, twice: "Use the checkpoint's
+# chat template and preserve returned reasoning_content in conversation
+# history" (base card) and "preserve reasoning_content when replaying
+# conversation history" (GGUF card). So strip_prior_reasoning is false, the
+# laguna case: the maker documents the opposite of what the template's shape
+# suggests.
+#
+# ── 3d. REASONING DIAL: THERE IS NONE ────────────────────────────────
+# No effort levels on the card, no enable_thinking in the template. The
+# model decides how long to think: 29 tokens for a sum, about 590 for a
+# three-sentence rules answer. So no levels map and no head swap.
+# `thinking: "on"` is the template's own shape (bare generation prompt).
+# "off" and a per-request `low` render a PRE-CLOSED block
+# (`<|assistant|><think></think>`), which is NOT in the template: it was
+# measured once (the same rules question answered directly in 66 tokens with
+# the same substance) and is stated in formats/flint.yaml as what it is.
+#
+# ── 4. STRATEGY AND swa_full ─────────────────────────────────────────
+# resident, the default. swa_full TRUE, against the card's "leave unset":
+# the card speaks for one llama-server stream, where windowed layers may
+# drop what fell out of their 513 tokens. LLMvp pins a static head and
+# forks or rewinds onto it; on interleaved-SWA models that corrupts at the
+# window boundary without swa_full (gemma-4, gpt-oss, laguna: reference.yaml
+# step 1). The price is the full-layer KV of the table above instead of a
+# 14-of-49-layers one, which this machine has room for.
+#
+# ── 5–6. BOOT VERDICT AND CONTEXT CEILING ────────────────────────────
+# See the values and the notes block at the foot of this file.
+
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 180
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 262144
+  max_aliases: 50
+  introspection_enabled: true
+
+cache_strategy: resident
+
+model:
+  name: "flint-40b-a2.5"
+  family: "flint"
+  path: /Users/lah-rb/.lmstudio/models/RecursiveSI/flint-int4-gguf/flint-int4-q4_1.gguf
+  n_ctx: 262144
+  # Context probe ctx_probe_20261122-122607 (api/main.py --probe-context):
+  # the trained 262,144 loaded and decoded three generations on the first
+  # rung, so the ceiling is the trained range. KV read off that boot:
+  # 25,088 MiB for 262,144 cells (7,168 MiB for the 14 full layers, 17,920
+  # MiB for the 35 windowed layers held full-size) = 100,352 B/token, which
+  # IS the header formula: under swa_full nothing is windowed.
+  kv_bytes_per_token_measured: 100352
+  probe_verified_weights_bytes: 25992966976
+  probe_verified_n_ctx: 262144
+  model_max_context: 262144
+  n_gpu_layers: -1
+  seed: -1
+  verbose: false
+  flash_attn_type: auto
+  n_batch: 2048
+  thinking_available: true
+  thinking: "on"
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = flint's thinking point (the family is a gate: 0 off, 100 on), what "on" served before the effort line
+  swa_full: true
+  strip_prior_reasoning: false
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # The card's floor for hard problems, reasoning included.
+  max_tokens_default: 32768
+  temperature_default: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  presence_penalty: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/flint-40b-a2.5.tokens.bin"
+  token_limit: 32768
+
+resources:
+  cpu_threads: 15
+  max_concurrent_requests: 1
+
+tools:
+  enabled: false
+  max_iterations: 3
+
+logging:
+  enabled: true
+  directory: "./logs"

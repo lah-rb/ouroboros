@@ -179,6 +179,8 @@ class HealthStatus:
     # doubly-issued seat shows as both climbing while status stays "ok".
     seat_clear_refusals: int = 0
     stale_seat_releases: int = 0
+    # Requeues refused because the seat was in the pool already (2026-12-04).
+    duplicate_seat_requeues: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now. Optional so a client written against a newer schema
     # degrades to the flat fields above rather than erroring.
@@ -1145,6 +1147,7 @@ class Query:
             ),
             seat_clear_refusals=status.get("seat_clear_refusals", 0),
             stale_seat_releases=status.get("stale_seat_releases", 0),
+            duplicate_seat_requeues=status.get("duplicate_seat_requeues", 0),
             capacity=_health_capacity(status),
             **{
                 k: trend_status.get(k)
@@ -2010,6 +2013,10 @@ class Subscription:
 # 3️⃣ Create Schema and FastAPI App
 # --------------------------------------------------------------------
 
+# Streams one socket may hold at once on the public face. The site runs one
+# at a time; the second leaves room for one that is being wound up.
+PUBLIC_STREAMS_PER_SOCKET = 2
+
 graphql_security = config.graphql
 extensions = [
     QueryDepthLimiter(max_depth=graphql_security.max_query_depth),
@@ -2020,6 +2027,7 @@ extensions = [
 if not graphql_security.introspection_enabled:
     extensions.append(DisableIntrospection())
 
+# The full schema. It is what this module is, whatever is served.
 schema = strawberry.Schema(
     query=Query,
     mutation=Mutation,
@@ -2027,9 +2035,29 @@ schema = strawberry.Schema(
     extensions=extensions,
 )
 
-# Create FastAPI app with GraphQL router
+# What is SERVED at /graphql. On the public face (app.public) that is not the
+# full schema: a server anyone can reach offers health, completion and
+# streamCompletion and nothing else. See api/public_face.py.
+if config.app.public:
+    from .public_face import build_schema as _build_public_schema
+
+    served_schema = _build_public_schema(graphql_security)
+    log.info(
+        "🌐 Public face: health, completion and streamCompletion are offered, "
+        "nothing else (app.public)"
+    )
+else:
+    served_schema = schema
+
+# Create FastAPI app with GraphQL router. FastAPI's own pages (/docs, /redoc,
+# /openapi.json) are not served from the public face.
 app = FastAPI(
-    title="LLMvp GraphQL API - Concurrent local LLM server with static knowledge base"
+    title="LLMvp GraphQL API - Concurrent local LLM server with static knowledge base",
+    **(
+        {"docs_url": None, "redoc_url": None, "openapi_url": None}
+        if config.app.public
+        else {}
+    ),
 )
 
 # Configure CORS middleware
@@ -2042,10 +2070,20 @@ app.add_middleware(
 )
 
 graphql_router = GraphQLRouter(
-    schema,
+    served_schema,
     path="/graphql",
-    graphql_ide="apollo-sandbox",  # Modern GraphQL IDE
+    # No IDE on the public face, and no query by a GET: a link must not be
+    # able to start a generation.
+    graphql_ide=None if config.app.public else "apollo-sandbox",
+    allow_queries_via_get=not config.app.public,
     subscription_protocols=[GRAPHQL_TRANSPORT_WS_PROTOCOL],
+    # One socket of a public caller holds a few streams at most; the full
+    # schema keeps strawberry's default (no limit).
+    **(
+        {"max_subscriptions_per_connection": PUBLIC_STREAMS_PER_SOCKET}
+        if config.app.public
+        else {}
+    ),
 )
 
 app.include_router(graphql_router)
@@ -2083,8 +2121,9 @@ async def startup_event() -> None:
         log.info("📌 Session manager initialized")
 
     # Load tool modules — each auto-registers with the global ToolRegistry
-    import tools.archetypal_interactions  # noqa: F401
-    import tools.card_lookup  # noqa: F401
+    from tools import load_tools
+
+    load_tools()
 
     from tools.registry import get_registry
 

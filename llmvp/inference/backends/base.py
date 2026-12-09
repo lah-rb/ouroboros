@@ -8,7 +8,7 @@ to ensure feature parity across different inference engines.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import AsyncGenerator, Iterator, List, Any
+from typing import Any, AsyncGenerator, Iterator, List, Optional, Tuple
 import logging
 
 log = logging.getLogger("llm-mvp")
@@ -231,6 +231,12 @@ class BaseBackend(ABC):
             Dict with status information (pool_size, available_instances, etc.)
         """
         pass
+
+    def seats_in_use(self) -> Optional[Tuple[int, int]]:
+        """(seats held by a request, seats there are), for the line each
+        chat pair leaves in the log (core/pair_times.py). None from a
+        backend that keeps no such count."""
+        return None
 
     @abstractmethod
     def tokenize(self, text: str) -> List[int]:
