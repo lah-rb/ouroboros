@@ -104,7 +104,8 @@ graphql:
 model:
   name: "qwen3.8-27b"
   family: "qwen38"  # NOT "qwen" — 3.8 added a depth dial 3.5/3.6 do not have
-  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q6_K.gguf
+  # Q8_0 since 2026-12-09, with the base (see qwen3.8-27b.yaml's header).
+  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf
   # Full trained range, PROBE-VERIFIED (ctx_probe_20260817-164957): the
   # 262144 rung loaded and decoded 3/3 with peak wired 44.2 GB. Measured KV
   # is 65536 B/tok (64 KiB) — a 4.06x overshoot by the header formula, same
@@ -112,7 +113,7 @@ model:
   # hold a growing cache. At this ceiling: 22.9 GB weights + ~17.2 GB KV.
   n_ctx: 32768
   kv_bytes_per_token_measured: 65536
-  probe_verified_weights_bytes: 22884408288
+  probe_verified_weights_bytes: null  # measured on Q6_K; sized by the file
   probe_verified_n_ctx: 262144
   n_gpu_layers: -1
   seed: -1

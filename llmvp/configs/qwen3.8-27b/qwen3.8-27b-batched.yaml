@@ -1,0 +1,66 @@
+# Qwen 3.8 27B as a BATCHED server: Q8_0 with z-lab's DFlash2 drafter in
+# Q8_0, sixteen seats in one context, thinking at the low level.
+#
+# This is the Kippa standard (lah-rb.github.io llmvp/configs/qwen3.8-27b/
+# kippa.yaml at 4e4b6c3, 2026-12-07), copied here 2026-12-09 at the
+# operator's word: "The Q8_0 model config is the standard kippa config ... so
+# it can be copied to this repo under a more conventional name and replace
+# the Q6_K config." The base (qwen3.8-27b.yaml) moved to the same Q8_0
+# weights; this file carries the serving setup measured on them.
+#
+# KEPT — the model on this machine, as Kippa measured it:
+#   the drafter and its scheme, attention over the whole cache (kv_rows off),
+#   batched seats with the shared head counted once, 128-token joins, and
+#   thinking at low (batched bakes one level into the head for every seat;
+#   see inkling-2-mini-26b-a3-batched.yaml).
+#
+# LEFT OUT — Kippa's service, which is not this server's:
+#   the public face (`app.public`, which narrows the API to health,
+#   completion and streamCompletion — Ouroboros needs the rest), its origin
+#   and port, its persona (knowledge/KIPPA_json.md) and tools (the Kipukas
+#   tools left LLMvp, 0e1a98d3), its icon in the head, its head budget, its
+#   answer budget (max_tokens_default 6144), and the relaxed context refresh
+#   (made for a head that took two minutes to pin; SOUL.md takes seconds).
+#
+# SIZED FOR OURO, NOT KIPPA: Kippa's pool (237,568) and per-request bound
+# (57,344) were built around its 41,827-token head. Here n_ctx is the base's
+# probe-verified 262,144 — the shared cell pool, about 16 GiB at the measured
+# 64 KiB/token — and one stream may use all of it, as the base allows.
+extends: qwen3.8-27b
+
+model:
+  name: "qwen3.8-27b-batched"
+  n_ctx: 262144
+  model_max_context: 262144
+  kv_unified: true
+  # GDN hybrid: batched is the restricted profile (fork / append / clear
+  # seats). Without this flag the boot is refused, by name.
+  hybrid_batched: true
+  # A request without a level is served at low (the head says "Reasoning
+  # effort is set to low. Keep your thinking brief ..."). Kippa's measured
+  # pick (thinking_levels_20261130: low 164, xhigh 176 correct of 224, low at
+  # half xhigh's time).
+  thinking: "per_request"
+  thinking_mode: low
+  # One attention over the whole cache for every row of a pass, not a slice
+  # a sequence: sixteen askers got 72 tokens a second against 48, at 17 GiB
+  # less wired memory (Kippa kv_rows_20261203).
+  kv_rows: false
+  # The drafter and the scheme measured on it with kv_rows off, one to
+  # sixteen streams writing: entry i is the draft block when i+1 streams are
+  # writing (Kippa draft_scheme_20261203). Measure again if kv_rows changes.
+  speculative_type: dflash
+  speculative_draft_model: /Users/lah-rb/.lmstudio/models/z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q8_0.gguf
+  speculative_n_max: 4
+  speculative_scheme: [3, 3, 4, 1, 2, 4, 3, 3, 2, 2, 4, 4, 3, 3, 3, 3]
+  speculative_max_streams: null
+
+knowledge:
+  tokens_bin: "./data/qwen3.8-27b-batched.tokens.bin"
+
+resources:
+  decode_mode: batched
+  # A prompt that joins while others are writing is read 128 tokens a step.
+  batched_prefill_chunk: 128
+  count_shared_head_once: true
+  max_concurrent_requests: 16
