@@ -30,8 +30,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LLMVP = HERE.parents[1] / "llmvp"
-TREE_BIN = Path.home() / "build" / "moe_stream" / "llama.cpp" / "build" / "bin"
-MODEL = Path("/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf")
+# The Mac (Metal, one device, unified memory; 2026-12-09, dev/moe_stream/mac_port/README.md): the streaming tree
+# is the e5cd6e34b port, there is no two-card split, no O_DIRECT, and none of the CUDA-only paths.
+MAC = sys.platform == "darwin"
+TREE_BIN = (
+    Path.home() / "build" / ("moe_stream_ds41" if MAC else "moe_stream") / "llama.cpp" / "build" / "bin"
+)  # fmt: skip
+MODEL = (
+    Path.home()
+    / "models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf"
+    if MAC
+    else Path("/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf")
+)
 PROMPT = (
     "Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers. "
     "The mineral is most likely"
@@ -47,14 +57,30 @@ ENV = {
     "LLAMA_MOE_STREAM_SKIP_WAVES": "1", "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024", "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
     "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1", "LLAMA_MOE_STREAM_WAVE_SUMK": "1", "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
 }  # fmt: skip
+if MAC:
+    # configs/mimo-v2.6-pro/mimo-v2.6-pro-mac.yaml's environment: buffered chunked reads, read-ahead and
+    # upload-ahead with their small pool. No packed experts, no waves knobs (CUDA code).
+    ENV = {
+        "LLAMA_MOE_STREAM_READ_CHUNK_KB": "1024", "LLAMA_MOE_STREAM_READ_THREADS": "16",
+        "LLAMA_MOE_STREAM_OVERLAP": "1", "LLAMA_MOE_STREAM_RAM_CACHE_GB": "4", "LLAMA_MOE_STREAM_PREFETCH": "2",
+        "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1", "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    }  # fmt: skip
+# what a two-card CUDA run adds to the tool's line and to the model's options
+SPLIT_ARGS = [] if MAC else ["-sm", "tensor", "-ts", "1,1"]
+DIRECT_ARGS = [] if MAC else ["--moe-stream-direct"]
+SPLIT_OPTS = (
+    {}
+    if MAC
+    else {"split_mode": "tensor", "tensor_split": [1.0, 1.0], "moe_stream_direct": True}
+)
 
 
 def ref(a) -> dict:
     tree_bin = a.tree / "build" / "bin"
     env = dict(os.environ, LD_LIBRARY_PATH=str(tree_bin), **ENV)
-    cmd = [str(tree_bin / "llama-completion"), "-m", str(a.model), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
+    cmd = [str(tree_bin / "llama-completion"), "-m", str(a.model), "-ngl", "99", *SPLIT_ARGS,
            "-c", "8192", "-fa", "on", "-ub", str(a.ub), "-b", str(max(512, a.ub)), "--moe-stream-cache", f"{a.slots}s",
-           "--moe-stream-io-threads", "8", "--moe-stream-direct", "-no-cnv", "--temp", "0", "-n", str(a.n),
+           "--moe-stream-io-threads", "8", *DIRECT_ARGS, "-no-cnv", "--temp", "0", "-n", str(a.n),
            "--no-display-prompt", "-p", PROMPT]  # fmt: skip
     t = time.monotonic()
     r = subprocess.run(
@@ -81,12 +107,10 @@ def ouro(a) -> dict:
         str(a.model),
         {
             "n_gpu_layers": 99,
-            "split_mode": "tensor",
-            "tensor_split": [1.0, 1.0],
             "moe_stream": True,
             "moe_stream_slots": a.slots,
             "moe_stream_io_threads": 8,
-            "moe_stream_direct": True,
+            **SPLIT_OPTS,
         },
     )
     # swa_full off as the tools have it (common_params), not llama.cpp's C default (on): MiMo's 60 windowed
@@ -144,8 +168,8 @@ def main() -> None:
     )
     ap.add_argument(
         "--packed",
-        default=ENV["LLAMA_MOE_STREAM_PACKED"],
-        help="its packed experts (llmvp.py --pack-experts)",
+        default=ENV.get("LLAMA_MOE_STREAM_PACKED", ""),
+        help="its packed experts (llmvp.py --pack-experts); none on the Mac",
     )
     ap.add_argument(
         "--out",
@@ -159,11 +183,12 @@ def main() -> None:
     )
     ap.add_argument(
         "--bundle",
-        default="moe-stream",
+        default="moe-stream-ds41" if MAC else "moe-stream",
         help="the ouro_llama bundle built from that tree",
     )
     a = ap.parse_args()
-    ENV["LLAMA_MOE_STREAM_PACKED"] = str(a.packed)
+    if a.packed:
+        ENV["LLAMA_MOE_STREAM_PACKED"] = str(a.packed)
     if a.which == "ouro":
         print(json.dumps(ouro(a)))
         return
@@ -203,7 +228,11 @@ def main() -> None:
             text=True,
             errors="replace",
             timeout=1800,
-            env=dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs")),
+            env=(
+                dict(os.environ)
+                if MAC
+                else dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs"))
+            ),
         )
         lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         res["ouro"] = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}

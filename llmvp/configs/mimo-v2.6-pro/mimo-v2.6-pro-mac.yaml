@@ -1,0 +1,118 @@
+# MiMo-V2.6-Pro-RL (Xiaomi; 1.02T MoE, 42B active, arch mimo2) STREAMED from the Mac's internal SSD on Metal
+# (M1 Ultra, 128 GB unified memory; 2026-12-09, operator: "Go ahead with the Metal streaming bundle and Mac
+# config then run lean tests as a smoke and comparison point agaist the record on this box").
+# The box's config is mimo-v2.6-pro.yaml; the record of this port is dev/moe_stream/mac_port/README.md.
+#
+# WHAT IS DIFFERENT ON THIS MACHINE
+# - One memory. The routed experts (531 GB, MXFP4) load from the SSD into a per-layer slot cache that is
+#   wired GPU memory; the other 22.85 GB sit resident. A slot (one expert in each of the 69 MoE layers) is
+#   1.29 GiB, and a copy into a slot costs ~0.85 ms where the box's PCIe links take most of its stall.
+# - The SSD is the wall: every arm reads at its ~5-7 GB/s. So the cache goes into SLOTS, as many as fit:
+#   60 here against the box's 12-17. (56 / 60 / 64 slots: 1.36 / 1.38 / 1.40 tok/s exact over 128 tokens.)
+# - The loader's RAM cache stays SMALL. It is pageable memory here (the box pins it through CUDA), and
+#   beside ~76 GiB of wired slots a 32 GiB cache went into the compressor and swap: 0.55 tok/s. 4 GiB is
+#   the read-ahead's pool and no more (8 GiB: 1.25 tok/s; 4 GiB: 1.36, at 56 slots).
+# - Reads are buffered: macOS has no O_DIRECT (the loader says so and falls back).
+# - No packed experts, no skip-waves, no two-card knobs: those paths are CUDA code. Prompts are read by the
+#   upstream PR's own waves (exact on Metal, gated on OLMoE and gpt-oss-20b).
+#
+# EXACT = the same output as the unstreamed model (KL divergence 0 against resident logits on the two gate
+# models, with and without read-ahead). A routing lean is NOT exact: mimo-v2.6-pro-mac-lean05 / -lean1.
+#
+# Speed, 256 greedy tokens after the 89-token reference prompt, 8,192 context, one token a pass
+# (the box's record in brackets: 17 slots, packed experts, 96 GiB pinned RAM cache, a three-drive stripe):
+#   exact      1.42 tok/s  [3.45]
+#   lean 0.5   2.75 tok/s  [6.03]
+#   lean 1     4.11 tok/s  [8.22]
+#   lean 2     5.29 tok/s  [12.78]
+# The compute alone is ~136 ms a token here (~31 ms on the two 3090s), so ~7 tok/s is this machine's
+# ceiling however the experts arrive. A cold 89-token prompt reads at ~2 tok/s in a 512-token batch.
+#
+# HOLDS ~103 GiB OF THE 113 GiB GPU LIMIT (iogpu.wired_limit_mb=116000): nothing else may hold a model on
+# this Mac while it serves (LM Studio's loaded models included). One bundle per process.
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 3600  # a 500-token reasoning answer is ~6 minutes exact
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 32768
+  max_aliases: 50
+  introspection_enabled: true
+
+# 60 sliding-window layers (window 128) and 10 full ones: the restricted profile on windowed caches, as on
+# the box (full-size window caches would cost slots).
+cache_strategy: windowed_batched
+model:
+  name: "mimo-v2.6-pro-mac"
+  family: "mimo2"
+  path: /Users/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
+  # 32k: Ouroboros reserves 8,192 tokens for a turn's output, so 8k leaves no room for a prompt (the box's
+  # first tier arm). The ten full-attention layers' KV costs ~51 KB a token: ~1.2 GiB more than the 8,192
+  # the speeds above were measured at. A larger window is paid for in slots (a slot buys ~25k tokens).
+  n_ctx: 32768
+  model_max_context: 1048576
+  n_gpu_layers: -1
+  seed: -1
+  verbose: false
+  flash_attn_type: "on"
+  n_batch: 512
+  n_ubatch: 512
+  swa_full: false
+  # the streaming tree, built for Metal on this Mac (dev/moe_stream/mac_port/README.md): upstream
+  # e5cd6e34b + dev/moe_stream/ds41_port/stream_e5cd6e34b.patch, the same source as the box's bundle of
+  # this name. The binding is the default (ouro_llama); the bundle is named because the tree matters.
+  ouro_bundle: moe-stream-ds41
+  moe_stream: true
+  moe_stream_slots: 60  # 101.7 GiB wired at 8,192 context; 64 fit (106.8 GiB) for +1.5 %
+  moe_stream_io_threads: 8
+  ouro_env:
+    # the loader: 1 MiB chunks on 16 readers, each weight copied in as its chunks land
+    # (512 KiB on 32 readers measured level)
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_READ_THREADS: "16"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    # read-ahead and upload-ahead of the routing (exact; 77 % of the guesses read are used), with the
+    # small pool they read into. NOT a cache: see the header.
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "4"
+    LLAMA_MOE_STREAM_PREFETCH: "2"
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    LLAMA_MOE_STREAM_HINT_ONECOPY: "1"
+  ctx_checkpoints: 0
+  flow_kv_cache: false
+  thinking_available: true
+  thinking: "per_request"  # no effort (no default_effort -> 0) -> thinking off (<think></think>); 50-100 -> MiMo reasons
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # n_ctx, graphql.max_tokens and this move together.
+  max_tokens_default: 32768
+  temperature_default: 0.6
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/mimo-v2.6-pro-mac.tokens.bin"
+  token_limit: 16384
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tools: {}
+
+logging:
+  enabled: true
+  directory: "./logs"
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run  # a smoke and a comparison point only (2026-12-09); no arm has run on it

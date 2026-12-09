@@ -394,6 +394,21 @@
 # • The graph-reuse check is per attention INPUT CLASS. The fix made for Flash's K-only input did not cover the
 #   DSA input; run reuse_probe.py (PROBE_CONFIG=<config>) on every new architecture.
 #
+# What the MAC added (2026-12-09, MiMo-V2.6-Pro on Metal, dev/moe_stream/mac_port/):
+# • The same tree streams on Metal (upstream e5cd6e34b + the patch; the port was one line). Build its bundle on
+#   the Mac under the box's bundle name; the CUDA-only paths (packed experts, skip-waves, pinned buffers, the
+#   two-card knobs) are simply absent, and their environment switches do nothing there.
+# • ONE MEMORY changes every trade. A copy into a slot costs ~0.85 ms (no link to cross) and the SSD is the
+#   wall, so the cache goes into SLOTS, as many as fit under iogpu.wired_limit_mb: 60 where the box runs 12-17.
+# • The loader's RAM cache is PAGEABLE there (the box pins it through CUDA). Beside the wired slots a large one
+#   goes into the compressor and swap, and the run collapses (32 GiB: 0.55 tok/s against 1.38). Keep it at the
+#   read-ahead's pool (4 GiB) and watch `vm_stat` (pages occupied by compressor) and `sysctl vm.swapusage`.
+# • There is no O_DIRECT (the loader falls back to buffered reads and says so) and no resident reference for
+#   a model that does not fit: gate the build on small MoE models first (streamed against resident logits,
+#   mac_port/gate_metal.sh and gate_olmoe.sh; a lean needs a model whose builder has the lookahead hook),
+#   then `llmvp.py --stream-gate` on the model itself (it has a Mac branch).
+# • Expect the compute, not only the reads, to be slower: ~136 ms a token for MiMo against ~31 ms on two 3090s.
+#
 # ── S2. WEIGHTS ON THE STRIPE, EXPERTS PACKED ────────────────────────
 # GGUF parts go on /mnt/stream (three-member RAID0, 17.9 GB/s with
 # iommu.passthrough=1; dev/moe_stream/reboot/). Pack the MXFP4 experts

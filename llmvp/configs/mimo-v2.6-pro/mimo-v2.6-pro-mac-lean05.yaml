@@ -1,0 +1,17 @@
+# MiMo-V2.6-Pro on the Mac with the ROUTING LEAN at 0.5: the router favours experts already in the slots by
+# 0.5 logits (in the routing and in the read-ahead's guess). NOT exact. Measured on this Mac at 60 slots
+# (dev/moe_stream/mac_port/README.md): 2.75 tok/s over 256 tokens (exact 1.42); the box's own lean 0.5 is 6.03.
+# Both were measured with the read-ahead's lean at 0.25; this key sets the two alike (0.5), as on the box.
+# Everything else as mimo-v2.6-pro-mac. No ouro_env here: `extends` replaces nested maps.
+extends: mimo-v2.6-pro-mac
+model:
+  name: "mimo-v2.6-pro-mac-lean05"
+  moe_stream_lean: 0.5  # the routing's lean, in logits
+
+knowledge:
+  tokens_bin: "./data/mimo-v2.6-pro-mac-lean05.tokens.bin"
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run

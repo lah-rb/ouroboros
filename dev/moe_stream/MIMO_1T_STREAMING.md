@@ -390,3 +390,10 @@ Files in `dev/moe_stream/`:
 - Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36), `patch_guess_slot.py` (step 37), `measure_followup.py` (step 38), `patch_skip_waves.py` (step 39), `patch_wave_reads.py`, `patch_wave_sumk.py` (step 41).
 - Since 2026-12-01: `followup_table.py` (a follow-up window's table and chat-turn times, step 42), `patch_wave_defer.py` (step 43), `patch_gpu_route.py`, `spin_test.cu`, `spin_test2.cu` (step 44: the routing on the cards and the deadlocks it met), `patch_gpu_waves.py`, `patch_route_prepare.py` (step 45), `patch_route_poll.py` (step 44's diagnosis); `measure_mimo.py --batch` (step 46).
 - `results/`.
+
+## The Mac (2026-12-09)
+
+MiMo streams on the Mac's Metal backend from the same tree: exact 1.42 tok/s, lean 0.5 2.75, lean 1 4.11, lean 2
+5.29 at 60 slots (41–50 % of this box's record). There the SSD is the wall, the cache lives in slots, and the copy
+into a slot is nearly free. The record is `mac_port/README.md`.
+

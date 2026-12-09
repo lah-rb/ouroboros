@@ -2319,10 +2319,10 @@ index a1fb968b8..dc2b9fa3c 100644
      virtual ~llama_model_base() = default;
 diff --git a/src/llama-moe-stream.cpp b/src/llama-moe-stream.cpp
 new file mode 100644
-index 000000000..25eee5bc4
+index 000000000..1c6cb6c2d
 --- /dev/null
 +++ b/src/llama-moe-stream.cpp
-@@ -0,0 +1,2574 @@
+@@ -0,0 +1,2582 @@
 +#include "llama-moe-stream.h"
 +
 +#include "llama-impl.h"
@@ -2364,6 +2364,14 @@ index 000000000..25eee5bc4
 +// O_DIRECT alignment: 4096 is a multiple of any device logical block size (512/4096), so it is
 +// universally valid, and reading a few extra KB of head/tail padding per slab is negligible
 +static const size_t MOE_STREAM_DIRECT_ALIGN = 4096;
++
++// the open flag for a direct read of the packed experts. macOS has no O_DIRECT: the file is opened buffered there,
++// as the streamed weights themselves are (the loader's probe below falls back to buffered reads on it)
++#ifdef O_DIRECT
++static const int MOE_STREAM_O_DIRECT = O_DIRECT;
++#else
++static const int MOE_STREAM_O_DIRECT = 0;
++#endif
 +
 +// saturating increment - route-hotness counters accumulate over a whole run and must not wrap
 +static uint32_t sat_inc(uint32_t & c) {
@@ -3358,7 +3366,7 @@ index 000000000..25eee5bc4
 +        }
 +        pk.index.resize((size_t) sl->n_expert*pk.n_w*pk.n_pieces);
 +        memcpy(pk.index.data(), head.data() + 8192, pk.index.size()*sizeof(pack_piece));
-+        pk.fd = open(path.c_str(), O_RDONLY | (use_direct_io ? O_DIRECT : 0));
++        pk.fd = open(path.c_str(), O_RDONLY | (use_direct_io ? MOE_STREAM_O_DIRECT : 0));
 +        if (pk.fd < 0) {
 +            fail(il, "cannot be opened for streaming reads");
 +            return;
