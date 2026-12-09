@@ -974,6 +974,101 @@ def cmd_start(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_chat_serve(args: argparse.Namespace) -> None:
+    """Serve the middle-manager chat: the page at /, GraphQL at /graphql.
+
+    One flow per browser turn (flows/chat/chat_control.cue), driven through
+    the normal engine on a dedicated thread; see agent/chat_server.py for
+    the topology. Configured like a mission (--mission_config YAML); CLI
+    flags override YAML values.
+    """
+    from agent.chat_server import (
+        DEFAULT_CHAT_PORT,
+        DEFAULT_CHAT_STATE_DIR,
+        ChatDriver,
+        build_app,
+    )
+
+    yaml_config = None
+    if args.mission_config:
+        from agent.mission_config import load_mission_config
+
+        try:
+            yaml_config = load_mission_config(args.mission_config)
+        except FileNotFoundError as e:
+            print(f"Error: {e}")
+            sys.exit(1)
+        except Exception as e:
+            print(f"Error loading mission config: {e}")
+            sys.exit(1)
+
+    # The charter is the middle manager's standing instructions — the YAML
+    # objective, overridable per launch.
+    objective = args.objective or (yaml_config.objective if yaml_config else None)
+    if not objective:
+        print(
+            "Error: a charter is required (--objective, or --mission_config "
+            "with an objective)"
+        )
+        sys.exit(1)
+
+    # The chat's state directory (its history of turns). The YAML's
+    # working_dir counts only when the file sets it: the model default "."
+    # would put chat state in whatever directory the server was started from
+    # — the repository, as it did on the first live run.
+    yaml_dir = (
+        yaml_config.working_dir
+        if yaml_config and "working_dir" in yaml_config.model_fields_set
+        else None
+    )
+    working_dir = _resolve_working_dir(
+        args.working_dir or yaml_dir or DEFAULT_CHAT_STATE_DIR
+    )
+    try:
+        os.makedirs(working_dir, exist_ok=True)
+    except OSError as e:
+        print(f"Error: cannot create the chat state directory {working_dir}: {e}")
+        sys.exit(1)
+
+    port = args.port or (yaml_config.port if yaml_config else None) or DEFAULT_CHAT_PORT
+    llmvp_endpoint = (
+        args.llmvp_endpoint
+        or (yaml_config.llmvp_endpoint if yaml_config else None)
+        or "http://localhost:8008/graphql"
+    )
+
+    driver = ChatDriver(
+        working_dir=working_dir,
+        llmvp_endpoint=llmvp_endpoint,
+        charter=objective.strip(),
+    )
+    try:
+        driver.start()
+    except RuntimeError as e:
+        print(f"Error: {e}")
+        sys.exit(1)
+
+    app = build_app(driver, port=port)
+
+    import uvicorn
+
+    print(f"Ouroboros chat — middle manager on http://127.0.0.1:{port}/")
+    print(f"  chat state  : {working_dir}")
+    print(f"  LLMVP       : {llmvp_endpoint}")
+    print(
+        "  web search  : "
+        + (
+            "available"
+            if driver.exa_key_present
+            else "UNAVAILABLE (~/.exa_key missing — direct answers only)"
+        )
+    )
+    try:
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    except KeyboardInterrupt:
+        print("\n⏹  Chat server stopped.")
+
+
 def cmd_cue_compile(args: argparse.Namespace) -> None:
     """Validate CUE schemas and compile all flow sets to compiled.json.
 
@@ -1238,6 +1333,30 @@ def main() -> None:
     subparsers.add_parser(
         "cli-smoke",
         help="Exercise --help on every subcommand (catches import rot)",
+    )
+
+    # ── chat-serve subcommand ─────────────────────────────────────
+    cs_p = subparsers.add_parser(
+        "chat-serve",
+        help="Serve the middle-manager chat: page at /, GraphQL at /graphql",
+    )
+    cs_p.add_argument(
+        "--mission_config",
+        help="Mission YAML config name or path (charter, working_dir, port, llmvp_endpoint)",
+    )
+    cs_p.add_argument(
+        "--objective", help="Middle-manager charter (overrides YAML objective)"
+    )
+    cs_p.add_argument(
+        "--working-dir",
+        help="Directory for chat state (default: YAML value or ~/ouroboros-runs/chat)",
+    )
+    cs_p.add_argument(
+        "--port", type=int, help="Port to serve on (default: YAML port or 8009)"
+    )
+    cs_p.add_argument(
+        "--llmvp-endpoint",
+        help="LLMVP GraphQL endpoint (default: YAML value or localhost:8008)",
     )
 
     # ── tier subcommand ───────────────────────────────────────────
@@ -1555,6 +1674,8 @@ def main() -> None:
         cmd_smoke(args)
     elif args.command == "cli-smoke":
         cmd_cli_smoke(args)
+    elif args.command == "chat-serve":
+        cmd_chat_serve(args)
     elif args.command == "tier":
         if not args.tier_command:
             tier_parser.print_help()

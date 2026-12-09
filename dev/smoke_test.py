@@ -205,6 +205,11 @@ FLOW_INPUTS = {
         "file_content": "name: app\nversion: 1\n",
         "flow_directive": "Set version to 2 in config.yaml.",
     },
+    # The middle-manager turn flow (chat-serve): one conversational turn.
+    "chat_control": {
+        "message": "What is the latest stable version of Python as of 2026?",
+        "charter": "You are the middle manager of a programming shop.",
+    },
     "deep_search": {
         "brief": "What is the standard library way to parse TOML in Python 3.11+?",
     },

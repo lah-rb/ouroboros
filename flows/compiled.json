@@ -1,4 +1,3390 @@
 {
+  "chat_control": {
+    "flow": "chat_control",
+    "version": 1,
+    "description": "One middle-manager turn: decide (answer directly vs web search),\nsearch when needed, compose the Markdown answer.",
+    "context_tier": "session_task",
+    "returns": {
+      "answer": {
+        "type": "string",
+        "from": "context.answer",
+        "optional": false
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "message",
+        "charter"
+      ],
+      "optional": [
+        "search_available"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.4"
+      }
+    },
+    "steps": {
+      "route": {
+        "action": "noop",
+        "description": "Skip the search decision when this server cannot search",
+        "context": {
+          "required": [],
+          "optional": [
+            "search_available"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "input.get('search_available') == false",
+              "transition": "compose_answer"
+            },
+            {
+              "condition": "true",
+              "transition": "decide"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "decide": {
+        "action": "inference",
+        "description": "Decide: answer directly or search the web first",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/chat",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "chat/decide_instruction",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "options": {
+              "answer_directly": {
+                "key": "answer_directly",
+                "description": "Answer from your own knowledge \u2014 no web search needed",
+                "terminal": false
+              },
+              "web_search": {
+                "key": "web_search",
+                "description": "Search the web for current or external information first",
+                "arg": {
+                  "name": "query",
+                  "description": "the single specific fact to look up (not the whole message restated)"
+                },
+                "terminal": false
+              }
+            },
+            "publish_selection": "chat_choice"
+          },
+          "transitions": {
+            "default": "compose_answer",
+            "no_answer": "compose_answer",
+            "options": {
+              "answer_directly": "compose_answer",
+              "web_search": "run_search"
+            }
+          },
+          "config": {
+            "temperature": "t*0.4"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "run_search": {
+        "action": "exa_search",
+        "description": "Web-search the named fact via the Exa MCP",
+        "context": {
+          "required": [],
+          "optional": [
+            "chat_choice_arg",
+            "search_queries"
+          ]
+        },
+        "params": {
+          "query": {
+            "$ref": "context.chat_choice_arg",
+            "default": ""
+          },
+          "num_results": 5
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "compose_answer"
+            }
+          ]
+        },
+        "publishes": [
+          "raw_search_results"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "compose_answer": {
+        "action": "inference",
+        "description": "Compose the Markdown answer for the project lead",
+        "context": {
+          "required": [],
+          "optional": [
+            "raw_search_results",
+            "chat_choice",
+            "chat_choice_arg",
+            "search_available"
+          ]
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "chat/compose_answer",
+          "context_keys": [
+            "search_block"
+          ],
+          "input_keys": [
+            "message",
+            "charter"
+          ]
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_chat_search_block",
+            "output_key": "search_block",
+            "params": {
+              "source": {
+                "$ref": "context.raw_search_results",
+                "default": []
+              },
+              "choice": {
+                "$ref": "context.chat_choice",
+                "default": ""
+              },
+              "query": {
+                "$ref": "context.chat_choice_arg",
+                "default": ""
+              },
+              "available": {
+                "$ref": "context.search_available",
+                "default": true
+              }
+            }
+          }
+        ],
+        "config": {
+          "temperature": "t*0.6"
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.tokens_generated > 0",
+              "transition": "done"
+            },
+            {
+              "condition": "true",
+              "transition": "no_answer"
+            }
+          ]
+        },
+        "publishes": [
+          "answer"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Turn complete \u2014 the answer is published for the caller",
+        "context": {
+          "required": [
+            "answer"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      },
+      "no_answer": {
+        "action": "noop",
+        "description": "Turn failed \u2014 the model returned no answer",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_error"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "failed"
+      }
+    },
+    "entry": "route",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "classify": {
+    "flow": "classify",
+    "version": 1,
+    "description": "In-graph task router: pick flow_set (ops|code_core) + capability profile\nvia two menu turns, persist them onto the mission, and hand off to the\nchosen controller. The full-local autonomy entry (flow_set==\"auto\");\nexplicit config skips it.",
+    "context_tier": "mission_objective",
+    "returns": {},
+    "projections": {},
+    "input": {
+      "required": [
+        "mission_id"
+      ],
+      "optional": []
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.3"
+      }
+    },
+    "steps": {
+      "load_mission": {
+        "action": "load_mission_state",
+        "description": "",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.mission.status == 'active'",
+              "transition": "open_router_session"
+            },
+            {
+              "condition": "true",
+              "transition": "failed"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "open_router_session": {
+        "action": "open_router_session",
+        "description": "Open the read-only exploration session, seeded with the task",
+        "context": {
+          "required": [],
+          "optional": [
+            "mission"
+          ]
+        },
+        "params": {
+          "tool_budget": 5
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_started == true",
+              "transition": "explore"
+            },
+            {
+              "condition": "true",
+              "transition": "persist_routing"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_session_id",
+          "router_session_id",
+          "router_turn",
+          "router_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "explore": {
+        "action": "inference",
+        "description": "Scout the workspace: run a command, read a file, or conclude",
+        "context": {
+          "required": [
+            "router_session_id"
+          ],
+          "optional": [
+            "router_turn"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "config": {
+            "temperature": "t*0.3",
+            "reasoning": "low"
+          },
+          "response": {
+            "options": {
+              "run_command": {
+                "key": "run_command",
+                "description": "Run a shell command to see the state (ls, grep, cat, run the failing test, git status)",
+                "arg": {
+                  "name": "command",
+                  "description": "the exact shell command"
+                },
+                "terminal": false
+              },
+              "read_file": {
+                "key": "read_file",
+                "description": "Read a file to see what is actually there",
+                "arg": {
+                  "name": "path",
+                  "description": "workspace-relative file path, or one part of it: path:Symbol (code), path:/pointer (data), path:first-last (lines)"
+                },
+                "terminal": false
+              },
+              "conclude": {
+                "key": "conclude",
+                "description": "Done scouting \u2014 decide the route (flow_set + profile + findings)",
+                "terminal": false
+              }
+            },
+            "publish_selection": "router_choice"
+          },
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "instruction",
+              "template": "classify/explore_instruction",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "conclude_route",
+            "no_answer": "conclude_route",
+            "options": {
+              "run_command": "do_run",
+              "read_file": "do_read",
+              "conclude": "conclude_route"
+            }
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "do_run": {
+        "action": "router_run",
+        "description": "Run the scout command; inject exit code + output into the session",
+        "context": {
+          "required": [
+            "router_session_id"
+          ],
+          "optional": [
+            "router_choice_arg",
+            "router_turn",
+            "router_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "router_turn",
+          "router_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "do_read": {
+        "action": "router_read",
+        "description": "Read the named file; inject a bounded view into the session",
+        "context": {
+          "required": [
+            "router_session_id"
+          ],
+          "optional": [
+            "router_choice_arg",
+            "router_turn",
+            "router_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "router_turn",
+          "router_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "check_budget": {
+        "action": "noop",
+        "description": "Tool-loop gate (5 actions, 4 corrections)",
+        "context": {
+          "required": [],
+          "optional": [
+            "router_turn",
+            "router_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "context.get('router_turn', 0) >= 5 or context.get('router_corrections', 0) >= 4",
+              "transition": "conclude_route"
+            },
+            {
+              "condition": "true",
+              "transition": "explore"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "conclude_route": {
+        "action": "conclude_route",
+        "description": "Decide flow_set + profile + findings from the exploration",
+        "context": {
+          "required": [
+            "router_session_id"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "end_router_session"
+            }
+          ]
+        },
+        "publishes": [
+          "routed_flow_set",
+          "routed_profile",
+          "router_findings"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "end_router_session": {
+        "action": "end_inference_session",
+        "description": "Release the router exploration session",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "persist_routing"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "persist_routing": {
+        "action": "persist_routing",
+        "description": "Write flow_set + profile + findings onto the mission; seed pending_directive for code_core",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "routed_flow_set",
+            "routed_profile",
+            "router_findings"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.flow_set == 'code_core'",
+              "transition": "handoff_code_core"
+            },
+            {
+              "condition": "true",
+              "transition": "handoff_ops"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "handoff_code_core": {
+        "action": "noop",
+        "description": "Routed code_core \u2014 ingest the workspace, then mission_control",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "ingest_workspace",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          }
+        }
+      },
+      "handoff_ops": {
+        "action": "noop",
+        "description": "Routed ops \u2014 enter the ops controller",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "ops_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          }
+        }
+      },
+      "failed": {
+        "action": "log_completion",
+        "description": "Mission not active \u2014 cannot route",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "message": "classify: mission not active"
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "failed"
+      }
+    },
+    "entry": "load_mission",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "consumer_session": {
+    "flow": "consumer_session",
+    "version": 1,
+    "description": "Interactive session driven by a consumer persona over a\npre-launched program. No shell: the model can only talk to the\nproduct. The inference session outlives the PTY so the caller\ncan put the questionnaire to the same consumer.",
+    "context_tier": "session_task",
+    "returns": {
+      "terminal_output": {
+        "type": "string",
+        "from": "context.terminal_output",
+        "optional": true
+      },
+      "inference_session_id": {
+        "type": "string",
+        "from": "context.inference_session_id",
+        "optional": true
+      },
+      "launch_command": {
+        "type": "string",
+        "from": "context.launch_command",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "execution_persona",
+        "working_directory",
+        "launch_command"
+      ],
+      "optional": [
+        "environment_vars",
+        "expected_prompt"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*1.0"
+      }
+    },
+    "steps": {
+      "start_session": {
+        "action": "start_interactive_session",
+        "description": "Start PTY, pre-launch the product, seed the consumer voice",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "working_directory": {
+            "$ref": "input.working_directory"
+          },
+          "environment_vars": {
+            "$ref": "input.environment_vars",
+            "default": ""
+          },
+          "session_goal": {
+            "$ref": "input.execution_persona"
+          },
+          "expected_prompt": {
+            "$ref": "input.expected_prompt",
+            "default": ""
+          },
+          "persona": "personas/consumer",
+          "launch_command": {
+            "$ref": "input.launch_command"
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_started == true",
+              "transition": "plan_interaction"
+            },
+            {
+              "condition": "true",
+              "transition": "close_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "mcp_connection_id",
+          "mcp_session_id",
+          "inference_session_id",
+          "session_history",
+          "launch_command"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "plan_interaction": {
+        "action": "inference",
+        "description": "Consumer decides what to do next \u2014 type something, or stop",
+        "context": {
+          "required": [
+            "mcp_session_id",
+            "session_history"
+          ],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "fit": {
+          "last_turn": "tail",
+          "session_history": "tail"
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_last_turn",
+            "output_key": "last_turn",
+            "params": {
+              "source": {
+                "$ref": "context.session_history"
+              }
+            }
+          },
+          {
+            "formatter": "format_session_history",
+            "output_key": "session_history",
+            "params": {
+              "source": {
+                "$ref": "context.session_history"
+              }
+            }
+          }
+        ],
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "evidence",
+              "template": "run_in_terminal/session_state",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "polish_gate/consumer_interaction_rules",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "options": {
+              "send_input": {
+                "key": "send_input",
+                "description": "Type something to the program and see what it does. Include \\n at the end.",
+                "arg": {
+                  "name": "text",
+                  "description": "What you want to type"
+                },
+                "terminal": false
+              },
+              "close": {
+                "key": "close",
+                "description": "Stop using it \u2014 when you have formed a real impression of what it is like to use, or when it has stopped being usable.",
+                "arg": {
+                  "name": "reason",
+                  "description": "Why you are stopping"
+                },
+                "terminal": false
+              }
+            },
+            "publish_selection": "planned_action"
+          },
+          "transitions": {
+            "default": "execute_interaction",
+            "no_answer": "close_session",
+            "options": {
+              "send_input": "execute_interaction",
+              "close": "confirm_close"
+            }
+          },
+          "config": {
+            "temperature": "t*1.0",
+            "reasoning": "low"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "execute_interaction": {
+        "action": "send_interaction",
+        "description": "Send the consumer's input to the running program",
+        "context": {
+          "required": [
+            "mcp_connection_id",
+            "mcp_session_id",
+            "session_history",
+            "inference_response"
+          ],
+          "optional": [
+            "planned_action",
+            "planned_action_arg",
+            "launch_command",
+            "close_confirmations"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_done == true",
+              "transition": "confirm_close"
+            },
+            {
+              "condition": "result.stuck_detected == true",
+              "transition": "close_session"
+            },
+            {
+              "condition": "result.process_exited == true",
+              "transition": "confirm_close"
+            },
+            {
+              "condition": "result.command_sent == true",
+              "transition": "plan_interaction"
+            },
+            {
+              "condition": "true",
+              "transition": "close_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "mcp_session_id",
+          "session_history",
+          "launch_command",
+          "close_confirmations"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "confirm_close": {
+        "action": "confirm_close_gate",
+        "description": "First stop: ask once whether they are done; later: honour it",
+        "context": {
+          "required": [
+            "mcp_session_id"
+          ],
+          "optional": [
+            "session_history",
+            "close_confirmations",
+            "inference_session_id",
+            "launch_command",
+            "planned_action",
+            "planned_action_arg"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.should_notice == true",
+              "transition": "plan_interaction"
+            },
+            {
+              "condition": "true",
+              "transition": "close_session"
+            }
+          ]
+        },
+        "publishes": [
+          "close_confirmations"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "close_session": {
+        "action": "close_interactive_session",
+        "description": "Close PTY \u2014 the consumer stays available for questions",
+        "context": {
+          "required": [
+            "mcp_session_id",
+            "session_history"
+          ],
+          "optional": [
+            "mcp_connection_id",
+            "inference_session_id",
+            "terminal_output",
+            "session_summary"
+          ]
+        },
+        "params": {
+          "keep_inference_session": true
+        },
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "terminal_output",
+          "inference_session_id"
+        ],
+        "status": "success",
+        "terminal": true
+      },
+      "close_failure": {
+        "action": "close_interactive_session",
+        "description": "Close session \u2014 failed (inference session preserved)",
+        "context": {
+          "required": [],
+          "optional": [
+            "mcp_connection_id",
+            "mcp_session_id",
+            "session_history",
+            "inference_session_id",
+            "terminal_output",
+            "session_summary"
+          ]
+        },
+        "params": {
+          "keep_inference_session": true
+        },
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "terminal_output",
+          "inference_session_id"
+        ],
+        "status": "failed",
+        "terminal": true
+      }
+    },
+    "entry": "start_session",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "create_content_batch": {
+    "flow": "create_content_batch",
+    "version": 1,
+    "description": "Fan out one stateless completion per missing data-file goal \u2014 the\ncontent analog of build_contracts' symbol swarm. Parse-gated,\nper-goal booked; failures degrade to the serial create path.",
+    "context_tier": "flow_directive",
+    "returns": {
+      "files_changed": {
+        "type": "list",
+        "from": "context.files_changed",
+        "optional": true
+      },
+      "directive_report": {
+        "type": "dict",
+        "from": "context.directive_report",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "mission_id",
+        "flow_directive"
+      ],
+      "optional": [
+        "goal_id",
+        "working_directory"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.6"
+      }
+    },
+    "steps": {
+      "load_state": {
+        "action": "load_mission_state",
+        "description": "Load mission state for data-file goals",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "fan_out_content"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "events"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "fan_out_content": {
+        "action": "generate_content_batch",
+        "description": "One stateless completion per missing data file",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {
+          "max_workers": 32,
+          "pool_budget": 131072
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.any_ok == true",
+              "transition": "report_success"
+            },
+            {
+              "condition": "true",
+              "transition": "report_failed"
+            }
+          ]
+        },
+        "publishes": [
+          "files_changed",
+          "directive_report",
+          "mission"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "report_success": {
+        "action": "noop",
+        "description": "Return to the controller \u2014 content batch booked",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "mission_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "last_goal_id": {
+              "$ref": "input.goal_id"
+            },
+            "last_status": "success"
+          }
+        }
+      },
+      "report_failed": {
+        "action": "noop",
+        "description": "Return to the controller \u2014 batch produced nothing usable",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "mission_control",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "last_goal_id": {
+              "$ref": "input.goal_id"
+            },
+            "last_status": "failed"
+          }
+        }
+      }
+    },
+    "entry": "load_state",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "deep_research": {
+    "flow": "deep_research",
+    "version": 1,
+    "description": "Parallel stateless research sweep: decompose the brief into independent\nangles, fan them out (search+condense per angle) on the batched engine,\nreflect on the merged ledger between waves, synthesize with citations.",
+    "context_tier": "session_task",
+    "returns": {
+      "research_summary": {
+        "type": "string",
+        "from": "context.research_summary",
+        "optional": true
+      },
+      "sufficient": {
+        "type": "string",
+        "from": "context.research_sufficient",
+        "optional": true
+      },
+      "queries_run": {
+        "type": "list",
+        "from": "context.research_queries_run",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "brief"
+      ],
+      "optional": [
+        "working_directory"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.4"
+      }
+    },
+    "steps": {
+      "decompose": {
+        "action": "research_decompose",
+        "description": "One inference: brief \u2192 candidate searchable angles",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.research_started == true",
+              "transition": "select"
+            },
+            {
+              "condition": "true",
+              "transition": "unavailable"
+            }
+          ]
+        },
+        "publishes": [
+          "research_brief",
+          "research_candidates",
+          "research_angles",
+          "research_ledger",
+          "research_wave_n",
+          "research_queries_run",
+          "research_summary",
+          "research_sufficient"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "select": {
+        "action": "research_select",
+        "description": "Proposers derive queries; a panel votes the budget's worth",
+        "context": {
+          "required": [],
+          "optional": [
+            "research_brief",
+            "research_candidates",
+            "research_ledger",
+            "research_queries_run"
+          ]
+        },
+        "params": {
+          "search_budget": 6
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.n_selected > 0",
+              "transition": "wave"
+            },
+            {
+              "condition": "true",
+              "transition": "synthesize"
+            }
+          ]
+        },
+        "publishes": [
+          "research_angles",
+          "research_candidates"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "wave": {
+        "action": "research_wave",
+        "description": "Respectful searches, then per-hit extract fan-out",
+        "context": {
+          "required": [
+            "research_angles"
+          ],
+          "optional": [
+            "research_ledger",
+            "research_wave_n",
+            "research_queries_run"
+          ]
+        },
+        "params": {
+          "max_workers": 32,
+          "pool_budget": 131072
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "verify"
+            }
+          ]
+        },
+        "publishes": [
+          "research_ledger",
+          "research_wave_n",
+          "research_queries_run",
+          "research_wave_hits"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "verify": {
+        "action": "research_verify",
+        "description": "Grounded per-finding refutation over the wave's sources",
+        "context": {
+          "required": [
+            "research_ledger"
+          ],
+          "optional": [
+            "research_wave_n",
+            "research_wave_hits"
+          ]
+        },
+        "params": {
+          "max_workers": 32,
+          "pool_budget": 131072
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "merge_reflect"
+            }
+          ]
+        },
+        "publishes": [
+          "research_ledger",
+          "research_wave_hits"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "merge_reflect": {
+        "action": "research_merge_reflect",
+        "description": "Ledger audit \u2192 sufficient, or the next candidate pool",
+        "context": {
+          "required": [
+            "research_ledger"
+          ],
+          "optional": [
+            "research_brief",
+            "research_wave_n"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.sufficient == true",
+              "transition": "synthesize"
+            },
+            {
+              "condition": "result.n_gaps == 0",
+              "transition": "synthesize"
+            },
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "research_candidates",
+          "research_angles",
+          "research_sufficient"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "check_budget": {
+        "action": "noop",
+        "description": "Wave budget gate (3 research waves)",
+        "context": {
+          "required": [],
+          "optional": [
+            "research_wave_n"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "context.research_wave_n >= 3",
+              "transition": "synthesize"
+            },
+            {
+              "condition": "true",
+              "transition": "select"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "synthesize": {
+        "action": "research_synthesize",
+        "description": "One inference: ledger \u2192 grounded summary + citations",
+        "context": {
+          "required": [
+            "research_ledger"
+          ],
+          "optional": [
+            "research_brief",
+            "research_queries_run"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "research_summary",
+          "research_sufficient",
+          "queries_run"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Research complete \u2014 caller consumes research_summary",
+        "context": {
+          "required": [],
+          "optional": [
+            "research_summary",
+            "research_sufficient",
+            "queries_run"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "research_summary",
+          "research_sufficient",
+          "queries_run"
+        ],
+        "status": "success",
+        "terminal": true
+      },
+      "unavailable": {
+        "action": "noop",
+        "description": "Declined (web_research off / no brief) \u2014 empty summary",
+        "context": {
+          "required": [],
+          "optional": [
+            "research_summary",
+            "research_sufficient"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "research_summary",
+          "research_sufficient"
+        ],
+        "status": "deferred",
+        "terminal": true
+      }
+    },
+    "entry": "decompose",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "deep_search": {
+    "flow": "deep_search",
+    "version": 1,
+    "description": "Bounded reflect-and-refine web-research loop: name the missing fact,\nsearch it, condense the hits into the session, repeat, then synthesize a\ngrounded summary. The shared deep-search primitive.",
+    "context_tier": "session_task",
+    "returns": {
+      "research_summary": {
+        "type": "string",
+        "from": "context.research_summary",
+        "optional": true
+      },
+      "sufficient": {
+        "type": "string",
+        "from": "context.search_sufficient",
+        "optional": true
+      },
+      "queries_run": {
+        "type": "list",
+        "from": "context.queries_run",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "brief"
+      ],
+      "optional": []
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.4"
+      }
+    },
+    "steps": {
+      "start_session": {
+        "action": "open_search_session",
+        "description": "Open the memoryful research session; seed = the brief",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_started == true",
+              "transition": "reflect"
+            },
+            {
+              "condition": "true",
+              "transition": "unavailable"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_session_id",
+          "search_session_id",
+          "search_round",
+          "search_corrections",
+          "search_queries_run",
+          "research_summary",
+          "search_sufficient"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "reflect": {
+        "action": "inference",
+        "description": "Name the missing fact \u2192 search it, or conclude done",
+        "context": {
+          "required": [
+            "search_session_id"
+          ],
+          "optional": [
+            "search_round"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/deep_search",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "deep_search/reflect_instruction",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "options": {
+              "search": {
+                "key": "search",
+                "description": "Search the web for the specific fact you are missing",
+                "arg": {
+                  "name": "query",
+                  "description": "the single specific fact to look up (not the whole brief)"
+                },
+                "terminal": false
+              },
+              "done": {
+                "key": "done",
+                "description": "Finish: the findings so far answer the brief",
+                "terminal": false
+              }
+            },
+            "publish_selection": "search_choice"
+          },
+          "transitions": {
+            "default": "synthesize",
+            "no_answer": "synthesize",
+            "options": {
+              "search": "do_search",
+              "done": "synthesize"
+            }
+          },
+          "config": {
+            "temperature": "t*0.4"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "do_search": {
+        "action": "search_run",
+        "description": "Run one Exa query; publish raw hits for condense",
+        "context": {
+          "required": [
+            "search_session_id"
+          ],
+          "optional": [
+            "search_choice_arg",
+            "search_round",
+            "search_corrections",
+            "search_queries_run"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.has_hits == true",
+              "transition": "condense"
+            },
+            {
+              "condition": "result.exhausted == true",
+              "transition": "synthesize"
+            },
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "raw_search_results",
+          "search_queries_run",
+          "last_query",
+          "search_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "condense": {
+        "action": "condense_results",
+        "description": "Distill raw hits to the fact; fold into the session",
+        "context": {
+          "required": [
+            "search_session_id"
+          ],
+          "optional": [
+            "raw_search_results",
+            "last_query",
+            "search_choice_arg",
+            "search_round",
+            "condense_unavailable"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "search_round",
+          "condense_unavailable"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "check_budget": {
+        "action": "noop",
+        "description": "Round budget gate (4 search rounds)",
+        "context": {
+          "required": [],
+          "optional": [
+            "search_round"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "context.search_round >= 4",
+              "transition": "synthesize"
+            },
+            {
+              "condition": "true",
+              "transition": "reflect"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "synthesize": {
+        "action": "conclude_search",
+        "description": "One session turn \u2192 research_summary + sufficient",
+        "context": {
+          "required": [
+            "search_session_id"
+          ],
+          "optional": [
+            "search_queries_run"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "end_session"
+            }
+          ]
+        },
+        "publishes": [
+          "research_summary",
+          "search_sufficient",
+          "queries_run"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "end_session": {
+        "action": "end_inference_session",
+        "description": "Release the research session",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Research complete \u2014 caller consumes research_summary",
+        "context": {
+          "required": [],
+          "optional": [
+            "research_summary",
+            "search_sufficient",
+            "queries_run"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "research_summary",
+          "search_sufficient",
+          "queries_run"
+        ],
+        "status": "success",
+        "terminal": true
+      },
+      "unavailable": {
+        "action": "noop",
+        "description": "No session (web_research off / no key / no brief) \u2014 empty summary",
+        "context": {
+          "required": [],
+          "optional": [
+            "research_summary",
+            "search_sufficient"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "research_summary",
+          "search_sufficient"
+        ],
+        "status": "deferred",
+        "terminal": true
+      }
+    },
+    "entry": "start_session",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "escalate": {
+    "flow": "escalate",
+    "version": 1,
+    "description": "Bounded READ-ONLY recovery loop for a failed deterministic step:\nread/run/propose with a small budget, then conclude resolved\n(invoker re-validates) or\ndeferred (invoker's failure path). The shared escalation primitive.",
+    "context_tier": "session_task",
+    "returns": {
+      "escalation_summary": {
+        "type": "string",
+        "from": "context.escalation_summary",
+        "optional": true
+      },
+      "files_changed": {
+        "type": "list",
+        "from": "context.escalation_files",
+        "optional": true
+      },
+      "escalation_started": {
+        "type": "bool",
+        "from": "context.escalation_started",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "failure_evidence",
+        "expected_outcome"
+      ],
+      "optional": [
+        "target_file_path",
+        "invoking_flow",
+        "force_consult"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.3"
+      }
+    },
+    "steps": {
+      "start_session": {
+        "action": "open_escalation_session",
+        "description": "Open the memoryful session; seed = failure evidence + expected outcome",
+        "context": {
+          "required": [],
+          "optional": [
+            "escalation_corrections",
+            "escalation_turn"
+          ]
+        },
+        "params": {
+          "force_consult": {
+            "$ref": "input.force_consult",
+            "default": false
+          },
+          "tool_budget": 6
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_started == true and result.force_consult == true",
+              "transition": "do_consult"
+            },
+            {
+              "condition": "result.session_started == true",
+              "transition": "work"
+            },
+            {
+              "condition": "true",
+              "transition": "deferred_no_session"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_session_id",
+          "escalation_session_id",
+          "escalation_started",
+          "escalation_turn",
+          "escalation_corrections",
+          "escalation_files",
+          "escalation_choice_arg"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "work": {
+        "action": "inference",
+        "description": "Pick one action: read a file, run a command, write a fix, or conclude",
+        "context": {
+          "required": [
+            "escalation_session_id"
+          ],
+          "optional": [
+            "escalation_turn"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/escalation",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "escalate/work_instruction",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "options": {
+              "read_file": {
+                "key": "read_file",
+                "description": "Read a file to see what is actually there",
+                "arg": {
+                  "name": "path",
+                  "description": "workspace-relative file path, or one part of it: path:Symbol (code), path:/pointer (data), path:first-last (lines)"
+                },
+                "terminal": false
+              },
+              "run_command": {
+                "key": "run_command",
+                "description": "Run a shell command (verify the failure, test a fix)",
+                "arg": {
+                  "name": "command",
+                  "description": "the exact shell command"
+                },
+                "terminal": false
+              },
+              "propose_fix": {
+                "key": "propose_fix",
+                "description": "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file \u2014 it is NOT written to disk.",
+                "arg": {
+                  "name": "path",
+                  "description": "workspace-relative file path the proposal is about"
+                },
+                "terminal": false
+              },
+              "web_search": {
+                "key": "web_search",
+                "description": "Research external knowledge you can't determine from the repo (library/API behavior, error semantics)",
+                "arg": {
+                  "name": "question",
+                  "description": "the specific external question to research"
+                },
+                "terminal": false
+              },
+              "consult_boss": {
+                "key": "consult_boss",
+                "description": "Ask the supervising engineer for direction (stuck, going in circles, or unsure the approach is right)",
+                "arg": {
+                  "name": "question",
+                  "description": "your current understanding of the situation + the specific question"
+                },
+                "terminal": false
+              },
+              "conclude": {
+                "key": "conclude",
+                "description": "Finish: report resolved (outcome holds) or deferred (cannot hold from here)",
+                "terminal": false
+              }
+            },
+            "publish_selection": "escalation_choice"
+          },
+          "transitions": {
+            "default": "conclude",
+            "no_answer": "conclude",
+            "options": {
+              "read_file": "do_read",
+              "run_command": "do_run",
+              "propose_fix": "do_propose",
+              "web_search": "do_web_search",
+              "consult_boss": "do_consult",
+              "conclude": "conclude"
+            }
+          },
+          "config": {
+            "temperature": "t*0.3"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "do_read": {
+        "action": "escalation_read",
+        "description": "Read the named file; inject a bounded view",
+        "context": {
+          "required": [
+            "escalation_session_id"
+          ],
+          "optional": [
+            "escalation_choice_arg",
+            "escalation_turn",
+            "escalation_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "escalation_turn",
+          "escalation_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "do_run": {
+        "action": "escalation_run",
+        "description": "Run the command; inject exit code + output",
+        "context": {
+          "required": [
+            "escalation_session_id"
+          ],
+          "optional": [
+            "escalation_choice_arg",
+            "escalation_turn",
+            "escalation_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "escalation_turn",
+          "escalation_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "do_propose": {
+        "action": "escalation_propose",
+        "description": "Record the fenced body as an advisory proposal \u2014 never written to disk",
+        "context": {
+          "required": [
+            "escalation_session_id",
+            "inference_response"
+          ],
+          "optional": [
+            "escalation_choice_arg",
+            "escalation_turn",
+            "escalation_corrections",
+            "escalation_files",
+            "escalation_proposals"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "escalation_turn",
+          "escalation_corrections",
+          "escalation_proposals"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "do_web_search": {
+        "action": "flow",
+        "description": "Research the question via the deep_search sub-flow",
+        "config": {},
+        "context": {
+          "required": [],
+          "optional": [
+            "escalation_choice_arg"
+          ]
+        },
+        "effects": [],
+        "flow": "deep_search",
+        "input_map": {
+          "brief": {
+            "$ref": "context.escalation_choice_arg"
+          }
+        },
+        "params": {},
+        "publishes": [
+          "research_summary"
+        ],
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "fold_search"
+            }
+          ]
+        },
+        "terminal": false
+      },
+      "fold_search": {
+        "action": "escalation_fold_search",
+        "description": "Inject the research summary into the session; spend one turn",
+        "context": {
+          "required": [
+            "escalation_session_id"
+          ],
+          "optional": [
+            "research_summary",
+            "escalation_turn",
+            "escalation_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "escalation_turn",
+          "escalation_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "do_consult": {
+        "action": "inference",
+        "description": "Put the situation + question to the supervising boss model",
+        "context": {
+          "required": [],
+          "optional": [
+            "escalation_choice_arg"
+          ]
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "escalate/boss_consult",
+          "context_keys": [
+            "escalation_choice_arg"
+          ],
+          "input_keys": [
+            "failure_evidence",
+            "expected_outcome"
+          ]
+        },
+        "config": {
+          "temperature": 0.4,
+          "max_tokens": 1024,
+          "model": "boss-sonnet",
+          "reasoning": "xhigh"
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "fold_consult"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_response"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "fold_consult": {
+        "action": "escalation_fold_consult",
+        "description": "Inject the supervisor's direction into the session; spend one turn",
+        "context": {
+          "required": [
+            "escalation_session_id"
+          ],
+          "optional": [
+            "inference_response",
+            "escalation_turn",
+            "escalation_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "escalation_turn",
+          "escalation_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "check_budget": {
+        "action": "noop",
+        "description": "Tool-loop gate (6 actions, 4 corrections)",
+        "context": {
+          "required": [],
+          "optional": [
+            "escalation_turn",
+            "escalation_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "context.get('escalation_turn', 0) >= 6 or context.get('escalation_corrections', 0) >= 4",
+              "transition": "conclude"
+            },
+            {
+              "condition": "true",
+              "transition": "work"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "conclude": {
+        "action": "conclude_escalation",
+        "description": "One conclude turn \u2192 outcome resolved | deferred (fail-safe: deferred)",
+        "context": {
+          "required": [
+            "escalation_session_id"
+          ],
+          "optional": [
+            "escalation_files",
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.outcome == 'resolved'",
+              "transition": "end_session_resolved"
+            },
+            {
+              "condition": "true",
+              "transition": "end_session_deferred"
+            }
+          ]
+        },
+        "publishes": [
+          "escalation_summary",
+          "files_changed"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "end_session_resolved": {
+        "action": "end_inference_session",
+        "description": "Release the escalation session (resolved)",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "resolved"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "end_session_deferred": {
+        "action": "end_inference_session",
+        "description": "Release the escalation session (deferred)",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "deferred"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "resolved": {
+        "action": "noop",
+        "description": "Escalation resolved \u2014 invoker re-validates and continues",
+        "context": {
+          "required": [],
+          "optional": [
+            "escalation_summary",
+            "files_changed"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "files_changed",
+          "escalation_summary"
+        ],
+        "status": "resolved",
+        "terminal": true
+      },
+      "deferred": {
+        "action": "noop",
+        "description": "Escalation deferred \u2014 invoker takes its failure path",
+        "context": {
+          "required": [],
+          "optional": [
+            "escalation_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "escalation_summary"
+        ],
+        "status": "deferred",
+        "terminal": true
+      },
+      "deferred_no_session": {
+        "action": "noop",
+        "description": "Could not open a session \u2014 defer immediately",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "deferred"
+      }
+    },
+    "entry": "start_session",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "lint_rules": {
+    "context": {
+      "CTX_001": {
+        "id": "CTX-001",
+        "severity": "error",
+        "description": "Required context key is never published by any reachable upstream step",
+        "category": "context_reachability"
+      },
+      "CTX_002": {
+        "id": "CTX-002",
+        "severity": "warning",
+        "description": "Optional context key referenced in prompt template but never published upstream",
+        "category": "context_reachability"
+      },
+      "CTX_003": {
+        "id": "CTX-003",
+        "severity": "info",
+        "description": "Published context key is never consumed by any downstream step",
+        "category": "context_hygiene"
+      },
+      "CTX_004": {
+        "id": "CTX-004",
+        "severity": "error",
+        "description": "Prompt template references context key not declared in step's context requirements",
+        "category": "context_scoping"
+      },
+      "CTX_005": {
+        "id": "CTX-005",
+        "severity": "error",
+        "description": "Prompt template references input key not declared in flow's input specification",
+        "category": "context_scoping"
+      },
+      "CTX_006": {
+        "id": "CTX-006",
+        "severity": "warning",
+        "description": "Required context key is only published on some execution paths",
+        "category": "context_reachability"
+      }
+    },
+    "refs": {
+      "REF_001": {
+        "id": "REF-001",
+        "severity": "error",
+        "description": "$ref references an input key not declared in flow input specification",
+        "category": "ref_validity"
+      },
+      "REF_002": {
+        "id": "REF-002",
+        "severity": "warning",
+        "description": "$ref references a context key not published by any reachable upstream step",
+        "category": "ref_validity"
+      },
+      "REF_003": {
+        "id": "REF-003",
+        "severity": "info",
+        "description": "Dynamic flow reference in tail_call \u2014 target flow cannot be statically validated",
+        "category": "ref_validity"
+      }
+    },
+    "transitions": {
+      "TRN_001": {
+        "id": "TRN-001",
+        "severity": "error",
+        "description": "Resolver transition targets a step that does not exist",
+        "category": "graph_integrity"
+      },
+      "TRN_002": {
+        "id": "TRN-002",
+        "severity": "warning",
+        "description": "Step is unreachable from entry",
+        "category": "graph_integrity"
+      },
+      "TRN_003": {
+        "id": "TRN-003",
+        "severity": "error",
+        "description": "No terminal step or tail_call reachable from entry \u2014 flow never completes",
+        "category": "graph_integrity"
+      },
+      "TRN_004": {
+        "id": "TRN-004",
+        "severity": "warning",
+        "description": "Step has no outgoing transitions and is not terminal",
+        "category": "graph_integrity"
+      },
+      "TRN_005": {
+        "id": "TRN-005",
+        "severity": "error",
+        "description": "LLM menu option implies transition to non-existent step",
+        "category": "graph_integrity"
+      }
+    },
+    "prompts": {
+      "PRM_001": {
+        "id": "PRM-001",
+        "severity": "error",
+        "description": "Prompt template file not found on disk",
+        "category": "prompt_integrity"
+      },
+      "PRM_002": {
+        "id": "PRM-002",
+        "severity": "warning",
+        "description": "Prompt template file references undeclared variable",
+        "category": "prompt_integrity"
+      },
+      "PRM_003": {
+        "id": "PRM-003",
+        "severity": "info",
+        "description": "Declared prompt context key is never referenced in template file",
+        "category": "prompt_hygiene"
+      }
+    },
+    "contracts": {
+      "CON_001": {
+        "id": "CON-001",
+        "severity": "error",
+        "description": "Generated function/class signature does not match architecture blueprint",
+        "category": "contract_adherence"
+      },
+      "CON_002": {
+        "id": "CON-002",
+        "severity": "error",
+        "description": "Generated data structure does not match architecture data shape",
+        "category": "contract_adherence"
+      },
+      "CON_003": {
+        "id": "CON-003",
+        "severity": "error",
+        "description": "Generated file missing required imports declared in architecture",
+        "category": "contract_adherence"
+      },
+      "CON_004": {
+        "id": "CON-004",
+        "severity": "warning",
+        "description": "Architecture declares a module that no plan task creates",
+        "category": "plan_coverage"
+      }
+    },
+    "dispatch": {
+      "DSP_001": {
+        "id": "DSP-001",
+        "severity": "error",
+        "description": "File-write flow does not check target existence before proceeding",
+        "category": "dispatch_safety"
+      }
+    }
+  },
+  "research": {
+    "flow": "research",
+    "version": 2,
+    "description": "Search for information and summarize into dense, actionable text.\nThe caller provides a specific research_query. This flow plans\nsearch queries, executes them, and returns a summary.",
+    "context_tier": "session_task",
+    "returns": {
+      "summary": {
+        "type": "string",
+        "from": "context.research_summary",
+        "optional": true
+      },
+      "queries_run": {
+        "type": "int",
+        "from": "context.query_count",
+        "optional": true
+      },
+      "results_found": {
+        "type": "bool",
+        "from": "context.has_results",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "research_query"
+      ],
+      "optional": [
+        "research_context",
+        "max_results"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.4"
+      }
+    },
+    "steps": {
+      "plan_queries": {
+        "action": "inference",
+        "description": "Generate up to 3 targeted search queries from the research question",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "json_document",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/research_planner",
+              "required": false
+            },
+            {
+              "type": "problem",
+              "ref": {
+                "$ref": "input.research_query"
+              },
+              "title": "Research question",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "input.research_context"
+              },
+              "title": "Background context",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "research/plan_queries_guidance",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "literal": "Write at most 3 queries, most important first. Only the first 3 are searched and anything past them is dropped, so rank by how much the answer would change what gets built, and don't spend one on a question another query already covers.",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "schema_id": "research_queries"
+          },
+          "transitions": {
+            "default": "extract_queries",
+            "no_answer": "search"
+          },
+          "config": {
+            "temperature": "t*0.6",
+            "reasoning": "low"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "extract_queries": {
+        "action": "extract_search_queries",
+        "description": "Parse generated queries into structured list",
+        "context": {
+          "required": [
+            "inference_response"
+          ],
+          "optional": []
+        },
+        "params": {
+          "max_queries": 3
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.query_count > 0",
+              "transition": "search"
+            },
+            {
+              "condition": "true",
+              "transition": "search"
+            }
+          ]
+        },
+        "publishes": [
+          "search_queries"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "search": {
+        "action": "exa_search",
+        "description": "",
+        "context": {
+          "required": [],
+          "optional": [
+            "search_queries"
+          ]
+        },
+        "params": {
+          "query": {
+            "$ref": "input.research_query"
+          },
+          "max_results": {
+            "$ref": "input.max_results",
+            "default": 3
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.results_found > 0",
+              "transition": "summarize"
+            },
+            {
+              "condition": "true",
+              "transition": "no_results"
+            }
+          ]
+        },
+        "publishes": [
+          "raw_search_results"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "summarize": {
+        "action": "inference",
+        "description": "Distill search results into dense, actionable guidance",
+        "context": {
+          "required": [
+            "raw_search_results"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "turn": {
+          "config": {
+            "temperature": "t*0.6",
+            "reasoning": "low"
+          },
+          "response": {},
+          "response_shape": "prose",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/research_synthesizer",
+              "required": false
+            },
+            {
+              "type": "problem",
+              "ref": {
+                "$ref": "input.research_query"
+              },
+              "title": "Research question",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "input.research_context"
+              },
+              "title": "Background context",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "context.raw_search_results"
+              },
+              "title": "Search results",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "research/summarize_instruction",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "done",
+            "no_answer": "no_results"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [
+          "research_summary"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      },
+      "no_results": {
+        "action": "noop",
+        "description": "",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "empty"
+      }
+    },
+    "entry": "plan_queries",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "run_commands": {
+    "flow": "run_commands",
+    "version": 2,
+    "description": "Execute shell commands deterministically via MCP terminal.\nStart PTY session, run each command in sequence, capture output,\nclose. Zero inference.",
+    "context_tier": "session_task",
+    "returns": {
+      "output": {
+        "type": "string",
+        "from": "context.terminal_output",
+        "optional": false
+      },
+      "exit_codes": {
+        "type": "list",
+        "from": "context.exit_codes",
+        "optional": true
+      },
+      "all_passed": {
+        "type": "bool",
+        "from": "context.all_passed",
+        "optional": false
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "commands",
+        "working_directory"
+      ],
+      "optional": [
+        "timeout",
+        "environment_vars",
+        "stop_on_error"
+      ]
+    },
+    "defaults": {
+      "config": {}
+    },
+    "steps": {
+      "start_terminal": {
+        "action": "start_interactive_session",
+        "description": "Start PTY session via MCP terminal server",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "working_directory": {
+            "$ref": "input.working_directory"
+          },
+          "environment_vars": {
+            "$ref": "input.environment_vars",
+            "default": ""
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_started == true",
+              "transition": "execute_commands"
+            },
+            {
+              "condition": "true",
+              "transition": "close_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "mcp_connection_id",
+          "mcp_session_id"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "execute_commands": {
+        "action": "execute_commands_batch",
+        "description": "Execute provided commands sequentially",
+        "context": {
+          "required": [
+            "mcp_connection_id",
+            "mcp_session_id"
+          ],
+          "optional": []
+        },
+        "params": {
+          "commands": {
+            "$ref": "input.commands"
+          },
+          "stop_on_error": {
+            "$ref": "input.stop_on_error",
+            "default": true
+          },
+          "command_timeout": {
+            "$ref": "input.timeout",
+            "default": 30
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "close_session"
+            }
+          ]
+        },
+        "publishes": [
+          "mcp_session_id",
+          "terminal_output",
+          "exit_codes",
+          "all_passed"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "close_session": {
+        "action": "close_interactive_session",
+        "description": "Close PTY session and return results",
+        "context": {
+          "required": [
+            "mcp_session_id"
+          ],
+          "optional": [
+            "mcp_connection_id",
+            "terminal_output",
+            "exit_codes",
+            "all_passed",
+            "inference_session_id",
+            "session_history",
+            "session_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      },
+      "close_failure": {
+        "action": "close_interactive_session",
+        "description": "Terminal failed to start",
+        "context": {
+          "required": [],
+          "optional": [
+            "mcp_connection_id",
+            "mcp_session_id",
+            "terminal_output",
+            "inference_session_id",
+            "session_history",
+            "session_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "failed"
+      }
+    },
+    "entry": "start_terminal",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "run_session": {
+    "flow": "run_session",
+    "version": 3,
+    "description": "Interactive terminal session driven by an execution persona.\nThe model acts as a user \u2014 tries things, observes, adapts.\nMulti-turn with memoryful inference session. Uses PTY via MCP\nfor true interactive program support.\n\nThe inference session is kept alive after the PTY closes so\nthe calling flow can run evaluation in the same KV cache context.\nThe caller is responsible for ending the inference session.",
+    "context_tier": "session_task",
+    "returns": {
+      "terminal_output": {
+        "type": "string",
+        "from": "context.terminal_output",
+        "optional": true
+      },
+      "commands_run": {
+        "type": "int",
+        "from": "context.command_count",
+        "optional": true
+      },
+      "inference_session_id": {
+        "type": "string",
+        "from": "context.inference_session_id",
+        "optional": true
+      },
+      "launch_command": {
+        "type": "string",
+        "from": "context.launch_command",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "execution_persona",
+        "working_directory"
+      ],
+      "optional": [
+        "environment_vars",
+        "expected_prompt"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.8"
+      }
+    },
+    "steps": {
+      "start_session": {
+        "action": "start_interactive_session",
+        "description": "Start PTY session via MCP terminal server and memoryful inference",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "working_directory": {
+            "$ref": "input.working_directory"
+          },
+          "environment_vars": {
+            "$ref": "input.environment_vars",
+            "default": ""
+          },
+          "session_goal": {
+            "$ref": "input.execution_persona"
+          },
+          "expected_prompt": {
+            "$ref": "input.expected_prompt",
+            "default": ""
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_started == true",
+              "transition": "plan_interaction"
+            },
+            {
+              "condition": "true",
+              "transition": "close_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "mcp_connection_id",
+          "mcp_session_id",
+          "inference_session_id",
+          "session_history"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "plan_interaction": {
+        "action": "inference",
+        "description": "Model decides what to do next \u2014 shell command, send input, or close",
+        "context": {
+          "required": [
+            "mcp_session_id",
+            "session_history"
+          ],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "fit": {
+          "last_turn": "tail",
+          "session_history": "tail"
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_last_turn",
+            "output_key": "last_turn",
+            "params": {
+              "source": {
+                "$ref": "context.session_history"
+              }
+            }
+          },
+          {
+            "formatter": "format_session_history",
+            "output_key": "session_history",
+            "params": {
+              "source": {
+                "$ref": "context.session_history"
+              }
+            }
+          }
+        ],
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "evidence",
+              "template": "run_in_terminal/session_state",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "run_in_terminal/plan_interaction_rules",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "options": {
+              "shell_command": {
+                "key": "shell_command",
+                "description": "Run a bash command. Use when at a shell prompt ($ or #) \u2014 launch programs, check files, or run one-off commands.",
+                "arg": {
+                  "name": "command",
+                  "description": "The full bash command to execute"
+                },
+                "terminal": false
+              },
+              "send_input": {
+                "key": "send_input",
+                "description": "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end.",
+                "arg": {
+                  "name": "text",
+                  "description": "The text to send to the running program"
+                },
+                "terminal": false
+              },
+              "close": {
+                "key": "close",
+                "description": "End the session \u2014 ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close.",
+                "arg": {
+                  "name": "reason",
+                  "description": "Brief explanation of why closing"
+                },
+                "terminal": false
+              }
+            },
+            "publish_selection": "planned_action"
+          },
+          "transitions": {
+            "default": "execute_interaction",
+            "no_answer": "close_session",
+            "options": {
+              "shell_command": "execute_interaction",
+              "send_input": "execute_interaction",
+              "close": "confirm_close"
+            }
+          },
+          "config": {
+            "temperature": "t*0.6",
+            "reasoning": "low"
+          },
+          "retries": 3,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "execute_interaction": {
+        "action": "send_interaction",
+        "description": "Dispatch the model's structured action to MCP terminal",
+        "context": {
+          "required": [
+            "mcp_connection_id",
+            "mcp_session_id",
+            "session_history",
+            "inference_response"
+          ],
+          "optional": [
+            "planned_action",
+            "planned_action_arg",
+            "launch_command",
+            "close_confirmations"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.session_done == true",
+              "transition": "confirm_close"
+            },
+            {
+              "condition": "result.stuck_detected == true",
+              "transition": "close_session"
+            },
+            {
+              "condition": "result.process_exited == true",
+              "transition": "confirm_close"
+            },
+            {
+              "condition": "result.command_sent == true",
+              "transition": "plan_interaction"
+            },
+            {
+              "condition": "true",
+              "transition": "close_failure"
+            }
+          ]
+        },
+        "publishes": [
+          "mcp_session_id",
+          "session_history",
+          "launch_command",
+          "close_confirmations"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "confirm_close": {
+        "action": "confirm_close_gate",
+        "description": "First close: inject the brief-check notice and return to the plan menu; later closes: honour",
+        "context": {
+          "required": [
+            "mcp_session_id"
+          ],
+          "optional": [
+            "session_history",
+            "close_confirmations",
+            "inference_session_id",
+            "launch_command",
+            "planned_action",
+            "planned_action_arg"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.should_notice == true",
+              "transition": "plan_interaction"
+            },
+            {
+              "condition": "true",
+              "transition": "close_session"
+            }
+          ]
+        },
+        "publishes": [
+          "close_confirmations"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "close_session": {
+        "action": "close_interactive_session",
+        "description": "Close PTY \u2014 inference session stays alive for caller evaluation",
+        "context": {
+          "required": [
+            "mcp_session_id",
+            "session_history"
+          ],
+          "optional": [
+            "mcp_connection_id",
+            "inference_session_id",
+            "terminal_output",
+            "session_summary"
+          ]
+        },
+        "params": {
+          "keep_inference_session": true
+        },
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "terminal_output",
+          "inference_session_id"
+        ],
+        "status": "success",
+        "terminal": true
+      },
+      "close_failure": {
+        "action": "close_interactive_session",
+        "description": "Close session \u2014 failed (inference session preserved for evaluation)",
+        "context": {
+          "required": [],
+          "optional": [
+            "mcp_connection_id",
+            "mcp_session_id",
+            "session_history",
+            "inference_session_id",
+            "terminal_output",
+            "session_summary"
+          ]
+        },
+        "params": {
+          "keep_inference_session": true
+        },
+        "config": {},
+        "effects": [],
+        "publishes": [
+          "terminal_output",
+          "inference_session_id"
+        ],
+        "status": "failed",
+        "terminal": true
+      }
+    },
+    "entry": "start_session",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
   "add_symbol": {
     "flow": "add_symbol",
     "version": 1,
@@ -1163,753 +4549,6 @@
       "fallback": "reorganize"
     }
   },
-  "classify": {
-    "flow": "classify",
-    "version": 1,
-    "description": "In-graph task router: pick flow_set (ops|code_core) + capability profile\nvia two menu turns, persist them onto the mission, and hand off to the\nchosen controller. The full-local autonomy entry (flow_set==\"auto\");\nexplicit config skips it.",
-    "context_tier": "mission_objective",
-    "returns": {},
-    "projections": {},
-    "input": {
-      "required": [
-        "mission_id"
-      ],
-      "optional": []
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.3"
-      }
-    },
-    "steps": {
-      "load_mission": {
-        "action": "load_mission_state",
-        "description": "",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.mission.status == 'active'",
-              "transition": "open_router_session"
-            },
-            {
-              "condition": "true",
-              "transition": "failed"
-            }
-          ]
-        },
-        "publishes": [
-          "mission"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "open_router_session": {
-        "action": "open_router_session",
-        "description": "Open the read-only exploration session, seeded with the task",
-        "context": {
-          "required": [],
-          "optional": [
-            "mission"
-          ]
-        },
-        "params": {
-          "tool_budget": 5
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_started == true",
-              "transition": "explore"
-            },
-            {
-              "condition": "true",
-              "transition": "persist_routing"
-            }
-          ]
-        },
-        "publishes": [
-          "inference_session_id",
-          "router_session_id",
-          "router_turn",
-          "router_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "explore": {
-        "action": "inference",
-        "description": "Scout the workspace: run a command, read a file, or conclude",
-        "context": {
-          "required": [
-            "router_session_id"
-          ],
-          "optional": [
-            "router_turn"
-          ]
-        },
-        "params": {},
-        "turn": {
-          "config": {
-            "temperature": "t*0.3",
-            "reasoning": "low"
-          },
-          "response": {
-            "options": {
-              "run_command": {
-                "key": "run_command",
-                "description": "Run a shell command to see the state (ls, grep, cat, run the failing test, git status)",
-                "arg": {
-                  "name": "command",
-                  "description": "the exact shell command"
-                },
-                "terminal": false
-              },
-              "read_file": {
-                "key": "read_file",
-                "description": "Read a file to see what is actually there",
-                "arg": {
-                  "name": "path",
-                  "description": "workspace-relative file path, or one part of it: path:Symbol (code), path:/pointer (data), path:first-last (lines)"
-                },
-                "terminal": false
-              },
-              "conclude": {
-                "key": "conclude",
-                "description": "Done scouting \u2014 decide the route (flow_set + profile + findings)",
-                "terminal": false
-              }
-            },
-            "publish_selection": "router_choice"
-          },
-          "response_shape": "menu_compound",
-          "sections": [
-            {
-              "type": "instruction",
-              "template": "classify/explore_instruction",
-              "required": false
-            },
-            {
-              "type": "options",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "transitions": {
-            "default": "conclude_route",
-            "no_answer": "conclude_route",
-            "options": {
-              "run_command": "do_run",
-              "read_file": "do_read",
-              "conclude": "conclude_route"
-            }
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "do_run": {
-        "action": "router_run",
-        "description": "Run the scout command; inject exit code + output into the session",
-        "context": {
-          "required": [
-            "router_session_id"
-          ],
-          "optional": [
-            "router_choice_arg",
-            "router_turn",
-            "router_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "router_turn",
-          "router_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "do_read": {
-        "action": "router_read",
-        "description": "Read the named file; inject a bounded view into the session",
-        "context": {
-          "required": [
-            "router_session_id"
-          ],
-          "optional": [
-            "router_choice_arg",
-            "router_turn",
-            "router_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "router_turn",
-          "router_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "check_budget": {
-        "action": "noop",
-        "description": "Tool-loop gate (5 actions, 4 corrections)",
-        "context": {
-          "required": [],
-          "optional": [
-            "router_turn",
-            "router_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "context.get('router_turn', 0) >= 5 or context.get('router_corrections', 0) >= 4",
-              "transition": "conclude_route"
-            },
-            {
-              "condition": "true",
-              "transition": "explore"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "conclude_route": {
-        "action": "conclude_route",
-        "description": "Decide flow_set + profile + findings from the exploration",
-        "context": {
-          "required": [
-            "router_session_id"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "end_router_session"
-            }
-          ]
-        },
-        "publishes": [
-          "routed_flow_set",
-          "routed_profile",
-          "router_findings"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "end_router_session": {
-        "action": "end_inference_session",
-        "description": "Release the router exploration session",
-        "context": {
-          "required": [],
-          "optional": [
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "persist_routing"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "persist_routing": {
-        "action": "persist_routing",
-        "description": "Write flow_set + profile + findings onto the mission; seed pending_directive for code_core",
-        "context": {
-          "required": [
-            "mission"
-          ],
-          "optional": [
-            "routed_flow_set",
-            "routed_profile",
-            "router_findings"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.flow_set == 'code_core'",
-              "transition": "handoff_code_core"
-            },
-            {
-              "condition": "true",
-              "transition": "handoff_ops"
-            }
-          ]
-        },
-        "publishes": [
-          "mission"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "handoff_code_core": {
-        "action": "noop",
-        "description": "Routed code_core \u2014 ingest the workspace, then mission_control",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false,
-        "tail_call": {
-          "flow": "ingest_workspace",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            }
-          }
-        }
-      },
-      "handoff_ops": {
-        "action": "noop",
-        "description": "Routed ops \u2014 enter the ops controller",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false,
-        "tail_call": {
-          "flow": "ops_control",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            }
-          }
-        }
-      },
-      "failed": {
-        "action": "log_completion",
-        "description": "Mission not active \u2014 cannot route",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {
-          "message": "classify: mission not active"
-        },
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": true,
-        "status": "failed"
-      }
-    },
-    "entry": "load_mission",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
-  "consumer_session": {
-    "flow": "consumer_session",
-    "version": 1,
-    "description": "Interactive session driven by a consumer persona over a\npre-launched program. No shell: the model can only talk to the\nproduct. The inference session outlives the PTY so the caller\ncan put the questionnaire to the same consumer.",
-    "context_tier": "session_task",
-    "returns": {
-      "terminal_output": {
-        "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
-      },
-      "inference_session_id": {
-        "type": "string",
-        "from": "context.inference_session_id",
-        "optional": true
-      },
-      "launch_command": {
-        "type": "string",
-        "from": "context.launch_command",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "execution_persona",
-        "working_directory",
-        "launch_command"
-      ],
-      "optional": [
-        "environment_vars",
-        "expected_prompt"
-      ]
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*1.0"
-      }
-    },
-    "steps": {
-      "start_session": {
-        "action": "start_interactive_session",
-        "description": "Start PTY, pre-launch the product, seed the consumer voice",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {
-          "working_directory": {
-            "$ref": "input.working_directory"
-          },
-          "environment_vars": {
-            "$ref": "input.environment_vars",
-            "default": ""
-          },
-          "session_goal": {
-            "$ref": "input.execution_persona"
-          },
-          "expected_prompt": {
-            "$ref": "input.expected_prompt",
-            "default": ""
-          },
-          "persona": "personas/consumer",
-          "launch_command": {
-            "$ref": "input.launch_command"
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_started == true",
-              "transition": "plan_interaction"
-            },
-            {
-              "condition": "true",
-              "transition": "close_failure"
-            }
-          ]
-        },
-        "publishes": [
-          "mcp_connection_id",
-          "mcp_session_id",
-          "inference_session_id",
-          "session_history",
-          "launch_command"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "plan_interaction": {
-        "action": "inference",
-        "description": "Consumer decides what to do next \u2014 type something, or stop",
-        "context": {
-          "required": [
-            "mcp_session_id",
-            "session_history"
-          ],
-          "optional": [
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "fit": {
-          "last_turn": "tail",
-          "session_history": "tail"
-        },
-        "pre_compute": [
-          {
-            "formatter": "format_last_turn",
-            "output_key": "last_turn",
-            "params": {
-              "source": {
-                "$ref": "context.session_history"
-              }
-            }
-          },
-          {
-            "formatter": "format_session_history",
-            "output_key": "session_history",
-            "params": {
-              "source": {
-                "$ref": "context.session_history"
-              }
-            }
-          }
-        ],
-        "turn": {
-          "response_shape": "menu_compound",
-          "sections": [
-            {
-              "type": "evidence",
-              "template": "run_in_terminal/session_state",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "template": "polish_gate/consumer_interaction_rules",
-              "required": false
-            },
-            {
-              "type": "options",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "response": {
-            "options": {
-              "send_input": {
-                "key": "send_input",
-                "description": "Type something to the program and see what it does. Include \\n at the end.",
-                "arg": {
-                  "name": "text",
-                  "description": "What you want to type"
-                },
-                "terminal": false
-              },
-              "close": {
-                "key": "close",
-                "description": "Stop using it \u2014 when you have formed a real impression of what it is like to use, or when it has stopped being usable.",
-                "arg": {
-                  "name": "reason",
-                  "description": "Why you are stopping"
-                },
-                "terminal": false
-              }
-            },
-            "publish_selection": "planned_action"
-          },
-          "transitions": {
-            "default": "execute_interaction",
-            "no_answer": "close_session",
-            "options": {
-              "send_input": "execute_interaction",
-              "close": "confirm_close"
-            }
-          },
-          "config": {
-            "temperature": "t*1.0",
-            "reasoning": "low"
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [
-          "inference_response"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "execute_interaction": {
-        "action": "send_interaction",
-        "description": "Send the consumer's input to the running program",
-        "context": {
-          "required": [
-            "mcp_connection_id",
-            "mcp_session_id",
-            "session_history",
-            "inference_response"
-          ],
-          "optional": [
-            "planned_action",
-            "planned_action_arg",
-            "launch_command",
-            "close_confirmations"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_done == true",
-              "transition": "confirm_close"
-            },
-            {
-              "condition": "result.stuck_detected == true",
-              "transition": "close_session"
-            },
-            {
-              "condition": "result.process_exited == true",
-              "transition": "confirm_close"
-            },
-            {
-              "condition": "result.command_sent == true",
-              "transition": "plan_interaction"
-            },
-            {
-              "condition": "true",
-              "transition": "close_failure"
-            }
-          ]
-        },
-        "publishes": [
-          "mcp_session_id",
-          "session_history",
-          "launch_command",
-          "close_confirmations"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "confirm_close": {
-        "action": "confirm_close_gate",
-        "description": "First stop: ask once whether they are done; later: honour it",
-        "context": {
-          "required": [
-            "mcp_session_id"
-          ],
-          "optional": [
-            "session_history",
-            "close_confirmations",
-            "inference_session_id",
-            "launch_command",
-            "planned_action",
-            "planned_action_arg"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.should_notice == true",
-              "transition": "plan_interaction"
-            },
-            {
-              "condition": "true",
-              "transition": "close_session"
-            }
-          ]
-        },
-        "publishes": [
-          "close_confirmations"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "close_session": {
-        "action": "close_interactive_session",
-        "description": "Close PTY \u2014 the consumer stays available for questions",
-        "context": {
-          "required": [
-            "mcp_session_id",
-            "session_history"
-          ],
-          "optional": [
-            "mcp_connection_id",
-            "inference_session_id",
-            "terminal_output",
-            "session_summary"
-          ]
-        },
-        "params": {
-          "keep_inference_session": true
-        },
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "terminal_output",
-          "inference_session_id"
-        ],
-        "status": "success",
-        "terminal": true
-      },
-      "close_failure": {
-        "action": "close_interactive_session",
-        "description": "Close session \u2014 failed (inference session preserved)",
-        "context": {
-          "required": [],
-          "optional": [
-            "mcp_connection_id",
-            "mcp_session_id",
-            "session_history",
-            "inference_session_id",
-            "terminal_output",
-            "session_summary"
-          ]
-        },
-        "params": {
-          "keep_inference_session": true
-        },
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "terminal_output",
-          "inference_session_id"
-        ],
-        "status": "failed",
-        "terminal": true
-      }
-    },
-    "entry": "start_session",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
   "create": {
     "flow": "create",
     "version": 2,
@@ -2237,157 +4876,6 @@
       "fallback": "reorganize"
     }
   },
-  "create_content_batch": {
-    "flow": "create_content_batch",
-    "version": 1,
-    "description": "Fan out one stateless completion per missing data-file goal \u2014 the\ncontent analog of build_contracts' symbol swarm. Parse-gated,\nper-goal booked; failures degrade to the serial create path.",
-    "context_tier": "flow_directive",
-    "returns": {
-      "files_changed": {
-        "type": "list",
-        "from": "context.files_changed",
-        "optional": true
-      },
-      "directive_report": {
-        "type": "dict",
-        "from": "context.directive_report",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "mission_id",
-        "flow_directive"
-      ],
-      "optional": [
-        "goal_id",
-        "working_directory"
-      ]
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.6"
-      }
-    },
-    "steps": {
-      "load_state": {
-        "action": "load_mission_state",
-        "description": "Load mission state for data-file goals",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "fan_out_content"
-            }
-          ]
-        },
-        "publishes": [
-          "mission",
-          "events"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "fan_out_content": {
-        "action": "generate_content_batch",
-        "description": "One stateless completion per missing data file",
-        "context": {
-          "required": [
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {
-          "max_workers": 32,
-          "pool_budget": 131072
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.any_ok == true",
-              "transition": "report_success"
-            },
-            {
-              "condition": "true",
-              "transition": "report_failed"
-            }
-          ]
-        },
-        "publishes": [
-          "files_changed",
-          "directive_report",
-          "mission"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "report_success": {
-        "action": "noop",
-        "description": "Return to the controller \u2014 content batch booked",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false,
-        "tail_call": {
-          "flow": "mission_control",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            },
-            "last_goal_id": {
-              "$ref": "input.goal_id"
-            },
-            "last_status": "success"
-          }
-        }
-      },
-      "report_failed": {
-        "action": "noop",
-        "description": "Return to the controller \u2014 batch produced nothing usable",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false,
-        "tail_call": {
-          "flow": "mission_control",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            },
-            "last_goal_id": {
-              "$ref": "input.goal_id"
-            },
-            "last_status": "failed"
-          }
-        }
-      }
-    },
-    "entry": "load_state",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
   "data_patch": {
     "flow": "data_patch",
     "version": 1,
@@ -2569,677 +5057,6 @@
       }
     },
     "entry": "translate_ops",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
-  "deep_research": {
-    "flow": "deep_research",
-    "version": 1,
-    "description": "Parallel stateless research sweep: decompose the brief into independent\nangles, fan them out (search+condense per angle) on the batched engine,\nreflect on the merged ledger between waves, synthesize with citations.",
-    "context_tier": "session_task",
-    "returns": {
-      "research_summary": {
-        "type": "string",
-        "from": "context.research_summary",
-        "optional": true
-      },
-      "sufficient": {
-        "type": "string",
-        "from": "context.research_sufficient",
-        "optional": true
-      },
-      "queries_run": {
-        "type": "list",
-        "from": "context.research_queries_run",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "brief"
-      ],
-      "optional": [
-        "working_directory"
-      ]
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.4"
-      }
-    },
-    "steps": {
-      "decompose": {
-        "action": "research_decompose",
-        "description": "One inference: brief \u2192 candidate searchable angles",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.research_started == true",
-              "transition": "select"
-            },
-            {
-              "condition": "true",
-              "transition": "unavailable"
-            }
-          ]
-        },
-        "publishes": [
-          "research_brief",
-          "research_candidates",
-          "research_angles",
-          "research_ledger",
-          "research_wave_n",
-          "research_queries_run",
-          "research_summary",
-          "research_sufficient"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "select": {
-        "action": "research_select",
-        "description": "Proposers derive queries; a panel votes the budget's worth",
-        "context": {
-          "required": [],
-          "optional": [
-            "research_brief",
-            "research_candidates",
-            "research_ledger",
-            "research_queries_run"
-          ]
-        },
-        "params": {
-          "search_budget": 6
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.n_selected > 0",
-              "transition": "wave"
-            },
-            {
-              "condition": "true",
-              "transition": "synthesize"
-            }
-          ]
-        },
-        "publishes": [
-          "research_angles",
-          "research_candidates"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "wave": {
-        "action": "research_wave",
-        "description": "Respectful searches, then per-hit extract fan-out",
-        "context": {
-          "required": [
-            "research_angles"
-          ],
-          "optional": [
-            "research_ledger",
-            "research_wave_n",
-            "research_queries_run"
-          ]
-        },
-        "params": {
-          "max_workers": 32,
-          "pool_budget": 131072
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "verify"
-            }
-          ]
-        },
-        "publishes": [
-          "research_ledger",
-          "research_wave_n",
-          "research_queries_run",
-          "research_wave_hits"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "verify": {
-        "action": "research_verify",
-        "description": "Grounded per-finding refutation over the wave's sources",
-        "context": {
-          "required": [
-            "research_ledger"
-          ],
-          "optional": [
-            "research_wave_n",
-            "research_wave_hits"
-          ]
-        },
-        "params": {
-          "max_workers": 32,
-          "pool_budget": 131072
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "merge_reflect"
-            }
-          ]
-        },
-        "publishes": [
-          "research_ledger",
-          "research_wave_hits"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "merge_reflect": {
-        "action": "research_merge_reflect",
-        "description": "Ledger audit \u2192 sufficient, or the next candidate pool",
-        "context": {
-          "required": [
-            "research_ledger"
-          ],
-          "optional": [
-            "research_brief",
-            "research_wave_n"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.sufficient == true",
-              "transition": "synthesize"
-            },
-            {
-              "condition": "result.n_gaps == 0",
-              "transition": "synthesize"
-            },
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "research_candidates",
-          "research_angles",
-          "research_sufficient"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "check_budget": {
-        "action": "noop",
-        "description": "Wave budget gate (3 research waves)",
-        "context": {
-          "required": [],
-          "optional": [
-            "research_wave_n"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "context.research_wave_n >= 3",
-              "transition": "synthesize"
-            },
-            {
-              "condition": "true",
-              "transition": "select"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "synthesize": {
-        "action": "research_synthesize",
-        "description": "One inference: ledger \u2192 grounded summary + citations",
-        "context": {
-          "required": [
-            "research_ledger"
-          ],
-          "optional": [
-            "research_brief",
-            "research_queries_run"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "done"
-            }
-          ]
-        },
-        "publishes": [
-          "research_summary",
-          "research_sufficient",
-          "queries_run"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "done": {
-        "action": "noop",
-        "description": "Research complete \u2014 caller consumes research_summary",
-        "context": {
-          "required": [],
-          "optional": [
-            "research_summary",
-            "research_sufficient",
-            "queries_run"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "research_summary",
-          "research_sufficient",
-          "queries_run"
-        ],
-        "status": "success",
-        "terminal": true
-      },
-      "unavailable": {
-        "action": "noop",
-        "description": "Declined (web_research off / no brief) \u2014 empty summary",
-        "context": {
-          "required": [],
-          "optional": [
-            "research_summary",
-            "research_sufficient"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "research_summary",
-          "research_sufficient"
-        ],
-        "status": "deferred",
-        "terminal": true
-      }
-    },
-    "entry": "decompose",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
-  "deep_search": {
-    "flow": "deep_search",
-    "version": 1,
-    "description": "Bounded reflect-and-refine web-research loop: name the missing fact,\nsearch it, condense the hits into the session, repeat, then synthesize a\ngrounded summary. The shared deep-search primitive.",
-    "context_tier": "session_task",
-    "returns": {
-      "research_summary": {
-        "type": "string",
-        "from": "context.research_summary",
-        "optional": true
-      },
-      "sufficient": {
-        "type": "string",
-        "from": "context.search_sufficient",
-        "optional": true
-      },
-      "queries_run": {
-        "type": "list",
-        "from": "context.queries_run",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "brief"
-      ],
-      "optional": []
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.4"
-      }
-    },
-    "steps": {
-      "start_session": {
-        "action": "open_search_session",
-        "description": "Open the memoryful research session; seed = the brief",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_started == true",
-              "transition": "reflect"
-            },
-            {
-              "condition": "true",
-              "transition": "unavailable"
-            }
-          ]
-        },
-        "publishes": [
-          "inference_session_id",
-          "search_session_id",
-          "search_round",
-          "search_corrections",
-          "search_queries_run",
-          "research_summary",
-          "search_sufficient"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "reflect": {
-        "action": "inference",
-        "description": "Name the missing fact \u2192 search it, or conclude done",
-        "context": {
-          "required": [
-            "search_session_id"
-          ],
-          "optional": [
-            "search_round"
-          ]
-        },
-        "params": {},
-        "turn": {
-          "response_shape": "menu_compound",
-          "sections": [
-            {
-              "type": "role",
-              "template": "personas/deep_search",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "template": "deep_search/reflect_instruction",
-              "required": false
-            },
-            {
-              "type": "options",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "response": {
-            "options": {
-              "search": {
-                "key": "search",
-                "description": "Search the web for the specific fact you are missing",
-                "arg": {
-                  "name": "query",
-                  "description": "the single specific fact to look up (not the whole brief)"
-                },
-                "terminal": false
-              },
-              "done": {
-                "key": "done",
-                "description": "Finish: the findings so far answer the brief",
-                "terminal": false
-              }
-            },
-            "publish_selection": "search_choice"
-          },
-          "transitions": {
-            "default": "synthesize",
-            "no_answer": "synthesize",
-            "options": {
-              "search": "do_search",
-              "done": "synthesize"
-            }
-          },
-          "config": {
-            "temperature": "t*0.4"
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "do_search": {
-        "action": "search_run",
-        "description": "Run one Exa query; publish raw hits for condense",
-        "context": {
-          "required": [
-            "search_session_id"
-          ],
-          "optional": [
-            "search_choice_arg",
-            "search_round",
-            "search_corrections",
-            "search_queries_run"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.has_hits == true",
-              "transition": "condense"
-            },
-            {
-              "condition": "result.exhausted == true",
-              "transition": "synthesize"
-            },
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "raw_search_results",
-          "search_queries_run",
-          "last_query",
-          "search_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "condense": {
-        "action": "condense_results",
-        "description": "Distill raw hits to the fact; fold into the session",
-        "context": {
-          "required": [
-            "search_session_id"
-          ],
-          "optional": [
-            "raw_search_results",
-            "last_query",
-            "search_choice_arg",
-            "search_round",
-            "condense_unavailable"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "search_round",
-          "condense_unavailable"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "check_budget": {
-        "action": "noop",
-        "description": "Round budget gate (4 search rounds)",
-        "context": {
-          "required": [],
-          "optional": [
-            "search_round"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "context.search_round >= 4",
-              "transition": "synthesize"
-            },
-            {
-              "condition": "true",
-              "transition": "reflect"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "synthesize": {
-        "action": "conclude_search",
-        "description": "One session turn \u2192 research_summary + sufficient",
-        "context": {
-          "required": [
-            "search_session_id"
-          ],
-          "optional": [
-            "search_queries_run"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "end_session"
-            }
-          ]
-        },
-        "publishes": [
-          "research_summary",
-          "search_sufficient",
-          "queries_run"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "end_session": {
-        "action": "end_inference_session",
-        "description": "Release the research session",
-        "context": {
-          "required": [],
-          "optional": [
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "done"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "done": {
-        "action": "noop",
-        "description": "Research complete \u2014 caller consumes research_summary",
-        "context": {
-          "required": [],
-          "optional": [
-            "research_summary",
-            "search_sufficient",
-            "queries_run"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "research_summary",
-          "search_sufficient",
-          "queries_run"
-        ],
-        "status": "success",
-        "terminal": true
-      },
-      "unavailable": {
-        "action": "noop",
-        "description": "No session (web_research off / no key / no brief) \u2014 empty summary",
-        "context": {
-          "required": [],
-          "optional": [
-            "research_summary",
-            "search_sufficient"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "research_summary",
-          "search_sufficient"
-        ],
-        "status": "deferred",
-        "terminal": true
-      }
-    },
-    "entry": "start_session",
     "overflow": {
       "strategy": "split",
       "fallback": "reorganize"
@@ -4971,607 +6788,6 @@
       }
     },
     "entry": "search_gate",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
-  "escalate": {
-    "flow": "escalate",
-    "version": 1,
-    "description": "Bounded READ-ONLY recovery loop for a failed deterministic step:\nread/run/propose with a small budget, then conclude resolved\n(invoker re-validates) or\ndeferred (invoker's failure path). The shared escalation primitive.",
-    "context_tier": "session_task",
-    "returns": {
-      "escalation_summary": {
-        "type": "string",
-        "from": "context.escalation_summary",
-        "optional": true
-      },
-      "files_changed": {
-        "type": "list",
-        "from": "context.escalation_files",
-        "optional": true
-      },
-      "escalation_started": {
-        "type": "bool",
-        "from": "context.escalation_started",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "failure_evidence",
-        "expected_outcome"
-      ],
-      "optional": [
-        "target_file_path",
-        "invoking_flow",
-        "force_consult"
-      ]
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.3"
-      }
-    },
-    "steps": {
-      "start_session": {
-        "action": "open_escalation_session",
-        "description": "Open the memoryful session; seed = failure evidence + expected outcome",
-        "context": {
-          "required": [],
-          "optional": [
-            "escalation_corrections",
-            "escalation_turn"
-          ]
-        },
-        "params": {
-          "force_consult": {
-            "$ref": "input.force_consult",
-            "default": false
-          },
-          "tool_budget": 6
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_started == true and result.force_consult == true",
-              "transition": "do_consult"
-            },
-            {
-              "condition": "result.session_started == true",
-              "transition": "work"
-            },
-            {
-              "condition": "true",
-              "transition": "deferred_no_session"
-            }
-          ]
-        },
-        "publishes": [
-          "inference_session_id",
-          "escalation_session_id",
-          "escalation_started",
-          "escalation_turn",
-          "escalation_corrections",
-          "escalation_files",
-          "escalation_choice_arg"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "work": {
-        "action": "inference",
-        "description": "Pick one action: read a file, run a command, write a fix, or conclude",
-        "context": {
-          "required": [
-            "escalation_session_id"
-          ],
-          "optional": [
-            "escalation_turn"
-          ]
-        },
-        "params": {},
-        "turn": {
-          "response_shape": "menu_compound",
-          "sections": [
-            {
-              "type": "role",
-              "template": "personas/escalation",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "template": "escalate/work_instruction",
-              "required": false
-            },
-            {
-              "type": "options",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "response": {
-            "options": {
-              "read_file": {
-                "key": "read_file",
-                "description": "Read a file to see what is actually there",
-                "arg": {
-                  "name": "path",
-                  "description": "workspace-relative file path, or one part of it: path:Symbol (code), path:/pointer (data), path:first-last (lines)"
-                },
-                "terminal": false
-              },
-              "run_command": {
-                "key": "run_command",
-                "description": "Run a shell command (verify the failure, test a fix)",
-                "arg": {
-                  "name": "command",
-                  "description": "the exact shell command"
-                },
-                "terminal": false
-              },
-              "propose_fix": {
-                "key": "propose_fix",
-                "description": "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file \u2014 it is NOT written to disk.",
-                "arg": {
-                  "name": "path",
-                  "description": "workspace-relative file path the proposal is about"
-                },
-                "terminal": false
-              },
-              "web_search": {
-                "key": "web_search",
-                "description": "Research external knowledge you can't determine from the repo (library/API behavior, error semantics)",
-                "arg": {
-                  "name": "question",
-                  "description": "the specific external question to research"
-                },
-                "terminal": false
-              },
-              "consult_boss": {
-                "key": "consult_boss",
-                "description": "Ask the supervising engineer for direction (stuck, going in circles, or unsure the approach is right)",
-                "arg": {
-                  "name": "question",
-                  "description": "your current understanding of the situation + the specific question"
-                },
-                "terminal": false
-              },
-              "conclude": {
-                "key": "conclude",
-                "description": "Finish: report resolved (outcome holds) or deferred (cannot hold from here)",
-                "terminal": false
-              }
-            },
-            "publish_selection": "escalation_choice"
-          },
-          "transitions": {
-            "default": "conclude",
-            "no_answer": "conclude",
-            "options": {
-              "read_file": "do_read",
-              "run_command": "do_run",
-              "propose_fix": "do_propose",
-              "web_search": "do_web_search",
-              "consult_boss": "do_consult",
-              "conclude": "conclude"
-            }
-          },
-          "config": {
-            "temperature": "t*0.3"
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "do_read": {
-        "action": "escalation_read",
-        "description": "Read the named file; inject a bounded view",
-        "context": {
-          "required": [
-            "escalation_session_id"
-          ],
-          "optional": [
-            "escalation_choice_arg",
-            "escalation_turn",
-            "escalation_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "escalation_turn",
-          "escalation_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "do_run": {
-        "action": "escalation_run",
-        "description": "Run the command; inject exit code + output",
-        "context": {
-          "required": [
-            "escalation_session_id"
-          ],
-          "optional": [
-            "escalation_choice_arg",
-            "escalation_turn",
-            "escalation_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "escalation_turn",
-          "escalation_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "do_propose": {
-        "action": "escalation_propose",
-        "description": "Record the fenced body as an advisory proposal \u2014 never written to disk",
-        "context": {
-          "required": [
-            "escalation_session_id",
-            "inference_response"
-          ],
-          "optional": [
-            "escalation_choice_arg",
-            "escalation_turn",
-            "escalation_corrections",
-            "escalation_files",
-            "escalation_proposals"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "escalation_turn",
-          "escalation_corrections",
-          "escalation_proposals"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "do_web_search": {
-        "action": "flow",
-        "description": "Research the question via the deep_search sub-flow",
-        "config": {},
-        "context": {
-          "required": [],
-          "optional": [
-            "escalation_choice_arg"
-          ]
-        },
-        "effects": [],
-        "flow": "deep_search",
-        "input_map": {
-          "brief": {
-            "$ref": "context.escalation_choice_arg"
-          }
-        },
-        "params": {},
-        "publishes": [
-          "research_summary"
-        ],
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "fold_search"
-            }
-          ]
-        },
-        "terminal": false
-      },
-      "fold_search": {
-        "action": "escalation_fold_search",
-        "description": "Inject the research summary into the session; spend one turn",
-        "context": {
-          "required": [
-            "escalation_session_id"
-          ],
-          "optional": [
-            "research_summary",
-            "escalation_turn",
-            "escalation_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "escalation_turn",
-          "escalation_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "do_consult": {
-        "action": "inference",
-        "description": "Put the situation + question to the supervising boss model",
-        "context": {
-          "required": [],
-          "optional": [
-            "escalation_choice_arg"
-          ]
-        },
-        "params": {},
-        "prompt_template": {
-          "template": "escalate/boss_consult",
-          "context_keys": [
-            "escalation_choice_arg"
-          ],
-          "input_keys": [
-            "failure_evidence",
-            "expected_outcome"
-          ]
-        },
-        "config": {
-          "temperature": 0.4,
-          "max_tokens": 1024,
-          "model": "boss-sonnet",
-          "reasoning": "xhigh"
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "fold_consult"
-            }
-          ]
-        },
-        "publishes": [
-          "inference_response"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "fold_consult": {
-        "action": "escalation_fold_consult",
-        "description": "Inject the supervisor's direction into the session; spend one turn",
-        "context": {
-          "required": [
-            "escalation_session_id"
-          ],
-          "optional": [
-            "inference_response",
-            "escalation_turn",
-            "escalation_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "check_budget"
-            }
-          ]
-        },
-        "publishes": [
-          "escalation_turn",
-          "escalation_corrections"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "check_budget": {
-        "action": "noop",
-        "description": "Tool-loop gate (6 actions, 4 corrections)",
-        "context": {
-          "required": [],
-          "optional": [
-            "escalation_turn",
-            "escalation_corrections"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "context.get('escalation_turn', 0) >= 6 or context.get('escalation_corrections', 0) >= 4",
-              "transition": "conclude"
-            },
-            {
-              "condition": "true",
-              "transition": "work"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "conclude": {
-        "action": "conclude_escalation",
-        "description": "One conclude turn \u2192 outcome resolved | deferred (fail-safe: deferred)",
-        "context": {
-          "required": [
-            "escalation_session_id"
-          ],
-          "optional": [
-            "escalation_files",
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.outcome == 'resolved'",
-              "transition": "end_session_resolved"
-            },
-            {
-              "condition": "true",
-              "transition": "end_session_deferred"
-            }
-          ]
-        },
-        "publishes": [
-          "escalation_summary",
-          "files_changed"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "end_session_resolved": {
-        "action": "end_inference_session",
-        "description": "Release the escalation session (resolved)",
-        "context": {
-          "required": [],
-          "optional": [
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "resolved"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "end_session_deferred": {
-        "action": "end_inference_session",
-        "description": "Release the escalation session (deferred)",
-        "context": {
-          "required": [],
-          "optional": [
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "deferred"
-            }
-          ]
-        },
-        "publishes": [],
-        "effects": [],
-        "terminal": false
-      },
-      "resolved": {
-        "action": "noop",
-        "description": "Escalation resolved \u2014 invoker re-validates and continues",
-        "context": {
-          "required": [],
-          "optional": [
-            "escalation_summary",
-            "files_changed"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "files_changed",
-          "escalation_summary"
-        ],
-        "status": "resolved",
-        "terminal": true
-      },
-      "deferred": {
-        "action": "noop",
-        "description": "Escalation deferred \u2014 invoker takes its failure path",
-        "context": {
-          "required": [],
-          "optional": [
-            "escalation_summary"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "escalation_summary"
-        ],
-        "status": "deferred",
-        "terminal": true
-      },
-      "deferred_no_session": {
-        "action": "noop",
-        "description": "Could not open a session \u2014 defer immediately",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": true,
-        "status": "deferred"
-      }
-    },
-    "entry": "start_session",
     "overflow": {
       "strategy": "split",
       "fallback": "reorganize"
@@ -8786,152 +10002,6 @@
     "overflow": {
       "strategy": "split",
       "fallback": "reorganize"
-    }
-  },
-  "lint_rules": {
-    "context": {
-      "CTX_001": {
-        "id": "CTX-001",
-        "severity": "error",
-        "description": "Required context key is never published by any reachable upstream step",
-        "category": "context_reachability"
-      },
-      "CTX_002": {
-        "id": "CTX-002",
-        "severity": "warning",
-        "description": "Optional context key referenced in prompt template but never published upstream",
-        "category": "context_reachability"
-      },
-      "CTX_003": {
-        "id": "CTX-003",
-        "severity": "info",
-        "description": "Published context key is never consumed by any downstream step",
-        "category": "context_hygiene"
-      },
-      "CTX_004": {
-        "id": "CTX-004",
-        "severity": "error",
-        "description": "Prompt template references context key not declared in step's context requirements",
-        "category": "context_scoping"
-      },
-      "CTX_005": {
-        "id": "CTX-005",
-        "severity": "error",
-        "description": "Prompt template references input key not declared in flow's input specification",
-        "category": "context_scoping"
-      },
-      "CTX_006": {
-        "id": "CTX-006",
-        "severity": "warning",
-        "description": "Required context key is only published on some execution paths",
-        "category": "context_reachability"
-      }
-    },
-    "refs": {
-      "REF_001": {
-        "id": "REF-001",
-        "severity": "error",
-        "description": "$ref references an input key not declared in flow input specification",
-        "category": "ref_validity"
-      },
-      "REF_002": {
-        "id": "REF-002",
-        "severity": "warning",
-        "description": "$ref references a context key not published by any reachable upstream step",
-        "category": "ref_validity"
-      },
-      "REF_003": {
-        "id": "REF-003",
-        "severity": "info",
-        "description": "Dynamic flow reference in tail_call \u2014 target flow cannot be statically validated",
-        "category": "ref_validity"
-      }
-    },
-    "transitions": {
-      "TRN_001": {
-        "id": "TRN-001",
-        "severity": "error",
-        "description": "Resolver transition targets a step that does not exist",
-        "category": "graph_integrity"
-      },
-      "TRN_002": {
-        "id": "TRN-002",
-        "severity": "warning",
-        "description": "Step is unreachable from entry",
-        "category": "graph_integrity"
-      },
-      "TRN_003": {
-        "id": "TRN-003",
-        "severity": "error",
-        "description": "No terminal step or tail_call reachable from entry \u2014 flow never completes",
-        "category": "graph_integrity"
-      },
-      "TRN_004": {
-        "id": "TRN-004",
-        "severity": "warning",
-        "description": "Step has no outgoing transitions and is not terminal",
-        "category": "graph_integrity"
-      },
-      "TRN_005": {
-        "id": "TRN-005",
-        "severity": "error",
-        "description": "LLM menu option implies transition to non-existent step",
-        "category": "graph_integrity"
-      }
-    },
-    "prompts": {
-      "PRM_001": {
-        "id": "PRM-001",
-        "severity": "error",
-        "description": "Prompt template file not found on disk",
-        "category": "prompt_integrity"
-      },
-      "PRM_002": {
-        "id": "PRM-002",
-        "severity": "warning",
-        "description": "Prompt template file references undeclared variable",
-        "category": "prompt_integrity"
-      },
-      "PRM_003": {
-        "id": "PRM-003",
-        "severity": "info",
-        "description": "Declared prompt context key is never referenced in template file",
-        "category": "prompt_hygiene"
-      }
-    },
-    "contracts": {
-      "CON_001": {
-        "id": "CON-001",
-        "severity": "error",
-        "description": "Generated function/class signature does not match architecture blueprint",
-        "category": "contract_adherence"
-      },
-      "CON_002": {
-        "id": "CON-002",
-        "severity": "error",
-        "description": "Generated data structure does not match architecture data shape",
-        "category": "contract_adherence"
-      },
-      "CON_003": {
-        "id": "CON-003",
-        "severity": "error",
-        "description": "Generated file missing required imports declared in architecture",
-        "category": "contract_adherence"
-      },
-      "CON_004": {
-        "id": "CON-004",
-        "severity": "warning",
-        "description": "Architecture declares a module that no plan task creates",
-        "category": "plan_coverage"
-      }
-    },
-    "dispatch": {
-      "DSP_001": {
-        "id": "DSP-001",
-        "severity": "error",
-        "description": "File-write flow does not check target existence before proceeding",
-        "category": "dispatch_safety"
-      }
     }
   },
   "mission_control": {
@@ -14481,288 +15551,6 @@
       "fallback": "reorganize"
     }
   },
-  "research": {
-    "flow": "research",
-    "version": 2,
-    "description": "Search for information and summarize into dense, actionable text.\nThe caller provides a specific research_query. This flow plans\nsearch queries, executes them, and returns a summary.",
-    "context_tier": "session_task",
-    "returns": {
-      "summary": {
-        "type": "string",
-        "from": "context.research_summary",
-        "optional": true
-      },
-      "queries_run": {
-        "type": "int",
-        "from": "context.query_count",
-        "optional": true
-      },
-      "results_found": {
-        "type": "bool",
-        "from": "context.has_results",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "research_query"
-      ],
-      "optional": [
-        "research_context",
-        "max_results"
-      ]
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.4"
-      }
-    },
-    "steps": {
-      "plan_queries": {
-        "action": "inference",
-        "description": "Generate up to 3 targeted search queries from the research question",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "turn": {
-          "response_shape": "json_document",
-          "sections": [
-            {
-              "type": "role",
-              "template": "personas/research_planner",
-              "required": false
-            },
-            {
-              "type": "problem",
-              "ref": {
-                "$ref": "input.research_query"
-              },
-              "title": "Research question",
-              "required": false
-            },
-            {
-              "type": "evidence",
-              "ref": {
-                "$ref": "input.research_context"
-              },
-              "title": "Background context",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "template": "research/plan_queries_guidance",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "literal": "Write at most 3 queries, most important first. Only the first 3 are searched and anything past them is dropped, so rank by how much the answer would change what gets built, and don't spend one on a question another query already covers.",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "response": {
-            "schema_id": "research_queries"
-          },
-          "transitions": {
-            "default": "extract_queries",
-            "no_answer": "search"
-          },
-          "config": {
-            "temperature": "t*0.6",
-            "reasoning": "low"
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [
-          "inference_response"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "extract_queries": {
-        "action": "extract_search_queries",
-        "description": "Parse generated queries into structured list",
-        "context": {
-          "required": [
-            "inference_response"
-          ],
-          "optional": []
-        },
-        "params": {
-          "max_queries": 3
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.query_count > 0",
-              "transition": "search"
-            },
-            {
-              "condition": "true",
-              "transition": "search"
-            }
-          ]
-        },
-        "publishes": [
-          "search_queries"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "search": {
-        "action": "exa_search",
-        "description": "",
-        "context": {
-          "required": [],
-          "optional": [
-            "search_queries"
-          ]
-        },
-        "params": {
-          "query": {
-            "$ref": "input.research_query"
-          },
-          "max_results": {
-            "$ref": "input.max_results",
-            "default": 3
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.results_found > 0",
-              "transition": "summarize"
-            },
-            {
-              "condition": "true",
-              "transition": "no_results"
-            }
-          ]
-        },
-        "publishes": [
-          "raw_search_results"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "summarize": {
-        "action": "inference",
-        "description": "Distill search results into dense, actionable guidance",
-        "context": {
-          "required": [
-            "raw_search_results"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "turn": {
-          "config": {
-            "temperature": "t*0.6",
-            "reasoning": "low"
-          },
-          "response": {},
-          "response_shape": "prose",
-          "sections": [
-            {
-              "type": "role",
-              "template": "personas/research_synthesizer",
-              "required": false
-            },
-            {
-              "type": "problem",
-              "ref": {
-                "$ref": "input.research_query"
-              },
-              "title": "Research question",
-              "required": false
-            },
-            {
-              "type": "evidence",
-              "ref": {
-                "$ref": "input.research_context"
-              },
-              "title": "Background context",
-              "required": false
-            },
-            {
-              "type": "evidence",
-              "ref": {
-                "$ref": "context.raw_search_results"
-              },
-              "title": "Search results",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "template": "research/summarize_instruction",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "transitions": {
-            "default": "done",
-            "no_answer": "no_results"
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [
-          "research_summary"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "done": {
-        "action": "noop",
-        "description": "",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": true,
-        "status": "success"
-      },
-      "no_results": {
-        "action": "noop",
-        "description": "",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": true,
-        "status": "empty"
-      }
-    },
-    "entry": "plan_queries",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
   "rewrite": {
     "flow": "rewrite",
     "version": 2,
@@ -15279,529 +16067,6 @@
       }
     },
     "entry": "read_target",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
-  "run_commands": {
-    "flow": "run_commands",
-    "version": 2,
-    "description": "Execute shell commands deterministically via MCP terminal.\nStart PTY session, run each command in sequence, capture output,\nclose. Zero inference.",
-    "context_tier": "session_task",
-    "returns": {
-      "output": {
-        "type": "string",
-        "from": "context.terminal_output",
-        "optional": false
-      },
-      "exit_codes": {
-        "type": "list",
-        "from": "context.exit_codes",
-        "optional": true
-      },
-      "all_passed": {
-        "type": "bool",
-        "from": "context.all_passed",
-        "optional": false
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "commands",
-        "working_directory"
-      ],
-      "optional": [
-        "timeout",
-        "environment_vars",
-        "stop_on_error"
-      ]
-    },
-    "defaults": {
-      "config": {}
-    },
-    "steps": {
-      "start_terminal": {
-        "action": "start_interactive_session",
-        "description": "Start PTY session via MCP terminal server",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {
-          "working_directory": {
-            "$ref": "input.working_directory"
-          },
-          "environment_vars": {
-            "$ref": "input.environment_vars",
-            "default": ""
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_started == true",
-              "transition": "execute_commands"
-            },
-            {
-              "condition": "true",
-              "transition": "close_failure"
-            }
-          ]
-        },
-        "publishes": [
-          "mcp_connection_id",
-          "mcp_session_id"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "execute_commands": {
-        "action": "execute_commands_batch",
-        "description": "Execute provided commands sequentially",
-        "context": {
-          "required": [
-            "mcp_connection_id",
-            "mcp_session_id"
-          ],
-          "optional": []
-        },
-        "params": {
-          "commands": {
-            "$ref": "input.commands"
-          },
-          "stop_on_error": {
-            "$ref": "input.stop_on_error",
-            "default": true
-          },
-          "command_timeout": {
-            "$ref": "input.timeout",
-            "default": 30
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "close_session"
-            }
-          ]
-        },
-        "publishes": [
-          "mcp_session_id",
-          "terminal_output",
-          "exit_codes",
-          "all_passed"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "close_session": {
-        "action": "close_interactive_session",
-        "description": "Close PTY session and return results",
-        "context": {
-          "required": [
-            "mcp_session_id"
-          ],
-          "optional": [
-            "mcp_connection_id",
-            "terminal_output",
-            "exit_codes",
-            "all_passed",
-            "inference_session_id",
-            "session_history",
-            "session_summary"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": true,
-        "status": "success"
-      },
-      "close_failure": {
-        "action": "close_interactive_session",
-        "description": "Terminal failed to start",
-        "context": {
-          "required": [],
-          "optional": [
-            "mcp_connection_id",
-            "mcp_session_id",
-            "terminal_output",
-            "inference_session_id",
-            "session_history",
-            "session_summary"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "effects": [],
-        "terminal": true,
-        "status": "failed"
-      }
-    },
-    "entry": "start_terminal",
-    "overflow": {
-      "strategy": "split",
-      "fallback": "reorganize"
-    }
-  },
-  "run_session": {
-    "flow": "run_session",
-    "version": 3,
-    "description": "Interactive terminal session driven by an execution persona.\nThe model acts as a user \u2014 tries things, observes, adapts.\nMulti-turn with memoryful inference session. Uses PTY via MCP\nfor true interactive program support.\n\nThe inference session is kept alive after the PTY closes so\nthe calling flow can run evaluation in the same KV cache context.\nThe caller is responsible for ending the inference session.",
-    "context_tier": "session_task",
-    "returns": {
-      "terminal_output": {
-        "type": "string",
-        "from": "context.terminal_output",
-        "optional": true
-      },
-      "commands_run": {
-        "type": "int",
-        "from": "context.command_count",
-        "optional": true
-      },
-      "inference_session_id": {
-        "type": "string",
-        "from": "context.inference_session_id",
-        "optional": true
-      },
-      "launch_command": {
-        "type": "string",
-        "from": "context.launch_command",
-        "optional": true
-      }
-    },
-    "projections": {},
-    "input": {
-      "required": [
-        "execution_persona",
-        "working_directory"
-      ],
-      "optional": [
-        "environment_vars",
-        "expected_prompt"
-      ]
-    },
-    "defaults": {
-      "config": {
-        "temperature": "t*0.8"
-      }
-    },
-    "steps": {
-      "start_session": {
-        "action": "start_interactive_session",
-        "description": "Start PTY session via MCP terminal server and memoryful inference",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {
-          "working_directory": {
-            "$ref": "input.working_directory"
-          },
-          "environment_vars": {
-            "$ref": "input.environment_vars",
-            "default": ""
-          },
-          "session_goal": {
-            "$ref": "input.execution_persona"
-          },
-          "expected_prompt": {
-            "$ref": "input.expected_prompt",
-            "default": ""
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_started == true",
-              "transition": "plan_interaction"
-            },
-            {
-              "condition": "true",
-              "transition": "close_failure"
-            }
-          ]
-        },
-        "publishes": [
-          "mcp_connection_id",
-          "mcp_session_id",
-          "inference_session_id",
-          "session_history"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "plan_interaction": {
-        "action": "inference",
-        "description": "Model decides what to do next \u2014 shell command, send input, or close",
-        "context": {
-          "required": [
-            "mcp_session_id",
-            "session_history"
-          ],
-          "optional": [
-            "inference_session_id"
-          ]
-        },
-        "params": {},
-        "fit": {
-          "last_turn": "tail",
-          "session_history": "tail"
-        },
-        "pre_compute": [
-          {
-            "formatter": "format_last_turn",
-            "output_key": "last_turn",
-            "params": {
-              "source": {
-                "$ref": "context.session_history"
-              }
-            }
-          },
-          {
-            "formatter": "format_session_history",
-            "output_key": "session_history",
-            "params": {
-              "source": {
-                "$ref": "context.session_history"
-              }
-            }
-          }
-        ],
-        "turn": {
-          "response_shape": "menu_compound",
-          "sections": [
-            {
-              "type": "evidence",
-              "template": "run_in_terminal/session_state",
-              "required": false
-            },
-            {
-              "type": "instruction",
-              "template": "run_in_terminal/plan_interaction_rules",
-              "required": false
-            },
-            {
-              "type": "options",
-              "required": false
-            },
-            {
-              "type": "envelope",
-              "required": false
-            }
-          ],
-          "response": {
-            "options": {
-              "shell_command": {
-                "key": "shell_command",
-                "description": "Run a bash command. Use when at a shell prompt ($ or #) \u2014 launch programs, check files, or run one-off commands.",
-                "arg": {
-                  "name": "command",
-                  "description": "The full bash command to execute"
-                },
-                "terminal": false
-              },
-              "send_input": {
-                "key": "send_input",
-                "description": "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end.",
-                "arg": {
-                  "name": "text",
-                  "description": "The text to send to the running program"
-                },
-                "terminal": false
-              },
-              "close": {
-                "key": "close",
-                "description": "End the session \u2014 ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close.",
-                "arg": {
-                  "name": "reason",
-                  "description": "Brief explanation of why closing"
-                },
-                "terminal": false
-              }
-            },
-            "publish_selection": "planned_action"
-          },
-          "transitions": {
-            "default": "execute_interaction",
-            "no_answer": "close_session",
-            "options": {
-              "shell_command": "execute_interaction",
-              "send_input": "execute_interaction",
-              "close": "confirm_close"
-            }
-          },
-          "config": {
-            "temperature": "t*0.6",
-            "reasoning": "low"
-          },
-          "retries": 3,
-          "rewind_on_retry": false
-        },
-        "config": {},
-        "publishes": [
-          "inference_response"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "execute_interaction": {
-        "action": "send_interaction",
-        "description": "Dispatch the model's structured action to MCP terminal",
-        "context": {
-          "required": [
-            "mcp_connection_id",
-            "mcp_session_id",
-            "session_history",
-            "inference_response"
-          ],
-          "optional": [
-            "planned_action",
-            "planned_action_arg",
-            "launch_command",
-            "close_confirmations"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.session_done == true",
-              "transition": "confirm_close"
-            },
-            {
-              "condition": "result.stuck_detected == true",
-              "transition": "close_session"
-            },
-            {
-              "condition": "result.process_exited == true",
-              "transition": "confirm_close"
-            },
-            {
-              "condition": "result.command_sent == true",
-              "transition": "plan_interaction"
-            },
-            {
-              "condition": "true",
-              "transition": "close_failure"
-            }
-          ]
-        },
-        "publishes": [
-          "mcp_session_id",
-          "session_history",
-          "launch_command",
-          "close_confirmations"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "confirm_close": {
-        "action": "confirm_close_gate",
-        "description": "First close: inject the brief-check notice and return to the plan menu; later closes: honour",
-        "context": {
-          "required": [
-            "mcp_session_id"
-          ],
-          "optional": [
-            "session_history",
-            "close_confirmations",
-            "inference_session_id",
-            "launch_command",
-            "planned_action",
-            "planned_action_arg"
-          ]
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.should_notice == true",
-              "transition": "plan_interaction"
-            },
-            {
-              "condition": "true",
-              "transition": "close_session"
-            }
-          ]
-        },
-        "publishes": [
-          "close_confirmations"
-        ],
-        "effects": [],
-        "terminal": false
-      },
-      "close_session": {
-        "action": "close_interactive_session",
-        "description": "Close PTY \u2014 inference session stays alive for caller evaluation",
-        "context": {
-          "required": [
-            "mcp_session_id",
-            "session_history"
-          ],
-          "optional": [
-            "mcp_connection_id",
-            "inference_session_id",
-            "terminal_output",
-            "session_summary"
-          ]
-        },
-        "params": {
-          "keep_inference_session": true
-        },
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "terminal_output",
-          "inference_session_id"
-        ],
-        "status": "success",
-        "terminal": true
-      },
-      "close_failure": {
-        "action": "close_interactive_session",
-        "description": "Close session \u2014 failed (inference session preserved for evaluation)",
-        "context": {
-          "required": [],
-          "optional": [
-            "mcp_connection_id",
-            "mcp_session_id",
-            "session_history",
-            "inference_session_id",
-            "terminal_output",
-            "session_summary"
-          ]
-        },
-        "params": {
-          "keep_inference_session": true
-        },
-        "config": {},
-        "effects": [],
-        "publishes": [
-          "terminal_output",
-          "inference_session_id"
-        ],
-        "status": "failed",
-        "terminal": true
-      }
-    },
-    "entry": "start_session",
     "overflow": {
       "strategy": "split",
       "fallback": "reorganize"

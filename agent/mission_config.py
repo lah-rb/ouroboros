@@ -85,6 +85,9 @@ class MissionYAMLConfig(BaseModel):
     working_dir: str = "."
     effects_profile: Literal["local", "git_managed", "dry_run"] = "local"
     llmvp_endpoint: str = "http://localhost:8008/graphql"
+    # Chat server (ouroboros.py chat-serve): the port serving the page and
+    # /graphql. Ignored by mission create; read only on the chat path.
+    port: int = Field(default=8009, ge=1, le=65535)
     # Per-domain inference routing; see persistence/models.py. Lets one lane
     # (curate_remote, ocr) run its tokens on another host while claims,
     # booking and gates stay in this one process -- drain_lane.ClaimSet is
