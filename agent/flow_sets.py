@@ -365,6 +365,13 @@ SYNTH_PHASES: tuple[PhaseRule, ...] = (
     PhaseRule(kind="terminal", phase="complete", observation="Template bank"),
 )
 
+# The chat set — the middle manager's conversational turns (chat-serve).
+# Each turn is one stateless run of chat_control with no goal ladder; the
+# lone terminal rule answers `mission status` like SYNTH_PHASES.
+CHAT_PHASES: tuple[PhaseRule, ...] = (
+    PhaseRule(kind="terminal", phase="complete", observation="Chat turn"),
+)
+
 FLOW_SETS: dict[str, FlowSetSpec] = {
     "auto": FlowSetSpec(
         name="auto",
@@ -457,6 +464,13 @@ FLOW_SETS: dict[str, FlowSetSpec] = {
         name="synth",
         entry_flow="synth_control",
         phases=SYNTH_PHASES,
+    ),
+    # The middle manager: browser-driven conversational turns (ouroboros.py
+    # chat-serve). Entry is the single-turn flow; no phase ladder.
+    "chat": FlowSetSpec(
+        name="chat",
+        entry_flow="chat_control",
+        phases=CHAT_PHASES,
     ),
 }
 

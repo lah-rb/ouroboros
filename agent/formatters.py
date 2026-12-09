@@ -547,6 +547,48 @@ def format_search_findings(params: dict, namespaces: dict) -> str:
     )
 
 
+def format_chat_search_block(params: dict, namespaces: dict) -> str:
+    """What happened to web search on this chat turn, for the compose step.
+
+    - the server cannot search (no Exa key): says so;
+    - the model chose to answer directly: '' (the section drops out);
+    - a search ran and found nothing: names the query and says so;
+    - a search found hits: every hit in full, numbered, with url and title.
+
+    The compose prompt's role tells the model to ground and cite; this block
+    only states what search did, so "searched and found nothing" can never
+    read the same as "did not search".
+    """
+    if params.get("available") is False:
+        return (
+            "## WEB SEARCH\n\n"
+            "Web search is unavailable on this server (no Exa key), so this "
+            "answer comes from what you already know."
+        )
+    if str(params.get("choice") or "") != "web_search":
+        return ""
+    query = str(params.get("query") or "").strip()
+    searched = (
+        f'You searched the web for: "{query}"' if query else "You searched the web."
+    )
+    source = params.get("source")
+    hits = [
+        hit
+        for hit in (source if isinstance(source, list) else [])
+        if isinstance(hit, dict)
+        and (str(hit.get("url", "")).strip() or str(hit.get("content", "")).strip())
+    ]
+    if not hits:
+        return f"## WEB SEARCH\n\n{searched}\nThe search returned no results."
+    blocks = []
+    for i, hit in enumerate(hits, 1):
+        url = str(hit.get("url", "")).strip()
+        title = str(hit.get("title", "") or "").strip() or url
+        content = str(hit.get("content", "")).strip()
+        blocks.append(f"[{i}] {title}\n{url}\n\n{content}")
+    return f"## WEB SEARCH RESULTS\n\n{searched}\n\n" + "\n\n---\n\n".join(blocks)
+
+
 def format_verified_behaviors(params: dict, namespaces: dict) -> str:
     """Render the verified-behaviors list from the quality_overview projection.
 
@@ -956,6 +998,7 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_questionnaire_report": format_questionnaire_report,
     "format_modality_sidecars": format_modality_sidecars,
     "format_search_findings": format_search_findings,
+    "format_chat_search_block": format_chat_search_block,
     "format_validation_results": format_validation_results,
     "format_verified_behaviors": format_verified_behaviors,
     "format_research_overview": format_research_overview,

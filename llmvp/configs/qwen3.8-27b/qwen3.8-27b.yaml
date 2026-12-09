@@ -1,4 +1,10 @@
 # ── Qwen 3.8 27B — takes the 3.6-27B slot (2026-08-17) ──────────────
+# WEIGHTS: Q8_0 since 2026-12-09, replacing Q6_K. The operator: "Q8_0 is both
+# faster and more accurate than Q6_K on this machine"; it is the weights of
+# the Kippa standard (lah-rb.github.io llmvp/configs/qwen3.8-27b/kippa.yaml),
+# whose serving setup — DFlash2 drafter, batched seats — is
+# qwen3.8-27b-batched.yaml. The figures recorded below (sizes, probe ceilings,
+# tier results) were measured on Q6_K.
 # Replaces llmvp/configs/archive/qwen3.6-27b.yaml, the greenfield Tier-1
 # UNANIMOUS winner (2026-07-24, two independent Opus judges, aggregate 48.0 vs
 # step37 43.0 vs gemma 30.5) and the only winnable qwen artifact ever produced.
@@ -91,7 +97,7 @@ cache_strategy: hybrid_batched
 model:
   name: "qwen3.8-27b"
   family: "qwen38"  # NOT "qwen" — 3.8 added a depth dial 3.5/3.6 do not have
-  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q6_K.gguf
+  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf
   # Full trained range, PROBE-VERIFIED (ctx_probe_20260817-164957): the
   # 262144 rung loaded and decoded 3/3 with peak wired 44.2 GB. Measured KV
   # is 65536 B/tok (64 KiB) — a 4.06x overshoot by the header formula, same
@@ -99,7 +105,9 @@ model:
   # hold a growing cache. At this ceiling: 22.9 GB weights + ~17.2 GB KV.
   n_ctx: 262144
   kv_bytes_per_token_measured: 65536
-  probe_verified_weights_bytes: 22884408288
+  # The probe's figure was measured on Q6_K; null sizes these weights by the
+  # file (as kippa.yaml does).
+  probe_verified_weights_bytes: null
   probe_verified_n_ctx: 262144
   n_gpu_layers: -1
   seed: -1

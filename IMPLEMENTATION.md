@@ -488,9 +488,11 @@ The `flows/` directory is organized as component sets:
   plus the flows specific to that pipeline. Current sets: `flows/code_core/`
   (the code pipeline, controller `mission_control`), `flows/ops/` (operations/
   task-execution missions — the benchmark workhorse), `flows/scraper/`
-  (research-paper harvesting, controller `research_control`), and the
-  curation pipeline pair `flows/curator/` + `flows/extractor/` (paper
-  review/pack + HEA data extraction).
+  (research-paper harvesting, controller `research_control`),
+  `flows/chat/` (the middle manager's stateless conversational turns,
+  driven by `ouroboros.py chat-serve`; entry `chat_control`, no phase
+  ladder), and the curation pipeline pair `flows/curator/` +
+  `flows/extractor/` (paper review/pack + HEA data extraction).
 
 All files share `package ouroboros`; each set compiles as a file-list instance
 of shared + its own files (CUE hidden fields like `_templates` cannot be

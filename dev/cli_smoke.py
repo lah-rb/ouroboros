@@ -28,6 +28,7 @@ TOP_LEVEL_SUBCOMMANDS = [
     "cue-compile",
     "lint-flows",
     "smoke",
+    "chat-serve",
     "mission",
     "llmvp",
 ]

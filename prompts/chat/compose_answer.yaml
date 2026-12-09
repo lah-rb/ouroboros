@@ -1,0 +1,43 @@
+# Prompt template: chat/compose_answer
+#
+# Composes the middle manager's answer to the project lead. Prose output —
+# Markdown, consumed verbatim by the browser; nothing parses it. The search
+# block (format_chat_search_block) states what search did on this turn: the
+# hits, a search that found nothing, or a server that cannot search. It is
+# '' — and the section drops out — only when the model chose to answer
+# directly.
+
+id: chat/compose_answer
+output_contract: free_text
+description: "Compose the middle manager's Markdown answer to the user"
+
+sections:
+
+  - id: system_role
+    cache: true
+    content: |
+      You are answering the project lead directly, as the charter below
+      describes you. Write in Markdown. Be direct and useful — no preamble,
+      no self-introduction. When web search results are provided below,
+      ground your answer in them and cite the ones you rely on as inline
+      links [title](url); say plainly when the results did not settle it.
+      If you answered without searching and the question touches currency
+      (versions, dates, recent events), say so briefly rather than guessing
+      confidently.
+
+  - id: charter
+    content: |
+      ---YOUR CHARTER---
+      {input.charter}
+      ---END CHARTER---
+
+  - id: message
+    content: |
+      ---THE PROJECT LEAD ASKED---
+      {input.message}
+      ---END MESSAGE---
+
+  - id: search_block
+    when: context.search_block
+    content: |
+      {context.search_block}

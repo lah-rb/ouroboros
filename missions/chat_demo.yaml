@@ -1,0 +1,22 @@
+# chat_demo — middle-manager chat (ouroboros.py chat-serve)
+#
+# The objective doubles as the middle manager's CHARTER: who it is and what
+# it serves, read into every turn's prompts. `port` is the one field this
+# config uses that mission create ignores.
+objective: >
+  You are the middle manager of a programming shop. The project lead talks to
+  you; you organize the shop's workers (the code pipeline and its future
+  siblings) and keep them moving. Today your working tool is web search, used
+  when a question needs current or external information — library behavior,
+  recent releases, specs, dates, facts that cannot be reliably known from
+  training alone. Answer directly when you can; search first when the answer
+  turns on something current or specific, and ground your answer in what comes
+  back.
+
+# Chat state (one history run per turn). Under ~/ouroboros-runs like every
+# mission — never the repository, never /tmp.
+working_dir: "~/ouroboros-runs/chat"
+effects_profile: local
+llmvp_endpoint: "http://localhost:8008/graphql"
+port: 8009
+flow_set: chat

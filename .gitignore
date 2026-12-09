@@ -41,6 +41,11 @@ runs/
 models/
 logs/
 
+# The repository is never a mission's working directory. A history store at
+# its root is a stray (chat-serve once wrote one: an 80 MB snapshot of the
+# checkout) and is sensitive besides.
+/.agent/
+
 # Archived run artifacts (dev/archived_runs/): the resumable core is tracked
 # (workspace source + .agent/mission.json), but per-run TRACES are heavy
 # analysis data — 8.3MB for a single 7h run — and stay local only.

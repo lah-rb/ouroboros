@@ -70,6 +70,14 @@ dependencies = [
     # failed, including the truth-oracle suite guarding the extraction gate.
     # A silently-skipped test is a test that is not protecting anything.
     "pymupdf>=1.26",
+    # The chat server (ouroboros.py chat-serve, agent/chat_server.py): the
+    # browser-facing GraphQL surface that drives flow turns from a static
+    # page. Mirrors LLMVP's own pins (llmvp/pyproject.toml) so both servers
+    # run one strawberry/FastAPI line; websockets (above) is the shared
+    # graphql-transport-ws substrate on both sides.
+    "fastapi>=0.128.0",
+    "uvicorn>=0.39.0",
+    "strawberry-graphql>=0.262.0",
 ]
 
 [project.optional-dependencies]

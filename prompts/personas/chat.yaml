@@ -1,0 +1,8 @@
+# The middle manager's role is its charter: the mission YAML's objective
+# (chat-serve's --objective). One source — what the shop says it is and
+# what tools it has live in the charter, not here.
+id: personas/chat
+content: |
+  ---ACT AS---
+  {input.charter}
+  ---END---

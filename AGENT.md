@@ -56,6 +56,7 @@ These norms apply to AI-directed changes as much as to human ones. If a change a
 | The agent loop / tail calls | `agent/loop.py`, `agent/tail_call.py` | |
 | Mission CLI commands | `ouroboros.py` | |
 | Mission YAML config | `agent/mission_config.py` | `ouroboros.py` |
+| Chat server (middle-manager chat) | `agent/chat_server.py` + `chat.html` | `flows/chat/`, `missions/chat_demo.yaml` |
 | Runtime tracing / trace events | `agent/trace.py`, `agent/trace_cli.py` | |
 | Architecture / design decisions | `IMPLEMENTATION.md` | |
 | Prompt quality / conventions | `PROMPTING_CONVENTIONS.md` | |
@@ -117,6 +118,26 @@ uv run ouroboros.py mission history [--working-dir /path]
 | `--llmvp-endpoint` | LLMVP GraphQL endpoint URL |
 
 When `--mission_config` is combined with CLI flags, CLI flags win.
+
+### Chat Server (middle manager)
+
+```bash
+# Serve the shop-floor chat: the page at /, GraphQL at /graphql (default :8009)
+uv run ouroboros.py chat-serve --mission_config chat_demo
+```
+
+The browser (`chat.html`, a single file) drives one `chat_control` flow per
+turn through the normal engine; see `agent/chat_server.py` for the topology.
+The YAML's `objective` is the middle manager's charter, and `port:` sets the
+serve port. CLI flags override YAML values:
+
+| Flag | Description |
+|------|-------------|
+| `--mission_config` | Mission YAML config name or path (charter, working_dir, port, llmvp_endpoint) |
+| `--objective` | Middle-manager charter (overrides YAML objective) |
+| `--working-dir` | Directory for chat state, one history run per turn (default: YAML value or `~/ouroboros-runs/chat`) |
+| `--port` | Port to serve on (default: YAML port or 8009) |
+| `--llmvp-endpoint` | LLMVP GraphQL endpoint (default: YAML value or localhost:8008) |
 
 ### Development Tools
 

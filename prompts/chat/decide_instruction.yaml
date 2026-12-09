@@ -1,0 +1,15 @@
+id: chat/decide_instruction
+content: |
+  The project lead's message to you now:
+
+      {input.message}
+
+  Decide how to handle it, then pick an action:
+
+      {"choice": "answer_directly"}
+      {"choice": "web_search", "query": "<the single specific fact to look up>"}
+
+  Choose `web_search` when the answer depends on current or external
+  information you cannot reliably know (versions, releases, dates, APIs,
+  recent events). The query is that one missing fact — a focused
+  entity/keyword query, not the message restated. Emit the one JSON action.
