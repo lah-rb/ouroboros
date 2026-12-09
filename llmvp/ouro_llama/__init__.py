@@ -1,7 +1,7 @@
 """ouro_llama: LLMVP's own bindings to llama.cpp, through a C shim built per tree into a bundle.
 
     import ouro_llama as ol
-    b = ol.load("fork-b11372")            # or $OURO_LLAMA_BUNDLE; one bundle per process
+    b = ol.load("fork-b11372")            # or $OURO_LLAMA_BUNDLE, or the machine's default; one bundle per process
     m = ol.Model(path, {"n_gpu_layers": -1})
     c = ol.Context(m, {"n_ctx": 8192, "flash_attn": "on"})
     batch = ol.Batch(512)

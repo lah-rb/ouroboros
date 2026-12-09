@@ -892,3 +892,98 @@ streaming steps and the others in reference.yaml." The record, with every measur
 | S6 measure | 307 MiB a card a slot, ~21 MiB a card per 1k context; **48 slots at 114,688: read 62 tok/s, generation 8.5 tok/s exact** (1,024 tokens; 7.3 at 512) |
 | S6 lean | cost (pooled perplexity): 0.5 −0.02 ± 0.56 %, 1 −0.07 ± 0.64 % (code +2.5, prose +1.5), 2 +5.5 ± 1.0 %; generation 12.1 / 17.2 / 27.2 tok/s (1.43× / 2.03× / 3.21×) |
 | S7 scenarios | `--parity --only ouro --max-tokens 1536`: stateless, reasoning, session, snapshot, flow, rebuild coherent; grammar empty (it binds the reasoning span); no decode failures |
+
+## ouro_llama becomes the default binding (2026-12-09)
+
+The operator (2026-12-09): "Let's go ahead and perform the work to get everyone using ouro_llama as the default."
+Until today the schema default was the fork, the box and the 3060 served on ouro by naming it in six roots, and the
+Mac served on the fork (0.4.8 since 11-22).
+
+**The rule.** `model.llama_backend` defaults to `auto`: ouro wherever ouro serves the config, the fork where it does
+not (decode_mode pool, with n-gram speculation, which is pool-only; the handler vision path). The config's validator
+replaces `auto` with the binding it resolved to, and the boot log says which, on what, and why:
+`🧩 llama.cpp binding: ouro_llama, bundle fork-b12625 (<tree> @ cbb1c1c50bba, built ...; by default)`.
+- A flat "default: ouro" was tried first and withdrawn. The schema's default decode mode is pool, so a config that
+  states neither would have been refused, against the rule that an old config still loads
+  (`test_decode_mode_defaults_to_pool_and_old_configs_load`), and 21 pool configs would each have needed a pin.
+- `llama_backend: ouro` on a config ouro cannot serve is still refused; `fork` still pins the fork.
+
+**The bundle.** `model.ouro_bundle`, else `$OURO_LLAMA_BUNDLE`, else the machine's default: `~/llmvp_backends/default`,
+a symlink to one bundle. A config names a bundle only when it needs one tree (the streaming configs). Swapping a
+machine's llama.cpp is `ln -sfn <bundle> ~/llmvp_backends/default`.
+
+| machine | `default` points at | tree |
+|---|---|---|
+| box | `fork-b11372` | cb7934c52 (the build serving since 12-01) |
+| 3060 | `fork-b11372` | cb7934c52, its own glibc-2.41 build |
+| Mac | `fork-b12625` | cbb1c1c50, the commit the fork 0.4.8 vendors (built today) |
+
+**How the catalog resolves** (every model config through the real loader):
+
+| | ouro, machine default | ouro, a named streaming bundle | fork (pool mode) |
+|---|---|---|---|
+| box / 3060 | 19 | 13 | 0 |
+| Mac | 60 (31 live) | 0 | 21 (6 live) |
+
+The six live Mac configs still on the fork: `deepseek-v4-flash`, `step37-flash-196b-a11` (both left on pool at M3c,
+their reasons in the files) and the pool bases `flint-40b-a2.5`, `gemma-4-26b-a4b`, `inkling-2-mini-26b-a3`,
+`qwen4-35b-a3`. The first three bases have `-batched` children, which resolve to ouro.
+
+**Config edits.** The six plain Linux roots and `paddle-ocr-vl` drop `llama_backend: ouro` + `ouro_bundle:
+fork-b11372` and follow the machine default. `paddle-ocr-vl-mac` drops its `llama_backend: fork` pin (12-01: "We will
+work with the Mac later").
+
+**The one feature ouro lacked: a DFlash2 (selector) drafter**, which the Mac's Qwen 3.8 serving config uses. Ported:
+- the shim answers `ouro_model_int("dflash_selector_top_k")` where the tree has
+  `llama_model_dflash_selector_top_k` (b12625 does; b11372 does not);
+- the drafter walks the selector's lattice from `ouro_get_embeddings_nextn`, as the fork branch does;
+- a bundle that cannot be asked (its tree or shim predates DFlash2) refuses a file that states a selector, so a
+  selector drafter is never run as the first kind.
+The box's first-kind drafter on the old bundle is unchanged ("no selector: drafts are each row's argmax").
+
+**The Mac's bundle: `fork-b12625`.** llama.cpp cbb1c1c50bba (b12625, the commit the fork 0.4.8 vendors), Apple clang
+21.0.0, Metal with bf16 and the embedded library. Built first time, from `~/build/ouro_box_20261209` (this tree, not
+the Mac's checkout, which was not touched).
+
+**Gate (a) on Metal at b12625 PASSED** (`neutrality.py --drift`, run `~/tmp/llama_bindings/neutrality_mac_b12625`).
+The fork 0.4.8's Python over the bundle against ouro over the same bundle, and the fork on its own installed dylibs:
+
+| model | family | identical: gate / drift |
+|---|---|---|
+| Qwen3.5-0.8B Q8_0 | hybrid (Gated DeltaNet) | yes / yes |
+| Qwen3.8-27B Q8_0 | hybrid; the Kippa standard's target | yes / yes |
+| Inkling-2-Mini APEX | `inkling2_loop`, absent from b11372 | yes / yes |
+| gemma-4-31B QAT Q4_0 | iSWA, no swa_full | yes / yes |
+| Muse-Glimmer-30B Q8_0 | swa_full + kv_unified | yes / yes |
+| gpt-oss-120B F16 | iSWA MoE | yes / yes |
+| Qwen3-Coder-Next APEX | qwen3next hybrid MoE | yes / yes |
+
+`neutrality.py` no longer assumes the fork's parameter structs have every field it knows: the fork 0.4.8 dropped
+`defrag_thold` with llama.cpp, and a field the fork lacks is now passed to neither side.
+
+**Gate (b) on Metal at b12625 PASSED** (`llmvp.py --parity --bundle fork-b12625 --no-judge`, fork 0.4.8 against ouro,
+LLMVP's real backend in process; every sequential scenario identical, the ouro worker never importing `llama_cpp`):
+
+| config | strategy | notes |
+|---|---|---|
+| qwen3.8-27b-batched | hybrid batched, 16 seats, DFlash2 (selector top-16) | drafter counters identical: 1,245 drafted / 819 accepted / 416 verify steps, 0 failures; vision identical |
+| inkling-2-mini-26b-a3-batched | hybrid batched, 8 seats | the new architecture |
+| gpt-oss-120b-a5 | S3 | |
+| qwen3-next-coder-80b-a3 | S4 (hybrid MoE) | |
+
+**Live, on defaults alone.**
+- Box: `muse-glimmer-30b-cuda` booted with no binding and no bundle in its config ("bundle fork-b11372 ... ; by
+  default"), drafter loaded, a completion answered.
+- Mac: `qwen3.8-27b-batched` booted from the copy the same way ("bundle fork-b12625 ... ; by default", "selector
+  top-16: drafts walk its lattice", 16 seats), a completion answered ("Red, blue, and yellow.", effort point 10).
+  The copy's code has to be first on the path for this (`PYTHONPATH=<copy>/llmvp`): the Mac's venv has an editable
+  install pointing at its checkout, and a first attempt without it ran the checkout's own code on the fork (it
+  wrote nothing there).
+
+**Not gated on the Mac:** flint and Qwen 4 (their model files are not on it), and no soak at b12625 (the 12-01 soak
+was at b11372).
+
+**What still needs the fork:** the 21 pool configs, the handler vision path, the two gates above (their fork
+worker), and the tests and dev probes that import `llama_cpp`. `llmvp/pyproject.toml` still pins it for every
+machine.
+

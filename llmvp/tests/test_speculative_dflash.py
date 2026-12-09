@@ -611,6 +611,77 @@ def test_a_selector_drafter_makes_every_block_the_same_length():
     assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
 
 
+def test_a_selector_drafter_walks_its_lattice_on_ouro_llama_too():
+    """2026-12-09 (ouro_llama became the default binding): the same draft, read
+    through ouro_llama's context and batch. Until then a selector drafter was
+    refused on this binding, which kept the Qwen 3.8 drafter on the fork."""
+    import ctypes
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    d = _bare_drafter()
+    d._ouro = True
+    d.selector_top_k = 2
+    d.n_embd_dec = 16
+    rows = []
+
+    class _B:  # ouro_llama.compat.CompatBatch: n_tokens() and pos(i) are calls
+        def reset(self):
+            rows.clear()
+
+        def n_tokens(self):
+            return len(rows)
+
+        def pos(self, i):
+            return rows[i][1]
+
+        def add_token(self, token, pos, seqs, logits):
+            rows.append((token, pos, tuple(seqs), logits))
+
+    d._b_draft = _B()
+    d.n_batch = 64
+    d.mask = 999
+    cut = []
+    block = [
+        np.zeros(16, dtype=np.float32),
+        _lattice_row([70, 71], [[0.1, 0.9], [0.1, 0.9]]),
+        _lattice_row([80, 81], [[0.2, 0.8], [0.7, 0.3]]),
+        _lattice_row([90, 91], [[0.6, 0.4], [0.1, 0.5]]),
+    ]
+    lattice = np.ascontiguousarray(np.stack(block + block))
+    d.ctx = SimpleNamespace(
+        decode=lambda batch: 0,
+        get_embeddings_nextn=lambda: lattice.ctypes.data_as(
+            ctypes.POINTER(ctypes.c_float)
+        ),
+        memory_seq_rm=lambda *a: cut.append(a),
+    )
+    d._lc = None  # nothing on this path may reach for the fork
+    out = d.draft([(4, 50, 7, 3), (5, 20, 8, 1)])
+    assert len(rows) == 8 and all(
+        r[3] for r in rows
+    ), "equal blocks, every row an output"
+    assert out == {4: [71, 80, 90], 5: [71]}
+    assert cut == [(4, 50, -1), (5, 20, -1)]
+
+
+def test_a_bundle_that_cannot_be_asked_reads_the_selector_from_the_file():
+    """llama.cpp writes the key under the file's architecture; a first-kind
+    drafter's file has none."""
+    from inference.speculative_dflash import selector_in_metadata
+
+    assert (
+        selector_in_metadata(
+            {"dflash2.selector_top_k": "8", "dflash2.block_size": "16"}
+        )
+        == 8
+    )
+    assert selector_in_metadata({"dflash.block_size": "16"}) == 0
+    assert selector_in_metadata({"x.selector_top_k": "not a number"}) == 0
+    assert selector_in_metadata(None) == 0
+
+
 def test_each_verify_step_is_counted_under_its_stream_kind():
     spec = FakeSpec(drafts=[[11, 12, 13]])
     eng, ctx, sampler, req = _running(spec, [11, 12, 13, 14])

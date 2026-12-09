@@ -583,6 +583,10 @@ int64_t ouro_model_int(const ouro_model * m, const char * key, bool * ok) {
 #if OURO_HAVE_LLAMA_EXT && OURO_HAVE_FN_llama_model_n_expert
     if (!strcmp(key, "n_expert"))    return llama_model_n_expert(mm);
 #endif
+#if OURO_HAVE_FN_llama_model_dflash_selector_top_k
+    // a DFlash2 drafter's candidates a position (0: a drafter of the first kind, or not a drafter)
+    if (!strcmp(key, "dflash_selector_top_k")) return llama_model_dflash_selector_top_k(mm);
+#endif
     if (ok) *ok = false;
     set_err("model value '%s' is unknown or not in this tree", key);
     return 0;

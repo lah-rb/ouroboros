@@ -26,6 +26,9 @@ def _fork_config():
         make_config(
             "batched",
             model_extra={
+                # stated: a batched config that says nothing runs on ouro_llama
+                # since 2026-12-09, and these are the fork's sampling classes
+                "llama_backend": "fork",
                 "resident_seq_cache": True,
                 "swa_full": True,
                 "kv_unified": True,

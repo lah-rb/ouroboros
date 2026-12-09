@@ -804,16 +804,27 @@ model:
   #                                          #     Measure it per machine: dev/draft_scheme.py
 
   # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
-  # [O] Which binding loads the model. "fork": the JamePeng llama-cpp-python
-  # fork (default). "ouro": LLMVP's own bindings (llmvp/ouro_llama), a C shim
-  # built against one llama.cpp tree into a bundle under ~/llmvp_backends/
-  # (dev/llama_bindings/build_bundle.py). ouro serves decode_mode: batched only
-  # (pool generation through the fork's Llama.generate was dropped) and has no
-  # n-gram speculation. Vision: batched vision and the dedicated (private,
-  # renderer-driven) path both work; `vision_path: handler` (the fork's chat
-  # handler) is fork-only. One binding per process.
-  # llama_backend: fork                      # [O] fork | ouro, default fork
-  # ouro_bundle: fork-b11372                 # [O] bundle name or path; default $OURO_LLAMA_BUNDLE
+  # [O] Which binding loads the model. "ouro": LLMVP's own bindings
+  # (llmvp/ouro_llama), a C shim built against one llama.cpp tree into a bundle
+  # under ~/llmvp_backends/ (dev/llama_bindings/build_bundle.py). "fork": the
+  # JamePeng llama-cpp-python fork. Unset = "auto" (the default since
+  # 2026-12-09; it was "fork"): ouro wherever ouro serves the config, the fork
+  # where it does not, and the boot log says which and why ("🧩 llama.cpp
+  # binding: ..."). ouro serves decode_mode: batched only (pool generation
+  # through the fork's Llama.generate was dropped, and n-gram speculation with
+  # it), so a pool config runs on the fork without saying so. Vision: batched
+  # vision and the dedicated (private, renderer-driven) path both work on
+  # ouro; `vision_path: handler` (the fork's chat handler) is fork-only. One
+  # binding per process.
+  #
+  # The bundle: `ouro_bundle`, else $OURO_LLAMA_BUNDLE, else the MACHINE'S
+  # DEFAULT, ~/llmvp_backends/default, a symlink to one bundle beside it
+  # (ln -sfn fork-b12625 ~/llmvp_backends/default). A config names a bundle
+  # only when it needs one tree (the streaming configs); every other config
+  # follows the pointer, so swapping a machine's llama.cpp is one command and
+  # no config edit. The boot line names the bundle, its tree and its commit.
+  # llama_backend: auto                      # [O] auto | ouro | fork, default auto
+  # ouro_bundle: moe-stream-ds41             # [O] bundle name or path; default: see above
   #
   # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
   # ~/build/moe_stream/llama.cpp) loads routed experts from disk into a per-layer cache

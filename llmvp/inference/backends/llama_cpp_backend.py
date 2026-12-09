@@ -160,7 +160,10 @@ def _install_ggml_log_forwarding() -> None:
         return  # once per process
     import ctypes
 
-    from inference.llama_compat import is_ouro
+    from inference.llama_compat import binding_note, is_ouro
+
+    note = binding_note()
+    note = f"; {note}" if note else ""
 
     def _cb(level: int, text: bytes, _user_data) -> None:
         try:
@@ -184,16 +187,33 @@ def _install_ggml_log_forwarding() -> None:
         from inference.llama_compat import ouro_module
 
         _ggml_log_cb = _cb
-        ouro_module().loaded().set_log(
+        bundle = ouro_module().loaded()
+        bundle.set_log(
             lambda level, text: _cb(level, text.encode("utf-8", errors="replace"), None)
         )
         log.info("🔎 ggml native log forwarding installed (ouro_llama)")
+        # Which llama.cpp this process runs: a config that names no bundle
+        # takes the machine's default, so the answer is not in the config.
+        man = getattr(bundle, "manifest", None) or {}
+        log.info(
+            "🧩 llama.cpp binding: ouro_llama, bundle %s (%s @ %s, built %s%s)",
+            getattr(getattr(bundle, "path", None), "name", "?"),
+            man.get("tree", "?"),
+            str(man.get("commit", "?"))[:12],
+            man.get("built", "?"),
+            note,
+        )
         return
     import llama_cpp
 
     _ggml_log_cb = llama_cpp.ggml_log_callback(_cb)
     llama_cpp.llama_log_set(_ggml_log_cb, ctypes.c_void_p(0))
     log.info("🔎 ggml native log forwarding installed (llama_log_set)")
+    log.info(
+        "🧩 llama.cpp binding: the llama-cpp-python fork %s (model.llama_backend fork%s)",
+        getattr(llama_cpp, "__version__", "?"),
+        note,
+    )
 
 
 def _pool_cells(allocation: int, seq_window: int) -> int:

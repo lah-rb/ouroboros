@@ -319,12 +319,23 @@ def backends_root() -> Path:
     ).expanduser()
 
 
+#: The machine's own choice of bundle: ``<backends root>/default``, a symlink to one of the bundles beside it
+#: (``ln -sfn fork-b12625 ~/llmvp_backends/default``). A config that names no bundle gets it, so one pointer per
+#: machine swaps the llama.cpp every such config runs on; a config that needs one tree (a streaming bundle) names it.
+DEFAULT_BUNDLE = "default"
+
+
 def resolve_bundle(bundle: str | os.PathLike | None) -> Path:
+    """The bundle directory: the one named, else $OURO_LLAMA_BUNDLE, else the machine's default."""
     name = bundle if bundle is not None else os.environ.get("OURO_LLAMA_BUNDLE")
     if not name:
-        raise OuroError(
-            "no ouro_llama bundle named: pass one to load() or set OURO_LLAMA_BUNDLE"
-        )
+        name = DEFAULT_BUNDLE
+        if not (backends_root() / name).exists():
+            raise OuroError(
+                f"no ouro_llama bundle named, and this machine has no default: set model.ouro_bundle or "
+                f"$OURO_LLAMA_BUNDLE, or point {backends_root() / name} at a bundle "
+                f"(ln -sfn <bundle> {backends_root() / name}; dev/llama_bindings/build_bundle.py builds one)"
+            )
     p = Path(name).expanduser()
     if not (p.is_absolute() or os.sep in str(name)):
         p = backends_root() / str(name)

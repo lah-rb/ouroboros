@@ -72,7 +72,7 @@ def test_ouro_refuses_ngram_speculation():
 
 
 def test_unknown_binding_is_an_error():
-    with pytest.raises(ValueError, match="fork' or 'ouro'"):
+    with pytest.raises(ValueError, match="'fork' or 'ouro'"):
         _batched(llama_backend="ik")
 
 
@@ -80,23 +80,71 @@ def test_the_binding_is_fixed_at_first_use():
     with installed_config(_batched(llama_backend="ouro", ouro_bundle="x")):
         assert llama_compat.backend_kind() == "ouro"
     with installed_config(
-        _batched()
+        _batched(llama_backend="fork")
     ):  # a later config naming the fork: refused, not switched
         with pytest.raises(RuntimeError, match="its own"):
             llama_compat.backend_kind()
 
 
-def test_default_binding_is_the_fork():
-    with installed_config(_batched()):
+def test_the_default_binding_is_ouro_wherever_ouro_serves_the_config():
+    """Operator, 2026-12-09: "get everyone using ouro_llama as the default". A
+    config that says nothing runs on ouro when ouro can serve it (batched), and
+    on the fork when it cannot: pool mode, whose generation ouro dropped, and
+    which is still the schema's default decode mode, so an old config that
+    states neither still loads and runs as it did."""
+    c = _batched()
+    assert c.model.llama_backend == "ouro" and c._binding_note == "by default"
+    with installed_config(c):
+        assert llama_compat.backend_kind() == "ouro" and llama_compat.is_ouro()
+        assert llama_compat.binding_note() == "by default"
+    llama_compat._reset_for_tests()
+    pool = make_config("pool")
+    assert pool.model.llama_backend == "fork"
+    assert (
+        pool._binding_note == "by default: ouro_llama does not serve decode_mode pool"
+    )
+    with installed_config(pool):
         assert llama_compat.backend_kind() == "fork"
-        assert not llama_compat.is_ouro()
+    # the handler vision path, which ouro lacks too, falls to the fork the same way
+    handler = _batched(vision_path="handler")
+    assert handler.model.llama_backend == "fork" and "handler" in handler._binding_note
+    # a stated binding is kept, and says so
+    assert _batched(llama_backend="fork")._binding_note == "stated in the config"
+    assert _batched(llama_backend="auto").model.llama_backend == "ouro"
+
+
+def test_a_config_that_names_no_bundle_takes_the_machines_default(
+    tmp_path, monkeypatch
+):
+    """model.ouro_bundle, else $OURO_LLAMA_BUNDLE, else <backends>/default: one
+    pointer per machine swaps the llama.cpp its configs run on."""
+    from ouro_llama import _lib
+
+    monkeypatch.setenv("OURO_LLAMA_BACKENDS", str(tmp_path))
+    monkeypatch.delenv("OURO_LLAMA_BUNDLE", raising=False)
+    with pytest.raises(_lib.OuroError, match="no default"):
+        _lib.resolve_bundle(None)
+    for name in ("fork-b1", "fork-b2"):
+        (tmp_path / name / "lib").mkdir(parents=True)
+        (tmp_path / name / "manifest.json").write_text("{}")
+    (tmp_path / "default").symlink_to("fork-b1")
+    assert _lib.resolve_bundle(None) == (tmp_path / "fork-b1").resolve()
+    monkeypatch.setenv(
+        "OURO_LLAMA_BUNDLE", "fork-b2"
+    )  # the environment outranks the pointer
+    assert _lib.resolve_bundle(None) == (tmp_path / "fork-b2").resolve()
+    assert (
+        _lib.resolve_bundle("fork-b1") == (tmp_path / "fork-b1").resolve()
+    )  # a named bundle outranks both
 
 
 def test_batched_grammar_accepts_the_gbnf_string():
     # StreamRequest.grammar is the GBNF text; the builder used to read `grammar._grammar` from it and raise
     from inference.batched_engine import build_sampling_params
 
-    with installed_config(_batched()):
+    with installed_config(
+        _batched(llama_backend="fork")
+    ):  # the fork's sampling classes
         p = build_sampling_params({}, seed=1, fallback_seed=0, grammar='root ::= "a"')
         assert p.grammar == 'root ::= "a"'
 
@@ -349,9 +397,13 @@ def test_moe_streaming_is_ouro_only_and_reaches_the_model_options():
     from ouro_llama.compat import _fork_kwargs_to_options
 
     with pytest.raises(ValueError, match="streaming bundle"):
-        _batched(moe_stream=True)
+        _batched(llama_backend="fork", moe_stream=True)
     with pytest.raises(ValueError, match="streaming bundle"):
-        _batched(ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})
+        _batched(llama_backend="fork", ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})
+    with pytest.raises(ValueError, match="streaming bundle"):
+        make_config(
+            "pool", model_extra={"moe_stream": True}
+        )  # pool: the fork by default
     c = _batched(llama_backend="ouro", ouro_bundle="moe-stream", moe_stream=True,
                  moe_stream_slots=16, moe_stream_io_threads=8, moe_stream_direct=True,
                  ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})  # fmt: skip

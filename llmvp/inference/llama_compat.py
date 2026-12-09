@@ -2,10 +2,11 @@
 
 Two bindings (dev/llama_bindings/PLAN.md, 2026-12-01):
 
-  * "fork" -- the JamePeng llama-cpp-python fork (``llama_cpp``), the long-standing default;
+  * "fork" -- the JamePeng llama-cpp-python fork (``llama_cpp``);
   * "ouro" -- LLMVP's own bindings (``ouro_llama``): a C shim per llama.cpp tree, loaded from a bundle.
 
-``model.llama_backend`` chooses. The choice is fixed for the process at first use: two libggml copies cannot
+``model.llama_backend`` chooses, and since 2026-12-09 its default is ouro wherever ouro serves the config
+(core/config.py: "auto", resolved by the config's validator before anything here reads it). The choice is fixed for the process at first use: two libggml copies cannot
 share a process, so a later config naming the other binding (a model swap) is refused, and nothing on the ouro
 path may import ``llama_cpp``. Everything LLMVP used to take from the fork directly -- batches, the sampling
 classes, the end-of-generation test, log forwarding, a few model queries -- comes from here, so call sites stay
@@ -96,6 +97,17 @@ def _configured() -> tuple[str, Optional[str]]:
         )
     except Exception:  # no config yet (unit tests): the fork, as before
         return FORK, None
+
+
+def binding_note() -> str:
+    """How the config came by its binding ("stated in the config", "by default", "by default: ouro_llama does not
+    serve decode_mode pool"), for the boot log; empty when unknown."""
+    try:
+        from core.config import get_config
+
+        return str(getattr(get_config(), "_binding_note", "") or "")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def backend_kind() -> str:

@@ -38,11 +38,6 @@ app:
   backend_timeout: 900
 
 model:
-  # 2026-12-01: LLMVP's own bindings (operator: "Go ahead and switch to ouro on this machine and the 3060").
-  # fork-b11372 is one name for each machine's own build (the box: CUDA, glibc 2.43; the 3060: its glibc-2.41
-  # build; the Mac: Metal). dev/llama_bindings/RESULTS.md, M4.
-  llama_backend: ouro
-  ouro_bundle: fork-b11372
   path: /home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf
   mmproj_path: /home/lah-rb/models/unsloth/Qwen3.8-27B-GGUF/mmproj-F16.gguf
   # 65536 -> 262144, the trained ceiling (2026-09-29): one seat at 262,144

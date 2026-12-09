@@ -12,7 +12,14 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 # --------------------------------------------------------------------
 # 1️⃣ Configuration Models (Pydantic)
@@ -263,14 +270,24 @@ class ModelConfig(_StrictSection):
     speculative_type: Optional[str] = None  # "dflash"
     speculative_draft_model: Optional[str] = None
     # ── WHICH llama.cpp BINDING (dev/llama_bindings/PLAN.md, 2026-12-01) ─
-    # "fork": the JamePeng llama-cpp-python fork (the long-standing default).
     # "ouro": LLMVP's own bindings (llmvp/ouro_llama): a C shim compiled
     # against one llama.cpp tree into a bundle under ~/llmvp_backends/<name>
-    # (dev/llama_bindings/build_bundle.py), named by `ouro_bundle` or
-    # $OURO_LLAMA_BUNDLE. ouro serves decode_mode: batched only — pool mode's
-    # generation through the fork's Llama.generate was dropped (operator,
-    # 2026-12-01), so pool configs stay on the fork. One binding per process.
-    llama_backend: str = "fork"
+    # (dev/llama_bindings/build_bundle.py). The bundle is `ouro_bundle`, else
+    # $OURO_LLAMA_BUNDLE, else the machine's own default,
+    # ~/llmvp_backends/default (a symlink to one bundle: one pointer per
+    # machine swaps the llama.cpp its configs run on). Name a bundle here
+    # only when the config needs one tree (a streaming bundle).
+    # "fork": the JamePeng llama-cpp-python fork.
+    # "auto" (THE DEFAULT since 2026-12-09, operator: "get everyone using
+    # ouro_llama as the default"; it was "fork"): ouro wherever ouro serves
+    # the config, the fork where it does not. Ouro does not serve
+    # decode_mode pool (generation through the fork's Llama.generate was
+    # dropped, operator 2026-12-01; n-gram speculation is pool-only and went
+    # with it) or the handler vision path. The validator below replaces "auto" with
+    # the binding it resolved to, so every reader sees "ouro" or "fork", and
+    # the boot log says which and why. Stating "ouro" on a config it cannot
+    # serve is still refused. One binding per process.
+    llama_backend: str = "auto"
     ouro_bundle: Optional[str] = None
     # MoE expert STREAMING (a streaming bundle, ouro only; 2026-12-01, M5): routed
     # experts load from disk into a per-layer cache on the cards (llama.cpp PR
@@ -1189,6 +1206,10 @@ class Config(_StrictSection):
     # knowledge.tokens_bin — and may be omitted from (or overridden in) this
     # map. Absent map => single-persona behavior, all existing configs valid.
     personas: Dict[str, PersonaConfig] = Field(default_factory=dict)
+    # How model.llama_backend got its value ("stated in the config", or "by
+    # default" with the reason a default fell to the fork): for the boot log,
+    # since a defaulted binding is not a line anyone can read in the file.
+    _binding_note: str = PrivateAttr(default="")
 
     @model_validator(mode="before")
     @classmethod
@@ -1320,23 +1341,44 @@ class Config(_StrictSection):
             and self.model.vision_image_max_tokens < 1
         ):
             raise ValueError("model.vision_image_max_tokens must be >= 1")
-        if self.model.llama_backend not in ("fork", "ouro"):
+        if self.model.llama_backend not in ("auto", "fork", "ouro"):
             raise ValueError(
-                f"model.llama_backend must be 'fork' or 'ouro', got {self.model.llama_backend!r}"
+                "model.llama_backend must be 'auto', 'fork' or 'ouro', got "
+                f"{self.model.llama_backend!r}"
             )
+        handler_vision = (
+            str(getattr(self.model, "vision_path", "auto") or "auto") == "handler"
+        )
+        if self.model.llama_backend == "auto":
+            # ouro wherever it serves the config; the reason is kept for the
+            # boot log (the choice is not a line in the config). N-gram
+            # speculation, the third thing ouro lacks, is pool-only: the
+            # batched check above already refused it.
+            why = (
+                "decode_mode pool"
+                if mode != "batched"
+                else "the handler vision path" if handler_vision else ""
+            )
+            self.model.llama_backend = "fork" if why else "ouro"
+            self._binding_note = (
+                f"by default: ouro_llama does not serve {why}" if why else "by default"
+            )
+        else:
+            self._binding_note = "stated in the config"
         if self.model.llama_backend == "ouro":
             if mode != "batched":
                 raise ValueError(
                     "model.llama_backend 'ouro' serves decode_mode 'batched' only "
                     "(pool mode's generation runs on the fork's Llama.generate, a "
-                    "path the ouro bindings dropped); keep llama_backend: fork here"
+                    "path the ouro bindings dropped); leave llama_backend unset "
+                    "(a pool config then runs on the fork) or state 'fork'"
                 )
             if self.model.speculative:
                 raise ValueError(
                     "model.llama_backend 'ouro' has no n-gram speculation "
                     "(model.speculative); it was dropped"
                 )
-            if str(getattr(self.model, "vision_path", "auto") or "auto") == "handler":
+            if handler_vision:
                 raise ValueError(
                     "model.vision_path 'handler' is the fork's chat-handler path; "
                     "llama_backend 'ouro' serves vision through the renderer-driven "

@@ -76,6 +76,7 @@ endif()
 foreach(fn
         llama_model_n_embd_inp llama_model_n_embd_out llama_model_n_layer_nextn llama_model_n_swa
         llama_model_n_cls_out llama_model_n_expert llama_model_is_hybrid llama_model_is_diffusion
+        llama_model_dflash_selector_top_k
         llama_vocab_get_add_sep llama_vocab_mask llama_model_target_layer_ids llama_set_embeddings_nextn
         llama_get_embeddings_nextn_ith llama_get_embeddings_layer_inp llama_n_ctx_seq llama_n_rs_seq
         llama_sampler_init_temp_ext llama_sampler_init_xtc llama_sampler_init_top_n_sigma

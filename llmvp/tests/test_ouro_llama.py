@@ -28,7 +28,9 @@ def _bundle_path() -> Path | None:
         return None
 
 
-def test_resolve_bundle_requires_a_name(monkeypatch):
+def test_resolve_bundle_requires_a_name_or_a_machine_default(tmp_path, monkeypatch):
+    # a backends root of its own: this machine's may hold a `default` pointer (2026-12-09)
+    monkeypatch.setenv("OURO_LLAMA_BACKENDS", str(tmp_path))
     monkeypatch.delenv("OURO_LLAMA_BUNDLE", raising=False)
     with pytest.raises(OuroError, match="no ouro_llama bundle named"):
         resolve_bundle(None)

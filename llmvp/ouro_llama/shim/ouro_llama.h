@@ -101,8 +101,8 @@ OURO_API void         ouro_model_free(ouro_model * m);
 OURO_API void *       ouro_model_raw(const ouro_model * m); // the llama_model *, for tree-specific helpers (mtmd)
 
 // sizes and shape; key: n_vocab, n_ctx_train, n_embd, n_embd_inp, n_embd_out, n_layer, n_layer_nextn, n_head,
-// n_head_kv, n_swa, n_cls_out, rope_type, vocab_type, n_expert. Returns OURO_ERR_UNSUPPORTED via *ok = false if the
-// tree lacks it.
+// n_head_kv, n_swa, n_cls_out, rope_type, vocab_type, n_expert, dflash_selector_top_k. Returns OURO_ERR_UNSUPPORTED
+// via *ok = false if the tree lacks it.
 OURO_API int64_t      ouro_model_int(const ouro_model * m, const char * key, bool * ok);
 // flags; key: recurrent, hybrid, diffusion, has_encoder, has_decoder, add_bos, add_eos, add_sep
 OURO_API bool         ouro_model_flag(const ouro_model * m, const char * key);

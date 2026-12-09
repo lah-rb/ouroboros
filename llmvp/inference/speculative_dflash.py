@@ -193,6 +193,21 @@ def drafter_attends_causally(meta_value: Optional[str]) -> bool:
     return str(meta_value or "").strip().lower() == "true"
 
 
+def selector_in_metadata(meta: Any) -> int:
+    """The selector size a drafter's FILE states, 0 when it states none.
+    llama.cpp writes the key under the file's architecture
+    (``<arch>.selector_top_k``, llama-arch.cpp), so it is found by its ending.
+    For a bundle that cannot be asked (see DFlashDrafter.__init__)."""
+    best = 0
+    for key, value in dict(meta or {}).items():
+        if str(key).endswith(".selector_top_k"):
+            try:
+                best = max(best, int(value))
+            except (TypeError, ValueError):
+                continue
+    return best
+
+
 def walk_lattice(rows: Any, first: int, k: int, top_k: int) -> List[int]:
     """The draft a DFlash2 selector wrote for one block: ``k`` tokens.
 
@@ -296,20 +311,25 @@ class DFlashDrafter:
                     pass
             # Block attention as the file says (drafter_attends_causally).
             causal_meta = meta_all.get("dflash.attention.causal")
-            # DFlash2 (a selector's lattice, read from the nextn embeddings in
-            # draft()) is not ported to this binding: refuse it here, since
-            # run as the first kind it would draft each row's argmax of the
-            # WRONG head and only lower acceptance silently.
+            # DFlash2: the selector's candidates a position (0 = the first kind).
+            # Asked of the tree, as the fork branch asks it. A bundle that
+            # cannot answer (its tree or its shim predates DFlash2) must not
+            # run a selector drafter as the first kind: it would draft each
+            # row's argmax of the WRONG head and only lower acceptance
+            # silently. The file says which kind it is (<arch>.selector_top_k).
             try:
-                sel = int(meta_all.get("dflash.selector_top_k") or 0)
-            except ValueError:
-                sel = 0
-            if sel > 0:
-                raise RuntimeError(
-                    f"{draft_path}: a DFlash2 (selector) drafter is not supported "
-                    "on ouro_llama yet; serve it on the fork binding"
+                self.selector_top_k = max(
+                    0, int(self.model.int("dflash_selector_top_k"))
                 )
-            self.selector_top_k = 0
+            except Exception:  # noqa: BLE001 -- UnsupportedOption: read the file
+                self.selector_top_k = 0
+                if selector_in_metadata(meta_all) > 0:
+                    raise RuntimeError(
+                        f"{draft_path}: a DFlash2 (selector) drafter, and this "
+                        "ouro_llama bundle cannot read its selector (the tree or "
+                        "the shim predates DFlash2); rebuild the bundle "
+                        "(dev/llama_bindings/build_bundle.py) or name a newer one"
+                    )
             try:
                 self.n_swa = max(0, int(self.model.int("n_swa")))
             except Exception:  # noqa: BLE001 -- unaskable: no window, nothing trimmed
@@ -904,14 +924,17 @@ class DFlashDrafter:
             if rc != 0:
                 self._fail(f"draft decode rc={rc}")
                 return {}
-            if lattice:  # fork only: __init__ refuses a selector drafter on ouro_llama
-                ptr = lc.llama_get_embeddings_nextn(self.ctx.ctx)
+            if lattice:
+                ptr = (
+                    self.ctx.get_embeddings_nextn()
+                    if ouro
+                    else lc.llama_get_embeddings_nextn(self.ctx.ctx)
+                )
                 if not ptr:
                     self._fail("the selector left no lattice")
                     return {}
-                rows = np.ctypeslib.as_array(
-                    ptr, shape=(int(b.batch.n_tokens), self.n_embd_dec)
-                )
+                n_rows = int(b.n_tokens() if ouro else b.batch.n_tokens)
+                rows = np.ctypeslib.as_array(ptr, shape=(n_rows, self.n_embd_dec))
                 for seq, first, k in spans:
                     out[seq] = walk_lattice(rows, first, k, top_k)[: asked[seq]]
                 return out

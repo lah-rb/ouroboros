@@ -97,6 +97,18 @@ MAC_MODELS = {
         "kw": {"n_ctx": 8192, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
                "n_batch": 2048, "n_seq_max": 4, "ctx_checkpoints": 0},
     },
+    # 2026-12-09, the bundle at the fork 0.4.8's vendored commit (b12625): the two families the Mac serves that
+    # b11372 never loaded or never gated
+    "qwen38-27b": {  # Qwen 3.8 27B Q8_0, the Kippa standard's target: hybrid (Gated DeltaNet + attention)
+        "path": f"{LMS}/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf",
+        "kw": {"n_ctx": 8192, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "kv_unified": True, "ctx_checkpoints": 0},
+    },
+    "inkling2-mini": {  # Inkling 2 Mini (arch inkling2_loop, absent from b11372): swa_full + kv_unified as its config
+        "path": f"{LMS}/mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf",
+        "kw": {"n_ctx": 8192, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "swa_full": True, "kv_unified": True, "ctx_checkpoints": 0},
+    },
 }
 if MAC:
     MODELS = MAC_MODELS
@@ -141,18 +153,18 @@ CONTEXT_FIELDS = ["n_ctx", "n_batch", "n_ubatch", "n_seq_max", "n_rs_seq", "n_ou
 
 
 def to_ouro_options(params: dict) -> tuple[dict, dict]:
-    """The fork's params structs (as dumped) as ouro_llama model / context options."""
+    """The fork's params structs (as dumped) as ouro_llama model / context options. A field the fork's struct
+    did not have is absent from the dump and is not passed (2026-12-09: the fork 0.4.8 dropped `defrag_thold`
+    with llama.cpp, so neither side sets it)."""
     m, c = params["model"], params["context"]
-    mo = {
-        "n_gpu_layers": m["n_gpu_layers"], "split_mode": SPLIT[m["split_mode"]], "load_mode": LOAD[m["load_mode"]],
-        "lazy_mode": LAZY[m["lazy_mode"]], "main_gpu": m["main_gpu"], "vocab_only": m["vocab_only"],
-        "check_tensors": m["check_tensors"], "use_extra_bufts": m["use_extra_bufts"], "no_host": m["no_host"],
-        "no_alloc": m["no_alloc"], "load_mtp": m["load_mtp"],
-    }
+    named = {"split_mode": SPLIT, "load_mode": LOAD, "lazy_mode": LAZY}
+    mo = {k: (named[k][m[k]] if k in named else m[k]) for k in MODEL_FIELDS if k in m}
     if params.get("tensor_split"):
         mo["tensor_split"] = params["tensor_split"]
     co = {}
     for k in CONTEXT_FIELDS:
+        if k not in c:
+            continue
         v = c[k]
         if k == "flash_attn_type":
             co["flash_attn"] = FLASH[v]
@@ -192,8 +204,8 @@ class ForkAdapter:
             ts = [float(mp.tensor_split[i]) for i in range(2)]
             while ts and ts[-1] == 0.0:
                 ts.pop()
-        return {"model": {f: _plain(getattr(mp, f)) for f in MODEL_FIELDS},
-                "context": {f: _plain(getattr(cp, f)) for f in CONTEXT_FIELDS},
+        return {"model": {f: _plain(getattr(mp, f)) for f in MODEL_FIELDS if hasattr(mp, f)},
+                "context": {f: _plain(getattr(cp, f)) for f in CONTEXT_FIELDS if hasattr(cp, f)},
                 "tensor_split": ts}
 
     def readback(self) -> dict:

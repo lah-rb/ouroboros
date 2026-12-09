@@ -34,9 +34,6 @@
 extends: paddle-ocr-vl
 
 model:
-  # The Mac stays on the fork binding for now (operator 2026-12-01: "We will work with the Mac later"); the
-  # paddle-ocr-vl base it extends switched to ouro for the box and the 3060.
-  llama_backend: fork
   name: paddle-ocr-vl-mac
   path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-Q8_0.gguf
   mmproj_path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-mmproj.gguf

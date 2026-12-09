@@ -129,3 +129,12 @@ configs migrated to batched; gemma-4-12b-3060, deepseek-v4-flash and step37 stay
 file) are done: RESULTS.md. Open for the operator: the gemma-3060 path (a windowed batched profile, or a much
 smaller n_ctx), paddle's A/B (handler vs private vision), and the non-causal image cap (llama.cpp's image_max_tokens
 = n_ubatch, or a larger n_ubatch).
+
+**The default (2026-12-09; operator: "get everyone using ouro_llama as the default").** `model.llama_backend`
+defaults to `auto`: ouro wherever ouro serves the config, the fork for pool mode and the handler vision path. A
+config that names no bundle takes the machine's default (`~/llmvp_backends/default`, a symlink). A DFlash2 selector
+drafter runs on ouro. The Mac has a Metal bundle at the fork 0.4.8's commit (`fork-b12625`); gates (a) and (b)
+passed there on seven families and four serving configs. RESULTS.md, "ouro_llama becomes the default binding".
+Left: the Mac pulls the change (its checkout is the operator's); the fork stays a dependency for pool configs,
+the gates and the tests that import it.
+
