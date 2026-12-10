@@ -946,8 +946,10 @@ class LlamaCppBackend(BaseBackend):
 
     def _rs_ring(self) -> int:
         """Recurrent-state snapshots a sequence the context is asked to keep
-        (llama.cpp ``n_rs_seq``), or 0. Only a hybrid model with a DFlash
-        drafter asks. A verify step writes a stream's last token and up to
+        (llama.cpp ``n_rs_seq``), or 0. Only the restricted profile with a DFlash
+        drafter asks (before the model is loaded: on a windowed model without
+        recurrent state llama.cpp grants none and none is needed, see where the
+        engine is set up). A verify step writes a stream's last token and up to
         ``speculative_n_max`` drafts in one batch, and the rows past the last
         accepted one are cut again; recurrent state accepts that cut only
         inside its ring, and only for rows of the last decode
@@ -2290,8 +2292,19 @@ class LlamaCppBackend(BaseBackend):
                 len(scheme),
                 len(scheme) + 1,
             )
+        # The restricted profile without recurrent state (a sliding-window model
+        # on windowed caches): rejected draft rows are plain attention cells, cut
+        # inside the window and checked there (BatchedEngine._rewind_seq).
+        engine._recurrent = bool(self._is_hybrid)
         asked = self._rs_ring()
-        if asked:
+        if asked and not self._is_hybrid:
+            log.info(
+                "🪟 drafter on windowed caches: no recurrent state, so no rollback "
+                "ring -- each cut of rejected rows is checked against the window "
+                "(%d) the sequence still holds",
+                int(getattr(self, "_swa_window", 0) or 0),
+            )
+        elif asked:
             engine._rs_ring = self._granted_ring(primary)
             if engine._rs_ring >= asked:
                 log.info(

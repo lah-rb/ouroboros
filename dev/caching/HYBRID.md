@@ -175,7 +175,7 @@ noise, not state damage.
 
 Validation at load:
 - the flag requires batched and kv_unified;
-- it refuses speculative drafts;
+- it takes a DFlash drafter (since 2026-11-29; see the engine table);
 - a hybrid without the flag still refuses batched;
 - the flag on a non-hybrid is refused (`llama_cpp_backend.py`, initialize).
 
@@ -190,7 +190,7 @@ Validation at load:
 | windowing | middle rm + `seq_add` | refused |
 | head splice (reasoning swap) | front rm + cp | refused |
 | flow pin | partial cp | refused |
-| speculative drafts | tail rm on reject | refused at load |
+| speculative drafts | tail rm on reject | recurrent state (since 2026-11-29): drafted only inside the rollback ring (`n_rs_seq`), every cut checked. Windowed caches without recurrent state (since 2026-12-09): no ring, every cut checked against the window the cache still holds |
 
 Health reports `memory_profile`, `hybrid_refusals` and `hybrid_scrubs`.
 

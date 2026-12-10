@@ -532,6 +532,10 @@ class ModelConfig(_StrictSection):
     # it, and checks every cut. Probed on Qwen3.8-27B on Metal: exact
     # (dev/rs_rollback_probe.py). A ring costs one recurrent state a snapshot
     # a sequence (157 MB a seat at ring 4 on that model).
+    # A windowed model WITHOUT recurrent state needs no ring (2026-12-09): a
+    # rejected row is a plain attention cell, and every cut is checked against
+    # the window the cache still holds (seq_pos_min <= pos - window + 1;
+    # dev/llama_bindings/window_draft_cut_probe.py).
     hybrid_batched: bool = False
     # In-place reasoning strip for RESIDENT memoryful sessions (Factor 4). When on
     # (and resident_seq_cache is active and the model is a thinking family), each

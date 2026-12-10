@@ -632,6 +632,11 @@ class BatchedEngine:
         # The sliding window when the model runs WINDOWED caches (swa_full off) on
         # the restricted profile, else 0; set by the backend after construction.
         self._swa_window = 0
+        # Does the model carry recurrent state? None = not told: the restricted
+        # profile means yes. It also serves a sliding-window model on windowed
+        # caches that has none (the backend says so after construction): its
+        # drafter needs no rollback ring.
+        self._recurrent: Optional[bool] = None
         self.h_hybrid_refusals = 0  # unsafe ops refused before reaching llama.cpp
         self.h_hybrid_scrubs = (
             0  # seats emptied because their state could not be cut back
@@ -708,7 +713,7 @@ class BatchedEngine:
         # injected by the backend when the config asks for it. None = plain.
         self._spec: Any = None
         # Recurrent-state snapshots a sequence the context keeps (llama.cpp
-        # n_rs_seq), set by the backend. On the hybrid profile a draft's
+        # n_rs_seq), set by the backend. With recurrent state a draft's
         # rejected rows can only be cut inside this ring: 0 = no drafting.
         self._rs_ring = 0
         self.h_draft_cut_refusals = 0
@@ -1689,18 +1694,19 @@ class BatchedEngine:
         return int(n_max)
 
     def _draft_cut_refused(self, s: "StreamState", rows: int) -> None:
-        """The target would not cut a draft's rejected rows (hybrid profile,
+        """The target would not cut a draft's rejected rows (restricted profile,
         DECODE THREAD): the seat now holds rows its stream never accepted.
         The seat is emptied -- a stream still writing fails alone with a
-        retriable error -- and drafting stops for the process: a ring that
-        refuses once would refuse again."""
+        retriable error -- and drafting stops for the process: a ring (or a
+        window) that refuses once would refuse again."""
         self.h_draft_cut_refusals += 1
         why = f"the cut of {rows} rejected draft row(s) was refused"
         logger.error(
-            "🧬 seq %d: %s (ring %d) -- refusal #%d",
+            "🧬 seq %d: %s (ring %d, window %d) -- refusal #%d",
             s.slot.seq,
             why,
             int(self._rs_ring),
+            int(self._swa_window),
             self.h_draft_cut_refusals,
         )
         if s.phase is StreamPhase.DONE:
@@ -1713,16 +1719,21 @@ class BatchedEngine:
         else:
             self._spec = None
 
+    def _has_recurrent_state(self) -> bool:
+        return self._hybrid if self._recurrent is None else bool(self._recurrent)
+
     def _draft_for(self, active: List["StreamState"]) -> Dict[str, List[int]]:
         """{stream_id: drafted tokens} for this step (empty without a drafter)."""
         spec = self._spec
         if spec is None or not getattr(spec, "enabled", False):
             return {}
-        if self._hybrid and int(self._rs_ring) <= int(spec.n_max):
+        if self._has_recurrent_state() and int(self._rs_ring) <= int(spec.n_max):
             # Rejected draft rows are cut with a tail seq_rm, which recurrent
             # state takes only inside its rollback ring (n_rs_seq), and a
             # step undone under KV pressure cuts the last token with them.
             # No ring, or one too short for a whole block: plain decoding.
+            # (The restricted profile on windowed caches alone has no recurrent
+            # state: its cuts are checked against the window, see _rewind_seq.)
             return {}
         # Decided each step, on the streams writing in it: a verify step costs
         # block + 1 rows a stream, and what a row costs depends on how many
@@ -2552,26 +2563,38 @@ class BatchedEngine:
 
     def _rewind_seq(self, seq: int, pos: int) -> bool:
         """Cut seq back to [0, pos). DECODE THREAD. The full profile trusts the
-        tail rm (attention KV cuts exactly). The hybrid profile VERIFIES it: the
-        recurrent half refuses a cut through cells it already absorbed (False),
+        tail rm (attention KV cuts exactly). The restricted profile VERIFIES it:
+        a windowed cache must still hold the window the next position attends to,
+        the recurrent half refuses a cut through cells it already absorbed (False),
         and only a cache that now ends at pos - 1 counts as rewound."""
         ctx = self._llama._ctx
         if self._hybrid and self._swa_window > 0:
             # A windowed cache gives a cell away as soon as it leaves its seq's
             # window (llama_kv_cache::find_slot: masked against seq_pos_max + 1),
-            # to any seq, in cache order -- so the cells below the window can be
-            # gone with holes, and llama.cpp accepts a cut there silently (the next
-            # decode attends to a window with holes). seq_pos_min cannot see holes.
-            # A cut is exact only where nothing the next position attends to was
-            # ever out of the window: an empty cut (pos past the seq's end -- the
-            # pressure rollback, since llama.cpp undoes a failed placement), or a
-            # seq that never outgrew its window. Standard and chunked windows.
+            # to any seq, and accepts a cut below what it still holds silently
+            # (the next decode attends to a short window). It keeps one invariant:
+            # apply_ubatch purges every position of a seq below a cell it gives
+            # away, so every position in [seq_pos_min, seq_pos_max] is present.
+            # The position written next attends to [pos - window + 1, pos), so a
+            # cut is exact when it is empty (pos past the seq's end -- the
+            # pressure rollback, since llama.cpp undoes a failed placement) or
+            # seq_pos_min <= pos - window + 1. A draft's rejected rows are always
+            # such a cut: the decode that wrote them gave away only cells out of
+            # the window of the position BEFORE it. Standard and chunked windows
+            # (a chunk starts no earlier). dev/llama_bindings/window_draft_cut_probe.py
             pos_max = getattr(ctx, "memory_seq_pos_max", None)
             if pos_max is None:
                 return False
             last = int(pos_max(seq))
-            if int(pos) <= last and last + 1 >= int(self._swa_window):
-                return False
+            if int(pos) <= last:
+                pos_min = getattr(ctx, "memory_seq_pos_min", None)
+                if pos_min is None:
+                    # a binding that cannot say what the window still holds: only
+                    # a seq that never outgrew its window is known to be whole
+                    if last + 1 >= int(self._swa_window):
+                        return False
+                elif int(pos_min(seq)) > max(0, int(pos) - int(self._swa_window) + 1):
+                    return False
         ok = self._seat_rm(seq, pos, -1)
         if not self._hybrid:
             return True
@@ -2833,6 +2856,8 @@ class BatchedEngine:
             "memory_profile": "hybrid" if self._hybrid else "full",
             "hybrid_refusals": self.h_hybrid_refusals,
             "hybrid_scrubs": self.h_hybrid_scrubs,
+            "recurrent_state": self._has_recurrent_state(),
+            "swa_window": int(self._swa_window),
             "rollback_ring": int(self._rs_ring),
             "draft_cut_refusals": self.h_draft_cut_refusals,
             "draft_max_streams": self._spec_max_streams,

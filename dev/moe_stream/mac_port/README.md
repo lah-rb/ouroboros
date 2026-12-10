@@ -142,6 +142,111 @@ most of the 531 GB, so a full 512-token batch is ~80 s at the SSD's rate (my ari
   with thinking off answered the calcite question correctly: first token after 36.6 s (the question's tokens),
   160 tokens in 157 s.
 
+## The DFlash drafter on the Mac (2026-12-09)
+
+The operator: "though I am sure the results will be poor, lets see if dflash effects Mimo's speed on the Mac."
+On the box it only ever slowed MiMo (`../MIMO_1T_STREAMING.md`, steps 14 and 37: −11 % to −44 % exact, −25 % and
+−31 % at lean 1). **Ruling after three passes: no drafter in the Mac's configs.** In llama.cpp's own loop it
+gains ~+12 % at lean 1 when it has the same 60 slots as the run without it. LLMVP cannot give it those: the
+drafter's 5.5 GiB is four slots, and with 56 slots the gain is gone in both loops.
+
+### First pass: llama.cpp's own loop, against a one-row-pass baseline
+
+`spec_mac.py` is the box's `measure_spec.py` for the Mac: one `llama-server` per arm (`--spec-type draft-dflash`,
+the drafter `dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf` on the GPU), the same turn, greedy, 256 tokens, 60 slots, 8,192
+context. With 60 slots a verify batch of up to seven tokens runs in one pass; the box's 16–17 slots allowed two.
+
+| | no drafter | 1 drafted | 2 drafted | 3 drafted | 4 drafted | 6 drafted |
+|---|---|---|---|---|---|---|
+| exact | 1.42 | 1.40 (−1 %) | | 1.03 (−28 %) | | 0.95 (−33 %) |
+| lean 0.5 | 2.76 | 3.09 (+12 %) | | 3.05 (+10 %) | | |
+| lean 1 | 3.81 / 3.78 / 3.67 | 4.24 (+11 %) | 4.22 (+12 %) | 4.67 / 4.05 / 3.58 (+23 / +7 / −2 %) | 4.10 (+9 %) | 3.13 (−18 %) |
+| lean 2 | 4.99 / 4.96 | | 6.85 (+38 %) | 6.77 / 6.51 (+36 / +31 %) | 6.27 (+26 %) | |
+
+tok/s; each change is against the baseline of its own window. The lean's lookahead is set to the lean.
+
+**These changes are overstated.** The baseline ran with a pass of one row (`-ub 1`) and each drafter arm with a
+pass of its drafts and one (`-ub n+1`). The pass size alone moves a run without a drafter (second pass). Exact
+shows no gain either way: one drafted token is level (83 % accepted, 6 % more loads), three cost 28 % (48 %
+accepted, 35 % more loads); a token's cost there is its reads, and a wrong draft's reads are paid in full. On the
+CPU the drafter gains nothing at any setting (3.56 against 3.67 at lean 1).
+
+### Second pass: baselines with the drafter's own pass size, and with 56 slots
+
+Lean 1, the same turn, 256 tokens, two runs an arm where two are shown:
+
+| slots | no drafter, 1-row pass | no drafter, 2-row pass | no drafter, 4-row pass | 1 drafted (2-row pass) | 3 drafted (4-row pass) |
+|---|---|---|---|---|---|
+| 60 | 3.78 / 3.69 | 3.87 / 4.05 | 4.08 / 3.95 | 4.17 / 4.21 | 4.50 / 4.47 |
+| 56 | | 4.04 | 3.72 / 3.70 | 4.13 | 4.28 / 3.92 |
+
+- A larger pass alone is worth ~+6 % at 60 slots (3.73 to 3.96 / 4.01). About half of the first pass's lean-1
+  gain was this. (Why a one-row decode is faster under a larger pass size was not looked into. LLMVP's config
+  has `n_ubatch: 512`, and its run without a drafter sits with these: 3.92–3.98 on this turn.)
+- **With 60 slots the drafter still pays against its own baseline: +6 % with one drafted token (4.19 against
+  3.96), +12 % with three (4.48 against 4.01)**, 66–73 % accepted, and the two runs of each arm agree.
+- **With 56 slots it does not**: three drafted 4.10 (two runs 9 % apart), one drafted 4.13, against 4.01 for the
+  best run without a drafter at 60 slots. +2 to +3 %, inside the runs' spread.
+
+### Third pass: through LLMVP's own DFlash path
+
+The operator: "Run it again through LLMVP's DFlash path and set it as the standard for that config on the Mac if
+it holds." LLMVP would not draft on this profile at first; that is fixed and is its own record
+(`../../llama_bindings/RESULTS.md`, "A drafter on windowed caches"). `llmvp_spec.py`: one fresh process per arm
+with LLMVP's real backend (the persona head pinned, the batched engine, the config's streaming environment), three
+turns, greedy, 256 tokens each, effort 100. The speed is WRITING speed, first token to the end, from LLMVP's own
+tracker lines. 60 slots, the 32,768 context and the drafter do not boot together (Metal stalls making the
+buffers resident), so the drafter arms have 56.
+
+| | slots | lean 1 | accepted | lean 0.5 | accepted |
+|---|---|---|---|---|---|
+| no drafter | 60 | 3.50 / 3.50 | | 2.55 | |
+| no drafter | 56 | 3.53 | | | |
+| 1 drafted | 56 | 3.49 (−0.4 %) | 79 % | 2.48 (−2.8 %) | 80 % |
+| 2 drafted | 56 | 3.36 (−3.9 %) | 65 % | | |
+| 3 drafted | 56 | 3.43 (−2.1 %) | 62 % | 2.10 (−17 %) | 60 % |
+
+tok/s over the three turns; changes against 60 slots without a drafter. 2,117 rows drafted at lean 1 and 1,239
+at lean 0.5; no cut refused, no drafter failure, no pressure event. The two runs without a drafter agree to
+0.002 tok/s; a drafter arm's turns move ±10 % against them (its text and its acceptance differ by turn).
+
+**It does not hold.** A verify step yields more tokens and costs as much more:
+
+| lean 1 | rows a step | ms a step | tokens a step | ms a token |
+|---|---|---|---|---|
+| no drafter | 1 | 283 | 1 | 283 |
+| 1 drafted | 2 | 515 | 1.80 | 287 |
+| 2 drafted | 3 | 685 | 2.30 | 297 |
+| 3 drafted | 4 | 830 | 2.84 | 292 |
+
+A drafted row costs 64–82 % of a whole token at lean 1 and 80–85 % at lean 0.5 (392 ms a token without a
+drafter; 727 ms for two rows, 1,337 ms for four). `llmvp_spec.py --profile` puts the time in the target's own
+decode: 281 ms for one row, 478 for two, 786 for four. LLMVP's own share is small: the drafter 21 ms a step
+(its draft 15.6, its read of the target's rows 5 to 6), Python 1 to 4.
+
+### Why: the drafter is four slots
+
+What the Mac holds at LLMVP's geometry (32,768 context, 512 rows a pass), in MiB:
+
+| | |
+|---|---|
+| expert cache | 1,320 a slot: 79,178 at 60, 73,899 at 56 |
+| dense weights | 20,846 |
+| KV (10 full layers at 32,768 cells; 60 windowed at 2,560) | 2,350 |
+| compute buffer, 512 rows a pass | 3,980 |
+| the drafter (weights 3,755, KV 173, compute 1,674) | 5,602 |
+
+60 slots without a drafter: ~106,350. 56 slots with it: ~106,750. 60 slots with it: ~112,000, which did not
+boot (`iogpu.wired_limit_mb` 116,000). llama.cpp's server held 60 slots and the drafter only because it ran with a
+4-row pass (a far smaller compute buffer) and 8,192 context. LLMVP should not take that pass size: a pass of a
+prompt reads most of a layer's experts whatever its rows ("Prompt reading" above; the head's 1,867 tokens are four
+passes of 512 and take ~4 minutes at boot), so a smaller pass is more passes over the same reads. That cost was
+reasoned, not measured.
+
+So on this machine the drafter trades four slots for itself, and the second pass says what that is worth: with 60
+slots +12 %, with 56 nothing. **The Mac's configs stay without a drafter.** It would pay only where its memory
+is free: memory the slots cannot use.
+
 ## Left open
 
 - No Ouroboros arm has run on the Mac's config; these are a smoke and a comparison point.
@@ -149,3 +254,8 @@ most of the 531 GB, so a full 512-token batch is ~80 s at the SSD's rate (my ari
   (`F_NOCACHE`); neither is built. The copy is 0.85 ms of a 5.9 ms load, and the reads are already at the SSD's
   rate, so neither can be large.
 - A pinned (wired) RAM cache was not tried. It would compete with slots for the same memory.
+- The drafter at 60 slots through LLMVP was not measured (it does not boot beside a 32,768 context and a
+  512-row pass). A smaller drafter buffer, a 4-bit drafter or a shorter context could each buy back part of
+  the four slots; none was tried. Lean 2 was measured in llama.cpp's loop only, against a one-row-pass
+  baseline, and there is no lean-2 config.
+- Why a run without a drafter is ~6 % faster under a 2- or 4-row pass size than under a 1-row one.

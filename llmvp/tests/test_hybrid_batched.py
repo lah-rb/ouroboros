@@ -557,6 +557,91 @@ def test_pressure_on_the_reads_leaves_what_the_drafting_streams_wrote():
     assert eng.health()["kv_pressure_events"] == 1 and eng._consecutive_pressure == 1
 
 
+# ── a drafter on windowed caches without recurrent state (2026-12-09) ──
+# The restricted profile also serves a sliding-window model on windowed caches
+# (cache_strategy: windowed_batched). Such a model has no recurrent state, so
+# its drafter needs no rollback ring: a rejected row is a plain attention cell.
+# What the cut must not do is reach below what the window cache still holds,
+# and llama.cpp accepts that silently -- the engine asks seq_pos_min first
+# (dev/llama_bindings/window_draft_cut_probe.py: every position from
+# seq_pos_min up is present; the next position attends to one window).
+
+
+class WindowCtx(HybridCtx):
+    """A windowed cache: a tail cut is taken (silently, wherever it lands) and
+    seq_pos_min says how far down a sequence's cells still go."""
+
+    def __init__(self, held_from=0, decode_script=None):
+        super().__init__(decode_script)
+        self.refuse_tail = False
+        self.held_from = held_from
+
+    def memory_seq_pos_min(self, seq):
+        return self.held_from if self.end.get(seq, -1) >= 0 else -1
+
+    def memory_seq_rm(self, seq, p0, p1):
+        end = self.end.get(seq, -1)
+        ok = super().memory_seq_rm(seq, p0, p1)
+        if p0 > 0 and p1 == -1 and end >= p0:
+            self.end[seq] = p0 - 1
+        return ok
+
+
+def _windowed_drafting(ctx, spec, script, window):
+    """_drafting on a windowed model without recurrent state: no ring at all."""
+    eng = _hybrid_engine(ctx, samplers={"a": FakeSampler([10, *script])})
+    eng._spec, eng._recurrent, eng._swa_window = spec, False, window
+    req = _req("a", [100, 101, 102], max_tokens=16)
+    req._stream_id = "a"
+    eng._admit(req)
+    eng._step()  # prefill; samples 10
+    return eng, req
+
+
+def test_a_windowed_model_without_recurrent_state_drafts_with_no_ring():
+    ctx = WindowCtx(held_from=4)  # the cache has given positions 0..3 away
+    spec = _ring_spec([[11, 99, 98]])
+    eng, req = _windowed_drafting(ctx, spec, [11, 12, 15], window=4)
+    eng._step()  # rows 10@5, 11@6, 99@7, 98@8: 11 accepted, 12 sampled at 7
+    s = eng._streams["a"]
+    assert spec.items == [[(0, 5, 10, 3)]], "a block was asked of the drafter"
+    assert s.completion_tokens == [10, 11, 12] and s.n_past == 7
+    # position 7 attends to 4..6: all still held, so the cut is exact
+    assert ctx.seq_rm_calls == [(0, 7, -1)] and ctx.end[0] == 6
+    assert req.out.error is None and spec.enabled
+    h = eng.health()
+    assert h["draft_cut_refusals"] == 0 and h["rollback_ring"] == 0
+    assert h["recurrent_state"] is False and h["swa_window"] == 4
+
+
+def test_a_draft_cut_the_window_no_longer_holds_is_refused():
+    """The decode that wrote the rejected rows also gave away a cell the cut
+    position attends to (it cannot happen while a stream's verify rows share
+    one pass, which _draft_passes keeps): the cut is not trusted."""
+    ctx = WindowCtx(held_from=5)  # position 7 attends to 4..6, and 4 is gone
+    spec = _ring_spec([[11, 99, 98]])
+    eng, req = _windowed_drafting(ctx, spec, [11, 12, 15], window=4)
+    eng._step()
+    assert isinstance(req.out.error, RetriableEngineError)
+    assert (0, 7, -1) not in ctx.seq_rm_calls, "no cut into a short window"
+    assert (0, 0, -1) in ctx.seq_rm_calls and ctx.end[0] == -1, "the seat is emptied"
+    assert spec.enabled is False and "refused" in spec.disabled
+    assert eng.health()["draft_cut_refusals"] == 1
+
+
+def test_a_recurrent_model_on_windowed_caches_still_needs_its_ring():
+    ctx = WindowCtx()
+    spec = _ring_spec([[11, 99, 98]])
+    eng = _hybrid_engine(ctx, samplers={"a": FakeSampler([10, 11, 12, 15])})
+    eng._spec, eng._recurrent, eng._swa_window = spec, True, 4
+    req = _req("a", [100, 101, 102], max_tokens=16)
+    req._stream_id = "a"
+    eng._admit(req)
+    eng._step()
+    eng._step()
+    assert spec.items == [], "no ring: nothing is drafted"
+
+
 def test_the_full_profile_decodes_drafts_and_reads_together():
     from tests.test_batched_engine import FakeCtx
 

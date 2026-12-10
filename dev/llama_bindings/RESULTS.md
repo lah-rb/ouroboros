@@ -987,3 +987,67 @@ was at b11372).
 worker), and the tests and dev probes that import `llama_cpp`. `llmvp/pyproject.toml` still pins it for every
 machine.
 
+
+## A drafter on windowed caches: the cut is checked against the window (2026-12-09)
+
+The operator asked for the MiMo-on-the-Mac drafter test again through LLMVP's own DFlash path. LLMVP would not
+draft there: MiMo runs `cache_strategy: windowed_batched` (M3d), the restricted profile, whose drafter gate asked
+for a recurrent rollback ring ("asked for 4, the context has 0 ... so the drafter will not draft"). MiMo has no
+recurrent state. What stood in the way was M3d's rewind rule, which refuses every cut on a sequence that has
+outgrown its window.
+
+**M3d's reason for that rule was wrong.** It said the cells left of the window "may be gone with holes, and
+`seq_pos_min` cannot see holes". llama.cpp does give a window cell away once it is masked against
+`seq_pos_max + 1` (`find_slot`), to any sequence, in cache order. But `apply_ubatch` then purges every position of
+that sequence below the cell it overwrote ("we want to preserve the invariant that all positions between
+[pos_min, pos_max] for each sequence will be present in the cache"), in both trees (`fork-b11372`, and upstream
+`e5cd6e34b` under the streaming bundle). So there are no holes, `llama_memory_seq_pos_min` on an iSWA cache is
+the window cache's own minimum, and the exact rule is one comparison:
+
+    a cut to position p is exact  <=>  the cut is empty, or seq_pos_min <= max(0, p - n_swa + 1)
+
+(the position written next attends to `[p - n_swa + 1, p)`; a chunked window starts no earlier). A draft's rejected
+rows always pass it while a stream's verify rows share one pass: the decode that wrote them gave away only cells
+out of the window of the position before it. `_draft_passes` already keeps them in one pass on this profile.
+
+**Probe** (`window_draft_cut_probe.py`): a head pinned on one sequence, three working sequences forked from it,
+every sequence id live; verify batches of the next token and three drafted rows (0 to 3 of them true), then the
+cut. It counts the structural test's failures after every cut, and compares the accepted rows' logits by
+(sequence, position) against the same tokens decoded plainly on a full-size cache.
+
+| run | geometry | draft cuts: window short / least room | control (a rewind behind the last decode): window short |
+|---|---|---|---|
+| gpt-oss-20b, `moe-stream-ds41`, box | the file's window 128, head 256, 5 seq ids (768 cells) | 0 of ~360 / 80 positions | 0 (the cache had room to spare: 28) |
+| gpt-oss-20b, `moe-stream-ds41`, box | window 240, head 240, 4 seq ids (1,024 cells: no padding) | 0 of ~670 / **2 positions** | **48**, by up to 151 positions |
+| gemma-4-12b, `fork-b11372`, box | the same tight geometry | 0 of ~670 / 2 positions | 48, by up to 151 positions |
+
+Logits, the 240 rows of the first sequence after the control's rewind, mean of the largest logit difference a row
+and rows whose top token changed, against the reference (gpt-oss, tight): layout control 0.74 / 25, windowed
+without cuts 0.61 / 19, **windowed with draft cuts 0.85 / 21**, the same cuts on a full-size cache 0.81 / 20, the
+control 3.32 / 99.
+
+**Logits here are not bit-exact evidence, and that is worth knowing on its own.** On these builds a model's logits
+move with WHERE its cells sit in the cache and nothing else. Controls on the full-size cache: the same run twice is
+bit-identical; junk decoded and removed so that the layout is the reference's again is bit-identical; other junk in
+the same cells is bit-identical (so no content crosses between sequences); but 37 junk rows left in front, so that
+every cell sits 37 further up, move every row (gpt-oss: mean 0.65, one row in eleven changes its top token; gemma-4:
+3.8, one in ten), on CPU with an f32 cache and no flash attention too. 64 rows in front leave the head's logits
+bit-identical. It is rounding: a row's attention sums are grouped by where its cells sit. A windowed cache changes
+the layout at its first reuse, so a windowed run leaves a full-size one at exactly that step (the first form of
+this probe read that as a lost cell). gemma-4's layout noise is large enough to hide half a lost window; the
+structural test is the one that decides.
+
+**What changed in LLMVP.**
+- `BatchedEngine._rewind_seq`: on windowed caches the rule above (it needs `memory_seq_pos_min`; both bindings have
+  it; without it the old rule stands). This also frees the pressure rewind from M3d's blanket refusal.
+- `BatchedEngine._draft_for`: the rollback ring is required only of a model with recurrent state
+  (`engine._recurrent`, set by the backend from the model; not told = the profile's meaning). Health reports
+  `recurrent_state` and `swa_window`.
+- The backend logs "🪟 drafter on windowed caches: no recurrent state, so no rollback ring" in place of the ring
+  warning.
+- A refused cut is handled as before (the seat is emptied, the stream fails alone with a retriable error, drafting
+  stops for the process).
+
+Live on the Mac (MiMo-V2.6-Pro, Metal, the streaming bundle, 56 slots, lean 1 and 0.5): 3,356 rows drafted over
+five arms and the smoke, no cut refused, no drafter failure, no pressure event, no scrub. Whether drafting PAYS there is a separate question:
+`dev/moe_stream/mac_port/README.md`.

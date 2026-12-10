@@ -352,6 +352,52 @@ def test_the_restricted_rewind_refuses_a_cut_into_a_window_that_moved():
     assert BatchedEngine._rewind_seq(engine(hybrid, 0), 0, 3500) is True
 
 
+def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
+    # llama.cpp purges every position of a seq below a cell it gives away, so all
+    # of [seq_pos_min, seq_pos_max] is present; the position written next attends
+    # to one window, so a cut to pos is exact when seq_pos_min <= pos - window + 1
+    # (dev/llama_bindings/window_draft_cut_probe.py, 2026-12-09)
+    from types import SimpleNamespace
+
+    from inference.batched_engine import BatchedEngine
+
+    class Ctx:
+        def __init__(self, pos_min, pos_max):
+            self.pos_min_v, self.pos_max_v, self.cuts = pos_min, pos_max, []
+
+        def memory_seq_rm(self, seq, p0, p1):
+            self.cuts.append((seq, p0, p1))
+            self.pos_max_v = min(self.pos_max_v, p0 - 1)
+            return True
+
+        def memory_seq_pos_max(self, seq):
+            return self.pos_max_v
+
+        def memory_seq_pos_min(self, seq):
+            return self.pos_min_v
+
+    def rewind(ctx, pos, window=1024):
+        e = SimpleNamespace(
+            _llama=SimpleNamespace(_ctx=ctx),
+            _hybrid=True,
+            _swa_window=window,
+            _seats=[],
+        )
+        e._seat_rm = BatchedEngine._seat_rm.__get__(e)
+        return BatchedEngine._rewind_seq(e, 0, pos)
+
+    # a draft's rejected rows at the end of a long seq: 3,998 attends to 2975..3997
+    assert rewind(Ctx(pos_min=2975, pos_max=4000), 3998) is True
+    edge = Ctx(pos_min=2976, pos_max=4000)  # 2975 was given away
+    assert rewind(edge, 3998) is False and edge.cuts == []
+    assert rewind(edge, 3999) is True and edge.cuts == [(0, 3999, -1)]
+    # a deeper rewind reaches below what the cache holds
+    assert rewind(Ctx(pos_min=2900, pos_max=4000), 3500) is False
+    # a seq whose cells all remain cuts anywhere, and an empty cut always lands
+    assert rewind(Ctx(pos_min=0, pos_max=4000), 400) is True
+    assert rewind(Ctx(pos_min=2976, pos_max=4000), 4001) is True
+
+
 def test_the_window_reserve_covers_pinned_heads_out_of_window_cells():
     # llama.cpp budgets one window per seq id (n_swa x n_seq_max + n_ubatch); a
     # pinned head holds its whole length, shared with its seats, never reclaimed
