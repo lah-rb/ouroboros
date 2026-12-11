@@ -267,9 +267,8 @@ class _ReplayConfig(_FakeConfig):
 
 
 class _SpyBackend(FakeBackend):
-    """Records every generate call's prompt_tokens; exposes static_state."""
-
-    static_state = None  # manager falls back to instance.reset()
+    """Records every generate call's prompt_tokens. Without
+    restore_session_static the manager falls back to instance.reset()."""
 
     def __init__(self, gen_factory):
         super().__init__(gen_factory)
@@ -421,7 +420,8 @@ def _drive(mgr, prompt="hi"):
 def test_first_turn_restores_static_then_later_turns_append():
     mgr = SessionManager(FakeBackend(_ok_gen_factory()))
     inst, sess = _make_session(mgr)
-    mgr._backend.static_state = "STATIC"
+    # the persona-static restore (a seat's head fork; a blob until 2026-12-11)
+    mgr._backend.restore_session_static = lambda inst: inst.load_state("STATIC")
 
     _drive(mgr)
     assert inst.load_calls == ["STATIC"], "turn 0 must establish the static prefix"
@@ -444,7 +444,8 @@ def test_a_degenerate_turn_dirties_the_kv_and_forces_one_replay():
 
     mgr = SessionManager(FakeBackend(_ok_gen_factory()))
     inst, sess = _make_session(mgr)
-    mgr._backend.static_state = "STATIC"
+    # the persona-static restore (a seat's head fork; a blob until 2026-12-11)
+    mgr._backend.restore_session_static = lambda inst: inst.load_state("STATIC")
     _drive(mgr)  # turn 0 — clean
     inst.n_tokens = 128
 

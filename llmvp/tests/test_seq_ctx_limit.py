@@ -102,8 +102,9 @@ class TestSeqCtxLimit:
 
 class TestClampSites:
     """The helper is only useful if every _n_ctx establishment site uses it.
-    Source-order guards, because three of the four sites need a real model to
-    integration-test and a silent revert at any one re-opens the blind spot."""
+    Source-order guards, because the sites need a real model to
+    integration-test and a silent revert at any one re-opens the blind spot.
+    (The pool's slot and refresh sites went with pool mode on 2026-12-11.)"""
 
     def _src(self):
         import inspect
@@ -112,21 +113,9 @@ class TestClampSites:
 
         return inspect.getsource(mod)
 
-    def test_shared_instance_clamps(self):
-        src = self._src()
-        assert "_seq_lim = self._seq_ctx_limit(ctx, params)" in src
-        assert "min(c for c in (_base_ctx, _lim, _seq_lim) if c)" in src
-
-    def test_refresh_reclamps_from_the_rebuilt_context(self):
-        """A refresh can change seq geometry (the un-fragment path rebuilds
-        with n_seq_max=1 through here) — a stale _n_ctx re-opens the hole."""
-        src = self._src()
-        assert "_seq_lim = self._seq_ctx_limit(inst._ctx, inst.context_params)" in src
-
     def test_primary_is_clamped_too(self):
-        """The primary IS pool slot 0 and upstream Llama set its _n_ctx to the
-        TOTAL allocation — before this, a session pinned to slot 0 on a
-        fragmented context had no guard at all."""
+        """Upstream Llama set the primary's _n_ctx to the TOTAL allocation —
+        before this, a session on a fragmented context had no guard at all."""
         src = self._src()
         assert (
             "_p._n_ctx = min(c for c in (int(_p._n_ctx), _lim, _seq_lim) if c)" in src

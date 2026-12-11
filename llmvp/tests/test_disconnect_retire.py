@@ -9,9 +9,9 @@ never LEARNED of the disconnect.
 The fix polls ``request.is_disconnected()`` and cancels the work task, landing
 the cancellation in machinery that already exists (shielded ``agen.aclose()`` →
 bridge ``closed`` → ``_retire_abandoned``). Scoping is deliberate and each
-boundary has a test: batched-only (a pool worker thread cannot be cancelled —
-cancelling the awaiter would release the generation guard while the thread
-still decodes), and absent-info stands down (direct-call tests, older shims).
+boundary has a test: a backend that cannot be had stands down, and absent-info
+stands down (direct-call tests, older shims). (It was batched-only until pool
+mode went, 2026-12-11: a pool worker thread could not be cancelled.)
 """
 
 from __future__ import annotations
@@ -38,29 +38,22 @@ class _Info:
         self.context = {"request": request}
 
 
-def _backend(mode="batched"):
-    class _B:
-        _decode_mode = mode
-
-    return _B()
-
-
 @pytest.fixture
 def batched(monkeypatch):
     import api.graphql_api as mod
 
     async def fake():
-        return _backend("batched")
+        return object()  # a live backend
 
     monkeypatch.setattr(mod, "_get_backend_for_mode", fake)
 
 
 @pytest.fixture
-def pool(monkeypatch):
+def no_backend(monkeypatch):
     import api.graphql_api as mod
 
     async def fake():
-        return _backend("pool")
+        raise RuntimeError("no backend (a swap in progress, a failed init)")
 
     monkeypatch.setattr(mod, "_get_backend_for_mode", fake)
 
@@ -95,24 +88,22 @@ async def test_fast_completion_returns_before_any_poll_matters(batched):
 
 
 @pytest.mark.asyncio
-async def test_pool_mode_stands_down(pool):
-    """A pool worker thread cannot be cancelled; cancelling the awaiter would
-    release the generation guard while the thread still decodes — the
-    instance-reuse hazard. Pool keeps run-to-completion until its generation
-    is routed through the closeable streaming path."""
+async def test_no_backend_stands_down(no_backend):
+    """Without a backend to have, the work runs as it is, unwatched (it was
+    the pool's stand-down: a worker thread could not be cancelled)."""
 
     async def work():
         # LONGER than one poll interval (2s), on purpose: a fast work item
         # finishes before the first poll either way, so it cannot distinguish
         # "watcher stood down" from "watcher active but never got a turn" —
-        # the mutant that watches pool mode survived on exactly that.
+        # the mutant that watched pool mode survived on exactly that.
         await asyncio.sleep(2.3)
         return "ran to completion"
 
     req = _Req(disconnect_after=0)  # would cancel on the FIRST poll if watched
     out = await _run_retiring_on_disconnect(_Info(req), work)
     assert out == "ran to completion"
-    assert req.polls == 0, "pool mode must not even start the watcher"
+    assert req.polls == 0, "no backend: the watcher must not even start"
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,11 @@ dedup — so on a flow-fork-enabled resident server the persona is in the token
 stream twice, while on a plain server it appears once because start_session
 ignores static_prefix.
 
+SINCE 2026-12-11 THE DUPLICATION CANNOT HAPPEN: the session flow-fork went
+with LLMVP's pool mode (the fork-drop plan's stage 3), so every server ignores
+static_prefix in a session and the persona is read once. The agent-side shape
+below is unchanged, and the tests keep it visible.
+
 Removing the duplication changes what four flows feed the model, mid-campaign,
 and no test covered it: MockEffects has recorded `_last_session_static_prefix`
 and `_last_session_flow_key` all along (agent/effects/mock.py:429) and NOTHING
@@ -82,23 +87,26 @@ def test_the_flow_key_is_keyed_on_the_persona_text(module, const):
     )
 
 
-def test_the_session_path_still_lacks_the_stateless_dedup():
-    """The asymmetry itself. If llmvp grows a strip here, this fails and the
-    duplication is gone — at which point this whole file should go too."""
+def test_no_session_path_renders_the_static_prefix():
+    """The asymmetry is gone with the session flow-fork (2026-12-11): it was
+    the one session path that rendered ``flow_static_prefix + prompt``, and
+    without a dedup the persona was read twice there. If a session path ever
+    renders the prefix again, the duplication is back: dedup it first."""
     sm = (
         Path(__file__).resolve().parent.parent / "llmvp" / "core" / "session_manager.py"
     ).read_text()
     tree = ast.parse(sm)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.AsyncFunctionDef) and (
-            node.name == "_resident_session_flow_fork"
-        ):
-            body = ast.get_source_segment(sm, node) or ""
-            assert "prompt = prompt[len(" not in body, (
-                "the session path now strips the duplicate — model input for "
-                "diagnose/classify/escalate/interact just changed; that is the "
-                "decision this file existed to keep visible"
-            )
-            assert "DUPLICATED" in body, "the probe warning was removed"
-            return
-    pytest.fail("_resident_session_flow_fork not found")
+    names = {
+        n.name
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    assert "_resident_session_flow_fork" not in names
+    reads = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Attribute)
+        and n.attr == "flow_static_prefix"
+        and isinstance(n.ctx, ast.Load)
+    ]
+    assert not reads, "a session path reads flow_static_prefix again"

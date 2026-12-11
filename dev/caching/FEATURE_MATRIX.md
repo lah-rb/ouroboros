@@ -13,6 +13,25 @@ measurement ledger) and `EXPERIMENT.md` (the pre-registered run).
 > concurrency was superseded: `memory_can_shift()` is a K-shift (RoPE) answer,
 > not a sequence-op one (`HYBRID.md` §2).
 
+> **ADDENDUM 2026-12-11: pool mode removed; S1 and S2 are gone.** Owner
+> ("fork drop as recommended", `fork_drop_plan.md` stage 3): every config runs
+> `decode_mode: batched` (the default; `pool` is refused by name), and a config
+> that names no strategy (nor states its flags) is refused, the strategies
+> listed. What only pool had went with it, none of it ported: the session
+> flow-fork, the prior-turn CoT strip (`strip_prior_reasoning` /
+> `resident_strip_reasoning`), turn rollback (`inference/turn_checkpoint.py`:
+> the answerless-turn drop, abandoned-turn repair without replay, rewind
+> without replay), the pool's cold snapshot rebuild, the save_state static
+> blob, n-gram speculation (`speculative`), JIT scaling
+> (`jit_concurrency_limit`, `scale_*`, `instance_idle_ttl`), slot personas and
+> a per-persona `n_ctx`, and the pool band layout (`inference/seq_layout.py`).
+> Their keys are refused at load with one line each (`core/config.py`
+> `REMOVED_POOL_KEYS`), as are `cache_strategy: replay | resident`. The code
+> that held them is at commit `abf35840` (`llmvp/inference/backends/llama_cpp_backend.py`,
+> `llmvp/inference/turn_checkpoint.py`, `llmvp/inference/seq_layout.py`,
+> `llmvp/core/session_manager.py`). §1–§2 below are updated; §3–§7 stay the
+> 2026-07-30 reading, where S1/S2 are history.
+
 `CORPUS.md` §3 answers "can mechanism A coexist with mechanism B". This document
 answers the operational question: **given a model, which features can it have,
 what does each one buy, and what does it cost.**
@@ -29,8 +48,8 @@ save_state splice was deleted 2026-07-30. That leaves:
 
 | | strategy | selected by | fleet |
 |---|---|---|---|
-| **S1** | pool + full_replay | `resident_seq_cache: false`, or requested and **refused** by `memory_can_shift()` | 4 models |
-| **S2** | pool + resident | `resident_seq_cache: true` + can_shift | 11 models |
+| ~~**S1**~~ | pool + full_replay — **REMOVED 2026-12-11** | was `resident_seq_cache: false`, or requested and **refused** by `memory_can_shift()` | — |
+| ~~**S2**~~ | pool + resident — **REMOVED 2026-12-11** | was `resident_seq_cache: true` + can_shift | — |
 | **S3** | batched + resident | `decode_mode: batched` (+ resident, swa_full, kv_unified) | 4 configs (production) |
 | **S4** *(2026-10-11)* | batched, hybrid profile + replay sessions | `cache_strategy: hybrid_batched` (`model.hybrid_batched`, kv_unified; resident OFF) | 2 production configs (box qwen3.5-9b, Mac qwen3-next); see `HYBRID.md` |
 | **S4w** *(2026-12-01)* | S4 on windowed sliding-window caches | `cache_strategy: windowed_batched` (S4's flags; the config states `swa_full: false`) | gemma-4-12b-3060 (+vl); see `dev/llama_bindings/RESULTS.md`, M3d |
@@ -55,8 +74,9 @@ the config.
 `kv_unified` is a modifier, not a strategy: under `false` the per-seq window is
 `n_ctx / n_seq_max`; under `true` there is no division. It is mandatory under S3.
 
-**Naming a strategy (2026-07-30).** A top-level `cache_strategy: replay |
-resident | batched` expands to the flags it stands for, so onboarding a model
+**Naming a strategy (2026-07-30).** A top-level `cache_strategy: batched |
+hybrid_batched | windowed_batched` (`replay` and `resident` until 2026-12-11)
+expands to the flags it stands for, so onboarding a model
 is one decision instead of four across two sections. It deliberately does NOT
 set `swa_full` — that is architecture-determined, and a strategy-level value
 would be wrong for half the fleet (glm/MLA and hy3/dense run resident with it
@@ -69,27 +89,31 @@ contradicts the strategy raises at load. `core/config.py:CACHE_STRATEGIES`.
 
 ✅ works · ⚠️ works with a caveat · ❌ refused loudly · 🔇 **silently no-ops**
 
-| feature | S1 pool+replay | S2 pool+resident | S3 batched+resident | knob (default) |
-|---|---|---|---|---|
-| Memoryful session | ⚠️ O(n²) re-prefill | ✅ flat | ✅ flat | `resident_seq_cache` (false) |
-| Snapshot capture | ⚠️ replay-mode only | ✅ | ✅ *(new 2026-07-30)* | `session_snapshot_max` (2) |
-| Snapshot HOT fork | ❌ | ✅ | ✅ *(new)* | ″ |
-| Snapshot COLD rebuild | ✅ re-prefill | ✅ re-prefill | ❌ **raises** | ″ |
-| Stateless flow cache | 🔇 fallback counter | ✅ | ✅ *(new)* | `flow_kv_cache` (false) |
-| Session flow-fork (turn 0) | ❌ | ✅ | 🔇 **force-disabled** | `resident_session_flow_fork` (**true**) |
-| Reasoning head-swap (all 3 forms) | ❌ inert | ✅ | ✅ | `reasoning_head_swap` (false) |
-<!-- head-swap gate, stated so nobody re-derives it: `_reasoning_head_swap and _resident_active` (llama_cpp_backend.py:2057). RESIDENT is the whole condition — there is NO swa_full term, so S2 keeps head-swap on every architecture including SWA ones. -->
-| CoT strip (`resident_strip_reasoning`) | ❌ skipped by design | ✅ | 🔇 **pool-only** | `resident_strip_reasoning` (false) |
-| Degenerate-turn purge | ✅ n/a (never entered history) | ✅ | ✅ | always armed |
-| Deep-session windowing | ❌ raises instead | ✅ | ✅ | knobless |
-| Persona heads (`personas`) | ✅ | ✅ | ✅ any seat, any persona | `personas` ({}) |
-| Slot personas (`slot_personas`) | ✅ | ✅ | 🔇 ignored (warns at load) | `slot_personas` (null) |
-| Speculative decoding | ✅ (but measured harmful) | ✅ | ❌ refused at load | `speculative` (false) |
-| Sampling overrides / degen retry | ✅ | ✅ | 🔇 **overrides dropped** | `degen_retry_enabled` (null=off) |
-| Context refresh / latch heal | ✅ | ⚠️ wipes resident KV | ⚠️ **guillotines snapshots** | `context_refresh_*` |
+| feature | S3 batched+resident (2026-12-11) | knob (default) |
+|---|---|---|
+| Memoryful session | ✅ flat | `resident_seq_cache` (false) |
+| Snapshot capture | ✅ | `session_snapshot_max` (2) |
+| Snapshot HOT fork | ✅ | ″ |
+| Snapshot COLD fork | ✅ replays with the session's first turn (2026-12-11; it raised) | ″ |
+| Stateless flow cache | ✅ | `flow_kv_cache` (false) |
+| Session flow-fork (turn 0) | ❌ **removed** with pool (it was force-disabled here) | — (`resident_session_flow_fork` refused by name) |
+| Reasoning head-swap (all 3 forms) | ✅ | `reasoning_head_swap` (false) |
+<!-- head-swap gate, stated so nobody re-derives it: `_reasoning_head_swap and _resident_active`. RESIDENT is the whole condition — there is NO swa_full term. -->
+| CoT strip | ❌ **removed** with pool (it was a no-op here): sessions keep prior reasoning | — (`strip_prior_reasoning`, `resident_strip_reasoning` refused by name) |
+| Degenerate-turn purge | ✅ | always armed |
+| Deep-session windowing | ✅ | knobless |
+| Persona heads (`personas`) | ✅ any seat, any persona | `personas` ({}) |
+| Slot personas | ❌ **removed** (refused by name; it was ignored here) | — |
+| Speculative decoding (n-gram) | ❌ **removed** (refused by name); DFlash is the drafter | `speculative_type` (null) |
+| Sampling overrides / degen retry | ✅ (2026-12-11; overrides were dropped) | `degen_retry_enabled` (null=off) |
+| Context refresh / latch heal | ⚠️ demotes snapshots to cold (a cold fork replays) | `context_refresh_*` |
 
-**The 🔇 column is the important one.** Five features are on by config and off in
-reality, four of them under S3 — which is the production shape. Three announce it
+*(The S1 / S2 columns, removed 2026-12-11, are in this file's history.)*
+
+**The 🔇 column was the important one** (2026-07-30; since 2026-12-11 the
+features it named are either working or removed and refused by name). Five
+features were on by config and off in reality, four of them under S3 — which
+is the production shape. Three announce it
 only at `log.debug`/`log.info` (`llama_cpp_backend.py:1077`, `:4372`, `:4665`), so
 at the default log level a config can claim a feature it never receives. That is
 the same failure class as the transient-files declaration drift: the record says

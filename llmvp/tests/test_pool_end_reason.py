@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import FakeGenLlama, make_pool_backend
+from conftest import FakeGenLlama, make_generate_backend
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def _run(backend, inst, *, max_tokens, prompt=(5, 6), stop_texts=None):
 
 
 def test_eog_stop_is_completed(eog):
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     inst = FakeGenLlama([7, 8, 0, 9])
     _run(backend, inst, max_tokens=100)
     assert inst._last_end_reason == "completed"
@@ -45,7 +45,7 @@ def test_eog_stop_is_completed(eog):
 
 
 def test_budget_stop_is_length_from_max_tokens(eog):
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     inst = FakeGenLlama([7] * 50)
     _run(backend, inst, max_tokens=5)
     assert inst._last_end_reason == "length"
@@ -55,7 +55,7 @@ def test_budget_stop_is_length_from_max_tokens(eog):
 
 def test_context_ceiling_is_length_with_context_cause(eog):
     # n_ctx 32, 20 already in KV + 2 prompt tokens -> 10 left of a 1000 ask.
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     inst = FakeGenLlama([7] * 50, n_tokens=20, n_ctx=32)
     _run(backend, inst, max_tokens=1000)
     assert inst._last_end_reason == "length"
@@ -65,7 +65,7 @@ def test_context_ceiling_is_length_with_context_cause(eog):
 
 
 def test_context_guard_leaves_no_stale_stash(eog):
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     inst = FakeGenLlama([7, 0])
     _run(backend, inst, max_tokens=100)
     assert inst._last_completion_tokens == [7]
@@ -80,7 +80,7 @@ def test_context_guard_leaves_no_stale_stash(eog):
 
 
 def test_fork_checkpoint_fifo_disabled_at_construction():
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     seen = {}
 
     class RecordingLlama:

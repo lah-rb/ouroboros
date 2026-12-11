@@ -36,9 +36,7 @@ def _backend() -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -66,7 +64,6 @@ def _backend() -> LlamaCppBackend:
         ),
     )
     be = LlamaCppBackend(config)
-    be._decode_mode = "batched"
     be._ready_event.set()
     return be
 
@@ -526,13 +523,10 @@ def test_reaper_never_reclaims_while_an_admission_gate_is_closed():
             await be._seat_reaper_sweep(strikes)
         assert be._pool_queue.qsize() == 0 and not strikes
         be._refresh_admission_gate.set()
-        be._scaling_gate.clear()  # a scaling op gates the same way
-        for _ in range(4):
-            await be._seat_reaper_sweep(strikes)
-        assert be._pool_queue.qsize() == 0
+        # (the pool's scaling gate gated the same way; it went with pool
+        # mode on 2026-12-11)
         # gates open, the lease still has no stream: a genuine leak is
         # reclaimed after the normal two strikes
-        be._scaling_gate.set()
         await be._seat_reaper_sweep(strikes)
         assert be._pool_queue.qsize() == 0
         await be._seat_reaper_sweep(strikes)

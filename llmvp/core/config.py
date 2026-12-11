@@ -69,7 +69,6 @@ class ModelConfig(_StrictSection):
     #                       In batched mode (kv_unified) it is the SHARED
     #                       pool across all streams and is bounded only by
     #                       wired memory (bytes/tok from the GGUF header).
-    #                       In pool mode it is per-instance.
     #   model_max_context = the MODEL max context: the trained per-stream
     #                       positional range (n_ctx_train). No single
     #                       stream — prompt, session, or window — may
@@ -246,16 +245,8 @@ class ModelConfig(_StrictSection):
     yarn_beta_fast: Optional[float] = None
     yarn_beta_slow: Optional[float] = None
     yarn_orig_ctx: Optional[int] = None
-    # Speculative decoding via the binding's native n-gram-map draft
-    # (LlamaNGramMapDecoding): O(1) incremental n-gram lookup over the live context,
-    # LOSSLESS (the target verifies every drafted token), zero extra model. Well-suited
-    # to the rewrite-heavy mining workload (prior file content is in-context -> long
-    # accepted drafts). Forces logits_all=True (extra prefill cost) — BENCHMARK before
-    # trusting it; speculative on a MoE under Metal can be net-negative. EAGLE-3 is
-    # unreachable from this binding (C++-only). The draft is per-instance (stateful).
-    speculative: bool = False
-    speculative_ngram_size: int = 3
-    speculative_num_pred: int = 10
+    # (The n-gram drafts -- speculative, speculative_ngram_size,
+    # speculative_num_pred -- went with pool mode on 2026-12-11: REMOVED_POOL_KEYS.)
     # DFlash speculative decoding — BATCHED ENGINE ONLY (2026-10-02). A drafter
     # model (arch `dflash`) reads the target's hidden states at a few layers and
     # proposes up to speculative_n_max tokens per stream per step in one
@@ -280,10 +271,9 @@ class ModelConfig(_StrictSection):
     # "fork": the JamePeng llama-cpp-python fork.
     # "auto" (THE DEFAULT since 2026-12-09, operator: "get everyone using
     # ouro_llama as the default"; it was "fork"): ouro wherever ouro serves
-    # the config, the fork where it does not. Ouro does not serve
-    # decode_mode pool (generation through the fork's Llama.generate was
-    # dropped, operator 2026-12-01; n-gram speculation is pool-only and went
-    # with it) or the handler vision path. The validator below replaces "auto" with
+    # the config, the fork where it does not. Ouro does not serve the
+    # handler vision path (nor did it serve decode_mode pool, removed on
+    # 2026-12-11). The validator below replaces "auto" with
     # the binding it resolved to, so every reader sees "ouro" or "fork", and
     # the boot log says which and why. Stating "ouro" on a config it cannot
     # serve is still refused. One binding per process.
@@ -424,22 +414,6 @@ class ModelConfig(_StrictSection):
         return v
 
     @model_validator(mode="after")
-    def _strip_spellings_agree(self):
-        # Two spellings of one policy: the legacy resident-only flag is an alias
-        # for strip_prior_reasoning. Both stated and different is a config that
-        # says two things — refuse it rather than pick one silently.
-        if (
-            self.strip_prior_reasoning is not None
-            and "resident_strip_reasoning" in self.model_fields_set
-            and bool(self.resident_strip_reasoning) != bool(self.strip_prior_reasoning)
-        ):
-            raise ValueError(
-                "resident_strip_reasoning and strip_prior_reasoning disagree — "
-                "state the policy once, as strip_prior_reasoning"
-            )
-        return self
-
-    @model_validator(mode="after")
     def _thinking_requires_availability(self):
         # An unavailable model cannot be "on": force the policy off so the
         # config cannot claim behavior the model cannot deliver.
@@ -537,56 +511,11 @@ class ModelConfig(_StrictSection):
     # the window the cache still holds (seq_pos_min <= pos - window + 1;
     # dev/llama_bindings/window_draft_cut_probe.py).
     hybrid_batched: bool = False
-    # In-place reasoning strip for RESIDENT memoryful sessions (Factor 4). When on
-    # (and resident_seq_cache is active and the model is a thinking family), each
-    # finished turn's analysis/CoT is dropped from the live KV via truncate-and-
-    # replay (memory_seq_rm + re-eval the clean final answer), so prior-turn CoT
-    # never accumulates — the harmony-compliant multi-turn form (keep prior
-    # answers, drop prior reasoning), and a large context-size reduction on deep
-    # thinking sessions. Skips truncated turns (no clean answer to replay). No-op
-    # for non-thinking families. Validated on gpt-oss (harmony).
-    # Now the legacy spelling of strip_prior_reasoning (below), which also
-    # covers full-replay sessions on hybrids via turn rollback.
-    resident_strip_reasoning: bool = False
-    # PRIOR-TURN REASONING STRIP, every session path (2026-09-22). None inherits
-    # resident_strip_reasoning (the older, resident-only spelling; setting both
-    # to different values is refused at load). True drops each finished turn's
-    # reasoning from the session's context and keeps its answer in the
-    # template's no-reasoning form. Resident sessions strip in place (tail rm +
-    # replay the answer); full-replay sessions on a hybrid/recurrent model strip
-    # by TURN ROLLBACK (inference/turn_checkpoint.py: restore the turn's
-    # recurrent checkpoint, replay the turn prompt + the answer) — never by
-    # re-prefilling the history. Inert on batched seats and on memories that
-    # refuse tail removal. Set it from the family's multi-turn convention
-    # (reference.yaml step 3c) or as an operator override recorded in the
-    # config header — qwen4exp's 2026-09-22 session walk reached 184k tokens by
-    # file 5 of 6 carrying every prior turn's thinking.
-    strip_prior_reasoning: Optional[bool] = None
-    # A turn that produced NO answer — a prefilled think that never closed (cut
-    # at the budget or the context ceiling) or a closed think with empty content
-    # — is rolled back out of a replay session's context instead of committed,
-    # where it would sit as a context-sized non-answer under every later turn.
-    # None = auto: on wherever turn rollback exists (backend turn_rollback mode
-    # partial/seq_rm); False keeps such turns.
-    drop_answerless_turns: Optional[bool] = None
-    # Resident SESSION flow-fork (OPT-IN, default off). When a memoryful session is
-    # started with a flow_key + static_prefix (an invariant per-flow preamble ABOVE
-    # the global static — e.g. per-agent role/tool framing), turn 0 forks the pinned
-    # [global static + flow head] resident seq onto the live session seq (BUILD once
-    # per instance, HIT after) so only the first user message prefills, instead of
-    # re-prefilling the preamble on every new session. Reuses the Phase 2 flow band
-    # (seqs [SEQ_FLOW_BASE, +flow_hot_set)); allocates it even when flow_kv_cache is
-    # off. Requires resident_seq_cache active (can_shift). Windowing then preserves
-    # the flow head (per-session static base), not just the global static. Turn-0
-    # win only (turns 1+ are already flat); valuable for high-churn short sessions
-    # with a large shared preamble. Validated bit-identical fork==fresh-prefill.
-    # Default ON: it is gated on resident_seq_cache being active (can_shift), and
-    # is a pure no-op unless the agent threads a flow_key + static_prefix into
-    # start_session — so it only activates where the resident cache is on AND the
-    # caller opts a session in. Reclaims the cross-session persona re-prefill
-    # (~15% of wall-clock on session-heavy runs). seq_cp only — no save_state, so
-    # the flow_kv_cache corruption class does not apply.
-    resident_session_flow_fork: bool = True
+    # (The prior-turn reasoning strip -- resident_strip_reasoning,
+    # strip_prior_reasoning --, the answerless-turn drop (drop_answerless_turns)
+    # and the session flow-fork (resident_session_flow_fork) went with pool mode
+    # on 2026-12-11: REMOVED_POOL_KEYS. Sessions keep prior reasoning, and a new
+    # session prefills its preamble, as every batched server already did.)
     # Semi-permanent session snapshots (the curator's ingest-once tier). A session
     # may pin its current KV under a key (sessionSnapshot mutation); later sessions
     # fork from it (SessionConfig.from_snapshot) paying ~zero prefill, until an
@@ -1001,20 +930,18 @@ class KnowledgeConfig(_StrictSection):
 
 
 class PersonaConfig(_StrictSection):
-    """One named static-head persona ("SOUL") for multi-persona pooling.
+    """One named static-head persona ("SOUL").
 
     A persona is a *static head*, not a config: family/stops/temperature stay
     global per-process; what differs is the persona text compiled into the
-    static token stream (and optionally the slot's context size). The pool
-    assigns personas to slots via ``resources.slot_personas`` — e.g. slot 0 =
-    the agent SOUL, slot 1 = a simulated-user SOUL (tau-bench dual-LLM).
+    static token stream. The batched engine pins every persona's head and any
+    seat serves any persona — e.g. the agent SOUL and a simulated-user SOUL
+    (tau-bench dual-LLM). (A per-persona n_ctx went with pool mode on
+    2026-12-11: REMOVED_POOL_KEYS.)
     """
 
     persona_file: Path  # the SOUL.md-equivalent source text
     tokens_bin: Path  # compiled static tokens for THIS persona (one bin each)
-    # Per-slot context size (the memory knob): a simulated user does not need
-    # the model's full n_ctx. None => the model's n_ctx.
-    n_ctx: Optional[int] = None
 
 
 class AppConfig(_StrictSection):
@@ -1078,18 +1005,16 @@ class ResourcesConfig(_StrictSection):
     #
     # The machinery is kept, not deleted: setting an explicit value still
     # pins the seat count, which is what you want for a controlled A/B, a
-    # latency-bounded workload, or pool mode.
+    # latency-bounded workload, or a single-stream server.
     max_concurrent_requests: Optional[int] = None
-    # Concurrency architecture. "pool" (default) = N independent contexts,
-    # one per slot — the proven production shape, but decode across contexts
-    # NEVER overlaps usefully on Metal (one shared MTLCommandQueue) and
-    # simultaneous submission trips the driver (see dev/archive/docs/CACHE_STATE.md).
-    # "batched" = ONE context, max_concurrent_requests working sequences,
-    # one llama_decode per step carrying a token per active stream — the
-    # llama-server slot pattern, the only aggregate-throughput shape on
-    # Metal. Batched requires resident_seq_cache + swa_full + kv_unified
-    # and a non-hybrid model (validated at load / at backend init).
-    decode_mode: str = "pool"
+    # Concurrency architecture: "batched", the only one since 2026-12-11 =
+    # ONE context, max_concurrent_requests working sequences, one llama_decode
+    # per step carrying a token per active stream — the llama-server slot
+    # pattern. Its memory profile is the cache strategy (cache_strategy:
+    # batched | hybrid_batched | windowed_batched), checked at load / at
+    # backend init. "pool" (N independent contexts, one per slot; the default
+    # until then) is refused by name (Config._refuse_pool_mode).
+    decode_mode: Literal["batched"] = "batched"
     # Max prompt tokens fed per step while other streams decode (prefill/
     # decode interleave). None => model.n_batch. Lower = snappier decode
     # latency for live streams while a long prompt joins; higher = faster
@@ -1107,29 +1032,10 @@ class ResourcesConfig(_StrictSection):
     # lies beyond its fork, so n_ctx is sized head + seats x (question +
     # answer budget) + slack. Default False: the counting every existing
     # deployment, and every scheduler reading free_cells, was tuned against.
-    # decode_mode batched only (the pool has one context per slot).
     count_shared_head_once: bool = False
-    jit_concurrency_limit: Optional[int] = None  # null = pre-allocate all at startup
-    # Persona assignment per pool slot (index = slot). Length must equal
-    # max_concurrent_requests when set. Names must exist in the root
-    # ``personas`` map (or be "default"). Absent => every slot carries the
-    # default persona (prompt.persona_file / knowledge.tokens_bin) — exactly
-    # the pre-persona behavior.
-    slot_personas: Optional[List[str]] = None
-    # Max seconds a request waits on the scaling gate (acquire + every
-    # generation start) while a JIT scale-up/down runs. Distinct from
-    # backend_timeout, which bounds the readiness wait, the slow-path
-    # queue wait, and the drain INSIDE scaling operations — a waiter
-    # must outlive drain + N warm-ups, so this is deliberately larger.
-    scale_wait_timeout: int = 600
-    # Min seconds a JIT instance must sit idle before the scaler may
-    # reap it (one instance per tick, LRU first). The real thrash
-    # protection — a recently-used instance can never be reaped.
-    instance_idle_ttl: int = 600
-    # Min seconds after a batch scale-up before the scaler may reap at
-    # all (belt-and-braces on top of instance_idle_ttl). Test configs
-    # lower this so reap cycles are observable in minutes, not hours.
-    scale_down_cooldown: int = 300
+    # (JIT scaling and slot personas -- jit_concurrency_limit, slot_personas,
+    # scale_wait_timeout, instance_idle_ttl, scale_down_cooldown -- went with
+    # pool mode on 2026-12-11: REMOVED_POOL_KEYS.)
 
 
 class ToolsConfig(_StrictSection):
@@ -1174,9 +1080,6 @@ class LoggingConfig(_StrictSection):
 # and decode clean (2026-07-26 ladder, 1->128, zero errors). NOT
 # LLAMA_MAX_SEQ-minus-bands — an untested width is not a default.
 DEFAULT_BATCHED_SEATS = 128
-# Pool mode allocates a FULL KV context per slot, so "uncapped" there would be
-# a memory bomb. Its safe default is a single slot.
-DEFAULT_POOL_SLOTS = 1
 
 
 def resolve_working_seats(resources) -> int:
@@ -1189,8 +1092,76 @@ def resolve_working_seats(resources) -> int:
     n = getattr(resources, "max_concurrent_requests", None)
     if n is not None:
         return n
-    mode = getattr(resources, "decode_mode", "pool")
-    return DEFAULT_BATCHED_SEATS if mode == "batched" else DEFAULT_POOL_SLOTS
+    return DEFAULT_BATCHED_SEATS
+
+
+# ── Pool decode mode: removed 2026-12-11, its keys refused by name ──────
+# The owner's decision ("fork drop as recommended", 2026-12-11): pool mode and
+# everything only it had went, nothing ported. For one cycle a config that
+# still states a pool-only key is REFUSED with a line naming the key and its
+# batched equivalent, rather than silently dropped or left to the generic
+# extra-field error. One table, one validator (Config._refuse_pool_mode);
+# drop both after the next cycle. (section, key) -> the batched equivalent, or
+# None where there is none; "personas.*" is any entry of the personas map.
+POOL_REMOVED_ON = "2026-12-11"
+_DFLASH = "model.speculative_type: dflash (the batched engine's drafter)"
+REMOVED_POOL_KEYS: Dict[tuple, Optional[str]] = {
+    ("model", "speculative"): _DFLASH,
+    ("model", "speculative_ngram_size"): _DFLASH,
+    ("model", "speculative_num_pred"): "model.speculative_n_max (with " + _DFLASH + ")",
+    ("model", "resident_session_flow_fork"): None,
+    ("model", "resident_strip_reasoning"): None,
+    ("model", "strip_prior_reasoning"): None,
+    ("model", "drop_answerless_turns"): None,
+    ("resources", "jit_concurrency_limit"): "resources.max_concurrent_requests",
+    ("resources", "slot_personas"): "the personas map (any seat serves any persona)",
+    ("resources", "scale_wait_timeout"): None,
+    ("resources", "instance_idle_ttl"): None,
+    ("resources", "scale_down_cooldown"): None,
+    ("personas.*", "n_ctx"): "model.n_ctx (a persona is a head in the one context)",
+}
+
+
+def _strategy_names() -> str:
+    """The cache strategies a config can name, for the refusal messages."""
+    return " | ".join(CACHE_STRATEGIES)
+
+
+def removed_pool_key_message(where: str, equivalent: Optional[str]) -> str:
+    """The one line a removed pool key is refused with."""
+    tail = (
+        f"the batched equivalent is {equivalent}"
+        if equivalent
+        else "there is no batched equivalent: remove the line"
+    )
+    return f"{where} went with pool mode on {POOL_REMOVED_ON}; {tail}"
+
+
+def pool_mode_refusals(data: Any) -> List[str]:
+    """Every refusal a raw config dict earns for pool mode: decode_mode 'pool'
+    and each removed key it states, one line each (empty when none)."""
+    if not isinstance(data, dict):
+        return []
+    lines: List[str] = []
+    resources = data.get("resources")
+    if isinstance(resources, dict) and resources.get("decode_mode") == "pool":
+        lines.append(
+            f"decode_mode 'pool' was removed ({POOL_REMOVED_ON}); use cache_strategy "
+            f"{_strategy_names()} — see dev/caching/FEATURE_MATRIX.md"
+        )
+    for (section, key), equivalent in REMOVED_POOL_KEYS.items():
+        if section == "personas.*":
+            personas = data.get("personas")
+            for name, entry in (personas or {}).items():
+                if isinstance(entry, dict) and key in entry:
+                    lines.append(
+                        removed_pool_key_message(f"personas.{name}.{key}", equivalent)
+                    )
+            continue
+        block = data.get(section)
+        if isinstance(block, dict) and key in block:
+            lines.append(removed_pool_key_message(f"{section}.{key}", equivalent))
+    return lines
 
 
 class Config(_StrictSection):
@@ -1225,22 +1196,26 @@ class Config(_StrictSection):
         # parity.py, slot_sweep.py, the dev probes: `Config(**raw)`).
         return _drop_doc_only_keys(data)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_pool_mode(cls, data):
+        # Pool decode mode was removed on 2026-12-11: its value and its keys
+        # are refused by name (REMOVED_POOL_KEYS), one line each.
+        lines = pool_mode_refusals(data)
+        if lines:
+            raise ValueError("\n".join(lines))
+        return data
+
     @model_validator(mode="after")
     def _validate_head_images(self) -> "Config":
         """knowledge.images evaluates images into the pinned head: it needs a
-        projector, and the batched engine's pin (the pool's warmup does not
-        carry images)."""
+        projector (the batched engine's pin evaluates them)."""
         if not self.knowledge.images:
             return self
         if not self.model.mmproj_path:
             raise ValueError(
                 "knowledge.images: true needs model.mmproj_path (the projector "
                 "that reads the images)"
-            )
-        if self.resources.decode_mode != "batched":
-            raise ValueError(
-                "knowledge.images: true needs resources.decode_mode: batched "
-                "(images are evaluated into the batched engine's pinned heads)"
             )
         return self
 
@@ -1252,87 +1227,33 @@ class Config(_StrictSection):
         and forks persona heads via memory_seq_cp — that machinery is only
         sound with the resident cache active, and on SWA models only with
         swa_full + kv_unified (the same invariants resident_seq_cache
-        already documents). Speculative drafts are per-Llama-instance and
-        seq-0-coupled in the binding — incompatible by construction.
-        Hybrid/recurrent rejection happens at backend init (architecture
-        is unknowable from config).
+        already documents). Hybrid/recurrent rejection happens at backend
+        init (architecture is unknowable from config).
+
+        No strategy is implied (2026-12-11): a config that names no cache
+        strategy (nor states its flags) is refused, the strategies listed.
         """
-        mode = self.resources.decode_mode
-        if mode not in ("pool", "batched"):
+        # A hybrid in the restricted profile needs ONE context whose
+        # sequences share cells (kv_unified) — not the resident stack: its
+        # sessions full-replay, and swa_full means nothing to recurrent state.
+        required = (
+            ("kv_unified",)
+            if self.model.hybrid_batched
+            else ("resident_seq_cache", "swa_full", "kv_unified")
+        )
+        missing = [flag for flag in required if not getattr(self.model, flag)]
+        if missing:
             raise ValueError(
-                f"resources.decode_mode must be 'pool' or 'batched', got {mode!r}"
-            )
-        if mode == "pool" and self.working_seats > 4:
-            # The alternating pool allocates ONE FULL llama context (weights-
-            # shared, KV-independent) per concurrent slot. High concurrency is
-            # the batched engine's job; a big pool is a memory bomb — the
-            # 2026-07-24 system crash was decode_mode silently defaulting to
-            # "pool" (key misplaced under model:) with max_concurrent 32:
-            # 32 x 16GB KV contexts at n_ctx 262144 wired the machine to
-            # death mid-allocation. Fail at load, name the fix.
-            raise ValueError(
-                f"decode_mode 'pool' with max_concurrent_requests="
-                f"{self.working_seats}: the alternating "
-                f"pool allocates a full KV context PER SLOT (> 4 is almost "
-                f"certainly a misconfiguration — use decode_mode 'batched' "
-                f"for high concurrency, or drop max_concurrent_requests)"
-            )
-        if (
-            mode == "pool"
-            and str(self.model.split_mode or "none").lower() == "tensor"
-            and self.working_seats > 1
-        ):
-            # TENSOR SPLIT HOLDS ONE CONTEXT PER MODEL. llama.cpp's tensor-
-            # parallel ("meta") backend aborts the process building a second
-            # context on the same model — GGML_ASSERT(meta_buf_ctx->bufs[i]) in
-            # ggml-backend-meta.cpp, measured 2026-09-29 on qwen3.8-27b at
-            # 2 x 131072 with ~13 GB free a card, so it is not memory. The pool
-            # allocates a context PER SEAT; the batched engine serves every
-            # stream from one, which is why tensor-split muse runs 8 seats.
-            raise ValueError(
-                f"split_mode 'tensor' holds ONE llama context per model, and "
-                f"decode_mode 'pool' with max_concurrent_requests="
-                f"{self.working_seats} builds one per seat (llama.cpp aborts on "
-                f"the second: GGML_ASSERT in ggml-backend-meta). Use one seat, "
-                f"decode_mode 'batched', or split_mode 'layer'."
-            )
-        if self.model.hybrid_batched and mode != "batched":
-            raise ValueError(
-                "model.hybrid_batched only applies to decode_mode 'batched' "
-                f"(got {mode!r}) — remove it or switch the decode mode"
-            )
-        if mode == "batched":
-            # A hybrid in the restricted profile needs ONE context whose
-            # sequences share cells (kv_unified) — not the resident stack: its
-            # sessions full-replay, and swa_full means nothing to recurrent state.
-            required = (
-                ("kv_unified",)
-                if self.model.hybrid_batched
-                else ("resident_seq_cache", "swa_full", "kv_unified")
-            )
-            missing = [flag for flag in required if not getattr(self.model, flag)]
-            if missing:
-                raise ValueError(
-                    "decode_mode 'batched' requires model."
-                    + " + model.".join(missing)
-                    + (
-                        " (hybrid batched: one context, shared cells)"
-                        if self.model.hybrid_batched
-                        else " (resident single-context seq machinery)"
-                    )
+                "decode_mode 'batched' requires model."
+                + " + model.".join(missing)
+                + (
+                    " (hybrid batched: one context, shared cells)"
+                    if self.model.hybrid_batched
+                    else " (resident single-context seq machinery)"
                 )
-            if self.model.speculative:
-                raise ValueError(
-                    "decode_mode 'batched' is incompatible with model.speculative "
-                    "(the binding's draft state is per-instance and seq-0-coupled); "
-                    "use model.speculative_type: dflash"
-                )
-            if self.resources.slot_personas is not None:
-                logging.getLogger(__name__).warning(
-                    "decode_mode 'batched' ignores resources.slot_personas — "
-                    "every persona in `personas` is warmed as a pinned head and "
-                    "any seat can serve any persona"
-                )
+                + f" — name a cache_strategy: {_strategy_names()} "
+                "(dev/caching/FEATURE_MATRIX.md §1)"
+            )
         if self.model.n_ubatch is not None and not (
             1 <= self.model.n_ubatch <= self.model.n_batch
         ):
@@ -1355,14 +1276,8 @@ class Config(_StrictSection):
         )
         if self.model.llama_backend == "auto":
             # ouro wherever it serves the config; the reason is kept for the
-            # boot log (the choice is not a line in the config). N-gram
-            # speculation, the third thing ouro lacks, is pool-only: the
-            # batched check above already refused it.
-            why = (
-                "decode_mode pool"
-                if mode != "batched"
-                else "the handler vision path" if handler_vision else ""
-            )
+            # boot log (the choice is not a line in the config).
+            why = "the handler vision path" if handler_vision else ""
             self.model.llama_backend = "fork" if why else "ouro"
             self._binding_note = (
                 f"by default: ouro_llama does not serve {why}" if why else "by default"
@@ -1370,18 +1285,6 @@ class Config(_StrictSection):
         else:
             self._binding_note = "stated in the config"
         if self.model.llama_backend == "ouro":
-            if mode != "batched":
-                raise ValueError(
-                    "model.llama_backend 'ouro' serves decode_mode 'batched' only "
-                    "(pool mode's generation runs on the fork's Llama.generate, a "
-                    "path the ouro bindings dropped); leave llama_backend unset "
-                    "(a pool config then runs on the fork) or state 'fork'"
-                )
-            if self.model.speculative:
-                raise ValueError(
-                    "model.llama_backend 'ouro' has no n-gram speculation "
-                    "(model.speculative); it was dropped"
-                )
             if handler_vision:
                 raise ValueError(
                     "model.vision_path 'handler' is the fork's chat-handler path; "
@@ -1408,11 +1311,6 @@ class Config(_StrictSection):
                 raise ValueError(
                     f"model.speculative_type {self.model.speculative_type!r} is not "
                     "supported (only 'dflash')"
-                )
-            if self.resources.decode_mode != "batched":
-                raise ValueError(
-                    "model.speculative_type 'dflash' requires decode_mode 'batched' "
-                    "(the drafter mirrors the batched engine's single context)"
                 )
             if not self.model.speculative_draft_model:
                 raise ValueError(
@@ -1524,29 +1422,11 @@ class Config(_StrictSection):
     # Uncapped default for batched mode: the highest width MEASURED to
     # allocate and decode clean (2026-07-26). Not LLAMA_MAX_SEQ (256) minus
     # bands — untested widths are not defaults.
-    # Pool mode allocates a FULL KV context per slot, so "uncapped" there
-    # would be a memory bomb; its safe default is a single slot.
 
     @property
     def working_seats(self) -> int:
         """Effective concurrent-request width, resolving the optional cap."""
         return resolve_working_seats(self.resources)
-
-    def slot_persona_names(self) -> List[str]:
-        """Persona name per pool slot, validated. Absent slot_personas =>
-        every slot is "default" (pre-persona behavior)."""
-        n = self.working_seats
-        names = self.resources.slot_personas
-        if names is None:
-            return ["default"] * n
-        if len(names) != n:
-            raise ValueError(
-                f"resources.slot_personas has {len(names)} entries but "
-                f"max_concurrent_requests={n} — they must match"
-            )
-        for name in names:
-            self.resolve_persona(name)  # raises on unknown
-        return list(names)
 
 
 # --------------------------------------------------------------------
@@ -2160,7 +2040,8 @@ def export_config(
 
 
 # --------------------------------------------------------------------
-# cache_strategy — one key for the deployable shapes (S1-S3; S4 hybrid_batched, 2026-10-11)
+# cache_strategy — one key for the deployable shapes (S3 batched; S4 hybrid_batched, 2026-10-11;
+# S4w windowed_batched, 2026-12-01. S1/S2, the pool shapes, went with pool mode on 2026-12-11)
 # --------------------------------------------------------------------
 #
 # WHY (2026-07-30, from dev/caching/FEATURE_MATRIX.md): there are only THREE
@@ -2184,24 +2065,11 @@ def export_config(
 # health (`sessionStrategy` / `sessionCanShift`), never from this key.
 
 CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
-    # S1 — the architecture-forced fallback. O(n^2) per session, and the only
-    # shape available to models the can_shift gate refuses.
-    "replay": {
-        "model": {"resident_seq_cache": False, "session_full_replay": True},
-        "resources": {"decode_mode": "pool"},
-    },
-    # S2 — the optimum for any model that supports it: every feature available.
-    "resident": {
-        "model": {
-            "resident_seq_cache": True,
-            "session_full_replay": True,
-            "kv_unified": True,
-        },
-        "resources": {"decode_mode": "pool"},
-    },
-    # S3 — concurrency, bought by forfeiting the session flow-fork and the CoT
-    # strip (sampling overrides and cold snapshots work since 2026-12-11; a
-    # cold snapshot replays with the session's first turn).
+    # (S1 "replay" and S2 "resident" were the pool strategies; removed with
+    # pool mode on 2026-12-11, refused by name: REMOVED_CACHE_STRATEGIES.)
+    # S3 — the attention-model shape (sampling overrides and cold snapshots
+    # work since 2026-12-11; a cold snapshot replays with the session's first
+    # turn).
     "batched": {
         "model": {
             "resident_seq_cache": True,
@@ -2239,6 +2107,13 @@ CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
     },
 }
 
+# The pool strategies, refused by name for one cycle (see REMOVED_POOL_KEYS):
+# name -> its batched equivalent.
+REMOVED_CACHE_STRATEGIES: dict[str, str] = {
+    "replay": "hybrid_batched (full replay; windowed_batched on windowed caches)",
+    "resident": "batched",
+}
+
 
 def expand_cache_strategy(raw: dict) -> list[str]:
     """Expand a top-level `cache_strategy:` into the flags it stands for.
@@ -2252,6 +2127,13 @@ def expand_cache_strategy(raw: dict) -> list[str]:
     name = raw.pop("cache_strategy", None)
     if name is None:
         return []
+    if name in REMOVED_CACHE_STRATEGIES:
+        raise ValueError(
+            removed_pool_key_message(
+                f"cache_strategy {name!r}",
+                f"cache_strategy {REMOVED_CACHE_STRATEGIES[name]}",
+            )
+        )
     if name not in CACHE_STRATEGIES:
         raise ValueError(
             f"cache_strategy {name!r} is not one of "
@@ -2510,13 +2392,3 @@ except Exception:  # pragma: no cover
         "⚠️ Configuration initialization deferred. "
         "Call core.config.init_config() explicitly."
     )
-
-
-def strip_prior_reasoning_effective(model_cfg: Any) -> bool:
-    """The prior-turn reasoning strip policy, resolved across its two
-    spellings (strip_prior_reasoning, else the legacy resident_strip_reasoning).
-    Duck-typed so backend/test doubles without the new field keep working."""
-    v = getattr(model_cfg, "strip_prior_reasoning", None)
-    if v is None:
-        v = getattr(model_cfg, "resident_strip_reasoning", False)
-    return bool(v)

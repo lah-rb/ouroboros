@@ -82,7 +82,7 @@ model:
   # memory class): rollback + strip bit-identical to the inline path at
   # 2k/30k/100k. Verify on this model with the rollback probe before leaning on
   # it: dev/cache_strategy_stress.py --mode rollback.
-  strip_prior_reasoning: true
+  # strip_prior_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # Re-prefill sessions from history (robust default; avoids the deep-session
   # save_state overflow). Sound for any model.
   session_full_replay: true
@@ -124,7 +124,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-  jit_concurrency_limit: null
 
 tools:
   enabled: false

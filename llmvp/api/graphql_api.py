@@ -791,9 +791,9 @@ class SessionConfig:
     """Configuration for a new memoryful session."""
 
     ttl_seconds: Optional[int] = strawberry.field(default=300)
-    # Resident session flow-fork (model.resident_session_flow_fork): pin an invariant
-    # per-flow preamble (static_prefix) above the global static and fork it onto the
-    # live seq at turn 0, keyed by flow_cache_key. Ignored unless the flag is on.
+    # Accepted and recorded on the session; the session flow-fork that read them
+    # (pin static_prefix above the global static, keyed by flow_cache_key) went
+    # with pool mode on 2026-12-11.
     flow_cache_key: Optional[str] = strawberry.field(default=None)
     static_prefix: Optional[str] = strawberry.field(default=None)
     # Fork this session from a pinned semi-permanent snapshot (sessionSnapshot
@@ -931,16 +931,12 @@ async def _run_retiring_on_disconnect(info, coro_factory):
     ``agen.aclose()`` → the bridge's ``closed`` flag → the engine's
     ``_retire_abandoned`` at the next decode step.
 
-    SCOPED TO BATCHED, DELIBERATELY. On the pool path the generation runs in
-    a worker thread (``run_in_threadpool(generate_sync)``): a thread cannot be
-    cancelled, so cancelling the awaiting task would release the generation
-    guard while the thread still decodes on the instance — the exact
-    instance-reuse hazard the streaming path's close-before-release exists to
-    prevent. Pool non-streaming therefore keeps today's run-to-completion
-    behaviour until its generation is routed through the closeable streaming
-    path. Session turns are excluded on purpose too: cancelling mid-turn
-    mutates live session KV, and an abandoned session is already reaped by
-    TTL.
+    It applies to every backend there is since pool mode went (2026-12-11);
+    it was scoped to batched because the pool generated in a worker thread
+    that cannot be cancelled. A backend that cannot be had runs the work
+    without polling. Session turns are excluded on purpose: cancelling
+    mid-turn mutates live session KV, and an abandoned session is already
+    reaped by TTL.
     """
     try:
         http_request = info.context.get("request")
@@ -948,7 +944,7 @@ async def _run_retiring_on_disconnect(info, coro_factory):
         http_request = None
     try:
         backend = await _get_backend_for_mode()
-        batched = getattr(backend, "_decode_mode", "") == "batched"
+        batched = backend is not None
     except Exception:  # noqa: BLE001
         batched = False
     if http_request is None or not batched:
@@ -984,8 +980,9 @@ async def _run_retiring_on_disconnect(info, coro_factory):
 
 
 async def _get_backend_for_mode():
-    """The live backend, for reading decode_mode. Separate helper so tests can
-    monkeypatch it without touching core.inference's private accessor."""
+    """The live backend (the disconnect poll runs only when there is one).
+    Separate helper so tests can monkeypatch it without touching
+    core.inference's private accessor."""
     from core.inference import _get_backend
 
     return await _get_backend()

@@ -195,7 +195,7 @@ model:
   # scraper workflow too, and low-impact either way, since the curate
   # path is overwhelmingly stateless turns and never requests a
   # reasoning level (so the head-swap is inert for this workload).
-  resident_strip_reasoning: true
+  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   reasoning_head_swap: true
 
   # ── DFLASH SPECULATIVE DECODING (operator ruling 2026-10-02) ──────────

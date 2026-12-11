@@ -133,7 +133,6 @@ knowledge:
 resources:
   decode_mode: batched
   cpu_threads: 15
-  jit_concurrency_limit: null
 tools:
   enabled: false
   max_iterations: 3

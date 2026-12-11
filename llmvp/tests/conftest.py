@@ -25,22 +25,21 @@ import pytest
 from core.config import Config, get_config, set_config
 from inference import llama_compat
 
-#: What decode_mode "batched" needs on the model (core/config.py's validator).
+#: What decode_mode "batched" needs on the model (core/config.py's validator):
+#: cache_strategy batched's flags.
 BATCHED_MODEL_FLAGS = {"resident_seq_cache": True, "swa_full": True, "kv_unified": True}
 
 
 def make_config(
-    decode_mode: str = "batched",
     model_extra: dict | None = None,
     resources_extra: dict | None = None,
     generation_extra: dict | None = None,
 ) -> Config:
     """Minimal valid Config with targeted overrides per section.
 
-    Batched by default, with the resident stack batched needs (``model_extra``
-    overrides it). A test that wants pool says ``decode_mode="pool"``; pool is
-    still the schema's default until the fork-drop plan's stage 3 removes it."""
-    stack = BATCHED_MODEL_FLAGS if decode_mode == "batched" else {}
+    Batched (the only decode mode since 2026-12-11), with the resident stack
+    batched needs (``model_extra`` overrides it)."""
+    stack = BATCHED_MODEL_FLAGS
     return Config.model_validate(
         {
             "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
@@ -61,7 +60,6 @@ def make_config(
             "resources": {
                 "cpu_threads": 1,
                 "max_concurrent_requests": 2,
-                "decode_mode": decode_mode,
                 **(resources_extra or {}),
             },
             "logging": {"enabled": False},
@@ -143,7 +141,8 @@ def make_instance(n_tokens: int = 8, n_ctx: int = 4096, can_shift: bool = True):
 
 
 class FakeGenLlama:
-    """Pool-instance double whose ``generate`` mirrors the binding's order.
+    """Private-context double (the path generate_stream_sync drives) whose
+    ``generate`` mirrors the binding's order.
 
     The binding's ``Llama.generate`` evaluates the prompt, then for each
     sampled token YIELDS it and evaluates it only when the consumer RESUMES
@@ -296,12 +295,13 @@ class HybridLlama(FakeGenLlama):
         self.n_tokens = 0
 
 
-def make_pool_backend(config=None):
+def make_generate_backend(config=None):
     """A real ``LlamaCppBackend`` that never loads a model — for driving
-    ``generate_stream_sync`` against a ``FakeGenLlama``."""
+    ``generate_stream_sync`` (the private vision path's generation) against a
+    ``FakeGenLlama``."""
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
-    backend = LlamaCppBackend(config or make_config("pool"))
+    backend = LlamaCppBackend(config or make_config())
     backend._resident_static_len = 0
     # initialize() opens the readiness gate; generation_guard waits on it.
     backend._ready_event.set()
@@ -493,15 +493,12 @@ def ouro_test_binding(request, monkeypatch):
 # ── the fork guard ────────────────────────────────────────────────────
 #
 # A test (or the collection of a test file) that imports llama_cpp fails, and
-# its report names it. The two files below still test the fork itself; stages
-# 3 and 4 of the fork-drop plan delete them, and this guard then has no
-# exceptions. Between their tests the fork's modules are held out of
+# its report names it. The file below still tests the fork itself; stage 4 of
+# the fork-drop plan deletes it, and this guard then has no exceptions. Between their tests the fork's modules are held out of
 # sys.modules (the same objects go back in for each of their tests), so an
 # import anywhere else is still seen.
 
-_FORK_ALLOWED = frozenset(
-    {"test_pool_shared_instance.py", "test_dflash_drafter_metadata.py"}
-)
+_FORK_ALLOWED = frozenset({"test_dflash_drafter_metadata.py"})
 _held_fork: dict = {}
 
 

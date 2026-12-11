@@ -27,9 +27,11 @@ def test_health_read_does_not_probe_the_live_context():
 def test_every_build_and_rebuild_site_caches_the_value():
     src = inspect.getsource(B)
     # each _seq_ctx_limit( call on a real context is followed by a cache write
-    assert (
-        src.count("_n_ctx_seq = _seq_lim") >= 3
-    ), "build, rebuild and primary-clamp sites must all cache _n_ctx_seq"
+    # (the pool's slot build and refresh sites went with pool mode on
+    # 2026-12-11; the primary clamp is the one left, and the private vision
+    # context caches its own window)
+    assert "_p._n_ctx_seq = _seq_lim" in src, "the primary clamp caches it"
+    assert "inst._n_ctx_seq = n_ctx" in src, "so does a private vision context"
 
 
 def test_cached_read_survives_a_torn_down_context():

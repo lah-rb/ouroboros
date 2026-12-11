@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import types
 
-from conftest import make_pool_backend
+from conftest import make_generate_backend
 from core.config import load_named_config
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 
@@ -38,7 +38,7 @@ def test_a_config_value_is_passed_through():
 def test_a_config_that_sets_the_knob_constructs():
     """The overnight failure: Python rejects the call itself, so a recording
     stand-in for Llama sees it exactly as the real class would."""
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     backend.config.model.ctx_checkpoints = 4
     seen = {}
 

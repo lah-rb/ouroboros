@@ -32,6 +32,11 @@ def _config_dict(name: str, family: str = "chatml", gguf: str = "/tmp/x.gguf"):
             "n_gpu_layers": -1,
             "seed": -1,
             "verbose": False,
+            # cache_strategy batched's flags (no strategy is implied since
+            # pool mode was removed, 2026-12-11)
+            "resident_seq_cache": True,
+            "swa_full": True,
+            "kv_unified": True,
         },
         "prompt": {},
         "generation": {"max_tokens_default": 111 if family == "chatml" else 222},

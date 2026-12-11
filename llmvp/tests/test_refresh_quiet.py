@@ -22,9 +22,7 @@ def _backend(quiet_s=0.0, interval=75, seconds=1800) -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(

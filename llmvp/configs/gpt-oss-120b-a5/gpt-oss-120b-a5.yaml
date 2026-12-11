@@ -92,7 +92,7 @@ model:
   # harmony's own docs say prior CoT is DROPPED after a final-channel
   # message — the convention this strip was BUILT for, yet this config ran
   # resident sessions with raw CoT kept. Conformant now.
-  resident_strip_reasoning: true
+  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # Per-request reasoning HEAD-SWAP: pin low/high system heads (medium=SEQ_STATIC)
   # and fork the requested level onto the live seq at turn 0. Lets deep_search
   # condense run at LOW reasoning without a restart. Gated on resident + harmony.
@@ -129,7 +129,6 @@ resources:
   decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
-  jit_concurrency_limit: null  
 
 tools:
   enabled: false

@@ -241,23 +241,21 @@ a comment. Anchors: gpt-oss ~2KB/tok/layer (KV-lean by design); gemma-4
 death on 128GB). Boot any NEW serving shape under a memguard probe
 (wired-memory sampler + kill ceiling), never bare.
 
-**2. Substrate decision tree (measured, 2026-07-24):**
-- *Plain transformer, KV-lean* (gpt-oss): `decode_mode: batched` — the only
-  arrangement with real aggregate scaling (60→93 tok/s at 1→4 streams,
-  32-slot admission). This is the special case, not the norm.
-- *Everything else*: **batched @ n=1 is the default** (single shared
-  context, no alternation tax). Hybrids (GDN/recurrent — qwen3.6 line) are
-  REFUSED by the batched engine and get the plain single context. Do NOT
-  reach for the alternating pool for throughput: it time-slices one GPU —
-  decode floors at single-stream rate (~20 tok/s for the 27-31B dense
-  class) while per-call effective throughput craters to ~2.5 tok/s under
-  queueing + full-replay re-prefill on every slot switch (visible as a
-  20↔120W power sawtooth). The pool buys admission concurrency only, and a
-  load-time guard refuses pool with max_concurrent > 4.
-- *KV-fat transformers* (gemma-4): batched only at the swa_full-legal
-  context ceiling — and check the fan-out fits the pool budget (a 30-worker
-  fan-out starved a 48k pool into a terminal wedge). Full native context
-  requires pool mode with default (pruned) SWA — which forfeits batching.
+**2. Substrate decision tree (measured 2026-07-24; pool mode removed
+2026-12-11, so every model runs the batched engine and the choice is its
+cache strategy):**
+- *Plain transformer, KV-lean* (gpt-oss): `cache_strategy: batched` — real
+  aggregate scaling (60→93 tok/s at 1→4 streams, 32-slot admission).
+- *Hybrids* (GDN/recurrent — the qwen3.5/3.6/3.8 lines, qwen3-next):
+  `cache_strategy: hybrid_batched`, the restricted profile
+  (`dev/caching/HYBRID.md` §4).
+- *KV-fat transformers* (gemma-4): `cache_strategy: batched` only at the
+  swa_full-legal context ceiling — and check the fan-out fits the pool budget
+  (a 30-worker fan-out starved a 48k pool into a terminal wedge). Full native
+  context needs the windowed caches: `cache_strategy: windowed_batched`
+  (`swa_full: false`; whole-seq ops only).
+- One seat (`max_concurrent_requests: 1`) is a single-stream server; unset is
+  128 seats.
 
 **3. Match the workload to the substrate.** Swarm code-assembly pays twice:
 seams at merge (every blind-panel decisive defect) and a serial repair tail

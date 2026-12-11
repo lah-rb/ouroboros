@@ -121,6 +121,7 @@ def test_config_integration():
             "n_gpu_layers": -1,
             "seed": -1,
             "verbose": False,
+            "swa_full": True,  # architecture's, never a strategy's
         },
         "prompt": {
             "persona_file": "./knowledge/SOUL.md",
@@ -131,6 +132,7 @@ def test_config_integration():
             "token_limit": 31000,
         },
         "resources": {"cpu_threads": 4, "max_concurrent_requests": 4},
+        "cache_strategy": "batched",
         "logging": {"enabled": False, "directory": "./logs"},
     }
 
@@ -896,32 +898,6 @@ def test_olmo_rendering_matches_gguf_template():
     )
 
 
-def test_pool_mode_rejects_high_concurrency():
-    """The alternating pool allocates a full KV context per slot; the
-    2026-07-24 crash was decode_mode silently defaulting to 'pool' with
-    max_concurrent 32 (32 x 16GB contexts). Must fail at load."""
-    import pytest as _pytest
-
-    from core.config import load_config
-    from pathlib import Path
-    import tempfile
-    import yaml as _yaml
-
-    from core.config import resolve_config_path
-
-    base = _yaml.safe_load(resolve_config_path("gpt-oss-120b-a5").read_text())
-    base["resources"]["max_concurrent_requests"] = 32
-    base["resources"]["decode_mode"] = "pool"
-    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
-        _yaml.dump(base, f)
-        p = Path(f.name)
-    try:
-        with _pytest.raises(ValueError, match="PER SLOT"):
-            load_config(p)
-    finally:
-        p.unlink()
-
-
 def _load_variant(name: str, **edits):
     """Load configs/<name>.yaml with dotted-key edits applied, via a temp file."""
     from core.config import load_config
@@ -944,31 +920,10 @@ def _load_variant(name: str, **edits):
         p.unlink()
 
 
-def test_tensor_split_refuses_a_multi_seat_pool():
-    """split_mode tensor holds ONE llama context per model: llama.cpp aborts
-    building a second (GGML_ASSERT in ggml-backend-meta, 2026-09-29, not
-    memory). A pool builds one per seat, so 2 seats must fail at load."""
-    import pytest as _pytest
-
-    with _pytest.raises(ValueError, match="(?i)one llama context per model"):
-        _load_variant(
-            "gpt-oss-120b-a5",
-            model__split_mode="tensor",
-            resources__decode_mode="pool",
-            resources__max_concurrent_requests=2,
-        )
-
-
-def test_tensor_split_allows_one_pool_seat_and_the_batched_engine():
-    """One pool seat is one context; the batched engine is one context for
-    every stream (tensor-split muse runs 8 seats this way)."""
-    one = _load_variant(
-        "gpt-oss-120b-a5",
-        model__split_mode="tensor",
-        resources__decode_mode="pool",
-        resources__max_concurrent_requests=1,
-    )
-    assert one.model.split_mode == "tensor"
+def test_tensor_split_allows_the_batched_engine():
+    """The batched engine is one context for every stream (tensor-split muse
+    runs 8 seats this way). (A pool built a context per seat and was refused
+    on tensor split past one seat; pool mode went 2026-12-11.)"""
     many = _load_variant(
         "gpt-oss-120b-a5",
         model__split_mode="tensor",
@@ -978,10 +933,9 @@ def test_tensor_split_allows_one_pool_seat_and_the_batched_engine():
     assert many.working_seats == 8
 
 
-def test_backend_refuses_a_second_context_on_tensor_split(monkeypatch):
+def test_backend_refuses_a_second_context_on_tensor_split():
     """The runtime guard: raise (one failed request) before llama.cpp's
     assert aborts the server (every request dies)."""
-    import sys
     import types
 
     import pytest as _pytest
@@ -994,43 +948,26 @@ def test_backend_refuses_a_second_context_on_tensor_split(monkeypatch):
     )
     with _pytest.raises(RuntimeError, match="one llama context per model"):
         be._create_vision_instance(object())
-    # A pool seat (pool only, and the fork's: the fork-drop plan's stage 3
-    # removes it) imports the fork's internals before it refuses; a stand-in
-    # module keeps the fork itself out of the suite.
-    fork = types.ModuleType("llama_cpp")
-    fork.internals = types.ModuleType("llama_cpp.internals")
-    monkeypatch.setitem(sys.modules, "llama_cpp", fork)
-    with _pytest.raises(RuntimeError, match="a pool seat"):
-        be._create_shared_instance(object())
     be.config.model.split_mode = "layer"
     be._refuse_second_context_on_tensor_split("anything")  # no-op off tensor
 
 
-def test_max_concurrent_requests_is_optional_and_defaults_by_mode():
+def test_max_concurrent_requests_is_optional_and_defaults_to_128_seats():
     """Uncapped by default as of 2026-07-26. Seats were measured nearly free
     (128 streams = ~2.7% of a 393k pool, ladder clean 1->128), so a fixed
     admission cap does no useful work — the real limiter is pool cells. The
-    old default of 32 cost ~40% of achievable throughput.
-
-    Pool mode is NOT uncapped: it allocates a full KV context per slot, which
-    is how the 2026-07-24 machine crash happened.
+    old default of 32 cost ~40% of achievable throughput. (Pool mode's
+    default of one slot went with pool mode on 2026-12-11.)
     """
     from types import SimpleNamespace
 
-    from core.config import (
-        DEFAULT_BATCHED_SEATS,
-        DEFAULT_POOL_SLOTS,
-        resolve_working_seats,
-    )
+    from core.config import DEFAULT_BATCHED_SEATS, resolve_working_seats
 
-    batched = SimpleNamespace(max_concurrent_requests=None, decode_mode="batched")
-    assert resolve_working_seats(batched) == DEFAULT_BATCHED_SEATS == 128
-
-    pool = SimpleNamespace(max_concurrent_requests=None, decode_mode="pool")
-    assert resolve_working_seats(pool) == DEFAULT_POOL_SLOTS == 1
+    unset = SimpleNamespace(max_concurrent_requests=None)
+    assert resolve_working_seats(unset) == DEFAULT_BATCHED_SEATS == 128
 
     # an explicit value still pins the width — the machinery is kept
-    pinned = SimpleNamespace(max_concurrent_requests=3, decode_mode="batched")
+    pinned = SimpleNamespace(max_concurrent_requests=3)
     assert resolve_working_seats(pinned) == 3
 
 

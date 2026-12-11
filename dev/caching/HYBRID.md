@@ -174,7 +174,8 @@ noise, not state damage.
 (`core/config.py:CACHE_STRATEGIES`.)
 
 Validation at load:
-- the flag requires batched and kv_unified;
+- the flag requires kv_unified (batched is the only decode mode since
+  2026-12-11, when pool mode was removed);
 - it takes a DFlash drafter (since 2026-11-29; see the engine table);
 - a hybrid without the flag still refuses batched;
 - the flag on a non-hybrid is refused (`llama_cpp_backend.py`, initialize).
@@ -213,17 +214,18 @@ was fixed in the same commit.
 | Memoryful session | ⚠️ flat while the seat holds; full replay after a scrub |
 | Snapshot capture / fork | ❌ no band allocated (otherwise unexercised) |
 | Stateless flow cache | ❌ refused (a flow pin is a partial cp) |
-| Session flow-fork | ❌ |
+| Session flow-fork | ❌ (removed with pool mode, 2026-12-11) |
 | Reasoning head-swap | ❌ forced off. Not needed by gate families; see §6 for head-dial ones |
-| CoT strip | 🔇 none: prior turns' thinking stays in the seat (§6) |
+| CoT strip | ❌ none: prior turns' thinking stays in the seat (§6); the strip and the turn rollback it ran on were removed with pool mode, 2026-12-11 |
 | Degenerate-turn purge | ✅ refork or scrub |
 | Deep-session windowing | ❌ refused |
 | Persona heads | ✅ (a whole-seq fork) |
-| Speculative decoding | ❌ refused at load |
-| Sampling overrides | 🔇 as S3 |
+| Speculative decoding | n-gram: removed (refused by name); DFlash with a rollback ring, see the engine table |
+| Sampling overrides | ✅ as S3 (since 2026-12-11) |
 
 **Verification.**
-- `dev/hybrid_batched_e2e.py`, 0.8B on CPU [M]:
+- `dev/hybrid_batched_e2e.py`, 0.8B on CPU [M] (its pool arm cannot run since
+  pool mode was removed, 2026-12-11):
   - pool(1) == batched(1), token for token;
   - 3 concurrent identical streams are identical to each other (they differ
     from W=1 at a near tie, which is batch-composition noise);

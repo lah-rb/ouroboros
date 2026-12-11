@@ -35,9 +35,7 @@ from tests.test_batched_engine import (
 # ── config ────────────────────────────────────────────────────────────
 
 
-def test_hybrid_batched_needs_batched_and_shared_cells_only():
-    with pytest.raises(ValueError, match="only applies to decode_mode 'batched'"):
-        Config.model_validate(_cfg("pool", {"hybrid_batched": True}))
+def test_hybrid_batched_needs_shared_cells_only():
     with pytest.raises(ValueError, match="kv_unified"):
         Config.model_validate(_cfg("batched", {"hybrid_batched": True}, stack=False))
     # not the resident stack: sessions full-replay, swa_full is meaningless here
@@ -361,17 +359,15 @@ def _backend(hybrid: bool):
 
     config = SimpleNamespace(
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=4,
-                                  jit_concurrency_limit=None, scale_wait_timeout=0.5,
-                                  instance_idle_ttl=0.1),
+                                  scale_wait_timeout=0.5),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(resident_seq_cache=True, session_snapshot_max=2,
                               session_full_replay=True, flow_kv_cache=True, flow_kv_cache_max=4,
-                              resident_session_flow_fork=False, reasoning_head_swap=False,
+                              reasoning_head_swap=False,
                               hybrid_batched=hybrid),
         personas={},
     )  # fmt: skip
     b = LlamaCppBackend(config)
-    b._decode_mode = "batched"
     b._pool_size = 4
     b._snap_registry = OrderedDict()
     return b

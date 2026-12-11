@@ -44,6 +44,11 @@ def _base(gguf: str, mmproj: str, **model_extra) -> dict:
             "n_gpu_layers": -1,
             "seed": -1,
             "verbose": False,
+            # cache_strategy batched's flags (no strategy is implied since
+            # pool mode was removed, 2026-12-11)
+            "resident_seq_cache": True,
+            "swa_full": True,
+            "kv_unified": True,
             **model_extra,
         },
         "prompt": {},

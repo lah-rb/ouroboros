@@ -2,19 +2,19 @@
 
 The curator's ingest-once tier: session_snapshot pins a session's KV
 under a key (surviving session end/TTL), start_session(from_snapshot=)
-forks from it, purge_snapshot frees it. Backend tests drive the REAL
-seq-op methods against a recording fake context; manager tests pin the
-lifecycle wiring (turn_count seeding, replay fallback, windowing
-forbid, refresh demotion to cold).
+forks from it, purge_snapshot frees it. Manager tests pin the lifecycle
+wiring (turn_count seeding, replay fallback, windowing forbid); the
+backend's registry tests (replay entries, the stale sweep, the refresh
+decision) run on the real backend. The pool's per-instance seq-op tests
+(capture, hot fork, cold rebuild, capacity) went with pool mode on
+2026-12-11; the batched band's are in test_batched_snapshots.py.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
 import core.session_manager as sm
@@ -23,46 +23,20 @@ from core.session_manager import (
     SessionSnapshotOverflow,
     SessionState,
 )
-from inference.backends.llama_cpp_backend import (
-    SEQ_FLOW_BASE,
-    SEQ_WORKING,
-    SNAP_GEN_RESERVE,
-    LlamaCppBackend,
-)
+from inference.backends.llama_cpp_backend import LlamaCppBackend
 
-# ── backend-level: real seq-op methods, recording fake context ────────
-
-
-class RecordingCtx:
-    def __init__(self):
-        self.ops: list[tuple] = []
-
-    def memory_seq_rm(self, seq, p0, p1):
-        self.ops.append(("rm", seq, p0, p1))
-
-    def memory_seq_cp(self, src, dst, p0, p1):
-        self.ops.append(("cp", src, dst, p0, p1))
-
-    def memory_seq_add(self, seq, p0, p1, delta):
-        self.ops.append(("add", seq, p0, p1, delta))
+# ── backend-level: the registry ───────────────────────────────────────
 
 
 def _make_backend(snapshot_max=2, flow_band=False) -> LlamaCppBackend:
     config = SimpleNamespace(
-        resources=SimpleNamespace(
-            cpu_threads=1,
-            max_concurrent_requests=1,
-            jit_concurrency_limit=None,
-            scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
-        ),
+        resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             resident_seq_cache=True,
             session_snapshot_max=snapshot_max,
             flow_kv_cache=flow_band,
             flow_kv_cache_max=4,
-            resident_session_flow_fork=False,
         ),
     )
     backend = LlamaCppBackend(config)
@@ -72,102 +46,10 @@ def _make_backend(snapshot_max=2, flow_band=False) -> LlamaCppBackend:
     return backend
 
 
-def _make_inst(n_tokens=8, n_ctx=SNAP_GEN_RESERVE + 2000):
-    inst = SimpleNamespace(
-        _ctx=RecordingCtx(),
-        input_ids=np.zeros(n_ctx, dtype=np.intc),
-        n_tokens=n_tokens,
-        _n_ctx=n_ctx,
-        _snap_seqs=OrderedDict(),
-        _flow_seqs=OrderedDict(),
-    )
-    seed = [11, 12, 13, 40, 41, 42, 43, 44][:n_tokens]
-    inst.input_ids[: len(seed)] = np.array(seed, dtype=np.intc)
-    inst.eval_calls = []
-    inst.eval = lambda toks: (
-        inst.eval_calls.append(list(toks)),
-        setattr(inst, "n_tokens", inst.n_tokens + len(toks)),
-    )
-    return inst
-
-
-def test_snapshot_capture_pins_seq_and_records_tokens():
-    backend = _make_backend()
-    inst = _make_inst()
-    info = backend.snapshot_working_seq(inst, "paper:x")
-    assert info == {"tokens": 8, "resident": True}
-    # Band starts right after SEQ_STATIC when no flow band is allocated.
-    assert inst._snap_seqs["paper:x"] == SEQ_FLOW_BASE
-    assert ("cp", SEQ_WORKING, SEQ_FLOW_BASE, -1, -1) in inst._ctx.ops
-    entry = backend._snap_registry["paper:x"]
-    assert entry["dyn_tokens"] == [40, 41, 42, 43, 44]  # post-static stream
-    assert entry["static_len"] == 3
-
-
-def test_snapshot_band_sits_above_flow_band():
-    backend = _make_backend(flow_band=True)
-    inst = _make_inst()
-    backend.snapshot_working_seq(inst, "k")
-    assert inst._snap_seqs["k"] == SEQ_FLOW_BASE + 4  # flow_kv_cache_max=4
-
-
-def test_snapshot_capacity_and_duplicate_rejected():
-    backend = _make_backend(snapshot_max=1)
-    inst = _make_inst()
-    backend._all_instances = [inst]  # purge sweeps registered instances
-    backend.snapshot_working_seq(inst, "a")
-    with pytest.raises(RuntimeError, match="already exists"):
-        backend.snapshot_working_seq(inst, "a")
-    with pytest.raises(RuntimeError, match="capacity"):
-        backend.snapshot_working_seq(inst, "b")
-    # Purge frees the slot for reuse.
-    assert backend.purge_snapshot("a") is True
-    backend.snapshot_working_seq(inst, "b")
-
-
-def test_snapshot_context_budget_rejected():
-    backend = _make_backend()
-    inst = _make_inst()
-    backend.snapshot_working_seq(inst, "a")
-    # Second capture would push pinned + candidate + reserve past n_ctx.
-    inst2 = _make_inst(n_tokens=1995)
-    inst2._snap_seqs = inst._snap_seqs
-    with pytest.raises(RuntimeError, match="context budget"):
-        backend.snapshot_working_seq(inst2, "b")
-
-
-def test_fork_hot_restores_stream():
-    backend = _make_backend()
-    inst = _make_inst()
-    backend.snapshot_working_seq(inst, "k")
-    inst.n_tokens = 3  # simulate a later acquire (static only)
-    got = backend.fork_snapshot_seq(inst, "k")
-    assert got == 8
-    assert inst.n_tokens == 8
-    assert list(inst.input_ids[:8]) == [11, 12, 13, 40, 41, 42, 43, 44]
-    ops = inst._ctx.ops
-    assert ("rm", SEQ_WORKING, 0, -1) in ops
-    assert ("cp", SEQ_FLOW_BASE, SEQ_WORKING, -1, -1) in ops
-
-
-def test_fork_cold_miss_returns_none_then_rebuild_reprefills_and_repins():
-    backend = _make_backend()
-    inst = _make_inst()
-    backend.snapshot_working_seq(inst, "k")
-
-    fresh = _make_inst(n_tokens=0)  # refreshed context: no hot pins
-    assert backend.fork_snapshot_seq(fresh, "k") is None
-    n = backend.rebuild_snapshot_cold(fresh, "k")
-    assert n == 8
-    assert fresh.eval_calls == [[40, 41, 42, 43, 44]]  # dynamic tail only
-    assert fresh._snap_seqs["k"] == SEQ_FLOW_BASE  # re-pinned hot
-    assert backend._h_snapshot_rebuilds == 1
-
-
 def test_fork_unknown_key_raises():
     backend = _make_backend()
     with pytest.raises(KeyError):
-        backend.fork_snapshot_seq(_make_inst(), "nope")
+        backend.fork_snapshot_seq(SimpleNamespace(seq=0), "nope")
 
 
 def test_replay_registration_is_cold_only():
@@ -175,8 +57,6 @@ def test_replay_registration_is_cold_only():
     backend._resident_active = False
     info = backend.register_replay_snapshot("r", [7, 8, 9])
     assert info == {"tokens": 3, "resident": False}
-    with pytest.raises(RuntimeError, match="resident cache inactive"):
-        backend.snapshot_working_seq(_make_inst(), "x")
     listing = backend.list_snapshots()
     assert listing[0]["key"] == "r" and listing[0]["resident"] is False
 
@@ -191,7 +71,6 @@ class FakeSnapBackend:
         self._resident_active = resident
         self._snap_registry: dict = {}
         self.fork_calls: list = []
-        self.rebuild_calls: list = []
         self.purged: list = []
 
     async def acquire_instance(self):
@@ -222,10 +101,6 @@ class FakeSnapBackend:
 
     def fork_snapshot_seq(self, inst, key):
         self.fork_calls.append(key)
-        return 5
-
-    def rebuild_snapshot_cold(self, inst, key):
-        self.rebuild_calls.append(key)
         return 5
 
     def purge_snapshot(self, key):
@@ -342,7 +217,6 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
     class _Model:
         family = "chatml"
         session_full_replay = True
-        resident_strip_reasoning = False
 
     monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
     monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
@@ -353,7 +227,6 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
     class _Backend:
         _resident_active = True
         _resident_static_len = 3
-        _session_flow_fork = False
         # Phase 2a: the manager reads config from its backend.
         config = SimpleNamespace(model=_Model(), generation=None)
 
@@ -431,12 +304,12 @@ def test_opportunistic_refresh_requires_idle(monkeypatch):
 
 
 def test_stale_snapshot_sweep_purges_old_entries(monkeypatch):
+    # Ported 2026-12-11 from pinned pool captures to registry entries: the
+    # sweep reads the registry alone.
     backend = _make_backend()
-    inst = _make_inst()
-    backend._all_instances = [inst]
-    backend.snapshot_working_seq(inst, "old")
+    backend.register_replay_snapshot("old", [40, 41])
     backend._snap_registry["old"]["created_at"] -= 10_000
-    backend.snapshot_working_seq(inst, "fresh")
+    backend.register_replay_snapshot("fresh", [40, 41])
     swept = backend.sweep_stale_snapshots(7200)
     assert swept == 1
     assert "old" not in backend._snap_registry
@@ -453,32 +326,6 @@ def test_replay_registry_count_cap():
 
     with _pytest.raises(RuntimeError, match="registry at capacity"):
         backend.register_replay_snapshot("overflow", [1, 2])
-
-
-def test_refresh_demotion_clears_resident_flag_and_rebuild_restores_it():
-    backend = _make_backend()
-    inst = _make_inst()
-    backend.snapshot_working_seq(inst, "k")
-    assert backend._snap_registry["k"]["resident"] is True
-    # Simulate the refresh demotion path's flag clear.
-    for key in inst._snap_seqs:
-        backend._snap_registry[key]["resident"] = False
-    inst._snap_seqs.clear()
-    fresh = _make_inst(n_tokens=0)
-    assert backend.fork_snapshot_seq(fresh, "k") is None  # cold
-    backend.rebuild_snapshot_cold(fresh, "k")
-    assert backend._snap_registry["k"]["resident"] is True  # re-pinned = hot
-
-
-def test_capacity_counts_live_pins_not_registry_flags():
-    backend = _make_backend(snapshot_max=2)
-    inst = _make_inst()
-    backend.snapshot_working_seq(inst, "a")
-    # Registry says resident, but a fresh instance has NO live pins —
-    # stale flags must not consume the budget on it.
-    fresh = _make_inst(n_tokens=1990)  # near the budget if 'a' counted
-    backend.snapshot_working_seq(fresh, "b")  # would raise if stale-counted
-    assert "b" in backend._snap_registry
 
 
 def test_end_session_pushes_terminal_event():

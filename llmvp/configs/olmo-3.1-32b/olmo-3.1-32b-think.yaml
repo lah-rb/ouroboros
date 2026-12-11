@@ -29,7 +29,7 @@ model:
   # chat_template has NO reasoning/reasoning_content handling at all — an
   # assistant history turn is its content and nothing else — so a
   # reasoning-free history is the only shape the model was trained on.
-  resident_strip_reasoning: true
+  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # dedicated think variant — dial-less, always thinks
   thinking_available: true
   thinking: "on"

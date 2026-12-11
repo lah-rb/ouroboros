@@ -9,6 +9,12 @@
 # remap; both adaptive arms rendered padding). Artifact flaws: mid-fight heal
 # attacked instead, persistence import fell back to a silent no-op + degraded
 # parser. Expect headroom with thinking ON.
+# 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork;
+# fork_drop_plan 3.2): the schema default (pool, S2) -> cache_strategy
+# batched (S3), one seat (max_concurrent_requests 1, below), n_ctx
+# unchanged. Measurements above were taken in pool. UNVERIFIED.
+cache_strategy: batched
+
 app:
   host: "0.0.0.0"
   port: 8008
@@ -95,7 +101,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-  jit_concurrency_limit: null
 
 tools:
   enabled: false

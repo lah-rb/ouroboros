@@ -24,10 +24,10 @@ uv run llmvp.py --backend
 uv run llmvp.py --rest --backend
 ```
 
-> **Note:** The `--backend` flag now polls the health endpoint and waits for the Llama pool to be fully warmed up before releasing the terminal. You will see:
+> **Note:** The `--backend` flag now polls the health endpoint and waits for the backend to be warmed up (every head pinned, the batched engine's seats idle) before releasing the terminal. `poolSize` in health is the seat count; since pool mode went (2026-12-11) there is one context, so the line counts 1. You will see:
 > ```
 > ✅ Server started in background (PID: 84271)
-> ✅ Llama pool ready (2 instances)
+> ✅ Llama pool ready (1 instance(s))
 > ```
 3. Test changes on live server
 4. Stop Server after testing

@@ -41,9 +41,7 @@ def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.5),
         model=SimpleNamespace(

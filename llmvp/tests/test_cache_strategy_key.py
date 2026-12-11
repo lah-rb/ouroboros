@@ -1,4 +1,6 @@
-"""`cache_strategy:` — one key for the three deployable shapes.
+"""`cache_strategy:` — one key for the deployable shapes (batched,
+hybrid_batched, windowed_batched; the pool shapes replay and resident went
+with pool mode on 2026-12-11 and are refused by name).
 
 Standing up a strategy meant getting four interacting flags right across two
 config sections, and every way of getting it wrong is SILENT. The 2026-07-30
@@ -23,27 +25,34 @@ from core.config import CACHE_STRATEGIES, expand_cache_strategy
 
 
 class TestExpansion:
-    def test_resident_sets_the_pool_shape(self):
-        raw = {"cache_strategy": "resident"}
+    def test_batched_sets_batched_decode(self):
+        raw = {"cache_strategy": "batched"}
         applied = expand_cache_strategy(raw)
+        assert raw["resources"]["decode_mode"] == "batched"
         assert raw["model"]["resident_seq_cache"] is True
         assert raw["model"]["session_full_replay"] is True
         assert raw["model"]["kv_unified"] is True
-        assert raw["resources"]["decode_mode"] == "pool"
         assert applied  # reported for the boot log
 
-    def test_batched_sets_batched_decode(self):
-        raw = {"cache_strategy": "batched"}
-        expand_cache_strategy(raw)
-        assert raw["resources"]["decode_mode"] == "batched"
-        assert raw["model"]["resident_seq_cache"] is True
-
-    def test_replay_is_the_explicit_fallback_shape(self):
-        raw = {"cache_strategy": "replay"}
+    def test_hybrid_batched_is_the_full_replay_shape(self):
+        raw = {"cache_strategy": "hybrid_batched"}
         expand_cache_strategy(raw)
         assert raw["model"]["resident_seq_cache"] is False
         assert raw["model"]["session_full_replay"] is True
-        assert raw["resources"]["decode_mode"] == "pool"
+        assert raw["model"]["hybrid_batched"] is True
+        assert raw["resources"]["decode_mode"] == "batched"
+
+    @pytest.mark.parametrize(
+        "name,equivalent",
+        [("resident", "batched"), ("replay", "hybrid_batched")],
+    )
+    def test_the_pool_strategies_are_refused_by_name(self, name, equivalent):
+        with pytest.raises(
+            ValueError,
+            match=f"cache_strategy '{name}' went with pool mode on 2026-12-11; "
+            f"the batched equivalent is cache_strategy {equivalent}",
+        ):
+            expand_cache_strategy({"cache_strategy": name})
 
     def test_the_fallback_is_armed_in_every_strategy(self):
         """session_full_replay is the catch for a can_shift denial, so no
@@ -66,7 +75,7 @@ class TestExpansion:
     def test_the_key_is_consumed(self):
         """Config has no such field — leaving it in the dict would fail
         construction."""
-        raw = {"cache_strategy": "resident"}
+        raw = {"cache_strategy": "batched"}
         expand_cache_strategy(raw)
         assert "cache_strategy" not in raw
 
@@ -86,7 +95,7 @@ class TestSwaFullIsNotStrategyDetermined:
 
     def test_an_mla_shaped_config_survives_expansion(self):
         """glm: resident + swa_full false. The expansion must not overwrite it."""
-        raw = {"cache_strategy": "resident", "model": {"swa_full": False}}
+        raw = {"cache_strategy": "batched", "model": {"swa_full": False}}
         expand_cache_strategy(raw)
         assert raw["model"]["swa_full"] is False
         assert raw["model"]["resident_seq_cache"] is True
@@ -94,12 +103,12 @@ class TestSwaFullIsNotStrategyDetermined:
 
 class TestTwoSourcesOfTruthAreRefused:
     def test_a_contradicting_flag_raises(self):
-        raw = {"cache_strategy": "resident", "model": {"resident_seq_cache": False}}
+        raw = {"cache_strategy": "batched", "model": {"resident_seq_cache": False}}
         with pytest.raises(ValueError, match="two sources of truth"):
             expand_cache_strategy(raw)
 
     def test_a_contradicting_decode_mode_raises(self):
-        raw = {"cache_strategy": "resident", "resources": {"decode_mode": "batched"}}
+        raw = {"cache_strategy": "hybrid_batched", "resources": {"decode_mode": "x"}}
         with pytest.raises(ValueError, match="two sources of truth"):
             expand_cache_strategy(raw)
 
@@ -111,7 +120,7 @@ class TestTwoSourcesOfTruthAreRefused:
 
     def test_restating_an_agreeing_flag_is_allowed(self):
         """Verbosity is not an error — only disagreement is."""
-        raw = {"cache_strategy": "resident", "model": {"resident_seq_cache": True}}
+        raw = {"cache_strategy": "batched", "model": {"resident_seq_cache": True}}
         expand_cache_strategy(raw)
         assert raw["model"]["resident_seq_cache"] is True
 
@@ -121,7 +130,7 @@ class TestTwoSourcesOfTruthAreRefused:
         debug'. Reporting a flag the config already stated makes the log claim
         authorship it does not have — and would hide which half of a
         half-written config the strategy supplied."""
-        raw = {"cache_strategy": "resident", "model": {"resident_seq_cache": True}}
+        raw = {"cache_strategy": "batched", "model": {"resident_seq_cache": True}}
         applied = expand_cache_strategy(raw)
         assert not any("resident_seq_cache" in a for a in applied), applied
         # ...while the ones it really did supply are still reported.
@@ -129,7 +138,7 @@ class TestTwoSourcesOfTruthAreRefused:
 
     def test_unrelated_keys_in_the_same_section_survive(self):
         raw = {
-            "cache_strategy": "resident",
+            "cache_strategy": "batched",
             "model": {"name": "m", "n_ctx": 4096},
             "resources": {"cpu_threads": 8},
         }
@@ -169,12 +178,6 @@ logging: {enabled: true, directory: ./logs}
         monkeypatch.setattr(cfgmod, "CONFIGS_DIR", tmp_path)
         return load_config(p)
 
-    def test_resident_loads_through_the_real_validators(self, tmp_path, monkeypatch):
-        c = self._load(tmp_path, monkeypatch, "resident")
-        assert c.model.resident_seq_cache is True
-        assert c.model.kv_unified is True
-        assert c.resources.decode_mode == "pool"
-
     def test_batched_satisfies_its_own_precondition_validator(
         self, tmp_path, monkeypatch
     ):
@@ -185,7 +188,12 @@ logging: {enabled: true, directory: ./logs}
         assert c.resources.decode_mode == "batched"
         assert c.model.resident_seq_cache is True
 
-    def test_replay_loads(self, tmp_path, monkeypatch):
-        c = self._load(tmp_path, monkeypatch, "replay")
+    def test_hybrid_batched_loads(self, tmp_path, monkeypatch):
+        c = self._load(tmp_path, monkeypatch, "hybrid_batched")
         assert c.model.resident_seq_cache is False
         assert c.model.session_full_replay is True
+        assert c.model.hybrid_batched is True
+
+    def test_a_pool_strategy_is_refused_at_load(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="went with pool mode on 2026-12-11"):
+            self._load(tmp_path, monkeypatch, "resident")

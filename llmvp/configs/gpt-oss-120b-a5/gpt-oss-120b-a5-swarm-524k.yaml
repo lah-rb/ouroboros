@@ -160,7 +160,6 @@ resources:
   # cells, enforced by the swarm pool-fit gate against estimated context.
   # Set an explicit value to pin the width for a controlled A/B or a
   # latency-bounded workload.
-  jit_concurrency_limit: null
 
 tools:
   enabled: false

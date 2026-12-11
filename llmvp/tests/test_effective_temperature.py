@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import FakeGenLlama, make_pool_backend
+from conftest import FakeGenLlama, make_generate_backend
 
 
 @pytest.fixture
@@ -32,23 +32,14 @@ def _run(backend, inst, temperature, **kw):
 
 
 def test_the_pool_loop_stashes_the_temperature_it_sampled_at(eog):
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     inst = FakeGenLlama([7, 0])
     _run(backend, inst, 0.7)
     assert inst._last_temperature == 0.7
 
 
-def test_a_sampling_override_is_what_gets_reported(eog):
-    """The degenerate-retry recipe re-drives a turn through sampling_overrides;
-    the response must report the override, not the requested value."""
-    backend = make_pool_backend()
-    inst = FakeGenLlama([7, 0])
-    _run(backend, inst, 0.3, sampling_overrides={"temp": 1.0})
-    assert inst._last_temperature == 1.0
-
-
 def test_a_failed_request_does_not_inherit_the_previous_temperature(eog):
-    backend = make_pool_backend()
+    backend = make_generate_backend()
     inst = FakeGenLlama([7, 0])
     _run(backend, inst, 0.9)
     inst._last_temperature = 0.9

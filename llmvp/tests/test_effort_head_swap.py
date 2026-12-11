@@ -111,7 +111,7 @@ def _backend(
     thinking="per_request",
     effort_points=None,
 ):
-    """A real LlamaCppBackend in batched mode over a HeadEngine (no model)."""
+    """A real LlamaCppBackend over a HeadEngine (no model)."""
     from formats.registry import clear_cache
 
     clear_cache()
@@ -119,10 +119,7 @@ def _backend(
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            decode_mode="batched",
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -137,7 +134,6 @@ def _backend(
         generation=_GENERATION,
     )
     b = LlamaCppBackend(config)
-    assert b._decode_mode == "batched"
     b._engine = HeadEngine(b, head_len)
     b._ready_event.set()
     return b
@@ -455,13 +451,11 @@ def _drive_session(monkeypatch, backend, seat, efforts):
     class _Backend:
         _resident_active = True
         _resident_static_len = len(STATIC)
-        _session_flow_fork = False
         _reasoning_head_swap = True
         config = SimpleNamespace(
             model=SimpleNamespace(
                 family="test",
                 session_full_replay=True,
-                resident_strip_reasoning=False,
             ),
             generation=None,
         )

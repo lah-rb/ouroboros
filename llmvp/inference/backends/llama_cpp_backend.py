@@ -2,14 +2,10 @@
 """
 Llama.cpp Backend Implementation
 
-Uses a shared-model architecture: model weights are loaded once
-and multiple inference contexts share them.  This drastically
-reduces memory usage for large models and avoids GPU memory
-bandwidth contention from duplicate weight reads.
-
-JIT pool scaling creates instances on-demand and tears them down
-when idle, keeping single-instance performance optimal during
-low-traffic periods and scaling up for concurrent load.
+One context serves every stream: the batched decode engine
+(inference/batched_engine.py) decodes N working sequences per step.
+Private vision contexts share the primary's weights. (Pool decode mode
+-- N contexts, JIT scaling -- was removed on 2026-12-11.)
 """
 
 import asyncio
@@ -20,13 +16,13 @@ import logging
 from core.config import resolve_working_seats
 import os
 import time
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from typing import Any, AsyncGenerator, Dict, Iterator, List, Optional, Tuple
 
 import anyio
 import numpy as np
 
-from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
+from starlette.concurrency import run_in_threadpool
 
 from .base import BaseBackend, BackendCapabilities
 from inference import chaos
@@ -43,35 +39,11 @@ from inference.token_pipeline import TokenPipeline, build_capture_meta
 
 log = logging.getLogger("llm-mvp")
 
-# Reserved seq ids for the resident in-context cache (config.model.resident_seq_cache).
-# Each pool context handles ONE working stream, so generation stays on seq 0 (where the
-# high-level Llama.generate()/eval() operate) — we reuse the existing generation machinery
-# verbatim. SEQ_STATIC holds the pristine static prefix, forked onto SEQ_WORKING per request.
-from inference.seq_layout import (  # noqa: E402 — single source of the pool band layout; sits below the llama_cpp import guard by design
-    SEQ_FLOW_BASE,
-    SEQ_STATIC,
-    SEQ_WORKING,
-    plan_pool_seq_map,
-)
-
-# Generation headroom a snapshot capture must leave free in the shared
-# n_ctx cell pool (capacity check in snapshot_working_seq).
-SNAP_GEN_RESERVE = 8192
-# Session snapshots occupy the band ABOVE the flow band:
-# [SEQ_FLOW_BASE + flow_hot_set, + session_snapshot_max). Own allocator —
-# snapshots are explicitly purged and capacity-rejected, never LRU-evicted,
-# so entangling them with the flow band's LRU would silently shrink it.
-
-
-def _p50_p95(samples) -> Dict[str, Optional[float]]:
-    """Median and 95th percentile of recent timings (None when empty)."""
-    vals = sorted(samples)
-    if not vals:
-        return {"p50": None, "p95": None}
-    return {
-        "p50": round(vals[len(vals) // 2], 2),
-        "p95": round(vals[min(len(vals) - 1, int(len(vals) * 0.95))], 2),
-    }
+# The seq a head is evaluated on before it is copied onto its band seq
+# (_pin_batched_heads): seq 0, idle at warmup and at a rebuild. Defined in
+# inference/seq_layout.py (the pool band layout) until that went with pool
+# mode on 2026-12-11.
+SEQ_WORKING = 0
 
 
 # The binding's automatic hybrid checkpoint FIFO (Llama(ctx_checkpoints=...)).
@@ -227,63 +199,22 @@ def _pool_cells(allocation: int, seq_window: int) -> int:
 
 class LlamaCppBackend(BaseBackend):
     """
-    Llama.cpp backend implementation using llama-cpp-python.
+    Llama.cpp backend implementation (the ouro_llama bindings, or the
+    llama-cpp-python fork until it is dropped).
 
-    Uses a **shared-model** pool strategy:
-
-    *   One primary ``Llama`` instance loads the model weights.
-    *   Additional pool slots create lightweight contexts that
-        reference the *same* model weights in memory, each with
-        its own KV-cache and mutable inference state.
-
-    This avoids duplicating ~15 GB+ of weights per pool slot,
-    keeping memory usage at:
-
-        1 × model_weights  +  N × kv_cache
-
-    instead of:
-
-        N × (model_weights + kv_cache)
-
-    Supports hybrid/recurrent models (e.g. Qwen3-Next) via state
-    snapshotting of the static context.
+    One primary ``Llama`` instance loads the model weights and owns the
+    ONE context the batched decode engine runs every seat on (ONE
+    context, N working seqs, one llama_decode per step — the
+    llama-server slot pattern; see inference/batched_engine.py). Private
+    vision contexts share the same weights. Hybrid/recurrent models run
+    the restricted profile (model.hybrid_batched).
     """
-
-    # LLMVP's own per-slot attributes, which a pool slot must not inherit from
-    # the primary it is shallow-copied from (_create_shared_instance): the
-    # slot's persona comes from its assignment, its static identity from its
-    # own warm-up, and a turn-checkpoint store is single-owner.
-    _SLOT_PRIVATE_ATTRS = (
-        "_persona",
-        "_static_len",
-        "_static_tokens",
-        "_turn_ckpt_store",
-    )
-
-    # How often the JIT scaler checks for idle instances to tear down.
-    # 60s (was 300): with one-per-tick LRU reaping gated on
-    # instance_idle_ttl, decay is gradual — one instance per minute,
-    # starting only after the idle TTL — instead of all-at-once.
-    _JIT_SCALER_INTERVAL: float = 60.0
-
-    # Minimum seconds after a scale-up before the scaler may tear down.
-    _JIT_COOLDOWN: float = 300.0
-
-    # After a scale-up aborts on drain timeout, suppress re-triggering
-    # for this long so acquirers fall back to the slow path instead of
-    # hammering the unsafe spawn.
-    _SCALE_UP_RETRY_BACKOFF: float = 30.0
 
     def __init__(self, config: Any):
         self._primary_instance: Any = None  # Owns the model weights
         self._pool_queue: Optional[asyncio.Queue] = None
         self._pool_size = resolve_working_seats(config.resources)
-        # Concurrency architecture: "pool" (N contexts) vs "batched" (ONE
-        # context, N working seqs, one llama_decode per step — the
-        # llama-server slot pattern). Config-gated; the pool path is not
-        # modified when "batched" is off. See inference/batched_engine.py.
-        self._decode_mode: str = getattr(config.resources, "decode_mode", "pool")
-        self._engine: Any = None  # BatchedEngine when _decode_mode=="batched"
+        self._engine: Any = None  # the BatchedEngine (initialize)
         # DFlash drafter (inference/speculative_dflash) when the config asks
         # for model.speculative_type: dflash; attached to the batched context.
         self._spec: Any = None
@@ -304,13 +235,6 @@ class LlamaCppBackend(BaseBackend):
         # Hybrid/recurrent model support
         self._is_hybrid = False
         self._swa_window = 0  # windowed sliding-window caches (initialize)
-        # Saved LlamaState per PERSONA after processing that persona's static
-        # tokens (multi-persona pooling: each pool slot may carry a different
-        # "SOUL"; states are only reused across same-persona slots).
-        self._static_states: Dict[str, Any] = {}
-        # Persona name per pool slot (resolved from config in initialize();
-        # ["default"] * pool_size when no slot_personas configured).
-        self._slot_personas: List[str] = ["default"] * self._pool_size
         # Idle-instance queues per persona. "default" aliases _pool_queue so
         # every legacy path keeps working; named personas get their own queue
         # and acquire_instance(persona=...) routes to it.
@@ -338,15 +262,10 @@ class LlamaCppBackend(BaseBackend):
         self._session_can_shift: Optional[bool] = None
         self._resident_static_len = 0
         self._resident_static_tokens: List[int] = []
-        # Phase 2: resident flow-prefix hot-set. When resident + flow_kv_cache, each
-        # flow's [global static + flow head] is pinned on a dedicated per-instance
-        # seq (band [SEQ_FLOW_BASE, SEQ_FLOW_BASE+flow_hot_set)) and forked onto seq 0
-        # per request — no save_state. Per-instance (KV is context-local).
+        # The stateless flow band's size (flow_kv_cache_max): each flow's
+        # [static + flow head] pinned on a band seq of the batched seq map.
         self._flow_hot_set = int(
             getattr(getattr(config, "model", None), "flow_kv_cache_max", 8) or 8
-        )
-        self._flow_resident = self._resident_requested and bool(
-            getattr(getattr(config, "model", None), "flow_kv_cache", False)
         )
         # Health/degradation counters (cumulative for the server's lifetime),
         # surfaced via get_health_status for long-run monitoring. Flow-cache
@@ -369,7 +288,7 @@ class LlamaCppBackend(BaseBackend):
         #
         # -3 has several causes and most of them heal: SWA-boundary corruption
         # on a pinned prefix, save_state churn, a one-off command-buffer
-        # failure. _heal_instance rebuilds the context, the latch clears, work
+        # failure. A context rebuild clears the latch, work
         # resumes. Killing on the FIRST -3 would take the server down for
         # conditions it currently recovers from.
         #
@@ -387,16 +306,6 @@ class LlamaCppBackend(BaseBackend):
         # (history-form-shadowed) <|return|>. Non-zero confirms the stop is doing
         # real work; a spike alongside short turns would flag premature firing.
         self._h_final_channel_stops = 0
-        # Per-turn rollback (inference/turn_checkpoint.py). The mode is resolved
-        # at load (_resolve_turn_rollback); "none" until then and on batched.
-        self._turn_rollback = "none"
-        self._h_turn_ckpt_saves = 0
-        self._h_turn_ckpt_restores = 0
-        self._h_turn_ckpt_failures = 0
-        self._turn_ckpt_ms: Dict[str, deque] = {
-            "save": deque(maxlen=64),
-            "restore": deque(maxlen=64),
-        }
         # In-process context-refresh accounting. The vanilla-compare verdict proved
         # the long-run output rot ("souring": the model emits short JSON action-stubs
         # instead of full files) is LLMVP-PROCESS-level — it clears with a fresh
@@ -405,15 +314,6 @@ class LlamaCppBackend(BaseBackend):
         # drives the periodic refresh; _context_refreshes is the cumulative count.
         self._h_context_refreshes = 0
         self._h_requests_since_refresh = 0
-        # Session flow-fork (Phase 2b): a memoryful session forks a pinned flow head
-        # onto its live seq at turn 0. Reuses the same flow band as the stateless
-        # cache; needs the band allocated even when flow_kv_cache itself is off.
-        self._session_flow_fork = self._resident_requested and bool(
-            getattr(getattr(config, "model", None), "resident_session_flow_fork", False)
-        )
-        # The flow seq band (n_seq_max widening + per-instance _flow_seqs allocator)
-        # is allocated if EITHER flow consumer is on.
-        self._flow_band = self._flow_resident or self._session_flow_fork
         # Semi-permanent session snapshots (config.model.session_snapshot_max).
         # Registry is backend-level (survives session end; refresh demotes hot →
         # cold in ONE place): key -> {dyn_tokens, static_len, turn_count,
@@ -550,12 +450,8 @@ class LlamaCppBackend(BaseBackend):
         self._reasoning_pin_logged: set = set()
         self._h_reasoning_swaps = 0
         self._h_refresh_deferred = 0
-        # JIT pool scaling
-        jit_limit = config.resources.jit_concurrency_limit
-        self._jit_enabled: bool = jit_limit is not None
-        self._jit_limit: int = jit_limit or self._pool_size
+        # One builder of the vision contexts at a time (_build_vision_pool).
         self._spawn_lock: asyncio.Lock = asyncio.Lock()
-        self._scaler_task: Optional[asyncio.Task] = None
         # Proactive in-process context refresh (see _refresh_loop). Pre-empts the
         # LLMVP-process rot — BOTH stub-emission AND no-task-confusion thrashing —
         # before it spoils a run; a premature ~0.85s refresh beats a spoiled mission.
@@ -623,12 +519,8 @@ class LlamaCppBackend(BaseBackend):
         self._last_busy_monotonic: Optional[float] = None
         # Readiness gate — blocks acquire_instance() until initialize() completes
         self._ready_event: asyncio.Event = asyncio.Event()
-        # Scaling gate — cleared during JIT scale-up/down to block all
-        # acquire_instance() callers until scaling completes.
-        self._scaling_gate: asyncio.Event = asyncio.Event()
-        self._scaling_gate.set()  # Open by default
-        # Held for the whole life of every scaling operation — see
-        # _scaling_operation for why the gate alone is not enough.
+        # One context rebuild at a time: a recovery refresh and the proactive
+        # loop must not rebuild the shared context under each other.
         self._scaling_lock: asyncio.Lock = asyncio.Lock()
         # Generation accounting: _active_generations counts GPU work
         # units (generate/eval/load_state/save_state spans inside
@@ -640,11 +532,6 @@ class LlamaCppBackend(BaseBackend):
         self._checked_out: int = 0
         self._drain_event: asyncio.Event = asyncio.Event()
         self._drain_event.set()  # Initially "drained" (no generations)
-        # Cooldown tracking — prevents scaler from destroying freshly
-        # created instances.
-        self._last_scale_up_time: float = 0.0
-        # Retry backoff after a scale-up aborted on drain timeout.
-        self._scale_up_backoff_until: float = 0.0
         # Per-instance lifecycle metadata, keyed by id(instance).
         self._instance_meta: dict[int, InstanceMeta] = {}
         super().__init__(config)
@@ -652,27 +539,6 @@ class LlamaCppBackend(BaseBackend):
     @property
     def backend_name(self) -> str:
         return "llama_cpp"
-
-    @property
-    def static_state(self) -> Any:
-        """The pristine post-static-tokens snapshot, for whole-state
-        restores by the session layer's full-replay policy (the only
-        rollback operation recurrent/hybrid models support)."""
-        return self._static_state
-
-    @property
-    def _static_state(self) -> Any:
-        """DEFAULT persona's static state — compatibility view over the
-        per-persona dict so pre-persona code paths keep reading/writing the
-        single-SOUL state they always did."""
-        return self._static_states.get("default")
-
-    @_static_state.setter
-    def _static_state(self, value: Any) -> None:
-        if value is None:
-            self._static_states.pop("default", None)
-        else:
-            self._static_states["default"] = value
 
     # ── Full-replay session KV: base, invariant, restore ───────────────
     #
@@ -684,14 +550,10 @@ class LlamaCppBackend(BaseBackend):
     # restore, a snapshot seeded into history but never prefilled), none of
     # which could all be tracked by remembering to set a flag.
 
-    def _persona_static(self, instance: Any) -> Any:
-        """The static-state blob of the persona THIS instance serves."""
-        return self._static_states.get(getattr(instance, "_persona", None) or "default")
-
     def _batched_seat(self, instance: Any) -> bool:
-        """A batched SeqSlot (not a pool Llama): its static is a pinned head
-        on the seq map, not a state blob."""
-        return self._decode_mode == "batched" and hasattr(instance, "static_len")
+        """A batched SeqSlot (not a private vision context): its static is a
+        pinned head on the seq map."""
+        return hasattr(instance, "static_len")
 
     def session_base_len(self, instance: Any) -> int:
         """KV length of the instance's pristine persona static (0 if none)."""
@@ -700,8 +562,7 @@ class LlamaCppBackend(BaseBackend):
                 getattr(instance, "persona", "default")
             )
             return int(head.n_tokens) if head is not None else 0
-        st = self._persona_static(instance)
-        return int(getattr(st, "n_tokens", 0) or 0) if st is not None else 0
+        return 0  # no pinned head (the pool's static blob went 2026-12-11)
 
     def session_kv_matches(self, instance: Any, history: List[int]) -> bool:
         """True iff the live KV is exactly [persona static] + ``history``."""
@@ -735,11 +596,7 @@ class LlamaCppBackend(BaseBackend):
                 lambda: self._engine.prepare_seat(instance, persona)
             ).result(timeout=30)
             return
-        st = self._persona_static(instance)
-        if st is not None:
-            instance.load_state(st)
-        else:
-            soft_reset(instance)
+        soft_reset(instance)  # no static blob (the pool's went 2026-12-11)
 
     def _detect_capabilities(self) -> BackendCapabilities:
         return BackendCapabilities(
@@ -776,28 +633,6 @@ class LlamaCppBackend(BaseBackend):
     _SPLIT_MODES = {"none": 0, "layer": 1, "tensor": 3}
 
     _FLASH_ATTN = {"auto": -1, "off": 0, "on": 1}
-
-    def _make_draft(self) -> Any:
-        """A FRESH per-instance n-gram-map speculative draft, or None if disabled.
-
-        The draft (``LlamaNGramMapDecoding``) is STATEFUL — it holds its own n-gram
-        index + token history — so it must NOT be shared across pool instances; each
-        instance gets its own. It self-resets when the prompt isn't an incremental
-        continuation, so the resident-fork and context-refresh paths need NO special
-        handling: a stale draft simply rebuilds on the next request, and any wrong
-        draft token is rejected by the target during verification (lossless)."""
-        if not getattr(self.config.model, "speculative", False):
-            return None
-        from llama_cpp.llama_speculative import LlamaNGramMapDecoding
-
-        return LlamaNGramMapDecoding(
-            ngram_size=int(
-                getattr(self.config.model, "speculative_ngram_size", 3) or 3
-            ),
-            num_pred_tokens=int(
-                getattr(self.config.model, "speculative_num_pred", 10) or 10
-            ),
-        )
 
     def _placement_kwargs(self) -> dict:
         """DEVICE PLACEMENT kwargs for Llama(...). Passed only when the config
@@ -892,26 +727,14 @@ class LlamaCppBackend(BaseBackend):
             # sliding-window models (gpt-oss); kv_unified bounds the memory cost.
             swa_full=bool(getattr(self.config.model, "swa_full", False)),
             kv_unified=bool(getattr(self.config.model, "kv_unified", False)),
-            # Resident cache needs SEQ_STATIC alongside the working seq; the flow
-            # hot-set adds one resident seq per cached flow prefix; the snapshot
-            # band adds one per pinnable session snapshot. NOT harmless when the
-            # can_shift gate later disables the resident path: without
-            # kv_unified, llama.cpp splits n_ctx per sequence, so the band
-            # fragments the window — the gate un-fragments by rebuilding the
-            # context single-seq on fallback (see initialize()). Batched mode
-            # uses its own layout: W working seats + persona heads +
-            # reasoning heads (see inference/batched_engine.plan_seq_map).
-            n_seq_max=(
-                self._batched_seq_map().n_seq_max
-                if self._decode_mode == "batched"
-                else self._pool_seq_map().n_seq_max if self._resident_requested else 1
-            ),
+            # The batched layout: W working seats + persona heads + reasoning
+            # heads (see inference/batched_engine.plan_seq_map).
+            n_seq_max=self._batched_seq_map().n_seq_max,
             seed=self.config.model.seed,
             verbose=self.config.model.verbose,
             n_threads=self.config.resources.cpu_threads,
             # batch_size was a silent no-op; n_batch is the real param (the prior
-            # effective value was the 2048 default). draft_model wires the binding's
-            # native n-gram speculative decoding (gated by config.model.speculative).
+            # effective value was the 2048 default).
             n_batch=int(getattr(self.config.model, "n_batch", 2048) or 2048),
             # n_ubatch only when a config sets it (model.n_ubatch: the non-causal
             # vision lever); unset keeps the binding's default, byte for byte.
@@ -920,7 +743,7 @@ class LlamaCppBackend(BaseBackend):
                 if getattr(self.config.model, "n_ubatch", None)
                 else {}
             ),
-            draft_model=self._make_draft(),
+            # (No draft_model: the n-gram draft went with pool mode, 2026-12-11.)
             # The binding's own hybrid checkpoints OFF. On a hybrid/recurrent model
             # (and on SWA without swa_full) it snapshots the recurrent state twice
             # per generate (an N-1 split + the finally) and periodically inside
@@ -928,8 +751,7 @@ class LlamaCppBackend(BaseBackend):
             # (~1.8 GiB of unified memory per instance). Nothing here consumes
             # them: every generate passes reset=False, which bypasses the
             # binding's prefix-match restore, and draft models are skipped on
-            # hybrids. Turn rollback uses its own session-owned checkpoint
-            # (inference/turn_checkpoint.py), taken exactly where it is needed.
+            # hybrids.
             # ONE source for the value (_ctx_checkpoints): the 2026-10-04 merge
             # kept this default AND the config knob's **kwargs, so every config
             # that set the knob (all three 3060 text configs) died in Llama()
@@ -1051,135 +873,6 @@ class LlamaCppBackend(BaseBackend):
                 f"on a second). Serve it from the batched engine, or use "
                 f"split_mode 'layer'."
             )
-
-    def _create_shared_instance(
-        self, primary: Any, n_ctx_override: Optional[int] = None
-    ) -> Any:
-        """Create a pool instance that shares model weights with the primary.
-
-        The returned object is a full ``Llama`` instance (same class,
-        same public API) but its ``_model`` attribute points to the
-        *primary's* model — no duplicate weight load.  It gets its own
-        ``_ctx`` (KV-cache), ``_batch``, ``input_ids``, ``scores``, and
-        sampler state so that inference is fully independent.
-
-        ``n_ctx_override`` shrinks this slot's context (the multi-persona
-        memory knob — e.g. a 32k user-sim slot beside the 131k primary).
-        """
-        from llama_cpp import internals
-
-        self._refuse_second_context_on_tensor_split("a pool seat")
-
-        # A REAL shallow copy of the primary, inheriting all config / metadata.
-        #
-        # copy.copy IS NOT ONE (found 2026-10-04): llama_cpp.Llama defines
-        # __getstate__/__setstate__, so copy.copy re-runs Llama.__init__ and
-        # LOADS THE MODEL AGAIN — every pool slot carried its own copy of the
-        # weights on `_model` while its context (below) was built on the
-        # primary's. Under the 0.3.46 fork's MMAP default the duplicate was
-        # mapped pages and went unnoticed; the 0.4.0 fork defaults load_mode to
-        # AUTO, the duplicates became private, and a 4-slot qwen3-next pool
-        # (46 GB of weights) built slots 1 and 2 as whole copies and failed on
-        # slot 3 — "Failed to load model from file" inside __setstate__, then a
-        # failed rollback (Mac, 2026-10-04). Same idiom as the vision instance:
-        # a new object over the primary's attributes, every per-instance one
-        # replaced below. The pickled path also never carried LLMVP's own
-        # per-slot attributes, so drop them: an inherited `_persona` would beat
-        # the slot's assignment, and a turn-checkpoint store is single-owner.
-        inst = object.__new__(type(primary))
-        inst.__dict__.update(primary.__dict__)
-        for attr in self._SLOT_PRIVATE_ATTRS:
-            inst.__dict__.pop(attr, None)
-
-        # --- Replace mutable, per-instance objects ---
-
-        # New ExitStack (we manage cleanup ourselves in shutdown)
-        inst._stack = contextlib.ExitStack()
-
-        # New context from the *shared* model. For an n_ctx override, clone
-        # the params struct (ctypes by-value copy) rather than mutating the
-        # primary's shared struct — the context may retain a reference, and a
-        # mutate-and-restore dance would leave slot 1 built against params
-        # that later revert (Metal graph failure at first decode).
-        params = primary.context_params
-        if n_ctx_override:
-            params = type(params).from_buffer_copy(params)
-            params.n_ctx = int(n_ctx_override)
-            inst.context_params = params  # this slot's own params (refresh reuses it)
-        ctx = internals.LlamaContext(
-            model=primary._model,
-            params=params,
-            verbose=False,
-        )
-        inst._ctx = ctx
-        # Per-STREAM ceiling, not the allocation: session windowing keys off
-        # _n_ctx, and a pool larger than the trained range (the swarm/model
-        # context split) must not let a session grow past n_ctx_train — AND,
-        # since 2026-07-29, past the TRUE per-seq window (n_ctx/n_seq_max under
-        # kv_unified:false). Without the seq clamp the guard fired at n_ctx
-        # while llama.cpp held 1/12th of that per sequence.
-        _base_ctx = int(n_ctx_override) if n_ctx_override else primary._n_ctx
-        _lim = self._stream_ctx_limit()
-        _seq_lim = self._seq_ctx_limit(ctx, params)
-        # CACHE the per-seq window on the instance (2026-08-09). n_ctx_seq is
-        # immutable for a built context, so the health register must read this
-        # int rather than re-probing the LIVE context: a status read that
-        # lands mid-rebuild dereferences a freed pointer and SIGSEGVs the
-        # whole server (three identical crash reports, top frame
-        # libllama!llama_n_ctx_seq, KERN_INVALID_ADDRESS 0xc). A try/except
-        # cannot catch a native segfault.
-        inst._n_ctx_seq = _seq_lim
-        inst._n_ctx = min(c for c in (_base_ctx, _lim, _seq_lim) if c)
-        inst._n_ctx_pool = _pool_cells(_base_ctx, _seq_lim)
-        inst._persona_n_ctx = int(n_ctx_override) if n_ctx_override else None
-
-        # New batch
-        batch = internals.LlamaBatch(
-            n_tokens=primary.n_batch,
-            embd=0,
-            n_seq_max=primary.context_params.n_seq_max,
-            verbose=False,
-        )
-        inst._batch = batch
-
-        # New mutable arrays (sized to THIS slot's n_ctx, which may be
-        # persona-overridden)
-        inst.input_ids = np.ndarray((inst._n_ctx,), dtype=np.intc)
-        # Match upstream Llama.__init__: ONE logits row when logits_all is
-        # false (llama.py:704). n_batch rows here silently inflated every
-        # save_state blob ~2048x — for gpt-oss's 201k vocab that is a
-        # ~1.6 GB scores copy PER BLOB (memory audit; the hidden weight
-        # behind the historical flow_kv_cache pain). The decode path only
-        # ever reads row 0 when logits_all is false.
-        logits_rows = inst._n_ctx if primary._logits_all else 1
-        inst.scores = np.ndarray((logits_rows, primary._n_vocab), dtype=np.single)
-        inst._candidates = internals.LlamaTokenDataArray(n_vocab=primary._n_vocab)
-        inst.n_tokens = 0
-        inst._mirostat_mu = ctypes.c_float(2.0 * 5.0)
-        inst._sampler = None
-        inst._sampling_ctx = None  # v0.3.31: generate() creates its own
-        inst.cache = None
-
-        # v0.3.31 hybrid/recurrent model support — each instance needs
-        # its own checkpoint manager to avoid concurrent state corruption.
-        if getattr(primary, "_hybrid_cache_mgr", None) is not None:
-            from llama_cpp.llama import HybridCheckpointCache
-
-            inst._hybrid_cache_mgr = HybridCheckpointCache(
-                ctx.ctx,
-                max_checkpoints=getattr(primary, "ctx_checkpoints", 16),
-                verbose=False,
-            )
-        else:
-            inst._hybrid_cache_mgr = None
-
-        # The shallow copy aliased the primary's speculative draft, which is stateful
-        # (per-instance n-gram index/history) and must not be shared — give this
-        # instance its own (or None when speculative is off). _logits_all is already
-        # copied from the primary and stays consistent (True iff a draft is present).
-        inst.draft_model = self._make_draft()
-
-        return inst
 
     # ------------------------------------------------------------------
     # Vision (mtmd) — a private single-seq instance, never in the pool
@@ -1472,215 +1165,6 @@ class LlamaCppBackend(BaseBackend):
             return False
 
     # ------------------------------------------------------------------
-    # Warm-up via state snapshotting
-    # ------------------------------------------------------------------
-
-    def _warm_up_instance(
-        self, llm_inst: Any, idx: int = 0, persona: Optional[str] = None
-    ) -> None:
-        """Warm up by evaluating the slot's PERSONA static tokens and
-        snapshotting model state.
-
-        This strategy is used for every model architecture:
-
-        1. **First pool slot of a persona**: evaluates that persona's static
-           tokens through the model (populating KV cache and, for hybrid
-           models, the recurrent state), then saves a full state snapshot
-           under the persona key.
-        2. **Subsequent same-persona slots**: load the pre-computed snapshot
-           instantly — no re-evaluation needed.
-        3. **Before every request** (in ``acquire_instance``): the
-           snapshot is restored so the model always begins from a
-           pristine post-static-context state, guaranteeing correct
-           prefix matching and perfect request isolation.
-
-        ``persona`` resolution order: explicit arg → the instance's recorded
-        persona (context refresh re-warm) → the slot assignment → "default".
-        """
-        try:
-            from preprocessing.static_tokens import get_static_tokens
-
-            if persona is None:
-                persona = getattr(llm_inst, "_persona", None) or (
-                    self._slot_personas[idx]
-                    if idx < len(self._slot_personas)
-                    else "default"
-                )
-            llm_inst._persona = persona
-            # Resolve against THIS backend's config, not the global active
-            # one: a secondary model (e.g. paddle OCR beside muse) must
-            # never be warmed with the active model's static head — that
-            # fed muse's BOS 200000 into paddle's 103,424-token vocab and
-            # flagged its context on every boot (2026-08-15). A secondary
-            # whose family cannot build a head (no format spec — OCR-only
-            # models) warms clean: empty is the correct head for it.
-            try:
-                static_tokens = get_static_tokens(persona, config=self.config)
-            except Exception as head_exc:  # noqa: BLE001
-                log.warning(
-                    "⚠️ No static head for this config [%s] (%s) — warming "
-                    "with a clean state",
-                    persona,
-                    head_exc,
-                )
-                static_tokens = []
-            n_tokens = len(static_tokens)
-
-            # Eval-site vocab cross-check: the model itself is the ground
-            # truth. A mismatched head decodes into llama.cpp's fatal
-            # out-of-vocab error and flags the context; catch it here and
-            # degrade to a clean no-static warm-up instead.
-            try:
-                model_n_vocab = int(llm_inst.n_vocab())
-            except Exception:  # noqa: BLE001
-                model_n_vocab = 0
-            if static_tokens and model_n_vocab and max(static_tokens) >= model_n_vocab:
-                log.error(
-                    "❌ Static head [%s] holds id %d >= model n_vocab %d — "
-                    "foreign-vocab bin; warming without a static prefix "
-                    "(rebuild it via preprocessing for this config)",
-                    persona,
-                    max(static_tokens),
-                    model_n_vocab,
-                )
-                static_tokens = []
-                n_tokens = 0
-
-            started = time.perf_counter()
-
-            state = self._static_states.get(persona)
-            if state is not None:
-                # State already computed by this persona's first instance —
-                # just load it.
-                llm_inst.load_state(state)
-                log.info(
-                    f"✅ Loaded pre-computed static state [{persona}] for pool "
-                    f"slot #{idx} in {time.perf_counter() - started:.2f}s"
-                )
-            elif n_tokens == 0:
-                # No static tokens (--skip-knowledge) — save a clean
-                # initial state without any system prompt prefix.
-                soft_reset(llm_inst)
-                self._static_states[persona] = llm_inst.save_state()
-                log.info(
-                    f"📝 No static tokens — saved clean initial state "
-                    f"(pool slot #{idx})"
-                )
-            else:
-                log.info(
-                    f"🔄 Processing {n_tokens:,} static tokens [{persona}] for "
-                    f"state snapshot (pool slot #{idx})…"
-                )
-                soft_reset(llm_inst)
-                llm_inst.eval(list(static_tokens))
-                # Seed the tracker's cold-prefill rate with this genuine
-                # cache-free eval — the basis for health's advisory
-                # expectedEvalSeconds (timed BEFORE save_state so the blob
-                # write doesn't dilute the rate).
-                try:
-                    from core.generation_tracker import get_tracker
-
-                    get_tracker().seed_prefill_rate(
-                        n_tokens, time.perf_counter() - started
-                    )
-                except Exception:  # advisory only — never block boot
-                    pass
-                # save_state ONLY on the primary. Live finding (duo spike):
-                # save_state() on a copy.copy'd shared instance corrupts its
-                # context — the next decode dies with llama_decode -3 ("Graph
-                # computation failed internally"). The blob is only needed for
-                # same-persona fast-warm of LATER slots and the legacy
-                # non-resident restore; a resident shared slot pins SEQ_STATIC
-                # from its own eval below and never touches the blob. Later
-                # same-persona slots simply re-eval (~0.6s per 488 tok).
-                if llm_inst is self._primary_instance or not self._resident_active:
-                    self._static_states[persona] = llm_inst.save_state()
-                    state_mb = self._static_states[persona].llama_state_size / (
-                        1024 * 1024
-                    )
-                    log.info(
-                        f"✅ State snapshot saved [{persona}] — {n_tokens:,} tokens, "
-                        f"{state_mb:,.1f} MiB C-level state, static eval took "
-                        f"{time.perf_counter() - started:.2f}s (pool slot #{idx})"
-                    )
-                else:
-                    log.info(
-                        f"✅ Static eval done [{persona}] — {n_tokens:,} tokens, "
-                        f"no state blob (shared slot, resident pin only) in "
-                        f"{time.perf_counter() - started:.2f}s (pool slot #{idx})"
-                    )
-
-            # Resident path: seq 0 now holds the pristine static prefix — pin a copy
-            # onto SEQ_STATIC so acquire_instance can fork it back onto seq 0 per
-            # request (an intra-context copy, never a save_state blob).
-            if self._resident_active:
-                # Per-instance static identity (multi-persona: each slot's
-                # restore/fork must use ITS OWN tokens, never a global's).
-                llm_inst._static_len = n_tokens
-                llm_inst._static_tokens = list(static_tokens)
-                if persona == "default":
-                    # Keep the legacy backend-level fields in sync for any
-                    # pre-persona reader (windowing, session paths).
-                    self._resident_static_len = n_tokens
-                    self._resident_static_tokens = list(static_tokens)
-                if n_tokens > 0:
-                    llm_inst._ctx.memory_seq_rm(SEQ_STATIC, 0, -1)
-                    llm_inst._ctx.memory_seq_cp(SEQ_WORKING, SEQ_STATIC, -1, -1)
-                # Per-instance flow-prefix allocator (Phase 2): flow_key -> seq_id.
-                llm_inst._flow_seqs = OrderedDict()
-                # Per-instance hot-snapshot presence: key -> seq_id. A fresh/
-                # refreshed context starts cold; the registry's token lists
-                # rebuild on demand (fork_snapshot_seq miss -> cold rebuild).
-                llm_inst._snap_seqs = OrderedDict()
-                log.debug(
-                    "🧩 Pinned %d static tokens [%s] to SEQ_STATIC (pool slot #%d)",
-                    n_tokens,
-                    persona,
-                    idx,
-                )
-                # Reasoning HEAD-SWAP: pin a head per non-default effort-point
-                # line (re-pinned here on every refresh/rewarm since this is the
-                # single warm path).
-                self._pin_reasoning_heads(llm_inst)
-        except Exception as exc:
-            # Do NOT let a half-warmed slot serve silently (empty/partial
-            # static head = wrong context on every request). Flag it for the
-            # self-heal path — the next acquire rebuilds the context and
-            # re-runs this warm path — instead of swallowing the failure.
-            log.error(f"❌ Warm-up failed for pool slot #{idx}: {exc}")
-            llm_inst._needs_context_refresh = True
-            # A WARM-UP failure is the strongest unservable signal there is:
-            # the slot could not prefill its own static prefix, before a single
-            # request arrived. Routing it through the same accounting as a
-            # generate-path failure is what lets a configuration that cannot
-            # decode take itself out at BOOT rather than after user work fails.
-            #
-            # The Hy3 40960 rung is the case: -3 on a 1,783-token static eval,
-            # a heal, then -1 "exceeding capacity" forever. The old code counted
-            # nothing here (_mark_decode_failure is only called from the
-            # generate path), so unhealed_decode_failures stayed 0 through four
-            # failed generations and the switch never armed.
-            self._mark_decode_failure(llm_inst, exc)
-
-    def _rewarm_after_teardown(self) -> None:
-        """Re-warm the primary instance after scale-down.
-
-        Calls ``reset()`` to release KV-cache contents, then
-        ``load_state()`` to restore the static context.  This gives
-        the Metal allocator an opportunity to optimise memory layout
-        after shared contexts are freed, helping recover
-        single-instance inference speed.
-        """
-        started = time.perf_counter()
-        soft_reset(self._primary_instance)
-        primary_persona = getattr(self._primary_instance, "_persona", "default")
-        self._primary_instance.load_state(self._static_states[primary_persona])
-        log.info(
-            "🔄 Re-warmed primary instance after scale-down in %.2fs",
-            time.perf_counter() - started,
-        )
-
-    # ------------------------------------------------------------------
     # Batched decode mode (decode_mode: "batched")
     # ------------------------------------------------------------------
 
@@ -1888,7 +1372,7 @@ class LlamaCppBackend(BaseBackend):
         # same eval-then-pin pattern. The default point itself reuses the
         # default persona head at install time. Keyed by the point's LINE.
         # SHORT-WINDOW GRAFT (2026-12-04, inference/head_graft.py): where the
-        # conditions hold (see _pin_reasoning_heads), a head is assembled from
+        # conditions hold (_reasoning_graft_refusal), a head is assembled from
         # the default persona head's band seq instead of a full eval, and
         # shares that head's cells outside its window.
         reasoning_heads: Dict[str, Any] = {}
@@ -2147,10 +1631,9 @@ class LlamaCppBackend(BaseBackend):
         """Warm the batched context: pin every persona's static head on its
         band seq, create the working seats, and start the decode engine.
 
-        Runs in a threadpool during initialize(). Mirrors the per-persona
-        eval of _warm_up_instance but pins each head on the batched seq
-        map's persona band instead of SEQ_STATIC (which is a WORKING seat
-        id in this layout)."""
+        Runs in a threadpool during initialize(): each head is evaluated on
+        seq 0 (a WORKING seat id in this layout) and pinned on the batched
+        seq map's persona band."""
         from inference.batched_engine import BatchedEngine, SeqSlot
 
         primary = self._primary_instance
@@ -2160,24 +1643,6 @@ class LlamaCppBackend(BaseBackend):
         self._spec = self._make_drafter(primary)
         heads, reasoning_heads = self._pin_batched_heads()
 
-        # Session flow-fork (the per-session resident fork) stays pool-only;
-        # the STATELESS flow band is batched-native as of 2026-07-30 (BUILD
-        # at retire, HIT via install_flow_sync) and lives on the seq map's
-        # flow slots.
-        if self._session_flow_fork:
-            log.warning(
-                "⚠️ resident_session_flow_fork is ON in config but is POOL-ONLY "
-                "— disabled under batched. The per-session turn-0 flow fork "
-                "will not happen; the stateless flow band below is unrelated."
-            )
-        self._session_flow_fork = False
-        # Recompute: _flow_band was derived in __init__ as
-        # (_flow_resident or _session_flow_fork), and _session_flow_fork just
-        # became False. Reporting the stale value announced an 8-slot band on
-        # every batched config with flow_kv_cache: false — the seq map sizes
-        # flow_slots from flow_kv_cache ALONE, so the band did not exist. Read
-        # the map, not the intent.
-        self._flow_band = self._flow_resident or self._session_flow_fork
         _flow_slots = len(seq_map.flow_seqs)
         if _flow_slots:
             log.info("flow band ACTIVE in batched mode (%d slots)", _flow_slots)
@@ -2186,31 +1651,6 @@ class LlamaCppBackend(BaseBackend):
                 "⚠️ flow_kv_cache is ON but the batched seq map allocated NO "
                 "flow slots — the stateless flow cache is inert this boot"
             )
-
-        # DECLARE WHAT WE WILL NOT DO, ONCE, AT BOOT. These features are
-        # pool-only and were each announced per-request at log.debug — i.e.
-        # invisible at the default level. A config could request a feature,
-        # never receive it, and read as though it had: the same
-        # record-says-one-thing/run-does-another shape as the transient-files
-        # declaration drift. The per-request debug lines stay for tracing; this
-        # is the line an operator actually sees.
-        _ignored = []
-        from core.config import strip_prior_reasoning_effective
-
-        if strip_prior_reasoning_effective(self.config.model):
-            _ignored.append(
-                "strip_prior_reasoning / resident_strip_reasoning (prior-turn "
-                "CoT will ACCUMULATE in the live seq across every turn)"
-            )
-        if getattr(
-            getattr(self.config, "generation", None), "degen_retry_enabled", None
-        ):
-            _ignored.append(
-                "degen_retry sampling overrides (the retry still fires, but at "
-                "temperature only — presence penalty and penalty window dropped)"
-            )
-        for _feat in _ignored:
-            log.warning("⚠️ POOL-ONLY, ignored under batched: %s", _feat)
 
         # Seats carry the per-STREAM ceiling (min of pool allocation and
         # trained range) — the pool may be far larger than any one stream
@@ -2364,131 +1804,6 @@ class LlamaCppBackend(BaseBackend):
             }
         return out
 
-    def _refresh_context_sync(self, inst: Any) -> None:
-        """Tier-4 in-process context refresh: drop + rebuild the ``llama_context``
-        (KEEP the loaded weights), then re-warm.
-
-        The vanilla-compare control proved the long-run output rot is
-        LLMVP-PROCESS-level: a fresh llama.cpp context is clean on the identical
-        hard prompt while the aged context emits stubs, and a process/machine reboot
-        is NOT required. This rebuilds the context struct (fresh KV cells, fresh cell
-        metadata, fresh position counters) from the SAME in-memory model, so it is a
-        process-restart equivalent minus the multi-GB weight reload (~50-200ms).
-
-        Re-warm reuses ``_warm_up_instance``: it reloads the pristine ``_static_state``
-        snapshot (a one-time, CPU-resident blob immune to the runtime KV churn that
-        rots the live context) into the fresh context and re-pins SEQ_STATIC, the
-        resident fork source. MUST run with the scaling gate closed and generations
-        drained — see ``refresh_context`` — so nothing is mid-decode on this context.
-        """
-        from llama_cpp import internals
-
-        started = time.perf_counter()
-        # Memory black box — see the batched twin and core/mem_probe.py.
-        _memwatch = None
-        try:
-            from core.mem_probe import RebuildWatch
-
-            _memwatch = RebuildWatch("pool", backend=self)
-            _memwatch.__enter__()
-        except Exception:  # noqa: BLE001
-            _memwatch = None
-        # Drop the old context + batch — frees the accumulated/rotted KV state.
-        # A failed close here silently leaks a multi-GB Metal KV allocation
-        # once per refresh (48/day at the time cap) — log it loudly; the
-        # rebuild itself can still proceed.
-        try:
-            if inst._ctx is not None:
-                inst._ctx.close()
-        except Exception:
-            log.exception("⚠️ context close FAILED during refresh — KV may leak")
-        try:
-            if inst._batch is not None:
-                inst._batch.close()
-        except Exception:
-            log.exception("⚠️ batch close FAILED during refresh — buffer may leak")
-        # Fresh context + batch from the SAME model (weights stay resident, no reload).
-        # Re-apply this slot's persona n_ctx override (context_params is the shared
-        # struct — same override-and-restore dance as _create_shared_instance).
-        _params = inst.context_params
-        _prev_n_ctx = _params.n_ctx
-        _override = getattr(inst, "_persona_n_ctx", None)
-        if _override:
-            _params.n_ctx = int(_override)
-        if _memwatch is not None:
-            _memwatch.mark("closed")
-        try:
-            inst._ctx = internals.LlamaContext(
-                model=inst._model, params=_params, verbose=False
-            )
-        finally:
-            _params.n_ctx = _prev_n_ctx
-        inst._batch = internals.LlamaBatch(
-            n_tokens=inst.n_batch,
-            embd=0,
-            n_seq_max=inst.context_params.n_seq_max,
-            verbose=False,
-        )
-        if _memwatch is not None:
-            _memwatch.mark("allocated")
-        # Re-derive the per-stream ceiling from the REBUILT context. A refresh
-        # can change the seq geometry (the resident-denial un-fragment path
-        # rebuilds with n_seq_max=1 through here), and a stale _n_ctx would
-        # re-open the exact blind spot the seq clamp exists to close.
-        _seq_lim = self._seq_ctx_limit(inst._ctx, inst.context_params)
-        _lim = self._stream_ctx_limit()
-        _base = int(getattr(inst, "_persona_n_ctx", None) or inst.context_params.n_ctx)
-        # Re-cache for the health register — the rebuilt context may have a
-        # different seq geometry (see the build-site comment).
-        inst._n_ctx_seq = _seq_lim
-        inst._n_ctx = min(c for c in (_base, _lim, _seq_lim) if c)
-        inst._n_ctx_pool = _pool_cells(_base, _seq_lim)
-        # Reset per-instance mutable arrays + sampler (mirrors _create_shared_instance).
-        inst.input_ids = np.ndarray((inst._n_ctx,), dtype=np.intc)
-        # ONE row when logits_all is false — see _create_shared_instance.
-        logits_rows = inst._n_ctx if inst._logits_all else 1
-        inst.scores = np.ndarray((logits_rows, inst._n_vocab), dtype=np.single)
-        inst._candidates = internals.LlamaTokenDataArray(n_vocab=inst._n_vocab)
-        inst.n_tokens = 0
-        inst._mirostat_mu = ctypes.c_float(2.0 * 5.0)
-        inst._sampler = None
-        inst._sampling_ctx = None
-        inst.cache = None
-        if getattr(inst, "_hybrid_cache_mgr", None) is not None:
-            from llama_cpp.llama import HybridCheckpointCache
-
-            inst._hybrid_cache_mgr = HybridCheckpointCache(
-                inst._ctx.ctx,
-                max_checkpoints=getattr(inst, "ctx_checkpoints", 16),
-                verbose=False,
-            )
-        # Session snapshots: the fresh context has no pinned seqs — demote every
-        # hot snapshot to cold, LOUDLY. The registry (CPU-side token lists) is
-        # untouched, so from_snapshot still works; the next fork re-prefills.
-        demoted = len(getattr(inst, "_snap_seqs", {}) or {})
-        if demoted:
-            for key in getattr(inst, "_snap_seqs", {}):
-                entry = self._snap_registry.get(key)
-                if entry is not None:
-                    entry["resident"] = False  # cold until the next rebuild re-pins
-            log.warning(
-                "🧊 context refresh demoted %d session snapshot(s) to cold — "
-                "next fork re-prefills",
-                demoted,
-            )
-        # Re-warm into the fresh context: reload the pristine static snapshot + re-pin
-        # SEQ_STATIC. The persona's static state is already computed, so this is a
-        # load, not a re-eval. MUST re-warm as the instance's OWN persona — a
-        # refresh must never quietly turn a user_sim slot back into the default SOUL.
-        self._warm_up_instance(inst, 0, persona=getattr(inst, "_persona", "default"))
-        log.info(
-            "🧼 In-process context refresh complete in %.2fs "
-            "(rebuild + re-warm, weights kept)",
-            time.perf_counter() - started,
-        )
-        if _memwatch is not None:
-            _memwatch.__exit__(None, None, None)
-
     async def _drain_for_refresh(self, reason: str) -> bool:
         """Close admissions and drain the batched pool for a refresh.
 
@@ -2595,48 +1910,18 @@ class LlamaCppBackend(BaseBackend):
         return False
 
     async def refresh_context(self, reason: str = "manual") -> dict:
-        """Drop + rebuild every instance's ``llama_context`` in-process to clear the
-        LLMVP-process-level output rot WITHOUT a process restart or reboot.
-
-        Runs inside ``_scaling_operation`` (closes the scaling gate so no new GPU work
-        or checkout starts) and after ``_drain_in_flight`` (waits for in-flight
-        generations to finish) — the same exclusive-access envelope JIT teardown uses,
-        so we never free a context that is mid-decode. Resets the refresh counter.
+        """Drop + rebuild the shared ``llama_context`` in-process to clear the
+        LLMVP-process-level output rot WITHOUT a process restart or reboot
+        (_refresh_batched: the decode thread parked, heads re-pinned). Resets
+        the refresh counter.
         """
         if self._primary_instance is None:
             return {"refreshed": 0, "reason": reason, "status": "not_initialized"}
         started = time.perf_counter()
-        if self._decode_mode == "batched":
-            # One scaling operation at a time (see _scaling_operation): a
-            # recovery refresh and the proactive loop must not rebuild the
-            # shared context under each other.
-            async with self._scaling_lock:
-                return await self._refresh_batched(reason, started)
-        async with self._scaling_operation():
-            if not await self._drain_in_flight("context refresh"):
-                log.warning("⚠️ Context refresh aborted — generation drain timed out")
-                return {"refreshed": 0, "reason": reason, "status": "drain_timeout"}
-            targets = list(self._all_instances)
-            for inst in targets:
-                await run_in_threadpool(self._refresh_context_sync, inst)
-            self._h_context_refreshes += 1
-            self._h_requests_since_refresh = 0
-            self._last_refresh_monotonic = time.monotonic()  # resets the time-based cap
-        elapsed = time.perf_counter() - started
-        log.info(
-            "✅ In-process context refresh #%d: %d context(s) in %.2fs (reason=%s)",
-            self._h_context_refreshes,
-            len(targets),
-            elapsed,
-            reason,
-        )
-        return {
-            "refreshed": len(targets),
-            "reason": reason,
-            "status": "ok",
-            "elapsed_s": round(elapsed, 3),
-            "total_refreshes": self._h_context_refreshes,
-        }
+        # One rebuild at a time (_scaling_lock): a recovery refresh and the
+        # proactive loop must not rebuild the shared context under each other.
+        async with self._scaling_lock:
+            return await self._refresh_batched(reason, started)
 
     async def _refresh_batched(self, reason: str, started: float) -> dict:
         """refresh_context's batched branch; the caller holds _scaling_lock."""
@@ -2781,7 +2066,7 @@ class LlamaCppBackend(BaseBackend):
             return "proactive-interval"
         if since > 0 and elapsed >= self._refresh_seconds:
             if self._checked_out > 0 or self._active_generations > 0:
-                if self._refresh_drain_s > 0 and self._decode_mode == "batched":
+                if self._refresh_drain_s > 0:
                     # Drain enabled: fire anyway — refresh_context gates
                     # admissions, drains the finish window, force-clears
                     # stragglers. This is the fix for continuous
@@ -2962,9 +2247,8 @@ class LlamaCppBackend(BaseBackend):
     def _mark_decode_failure(self, inst: Any, exc: Exception) -> None:
         """Record a fatal decode failure and flag the instance for a context
         refresh. The Metal backend's sticky error latch means THIS context
-        will fail every subsequent decode — the flag routes it through
-        _heal_instance before it serves again. The failing turn still errors
-        (caller sees it); the SLOT self-heals."""
+        will fail every subsequent decode. The failing turn still errors
+        (caller sees it); a session on it is torn down (session_manager)."""
         self._h_decode_failures += 1
         # Already rebuilt since the last failure and failing again? Then the
         # rebuild is not the cure and repeating it just burns time while the
@@ -3028,61 +2312,6 @@ class LlamaCppBackend(BaseBackend):
             os.kill(os.getpid(), _signal.SIGTERM)
         except Exception:  # noqa: BLE001 — never mask the original decode error
             log.exception("could not signal self; the flag stays set")
-
-    async def _heal_instance(self, inst: Any) -> None:
-        """Targeted context refresh for a decode-poisoned instance: rebuild
-        its llama_context (fresh Metal backend → error latch cleared) inside
-        the same exclusive envelope refresh_context uses, then re-warm as its
-        own persona. Best-effort — a failed heal leaves the flag set so the
-        next release/acquire tries again."""
-        try:
-            async with self._scaling_operation():
-                if not await self._drain_in_flight("latch heal"):
-                    log.warning("⚠️ latch heal deferred — drain timed out")
-                    return
-                await run_in_threadpool(self._refresh_context_sync, inst)
-            inst._needs_context_refresh = False
-            # Armed: if the NEXT decode on this instance also fails, the
-            # rebuild demonstrably did not help.
-            inst._healed_since_failure = True
-            self._h_latch_heals += 1
-            log.info(
-                "🩹 latch heal #%d complete [%s] — context rebuilt, slot healthy",
-                self._h_latch_heals,
-                getattr(inst, "_persona", "default"),
-            )
-        except Exception:  # noqa: BLE001 — healing must never crash the caller
-            log.exception("latch heal failed — instance stays flagged")
-
-    def _resident_restore_static(self, inst: Any) -> None:
-        """Restore seq 0 to the pristine static prefix by forking SEQ_STATIC onto it
-        (clearing seq 0 first) — the resident replacement for load_state(_static_state),
-        a cheap intra-context copy rather than a multi-GB blob restore. Syncs the
-        high-level n_tokens / input_ids counters so the existing eval/generate path
-        (which operates on seq 0) places the dynamic prompt at the correct position.
-        SEQ_STATIC is left intact for the next fork.
-
-        Uses the INSTANCE's own static identity (multi-persona: each slot's
-        SEQ_STATIC holds its persona's head); falls back to the backend-level
-        default-persona fields for pre-persona instances."""
-        ctx = inst._ctx
-        static_len = int(getattr(inst, "_static_len", self._resident_static_len) or 0)
-        static_tokens = getattr(inst, "_static_tokens", None)
-        if static_tokens is None:
-            static_tokens = self._resident_static_tokens
-        ctx.memory_seq_rm(SEQ_WORKING, 0, -1)  # clear the working seq
-        if static_len > 0:
-            ctx.memory_seq_cp(SEQ_STATIC, SEQ_WORKING, -1, -1)
-            inst.input_ids[:static_len] = np.array(static_tokens, dtype=np.intc)
-        inst.n_tokens = static_len
-        # The restored head IS the default point's — reset the swap tracker so
-        # a later session's splice compares against reality.
-        inst._reasoning_current = self._reasoning_default_line
-
-    def _reasoning_seq_base(self) -> int:
-        """Reasoning-head band base — ABOVE the snapshot band (highest ids), so it
-        never collides with the flow LRU or the snapshot allocator."""
-        return self._pool_seq_map().reasoning_base
 
     @staticmethod
     def _context_kv_unified(inst: Any) -> Optional[bool]:
@@ -3186,83 +2415,6 @@ class LlamaCppBackend(BaseBackend):
             " | ".join(tail),
         )
 
-    def _pin_reasoning_heads(self, inst: Any) -> None:
-        """Build + pin a system head per non-default effort-point LINE on the
-        reasoning band, forked onto the live seq at turn 0 by
-        _install_reasoning_head. Called from _warm_up_instance (so it covers
-        initial warmup, context refresh, and every pool slot). No-op unless
-        reasoning_head_swap is enabled. Leaves seq 0 restored to the pristine
-        static (the warmup post-condition acquire expects).
-
-        SHORT-WINDOW GRAFT (2026-12-04, inference/head_graft.py): where
-        _reasoning_graft_refusal allows and the head tokenizes to the default
-        head's length, a head is assembled from the default head on
-        SEQ_STATIC -- its prefix copied, the changed tokens plus
-        reasoning_head_graft_window after them evaluated, the rest copied --
-        instead of a full eval. Near-exact as measured, a few ms, and under
-        kv_unified the copied cells stay shared with SEQ_STATIC. The ledger
-        ends as a full build leaves it. Otherwise the full build, as before."""
-        if not self._reasoning_head_swap:
-            return
-        inst._reasoning_seqs = {}
-        inst._reasoning_head_tokens = {}
-        inst._reasoning_head_len = {}
-        persona = getattr(inst, "_persona", "default")
-        inst_static_tokens = getattr(inst, "_static_tokens", None)
-        if inst_static_tokens is None:
-            inst_static_tokens = self._resident_static_tokens
-        inst_static_len = int(
-            getattr(inst, "_static_len", self._resident_static_len) or 0
-        )
-        # The default point (default_effort; it was thinking_mode) reuses the
-        # already-pinned SEQ_STATIC (which holds THIS instance's persona head).
-        _default = self._reasoning_default_line
-        inst._reasoning_seqs[_default] = SEQ_STATIC
-        inst._reasoning_head_tokens[_default] = list(inst_static_tokens)
-        inst._reasoning_head_len[_default] = inst_static_len
-        base = self._reasoning_seq_base()
-        refusal = self._reasoning_graft_refusal(inst)
-        if refusal is None and inst_static_len != len(inst_static_tokens):
-            refusal = (
-                f"SEQ_STATIC holds {inst_static_len} tokens, its ledger "
-                f"{len(inst_static_tokens)}"
-            )
-        window = self._reasoning_graft_window()
-        built: list = []
-        started = time.perf_counter()
-        try:
-            from preprocessing.builder import build_static_tokens
-
-            for i, (line, at) in enumerate(self._reasoning_pins.items()):
-                toks = list(
-                    build_static_tokens(self.config, effort=at, persona=persona)
-                )
-                seq = base + i
-                how = refusal or plan_graft(inst_static_tokens, toks, window)
-                if isinstance(how, GraftPlan):
-                    build_grafted_head(inst, inst._ctx, SEQ_STATIC, toks, how)
-                else:
-                    inst._ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-                    inst.n_tokens = 0
-                    inst.eval(toks)
-                inst._ctx.memory_seq_rm(seq, 0, -1)
-                inst._ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
-                inst._reasoning_seqs[line] = seq
-                inst._reasoning_head_tokens[line] = toks
-                inst._reasoning_head_len[line] = len(toks)
-                built.append((f"effort@{at}", len(toks), how))
-            self._log_reasoning_pins(built, window, f"band base seq {base}", started)
-        except (
-            Exception
-        ) as exc:  # noqa: BLE001 — disable head-swap for this inst, stay safe
-            log.warning(
-                "reasoning head pin failed (%s) — head-swap off for this slot", exc
-            )
-            inst._reasoning_seqs = {}
-        finally:
-            # Restore seq 0 to the pristine static so acquire_instance's fork is sound.
-            self._resident_restore_static(inst)
-
     def _resolve_head(self, effort: Any):
         """THE ONE resolution (formats/effort.resolve_effort) of a request's
         effort against THIS backend's model config: the ResolvedEffort whose
@@ -3332,11 +2484,10 @@ class LlamaCppBackend(BaseBackend):
         self, inst: Any, effort: Any, *, session: bool = True
     ) -> bool:
         """Fork the pinned head for ``effort``'s resolved point onto the live
-        seq — the reasoning HEAD-SWAP. Whole-seq replace (like
-        _resident_restore_static), so it is sound only at request/turn START
-        (nothing above the head yet); the session manager calls it at turn 0,
-        and _completion_reasoning_head per stateless request (``session``
-        False: option (b) is a session rule, see _session_keeps_head).
+        seq — the reasoning HEAD-SWAP. Whole-seq replace, so it is sound only
+        at request/turn START (nothing above the head yet); the session
+        manager calls it at turn 0 (``session`` False is the stateless form:
+        option (b) is a session rule, see _session_keeps_head).
         Returns True if a head was installed.
 
         Until 2026-12-04 this returned False on every gate family (the
@@ -3349,89 +2500,26 @@ class LlamaCppBackend(BaseBackend):
         if session and self._session_keeps_head(inst, point):
             return False
         line = point.line
-        if self._decode_mode == "batched":
-            # Per-seq head install via the decode thread (control op). The
-            # default point reuses the seat's persona head.
-            if line == self._reasoning_default_line:
-                head = self._engine._persona_heads.get(
-                    getattr(inst, "persona", "default")
-                )
-            else:
-                head = self._engine._reasoning_heads.get(line)
-            if head is None:
-                if session:
-                    self._warn_thinking_lost(inst, point, "no pinned head (batched)")
-                return False
-            self._engine.install_head_sync(inst, head)
-            inst._reasoning_current = line
-            self._h_reasoning_swaps += 1
-            log.info(
-                "🧠 reasoning head-swap → %s (seat seq %d, %d tok, batched)",
-                point.describe(),
-                inst.seq,
-                head.n_tokens,
-            )
-            return True
-        seqs = getattr(inst, "_reasoning_seqs", None) or {}
-        if line not in seqs:
-            # WARNING, not silence: an unpinned line on THIS instance means the
-            # pin didn't survive (or never reached) this pool slot — or the
-            # effort fell inside a native range, whose values are not pinned.
-            # The fully silent former return here cost a probe cycle
-            # (2026-08-16).
-            log.warning(
-                "reasoning head-swap %s: no pinned head on instance (%d pinned)",
-                point.describe(),
-                len(seqs),
-            )
+        # Per-seq head install via the decode thread (control op). The
+        # default point reuses the seat's persona head.
+        if line == self._reasoning_default_line:
+            head = self._engine._persona_heads.get(getattr(inst, "persona", "default"))
+        else:
+            head = self._engine._reasoning_heads.get(line)
+        if head is None:
             if session:
-                self._warn_thinking_lost(inst, point, "no pinned head on instance")
+                self._warn_thinking_lost(inst, point, "no pinned head (batched)")
             return False
-        seq = seqs[line]
-        toks = inst._reasoning_head_tokens.get(line) or []
-        hlen = int(inst._reasoning_head_len.get(line, 0) or 0)
-        ctx = inst._ctx
-        ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-        if hlen > 0:
-            ctx.memory_seq_cp(seq, SEQ_WORKING, -1, -1)
-            inst.input_ids[:hlen] = np.array(toks, dtype=np.intc)
-        inst.n_tokens = hlen
+        self._engine.install_head_sync(inst, head)
         inst._reasoning_current = line
         self._h_reasoning_swaps += 1
         log.info(
-            "🧠 reasoning head-swap → %s (seq %d, %d tok)", point.describe(), seq, hlen
+            "🧠 reasoning head-swap → %s (seat seq %d, %d tok, batched)",
+            point.describe(),
+            inst.seq,
+            head.n_tokens,
         )
         return True
-
-    def _reasoning_head_source(self, inst: Any, line: str):
-        """(src_seq, tokens, head_len) for the head rendering ``line``, or None.
-
-        The default point's head IS the pristine static on SEQ_STATIC (that's
-        why only the non-default lines get hold seqs); other lines come from
-        the instance's reasoning band.
-
-        TEXT-KEYED (2026-08-03, the gemma-31b silent-off bug; the effort line
-        made it structural). Pinning deduped by RENDERED TEXT (bimodal
-        families collapse: gemma high rendered the same <|think|> as medium),
-        but this lookup was by LEVEL NAME — so a request for the deduped
-        level found nothing, was "ignored", and served the RESTING head,
-        which under per_request was the OFF state. gemma `high` measured 6
-        tokens of empty channel while `medium` thought 20k chars. The fix
-        then resolved the name through the family map to a pinned sibling's
-        text; since 2026-12-04 the pins are keyed by the line itself, so
-        there is no name to mismatch."""
-        if line == self._reasoning_default_line:
-            toks = getattr(inst, "_static_tokens", None)
-            if toks is None:
-                toks = self._resident_static_tokens
-            hlen = int(getattr(inst, "_static_len", self._resident_static_len) or 0)
-            return (SEQ_STATIC, toks, hlen) if hlen > 0 else None
-        seqs = getattr(inst, "_reasoning_seqs", None) or {}
-        if line not in seqs:
-            return None
-        hlen = int(inst._reasoning_head_len.get(line, 0) or 0)
-        toks = inst._reasoning_head_tokens.get(line) or []
-        return (seqs[line], toks, hlen) if hlen > 0 else None
 
     def _splice_reasoning_head(self, inst: Any, effort: Any) -> bool:
         """Mid-session reasoning HEAD-SWAP SPLICE — replace ONLY the head span
@@ -3488,162 +2576,32 @@ class LlamaCppBackend(BaseBackend):
         if self._session_keeps_head(inst, point):
             return False
         line = point.line
-        if self._decode_mode == "batched":
-            cur = self._current_reasoning_line(inst)
-            if line == cur:
-                return False
-            if line == self._reasoning_default_line:
-                head = self._engine._persona_heads.get(
-                    getattr(inst, "persona", "default")
-                )
-            else:
-                head = self._engine._reasoning_heads.get(line)
-            if head is None:
-                self._warn_thinking_lost(inst, point, "no pinned head (batched)")
-                return False
-            if not self._engine.splice_head_sync(inst, head):
-                self._warn_thinking_lost(
-                    inst,
-                    point,
-                    f"the seat refused the splice ({head.n_tokens}-token head vs "
-                    f"its {getattr(inst, 'static_len', '?')}-token static)",
-                )
-                return False
-            inst._reasoning_current = line
-            self._h_reasoning_swaps += 1
-            log.info(
-                "🧠 reasoning head-splice → %s (seat seq %d, batched, body intact)",
-                point.describe(),
-                inst.seq,
-            )
-            return True
         cur = self._current_reasoning_line(inst)
         if line == cur:
             return False
-        target = self._reasoning_head_source(inst, line)
-        current = self._reasoning_head_source(inst, cur)
-        if target is None or current is None:
-            self._warn_thinking_lost(inst, point, "no pinned head on instance")
+        if line == self._reasoning_default_line:
+            head = self._engine._persona_heads.get(getattr(inst, "persona", "default"))
+        else:
+            head = self._engine._reasoning_heads.get(line)
+        if head is None:
+            self._warn_thinking_lost(inst, point, "no pinned head (batched)")
             return False
-        src_seq, toks, hlen = target
-        cur_hlen = current[2]
-        n_tokens = int(getattr(inst, "n_tokens", 0) or 0)
-        if hlen != cur_hlen or hlen > n_tokens:
-            log.warning(
-                "🧠 reasoning splice refused: head-len mismatch "
-                "(current %d vs %s: %d, n=%d)",
-                cur_hlen,
-                point.describe(),
-                hlen,
-                n_tokens,
-            )
+        if not self._engine.splice_head_sync(inst, head):
             self._warn_thinking_lost(
                 inst,
                 point,
-                f"the splice was refused (unequal head lengths: current {cur_hlen} "
-                f"vs target {hlen} tokens)",
+                f"the seat refused the splice ({head.n_tokens}-token head vs "
+                f"its {getattr(inst, 'static_len', '?')}-token static)",
             )
             return False
-        ctx = inst._ctx
-        ctx.memory_seq_rm(SEQ_WORKING, 0, hlen)
-        ctx.memory_seq_cp(src_seq, SEQ_WORKING, -1, -1)
-        inst.input_ids[:hlen] = np.array(toks, dtype=np.intc)
         inst._reasoning_current = line
         self._h_reasoning_swaps += 1
         log.info(
-            "🧠 reasoning head-splice → %s (per-turn, %d tok head, %d tok body intact)",
+            "🧠 reasoning head-splice → %s (seat seq %d, batched, body intact)",
             point.describe(),
-            hlen,
-            n_tokens - hlen,
+            inst.seq,
         )
         return True
-
-    def _completion_reasoning_head(
-        self, inst: Any, prompt_tokens: List[int], effort: Any
-    ) -> List[int]:
-        """Per-request reasoning effort for STATELESS completions.
-
-        Sessions get the head via turn-0 install / mid-session splice; a
-        completion re-forks the pristine static every request, so the same
-        whole-seq install is sound here — at request start nothing sits above
-        the head. Two coordinated moves keep the continuation prefix-match
-        exact (and thus keep the zero-re-prefill property):
-
-        1. ``_install_reasoning_head`` — the working seq's cache now holds the
-           point's pinned head (and ``input_ids[:hlen]`` its tokens);
-        2. the SAME head tokens replace ``prompt_tokens[:static_len]`` — so the
-           eval path sees cache == prompt head and evals only the dynamic tail.
-
-        Returns the (possibly head-swapped) prompt tokens. Refuses (returning
-        the input unchanged) whenever any precondition fails: the default
-        point's line, swap disabled, non-resident, flow-prefix caching in play
-        (its pinned KV assumes the default head), or length mismatches.
-
-        Gated families install here like every family, off heads included
-        (head and gate then agree, as in the official template). Until
-        2026-12-04 they returned before the install (the session stand-down,
-        see __init__); option (b) is a SESSION rule and does not apply here.
-        """
-        if effort is None:
-            return prompt_tokens
-        point = self._resolve_head(effort)
-        if point is None or point.line == self._reasoning_default_line:
-            return prompt_tokens
-        _swap_in_play = self._reasoning_head_swap and getattr(
-            self, "_resident_active", False
-        )
-        if not _swap_in_play:
-            if self._reasoning_gated:
-                # NOT ignored: on gate families the effort's `think` already
-                # reached the renderer's per-turn gate inside the prompt build
-                # (build_full_prompt); only the head's line stays the
-                # default's. Warning here cried wolf on every request — and a
-                # false "ignored" is as costly as a silent no-op: it sent the
-                # 2026-08-22 deepseek CoT audit chasing a phantom for the
-                # exact defect class the warning exists to expose.
-                log.debug(
-                    "completion %s applied via genprompt gate (gate family)",
-                    point.describe(),
-                )
-                return prompt_tokens
-            # WARNING, not debug: a requested effort silently not applying is
-            # the exact no-op class that hid the muse dial for two probes
-            # (2026-08-16) — say WHICH gate refused.
-            log.warning(
-                "completion %s ignored (head_swap=%s resident_active=%s)",
-                point.describe(),
-                self._reasoning_head_swap,
-                getattr(self, "_resident_active", False),
-            )
-            return prompt_tokens
-        source = self._reasoning_head_source(inst, point.line)
-        if source is None:
-            if point.native and self._reasoning_gated:
-                # A value inside a native range (deepseek41) is never pinned:
-                # the gate applies its `think`, the default head's line
-                # serves. A known limit of the pins, not a misfire; debug for
-                # the 2026-08-22 reason above.
-                log.debug(
-                    "completion %s: native value, no pinned head — gate only",
-                    point.describe(),
-                )
-                return prompt_tokens
-            log.warning("completion %s: no pinned head — ignored", point.describe())
-            return prompt_tokens
-        _seq, head_toks, hlen = source
-        static_len = int(getattr(inst, "_static_len", self._resident_static_len) or 0)
-        if hlen != static_len or len(prompt_tokens) < static_len or static_len <= 0:
-            log.warning(
-                "completion %s refused: head len %d vs static %d (prompt %d)",
-                point.describe(),
-                hlen,
-                static_len,
-                len(prompt_tokens),
-            )
-            return prompt_tokens
-        if not self._install_reasoning_head(inst, effort, session=False):
-            return prompt_tokens
-        return list(head_toks) + list(prompt_tokens[static_len:])
 
     def _window_resident_seq(self, inst: Any, n_keep: int) -> int:
         """Slide the resident session window: drop the oldest ~half of the live
@@ -3654,98 +2612,7 @@ class LlamaCppBackend(BaseBackend):
         the static head is shifted, so the static-prefix positions (pos_min=0) are
         never touched (the seq_add corruption the reasoning strip warned about hit
         spans that included the head). Returns the new n_tokens."""
-        if self._decode_mode == "batched":
-            return self._engine.window_seat_sync(inst, n_keep)
-        ctx = inst._ctx
-        n_tokens = int(inst.n_tokens)
-        n_discard = (n_tokens - n_keep) // 2
-        if n_discard <= 0:
-            return n_tokens
-        ctx.memory_seq_rm(SEQ_WORKING, n_keep, n_keep + n_discard)
-        ctx.memory_seq_add(SEQ_WORKING, n_keep + n_discard, n_tokens, -n_discard)
-        inst.input_ids[n_keep : n_tokens - n_discard] = inst.input_ids[
-            n_keep + n_discard : n_tokens
-        ]
-        inst.n_tokens = n_tokens - n_discard
-        log.warning(
-            "🪟 windowed resident seq: dropped %d oldest tokens "
-            "(kept %d static head + %d recent)",
-            n_discard,
-            n_keep,
-            inst.n_tokens - n_keep,
-        )
-        return inst.n_tokens
-
-    def _alloc_flow_seq(self, inst: Any, flow_key: str) -> int:
-        """Allocate a resident seq id for flow_key in the per-instance flow band
-        [SEQ_FLOW_BASE, SEQ_FLOW_BASE+flow_hot_set), LRU-evicting when full."""
-        flow_seqs = inst._flow_seqs
-        used = set(flow_seqs.values())
-        for s in range(SEQ_FLOW_BASE, SEQ_FLOW_BASE + self._flow_hot_set):
-            if s not in used:
-                flow_seqs[flow_key] = s
-                return s
-        old_key, old_seq = flow_seqs.popitem(last=False)  # evict LRU, reuse its seq
-        inst._ctx.memory_seq_rm(old_seq, 0, -1)
-        flow_seqs[flow_key] = old_seq
-        self._h_flow_evicts += 1
-        log.info("resident flow LRU evict %r → reuse seq %d", old_key, old_seq)
-        return old_seq
-
-    def _resident_flow(
-        self, inst: Any, flow_key: str, flow_prefix_len: int, prompt_tokens: List[int]
-    ) -> Optional[int]:
-        """Resident flow-prefix cache (Phase 2): pin [global static + flow head]
-        (flow_prefix_len tokens) on a dedicated per-instance seq and fork it onto
-        seq 0 per request, so only the dynamic tail prefills — NO save_state, just
-        seq_cp. acquire_instance() has already forked SEQ_STATIC → seq 0 (global
-        static). Returns flow_prefix_len on success, or None to fall back to base."""
-        try:
-            # Telemetry: did THIS request reuse a pinned flow seq (HIT) or build
-            # it fresh (BUILD)? Read back by generate_stream_sync for cache_hit.
-            inst._resident_flow_hit = False
-            flow_seqs = inst._flow_seqs
-            ctx = inst._ctx
-            ids = np.array(prompt_tokens[:flow_prefix_len], dtype=np.intc)
-            if flow_key in flow_seqs:
-                # HIT: replace seq 0 (global static) with the pinned [global+flow].
-                flow_seqs.move_to_end(flow_key)
-                seq = flow_seqs[flow_key]
-                ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-                ctx.memory_seq_cp(seq, SEQ_WORKING, -1, -1)
-                inst.n_tokens = flow_prefix_len
-                inst.input_ids[:flow_prefix_len] = ids
-                inst._resident_flow_hit = True
-                self._h_flow_hits += 1
-                log.info(
-                    "🔁 resident flow HIT %r (seq %d, %d tok)",
-                    flow_key,
-                    seq,
-                    flow_prefix_len,
-                )
-            else:
-                # BUILD: seq 0 holds the global static (acquire fork); eval the flow
-                # head on top, then pin a copy on a dedicated flow seq.
-                inst.eval(
-                    list(prompt_tokens[self._resident_static_len : flow_prefix_len])
-                )
-                seq = self._alloc_flow_seq(inst, flow_key)
-                ctx.memory_seq_rm(seq, 0, -1)
-                ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
-                inst.input_ids[:flow_prefix_len] = ids
-                self._h_flow_builds += 1
-                log.info(
-                    "🆕 resident flow BUILD %r (seq %d, %d tok)",
-                    flow_key,
-                    seq,
-                    flow_prefix_len,
-                )
-            return flow_prefix_len
-        except Exception as exc:  # noqa: BLE001 — fall back to the static base
-            self._h_flow_fallbacks += 1
-            log.warning("resident flow failed for %r (%s) — static base", flow_key, exc)
-            self._resident_restore_static(inst)
-            return None
+        return self._engine.window_seat_sync(inst, n_keep)
 
     # ------------------------------------------------------------------
     # Semi-permanent session snapshots (hot seq band + cold token list)
@@ -3824,183 +2691,6 @@ class LlamaCppBackend(BaseBackend):
             detail,
         )
 
-    def _resolve_turn_rollback(self) -> None:
-        """Which per-turn rollback this model supports — one line at load.
-
-        partial: hybrid/recurrent memory. A turn checkpoint captures the
-          recurrent state (PARTIAL_ONLY), and a rollback restores it before the
-          tail rm the recurrent half would otherwise refuse.
-        seq_rm:  attention-only memory where a tail rm is already exact
-          (can_shift, or an M-RoPE attention cache). Metadata-only checkpoint.
-        none:    batched seats (a seat has no eval for the replay half), or a
-          memory that refuses tail removal outright (iSWA without swa_full).
-        """
-        from inference.turn_checkpoint import (
-            MODE_NONE,
-            MODE_PARTIAL,
-            MODE_SEQ_RM,
-            PARTIAL_ONLY,
-            SEQ,
-        )
-
-        mode, detail = MODE_NONE, ""
-        if os.environ.get("LLMVP_TURN_ROLLBACK", "1") == "0":
-            # Kill switch (like LLMVP_THINK_STRIP): replay sessions go back to
-            # restore-and-replay for every repair, and nothing is stripped or
-            # dropped by rollback.
-            detail = "disabled by LLMVP_TURN_ROLLBACK=0"
-        elif self._decode_mode == "batched":
-            detail = "batched seats"
-        elif self._is_hybrid:
-            ctx = getattr(self._primary_instance, "_ctx", None)
-            from inference.llama_compat import n_rs_seq
-
-            n_rs = n_rs_seq(ctx)  # unaskable reads as the default 0
-            try:
-                size = int(ctx.get_state_seq_size_ext(SEQ, PARTIAL_ONLY))
-            except Exception:  # noqa: BLE001
-                size = 0
-            if n_rs > 0:
-                # The per-token snapshot ring (speculative rollback) changes the
-                # recurrent tail-rm semantics this path is built on.
-                detail = f"n_rs_seq={n_rs} — unvalidated with a snapshot ring"
-            elif size <= 0:
-                detail = "partial state size 0"
-            else:
-                # Asked before warm-up, the seq holds no recurrent state yet —
-                # the size here is a header, not the checkpoint (112.6 MiB on
-                # qwen4exp); each capture measures and times the real one.
-                mode = MODE_PARTIAL
-                detail = "recurrent-state checkpoint per turn; size + ms in health"
-        elif self._session_can_shift or self._resident_active:
-            mode, detail = MODE_SEQ_RM, "attention memory: a tail rm is exact"
-        else:
-            detail = "the memory refuses tail removal"
-        self._turn_rollback = mode
-        log.info("🧩 turn rollback: %s (%s)", mode, detail)
-
-    def _turn_store(self, inst: Any) -> Any:
-        """The instance's TurnCheckpointStore (created on first use), or None
-        when this model has no rollback."""
-        if self._turn_rollback == "none":
-            return None
-        store = getattr(inst, "_turn_ckpt_store", None)
-        if store is None or store.mode != self._turn_rollback:
-            from inference.turn_checkpoint import TurnCheckpointStore
-
-            store = TurnCheckpointStore(self._turn_rollback)
-            inst._turn_ckpt_store = store
-        return store
-
-    def _retire_abandoned_stream_sync(self, inst: Any) -> None:
-        """Close a stream a consumer abandoned on this instance (see
-        generate_stream_async) — synchronous, for callers already on a worker
-        thread that must not touch the KV while it can still decode."""
-        prior = getattr(inst, "_active_stream_gen", None)
-        if prior is None:
-            return
-        log.warning(
-            "🧹 retiring abandoned stream on instance [%s] before reuse",
-            getattr(inst, "_persona", "default"),
-        )
-        if not self._close_stream_gen(prior):
-            self._mark_decode_failure(
-                inst, RuntimeError("abandoned stream would not close")
-            )
-        inst._active_stream_gen = None
-
-    def rollback_turn(self, instance: Any, pos: int) -> bool:
-        """Roll a session's instance back to the turn boundary ``pos``.
-
-        True only when the KV now holds exactly [0, pos). False either leaves
-        the KV untouched (nothing to roll back to — no checkpoint, a different
-        position, a replaced context, a changed prefix) or reset it after a
-        failure part-way; the session's invariant check decides what follows.
-        Sync — run it on a worker thread under the session's generation guard.
-        """
-        from inference.turn_checkpoint import RestoreOutcome
-
-        store = self._turn_store(instance)
-        if store is None:
-            return False
-        self._retire_abandoned_stream_sync(instance)
-        if getattr(instance, "_needs_context_refresh", False):
-            return False
-        outcome = store.restore(instance, int(pos))
-        if outcome is RestoreOutcome.OK:
-            self._h_turn_ckpt_restores += 1
-            self._turn_ckpt_ms["restore"].append(store.last_restore_ms)
-            return True
-        if outcome is RestoreOutcome.FAILED_RESET:
-            self._h_turn_ckpt_failures += 1
-        return False
-
-    def strip_turn(self, instance: Any, rollback_pos: int, tokens: List[int]) -> str:
-        """Replace everything after the turn boundary ``rollback_pos`` with
-        ``tokens`` — on a hybrid, the reasoning strip: roll the turn back and
-        re-evaluate its prompt up to the reasoning plus its clean answer.
-
-        Returns "stripped" (the KV now ends with ``tokens``), "untouched" (no
-        rollback was possible; the raw turn is still in the KV) or "reset" (a
-        failure part-way emptied the context; the session's next turn replays).
-        Only this turn's own tokens are re-evaluated — never the history.
-        """
-        n_before = int(instance.n_tokens)
-        if not self.rollback_turn(instance, rollback_pos):
-            return "untouched" if int(instance.n_tokens) == n_before else "reset"
-        try:
-            instance.eval(list(tokens))
-        except Exception as e:  # noqa: BLE001 — fail closed, like the rollback
-            if isinstance(e, RuntimeError) and self._is_fatal_decode(e):
-                self._mark_decode_failure(instance, e)
-            log.error("🧹 turn strip replay failed (%s) — resetting instance", e)
-            with contextlib.suppress(Exception):
-                soft_reset(instance)
-            return "reset"
-        return "stripped"
-
-    def drop_turn_checkpoint(self, instance: Any) -> None:
-        """Forget the instance's turn checkpoint (session end). The buffer is
-        kept for the next session on this slot."""
-        store = getattr(instance, "_turn_ckpt_store", None)
-        if store is not None:
-            store._ck = None
-
-    def turn_checkpoint_pos(self, instance: Any) -> Optional[int]:
-        """Where the instance's live turn checkpoint sits, if it has one."""
-        store = getattr(instance, "_turn_ckpt_store", None)
-        ck = getattr(store, "checkpoint", None)
-        return None if ck is None else int(ck.pos)
-
-    def _pool_seq_map(self):
-        """The pool band layout for the CURRENT flags (see seq_layout.py) —
-        the one place _snap_seq_base/_reasoning_seq_base/n_seq_max derive
-        from, so a band resize cannot desync them."""
-        return plan_pool_seq_map(
-            flow_hot_set=self._flow_hot_set if self._flow_band else 0,
-            snapshot_max=self._snapshot_max,
-            reasoning_levels=(
-                self._reasoning_pin_levels if self._reasoning_head_swap else []
-            ),
-        )
-
-    def _snap_seq_base(self) -> int:
-        return self._pool_seq_map().snap_base
-
-    def _alloc_snap_seq(self, inst: Any, key: str) -> int:
-        """Reserve a snapshot seq id. NO eviction: capacity errors are the
-        caller's signal to purge — a silently evicted snapshot would turn a
-        guaranteed ~zero-prefill fork into a surprise full re-prefill."""
-        used = set(inst._snap_seqs.values())
-        base = self._snap_seq_base()
-        for s in range(base, base + self._snapshot_max):
-            if s not in used:
-                inst._snap_seqs[key] = s
-                return s
-        raise RuntimeError(
-            f"snapshot capacity ({self._snapshot_max}) reached — purge one first"
-        )
-
     @staticmethod
     def _guard_snapshot_persona(inst: Any, key: str, entry: dict) -> None:
         """Refuse a cross-persona snapshot restore: splicing persona-B's static
@@ -4021,122 +2711,13 @@ class LlamaCppBackend(BaseBackend):
         dynamic token stream (cold). The seq_cp shares cells (no copy); the
         snapshot owns them alone once the working seq moves on. Registry entry
         survives session end; only purge_snapshot frees it."""
-        if self._decode_mode == "batched":
-            return self._snapshot_seat(inst, key)
-        if not self._resident_active:
-            raise RuntimeError("resident cache inactive — use the replay fallback")
-        if key in self._snap_registry:
-            raise RuntimeError(f"snapshot key {key!r} already exists — purge first")
-        n_tokens = int(inst.n_tokens)
-        static_len = int(getattr(inst, "_static_len", self._resident_static_len) or 0)
-        # Capacity: static + snapshots LIVE ON THIS INSTANCE + this
-        # candidate must leave generation headroom in the shared n_ctx
-        # cell pool. Live pins (inst._snap_seqs), not registry flags —
-        # a refresh demotes pins but leaves registry entries, and stale
-        # flags would brick snapshot creation until restart.
-        live = sum(
-            len(self._snap_registry[k]["dyn_tokens"])
-            + self._snap_registry[k]["static_len"]
-            for k in getattr(inst, "_snap_seqs", {})
-            if k in self._snap_registry
-        )
-        n_ctx = int(getattr(inst, "_n_ctx", 0) or 0)
-        if n_ctx and live + n_tokens + SNAP_GEN_RESERVE > n_ctx:
-            raise RuntimeError(
-                f"snapshot would exceed context budget "
-                f"({live} pinned + {n_tokens} candidate + {SNAP_GEN_RESERVE} "
-                f"reserve > {n_ctx})"
-            )
-        seq = self._alloc_snap_seq(inst, key)
-        try:
-            inst._ctx.memory_seq_rm(seq, 0, -1)
-            inst._ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
-        except Exception:
-            inst._snap_seqs.pop(key, None)
-            raise
-        entry = {
-            "dyn_tokens": [int(t) for t in inst.input_ids[static_len:n_tokens]],
-            "static_len": static_len,
-            # A snapshot's dyn_tokens are meaningful ONLY atop the static head
-            # they were captured over — bind the persona so fork/rebuild can
-            # refuse a cross-persona splice (multi-persona pooling).
-            "persona": getattr(inst, "_persona", "default"),
-            "turn_count": 0,  # caller (session manager) overwrites
-            "created_at": time.time(),
-            "resident": True,
-        }
-        self._snap_registry[key] = entry
-        log.info(
-            "📸 snapshot %r pinned: seq %d, %d tokens (%d dynamic)",
-            key,
-            seq,
-            n_tokens,
-            n_tokens - static_len,
-        )
-        return {"tokens": n_tokens, "resident": True}
+        return self._snapshot_seat(inst, key)
 
     def fork_snapshot_seq(self, inst: Any, key: str) -> Optional[int]:
-        """Fork snapshot ``key`` onto the working seq. HOT (pinned on this
-        instance): pure seq_cp, ~zero cost. Cold miss: returns None — caller
-        runs rebuild_snapshot_cold. Unknown key: KeyError."""
-        if self._decode_mode == "batched":
-            return self._fork_snapshot_seat(inst, key)
-        entry = self._snap_registry[key]
-        self._guard_snapshot_persona(inst, key, entry)
-        seq = inst._snap_seqs.get(key)
-        if seq is None or not entry.get("resident"):
-            return None
-        ctx = inst._ctx
-        static_len = int(entry["static_len"])
-        n_total = static_len + len(entry["dyn_tokens"])
-        static_tokens = getattr(inst, "_static_tokens", None)
-        if static_tokens is None:
-            static_tokens = self._resident_static_tokens
-        ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-        ctx.memory_seq_cp(seq, SEQ_WORKING, -1, -1)
-        inst.input_ids[:static_len] = np.array(static_tokens, dtype=np.intc)
-        inst.input_ids[static_len:n_total] = np.array(
-            entry["dyn_tokens"], dtype=np.intc
-        )
-        inst.n_tokens = n_total
-        log.info("🔁 snapshot fork HIT %r (seq %d, %d tok)", key, seq, n_total)
-        return n_total
-
-    def rebuild_snapshot_cold(self, inst: Any, key: str) -> int:
-        """Re-prefill snapshot ``key`` from its token list (after a context
-        refresh or on a different instance), then re-pin it hot. The cold path
-        costs one prefill — loudly counted, never silent."""
-        if self._decode_mode == "batched":
-            raise RuntimeError(
-                f"snapshot {key!r} is COLD under batched mode — the cold rebuild "
-                "replays via inst.eval, which a seat does not have, and a "
-                "control-op replay would stall every live stream. Re-capture "
-                "from a live session (v1 boundary, 2026-07-30)."
-            )
-        entry = self._snap_registry[key]
-        self._guard_snapshot_persona(inst, key, entry)
-        self._resident_restore_static(inst)
-        dyn = list(entry["dyn_tokens"])
-        if dyn:
-            inst.eval(dyn)
-        n_total = int(inst.n_tokens)
-        if self._resident_active:
-            # Re-pin on backend CAPABILITY, not the entry's flag — the
-            # refresh demotion just cleared that flag, and gating on it
-            # would leave every snapshot permanently cold after the
-            # first refresh (caught by test). Pinning a replay-born
-            # entry on a resident backend is a pure win too.
-            try:
-                seq = inst._snap_seqs.get(key) or self._alloc_snap_seq(inst, key)
-                inst._ctx.memory_seq_rm(seq, 0, -1)
-                inst._ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
-                entry["resident"] = True  # hot again after a refresh demotion
-            except Exception as exc:  # noqa: BLE001 — fork source is optional
-                inst._snap_seqs.pop(key, None)
-                log.warning("snapshot %r re-pin failed (%s) — stays cold", key, exc)
-        self._h_snapshot_rebuilds += 1
-        log.info("🧊 snapshot %r cold rebuild: %d tokens re-prefixed", key, n_total)
-        return n_total
+        """Fork snapshot ``key`` onto the seat. HOT (pinned on the band):
+        pure seq_cp, ~zero cost. Cold miss: returns None — the session
+        replays the entry with its first turn. Unknown key: KeyError."""
+        return self._fork_snapshot_seat(inst, key)
 
     def _demote_batched_snapshots(self) -> int:
         """The rebuilt context holds NO snapshot cells: demote every hot pin
@@ -4227,11 +2808,10 @@ class LlamaCppBackend(BaseBackend):
     def _fork_snapshot_seat(self, seat: Any, key: str) -> Optional[int]:
         """Batched hot fork: snapshot-band seq → this session's seat.
 
-        Returns the forked position, or None on a cold entry. Under batched
-        rebuild_snapshot_cold refuses a cold entry: the pool cold path replays
-        via ``inst.eval``, which a seat does not have, and evaluating a
+        Returns the forked position, or None on a cold entry: evaluating a
         30k-token history inside a control op would stall every live stream
-        at that step boundary. The session layer replays it instead, as the
+        at that step boundary (the pool's cold rebuild evaluated on the
+        instance, which a seat does not have). The session layer replays it instead, as the
         prefill of the session's first turn (start_session, 2026-12-11)."""
         entry = self._snap_registry[key]
         self._guard_snapshot_persona(seat, key, entry)
@@ -4268,7 +2848,7 @@ class LlamaCppBackend(BaseBackend):
         return n_total
 
     def purge_snapshot(self, key: str) -> bool:
-        """Free ``key`` everywhere: hot seqs on every instance + registry."""
+        """Free ``key`` everywhere: its hot seq on the snapshot band + registry."""
         found = key in self._snap_registry
         self._snap_registry.pop(key, None)
         snap_seq = getattr(self, "_batched_snap_seqs", {}).pop(key, None)
@@ -4277,11 +2857,6 @@ class LlamaCppBackend(BaseBackend):
                 self._engine.control(
                     lambda: self._primary_instance._ctx.memory_seq_rm(snap_seq, 0, -1)
                 ).result(timeout=30)
-        for inst in self._all_instances:
-            seq = getattr(inst, "_snap_seqs", {}).pop(key, None)
-            if seq is not None:
-                with contextlib.suppress(Exception):
-                    inst._ctx.memory_seq_rm(seq, 0, -1)
         if found:
             log.info("🗑️ snapshot %r purged", key)
         return found
@@ -4353,57 +2928,6 @@ class LlamaCppBackend(BaseBackend):
     # Shared JIT scaling helpers
     # ------------------------------------------------------------------
 
-    def _drain_queue(self) -> List[Any]:
-        """Remove and return all instances currently in the pool queue."""
-        instances: List[Any] = []
-        while not self._pool_queue.empty():
-            try:
-                instances.append(self._pool_queue.get_nowait())
-            except asyncio.QueueEmpty:
-                break
-        return instances
-
-    async def _drain_in_flight(self, operation: str) -> bool:
-        """Wait for all in-flight GENERATIONS (GPU work) to complete.
-
-        Pinned-but-idle checkouts (sessions between turns) do not count
-        — only active generation_guard spans hold the drain. Returns
-        ``True`` if all generations completed within the configured
-        ``backend_timeout``, ``False`` on timeout.
-        """
-        if self._active_generations <= 0:
-            return True
-
-        timeout = self.config.app.backend_timeout
-        log.info(
-            f"⏳ Waiting for {self._active_generations} in-flight "
-            f"generation(s) to complete before {operation}…"
-        )
-        started = time.perf_counter()
-        try:
-            await asyncio.wait_for(self._drain_event.wait(), timeout=timeout)
-            log.info(
-                "✅ Drained generations in %.2fs before %s",
-                time.perf_counter() - started,
-                operation,
-            )
-            return True
-        except asyncio.TimeoutError:
-            log.warning(
-                "⚠️ Drain timed out after %ds during %s "
-                "(active_generations=%d, checked_out=%d)",
-                timeout,
-                operation,
-                self._active_generations,
-                self._checked_out,
-            )
-            return False
-
-    def _requeue_instances(self, instances: List[Any]) -> None:
-        """Put instances back into the pool queue."""
-        for inst in instances:
-            self._pool_queue.put_nowait(inst)
-
     def _register_instance(
         self, inst: Any, is_primary: bool = False, warmup_seconds: float = 0.0
     ) -> None:
@@ -4416,58 +2940,10 @@ class LlamaCppBackend(BaseBackend):
             is_primary=is_primary,
         )
 
-    async def _cancel_scaler_task(self) -> None:
-        """Cancel and await the background scaler task if running."""
-        if self._scaler_task is not None:
-            self._scaler_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._scaler_task
-            self._scaler_task = None
-
-    async def _restart_scaler_task(self) -> None:
-        """Cancel the current scaler and start a fresh one.
-
-        Resets the sleep timer so the next scale-down check counts
-        from NOW, not from when the old task last woke up.
-        """
-        await self._cancel_scaler_task()
-        self._scaler_task = asyncio.create_task(self._scaler_loop())
-
-    @contextlib.asynccontextmanager
-    async def _scaling_operation(self):
-        """Close the scaling gate on enter, always reopen on exit.
-
-        Prevents ``acquire_instance()`` from handing out instances and
-        ``generation_guard()`` from starting new GPU work while a JIT
-        scale-up or scale-down is modifying the pool.
-        A permanently-closed gate deadlocks the server, so the
-        ``finally`` block guarantees reopening even on cancellation.
-
-        ONE AT A TIME. The gate holds off GENERATIONS, not other scaling
-        operations, and a rebuild's own GPU work (the re-warm decode) is not
-        a generation, so a second operation's drain saw nothing to wait for.
-        On the Mac, 2026-10-07 14:44Z, a latch heal was still re-warming slot
-        #0 when the proactive timed refresh fired (its idle check passed: no
-        checkout, no generation) and freed that same context: SIGSEGV in
-        llama_decode, with llama_free on the other thread. The first
-        operation's exit would also have reopened the gate under the second.
-        The lock serialises them; it is not re-entrant, and no operation's
-        body enters another.
-        """
-        async with self._scaling_lock:
-            self._scaling_gate.clear()
-            try:
-                yield
-            finally:
-                self._scaling_gate.set()
-
     async def _gate_generation(self) -> None:
-        """Wait for the readiness + scaling gates before starting GPU work.
-
-        Uses ``scale_wait_timeout`` (not ``backend_timeout``): a waiter
-        must outlive a full scale-up (drain + N warm-ups), so its budget
-        is deliberately larger than the drain budget inside the scaling
-        operation it is waiting on.
+        """Wait for the readiness + refresh-admission gates before starting
+        GPU work. (The readiness budget keeps the default of the pool's
+        ``scale_wait_timeout``, a key removed with pool mode on 2026-12-11.)
         """
         timeout = getattr(self.config.resources, "scale_wait_timeout", 600)
         if not self._ready_event.is_set():
@@ -4477,14 +2953,6 @@ class LlamaCppBackend(BaseBackend):
                 raise RuntimeError(
                     f"Backend did not become ready within {timeout}s "
                     "(scale_wait_timeout) — initialize() may have failed"
-                )
-        if not self._scaling_gate.is_set():
-            try:
-                await asyncio.wait_for(self._scaling_gate.wait(), timeout=timeout)
-            except asyncio.TimeoutError:
-                raise RuntimeError(
-                    f"Scaling operation did not complete within {timeout}s "
-                    "(scale_wait_timeout)"
                 )
         if not self._refresh_admission_gate.is_set():
             # A drain-refresh is in progress: queue here (a slow request, not
@@ -4501,24 +2969,19 @@ class LlamaCppBackend(BaseBackend):
 
     @contextlib.asynccontextmanager
     async def generation_guard(self, *, nested: bool = False):
-        """Mark a span of GPU work (generate, eval, load_state, save_state).
+        """Mark a span of GPU work (a generation, a seat's control op).
 
-        The single mechanism enforcing the pool's core invariant: no GPU
-        work concurrent with a scaling operation's spawn/warm-up/teardown.
-
-        Outer entry (``nested=False``) waits the gates, then increments
-        ``_active_generations`` with a post-increment gate re-check — if a
-        scaling op closed the gate between our wait and the increment, we
-        back out and re-wait. This is race-free because
-        ``_scaling_operation`` closes the gate BEFORE its drain reads the
-        counter, and both sides run on the event loop.
+        Outer entry (``nested=False``) waits the gates (readiness, a
+        drain-refresh's admission gate), then increments
+        ``_active_generations``, the count a refresh drain waits on. (The
+        pool's scaling gate and its post-increment re-check went with pool
+        mode on 2026-12-11.)
 
         Nested entry (``nested=True`` — the generate wrappers when called
         from inside ``session_turn``'s own guard, signalled via the
-        ``_nested_guard`` kwarg) increments WITHOUT waiting on the scaling
-        gate: the enclosing guard already holds the drain hostage, so
-        waiting would deadlock against the scaler. Nested entries only
-        balance the counter.
+        ``_nested_guard`` kwarg) increments WITHOUT waiting on the gates:
+        the enclosing guard already waited. Nested entries only balance the
+        counter.
 
         Nesting is an explicit flag rather than contextvar depth-tracking
         because async-generator steps execute in the CALLER's context — a
@@ -4526,17 +2989,9 @@ class LlamaCppBackend(BaseBackend):
         handoffs) would corrupt contextvar tokens.
         """
         if not nested:
-            while True:
-                await self._gate_generation()
-                self._active_generations += 1
-                self._drain_event.clear()
-                if self._scaling_gate.is_set():
-                    break  # Safe: any drain will now wait for us.
-                # Lost the race — a scaling op closed the gate after
-                # our wait. Back out and re-wait.
-                self._active_generations -= 1
-                if self._active_generations == 0:
-                    self._drain_event.set()
+            await self._gate_generation()
+            self._active_generations += 1
+            self._drain_event.clear()
         else:
             self._active_generations += 1
             self._drain_event.clear()
@@ -4552,16 +3007,8 @@ class LlamaCppBackend(BaseBackend):
     # ------------------------------------------------------------------
 
     async def initialize(self) -> None:
-        """Initialize the Llama instance pool with warm-up.
-
-        In **eager** mode (``jit_concurrency_limit`` not set), all
-        ``max_concurrent_requests`` instances are created at startup.
-
-        In **JIT** mode, only the primary instance is created.  Extra
-        instances are spawned on-demand by ``acquire_instance()`` up
-        to ``jit_concurrency_limit``, then reaped by the background
-        scaler when idle.
-        """
+        """Load the model, pin every head on the batched context and start
+        the decode engine with ``max_concurrent_requests`` seats."""
         if self._primary_instance is not None:
             return  # Already initialized
 
@@ -4570,37 +3017,10 @@ class LlamaCppBackend(BaseBackend):
         # burst; the header math must gate the load).
         self._kv_preflight()
 
-        # MULTI-INSTANCE METAL FIX (found 2026-07-12, duo n_ctx sweep): with
-        # per-buffer MTLResidencySets (llama.cpp PR#11427, on by default),
-        # TWO live contexts on one Metal device fail command buffers with a
-        # FALSE "Insufficient Memory" (status 5) regardless of size — 2×8k
-        # (288 MiB KV, ~50G headroom) died in 5 rounds; the identical config
-        # with GGML_METAL_NO_RESIDENCY=1 soaked clean. Residency sets were
-        # never designed for multi-context (upstream PR discusses none). Cost
-        # of disabling: buffers become OS-evictable after ~1s idle (~250ms
-        # re-wire on resume) — negligible next to a dead slot. Respect an
-        # explicit operator setting; only auto-set for multi-slot pools.
-        # Batched mode is exempt: ONE context regardless of slot count, so
-        # residency sets are safe and the weights stay wired (a perf win).
-        if (
-            self._decode_mode == "pool"
-            and self._pool_size > 1
-            and "GGML_METAL_NO_RESIDENCY" not in os.environ
-        ):
-            os.environ["GGML_METAL_NO_RESIDENCY"] = "1"
-            log.warning(
-                "🔧 multi-instance pool: GGML_METAL_NO_RESIDENCY=1 auto-set "
-                "(Metal residency sets break multi-context — false OOM latch)"
-            )
-
         # Forward llama.cpp/ggml native logs (Metal command-buffer failures,
         # the has_error latch notice, buffer sizes) into our logger — the
         # null callback verbose=False installs would swallow them.
         _install_ggml_log_forwarding()
-
-        mode = "JIT" if self._jit_enabled else "eager"
-        limit = self._jit_limit if self._jit_enabled else self._pool_size
-        log.info(f"🔥 Initializing Llama pool ({mode} mode, " f"limit={limit})")
 
         # Create the primary instance (loads model weights once).
         self._primary_instance = self._create_primary_instance()
@@ -4616,38 +3036,31 @@ class LlamaCppBackend(BaseBackend):
         hybrid_batched = bool(
             getattr(getattr(self.config, "model", None), "hybrid_batched", False)
         )
-        if self._decode_mode == "batched":
-            # HYBRID BATCHED (dev/caching/HYBRID.md §4): a hybrid hosts N working
-            # sequences in the restricted memory profile only (see
-            # core/config.py hybrid_batched) -- and only when asked for.
-            if self._is_hybrid and not hybrid_batched:
-                raise RuntimeError(
-                    "decode_mode 'batched' on a hybrid/recurrent model needs "
-                    "model.hybrid_batched: true (the restricted stateless-subset "
-                    "profile) — or use decode_mode: pool"
-                )
-            # The restricted profile also serves a sliding-window model run with
-            # WINDOWED caches (swa_full: false, operator 2026-12-01): its whole-seq
-            # fork / append / clear ops are exact on a window, and the one tail cut
-            # it keeps (the pressure rewind) is checked against the window first.
-            from inference.llama_compat import model_n_swa
-
-            n_swa = model_n_swa(self._primary_instance._model)
-            self._swa_window = (
-                n_swa if n_swa > 0 and not bool(self.config.model.swa_full) else 0
+        # HYBRID BATCHED (dev/caching/HYBRID.md §4): a hybrid hosts N working
+        # sequences in the restricted memory profile only (see
+        # core/config.py hybrid_batched) -- and only when asked for.
+        if self._is_hybrid and not hybrid_batched:
+            raise RuntimeError(
+                "decode_mode 'batched' on a hybrid/recurrent model needs "
+                "model.hybrid_batched: true (the restricted stateless-subset "
+                "profile, cache_strategy: hybrid_batched)"
             )
-            if hybrid_batched and not (self._is_hybrid or self._swa_window > 0):
-                raise RuntimeError(
-                    "model.hybrid_batched is set but this model is neither "
-                    "hybrid/recurrent nor a sliding-window model on windowed caches "
-                    "(swa_full: false) — remove it (the full profile serves it)"
-                )
-            if self._jit_enabled:
-                raise RuntimeError(
-                    "decode_mode 'batched' requires eager slots "
-                    "(jit_concurrency_limit: null) — seats are seq ids, "
-                    "there is nothing to JIT-spawn"
-                )
+        # The restricted profile also serves a sliding-window model run with
+        # WINDOWED caches (swa_full: false, operator 2026-12-01): its whole-seq
+        # fork / append / clear ops are exact on a window, and the one tail cut
+        # it keeps (the pressure rewind) is checked against the window first.
+        from inference.llama_compat import model_n_swa
+
+        n_swa = model_n_swa(self._primary_instance._model)
+        self._swa_window = (
+            n_swa if n_swa > 0 and not bool(self.config.model.swa_full) else 0
+        )
+        if hybrid_batched and not (self._is_hybrid or self._swa_window > 0):
+            raise RuntimeError(
+                "model.hybrid_batched is set but this model is neither "
+                "hybrid/recurrent nor a sliding-window model on windowed caches "
+                "(swa_full: false) — remove it (the full profile serves it)"
+            )
 
         # Resident-seq gate: the seq ops (memory_seq_cp/rm) require memory_can_shift()
         # — true on SWA models with swa_full (+ kv_unified) and on can-shift
@@ -4711,26 +3124,9 @@ class LlamaCppBackend(BaseBackend):
                     "the resident cache; recurrent/hybrid architectures "
                     "(qwen GDN class) are refused regardless of flags."
                 )
-                _params = self._primary_instance.context_params
-                _nsm = int(getattr(_params, "n_seq_max", 1) or 1)
-                if _nsm > 1 and self._decode_mode != "batched":
-                    log.warning(
-                        "🧩 un-fragmenting: context was allocated with the "
-                        "resident seq band (n_seq_max=%d) — rebuilding "
-                        "single-seq to restore the full per-sequence window",
-                        _nsm,
-                    )
-                    _params.n_seq_max = 1
-                    await run_in_threadpool(
-                        self._refresh_context_sync, self._primary_instance
-                    )
 
-        # Clamp the PRIMARY's per-stream ceiling by the true per-seq window.
-        # _create_shared_instance clamps pool slots 1..N, but the primary IS
-        # pool slot 0 and its _n_ctx came from upstream Llama as the TOTAL
-        # allocation — a session pinned to slot 0 on a fragmented context had
-        # no guard at all. Placed after the resident gate so a denial's
-        # un-fragment rebuild (n_seq_max back to 1) is what gets measured.
+        # Clamp the PRIMARY's per-stream ceiling by the true per-seq window:
+        # its _n_ctx came from upstream Llama as the TOTAL allocation.
         try:
             _p = self._primary_instance
             _seq_lim = self._seq_ctx_limit(_p._ctx, _p.context_params)
@@ -4741,7 +3137,7 @@ class LlamaCppBackend(BaseBackend):
         except Exception:  # noqa: BLE001 — test doubles without a real ctx
             log.debug("primary per-seq clamp skipped", exc_info=True)
 
-        if self._decode_mode == "batched" and hybrid_batched:
+        if hybrid_batched:
             # Sessions FULL-REPLAY on this profile: the resident cache's purge,
             # strip and window are tail / middle surgery on recurrent state.
             self._resident_active = False
@@ -4754,140 +3150,47 @@ class LlamaCppBackend(BaseBackend):
             )
 
         self._log_session_strategy()
-        self._resolve_turn_rollback()
 
-        # Resolve the persona-per-slot assignment (multi-persona pooling).
-        # Falls back to all-default for configs without slot_personas and for
-        # test doubles whose config lacks the helper.
-        try:
-            self._slot_personas = self.config.slot_persona_names()
-        except AttributeError:
-            self._slot_personas = ["default"] * self._pool_size
-        if self._jit_enabled and any(p != "default" for p in self._slot_personas):
+        # ONE context, N working seqs, a decode thread — the pool
+        # queue holds SeqSlot seats instead of Llama instances, so
+        # acquire/release and every caller keep their shape.
+        if not self._resident_active and not hybrid_batched:
             raise RuntimeError(
-                "slot_personas requires eager pooling (jit_concurrency_limit: null) "
-                "— JIT spawn/reap is not persona-aware"
+                "decode_mode 'batched' requires the resident-seq cache "
+                "to be ACTIVE (memory_can_shift) — this model cannot "
+                "host it (use cache_strategy: hybrid_batched)"
             )
-        if self._slot_personas[0] != "default":
-            log.warning(
-                "slot 0 persona is '%s' (not 'default') — the primary context is "
-                "built at the model n_ctx; a persona n_ctx override on slot 0 is "
-                "ignored",
-                self._slot_personas[0],
-            )
-
-        if self._decode_mode == "batched":
-            # ONE context, N working seqs, a decode thread — the pool
-            # queue holds SeqSlot seats instead of Llama instances, so
-            # acquire/release and every caller keep their shape.
-            if not self._resident_active and not hybrid_batched:
-                raise RuntimeError(
-                    "decode_mode 'batched' requires the resident-seq cache "
-                    "to be ACTIVE (memory_can_shift) — this model cannot "
-                    "host it (use decode_mode: pool)"
-                )
-            await run_in_threadpool(self._warm_batched)
-            self._all_instances.append(self._primary_instance)
-            self._register_instance(self._primary_instance, is_primary=True)
-            self._pool_queue = asyncio.Queue(maxsize=self._pool_size)
-            self._persona_queues = {"default": self._pool_queue}
-            for seat in self._engine_seats:
-                self._pool_queue.put_nowait(seat)
-            log.info(
-                "✅ Batched decode engine ready (%d seats, one context, "
-                "personas=%s, n_seq_max=%d)",
-                self._pool_size,
-                sorted(self._engine._persona_heads),
-                self._batched_seq_map().n_seq_max,
-            )
-            self._ready_event.set()
-            # Proactive refresh loop: refresh_context's batched branch does
-            # pause -> rebuild + re-pin -> resume, idle-gated by the same
-            # _refresh_decision counters the pool uses.
-            self._refresh_loop_task = asyncio.create_task(self._refresh_loop())
-            # Seat reaper: reclaims seats leaked by cancelled consumers
-            # (batched-only — pool instances release deterministically).
-            self._seat_reaper_task = asyncio.create_task(self._seat_reaper_loop())
-            return
-
-        # Warm-up primary instance: evaluate static tokens & save snapshot.
-        await run_in_threadpool(self._warm_up_instance, self._primary_instance, 0)
+        await run_in_threadpool(self._warm_batched)
         self._all_instances.append(self._primary_instance)
         self._register_instance(self._primary_instance, is_primary=True)
-
-        if self._jit_enabled:
-            # JIT mode: start with just the primary.  The queue is
-            # unbounded so that dynamically spawned instances can be
-            # added without hitting a maxsize cap.
-            self._pool_queue = asyncio.Queue()
-            self._pool_queue.put_nowait(self._primary_instance)
-            self._persona_queues = {"default": self._pool_queue}
-
-            # Start the background scaler that tears down idle instances.
-            self._scaler_task = asyncio.create_task(self._scaler_loop())
-
-            log.info(
-                f"✅ Llama pool ready (JIT mode, 1/{self._jit_limit} "
-                f"instances, shared_model=True, hybrid={self._is_hybrid})"
-            )
-        else:
-            # Eager mode: pre-allocate all instances at startup, each with its
-            # slot's persona (and that persona's optional n_ctx override).
-            for i in range(1, self._pool_size):
-                persona = self._slot_personas[i]
-                n_ctx_override = None
-                try:
-                    n_ctx_override = self.config.resolve_persona(persona).n_ctx
-                except AttributeError:
-                    pass
-                ctx_started = time.perf_counter()
-                inst = self._create_shared_instance(
-                    self._primary_instance, n_ctx_override=n_ctx_override
-                )
-                log.info(
-                    f"🔗 Created shared context for pool slot #{i} [{persona}"
-                    f"{f', n_ctx={n_ctx_override}' if n_ctx_override else ''}] "
-                    f"in {time.perf_counter() - ctx_started:.2f}s "
-                    f"(shared model weights with primary)"
-                )
-                await run_in_threadpool(self._warm_up_instance, inst, i, persona)
-                self._all_instances.append(inst)
-                self._register_instance(inst)
-
-            self._pool_queue = asyncio.Queue(maxsize=self._pool_size)
-            # Per-persona idle queues: "default" aliases _pool_queue (legacy
-            # paths untouched); named personas get their own queue.
-            self._persona_queues = {"default": self._pool_queue}
-            for persona in set(self._slot_personas):
-                if persona != "default":
-                    self._persona_queues[persona] = asyncio.Queue(
-                        maxsize=self._pool_size
-                    )
-            for inst in self._all_instances:
-                self._persona_queues[getattr(inst, "_persona", "default")].put_nowait(
-                    inst
-                )
-
-            log.info(
-                f"✅ Llama pool ready ({len(self._all_instances)} instances, "
-                f"personas={self._slot_personas}, "
-                f"shared_model=True, hybrid={self._is_hybrid})"
-            )
-
-        # Signal that the backend is fully ready for inference.
+        self._pool_queue = asyncio.Queue(maxsize=self._pool_size)
+        self._persona_queues = {"default": self._pool_queue}
+        for seat in self._engine_seats:
+            self._pool_queue.put_nowait(seat)
+        log.info(
+            "✅ Batched decode engine ready (%d seats, one context, "
+            "personas=%s, n_seq_max=%d)",
+            self._pool_size,
+            sorted(self._engine._persona_heads),
+            self._batched_seq_map().n_seq_max,
+        )
         self._ready_event.set()
-
-        # Start the proactive context-refresh loop (interval-gated when idle; the wall-clock cap fires under load via the drain when context_refresh_drain_s > 0).
+        # Proactive refresh loop: refresh_context's batched branch does
+        # pause -> rebuild + re-pin -> resume, idle-gated by the same
+        # _refresh_decision counters the pool uses.
         self._refresh_loop_task = asyncio.create_task(self._refresh_loop())
+        # Seat reaper: reclaims seats leaked by cancelled consumers
+        # (batched-only — pool instances release deterministically).
+        self._seat_reaper_task = asyncio.create_task(self._seat_reaper_loop())
+        return
 
     async def shutdown(self) -> None:
-        """Clean up all instances and saved state.
+        """Clean up the engine, the vision contexts and the primary.
 
-        Shared instances' contexts are freed first, then the primary
-        instance (which owns the model weights) is closed last to
-        avoid use-after-free.
+        The vision contexts are freed first, then the primary instance
+        (which owns the model weights) is closed last to avoid
+        use-after-free.
         """
-        await self._cancel_scaler_task()
         if self._refresh_loop_task is not None:
             self._refresh_loop_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -4937,11 +3240,6 @@ class LlamaCppBackend(BaseBackend):
         self._vision_pool = None
         self._vision_instance = None
 
-        # Free shared instances' contexts (not the model).
-        for inst in reversed(self._all_instances):
-            if inst is not self._primary_instance:
-                self._close_shared_context(inst)
-
         # Free the primary instance (model + context).
         if self._primary_instance is not None:
             try:
@@ -4953,66 +3251,35 @@ class LlamaCppBackend(BaseBackend):
         self._instance_meta.clear()
         self._primary_instance = None
         self._pool_queue = None
-        self._static_state = None
 
         log.info(f"✅ Llama backend shutdown complete ({pool_size} instances cleared)")
 
     async def acquire_instance(self, persona: Optional[str] = None) -> Any:
-        """Acquire a Llama instance from the pool (async-safe).
+        """Acquire a batched seat (async-safe).
 
-        ``persona`` routes the checkout to that persona's idle queue
-        (multi-persona pooling — e.g. "user_sim" leases the simulated-user
-        slot). None/"default" preserves the pre-persona semantics exactly.
-
-        Enforces two gates before handing out an instance:
-
-        1. **Readiness gate** — blocks until ``initialize()`` has
-           finished (startup warm-up complete).
-        2. **Scaling gate** — blocks while a JIT scale-up or
-           scale-down is in progress, preventing GPU contention
-           between warm-up ``load_state()`` calls and inference
-           generation on the same Metal/GPU device.
-
-        In **JIT** mode, when the queue is empty and more instances
-        can be created, a **batch scale-up** is triggered: the gate
-        closes, in-flight generations are drained, then ALL remaining
-        instances up to ``jit_limit`` are spawned and warmed at once
-        with exclusive GPU access.  Only after every instance is ready
-        does the gate reopen and all waiting requests proceed.
-
-        The saved static-context state is always restored before the
-        instance is returned.
+        Waits the readiness and refresh-admission gates (_gate_generation),
+        takes an idle seat (or waits ``backend_timeout`` for a release), and
+        forks ``persona``'s pinned head onto it before handing it out. Any
+        seat serves any persona.
         """
         timeout = self.config.app.backend_timeout
 
-        # ── Readiness + scaling gates ───────────────────────────────
-        # Gate waits use scale_wait_timeout: a waiter must outlive a
-        # full scale-up (drain + N warm-ups), so its budget is larger
-        # than the backend_timeout that bounds the drain inside the
-        # scaling operation it is waiting on.
+        # ── Readiness + refresh-admission gates ─────────────────────
         await self._gate_generation()
 
         if self._pool_queue is None:
             raise RuntimeError("Backend not initialized")
 
         persona_key = persona or "default"
-        if self._decode_mode == "batched":
-            # Any seat serves any persona — the fork at handout stamps the
-            # persona head onto the seat's seq (no per-persona queues, no
-            # slot starvation by construction).
-            if persona_key not in self._engine._persona_heads:
-                raise RuntimeError(
-                    f"unknown persona '{persona_key}' — warmed personas: "
-                    f"{sorted(self._engine._persona_heads)}"
-                )
-            queue = self._pool_queue
-        else:
-            queue = self._persona_queues.get(persona_key)
-            if queue is None:
-                raise RuntimeError(
-                    f"unknown persona '{persona_key}' — pool personas: "
-                    f"{sorted(self._persona_queues)}"
-                )
+        # Any seat serves any persona — the fork at handout stamps the
+        # persona head onto the seat's seq (no per-persona queues, no
+        # slot starvation by construction).
+        if persona_key not in self._engine._persona_heads:
+            raise RuntimeError(
+                f"unknown persona '{persona_key}' — warmed personas: "
+                f"{sorted(self._engine._persona_heads)}"
+            )
+        queue = self._pool_queue
 
         inst: Any = None
 
@@ -5022,21 +3289,6 @@ class LlamaCppBackend(BaseBackend):
         except asyncio.QueueEmpty:
             pass
 
-        # --- JIT batch scale-up path --------------------------------
-        # Skipped during the retry backoff after an aborted scale-up
-        # (drain timeout) — callers fall through to the slow path and
-        # wait for a release instead of re-triggering the unsafe spawn.
-        if inst is None and self._jit_enabled:
-            if (
-                len(self._all_instances) < self._jit_limit
-                and time.monotonic() >= self._scale_up_backoff_until
-            ):
-                await self._jit_batch_scale_up()
-                try:
-                    inst = queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass  # Fall through to slow path
-
         # --- Slow path: wait for a release ---------------------------
         if inst is None:
             try:
@@ -5045,7 +3297,7 @@ class LlamaCppBackend(BaseBackend):
                 active = len(self._all_instances)
                 raise RuntimeError(
                     f"All inference instances are busy [{persona_key}] — try "
-                    f"again later (active={active}, limit={self._jit_limit})"
+                    f"again later (active={active}, limit={self._pool_size})"
                 )
 
         # From here the instance is off its queue: any exception — including
@@ -5054,50 +3306,27 @@ class LlamaCppBackend(BaseBackend):
         # scheduled (every entry point acquires OUTSIDE its try).
         counted = False
         try:
-            # Belt over the release-side heal: a flagged instance must never
-            # serve (its Metal latch fails every decode) — heal before handout.
-            # (Batched seats carry the flag too, but their heal is the engine
-            # rebuild, not the per-context refresh.)
-            if self._decode_mode != "batched" and getattr(
-                inst, "_needs_context_refresh", False
-            ):
-                await self._heal_instance(inst)
-
             # Pool-membership accounting only. GPU-busy tracking lives in
             # generation_guard — a checkout (e.g. a session pinned between
             # turns) is not GPU work and must not block scaling drains.
             self._checked_out += 1
             counted = True
 
-            # Restore seq 0 to the pristine post-static-tokens state. Guard it
-            # like any other GPU work. Resident: fork SEQ_STATIC → seq 0
-            # (intra-context copy). Legacy: load_state the (multi-GB) snapshot
-            # blob. Batched: fork the persona head onto the seat's seq via a
-            # control op (the decode thread owns all KV surgery, applied
-            # between steps).
-            if self._decode_mode == "batched":
-                seat, engine = inst, self._engine
-                async with self.generation_guard():
-                    await asyncio.wrap_future(
-                        engine.control(lambda: engine.prepare_seat(seat, persona_key))
-                    )
-                self._reaper_reclaimed.discard(id(seat))
-                seat._leased_at = time.monotonic()
-                log.debug(
-                    "🧩 Forked persona head [%s] → seat seq %d (batched)",
-                    persona_key,
-                    seat.seq,
+            # Fork the persona head onto the seat's seq via a control op (the
+            # decode thread owns all KV surgery, applied between steps). Guard
+            # it like any other GPU work.
+            seat, engine = inst, self._engine
+            async with self.generation_guard():
+                await asyncio.wrap_future(
+                    engine.control(lambda: engine.prepare_seat(seat, persona_key))
                 )
-            elif self._resident_active:
-                async with self.generation_guard():
-                    await run_in_threadpool(self._resident_restore_static, inst)
-                log.debug("🧩 Forked SEQ_STATIC → seq 0 before request (resident)")
-            else:
-                state = self._static_states.get(getattr(inst, "_persona", "default"))
-                if state is not None:
-                    async with self.generation_guard():
-                        await run_in_threadpool(inst.load_state, state)
-                    log.debug("🔄 Restored static state snapshot before request")
+            self._reaper_reclaimed.discard(id(seat))
+            seat._leased_at = time.monotonic()
+            log.debug(
+                "🧩 Forked persona head [%s] → seat seq %d (batched)",
+                persona_key,
+                seat.seq,
+            )
 
             log.debug(
                 "🔧 Acquired instance [%s] (idle=%d, total=%d, checked_out=%d)",
@@ -5110,8 +3339,7 @@ class LlamaCppBackend(BaseBackend):
         except BaseException:
             if counted:
                 self._checked_out = max(0, self._checked_out - 1)
-            if self._decode_mode == "batched":
-                inst._leased_at = None
+            inst._leased_at = None
             with contextlib.suppress(Exception):
                 queue.put_nowait(inst)
             raise
@@ -5628,115 +3856,32 @@ class LlamaCppBackend(BaseBackend):
         return (seat._leased_at, 1, getattr(seat, "streams_seen", 0))
 
     async def release_instance(self, inst: Any) -> None:
-        """Return a used instance back to the pool (async-safe).
-
-        Decrements the checkout counter and stamps the instance's
-        last-released time for LRU reaping. Drain synchronisation is
-        handled by generation_guard, not here. The instance returns to
-        ITS persona's queue (multi-persona routing).
-
-        A decode-poisoned instance (Metal error latch) is HEALED here —
-        context rebuilt + persona re-warm — before rejoining the pool, so a
-        fatal decode costs one turn, not the slot.
-        """
-        if self._decode_mode == "batched":
-            seat = inst
-            if chaos.armed("leak_seat") and chaos.take(
-                "leak_seat",
-                f"seat seq {seat.seq}'s release skipped: left for the reaper",
-            ):
-                return
-            if id(seat) in self._reaper_reclaimed:
-                # The seat reaper already reclaimed this lease (leaked by a
-                # GC-deferred consumer whose finally fired late) — a second
-                # requeue would seat two streams on one seq.
-                self._reaper_reclaimed.discard(id(seat))
-                log.debug(
-                    "🔧 Seat seq %d already reclaimed by reaper — duplicate "
-                    "release ignored",
-                    seat.seq,
-                )
-                return
-            await self._release_seat(seat)
+        """Return a seat to the pool (async-safe): its seq cleared on the
+        decode thread, then requeued (_release_seat). Drain synchronisation
+        is handled by generation_guard, not here. A decode-poisoned context
+        heals through the engine's rebuild, not here."""
+        seat = inst
+        if chaos.armed("leak_seat") and chaos.take(
+            "leak_seat",
+            f"seat seq {seat.seq}'s release skipped: left for the reaper",
+        ):
             return
-        # A turn checkpoint belongs to the session that took it — the next
-        # lease on this slot must not roll back to a stranger's turn boundary.
-        self.drop_turn_checkpoint(inst)
-        # Cancellation-proof, mirroring _release_seat: the requeue + counter
-        # decrement run in a ``finally`` so a CancelledError landing in the
-        # heal (a BaseException that sails past ``except Exception``) can no
-        # longer skip them — on a limit=1 pool that stranded the ONLY
-        # instance until restart. The shield covers anyio-delivered cancels;
-        # a native task.cancel() still interrupts the heal coroutine, which
-        # is recoverable BY DESIGN: _heal_instance leaves the flag set on
-        # any failure, and the next release/acquire retries it.
-        proactive: Optional[str] = None
-        try:
-            # SESSION-RELEASE PROACTIVE REFRESH (2026-08-07). The polling
-            # refresh loop starved on pool-mode continuous load: trigger (a)
-            # needs an idle 15s poll that pinned sessions never allow, and
-            # trigger (b)'s fire-while-busy drain is batched-only — so a
-            # 45-hour run logged ZERO refreshes while the volume-driven rot
-            # climbed to 22 degeneration events and killed the server. A
-            # release is the one moment the instance is guaranteed
-            # session-free, so past-due counters piggyback the existing
-            # heal path (context rebuild + persona re-warm, already
-            # cancellation-proof) right here.
-            if not getattr(inst, "_needs_context_refresh", False):
-                since = self._h_requests_since_refresh
-                elapsed = time.monotonic() - (self._last_refresh_monotonic or 0.0)
-                if since >= self._refresh_interval:
-                    proactive = (
-                        f"release-interval ({since} >= {self._refresh_interval})"
-                    )
-                elif since > 0 and elapsed >= self._refresh_seconds:
-                    proactive = (
-                        f"release-timecap ({int(elapsed)}s >= "
-                        f"{self._refresh_seconds}s)"
-                    )
-                if proactive:
-                    inst._needs_context_refresh = True
-            if getattr(inst, "_needs_context_refresh", False):
-                with anyio.CancelScope(shield=True):
-                    await self._heal_instance(inst)
-                if proactive and not getattr(inst, "_needs_context_refresh", False):
-                    # Heal succeeded (it clears the flag on success):
-                    # book the proactive refresh.
-                    self._h_context_refreshes += 1
-                    self._h_requests_since_refresh = 0
-                    self._last_refresh_monotonic = time.monotonic()
-                    log.info(
-                        "✅ Session-release context refresh #%d (%s)",
-                        self._h_context_refreshes,
-                        proactive,
-                    )
-        except Exception as exc:  # noqa: BLE001 — return the instance regardless
-            log.warning("⚠️ instance heal failed on release: %s", exc)
-        finally:
-            if self._pool_queue is not None:
-                queue = self._persona_queues.get(
-                    getattr(inst, "_persona", "default"), self._pool_queue
-                )
-                try:
-                    queue.put_nowait(inst)
-                except asyncio.QueueFull:
-                    # Only reachable on a double-release; a second requeue
-                    # would hand the same instance to two streams.
-                    log.warning("⚠️ duplicate instance release ignored")
-            self._checked_out = max(0, self._checked_out - 1)
-            meta = self._instance_meta.get(id(inst))
-            if meta is not None:
-                meta.last_released_at = time.monotonic()
-
+        if id(seat) in self._reaper_reclaimed:
+            # The seat reaper already reclaimed this lease (leaked by a
+            # GC-deferred consumer whose finally fired late) — a second
+            # requeue would seat two streams on one seq.
+            self._reaper_reclaimed.discard(id(seat))
             log.debug(
-                "🔧 Released instance (idle=%d, total=%d, checked_out=%d)",
-                self._pool_queue.qsize() if self._pool_queue else 0,
-                len(self._all_instances),
-                self._checked_out,
+                "🔧 Seat seq %d already reclaimed by reaper — duplicate "
+                "release ignored",
+                seat.seq,
             )
+            return
+        await self._release_seat(seat)
+        return
 
     # ------------------------------------------------------------------
-    # JIT scaling operations
+    # Context teardown (the private vision contexts)
     # ------------------------------------------------------------------
 
     def _close_shared_context(self, inst: Any) -> None:
@@ -5765,204 +3910,6 @@ class LlamaCppBackend(BaseBackend):
                 inst._batch = None
         except Exception as exc:
             log.warning(f"⚠️ Error closing shared context: {exc}")
-
-    async def _jit_batch_scale_up(self) -> None:
-        """Batch-spawn all remaining instances up to ``jit_limit``.
-
-        Acquires the spawn lock, closes the scaling gate for exclusive
-        GPU access, drains in-flight work, then spawns and warms all
-        remaining instances before reopening the gate.
-
-        Only the first caller that reaches the ``_spawn_lock`` actually
-        performs the scale-up; all others wait on the scaling gate and
-        then pick up instances from the queue.
-        """
-        async with self._spawn_lock:
-            # Double-check: another coroutine may have completed
-            # scale-up while we waited for the lock.
-            if len(self._all_instances) >= self._jit_limit:
-                return
-            if not self._pool_queue.empty():
-                return  # Instances became available
-
-            current = len(self._all_instances)
-            target = self._jit_limit
-
-            log.info(
-                f"🔒 JIT batch scale-up: spawning " f"{target - current} instance(s)…"
-            )
-
-            scale_started = time.perf_counter()
-            async with self._scaling_operation():
-                # 1. Drain in-flight generations for exclusive GPU access.
-                #    On timeout, ABORT: spawning contexts and running
-                #    warm-up evals concurrently with an active generation
-                #    on the same Metal device crashes ggml (assert/segv,
-                #    the "non-OOM crash" class). The drain runs BEFORE
-                #    _drain_queue, so there is nothing to requeue — just
-                #    set the retry backoff and let acquirers fall through
-                #    to the slow path until it expires.
-                if not await self._drain_in_flight("scale-up"):
-                    self._scale_up_backoff_until = (
-                        time.monotonic() + self._SCALE_UP_RETRY_BACKOFF
-                    )
-                    log.warning(
-                        "⚠️ JIT scale-up ABORTED — drain timeout; retry "
-                        "suppressed for %.0fs",
-                        self._SCALE_UP_RETRY_BACKOFF,
-                    )
-                    return  # Gate reopens via _scaling_operation's finally.
-
-                # 2. Collect all idle instances from the queue.
-                returned = self._drain_queue()
-
-                # 3. Spawn and warm up new instances.
-                spawned: List[Any] = []
-                for i in range(current, target):
-                    try:
-                        ctx_started = time.perf_counter()
-                        new_inst = self._create_shared_instance(self._primary_instance)
-                        ctx_seconds = time.perf_counter() - ctx_started
-                        warm_started = time.perf_counter()
-                        await run_in_threadpool(self._warm_up_instance, new_inst, i)
-                        warm_seconds = time.perf_counter() - warm_started
-                        self._all_instances.append(new_inst)
-                        self._register_instance(new_inst, warmup_seconds=warm_seconds)
-                        spawned.append(new_inst)
-                        log.info(
-                            f"📈 JIT batch: instance #{i} context "
-                            f"{ctx_seconds:.2f}s + warm-up {warm_seconds:.2f}s "
-                            f"({len(self._all_instances)}/{target})"
-                        )
-                    except Exception as exc:
-                        log.warning(f"⚠️ JIT batch spawn failed (slot #{i}): {exc}")
-                        break  # Stop trying — OOM or similar
-
-                # 4. Re-queue all instances (returned + newly created).
-                self._requeue_instances(returned + spawned)
-
-                # 5. Record scale-up time for cooldown protection.
-                self._last_scale_up_time = time.monotonic()
-
-                log.info(
-                    f"✅ JIT batch scale-up complete in "
-                    f"{time.perf_counter() - scale_started:.2f}s "
-                    f"({len(self._all_instances)}/{target} instances, "
-                    f"{self._pool_queue.qsize()} idle)"
-                )
-
-            # 6. Restart the scaler with a fresh sleep timer so it
-            #    counts from NOW, not from when it last woke up.
-            await self._restart_scaler_task()
-
-    def _pick_lru_victim(self, idle: List[Any]) -> Optional[Any]:
-        """Pick the least-recently-used reapable instance, or None.
-
-        Reapable = non-primary, idle longer than ``instance_idle_ttl``.
-        Pure and synchronous for direct unit testing.
-        """
-        idle_ttl = getattr(self.config.resources, "instance_idle_ttl", 600)
-        now = time.monotonic()
-        victim: Any = None
-        victim_released = float("inf")
-        for inst in idle:
-            if inst is self._primary_instance:
-                continue
-            meta = self._instance_meta.get(id(inst))
-            released = meta.last_released_at if meta else 0.0
-            if now - released < idle_ttl:
-                continue
-            if released < victim_released:
-                victim = inst
-                victim_released = released
-        return victim
-
-    async def _jit_reap_lru_one(self) -> bool:
-        """Reap the single least-recently-used idle non-primary instance.
-
-        Replaces the old all-at-once scale-down (which caused spawn-all →
-        reap-all thrash under bursty load): at most ONE instance per
-        scaler tick, and only if it has been idle longer than
-        ``instance_idle_ttl``. The primary re-warm (Metal allocator
-        layout recovery) runs only when the pool returns to a single
-        instance. Returns True if an instance was reaped.
-        """
-        async with self._spawn_lock:
-            async with self._scaling_operation():
-                # Drain in-flight generations (safety net for the TOCTOU
-                # race between _scaler_tick pre-checks and lock acquisition).
-                if not await self._drain_in_flight("scale-down"):
-                    return False  # Skip teardown — gate reopens via finally
-
-                idle = self._drain_queue()
-                victim = self._pick_lru_victim(idle)
-                if victim is None:
-                    self._requeue_instances(idle)
-                    return False
-
-                idle.remove(victim)
-                self._close_shared_context(victim)
-                self._all_instances.remove(victim)
-                self._instance_meta.pop(id(victim), None)
-
-                if len(self._all_instances) == 1 and self._static_state is not None:
-                    await run_in_threadpool(self._rewarm_after_teardown)
-
-                self._requeue_instances(idle)
-
-                log.info(
-                    f"📉 JIT reap: destroyed 1 LRU instance "
-                    f"(active={len(self._all_instances)})"
-                )
-                return True
-
-    async def _scaler_tick(self) -> None:
-        """One scaler decision cycle — extracted so tests can drive
-        ticks directly without sleeping through the interval."""
-        if self._pool_queue is None:
-            return
-
-        # Only scale down if we have more than 1 instance.
-        if len(self._all_instances) <= 1:
-            return
-
-        # Skip if every instance is checked out — nothing is reapable
-        # (checked-out instances are not in the queue).
-        if self._checked_out >= len(self._all_instances):
-            return
-
-        # Cooldown: skip if a batch scale-up completed recently.
-        cooldown = getattr(
-            self.config.resources, "scale_down_cooldown", self._JIT_COOLDOWN
-        )
-        elapsed = time.monotonic() - self._last_scale_up_time
-        if elapsed < cooldown:
-            log.debug(
-                f"⏭️ JIT scale-down skipped — cooldown active "
-                f"({elapsed:.0f}s / {cooldown:.0f}s)"
-            )
-            return
-
-        # Skip if any generations are in-flight — better to check
-        # again next cycle than stall active requests.
-        if self._active_generations > 0:
-            return
-
-        await self._jit_reap_lru_one()
-
-    async def _scaler_loop(self) -> None:
-        """Background task that periodically reaps idle JIT instances.
-
-        Runs every ``_JIT_SCALER_INTERVAL`` seconds; each cycle reaps at
-        most one LRU instance idle beyond ``instance_idle_ttl`` (see
-        ``_scaler_tick`` / ``_jit_reap_lru_one``).
-        """
-        try:
-            while True:
-                await asyncio.sleep(self._JIT_SCALER_INTERVAL)
-                await self._scaler_tick()
-        except asyncio.CancelledError:
-            return
 
     # ------------------------------------------------------------------
     # Generation
@@ -6193,55 +4140,6 @@ class LlamaCppBackend(BaseBackend):
         instance._last_gen_start_pos = None
         instance._last_temperature = None
 
-        # Per-request reasoning effort for STATELESS completions. Only the
-        # completion path ever puts "effort" in generate kwargs (the session
-        # layer consumes it before generate — see session_manager gen_kwargs),
-        # so this cannot fire mid-session. Installs the point's pinned head AND
-        # swaps the prompt's head tokens together, keeping the continuation
-        # prefix-match exact (zero extra prefill). `is not None`: effort 0 is
-        # a request (no thinking), not an absence.
-        _effort = kwargs.pop("effort", None)
-        if _effort is not None:
-            prompt_tokens = self._completion_reasoning_head(
-                instance, prompt_tokens, _effort
-            )
-
-        # Think-hold on the POOL path: forwarded to Llama.generate() as a
-        # logits processor (the fork wraps it into a CustomSampler in the
-        # chain — same seam the batched path uses directly). The closure's
-        # counter increments once per sampled token, so the ban covers the
-        # first N generated tokens of THIS stream only.
-        _think_hold = kwargs.pop("think_hold", None)
-        if _think_hold:
-            _th_token = int(_think_hold["token_id"])
-            _th_n = int(_think_hold["n"])
-            _th_state = {"count": 0}
-
-            def _think_hold_processor(_input_ids, scores):
-                if _th_state["count"] < _th_n:
-                    scores[_th_token] = -1e30
-                _th_state["count"] += 1
-                return scores
-
-            kwargs["logits_processor"] = _think_hold_processor
-            log.info(
-                "🤔 think-hold armed (pool): ban token %d for first %d tokens",
-                _th_token,
-                _th_n,
-            )
-
-        # Think-shut on the POOL path, by the same seam: the close tag cannot
-        # be sampled while no thought is open (inference/think_shut.py). It
-        # and think-hold are never both sent: one engages when the prompt
-        # prefills the opener, the other when it does not.
-        _think_shut = kwargs.pop("think_shut", None)
-        if _think_shut:
-            from inference.think_shut import logits_processor as _shut_processor
-
-            kwargs["logits_processor"] = _shut_processor(
-                int(_think_shut["close_id"]), int(_think_shut["open_id"])
-            )
-
         # Split prompt into static (already in KV cache) and dynamic parts.
         #
         # COMPLETION path: prompt_tokens = [static prefix] + [dynamic], so we
@@ -6255,61 +4153,14 @@ class LlamaCppBackend(BaseBackend):
         # only the prompt tail and produced blind rewrites/refusals
         # (45f031ac run, cycle-25 process_command placeholder splice).
         static_in_prompt = kwargs.pop("static_in_prompt", True)
-        # Session turns on a rollback-capable model: the KV position of the
-        # turn boundary to checkpoint (inference/turn_checkpoint.py).
-        turn_checkpoint_at = kwargs.pop("turn_checkpoint_at", None)
 
-        # ── Per-flow static-prefix KV cache (opt-in) ──────────────────────
-        # Pin [global static + this flow's static head] (flow_prefix_len tokens)
-        # so later visits restore it and prefill only the dynamic tail. BUILD
-        # uses reset()+eval() (the global-buffer pattern); SERVE uses
-        # load_state() — NEVER load_state()+eval() (SWA-fragile). Any save_state
-        # failure (recurrent model, blob overflow) falls back to the static base.
+        # Nothing of the prompt sits in the KV ahead of it: the flow pins and
+        # the static state blob this read were the pool's (removed
+        # 2026-12-11). The path's one caller since, the private vision path,
+        # passes the whole prompt with static_in_prompt=False.
         flow_key = kwargs.pop("flow_key", None)
-        flow_prefix_len = int(kwargs.pop("flow_prefix_len", 0) or 0)
-        flow_n_static = None
-        flow_hit_telemetry = False  # did this request reuse a pinned flow head?
-        flow_eligible = bool(
-            flow_key
-            and getattr(self.config.model, "flow_kv_cache", False)
-            and static_in_prompt
-            and 0 < flow_prefix_len <= len(prompt_tokens)
-        )
-        if flow_eligible and self._resident_active:
-            # Phase 2: resident flow hot-set — pin [global static + flow head] on a
-            # dedicated seq, fork onto seq 0 per request. No save_state (seq_cp only).
-            flow_n_static = self._resident_flow(
-                instance, flow_key, flow_prefix_len, prompt_tokens
-            )
-            flow_hit_telemetry = flow_n_static is not None and bool(
-                getattr(instance, "_resident_flow_hit", False)
-            )
-        elif flow_eligible:
-            # The M8 save_state-BLOB flow cache lived here and was deleted
-            # 2026-07-30 (dev/caching/CORPUS.md — rap sheet: save_state churn
-            # corrupts static KV over a run, SWA pruning fragility, multi-GB
-            # blob overflow). Every flow-capable config runs resident (the
-            # seq-ops hot-set above); a non-resident pool config with
-            # flow_kv_cache on serves from the static base and counts a
-            # fallback, so the mismatch is visible in health.
-            self._h_flow_fallbacks += 1
-            log.info(
-                "flow_kv_cache requested for %r but resident cache inactive — "
-                "M8 blob path retired; serving from the static base",
-                flow_key,
-            )
-
-        n_static = (
-            flow_n_static
-            if flow_n_static is not None
-            else (
-                self._static_state.n_tokens
-                if (self._static_state and static_in_prompt)
-                else 0
-            )
-        )
-        if n_static > len(prompt_tokens):
-            n_static = 0  # safety fallback
+        flow_hit_telemetry = False
+        n_static = 0
         dynamic_tokens = list(prompt_tokens[n_static:])
 
         # Context-window guard. For session turns (static_in_prompt=False)
@@ -6355,22 +4206,10 @@ class LlamaCppBackend(BaseBackend):
         )
 
         gen_kwargs = self._build_generate_kwargs(temperature)
-        # Per-request sampling overrides (Llama.generate parameter names) —
-        # the degeneration-retry recipe uses this to re-drive a purged turn
-        # at temp 1.0 + presence_penalty with a widened window without
-        # touching the config-level defaults.
-        _sampling_overrides = kwargs.pop("sampling_overrides", None)
-        if _sampling_overrides:
-            gen_kwargs.update(_sampling_overrides)
         # The temperature this generation ACTUALLY samples at — after the
         # caller's floors and any override. LLMVP owns the model's parameters;
         # clients only request, so this is what the response reports back.
         instance._last_temperature = float(gen_kwargs.get("temp", temperature))
-        # Think-hold processor built earlier in this call (kwargs carry it as
-        # "logits_processor") — forward to Llama.generate.
-        _lp = kwargs.pop("logits_processor", None)
-        if _lp is not None:
-            gen_kwargs["logits_processor"] = _lp
         from formats.registry import get_renderer
 
         # Use caller-provided stops when given (session mode) — otherwise
@@ -6456,10 +4295,7 @@ class LlamaCppBackend(BaseBackend):
         gen_start_pos = instance.n_tokens + len(dynamic_tokens)
 
         try:
-            gen_prompt = self._turn_checkpoint_split(
-                instance, dynamic_tokens, turn_checkpoint_at
-            )
-            for token in instance.generate(gen_prompt, **gen_kwargs):
+            for token in instance.generate(dynamic_tokens, **gen_kwargs):
                 # End-of-generation token check (caller-side by contract)
                 if _is_eog(instance._model, token):
                     log.debug(
@@ -6587,48 +4423,6 @@ class LlamaCppBackend(BaseBackend):
                 )
             tracker.finish()
 
-    def _turn_checkpoint_split(
-        self, instance: Any, dynamic_tokens: List[int], at: Optional[int]
-    ) -> List[int]:
-        """Checkpoint the turn boundary ``at``, and return what remains to
-        generate from.
-
-        The boundary may sit INSIDE this request's prompt — a replay turn feeds
-        [history + this turn] in one go — so the history part is evaluated
-        first, the checkpoint is taken at exactly ``at``, and generate() gets
-        the rest. On an append turn ``at`` is the live position and nothing
-        splits. A capture failure is logged and leaves the turn without a
-        checkpoint (the session falls back to restore-and-replay); nothing is
-        mutated beyond the eval the turn needed anyway.
-        """
-        instance._turn_ckpt_ok = False
-        if at is None:
-            return dynamic_tokens
-        store = self._turn_store(instance)
-        k = int(at) - int(instance.n_tokens)
-        if store is None or not 0 <= k < len(dynamic_tokens):
-            if store is not None:
-                log.warning(
-                    "turn checkpoint at %s not inside this prompt (n_tokens=%d, "
-                    "prompt=%d) — turn runs without one",
-                    at,
-                    int(instance.n_tokens),
-                    len(dynamic_tokens),
-                )
-            return dynamic_tokens
-        if k:
-            instance.eval(dynamic_tokens[:k])
-        try:
-            ck = store.capture(instance)
-        except Exception:  # noqa: BLE001 — a failed capture must not fail the turn
-            log.exception("turn checkpoint capture raised — turn runs without one")
-            ck = None
-        if ck is not None:
-            instance._turn_ckpt_ok = True
-            self._h_turn_ckpt_saves += 1
-            self._turn_ckpt_ms["save"].append(ck.save_ms)
-        return dynamic_tokens[k:]
-
     async def generate_async(
         self,
         instance: Any,
@@ -6637,17 +4431,17 @@ class LlamaCppBackend(BaseBackend):
         temperature: float,
         **kwargs,
     ) -> str:
-        """Asynchronous text generation (runs sync in thread pool).
+        """Asynchronous text generation on the batched engine (_batched_stream).
 
         The async wrappers are the only sanctioned serving entry points:
-        they hold generation_guard, which enforces the pool invariant
-        (no GPU work concurrent with JIT spawn/warm-up/teardown).
-        Calling generate_sync/generate_stream_sync directly bypasses it.
+        they hold generation_guard, whose count a refresh drain waits on.
+        (generate_sync / generate_stream_sync drive a private vision
+        context directly, outside the engine.)
 
         ``_nested_guard=True`` (popped, never forwarded) marks a call made
         from inside an enclosing generation_guard (session_turn) — the
         guard then only balances the counter instead of re-waiting the
-        scaling gate, which would deadlock against a draining scaler.
+        gates.
         """
         nested = kwargs.pop("_nested_guard", False)
         async with self.generation_guard(nested=nested):
@@ -6655,33 +4449,24 @@ class LlamaCppBackend(BaseBackend):
             self._last_request_monotonic = (
                 time.monotonic()
             )  # the refresh's quiet period
-            if self._decode_mode == "batched":
-                parts: List[str] = []
-                agen = self._batched_stream(
-                    instance, prompt_tokens, max_tokens, temperature, **kwargs
-                )
-                try:
-                    async for chunk in agen:
-                        parts.append(chunk)
-                finally:
-                    # Deterministic finalization: a consumer cancel (agent
-                    # watchdog) abandons the delegated asyncgen mid-yield and
-                    # its finally (bridge.closed + engine.cancel) would defer
-                    # to GC — the engine keeps decoding into a dead bridge and
-                    # this guard never exits (the phantom in_flight wedge).
-                    # aclose() runs it NOW; shielded so a pending cancel can't
-                    # skip it (the pool branch's close-before-release pattern).
-                    with anyio.CancelScope(shield=True):
-                        await agen.aclose()
-                return "".join(parts)
-            return await run_in_threadpool(
-                self.generate_sync,
-                instance,
-                prompt_tokens,
-                max_tokens,
-                temperature,
-                **kwargs,
+            parts: List[str] = []
+            agen = self._batched_stream(
+                instance, prompt_tokens, max_tokens, temperature, **kwargs
             )
+            try:
+                async for chunk in agen:
+                    parts.append(chunk)
+            finally:
+                # Deterministic finalization: a consumer cancel (agent
+                # watchdog) abandons the delegated asyncgen mid-yield and
+                # its finally (bridge.closed + engine.cancel) would defer
+                # to GC — the engine keeps decoding into a dead bridge and
+                # this guard never exits (the phantom in_flight wedge).
+                # aclose() runs it NOW; shielded so a pending cancel can't
+                # skip it (the pool branch's close-before-release pattern).
+                with anyio.CancelScope(shield=True):
+                    await agen.aclose()
+            return "".join(parts)
 
     async def generate_stream_async(
         self,
@@ -6691,17 +4476,13 @@ class LlamaCppBackend(BaseBackend):
         temperature: float,
         **kwargs,
     ) -> AsyncGenerator[str, None]:
-        """Asynchronous streaming text generation.
+        """Asynchronous streaming text generation on the batched engine.
 
         Holds generation_guard for the stream's lifetime. If a consumer
         abandons the stream (agent-side watchdog cancel, disconnect), the
-        finally deterministically closes the sync generator — waiting out
-        any in-flight next() on a worker thread — BEFORE the guard drops,
-        so the instance is never re-acquired while the old stream can
-        still touch its sampling state. Lazy asyncgen finalization paths
-        (a cancelled caller that never runs our finally promptly) are
-        covered by the entry check, which retires a registered prior
-        stream before the new stream's first token.
+        finally runs _batched_stream's own finally at once (shielded), so
+        the engine retires the stream instead of decoding into a dead
+        bridge.
 
         ``_nested_guard``: see generate_async.
         """
@@ -6711,81 +4492,20 @@ class LlamaCppBackend(BaseBackend):
             self._last_request_monotonic = (
                 time.monotonic()
             )  # the refresh's quiet period
-            if self._decode_mode == "batched":
-                agen = self._batched_stream(
-                    instance, prompt_tokens, max_tokens, temperature, **kwargs
-                )
-                try:
-                    async for chunk in agen:
-                        yield chunk
-                finally:
-                    # See generate_async: run _batched_stream's finally NOW,
-                    # shielded, instead of at GC. (If OUR consumer abandons
-                    # this generator lazily too, this still fires at its
-                    # finalization — the seat reaper backstops the gap.)
-                    with anyio.CancelScope(shield=True):
-                        await agen.aclose()
-                return
-            # An abandoned prior stream on this instance is a live hazard:
-            # its deferred GeneratorExit (the worker thread's in-flight
-            # next() keeps it alive past cancellation, GC closes it later)
-            # tears down shared sampling state mid-flight under whoever
-            # decodes next — live: a watchdog-cancelled 33k-token runaway's
-            # close fired 1.1s into the NEXT request on the same instance
-            # → copy_logits(None) → the mission made no inference progress
-            # for 23 minutes. Retire it before the new stream's first token.
-            if getattr(instance, "_active_stream_gen", None) is not None:
-                await run_in_threadpool(self._retire_abandoned_stream_sync, instance)
-            sync_gen = self.generate_stream_sync(
+            agen = self._batched_stream(
                 instance, prompt_tokens, max_tokens, temperature, **kwargs
             )
-            instance._active_stream_gen = sync_gen
             try:
-                async for chunk in iterate_in_threadpool(sync_gen):
+                async for chunk in agen:
                     yield chunk
             finally:
-                # Close-before-release: whether the stream completed, errored,
-                # or the consumer abandoned it (watchdog cancel), the sync
-                # generator must be fully closed — its finally run, no thread
-                # still inside instance.generate — before the guard drops and
-                # the instance can serve again. Shielded: cancellation of the
-                # surrounding task must not skip this.
+                # See generate_async: run _batched_stream's finally NOW,
+                # shielded, instead of at GC. (If OUR consumer abandons
+                # this generator lazily too, this still fires at its
+                # finalization — the seat reaper backstops the gap.)
                 with anyio.CancelScope(shield=True):
-                    closed = await run_in_threadpool(self._close_stream_gen, sync_gen)
-                if getattr(instance, "_active_stream_gen", None) is sync_gen:
-                    instance._active_stream_gen = None
-                if not closed:
-                    self._mark_decode_failure(
-                        instance,
-                        RuntimeError("stream generator would not close after abandon"),
-                    )
-
-    @staticmethod
-    def _close_stream_gen(gen: Any, timeout_s: float = 30.0) -> bool:
-        """Deterministically close a sync stream generator, waiting out an
-        in-flight ``next()``.
-
-        A cancelled consumer leaves the generator in one of two states:
-        suspended at a yield (``close()`` succeeds immediately, running its
-        finally), or still EXECUTING inside ``next()`` on a threadpool
-        worker computing one more token (``close()`` raises ValueError —
-        generators are not thread-safe). Poll until the in-flight call
-        returns, then close. Returns False only if the generator never
-        stopped executing within ``timeout_s`` — the caller must then
-        flag the instance for a context refresh instead of reusing it.
-        """
-        deadline = time.monotonic() + timeout_s
-        while True:
-            try:
-                gen.close()
-                return True
-            except ValueError:
-                if time.monotonic() >= deadline:
-                    return False
-                time.sleep(0.05)
-            except Exception:  # noqa: BLE001 — the generator's finally raised
-                log.exception("stream generator close raised (state retired anyway)")
-                return True
+                    await agen.aclose()
+            return
 
     async def _batched_stream(
         self,
@@ -7000,43 +4720,34 @@ class LlamaCppBackend(BaseBackend):
 
     def seat_outlook(self, persona: Optional[str] = None) -> Optional[str]:
         """Why a seat asked for now would not be handed out at once:
-        "warming" while the backend is starting, scaling its pool or
-        refreshing its context (acquire_instance's gates), or a JIT scale-up
-        is about to start; "full" while every seat is held; None when one is
-        free. Read just before acquire_instance, for the asker's sake only
-        (core/pair_times.py, the "asking" stage): it decides nothing."""
+        "warming" while the backend is starting or refreshing its context
+        (acquire_instance's gates); "full" while every seat is held; None
+        when one is free. Read just before acquire_instance, for the asker's
+        sake only (core/pair_times.py, the "asking" stage): it decides
+        nothing."""
         gates = (
             self._ready_event,
-            self._scaling_gate,
             getattr(self, "_refresh_admission_gate", None),
         )
         if any(gate is not None and not gate.is_set() for gate in gates):
             return "warming"
-        if self._decode_mode == "batched" or not self._persona_queues:
-            queue = self._pool_queue
-        else:
-            queue = self._persona_queues.get(persona or "default")
+        queue = self._pool_queue
         if queue is None:
             return "warming"
         if queue.qsize() > 0:
             return None
-        if (
-            self._jit_enabled
-            and len(self._all_instances) < self._jit_limit
-            and time.monotonic() >= self._scale_up_backoff_until
-        ):
-            return "warming"
         return "full"
 
     def get_health_status(self) -> dict:
         """Get backend health status.
 
-        Reports ``"initializing"`` before startup completes,
-        ``"scaling"`` during JIT scale-up/down, and ``"ok"``
-        when fully operational.
+        Reports ``"initializing"`` before startup completes and ``"ok"``
+        when fully operational. The pool-era fields keep their names and
+        mean, under batched: ``pool_size`` the seats, ``available_instances``
+        the idle seats, ``active_instances`` the contexts (1), ``jit_enabled``
+        always false, ``decode_mode`` always "batched".
         """
         ready = self._ready_event.is_set()
-        scaling = not self._scaling_gate.is_set()
         # Sum across persona queues (single-persona: just _pool_queue).
         available = (
             sum(q.qsize() for q in self._persona_queues.values())
@@ -7047,8 +4758,6 @@ class LlamaCppBackend(BaseBackend):
 
         if not ready:
             status = "initializing"
-        elif scaling:
-            status = "scaling"
         else:
             status = "ok"
 
@@ -7068,23 +4777,7 @@ class LlamaCppBackend(BaseBackend):
             "checked_out": self._checked_out,
             "shared_model": True,
             "hybrid_model": self._is_hybrid,
-            # The binding's automatic checkpoint FIFO is disabled
-            # (_FORK_CTX_CHECKPOINTS) — anything but 0 here means a code path
-            # re-enabled it and is paying ~113 MiB per snapshot for nothing.
-            # Per-turn rollback (inference/turn_checkpoint.py): mode, counts,
-            # and recent capture/restore wall times (ms).
-            "turn_rollback": self._turn_rollback,
-            "turn_ckpt_saves": self._h_turn_ckpt_saves,
-            "turn_ckpt_restores": self._h_turn_ckpt_restores,
-            "turn_ckpt_failures": self._h_turn_ckpt_failures,
-            "turn_ckpt_ms": {k: _p50_p95(v) for k, v in self._turn_ckpt_ms.items()},
-            "fork_ckpt_bytes": sum(
-                int(
-                    getattr(getattr(i, "_hybrid_cache_mgr", None), "cache_size", 0) or 0
-                )
-                for i in self._all_instances
-            ),
-            "jit_enabled": self._jit_enabled,
+            "jit_enabled": False,
             "instances": [
                 {
                     "age_seconds": round(now - meta.created_at, 1),
@@ -7095,16 +4788,9 @@ class LlamaCppBackend(BaseBackend):
                 for meta in self._instance_meta.values()
             ],
         }
-        if self._jit_enabled:
-            info["jit_limit"] = self._jit_limit
-        if self._static_state is not None:
-            info["static_state_tokens"] = self._static_state.n_tokens
-            info["static_state_bytes"] = self._static_state.llama_state_size
-        info["decode_mode"] = self._decode_mode
+        info["decode_mode"] = "batched"
         # Real KV token budget for client-side admission gates (the swarm
-        # pool-fit gate): the SHARED pool in batched mode, the per-instance
-        # context in pool mode — a client treating it as shared under-admits
-        # there, which is the safe direction. pool_size is the SEAT count;
+        # pool-fit gate): the SHARED pool. pool_size is the SEAT count;
         # without this field clients had to hardcode the geometry (the 48k
         # gemma pool was gated against gpt-oss's 131k).
         n_ctx = getattr(getattr(self.config, "model", None), "n_ctx", None)
@@ -7222,51 +4908,6 @@ class LlamaCppBackend(BaseBackend):
         # refresh invisibly — this makes the deferral count queryable.
         info["refresh_deferred"] = self._h_refresh_deferred
         return info
-
-    def strip_reasoning_replay(
-        self, instance: Any, t0: int, replay_tokens: List[int]
-    ) -> bool:
-        """Truncate-and-replay reasoning strip (Factor 4): drop everything in the
-        KV from ``t0`` to the end (the turn's reasoning + raw answer), then
-        re-eval the canonical answer (``replay_tokens``) at ``t0``.
-
-        Uses only two primitives validated to behave correctly here:
-          • ``memory_seq_rm(0, t0, -1)`` — tail removal (leaves [0, t0) intact,
-            positions contiguous, pos_min unchanged).
-          • ``eval`` — re-adds the clean answer, keeping ``input_ids``/``n_tokens``
-            consistent automatically.
-
-        We deliberately avoid ``seq_add``: its large negative position shift
-        corrupted the static-prefix positions for big spans (e.g. harmony's
-        analysis channel — pos_min jumped by the shift amount). The recompute is
-        tiny (just the short answer, not history).
-
-        Refused (False, KV untouched) when ``memory_can_shift()`` is False. On a
-        hybrid/recurrent model the in-place tail rm is refused by the recurrent
-        half — NOT because reasoning doesn't accumulate there: it does, in the
-        attention (and indexer) caches, 27,648 B/tok on qwen4exp. Those models
-        strip by TURN ROLLBACK instead — ``strip_turn``: restore the turn's
-        recurrent checkpoint first, then the tail rm succeeds (see
-        inference/turn_checkpoint.py).
-        """
-        if self._decode_mode == "batched":
-            # Deferred in batched v1: the strip needs a tail seq_rm + a
-            # mini-prefill ON the seat's seq, which means an eval path the
-            # engine doesn't expose yet (control op + prefill-only stream).
-            # Off in production; sessions simply keep raw turns.
-            log.debug("resident_strip_reasoning is pool-only — skipped (batched)")
-            return False
-        ctx = instance._ctx
-        if not ctx.memory_can_shift():
-            return False
-        nt = instance.n_tokens
-        if t0 < 0 or t0 >= nt:
-            return False
-        ctx.memory_seq_rm(0, t0, -1)  # drop the tail [t0, end)
-        instance.n_tokens = t0
-        if replay_tokens:
-            instance.eval(replay_tokens)  # re-add canonical answer at t0
-        return True
 
     def tokenize(self, text: str, special: bool = False) -> List[int]:
         """Tokenize text using the model's tokenizer.

@@ -1,19 +1,19 @@
 # LLMvp - Local Language Model Server
 
-A high-performance Graphql (Strawberry) server for local LLMs with static knowledge base support, request pooling, and efficient token handling.
+A high-performance Graphql (Strawberry) server for local LLMs with static knowledge base support, batched decoding of concurrent requests, and efficient token handling.
 
 ## ✨ Features
 
 - **GraphQL API**: Primary interaction method with subscriptions for streaming
 - **OpenAI Compatibility Shim**: Optional REST endpoints for existing OpenAI integrations
 - **Static Knowledge Base**: Memory-mapped token storage for large context windows
-- **Llama Instance Pooling**: Concurrent request handling with warm-up on startup
+- **Batched decode engine**: concurrent requests share ONE llama context, one decode step carrying a token per stream (`inference/batched_engine.py`; the memory profile is the config's `cache_strategy`). The pool decode mode (a context per slot) was removed on 2026-12-11.
 - **Streaming Support**: Real-time token-by-token response streaming
 - **Vision (mtmd)**: Images as a first-class request type — the GraphQL
   `visionCompletion` mutation (the only vision route; the REST shim serves
   text only). The projector binds the resident model (no second weight
-  load) and serves from a private single-sequence context the pool never sees,
-  so the text path is untouched. Off unless `model.mmproj_path` is set.
+  load) and serves from a private single-sequence context the batched engine
+  never sees, so the text path is untouched. Off unless `model.mmproj_path` is set.
 - **Configuration-Driven**: YAML-based configuration system
 - **Jinja Template Integration**: Flexible chat formatting with template support
 
@@ -57,7 +57,7 @@ The `--backend` flag starts the server in the background and waits for the Llama
 ```
 lah-rb@lahrbsMacStudio llmvp % uv run llmvp.py --backend
 ✅ Server started in background (PID: 84271)
-✅ Llama pool ready (2 instances)
+✅ Llama pool ready (1 instance(s))
 lah-rb@lahrbsMacStudio llmvp %
 ```
 
@@ -73,7 +73,8 @@ llmvp/
 │   ├── config.py         # Configuration management
 │   └── models.py         # Data models (future)
 ├── inference/            # LLM inference logic
-│   ├── llama_manager.py  # Llama instance pooling
+│   ├── backends/llama_cpp_backend.py  # the backend: model load, seats, health
+│   ├── batched_engine.py # the batched decode engine
 │   ├── tokenizer.py      # Tokenization utilities
 │   └── template_engine.py# Chat template rendering
 ├── preprocessing/        # Static context processing

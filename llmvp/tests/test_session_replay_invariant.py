@@ -12,41 +12,66 @@ paths never set:
     (it yields, then evaluates on resume), so history ran one token ahead;
   * a replay-mode snapshot fork seeded history but never prefilled it.
 
-These tests drive the SessionManager through the REAL backend generate path
-(generate_stream_async → generate_stream_sync) over a FakeGenLlama, which
-keeps the binding's yield-then-eval order.
+These tests drive the SessionManager through the REAL backend on a batched
+seat: its invariant (session_base_len / session_kv_matches over the seat's
+persona head) and its restore (restore_session_static → the engine's
+prepare_seat), with the engine's stream stood in by the generate loop over a
+FakeGenLlama, which keeps the yield-then-eval order the engine has too (a
+stream's last sampled token is never decoded). Ported 2026-12-11 from the
+pool path (a static-state blob restore, the pool's generate loop), which
+went with pool mode.
 """
 
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
 import core.session_manager as sm
-from conftest import FakeGenLlama, make_pool_backend
+from conftest import FakeGenLlama, make_generate_backend
 from core.session_manager import SessionManager, SessionState
+from inference.batched_engine import PersonaHead
 
 TURN = [1, 2, 3]  # tokenize_segments is stubbed to this per turn
 STATIC = [50, 51, 52, 53]
 
 
-class _State:
-    def __init__(self, tokens):
-        self.tokens = list(tokens)
-        self.n_tokens = len(tokens)
-        self.llama_state_size = 1
-
-
 class KVInst(FakeGenLlama):
-    def __init__(self, script, **kw):
+    """A seat (its persona and static_len are what the backend reads) whose
+    KV the generate loop writes; ``load_calls`` records each head fork."""
+
+    def __init__(self, script, persona="default", **kw):
         super().__init__(script, **kw)
+        self.seq = 0
+        self.persona = persona
+        self.static_len = 0
         self.load_calls: list = []
 
-    def load_state(self, st):
-        self.load_calls.append(st)
-        self.n_tokens = st.n_tokens
-        self.input_ids[: st.n_tokens] = st.tokens
+    def load_head(self, tokens):
+        self.load_calls.append(list(tokens))
+        self.n_tokens = len(tokens)
+        self.static_len = len(tokens)
+        self.input_ids[: len(tokens)] = tokens
+
+
+class _Engine:
+    """The engine's seat surface: the pinned heads and prepare_seat (a head
+    fork onto the seat), run inline."""
+
+    def __init__(self, heads):
+        self._persona_heads = {
+            name: PersonaHead(name=name, seq=10 + i, tokens=list(toks))
+            for i, (name, toks) in enumerate(heads.items())
+        }
+
+    def control(self, fn):
+        fn()
+        return SimpleNamespace(result=lambda timeout=None: None)
+
+    def prepare_seat(self, seat, persona):
+        seat.load_head(self._persona_heads[persona].tokens)
 
 
 class _Renderer:
@@ -84,13 +109,21 @@ def _stubs(monkeypatch, ouro_test_binding):
     monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))
 
 
-def _setup(script=(7, 8, 0), statics=None, persona="default"):
-    backend = make_pool_backend()
-    backend._static_states = dict(statics or {"default": _State(STATIC)})
-    inst = KVInst(list(script))
-    inst._persona = persona
-    inst.load_state(backend._persona_static(inst))  # what acquire leaves
-    inst.load_calls.clear()  # ...and acquire's restore is not the session's
+def _setup(script=(7, 8, 0), heads=None, persona="default"):
+    backend = make_generate_backend()
+    backend._engine = _Engine(heads or {"default": STATIC})
+
+    async def stream(seat, prompt_tokens, max_tokens, temperature, **kwargs):
+        # the engine's stream, stood in by the generate loop on the seat
+        for chunk in backend.generate_stream_sync(
+            seat, prompt_tokens, max_tokens, temperature, **kwargs
+        ):
+            yield chunk
+
+    backend._batched_stream = stream
+    inst = KVInst(list(script), persona=persona)
+    backend._engine.prepare_seat(inst, persona)  # what acquire leaves
+    inst.load_calls.clear()  # ...and acquire's fork is not the session's
     mgr = SessionManager(backend)
     sess = SessionState(instance=inst)
     mgr._sessions["s1"] = sess
@@ -202,10 +235,10 @@ def test_replay_snapshot_fork_prefills_the_snapshot():
         task.cancel()
 
 
-def test_restore_uses_the_slot_persona_static():
-    user = _State([60, 61])
+def test_restore_uses_the_seat_persona_head():
+    user = [60, 61]
     backend, mgr, inst, sess = _setup(
-        statics={"default": _State(STATIC), "user_sim": user}, persona="user_sim"
+        heads={"default": STATIC, "user_sim": user}, persona="user_sim"
     )
     _turn(mgr)
     assert inst.load_calls == [user], "not the default persona's SOUL"

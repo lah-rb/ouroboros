@@ -519,17 +519,6 @@ def test_effort_spec_validation():
 # ── the session strip decision ─────────────────────────────────────────
 
 
-def test_strip_follows_the_turns_resolved_point():
-    from core.session_manager import _strip_think_on
-
-    cfg = SimpleNamespace(model=_mcfg())
-    assert _strip_think_on(True, cfg) is True
-    assert _strip_think_on(False, cfg) is False  # a gate-closed turn
-    # before any turn rendered, the policy decides (as it did alone)
-    assert _strip_think_on(None, cfg) is True
-    assert _strip_think_on(None, SimpleNamespace(model=_mcfg(thinking="off"))) is False
-
-
 # ── the API ────────────────────────────────────────────────────────────
 
 

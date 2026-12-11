@@ -123,7 +123,6 @@ cache_strategy: windowed_batched
 resources:
   cpu_threads: 4
   max_concurrent_requests: 1
-  jit_concurrency_limit: null
 
 tools: {}
 

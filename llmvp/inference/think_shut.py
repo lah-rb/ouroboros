@@ -133,27 +133,6 @@ class ThinkShutSampler:
         return self._custom
 
 
-def logits_processor(close_token_id: int, open_token_id: int):
-    """The same rule as a ``Llama.generate`` logits processor (the pool path).
-
-    A processor is not told which token was accepted, only handed the ids so
-    far: the last of them is the token sampled at the step before. At the
-    first step that is the prompt's last token, which is neither tag when
-    this engages (the prompt opened no thought, and a think it closed is
-    closed either way).
-    """
-    state = ThinkShut(close_token_id, open_token_id)
-
-    def _think_shut_processor(input_ids, scores):
-        if len(input_ids):
-            state.accept(int(input_ids[-1]))
-        if state.banned():
-            scores[state.close_token_id] = _BAN_LOGIT
-        return scores
-
-    return _think_shut_processor
-
-
 def resolve_think_shut_kwargs(renderer, tokenizer, effort=None) -> Optional[dict]:
     """The request-level think_shut payload, or None.
 

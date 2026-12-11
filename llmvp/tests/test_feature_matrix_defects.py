@@ -85,18 +85,6 @@ class TestBatchedDeclaresItsRefusals:
         src = self._src()
         assert "inert this boot" in src
 
-    def test_pool_only_features_are_named_at_boot(self):
-        """Previously log.debug per request — invisible at the default level."""
-        src = self._src()
-        assert "POOL-ONLY, ignored under batched" in src
-        assert "strip_prior_reasoning / resident_strip_reasoning" in src
-        assert "degen_retry" in src
-
-    def test_the_flow_fork_disable_is_a_warning_not_an_info(self):
-        src = self._src()
-        head = src[: src.index("self._session_flow_fork = False")]
-        assert "log.warning" in head
-
 
 # ── 4. the deleted path stops appearing in telemetry ──────────────────
 
@@ -143,10 +131,14 @@ model:
   thinking: false
   flow_kv_cache: %s
   resident_seq_cache: %s
+  # The restricted profile: the one shape that loads with resident off since
+  # pool mode went (2026-12-11).
+  hybrid_batched: true
+  kv_unified: true
 prompt: {}
 generation: {max_tokens_default: 512, temperature_default: 1.0}
 knowledge: {tokens_bin: ./data/t.tokens.bin, token_limit: 1024}
-resources: {decode_mode: pool, cpu_threads: 2}
+resources: {cpu_threads: 2}
 logging: {enabled: true, directory: ./logs}
 """
 

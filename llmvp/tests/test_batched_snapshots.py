@@ -89,9 +89,7 @@ def _backend(snapshots=2) -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -100,13 +98,11 @@ def _backend(snapshots=2) -> LlamaCppBackend:
             session_full_replay=True,
             flow_kv_cache=False,
             flow_kv_cache_max=4,
-            resident_session_flow_fork=False,
             reasoning_head_swap=False,
         ),
         personas={},
     )
     b = LlamaCppBackend(config)
-    b._decode_mode = "batched"
     b._pool_size = 4
     b._snap_registry = OrderedDict()
     b._batched_snap_seqs = {}
@@ -196,17 +192,15 @@ class TestFork:
         with pytest.raises(RuntimeError, match="cross-persona"):
             b.fork_snapshot_seq(_seat(seq=2, persona="user_sim"), "doc:a")
 
-    def test_cold_fork_returns_none_and_rebuild_refuses(self):
-        """After a context rebuild the pin is gone. Fork says None; the cold
-        rebuild is a CLEAN REFUSAL under batched (v1 boundary) — never an
-        AttributeError on seat.eval."""
+    def test_cold_fork_returns_none(self):
+        """After a context rebuild the pin is gone. Fork says None (the
+        session replays the entry with its first turn; the pool's cold
+        rebuild, refused under batched, went with pool mode on 2026-12-11)."""
         b = _backend()
         b.snapshot_working_seq(_seat(), "doc:a")
         b._snap_registry["doc:a"]["resident"] = False
         b._batched_snap_seqs.clear()
         assert b.fork_snapshot_seq(_seat(seq=2), "doc:a") is None
-        with pytest.raises(RuntimeError, match="COLD under batched"):
-            b.rebuild_snapshot_cold(_seat(seq=2), "doc:a")
 
 
 class TestRebuildCallsDemotion:

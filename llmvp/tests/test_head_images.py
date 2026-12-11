@@ -162,14 +162,10 @@ def test_a_token_file_with_image_slots_reads_back(tmp_path):
 
 
 class TestConfig:
-    def _cfg(self, decode_mode="batched", mmproj="/m/mmproj.gguf"):
+    def _cfg(self, mmproj="/m/mmproj.gguf"):
         from core.config import Config
 
-        batched = {"resident_seq_cache": True, "swa_full": True, "kv_unified": True}
-        base = make_config(
-            decode_mode=decode_mode,
-            model_extra=batched if decode_mode == "batched" else None,
-        ).model_dump()
+        base = make_config().model_dump()
         base["knowledge"]["images"] = True
         base["model"]["mmproj_path"] = mmproj
         return Config.model_validate(base)
@@ -183,10 +179,6 @@ class TestConfig:
     def test_images_need_a_projector(self):
         with pytest.raises(ValueError, match="needs model.mmproj_path"):
             self._cfg(mmproj=None)
-
-    def test_images_need_the_batched_engine(self):
-        with pytest.raises(ValueError, match="needs resources.decode_mode: batched"):
-            self._cfg(decode_mode="pool", mmproj="/m/mmproj.gguf")
 
 
 # -- the engine ---------------------------------------------------------------

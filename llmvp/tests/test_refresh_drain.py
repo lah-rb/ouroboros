@@ -23,9 +23,7 @@ def _backend(drain_s=0.5) -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -156,7 +154,6 @@ def test_refresh_decision_timed_drain_fires_under_load():
     import time as _time
 
     be = _backend(drain_s=300.0)
-    be._decode_mode = "batched"
     be._refresh_seconds = 0  # cap already elapsed
     be._h_requests_since_refresh = 5
     be._last_refresh_monotonic = _time.monotonic() - 10

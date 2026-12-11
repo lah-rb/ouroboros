@@ -41,9 +41,7 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            jit_concurrency_limit=None,
             scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -52,7 +50,6 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
             session_snapshot_max=0,
             flow_kv_cache=False,
             flow_kv_cache_max=4,
-            resident_session_flow_fork=False,
         ),
     )
     return LlamaCppBackend(config)

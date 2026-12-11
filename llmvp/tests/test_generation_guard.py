@@ -1,0 +1,140 @@
+"""The generation guard on the batched backend: the in-flight count balances
+however a stream ends, a request waits the readiness gate with a clear error,
+and a nested entry (a session turn's own generate) waits no gate.
+
+Ported 2026-12-11 from test_pool_scaling.py (the fork-drop plan's stage 3,
+which removed pool mode), where the same guard was driven through the pool's
+generate_stream_sync; here the batched engine's stream (_batched_stream) is
+the canned one. The pool's scaling gate went with it: the gates a request
+waits now are readiness and a drain-refresh's admission gate.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from inference.backends.llama_cpp_backend import LlamaCppBackend
+from inference.repetition import DegenerateGenerationError
+
+
+def make_backend(scale_wait_timeout: float = 0.5) -> LlamaCppBackend:
+    """A real backend (no model) whose batched stream is canned; ready."""
+    config = SimpleNamespace(
+        resources=SimpleNamespace(
+            cpu_threads=1,
+            max_concurrent_requests=1,
+            # the readiness wait's budget is still read under the pool-era name
+            scale_wait_timeout=scale_wait_timeout,
+        ),
+        app=SimpleNamespace(backend_timeout=0.2),
+    )
+    backend = LlamaCppBackend(config)
+    backend._ready_event.set()
+    return backend
+
+
+def install_stream(backend, chunks=("a", "b"), error_after=None):
+    """Replace the batched engine's stream with a canned async generator."""
+
+    async def fake_stream(seat, prompt_tokens, max_tokens, temperature, **kwargs):
+        for i, chunk in enumerate(chunks):
+            if error_after is not None and i == error_after:
+                raise DegenerateGenerationError("test-degenerate")
+            yield chunk
+
+    backend._batched_stream = fake_stream
+
+
+SEAT = SimpleNamespace(seq=0)
+
+
+def test_generation_counter_balances_on_stream_completion():
+    async def main():
+        backend = make_backend()
+        install_stream(backend)
+        agen = backend.generate_stream_async(SEAT, [1, 2, 3], 16, 0.4)
+        assert await agen.__anext__() == "a"
+        # between chunks the guard stays held: a slow client
+        assert backend._active_generations == 1
+        assert not backend._drain_event.is_set()
+        async for _ in agen:
+            pass
+        assert backend._active_generations == 0
+        assert backend._drain_event.is_set()
+
+    asyncio.run(main())
+
+
+def test_generation_counter_balances_on_stream_abandon():
+    async def main():
+        backend = make_backend()
+        install_stream(backend)
+        agen = backend.generate_stream_async(SEAT, [1], 16, 0.4)
+        await agen.__anext__()
+        assert backend._active_generations == 1
+        await agen.aclose()  # client disconnects mid-stream
+        assert backend._active_generations == 0
+        assert backend._drain_event.is_set()
+
+    asyncio.run(main())
+
+
+def test_generation_counter_balances_on_generation_error():
+    async def main():
+        backend = make_backend()
+        install_stream(backend, chunks=("a", "b"), error_after=1)
+        agen = backend.generate_stream_async(SEAT, [1], 16, 0.4)
+        await agen.__anext__()
+        with pytest.raises(DegenerateGenerationError):
+            async for _ in agen:
+                pass
+        assert backend._active_generations == 0
+        assert backend._drain_event.is_set()
+
+    asyncio.run(main())
+
+
+def test_gate_generation_timeout_raises_clear_error():
+    async def main():
+        backend = make_backend(scale_wait_timeout=0.05)
+        install_stream(backend)
+        backend._ready_event.clear()  # initialize() never finished
+        agen = backend.generate_stream_async(SEAT, [1], 16, 0.4)
+        with pytest.raises(RuntimeError, match="did not become ready"):
+            await agen.__anext__()
+        assert backend._active_generations == 0
+
+    asyncio.run(main())
+
+
+def test_generation_guard_reentrancy_no_deadlock_and_balanced_count():
+    """A session turn holds the guard across its whole body; the generate
+    wrapper re-enters inside it via ``_nested_guard=True``. The nested entry
+    must wait no gate (a drain-refresh closing admissions mid-turn waits for
+    US) and the counter must balance."""
+
+    async def main():
+        backend = make_backend()
+        install_stream(backend)
+
+        async with backend.generation_guard():
+            assert backend._active_generations == 1
+            # A drain-refresh closes admissions while this turn runs.
+            backend._refresh_admission_gate.clear()
+            chunks = []
+            async for c in backend.generate_stream_async(
+                SEAT, [1], 16, 0.4, _nested_guard=True
+            ):
+                chunks.append(c)
+                assert backend._active_generations == 2
+            assert chunks == ["a", "b"]
+            assert backend._active_generations == 1
+            backend._refresh_admission_gate.set()
+
+        assert backend._active_generations == 0
+        assert backend._drain_event.is_set()
+
+    asyncio.run(main())

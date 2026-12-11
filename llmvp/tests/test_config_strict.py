@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 
 import pytest
 import yaml
@@ -38,6 +39,10 @@ _RAW = {
         "n_gpu_layers": -1,
         "seed": -1,
         "verbose": False,
+        # cache_strategy batched's flags (no strategy is implied, 2026-12-11)
+        "resident_seq_cache": True,
+        "swa_full": True,
+        "kv_unified": True,
     },
     "prompt": {},
     "generation": {"max_tokens_default": 512},
@@ -87,13 +92,20 @@ def _model_configs():
     return [p for p in _all_configs() if p.stem not in ("reference", "boss_reference")]
 
 
-@pytest.mark.parametrize(
-    "path", _all_configs(), ids=lambda p: str(p.relative_to(C.CONFIGS_DIR))
+def _archived(path) -> bool:
+    return (C.CONFIGS_DIR / "archive") in path.parents
+
+
+#: How a pool-mode removal reads (core/config.py: pool_mode_refusals,
+#: removed_pool_key_message, REMOVED_CACHE_STRATEGIES), 2026-12-11.
+_POOL_REFUSAL = re.compile(
+    r"decode_mode 'pool' was removed \(2026-12-11\)|went with pool mode on 2026-12-11"
 )
-def test_every_config_loads_strictly_through_the_real_loader(path):
-    """The whole catalog, archive included, through the loader's own steps
-    (the extends chain, the redirect, the cache_strategy expansion) and the
-    strict models. A stale key anywhere fails here, naming the config."""
+
+
+def _load(path):
+    """The loader's own steps, then the strict models (a remote config: its
+    own model)."""
     raw, _base, _ovr = C._resolve_raw_config(
         path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
     )
@@ -104,6 +116,76 @@ def test_every_config_loads_strictly_through_the_real_loader(path):
     # the tools that validate a resolved raw dict directly (onboarding/
     # parity.py, slot_sweep.py, the dev probes) see the same answer
     Config(**raw)
+
+
+@pytest.mark.parametrize(
+    "path", _all_configs(), ids=lambda p: str(p.relative_to(C.CONFIGS_DIR))
+)
+def test_every_config_loads_strictly_through_the_real_loader(path):
+    """The whole catalog through the loader's own steps (the extends chain,
+    the redirect, the cache_strategy expansion) and the strict models. A
+    stale key anywhere fails here, naming the config. archive/ holds records
+    kept as they ran: one either loads, or is refused BY NAME for pool mode
+    (removed 2026-12-11: its value, a pool-only key, or a pool strategy)."""
+    if not _archived(path):
+        _load(path)
+        return
+    try:
+        _load(path)
+    except ValueError as exc:
+        assert _POOL_REFUSAL.search(str(exc)), str(exc)
+
+
+def _was_pool(path) -> bool:
+    """What the schema resolved to before 2026-12-11: pool was the default,
+    so a config that names neither batched nor a batched strategy ran pool."""
+    raw, _base, _ovr = C._load_raw_with_inheritance(path, C.CONFIGS_DIR)
+    if "provider" in raw:
+        return False
+    strategy = raw.get("cache_strategy")
+    mode = (raw.get("resources") or {}).get("decode_mode")
+    return strategy in ("replay", "resident") or (
+        strategy is None and mode in (None, "pool")
+    )
+
+
+_ARCHIVED_POOL = [p for p in _model_configs() if _archived(p) and _was_pool(p)]
+
+
+@pytest.mark.parametrize(
+    "path", _ARCHIVED_POOL, ids=lambda p: str(p.relative_to(C.CONFIGS_DIR))
+)
+def test_the_archived_pool_configs_are_refused_by_name(path):
+    """The pool configs in archive/ stay untouched as records of what was
+    measured in pool (owner, 2026-12-11); none may load as something else."""
+    with pytest.raises(ValueError, match=_POOL_REFUSAL):
+        _load(path)
+
+
+def test_there_are_archived_pool_records_to_refuse():
+    assert _ARCHIVED_POOL, "the derivation above found no pool configs at all"
+
+
+@pytest.mark.parametrize("section,key", sorted(C.REMOVED_POOL_KEYS))
+def test_each_removed_pool_key_is_refused_with_its_line(section, key):
+    """One table (REMOVED_POOL_KEYS), one validator: a config still stating a
+    pool-only key fails at load with one line naming it, the day it went,
+    and its batched equivalent where there is one."""
+    persona = {"persona_file": "./p.md", "tokens_bin": "./data/p.tokens.bin"}
+    if section == "personas.*":
+        raw = _raw(personas={"sim": {**persona, key: 4096}})
+        where = f"personas.sim.{key}"
+    else:
+        raw = _raw(**{section: {key: None}})
+        where = f"{section}.{key}"
+    equivalent = C.REMOVED_POOL_KEYS[(section, key)]
+    expected = C.removed_pool_key_message(where, equivalent)
+    with pytest.raises(ValidationError) as err:
+        Config(**raw)
+    assert expected in str(err.value)
+    assert "went with pool mode on 2026-12-11" in expected
+    if equivalent:
+        assert f"the batched equivalent is {equivalent}" in expected
 
 
 @pytest.mark.parametrize(
@@ -385,6 +467,8 @@ def test_policy_on_check_stands_down_where_it_cannot_apply():
 def _policy_on_configs():
     out = []
     for path in _model_configs():
+        if _archived(path):
+            continue  # records: refused or loaded by the sweep above
         raw, _b, _o = C._resolve_raw_config(
             path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
         )

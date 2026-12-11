@@ -20,15 +20,9 @@ from core.pair_times import PairTimes  # noqa: E402
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
 
 
-def _backend(seats=2, jit=None) -> LlamaCppBackend:
+def _backend(seats=2) -> LlamaCppBackend:
     config = SimpleNamespace(
-        resources=SimpleNamespace(
-            cpu_threads=1,
-            max_concurrent_requests=seats,
-            jit_concurrency_limit=jit,
-            scale_wait_timeout=0.5,
-            instance_idle_ttl=0.1,
-        ),
+        resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=seats),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             context_refresh_interval=0,
@@ -54,21 +48,12 @@ async def test_a_free_seat_has_no_outlook_and_a_full_pool_is_full():
 
 
 @pytest.mark.asyncio
-async def test_starting_scaling_or_refreshing_is_warming():
-    for close in ("_ready_event", "_scaling_gate", "_refresh_admission_gate"):
+async def test_starting_or_refreshing_is_warming():
+    for close in ("_ready_event", "_refresh_admission_gate"):
         be = _backend()
         be._pool_queue.put_nowait("seat")  # a seat is free, but behind a gate
         getattr(be, close).clear()
         assert be.seat_outlook() == "warming", close
-
-
-@pytest.mark.asyncio
-async def test_a_jit_pool_that_can_grow_is_warming_not_full():
-    be = _backend(seats=4, jit=4)
-    assert be._jit_enabled and be._all_instances == []
-    assert be.seat_outlook() == "warming"
-    be._all_instances = ["a", "b", "c", "d"]  # grown as far as it may
-    assert be.seat_outlook() == "full"
 
 
 @pytest.mark.asyncio

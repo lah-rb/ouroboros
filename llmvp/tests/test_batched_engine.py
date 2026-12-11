@@ -28,7 +28,7 @@ def _cfg(
 ) -> dict:
     """A raw config dict. Batched by default, with the resident stack batched
     needs; ``stack=False`` leaves the stack out (the validator's own tests),
-    and a pool dict never carries it."""
+    and any other decode mode never carries it."""
     if stack is None:
         stack = decode_mode == "batched"
     return {
@@ -57,13 +57,27 @@ def _cfg(
     }
 
 
-def test_decode_mode_defaults_to_pool_and_old_configs_load():
-    c = Config.model_validate(_cfg("pool"))
-    assert c.resources.decode_mode == "pool"
-    # A config dict without the key at all (every existing yaml) must load.
-    raw = _cfg("pool")
+def test_decode_mode_defaults_to_batched_and_pool_is_refused_by_name():
+    """Pool mode was removed on 2026-12-11 (the fork-drop plan's stage 3):
+    batched is the default, pool is refused with a line saying what to use,
+    and no strategy is implied (an old pool config that states neither the
+    mode nor the flags is refused, the strategies listed)."""
+    raw = _cfg()
     del raw["resources"]["decode_mode"]
-    assert Config.model_validate(raw).resources.decode_mode == "pool"
+    assert Config.model_validate(raw).resources.decode_mode == "batched"
+    with pytest.raises(
+        ValueError,
+        match=r"decode_mode 'pool' was removed \(2026-12-11\); use cache_strategy "
+        r"batched \| hybrid_batched \| windowed_batched",
+    ):
+        Config.model_validate(_cfg("pool"))
+    raw = _cfg(stack=False)
+    del raw["resources"]["decode_mode"]
+    with pytest.raises(
+        ValueError,
+        match=r"name a cache_strategy: batched \| hybrid_batched \| windowed_batched",
+    ):
+        Config.model_validate(raw)
 
 
 def test_batched_requires_resident_stack():
@@ -90,19 +104,20 @@ def test_batched_rejects_speculative():
         )
 
 
-def test_batched_warns_and_keeps_slot_personas(caplog):
-    import logging as _logging
-
-    with caplog.at_level(_logging.WARNING):
-        c = Config.model_validate(
+def test_slot_personas_is_refused_by_name():
+    # It was warned and ignored under batched; it went with pool mode.
+    with pytest.raises(
+        ValueError,
+        match="resources.slot_personas went with pool mode on 2026-12-11; the "
+        "batched equivalent is the personas map",
+    ):
+        Config.model_validate(
             _cfg(
                 "batched",
                 _BATCHED_MODEL_FLAGS,
                 {"slot_personas": ["default", "default"]},
             )
         )
-    assert c.resources.decode_mode == "batched"
-    assert any("ignores resources.slot_personas" in r.message for r in caplog.records)
 
 
 def test_unknown_decode_mode_raises():

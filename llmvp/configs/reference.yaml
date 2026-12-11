@@ -118,51 +118,28 @@
 #   • Empty output at temperature 0 that is also empty at the card's sampling
 #     profile is not a sampling problem. Check once, then move on.
 #
-# ── 3c. READ THE MULTI-TURN THINKING CONVENTION, THEN SET THE STRIP ──
+# ── 3c. READ THE MULTI-TURN THINKING CONVENTION AND RECORD IT ─────────
 # Families disagree on whether prior turns' reasoning belongs in the
-# context: some are trained to see it, most expect it GONE. A resident
-# session keeps every raw `thinking` span live in KV, so a model whose
-# canonical history is thinking-free spends its whole session slightly
-# out of distribution — and format discipline is what slips first
-# (muse-glimmer 2026-08-15: the FILE-marker echo drift persisted exactly
-# while its own prior raw turns were in view, and snapped back to
-# canonical the moment a window drop evicted them).
+# context: some are trained to see it, most expect it GONE. A session keeps
+# every raw `thinking` span live in KV, so a model whose canonical history is
+# thinking-free spends its whole session slightly out of distribution — and
+# format discipline is what slips first (muse-glimmer 2026-08-15: the
+# FILE-marker echo drift persisted exactly while its own prior raw turns were
+# in view, and snapped back to canonical the moment a window drop evicted
+# them).
 #
 # The model card rarely says. The CHAT TEMPLATE always does — read the
-# assistant-history branch of tokenizer.chat_template from the GGUF
-# headers (step 1 already has them open):
-#   • reasoning rendered only when the caller passes it back
-#     (`message.get('reasoning_content')`, no last-turn gate) → stripped
-#     history is the canonical shape → strip_prior_reasoning: true
-#     (muse-glimmer is this shape);
-#   • reasoning rendered last-turn-only (harmony/gpt-oss; the qwen3.5/3.6
-#     `loop.index0 > ns.last_query_index` gate) → same verdict;
-#   • reasoning rendered unconditionally for all turns (qwen3.8's
-#     `preserve_thinking` default) → the model expects its thoughts kept →
-#     the template says strip OFF. An operator may still override that for
-#     cost — record it in the config header as an OVERRIDE with the evidence
-#     (qwen3.8-flash-next APEX, 2026-09-22: kept thinking took a 6-file walk
-#     to 184k tokens and decode to 9.7 tok/s; the template's own
-#     preserve_thinking=false branch is the stripped shape).
-# Then verify the strip's replay on a REAL completion before trusting it:
-# reasoning_span's replayed turn must match the template's own content-
-# turn rendering byte-for-byte — the strip is format-yaml-derived and
-# inherits every caveat of step 3b.
-#
-# WHERE THE STRIP RUNS (2026-09-22 — it was resident-only until then). Read
-# the boot line `🧩 turn rollback: <mode> (...)` before trusting it:
-#   • resident sessions — in place: tail rm + replay the clean answer.
-#   • full-replay sessions, turn rollback `partial` (hybrid/recurrent memory:
-#     qwen4exp, the GDN qwens) — each turn's recurrent state is checkpointed
-#     at its boundary; the strip restores it, drops the tail, and re-evaluates
-#     only the turn's prompt + clean answer. Never a history replay.
-#   • INERT on `decode_mode: "batched"` (turn rollback `none`; the resident
-#     batched strip is deferred too) and on a memory that refuses tail
-#     removal (turn rollback `none`: iSWA without swa_full). Check the boot
-#     line, or you ship a no-op and believe otherwise (the 2026-08-15 audit).
-# Verify the stripped history against the template: tests/
-# test_strip_template_golden.py renders the session's stripped turn beside the
-# template's no-reasoning branch; add the family there when you set the flag.
+# assistant-history branch of tokenizer.chat_template from the GGUF headers
+# (step 1 already has them open): reasoning rendered only when the caller
+# passes it back, or last-turn-only (harmony; the qwen3.5/3.6
+# `loop.index0 > ns.last_query_index` gate) → stripped history is canonical;
+# rendered for all turns (qwen3.8's `preserve_thinking` default) → kept.
+# Record the verdict in the config header. THERE IS NO STRIP TO SET: the
+# prior-turn reasoning strip (strip_prior_reasoning / resident_strip_reasoning)
+# and the turn rollback it ran on went with pool mode on 2026-12-11, so every
+# session keeps prior turns' reasoning, as every batched server already did.
+# (tests/test_strip_template_golden.py still checks the renderer's
+# stripped-history form against the template's no-reasoning branch.)
 #
 # ── 3d. PLACE THE DIAL ON THE EFFORT LINE, THEN PROVE IT SWAPS ───────
 # Reasoning is requested as ONE integer, `effort`, 0–100 (2026-12-04,
@@ -205,11 +182,11 @@
 #      period token. Then REGENERATE THE BAKE (delete data/*.tokens.bin;
 #      the builder rebuilds on boot — it watches persona/knowledge/config
 #      mtimes, NOT the format yaml, so it will not notice your edit).
-#   3. Set `reasoning_head_swap: true` on resident configs whose dial lives
+#   3. Set `reasoning_head_swap: true` on batched configs whose dial lives
 #      in the cached system head (a family whose points render two or more
 #      distinct lines into its slot: harmony's inline line, muse's strength
 #      line, tekken's post_system). The default point (`default_effort`)
-#      reuses SEQ_STATIC; only the others pin heads. A GATE family (points
+#      reuses the persona head; only the others pin heads. A GATE family (points
 #      that disagree on `think`: gemma, deepseek41, hy3, the binary
 #      families) switches thinking per turn in the generation prompt. Since
 #      2026-12-04 (dev/effort_line/HEAD_SWAP.md) a session turn's head follows
@@ -236,18 +213,14 @@
 #      budget the deliberation cannot hit, the card's own sampling — and
 #      read the spread off swap-confirmed rows only.
 #
-# Fleet state after that audit: pool+resident+thinking configs (gpt-oss-120b-a5,
-# muse-glimmer-30b[-swarm], hy3, olmo-think, mistral-medium) carry the flag per
-# their makers; laguna carries an explicit `false` because poolside documents
-# the OPPOSITE convention; qwen/gemma/step37/deepseek configs are non-resident,
-# so their family convention is moot until that changes.
-#
 # ── 4. CHOOSE THE STRATEGY, THEN STATE swa_full ──────────────────────
-#   cache_strategy: replay | resident | batched      (see the shortcut below)
-# Default to `resident` — it is the optimum for any model that supports it.
-# Use `batched` only for concurrent fan-out; it BUYS concurrency by forfeiting
-# the session flow-fork, the CoT strip, sampling overrides and the cold
-# snapshot rebuild. Use `replay` only when the architecture refuses the others.
+#   cache_strategy: batched | hybrid_batched | windowed_batched  (the shortcut below)
+# `batched` (S3) for an attention model the resident seq machinery serves;
+# `hybrid_batched` (S4) for a hybrid / recurrent model; `windowed_batched` (S4w)
+# for a sliding-window model that cannot afford full-size SWA caches. A config
+# that names none (nor states the flags) is refused at load. State
+# `max_concurrent_requests` too: unset is 128 seats. (The pool strategies,
+# `replay` and `resident`, went with pool mode on 2026-12-11.)
 # Then set `swa_full` from step 1. The strategy will not set it for you, on
 # purpose — it is architecture-determined and a strategy-level guess would be
 # wrong for half this fleet.
@@ -257,17 +230,11 @@
 #   🧩 session strategy: resident (resident_requested=True, memory_can_shift=True, …)
 # If can_shift came back False the model is on full replay whatever the config
 # says and the RESIDENT features are off — a model-selection fact, not a config
-# bug. Hybrid-recurrent is not automatically disqualifying: qwen3-next
-# (DeltaNet) grants it while the GDN qwens refuse. can_shift=False is NOT "no
-# rollback": on the GDN qwens and qwen4exp it is IMROPE positions talking (the
-# attention cache's answer, forwarded by the hybrid memory). Read the second
-# line too:
-#   🧩 turn rollback: partial (recurrent-state checkpoint per turn; …)
-# `partial` means replay sessions append, and roll a turn back (strip, drop an
-# answerless turn, repair an abandoned/degenerate one) from a per-turn
-# recurrent checkpoint instead of replaying the history. It is resolved from
-# the architecture, not the config; LLMVP_TURN_ROLLBACK=0 turns it off
-# (every repair goes back to restore-and-replay).
+# bug (on `batched` the boot is then refused: use `hybrid_batched`).
+# Hybrid-recurrent is not automatically disqualifying: qwen3-next (DeltaNet)
+# grants it while the GDN qwens refuse. can_shift=False on the GDN qwens and
+# qwen4exp is IMROPE positions talking (the attention cache's answer, forwarded
+# by the hybrid memory).
 #
 # ── 6. PROBE THE CONTEXT CEILING ─────────────────────────────────────
 #   nohup .venv/bin/python api/main.py --probe-context <config> &
@@ -559,16 +526,19 @@
 # =============================================================================
 #
 # ── SHORTCUT: cache_strategy ─────────────────────────────────────────
-# A top-level `cache_strategy:` names one of the three deployable shapes and
+# A top-level `cache_strategy:` names one of the deployable shapes and
 # expands to the flags it stands for, so a new model needs one decision
 # instead of four spread across `model:` and `resources:`.
 #
-#   cache_strategy: replay     # resident_seq_cache false, full_replay,   pool
-#   cache_strategy: resident   # resident + kv_unified,                   pool
-#   cache_strategy: batched    # resident + kv_unified,                   batched
-#   cache_strategy: hybrid_batched    # S4: the restricted profile, batched (hybrid/recurrent)
+#   cache_strategy: batched           # S3: resident + kv_unified (attention models)
+#   cache_strategy: hybrid_batched    # S4: the restricted profile (hybrid/recurrent)
 #   cache_strategy: windowed_batched  # S4 on a sliding-window model with swa_full: false
 #                                     # (2026-12-01): the windows kept, whole-seq ops only
+#
+# `replay` and `resident` (S1/S2, the pool shapes) went with pool mode on
+# 2026-12-11 and are refused by name, as is decode_mode: pool. A config that
+# names no strategy and does not state its flags is refused, the strategies
+# listed: there is no implicit default.
 #
 # It deliberately does NOT set `swa_full`: that is ARCHITECTURE-determined,
 # not strategy-determined. MLA (glm) and dense (hy3) models run resident with
@@ -792,13 +762,9 @@ model:
   # batch_size: 64
 
   # ── Speculative decoding ────────────────────────────────────────────────
-  # [O] Type: bool — n-gram-map draft speculative decoding (lossless,
-  # zero extra model). Forces logits_all=True (extra prefill cost) —
-  # BENCHMARK before trusting on MoE/Metal. Default: false
-  speculative: false
-  speculative_ngram_size: 3   # [O] int, default 3
-  speculative_num_pred: 10    # [O] int, default 10
-  # [O] DFlash speculative decoding — decode_mode 'batched' ONLY. A drafter
+  # (The n-gram drafts — speculative, speculative_ngram_size,
+  # speculative_num_pred — went with pool mode on 2026-12-11; refused by name.)
+  # [O] DFlash speculative decoding (the batched engine's drafter). A drafter
   # model (GGUF arch `dflash`, e.g. muse's dflash-kquant.gguf) reads the
   # target's hidden states and drafts up to speculative_n_max tokens per
   # stream per step; the target verifies them in the same batch (lossless in
@@ -827,10 +793,8 @@ model:
   # JamePeng llama-cpp-python fork. Unset = "auto" (the default since
   # 2026-12-09; it was "fork"): ouro wherever ouro serves the config, the fork
   # where it does not, and the boot log says which and why ("🧩 llama.cpp
-  # binding: ..."). ouro serves decode_mode: batched only (pool generation
-  # through the fork's Llama.generate was dropped, and n-gram speculation with
-  # it), so a pool config runs on the fork without saying so. Vision: batched
-  # vision and the dedicated (private, renderer-driven) path both work on
+  # binding: ..."). (Pool mode, which ouro never served, was removed on
+  # 2026-12-11.) Vision: batched vision and the dedicated (private, renderer-driven) path both work on
   # ouro; `vision_path: handler` (the fork's chat handler) is fork-only. One
   # binding per process.
   #
@@ -1105,28 +1069,10 @@ model:
   # window, and the seq map adds reserve ids for the pinned heads'
   # out-of-window cells (dev/llama_bindings/RESULTS.md, M3d). Default: false
   hybrid_batched: false
-  # [O] Type: bool — the legacy, resident-only spelling of
-  # strip_prior_reasoning (below), kept as an alias: strip_prior_reasoning
-  # unset inherits it; both stated and different is refused at load.
-  # Default: false
-  resident_strip_reasoning: false
-  # [O] Type: bool|null — strip each finished turn's reasoning from the
-  # session context, keeping the answer in the template's no-reasoning
-  # form: resident sessions in place, full-replay sessions on a hybrid by
-  # turn rollback (see step 3c for where it runs and where it is inert).
-  # Set from the family's multi-turn convention — step 3c — or as a
-  # recorded operator override. Default: null (inherit the alias)
-  strip_prior_reasoning: false
-  # [O] Type: bool|null — roll a turn that produced NO answer (a prefilled
-  # think that never closed, or a closed think with empty content) out of a
-  # replay session's context instead of committing it. null = auto: on
-  # wherever turn rollback exists. Default: null
-  drop_answerless_turns: null
-  # [O] Type: bool — turn-0 fork of [global static + flow head] for
-  # sessions passing flow_key + static_prefix (reclaims cross-session
-  # persona re-prefill, ~15% of wall on session-heavy runs). Pure no-op
-  # unless the caller opts a session in. Default: true
-  resident_session_flow_fork: true
+  # (Removed with pool mode on 2026-12-11, refused by name: the prior-turn
+  # reasoning strip — resident_strip_reasoning, strip_prior_reasoning —, the
+  # answerless-turn drop — drop_answerless_turns — and the session flow-fork
+  # — resident_session_flow_fork. Sessions keep prior reasoning; see step 3c.)
 
   # ── Per-flow static-prefix KV cache (save_state based) ──────────────────
   # [O] Type: bool — pin per-flow static prefixes via save_state/load_state.
@@ -1304,17 +1250,14 @@ knowledge:
 resources:
   # [M] Type: int — CPU threads for llama.cpp
   cpu_threads: 16
-  # [M] Type: int — pool slots (decode_mode: pool) or working SEATS sharing
-  # one context (decode_mode: batched)
+  # [O] Type: int — working SEATS sharing the one context. Unset = 128 (the
+  # widest measured clean); state 1 for a single-stream server.
   max_concurrent_requests: 3
-  # [O] Type: str — "pool" (default; N independent contexts — decode across
-  # contexts never overlaps usefully on Metal: one shared MTLCommandQueue)
-  # | "batched" (ONE context, one llama_decode per step carrying a token
-  # per active stream — the llama-server slot pattern and the only
-  # aggregate-throughput shape on Metal; gpt-oss-120b measured 60.6→93.3
-  # tok/s aggregate at 1→4 streams). Batched REQUIRES resident_seq_cache +
-  # swa_full + kv_unified and a non-hybrid model (validated at load), unless
-  # model.hybrid_batched selects the restricted hybrid profile (S4).
+  # [O] Type: str — "batched", the only mode since 2026-12-11 and the default
+  # (ONE context, one llama_decode per step carrying a token per active
+  # stream — the llama-server slot pattern; gpt-oss-120b measured 60.6→93.3
+  # tok/s aggregate at 1→4 streams). Its memory profile is the cache strategy
+  # (step 4). "pool" (N independent contexts) is refused by name.
   decode_mode: "batched"
   # [O] Type: Optional[int] — max prompt tokens fed per step while other
   # streams decode (prefill/decode interleave). Lower = snappier live-decode
@@ -1331,41 +1274,24 @@ resources:
   # n_ctx as head + seats x (question + answer budget) + two batches.
   # Default: false (the counting existing configs were tuned against).
   count_shared_head_once: false
-  # [O] Type: Optional[int] — JIT pool scaling limit. null = pre-allocate
-  # all slots at startup.
-  jit_concurrency_limit: null
-  # [O] Type: Optional[list[str]] — persona per slot (index = slot; length
-  # must equal max_concurrent_requests). Names must exist in the root
-  # `personas` map or be "default". null => every slot carries the default
-  # persona.
-  slot_personas: null
-  # [O] Type: int — max seconds a request waits on the scaling gate
-  # (acquire + generation start) during a JIT scale-up/down. Deliberately
-  # larger than backend_timeout (a waiter must outlive drain + N warm-ups).
-  # Default: 600
-  scale_wait_timeout: 600
-  # [O] Type: int — min idle seconds before the scaler may reap a JIT
-  # instance (one per tick, LRU first). Default: 600
-  instance_idle_ttl: 600
-  # [O] Type: int — min seconds after a batch scale-up before any reap
-  # (belt-and-braces on top of instance_idle_ttl). Default: 300
-  scale_down_cooldown: 300
+  # (JIT scaling and slot personas — jit_concurrency_limit, slot_personas,
+  # scale_wait_timeout, instance_idle_ttl, scale_down_cooldown — went with
+  # pool mode on 2026-12-11; refused by name.)
 
 # -----------------------------------------------------------------------------
-# PERSONAS - named alternate static heads (multi-persona pooling)
+# PERSONAS - named alternate static heads
 # -----------------------------------------------------------------------------
 # [O] Type: map[str, PersonaConfig] — "default" is implicit
 # (prompt.persona_file / knowledge.tokens_bin). A persona is a STATIC HEAD,
 # not a config: family/stops/temperature stay global per-process; what
-# differs is the persona text compiled into the static token stream. Assign
-# to slots via resources.slot_personas (pool) — in batched mode any seat
-# serves any persona and sessions pin seats. Absent map => single-persona
-# behavior (all pre-persona configs remain valid).
+# differs is the persona text compiled into the static token stream. Every
+# persona's head is pinned; any seat serves any persona and sessions pin
+# seats. Absent map => single-persona behavior. (The per-persona n_ctx went
+# with pool mode on 2026-12-11; refused by name.)
 personas: {}
 #  user_sim:
 #    persona_file: "knowledge/USER_SIM.md"          # [M] path — SOUL source
 #    tokens_bin: "data/model-user_sim.tokens.bin"   # [M] path (auto-built)
-#    n_ctx: null   # [O] per-slot context size (pool only); null => model.n_ctx
 
 # -----------------------------------------------------------------------------
 # TOOLS - tool-augmented inference (all [O])

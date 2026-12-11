@@ -135,7 +135,7 @@ model:
   # history; the model "reasons less thoroughly on later turns if earlier
   # thinking blocks are stripped" (huggingface.co/poolside/Laguna-S-2.1,
   # read 2026-08-15). Raw resident CoT is CONFORMANT for this family.
-  resident_strip_reasoning: false
+  # resident_strip_reasoning: false -- removed with pool mode 2026-12-11 (inert under batched)
   context_refresh_drain_s: 300
 prompt:
   persona_file: ./knowledge/SOUL.md
@@ -190,7 +190,6 @@ knowledge:
 resources:
   decode_mode: batched
   cpu_threads: 15
-  jit_concurrency_limit: null
 tools:
   enabled: false
   max_iterations: 3

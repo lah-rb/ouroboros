@@ -207,14 +207,14 @@ model:
   # strip vs inline mean KL 4.5e-4 vs inline-vs-inline 2.6e-3). Live server
   # smoke (dev/turn_rollback_smoke.py): strip, answerless drop, abandon repair,
   # rewind — all PASS, needle recalled through each.
-  strip_prior_reasoning: true
+  # strip_prior_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # MTP NOT WIRED. Unsloth ships a separate shared-MTP draft
   # (mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf, --spec-type draft-mtp
   # --spec-draft-n-max 5) claiming 1.3-1.7x. Two reasons it is off here: our
   # own MTP measurement was 0-1% acceptance, and the MTP/nextn symbols went
   # missing from this binding lineage at 0.3.44 (vendor stopped exporting
   # them). Revisit only with a measurement, not the vendor's number.
-  speculative: false
+  # speculative: false -- removed with pool mode 2026-12-11 (inert under batched)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -258,7 +258,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-  jit_concurrency_limit: null
 
 tools:
   enabled: false

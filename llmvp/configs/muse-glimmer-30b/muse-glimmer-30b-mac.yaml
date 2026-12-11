@@ -212,7 +212,7 @@ model:
   # of its own prior raw turns. VERIFY ON NEXT BOOT before a session run:
   # reasoning_span's replayed turn must match the template's
   # `<|start|>assistant to=user<|message|>…<|eot|>` rendering exactly.
-  resident_strip_reasoning: true
+  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # Per-request reasoning HEAD-SWAP (ported 2026-08-16). This family is the
   # textbook fit: its dial is a `Reasoning strength:` line in the cached
   # system head — the exact slot harmony swaps — and the backend gate was
@@ -272,7 +272,6 @@ resources:
   # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
   decode_mode: batched
   cpu_threads: 15
-  jit_concurrency_limit: null
 
 logging:
   enabled: true

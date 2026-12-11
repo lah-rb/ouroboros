@@ -81,7 +81,7 @@ model:
   # chat_template converts reasoning to a leading thinking chunk ONLY when the
   # caller passes `reasoning_content`/`reasoning` back on the message, so
   # thinking-free history is the default shape (same contract as muse).
-  resident_strip_reasoning: true
+  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state
@@ -123,7 +123,6 @@ resources:
   decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
-  jit_concurrency_limit: null
 
 tools:
   enabled: false

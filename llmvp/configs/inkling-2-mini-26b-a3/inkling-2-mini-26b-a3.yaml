@@ -154,7 +154,7 @@ model:
   thinking: "per_request"
   default_effort: 75  # the resting point; 75 = inkling's 0.9 (thinking_mode: high until the 2026-12-07 sync)
   swa_full: true
-  strip_prior_reasoning: true
+  # strip_prior_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"

@@ -134,7 +134,7 @@ model:
   thinking: "on"
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = flint's thinking point (the family is a gate: 0 off, 100 on), what "on" served before the effort line
   swa_full: true
-  strip_prior_reasoning: false
+  # strip_prior_reasoning: false -- removed with pool mode 2026-12-11 (inert under batched)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"

@@ -52,13 +52,17 @@ model:
   verbose: false
   thinking: false
   context_refresh_drain_s: 300
+  # cache_strategy batched's flags (no strategy is implied since 2026-12-11)
+  resident_seq_cache: true
+  swa_full: true
+  kv_unified: true
 prompt: {}
 generation:
   max_tokens_default: 4096
   temperature_default: 1.0
   logit_bias: {19: -100.0, 25: -100.0}
 knowledge: {tokens_bin: ./data/base.tokens.bin, token_limit: 32768}
-resources: {decode_mode: pool, cpu_threads: 8}
+resources: {cpu_threads: 8}
 logging: {enabled: true, directory: ./logs}
 """
 

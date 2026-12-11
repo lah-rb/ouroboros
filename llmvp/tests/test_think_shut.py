@@ -25,7 +25,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from inference.think_shut import (  # noqa: E402
     ThinkShut,
     ThinkShutSampler,
-    logits_processor,
     resolve_think_shut_kwargs,
 )
 
@@ -105,24 +104,6 @@ def test_no_close_tag_among_the_candidates_is_harmless():
     arr = _Array([_Cand(1, 1.0), _Cand(2, 2.0)])
     s._apply(arr)
     assert [c.logit for c in arr.data] == [1.0, 2.0]
-
-
-def test_the_pool_paths_processor_follows_the_same_rule():
-    """A logits processor is handed the ids so far, not the accepted token."""
-    process = logits_processor(CLOSE, OPEN)
-
-    def close_score(ids):
-        scores = {CLOSE: 10.0, WORD: 1.0}
-        return process(ids, scores)[CLOSE]
-
-    prompt = [1, 2, 3]
-    assert close_score(prompt) <= -1e29
-    assert close_score(prompt + [WORD]) <= -1e29
-    assert close_score(prompt + [WORD, OPEN]) == 10.0
-    assert close_score(prompt + [WORD, OPEN, WORD]) == 10.0
-    assert close_score(prompt + [WORD, OPEN, WORD, CLOSE]) <= -1e29
-    # A prompt that ends on the closer of a think it closed itself: still shut.
-    assert logits_processor(CLOSE, OPEN)([1, OPEN, CLOSE], {CLOSE: 5.0})[CLOSE] <= -1e29
 
 
 def test_the_state_alone():
