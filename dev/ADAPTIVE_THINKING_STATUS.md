@@ -1,5 +1,10 @@
 # adaptive_thinking — status, failure shape, and the tree-walk plan
 
+> **2026-12-10: the learned router (rule 3) is RETIRED** (owner: "fundamentally flawed"). Its
+> code in `agent/reasoning_router.py`, its tests, its dev scripts (build/train/probe harnesses)
+> and its label data were removed; git history has them (last present at commit `48e9cafb`).
+> Rules 1-2 (cue-authored effort, the high-steps list) stay. What follows is the record.
+
 **Status as of 2026-07-25: the learned router is EXPERIMENTAL (demoted).**
 The cue-authored static highs remain default-on and are *not* demoted — they
 are a different mechanism with independent, positive evidence (see §6).

@@ -1235,8 +1235,7 @@ async def _execute_inference_action(
     # (claude_cli: `--effort`, llmvp/configs/boss/boss_reference.yaml), so
     # do_consult's 100 now reaches the boss. It used to be dropped here as
     # "head-swap is resident-local machinery"; the route is still stateless
-    # (no session, no head swap: actually_session is False under an override,
-    # so the session-only router rung cannot fire).
+    # (no session, no head swap: actually_session is False under an override).
     _effort = resolve_effort(
         step_name=_step_name,
         step_config=dict(step_input.config),

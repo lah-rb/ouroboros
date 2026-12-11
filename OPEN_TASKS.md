@@ -129,29 +129,25 @@ KV-collision trigger. Unvalidated and untouched: `prepare_context.cue:41` is
 still `context_budget: 8`, `:73 max_chars: 3000`. Luke wants this validated
 carefully, not assumed.
 
-## 4. Adaptive thinking — router DEMOTED to experimental (2026-07-25)
+## 4. Adaptive thinking — the learned router (rule 3) RETIRED (2026-12-10)
 
-**Read `dev/ADAPTIVE_THINKING_STATUS.md` first** — it carries the methodology,
-the failure shape, the live results, and the tree-walk plan. The short version:
-the learned router is EXPERIMENTAL and effectively inert (0–3% activation); its
-shipped artifact has classes `['low','medium']` only, so it cannot escalate to
-high at all; the −42% canary is withdrawn. The cue-authored static highs are NOT
-demoted. **DECISION (Luke, 2026-07-26): start fresh — capture dynamic content
-only, present only the dynamic portion to the router. Phase 0 is dead.**
+**Rule 3 is gone** (owner, 2026-12-10: "retire rule 3 as fundamentally
+flawed"): the learned low/medium classifier, its artifact loading and env vars
+(`agent/reasoning_router.py`), its tests, and its dev scripts and label data
+(last present at `48e9cafb`). It had no high class, went inert around 07-17,
+and its −42% canary could not be told from a fixed low policy.
+`dev/ADAPTIVE_THINKING_STATUS.md` keeps the story.
 
-**First rung, and nothing else starts before it (§8.0.1): one shared
-representation function** imported by both the runtime router call and the
-capture tooling — the bug class was two paths assumed to produce the same
-string and never compared. NOT implemented: `reasoning_router.py:127-132` still
-takes the whole `prompt`, both call sites (`runtime.py:992-996`, `:1244-1248`)
-hand it the full render, and `turn_renderer.render()` has no dynamic-only
-variant. No capture-side assertion, no extractor hash.
+**What remains:** rule 1, cue-authored `effort` on a step (honored always,
+both paths), and rule 2, `OURO_REASONING_HIGH_STEPS` (75, behind
+`OURO_ADAPTIVE_REASONING=1`); `OURO_REASONING_OFF=1` switches both off. Any
+other step gets no effort and the server's `default_effort` serves.
 
 Remaining format work:
 
 - **Gate membership dial.** `llmvp/formats/chatml.yaml:35` is still
   `gate_levels: ["medium","high"]`; levels are identity after the blind boss
-  panel. Nearly inert in practice while the router activates <1% of the time.
+  panel.
 - **Head-swap is INERT on step37** (`step37-flash-196b-a11.yaml`, formerly
   called step35 here — no `step35` exists in the repo any more).
   `reasoning_head_swap: true` at `:35` but `resident_seq_cache: false` at `:57`
@@ -520,10 +516,6 @@ signals that actually discriminated.
   swarm controllers; prompts under `prompts/code_core/polish_gate/`; MUST fail
   on zero checkable items (the vacuous-verification trap); opt-in via
   `top_phase: polish`.
-- 615-turn quarantine panel (K=7 highs + splits) under
-  `dev/JUDGE_STANDARD.md` + the 250-turn post-featurizer-fix
-  regeneration calibration. Trigger: wanting to grow/re-train the
-  reasoning router (provenance chain preserved in dev/ for exactly this).
 - Context-refresh stub-rate auto-trigger (the timed cap + drain covers
   the operational need; a signal-based trigger is a refinement).
 - MTP / speculative decode: NO-GO recorded — the fork exposes the nextn layer

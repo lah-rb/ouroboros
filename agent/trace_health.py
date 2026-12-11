@@ -6,8 +6,9 @@ agentic action-stubs instead of file rewrites on 80% of hard prompts while
 vanilla llama.cpp on the same machine emitted 0%). These two classifiers are
 the single source of truth for that shape, extracted from the (retired)
 dev/contam_forensics.py and dev/vanilla_compare.py forensics scripts; the
-kept operational monitors (dev/contam_monitor.py, dev/canary_probe.py,
-dev/marathon_health.py, dev/refresh_efficacy.py) import them from here.
+kept operational monitor (dev/contam_monitor.py) imports ``is_stub`` from
+here. dev/canary_probe.py, dev/marathon_health.py and dev/refresh_efficacy.py
+also did until their removal on 2026-12-10.
 """
 
 

@@ -142,8 +142,8 @@ async def test_do_consult_routes_stateless_with_model_and_its_effort():
 @pytest.mark.asyncio
 async def test_a_model_override_takes_the_high_steps_rung_too(monkeypatch):
     """A boss step with no authored effort resolves like any stateless step:
-    the high-steps list (75) applies; the session-only router rung cannot
-    (the override forces the stateless path)."""
+    the high-steps list (75) applies (the override forces the stateless
+    path)."""
     monkeypatch.setenv("OURO_ADAPTIVE_REASONING", "1")
     monkeypatch.setenv("OURO_REASONING_HIGH_STEPS", "do_consult")
     flow = _escalate_flow()

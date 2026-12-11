@@ -769,9 +769,10 @@ formatting for inclusion in prompts.
 CLI for create, start, pause, resume, abort, status, history, and interactive messaging.
 
 **Adaptive reasoning (2026-07).** Per-turn reasoning-effort routing for gpt-oss:
-trained TF-IDF router + cue-authored static-high steps (`agent/reasoning_router.py`,
-dormant flags), actuated server-side via reasoning head-swap/splice on sessions and
-per-request head-swap on completions. Kill-switch `OURO_REASONING_OFF=1` enforced at
+cue-authored step effort + the high-steps list (`agent/reasoning_router.py`, dormant
+flag; the trained TF-IDF router, its third rule, was retired 2026-12-10), actuated
+server-side via reasoning head-swap/splice on sessions and per-request head-swap on
+completions. Kill-switch `OURO_REASONING_OFF=1` enforced at
 the effect choke point. **The effort line (2026-12-04):** the request is an integer
 `effort` 0–100, not a level name; LLMVP fits it to each format's own settings. Every
 caller sends `effort`; an LLMVP that predates the field (the Mac's own line, a fleet
