@@ -3,11 +3,16 @@
 slot_sweep, the streaming gate (was m5_probe), the parity scenarios (was
 m3_parity) and the expert packer (was moe_pack) moved from dev/ into
 llmvp/onboarding/ behind --slot-sweep, --stream-gate, --parity and
---pack-experts. Pinned here: every flag reaches its module with the rest of the
-command line, and an onboarding flag never falls through to a server start.
+--pack-experts. On 2026-12-10 the GGUF header reader (dev/gguf_geometry.py),
+the bundle builder (dev/llama_bindings/build_bundle.py, now in ouro_llama/)
+and the drafting-scheme finder (llmvp/dev/draft_scheme.py) followed, behind
+--gguf-geometry, --build-bundle and --draft-scheme. Pinned here: every flag
+reaches its module with the rest of the command line, an onboarding flag never
+falls through to a server start, and no tool reads the repo's dev/.
 """
 
 import importlib
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +27,7 @@ import llmvp  # noqa: E402
 
 @pytest.mark.parametrize("flag, module", sorted(llmvp.ONBOARDING_FLAGS.items()))
 def test_every_flag_names_an_importable_tool(flag, module):
-    mod = importlib.import_module(f"onboarding.{module}")
+    mod = importlib.import_module(module)
     assert callable(mod.main)
 
 
@@ -67,6 +72,102 @@ def test_help_runs_through_the_launcher(flag):
     )
     assert r.returncode == 0, r.stderr[-400:]
     assert f"llmvp.py {flag}" in r.stdout
+
+
+def test_help_lists_every_tool_flag(monkeypatch, capsys):
+    """`llmvp.py --help` prints the server's options (api/main.py's parser),
+    then the tool flags, from ONBOARDING_FLAGS itself."""
+
+    def fake_api_help():
+        print("usage: main.py [-h]")
+        raise SystemExit(0)
+
+    monkeypatch.setattr("api.main.main", fake_api_help)
+    monkeypatch.setattr(sys, "argv", ["llmvp.py", "--help"])
+    with pytest.raises(SystemExit):
+        llmvp.main()
+    out = capsys.readouterr().out
+    assert out.index("usage: main.py") < out.index("tools (")
+    for flag, module in llmvp.ONBOARDING_FLAGS.items():
+        assert flag in out and module in out
+
+
+# ── the tools moved in on 2026-12-10 ──────────────────────────────────────
+
+
+def _tiny_gguf(path: Path) -> Path:
+    """A header-only GGUF: llama, 2 layers, 4 heads (2 KV), 64 wide, 4096 ctx."""
+
+    def s(x: str) -> bytes:
+        b = x.encode()
+        return struct.pack("<Q", len(b)) + b
+
+    def u32(k: str, v: int) -> bytes:
+        return s(k) + struct.pack("<II", 4, v)
+
+    kvs = [
+        s("general.architecture") + struct.pack("<I", 8) + s("llama"),
+        u32("llama.block_count", 2),
+        u32("llama.attention.head_count", 4),
+        u32("llama.attention.head_count_kv", 2),
+        u32("llama.embedding_length", 64),
+        u32("llama.context_length", 4096),
+    ]
+    tensor = s("blk.0.attn_q.weight") + struct.pack("<IQQIQ", 2, 64, 64, 0, 0)
+    path.write_bytes(
+        b"GGUF" + struct.pack("<IQQ", 3, 1, len(kvs)) + b"".join(kvs) + tensor
+    )
+    return path
+
+
+def test_gguf_geometry_reads_a_header_through_the_launcher(
+    monkeypatch, capsys, tmp_path
+):
+    gguf = _tiny_gguf(tmp_path / "tiny.gguf")
+    monkeypatch.setattr(
+        sys, "argv", ["llmvp.py", "--gguf-geometry", str(gguf), "--template"]
+    )
+    assert llmvp.main() == 0
+    out = capsys.readouterr().out
+    assert "arch=llama  layers=2" in out
+    assert "trained ctx=4096" in out
+    assert "=== CHAT TEMPLATE ===" in out
+
+
+def test_context_probe_reads_headers_with_the_moved_reader(tmp_path):
+    """core/context_probe imported dev/gguf_geometry.py through a sys.path
+    insert until 2026-12-10; now onboarding.gguf_geometry, a normal import."""
+    from core import context_probe as cp
+
+    gguf = str(_tiny_gguf(tmp_path / "tiny.gguf"))
+    # 2 (K, V) x 2 layers x 2 KV heads x head_dim 16 (64 / 4) x 2 bytes
+    assert cp.kv_bytes_per_token(gguf, None) == 256
+    assert cp.trained_context(gguf, 1) == 4096
+
+
+def test_the_wired_recorder_context_probe_launches_exists():
+    from core import context_probe as cp
+
+    assert cp.WIRED_RECORDER.is_file()
+    assert cp.WIRED_RECORDER.parent == LLMVP / "core"
+
+
+def test_build_bundle_finds_the_shim_from_its_new_home():
+    mod = importlib.import_module("ouro_llama.build_bundle")
+    assert (mod.SHIM_SRC / "CMakeLists.txt").is_file()
+    assert mod.SHIM_SRC == LLMVP / "ouro_llama" / "shim"
+
+
+def test_the_tools_read_their_inputs_from_assets():
+    """parity's image is a copy of the dev record's; the slot sweep's document
+    is FROZEN (the 16,000 characters it read from MIMO_1T_STREAMING.md)."""
+    parity = importlib.import_module("onboarding.parity")
+    sweep = importlib.import_module("onboarding.slot_sweep")
+    assets = LLMVP / "onboarding" / "assets"
+    assert parity.IMAGE == assets / "ptal_probe.png" and parity.IMAGE.is_file()
+    assert parity.IMAGE.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(sweep.DOC) == 16000
+    assert sweep.DOC.startswith("#")
 
 
 # ── the effort line (2026-12-04, dev/effort_line/DESIGN.md) ───────────────

@@ -5,7 +5,7 @@
 # `general.architecture = deepseek4`, with hyper-connections, a sparse
 # attention indexer, and per-layer KV compression. Family spec derived and
 # golden-tested against the GGUF's own template before any load —
-# formats/deepseek4.yaml, template banked at dev/deepseek4_chat_template.jinja.
+# formats/deepseek4.yaml, template banked at tests/fixtures/deepseek4_chat_template.jinja.
 #
 # ── ARCH SUPPORT VERIFIED BEFORE DOWNLOAD-TO-BOOT (the laguna lesson) ─
 # Our llama.cpp carried `deepseek4` even at b10131 (now b10243). It ships three

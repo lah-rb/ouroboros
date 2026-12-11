@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 import pytest
 
-DEV = Path(__file__).resolve().parents[2] / "dev"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TURNS = [("first ask", "first answer"), ("second ask", "second answer")]
 LAST = "third ask"
 
@@ -92,7 +92,7 @@ CASES = [
 
 @pytest.mark.parametrize("family,template,kw", CASES, ids=[c[1] for c in CASES])
 def test_stripped_history_is_the_templates_no_reasoning_history(family, template, kw):
-    path = DEV / template
+    path = FIXTURES / template
     if not path.is_file():
         pytest.skip(f"{template} not banked")
     official = _from_first_user(_official(path.read_text(), **kw))
@@ -106,7 +106,7 @@ def test_stripped_history_is_the_templates_no_reasoning_history(family, template
 def test_the_transition_newline_difference_is_still_the_only_one():
     """Pins finding 8 of the 2026-09-22 plan: if the transition gains its
     newline, drop the normalisation above and this test with it."""
-    path = DEV / "qwen38_chat_template.jinja"
+    path = FIXTURES / "qwen38_chat_template.jinja"
     if not path.is_file():
         pytest.skip("qwen38 template not banked")
     official = _from_first_user(_official(path.read_text(), preserve_thinking=False))

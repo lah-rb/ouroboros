@@ -7,7 +7,7 @@
 R streams of one row each on a short context, R = 1 .. 32: the weight
 matmuls' cost by batch size, which is what the GPU backend's kernel choice
 depends on. A drafter's verify step writes streams x (block + 1) rows, so
-these flats are where each block pays or loses (dev/draft_scheme.py chooses
+these flats are where each block pays or loses (onboarding/draft_scheme.py chooses
 a scheme from the engine's own steps; this shows why).
 
 On Qwen3.8-27B Q6_K, an M1 Ultra, binding 0.4.8 (2026-11-29): 0.045 s at one

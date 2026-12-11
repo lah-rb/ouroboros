@@ -106,7 +106,8 @@ from pathlib import Path
 from typing import Optional
 
 LLMVP = Path(__file__).resolve().parents[1]
-ROOT = LLMVP.parent
+# the flight recorder run() launches beside the probe (dev/wired_mem_recorder.py until 2026-12-10)
+WIRED_RECORDER = LLMVP / "core" / "wired_mem_recorder.py"
 RUNS = Path.home() / "ouroboros-runs"
 ENDPOINT = "http://localhost:8008/graphql"
 PRODUCTION = "gpt-oss-120b-a5-swarm-524k"
@@ -150,7 +151,7 @@ _PROBE_PHYSICAL_SAFETY = float(os.environ.get("OURO_PROBE_PHYSICAL_SAFETY", "0.9
 # `sysctl iogpu.wired_limit_mb` (116000 MiB = 121.6 GB) reads like a hard
 # Metal boundary and is not one. Two independent measurements cross it and
 # serve fine: the 2026-07-28 hy3 ladder at 116.4 GB (see the header of
-# dev/wired_mem_recorder.py, which exists BECAUSE of that observation) and
+# core/wired_mem_recorder.py, which exists BECAUSE of that observation) and
 # this probe's own 2026-07-30 rung 30720, which passed 3/3 generations at
 # peak_wired 121.7 GB. PHYSICAL memory is what dictates death: the only
 # hard reboots on record (step-3.7 at 143.7 GB, hy3 at ~125 GB + rebuild
@@ -279,8 +280,7 @@ def kv_bytes_per_token(model_path: str, measured: Optional[int]) -> int:
     """Measured if the config declares it, else the header formula."""
     if measured:
         return int(measured)
-    sys.path.insert(0, str(ROOT / "dev"))
-    from gguf_geometry import read
+    from onboarding.gguf_geometry import read
 
     kv, _ = read(model_path)
     arch = kv.get("general.architecture", "")
@@ -389,8 +389,7 @@ def calc_start(
 def trained_context(model_path: str, cfg_max: int) -> int:
     """Prefer the GGUF header; fall back to the config's declared range."""
     try:
-        sys.path.insert(0, str(ROOT / "dev"))
-        from gguf_geometry import read
+        from onboarding.gguf_geometry import read
 
         kv, _ = read(model_path)
         arch = kv.get("general.architecture", "")
@@ -912,7 +911,7 @@ class Probe:
         self.log("    ERROR-CODE guard ON — it is the instrument under test")
         self.log(f"    base: {self.base}")
 
-        rec = ROOT / "dev/wired_mem_recorder.py"
+        rec = WIRED_RECORDER
         if rec.exists():
             self.rec = subprocess.Popen(
                 [sys.executable, str(rec), "--label", "ctxprobe", "--hz", "10"],

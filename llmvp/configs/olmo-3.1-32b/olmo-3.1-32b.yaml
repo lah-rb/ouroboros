@@ -26,7 +26,7 @@ model:
   # system message — plain chatml served it slightly off-distribution.
   family: "olmo"
   path: /Users/lah-rb/.lmstudio/models/unsloth/Olmo-3.1-32B-Instruct-GGUF/Olmo-3.1-32B-Instruct-Q6_K.gguf
-  # ── GGUF GEOMETRY (dev/gguf_geometry.py, headers, 2026-07-31) ──────
+  # ── GGUF GEOMETRY (llmvp.py --gguf-geometry, headers, 2026-07-31) ──
   # This pair was the ONLY fleet config with no probe fields at all — it was
   # onboarded before the "setting up a new model" procedure existed, and step 1
   # of that procedure (read the headers before anything else) was never done.

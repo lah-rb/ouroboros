@@ -4,7 +4,7 @@
 #         -DOURO_TREE_DESC=<git describe> -DOURO_TREE_COMMIT=<sha>
 #   cmake --build <out>
 #
-# dev/llama_bindings/build_bundle.py drives this. What the tree can do is found here, from its headers, and handed to
+# llmvp/ouro_llama/build_bundle.py (llmvp.py --build-bundle) drives this. What the tree can do is found here, from its headers, and handed to
 # the adapter as OURO_HAVE_* definitions (functions, enum values, headers); struct fields are detected in the source
 # itself (C++20 requires-expressions).
 

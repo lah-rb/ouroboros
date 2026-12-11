@@ -83,7 +83,7 @@ model:
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen's top, what "on" served before
   # STRIP ON — the template's own history shape (step 3c). The qwen3.5
   # assistant-history branch renders reasoning only for turns AFTER the last
-  # user query (dev/qwen35_chat_template.jinja), so a session
+  # user query (tests/fixtures/qwen35_chat_template.jinja), so a session
   # history that keeps every turn's thinking was off-template for this model.
   # On replay it runs by turn rollback (a per-turn recurrent checkpoint; the
   # history is never re-prefilled) — gated 2026-09-22 on qwen3.8-27b (same GDN

@@ -733,7 +733,7 @@ class BatchedEngine:
         # STEP PROFILE: what a step of pure decoding costs and yields, by
         # (streams writing, block). Steps that also prefill, or that KV
         # pressure undid, are left out: their rows are another cost. This is
-        # what dev/draft_scheme.py reads to choose a scheme -- tokens a second
+        # what onboarding/draft_scheme.py reads to choose a scheme -- tokens a second
         # with exactly that many streams writing, with no tail of a stretch in
         # it. A dict update a step; read with step_profile().
         self._profile: Dict[Tuple[int, int], List[float]] = {}
@@ -1630,7 +1630,7 @@ class BatchedEngine:
             s.draft = []
         return rows, decode_rows
 
-    # -- the step profile (dev/draft_scheme.py) ------------------------------
+    # -- the step profile (onboarding/draft_scheme.py) -----------------------
 
     def _profile_step(
         self, writing: int, block: int, tokens: int, rows: int, seconds: float

@@ -1,7 +1,7 @@
 # GLM-5 Next (glm5-next arch) — INTAKE 2026-12-06, GLM-5.3-Flash (Z.ai).
 #
 # Every value comes from the GGUF-embedded template (unsloth UD-Q4_K_XL,
-# banked byte-for-byte at dev/glm5_chat_template.jinja) and is rendered
+# banked byte-for-byte at tests/fixtures/glm5_chat_template.jinja) and is rendered
 # against it at every effort point (tests/test_config.py, the glm5 golden
 # tests). Token ids checked with the model's own tokenizer.
 #

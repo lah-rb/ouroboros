@@ -3,7 +3,7 @@
 # Onboarded per llmvp/configs/reference.yaml. What each step actually returned,
 # so a later reader can tell measurement from assumption:
 #
-# 1. GGUF HEADERS (dev/gguf_geometry.py, no boot required):
+# 1. GGUF HEADERS (llmvp.py --gguf-geometry, no boot required):
 #      arch=nemotron_h_moe · 53 layers · n_head 32 · n_kv_head 2 (per-layer max,
 #      INTERLEAVED-SWA) · embd 2688 · head_dim 128 · experts 128 (6 used)
 #      trained ctx 1,048,576 · rope_freq_base 1e4 · bos=1 eos=11 add_bos=False

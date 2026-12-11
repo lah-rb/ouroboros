@@ -1,6 +1,6 @@
 # MiMo-V2 format schema (Xiaomi MiMo-V2.6-Pro / -Flash, arch mimo2), 2026-12-01.
 #
-# From the GGUF's own template (banked: dev/mimo2_chat_template.jinja; byte-pinned by
+# From the GGUF's own template (banked: tests/fixtures/mimo2_chat_template.jinja; byte-pinned by
 # tests/test_mimo2_template_golden.py):
 #   messages      '<|im_start|>' role '\n' body '<|im_end|>'   -- NO newline after <|im_end|>
 #   history       '<|im_start|>assistant\n<think>' reasoning '</think>' content '<|im_end|>'

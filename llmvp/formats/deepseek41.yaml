@@ -1,7 +1,7 @@
 # DeepSeek-V4.1 (deepseek41 arch) — INTAKE 2026-12-04, DeepSeek-V4.1-Flash-1017.
 #
 # Derived from the GGUF-embedded template (unsloth's port of the official
-# encoding.py, banked byte-for-byte at dev/deepseek41_chat_template.jinja)
+# encoding.py, banked byte-for-byte at tests/fixtures/deepseek41_chat_template.jinja)
 # and rendered against it at every dial position before a token was served
 # (tests/test_config.py, the deepseek41 golden tests). The release itself
 # ships NO Jinja template, only encoding.py; unsloth's port is the

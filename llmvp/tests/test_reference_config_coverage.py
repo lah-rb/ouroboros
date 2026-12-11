@@ -74,7 +74,7 @@ class TestTheNewModelGuide:
         "step,why",
         [
             (
-                "gguf_geometry.py",
+                "--gguf-geometry",
                 "geometry before allocation — three reboots were precomputable",
             ),
             (

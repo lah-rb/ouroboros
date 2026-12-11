@@ -272,7 +272,7 @@ class ModelConfig(_StrictSection):
     # ── WHICH llama.cpp BINDING (dev/llama_bindings/PLAN.md, 2026-12-01) ─
     # "ouro": LLMVP's own bindings (llmvp/ouro_llama): a C shim compiled
     # against one llama.cpp tree into a bundle under ~/llmvp_backends/<name>
-    # (dev/llama_bindings/build_bundle.py). The bundle is `ouro_bundle`, else
+    # (llmvp.py --build-bundle). The bundle is `ouro_bundle`, else
     # $OURO_LLAMA_BUNDLE, else the machine's own default,
     # ~/llmvp_backends/default (a symlink to one bundle: one pointer per
     # machine swaps the llama.cpp its configs run on). Name a bundle here
@@ -335,7 +335,7 @@ class ModelConfig(_StrictSection):
     # that pays best shrinks as streams are added (Qwen3.8-27B on an M1 Ultra,
     # 2026-11-29: 4 a block for one stream, 3 for two, 1 for four, none from
     # five). The flats are the machine's, the weights' and the build's:
-    # measure them with dev/draft_scheme.py, which writes this list. Every
+    # measure them with llmvp.py --draft-scheme, which writes this list. Every
     # entry at most speculative_n_max, which sizes the rollback ring.
     # None = speculative_n_max at every load (speculative_max_streams applies).
     speculative_scheme: Optional[List[int]] = None

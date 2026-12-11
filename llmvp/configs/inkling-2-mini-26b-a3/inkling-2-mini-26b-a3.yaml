@@ -4,7 +4,7 @@
 # Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
 # What each step found is recorded here, in the procedure's order.
 #
-# ── 1. HEADERS (dev/gguf_geometry.py --template) ─────────────────────
+# ── 1. HEADERS (llmvp.py --gguf-geometry --template) ─────────────────
 #   arch=inkling2_loop  24 layers of weights, layers 6–17 run THREE times
 #   per token (48 layer applications; the card: "5.4B effective active
 #   parameters per token")  128 experts, 8 used, no shared expert

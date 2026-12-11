@@ -36,7 +36,7 @@
 #        undefined -> assistant_token                                 (bare)
 #
 #    No newline anywhere in those forms. Read from THIS GGUF's own template
-#    (banked at dev/hy3_chat_template.jinja) and consistent with Tencent's
+#    (banked at tests/fixtures/hy3_chat_template.jinja) and consistent with Tencent's
 #    docs (reasoning_effort via chat_template_kwargs; no_think default).
 #    The structural prefill is the half the model actually follows — the
 #    same lesson gemma-4 taught.

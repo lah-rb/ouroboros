@@ -1,7 +1,7 @@
 """Load one ouro_llama bundle and declare the shim's C signatures (ouro_llama.h). ctypes over the shim only.
 
 A bundle is a directory with lib/ (the shim and its llama.cpp tree's libraries) and manifest.json, built by
-dev/llama_bindings/build_bundle.py. Which bundle: the argument to load(), else $OURO_LLAMA_BUNDLE; a bare name is
+`llmvp.py --build-bundle` (ouro_llama/build_bundle.py). Which bundle: the argument to load(), else $OURO_LLAMA_BUNDLE; a bare name is
 looked up under $OURO_LLAMA_BACKENDS (default ~/llmvp_backends). One bundle per process: two libggml copies in one
 process would collide, so a second load() naming another bundle is an error.
 """
@@ -334,7 +334,7 @@ def resolve_bundle(bundle: str | os.PathLike | None) -> Path:
             raise OuroError(
                 f"no ouro_llama bundle named, and this machine has no default: set model.ouro_bundle or "
                 f"$OURO_LLAMA_BUNDLE, or point {backends_root() / name} at a bundle "
-                f"(ln -sfn <bundle> {backends_root() / name}; dev/llama_bindings/build_bundle.py builds one)"
+                f"(ln -sfn <bundle> {backends_root() / name}; `llmvp.py --build-bundle` builds one)"
             )
     p = Path(name).expanduser()
     if not (p.is_absolute() or os.sep in str(name)):

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Record wired memory to disk durably enough to survive a hard crash.
 
-    llmvp/.venv/bin/python dev/wired_mem_recorder.py --label hy3-24576 [--hz 20]
+    llmvp/.venv/bin/python llmvp/core/wired_mem_recorder.py --label hy3-24576 [--hz 20]
+
+(dev/wired_mem_recorder.py until 2026-12-10; core/context_probe.py launches it.)
 
 WHY THIS EXISTS. On 2026-07-28 the Hy3-REAP-200B ladder loaded a model whose
 weights plus KV compute to 116.4 GB — ABOVE iogpu.wired_limit_mb=116000 — and

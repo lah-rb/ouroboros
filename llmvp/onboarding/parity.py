@@ -52,7 +52,8 @@ PYTHON = LLMVP / ".venv" / "bin" / "python"
 # the CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
 # ~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib)
 CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
-IMAGE = REPO / "dev" / "extraction_gate_calibration" / "evidence" / "ptal_probe.png"
+# a copy of dev/extraction_gate_calibration/evidence/ptal_probe.png (the record keeps its own)
+IMAGE = HERE / "assets" / "ptal_probe.png"
 
 PROMPTS = [
     "List the first eight prime numbers, then explain in two sentences why the sieve of Eratosthenes terminates.",

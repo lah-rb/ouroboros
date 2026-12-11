@@ -1,6 +1,6 @@
 """MiMo-V2's rendering is its GGUF template's, byte for byte (formats/mimo2.yaml, 2026-12-01).
 
-The template (banked at dev/mimo2_chat_template.jinja from MiMo-V2.6-Pro-RL's GGUF) closes messages with a bare
+The template (banked at tests/fixtures/mimo2_chat_template.jinja from MiMo-V2.6-Pro-RL's GGUF) closes messages with a bare
 <|im_end|>, prefills nothing when thinking is enabled (the model opens its own <think>), '<think></think>' when it
 is disabled, and writes the think pair before every previous assistant answer, empty when there is no reasoning.
 """
@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-TEMPLATE = Path(__file__).resolve().parents[2] / "dev" / "mimo2_chat_template.jinja"
+TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "mimo2_chat_template.jinja"
 
 
 def _official(messages, **kw) -> str:

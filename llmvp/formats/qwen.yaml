@@ -21,7 +21,7 @@
 #
 # This spec is qwen-faithful: no Reasoning prefix, and the disabled form is
 # the exact template bytes via prefill_closed_literal. Byte-parity pinned by
-# a golden test against dev/qwen36_chat_template.jinja.
+# a golden test against tests/fixtures/qwen36_chat_template.jinja.
 #
 # Reference: https://huggingface.co/Qwen (3.5/3.6 chat templates)
 

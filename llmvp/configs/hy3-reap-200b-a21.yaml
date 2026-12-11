@@ -27,7 +27,7 @@
 #
 # THE REAL CEILING IS STILL UNKNOWN, because the last rung passed. Everything
 # above 24576 is unmeasured. Run the ladder further with
-# dev/wired_mem_recorder.py alongside — it fsyncs every sample, so the last
+# core/wired_mem_recorder.py alongside — it fsyncs every sample, so the last
 # line survives a machine that does not.
 #
 # ── WHAT STILL LIMITS IT ─────────────────────────────────────────────

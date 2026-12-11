@@ -22,7 +22,7 @@
 # unchanged: a like-for-like slot swap is only readable if the league is.
 #
 # WHAT IS ACTUALLY NEW (read from the GGUF headers + embedded template, all
-# verifiable without a boot — dev/gguf_geometry.py, dev/qwen38_chat_template.jinja):
+# verifiable without a boot — llmvp.py --gguf-geometry, tests/fixtures/qwen38_chat_template.jinja):
 #
 #   arch=qwen35, 65 blocks (64 + 1 MTP), n_head 24, n_kv_head 4, head_dim 256,
 #   trained ctx 262144, rope_freq_base 1e7, vocab 248320, Q6_K 22.9 GB decimal.

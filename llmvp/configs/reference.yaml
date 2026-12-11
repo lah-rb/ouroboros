@@ -35,7 +35,7 @@
 # run, the strategy before the features.
 #
 # ── 1. READ THE GGUF HEADERS BEFORE ALLOCATING ANYTHING ──────────────
-#   python3 dev/gguf_geometry.py <file.gguf> --template
+#   cd llmvp && .venv/bin/python llmvp.py --gguf-geometry <file.gguf> --template
 # Gives architecture, KV bytes/token, trained context, and the chat template.
 # THREE MACHINE REBOOTS WERE PRECOMPUTABLE from these numbers. Note the
 # attention class — it decides `swa_full` (step 4), and nothing else will tell
@@ -314,7 +314,7 @@
 # tools are llmvp.py flags (llmvp/onboarding/; `llmvp.py <flag> --help`).
 #
 # ── S1. FIT: DO THE SLOT ARITHMETIC FROM THE HEADERS ─────────────────
-#   python3 dev/gguf_geometry.py <part-1.gguf>
+#   .venv/bin/python llmvp.py --gguf-geometry <part-1.gguf>
 # It prints experts (N, k used) and dense+attn vs expert GiB; on a split GGUF
 # run it on the part that holds the tensors, since part 1 is often headers only
 # (v2.6-Flash's 5.7 MB part 1 showed 0 GiB of each). One SLOT is one
@@ -354,7 +354,7 @@
 #   plain F8_E4M3 (dev/moe_stream/ds41_engram_bf16.py rewrote it as BF16).
 # What GLM-5.3-Flash added (2026-12-06, dev/moe_stream/glm53_port/):
 # • A split set can keep every key in part 1 and every tensor in the other
-#   parts (unsloth's). gguf_geometry.py reads the set whole and prints the slot
+#   parts (unsloth's). --gguf-geometry reads the set whole and prints the slot
 #   arithmetic; either part alone reads as an empty model.
 # • Search the card for a vendor's llama.cpp PR, and read whether it MERGED.
 #   unsloth's GLM-5.3 PR was closed unmerged and names two flags "required for
@@ -426,12 +426,13 @@
 # config sets no LLAMA_MOE_STREAM_PACKED.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
-# One `moe-stream` bundle serves every streamed model. Rebuild it only when
-# the tree (~/build/moe_stream/llama.cpp + the MIMO_1T_STREAMING.md
-# "Reproduce" patches) changes:
-#   python dev/llama_bindings/build_bundle.py --name moe-stream \
-#       --tree ~/build/moe_stream/llama.cpp --no-build-tree \
-#       --patches dev/moe_stream/patch_*.py
+# One bundle, `moe-stream-ds41`, serves every streamed model (since 2026-12-11,
+# when MiMo-V2.6-Pro on the box left the October tree's `moe-stream`). Rebuild
+# it only when the tree changes (~/build/moe_stream_ds41/llama.cpp: upstream
+# e5cd6e34b + dev/moe_stream/ds41_port/stream_e5cd6e34b.patch):
+#   cd llmvp && .venv/bin/python llmvp.py --build-bundle --name moe-stream-ds41 \
+#       --tree ~/build/moe_stream_ds41/llama.cpp --no-build-tree \
+#       --patches ../dev/moe_stream/ds41_port/stream_e5cd6e34b.patch
 # Gate:
 #   .venv/bin/python llmvp.py --stream-gate --model <part-1.gguf> \
 #       --packed /mnt/stream/<name>-pack3
@@ -443,8 +444,9 @@
 # M5's first probe ran out of memory on exactly that.
 #
 # ── S4. FAMILY: STEPS 3–3d, PLUS WHAT MiMo NEEDED ────────────────────
-# Bank the template (`gguf_geometry.py --template` →
-# dev/<family>_chat_template.jinja), and diff a sibling's against it before
+# Bank the template (`llmvp.py --gguf-geometry <file> --template` →
+# llmvp/tests/fixtures/<family>_chat_template.jinja, where the golden tests
+# read it), and diff a sibling's against it before
 # reusing the family.
 # • If a request with NO effort reasons without bound, give the family a
 #   `think: false` point at 0 (step 3d; mimo2: a no-level request spent 159
@@ -507,7 +509,7 @@
 # • A lean's COST is measured before any lean variant gets a config:
 #     .venv/bin/python dev/moe_stream/lean_quality.py --model <part 1> \
 #         --slots S --packed <pack> --label <model>_<text> \
-#         --text ~/tmp/moe_stripe/lean_quality/text_<text>.txt \
+#         --text dev/moe_stream/results/lean_quality_texts_20261129/text_<text>.txt \
 #         --chunks N --leans 0.5,1,2
 #   Run reasoning:2, code:3 and prose:3 (Pro's texts), twice each, then pool
 #   them with `dev/moe_stream/lean_knee.py --prefix <model>_`. The cost
@@ -762,7 +764,7 @@ model:
   # and writing a few rows a step: a backend picks its attention kernel by
   # the rows in a slice (ggml-metal's few-query kernel under 20), so a slice
   # a sequence keeps every writer on the slow one. Then measure
-  # speculative_scheme again (dev/draft_scheme.py). Default: null
+  # speculative_scheme again (llmvp.py --draft-scheme). Default: null
   kv_rows: null
   # [O] Type: map of str to bool | int | float | str | null — GGUF metadata
   # the model is loaded with, over the file's own (llama.cpp's kv_overrides),
@@ -816,12 +818,12 @@ model:
   # speculative_scheme: [4, 3, 1, 1]         # [O] list of int 0..speculative_n_max | null: drafts a
   #                                          #     stream when 1, 2, 3 ... streams write in the step;
   #                                          #     0 or past the end = plain. Replaces max_streams.
-  #                                          #     Measure it per machine: dev/draft_scheme.py
+  #                                          #     Measure it per machine: llmvp.py --draft-scheme
 
   # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
   # [O] Which binding loads the model. "ouro": LLMVP's own bindings
   # (llmvp/ouro_llama), a C shim built against one llama.cpp tree into a bundle
-  # under ~/llmvp_backends/ (dev/llama_bindings/build_bundle.py). "fork": the
+  # under ~/llmvp_backends/ (llmvp.py --build-bundle). "fork": the
   # JamePeng llama-cpp-python fork. Unset = "auto" (the default since
   # 2026-12-09; it was "fork"): ouro wherever ouro serves the config, the fork
   # where it does not, and the boot log says which and why ("🧩 llama.cpp

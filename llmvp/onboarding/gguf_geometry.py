@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """GGUF headers: KV geometry, hot-path bytes/token, and the chat template.
 
-    python3 dev/gguf_geometry.py <file.gguf> [--template] [--vocab PATTERN]
+    cd llmvp && .venv/bin/python llmvp.py --gguf-geometry <file.gguf> [--template] [--vocab PATTERN]
 
 Name any part of a split set (<stem>-NNNNN-of-MMMMM.gguf): the whole set is read.
+It was dev/gguf_geometry.py until 2026-12-10; records written before then cite that path.
 
-WHY THIS LIVES IN dev/ RATHER THAN A SCRATCHPAD. Every config in this repo is
+WHY THIS LIVES IN LLMVP RATHER THAN A SCRATCHPAD. Every config in this repo is
 sized from these numbers, and getting them wrong has cost real time: gemma-4's
 formula over-predicted KV ~2x (hence kv_bytes_per_token_measured), laguna's
 "file size predicts speed" intuition was backwards, and the Hy3 config was

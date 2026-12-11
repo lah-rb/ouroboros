@@ -592,7 +592,7 @@ def test_no_request_renders_a_name_literally():
 # formats/gemma.yaml previously modelled Gemma 3 (<start_of_turn> framing,
 # "no system role") while gemma-4-31b.yaml was its only consumer — so Gemma 4
 # was served with the wrong framing entirely. This pins our rendering against
-# the REAL template (dev/gemma4_chat_template.jinja, pulled from
+# the REAL template (tests/fixtures/gemma4_chat_template.jinja, pulled from
 # google/gemma-4-26B-A4B-it) so it cannot silently drift again.
 
 
@@ -603,7 +603,7 @@ def test_gemma4_rendering_matches_official_template():
 
     jinja2 = pytest.importorskip("jinja2")
     tpl_path = (
-        Path(__file__).resolve().parents[2] / "dev" / "gemma4_chat_template.jinja"
+        Path(__file__).resolve().parent / "fixtures" / "gemma4_chat_template.jinja"
     )
     if not tpl_path.is_file():
         pytest.skip("official gemma-4 template not banked")
@@ -832,7 +832,7 @@ def test_tekken_post_system_emits_valid_reasoning_effort():
 # OLMo is function-calling-trained: its template appends a no-functions
 # capability declaration to every system message. Plain chatml omitted it
 # (off-distribution system block) — formats/olmo.yaml adds it. Pin our
-# rendering against the REAL template (dev/olmo31_chat_template.jinja,
+# rendering against the REAL template (tests/fixtures/olmo31_chat_template.jinja,
 # extracted from the GGUF) so it cannot drift.
 
 
@@ -843,7 +843,7 @@ def test_olmo_rendering_matches_gguf_template():
 
     jinja2 = pytest.importorskip("jinja2")
     tpl_path = (
-        Path(__file__).resolve().parents[2] / "dev" / "olmo31_chat_template.jinja"
+        Path(__file__).resolve().parent / "fixtures" / "olmo31_chat_template.jinja"
     )
     if not tpl_path.is_file():
         pytest.skip("olmo GGUF template not banked")
@@ -1104,7 +1104,7 @@ def test_laguna_gets_think_marker_handling_in_the_fsm():
 # belief the template supplies it — but we replace the template, and the
 # GGUF's add_bos_token is absent (BPE -> no auto-BOS), so sequences had no
 # begin-of-sentence token at all. This pins ours byte-equal to the real
-# template (dev/hy3_chat_template.jinja, banked from the served GGUF) at
+# template (tests/fixtures/hy3_chat_template.jinja, banked from the served GGUF) at
 # every effort point, including the default.
 
 
@@ -1114,7 +1114,7 @@ def test_hy3_rendering_matches_official_template():
     from unittest.mock import patch
 
     jinja2 = pytest.importorskip("jinja2")
-    tpl_path = Path(__file__).resolve().parents[2] / "dev" / "hy3_chat_template.jinja"
+    tpl_path = Path(__file__).resolve().parent / "fixtures" / "hy3_chat_template.jinja"
     if not tpl_path.is_file():
         pytest.skip("official hy3 template not banked")
 
@@ -1206,7 +1206,7 @@ def test_qwen_rendering_matches_official_template():
 
     jinja2 = pytest.importorskip("jinja2")
     tpl_path = (
-        Path(__file__).resolve().parents[2] / "dev" / "qwen36_chat_template.jinja"
+        Path(__file__).resolve().parent / "fixtures" / "qwen36_chat_template.jinja"
     )
     if not tpl_path.is_file():
         pytest.skip("official qwen3.6 template not banked")
@@ -1277,7 +1277,7 @@ def test_qwen38_rendering_matches_official_template():
 
     jinja2 = pytest.importorskip("jinja2")
     tpl_path = (
-        Path(__file__).resolve().parents[2] / "dev" / "qwen38_chat_template.jinja"
+        Path(__file__).resolve().parent / "fixtures" / "qwen38_chat_template.jinja"
     )
     if not tpl_path.is_file():
         pytest.skip("official qwen3.8 template not banked")
@@ -1415,9 +1415,7 @@ def _deepseek4_official(**kw):
 
     import pytest
 
-    tpl_path = (
-        Path(__file__).parent.parent.parent / "dev" / "deepseek4_chat_template.jinja"
-    )
+    tpl_path = Path(__file__).parent / "fixtures" / "deepseek4_chat_template.jinja"
     if not tpl_path.exists():
         pytest.skip("deepseek4 template not banked")
     jinja2 = pytest.importorskip("jinja2")
@@ -1582,7 +1580,7 @@ class TestNemotronRendering:
 # ── DeepSeek-V4.1 golden test vs the GGUF-embedded template ───────────
 #
 # INTAKE 2026-12-04 (DeepSeek-V4.1-Flash-1017). The template is unsloth's
-# port of the official encoding.py, banked at dev/deepseek41_chat_template.jinja.
+# port of the official encoding.py, banked at tests/fixtures/deepseek41_chat_template.jinja.
 # Three things V4's family cannot express, each pinned here: the <｜System｜>
 # opener, the numeric effort line written in thinking mode only (even with no
 # system message, and never as an empty <｜System｜> in chat mode), and past
@@ -1594,9 +1592,7 @@ def _deepseek41_template():
 
     import pytest
 
-    tpl_path = (
-        Path(__file__).parent.parent.parent / "dev" / "deepseek41_chat_template.jinja"
-    )
+    tpl_path = Path(__file__).parent / "fixtures" / "deepseek41_chat_template.jinja"
     if not tpl_path.exists():
         pytest.skip("deepseek41 template not banked")
     jinja2 = pytest.importorskip("jinja2")
@@ -1722,14 +1718,14 @@ def test_deepseek41_is_registered_in_the_fsm_labeller():
 # ── GLM-5 golden test vs the GGUF-embedded template ───────────────────
 #
 # INTAKE 2026-12-06 (GLM-5.3-Flash, unsloth UD-Q4_K_XL), banked at
-# dev/glm5_chat_template.jinja. What glm4's family cannot express, each pinned
+# tests/fixtures/glm5_chat_template.jinja. What glm4's family cannot express, each pinned
 # here: the effort line in a system block of its own (written on every render,
 # and alone when there is no system message), a generation prompt that always
 # opens <think>, the think pair before every past answer, and no turn closer.
 
 
 # TWO templates share the family. GLM-5.3 (the full model, arch glm-dsa; intake
-# 2026-12-07, banked at dev/glm_dsa_chat_template.jinja) differs from Flash's
+# 2026-12-07, banked at tests/fixtures/glm_dsa_chat_template.jinja) differs from Flash's
 # only where a message carries media: it has no image / video / audio markers
 # and writes a <reminder> instead. Text renders byte for byte the same, and
 # these tests hold both to that.
@@ -1741,7 +1737,7 @@ def _glm5_template(name="glm5_chat_template.jinja"):
 
     import pytest
 
-    tpl_path = Path(__file__).parent.parent.parent / "dev" / name
+    tpl_path = Path(__file__).parent / "fixtures" / name
     if not tpl_path.exists():
         pytest.skip(f"{name} not banked")
     jinja2 = pytest.importorskip("jinja2")

@@ -2,10 +2,13 @@
 """Find a drafting scheme for a model on this machine: how many tokens each
 stream drafts, by the number of streams writing (model.speculative_scheme).
 
-    .venv/bin/python dev/draft_scheme.py CONFIG [--prompts FILE] [--ids A,B]
-        [--streams 1,2,3,4,5,6,8] [--blocks 0,1,2,3,4,5] [--rounds 2]
-        [--max-tokens 400] [--margin 0.03] [--check 3,3,3,3] [--no-plain]
-        [--no-check] [--out DIR]
+    cd llmvp && .venv/bin/python llmvp.py --draft-scheme CONFIG [--prompts FILE]
+        [--ids A,B] [--streams 1,2,3,4,5,6,8] [--blocks 0,1,2,3,4,5]
+        [--rounds 2] [--max-tokens 400] [--margin 0.03] [--check 3,3,3,3]
+        [--no-plain] [--no-check] [--out DIR]
+
+(llmvp/dev/draft_scheme.py until 2026-12-10; records written before then
+cite dev/draft_scheme.py.)
 
 CONFIG names a config with a drafter (model.speculative_type) and the batched
 engine. It is booted in this process tree, not as a server: no port, nothing
@@ -14,7 +17,7 @@ GPU must be the tool's alone, for room and for timings worth reading.
 
 WHY. A decode step's cost does not grow row by row: it rises in flats by the
 rows in the whole batch (on Metal the few-row kernels work in tiles of eight
-rows, dev/batch_rows_bench.py shows them), and a verify step writes streams x
+rows, llmvp/dev/batch_rows_bench.py shows them), and a verify step writes streams x
 (block + 1) rows. So the block that pays best shrinks as streams are added,
 and where the flats fall is the machine's, the weights' and the build's
 (Qwen3.8-27B Q6_K on an M1 Ultra, 2026-11-29: 4 a block for one stream, 3

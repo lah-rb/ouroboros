@@ -5,7 +5,7 @@
 #     NO Reasoning-effort line: that is step-3.7's mechanic (chatml).
 #     Qwen's official template has no depth dial — thinking is binary on/off.
 #
-# That is FALSE for 3.8. Its template (banked: dev/qwen38_chat_template.jinja,
+# That is FALSE for 3.8. Its template (banked: tests/fixtures/qwen38_chat_template.jinja,
 # read from Qwen3.8-27B-Q6_K.gguf) adds a real depth dial on top of the binary
 # switch, and the two axes are INDEPENDENT:
 #
@@ -63,7 +63,7 @@
 # test_qwen38_rendering_matches_official_template (llmvp/tests/test_config.py)
 # at every point (the efforts of the four old levels plus 0, thinking-off).
 #
-# Reference: dev/qwen38_chat_template.jinja (embedded in the GGUF)
+# Reference: tests/fixtures/qwen38_chat_template.jinja (embedded in the GGUF)
 
 family: qwen38
 display_name: "Qwen 3.8"

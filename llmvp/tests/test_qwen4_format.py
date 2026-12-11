@@ -1,7 +1,7 @@
 """Qwen 4 renders as its own template does (formats/qwen4.yaml).
 
 The template is read from Qwen4-35B-A3B-Q8_0.gguf and banked as
-dev/qwen4_chat_template.jinja beside the others (QWEN4_TEMPLATE names
+tests/fixtures/qwen4_chat_template.jinja beside the others (QWEN4_TEMPLATE names
 another copy). Its system turn holds the reasoning line alone and the
 persona follows as a second system turn; the think prefill has no newlines.
 """
@@ -16,7 +16,7 @@ import pytest
 TEMPLATE = Path(
     os.environ.get(
         "QWEN4_TEMPLATE",
-        Path(__file__).resolve().parents[2] / "dev" / "qwen4_chat_template.jinja",
+        Path(__file__).resolve().parent / "fixtures" / "qwen4_chat_template.jinja",
     )
 )
 CFG = SimpleNamespace(

@@ -281,13 +281,26 @@ def run_collect_training():
 # Onboarding tools (2026-12-03; operator: "move slot_sweep.py m5_probe.py m3_parity.py and
 # moe_pack.py into LLMvp flags"). Each flag hands every OTHER argument to its module's own
 # parser, so `llmvp.py --slot-sweep --help` lists the tool's options. Run for a streamed MoE
-# model in configs/reference.yaml's order (S2 pack, S3 gate, S6 sweep, S7 parity).
+# model in configs/reference.yaml's order (S1 geometry, S2 pack, S3 bundle + gate, S6 sweep,
+# S7 parity). 2026-12-10: --gguf-geometry, --build-bundle and --draft-scheme moved in from
+# dev/gguf_geometry.py, dev/llama_bindings/build_bundle.py and llmvp/dev/draft_scheme.py.
+# Each value is the tool's module, imported from llmvp/.
 ONBOARDING_FLAGS = {
-    "--pack-experts": "expert_pack",
-    "--stream-gate": "stream_gate",
-    "--parity": "parity",
-    "--slot-sweep": "slot_sweep",
+    "--pack-experts": "onboarding.expert_pack",
+    "--stream-gate": "onboarding.stream_gate",
+    "--parity": "onboarding.parity",
+    "--slot-sweep": "onboarding.slot_sweep",
+    "--gguf-geometry": "onboarding.gguf_geometry",
+    "--build-bundle": "ouro_llama.build_bundle",
+    "--draft-scheme": "onboarding.draft_scheme",
 }
+
+
+def onboarding_help() -> str:
+    """The tool flags, for ``llmvp.py --help``."""
+    lines = ["tools (`llmvp.py <flag> --help` lists a tool's own options):"]
+    lines += [f"  {flag:<18}{module}" for flag, module in ONBOARDING_FLAGS.items()]
+    return "\n".join(lines)
 
 
 def run_onboarding(flag: str) -> int:
@@ -297,7 +310,7 @@ def run_onboarding(flag: str) -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)
-    module = importlib.import_module(f"onboarding.{ONBOARDING_FLAGS[flag]}")
+    module = importlib.import_module(ONBOARDING_FLAGS[flag])
     sys.argv = [f"llmvp.py {flag}"] + [a for a in sys.argv[1:] if a != flag]
     rc = module.main()
     return int(rc or 0)
@@ -399,6 +412,12 @@ def main():
 
     sys.argv = ["api/main.py"] + filtered_args
 
+    if "-h" in filtered_args or "--help" in filtered_args:
+        # the server's options are api/main.py's parser; the tool flags are this file's
+        try:
+            return api_main()
+        finally:
+            print("\n" + onboarding_help())
     return api_main()
 
 

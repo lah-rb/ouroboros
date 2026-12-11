@@ -1,4 +1,5 @@
-"""dev/draft_scheme.py: reading a step profile and choosing a scheme
+"""onboarding/draft_scheme.py (llmvp.py --draft-scheme; llmvp/dev/draft_scheme.py
+until 2026-12-10): reading a step profile and choosing a scheme
 (2026-11-29). The owner: "Could you build the plumbing generally so that we
 could measure any model on any machine and find a scheme for the setup?"
 
@@ -6,16 +7,11 @@ Only the reading is tested here; the phases boot a model."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
-_PATH = Path(__file__).resolve().parents[1] / "dev" / "draft_scheme.py"
-_spec = importlib.util.spec_from_file_location("draft_scheme", _PATH)
-ds = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ds)
+from onboarding import draft_scheme as ds
 
 
 def _cell(askers, block, bins, by_block=None, warm=False):

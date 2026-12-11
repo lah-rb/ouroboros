@@ -28,7 +28,7 @@
 #   Terminal-Bench 2.1, NL2Repo   temperature 1.0, top_p 1.0    <- CHOSEN: the agentic shape Ouroboros runs
 #   DeepSWE                       temperature 0.95, top_p 1.0
 # Thinking: Low / High / Max, Max when unset, and no off form. The template differs from Flash's only where a
-# message carries media, so the family is glm5 (dev/glm_dsa_chat_template.jinja, golden-tested beside Flash's).
+# message carries media, so the family is glm5 (tests/fixtures/glm_dsa_chat_template.jinja, golden-tested beside Flash's).
 
 app:
   host: "0.0.0.0"

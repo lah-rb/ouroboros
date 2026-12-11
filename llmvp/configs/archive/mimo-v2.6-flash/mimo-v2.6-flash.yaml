@@ -3,10 +3,10 @@
 # a procedure taken from the history for v2.6 pro and applied to v2.6 flash and we take basic measurements, we can
 # delete the flash weights"). Measurement only: no tier stub, no tier runs.
 #
-# S1 (dev/gguf_geometry.py + the tensor table): 47 MoE layers x 256 experts, 8 used; one slot 13.37 MB; experts
+# S1 (llmvp.py --gguf-geometry + the tensor table): 47 MoE layers x 256 experts, 8 used; one slot 13.37 MB; experts
 # 160.9 GB, dense ~6.5 GB. 48 slots = 30.2 GB of cache (19 % of a layer's experts; Pro holds 3 %).
 # S2: llmvp.py --pack-experts -> /mnt/stream/mimo-v2.6-flash-rl-pack3, 145.0 GB (0.901 of raw), 2 min.
-# S4: the GGUF's template matches dev/mimo2_chat_template.jinja (one blank line before a `{%-`, which strips it):
+# S4: the GGUF's template matches tests/fixtures/mimo2_chat_template.jinja (one blank line before a `{%-`, which strips it):
 #     the mimo2 family as is.
 # Everything else is configs/mimo-v2.6-pro's (the e16wd loader, windowed batched, swa_full false); slots and
 # context below are from S6's sweep.

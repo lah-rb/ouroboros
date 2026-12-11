@@ -2,7 +2,7 @@
 #
 # ChatML framing (<|im_start|>/<|im_end|>, inline <think> tags) — verified
 # against the GGUF-embedded template for Olmo-3.1-32B-Think (banked at
-# dev/olmo31_chat_template.jinja; golden test in tests/test_config.py).
+# tests/fixtures/olmo31_chat_template.jinja; golden test in tests/test_config.py).
 #
 # WHY A SEPARATE FAMILY (vs plain chatml): OLMo is function-calling-trained
 # and its template appends an explicit capability declaration to EVERY

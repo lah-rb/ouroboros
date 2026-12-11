@@ -3,7 +3,7 @@
 # Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
 # What each step found is recorded here, in the procedure's order.
 #
-# ── 1. HEADERS (dev/gguf_geometry.py --template) ─────────────────────
+# ── 1. HEADERS (llmvp.py --gguf-geometry --template) ─────────────────
 #   arch=flint  49 layers (2 dense + 47 MoE)  256 experts, 6 used, 2 shared
 #   32 query heads / 4 KV heads, head_dim 128, embd 2048
 #   trained ctx 262,144 · vocab 150,144 · add_bos_token=false

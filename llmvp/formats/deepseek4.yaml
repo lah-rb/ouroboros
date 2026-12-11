@@ -1,7 +1,7 @@
 # DeepSeek-V4 (deepseek4 arch) — INTAKE 2026-08-03.
 #
 # Derived from the GGUF-embedded template (banked byte-for-byte at
-# dev/deepseek4_chat_template.jinja, sha e643c31f) and rendered at every
+# tests/fixtures/deepseek4_chat_template.jinja, sha e643c31f) and rendered at every
 # dial position before a single token was served — the discipline the tekken family
 # bought by shipping `thinking: true` LYING for weeks.
 #

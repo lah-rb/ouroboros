@@ -35,10 +35,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LLMVP = HERE.parents[1] / "llmvp"
-# the warm-up and measured prompts read the head of the streaming write-up (a fixed, long technical text)
-DOC = (HERE.parents[1] / "dev" / "moe_stream" / "MIMO_1T_STREAMING.md").read_text()[
-    :16000
-]
+# The warm-up and measured prompts read a fixed, long technical text: the first 16,000 characters of
+# dev/moe_stream/MIMO_1T_STREAMING.md as of a6ac187d (2026-12-09), FROZEN into assets/ on 2026-12-10. A FROZEN
+# INPUT: it was read live from the write-up until then, so every edit to that record changed what the sweep
+# measured; keep these bytes so sweeps stay comparable (a new text means new baselines).
+DOC = (HERE / "assets" / "slot_sweep_document.txt").read_text()
 Q_WARM = "In two sentences, what is the document above about?"
 Q_MEASURE = (
     "Write a detailed, multi-section technical tutorial (at least 1,500 words) that teaches an engineer how to "

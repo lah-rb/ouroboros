@@ -10,7 +10,7 @@
 # Gemma 4 uses <|turn>/<turn|> framing, has a REAL system role, and expresses
 # reasoning through a `thought` channel. Verified against the official
 # chat_template.jinja + tokenizer_config.json for google/gemma-4-26B-A4B-it
-# (banked at dev/gemma4_chat_template.jinja); a golden test in
+# (banked at tests/fixtures/gemma4_chat_template.jinja); a golden test in
 # tests/test_config.py pins our rendering against that template.
 #
 # Official special tokens (tokenizer_config.json):
