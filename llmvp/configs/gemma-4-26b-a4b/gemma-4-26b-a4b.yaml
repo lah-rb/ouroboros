@@ -1,3 +1,10 @@
+# 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork):
+# decode_mode pool (S2) -> cache_strategy batched (S3), one seat, n_ctx
+# 65,536 unchanged. UNVERIFIED: not booted since (the weights are on no
+# machine; the Mac's file is gone, checked 2026-12-11). When they are: boot
+# it and read the batched verdict, the flow band's hits and the KV lines, and
+# re-probe the ceiling (--probe-context): probe_verified_n_ctx is pool's.
+#
 # ── RESTORED 2026-11-22, ON NEW WEIGHTS ──────────────────────────────
 # Out of configs/archive/ at the operator's word, for the Kippa model queue
 # ("trades some polish for speed, might have gains with thinking on").
@@ -126,7 +133,8 @@ model:
   #
   # Still true and still load-bearing: gemma-4 interleaves SWA and full
   # attention; without swa_full, pinned/forked prefixes corrupt at the window
-  # boundary (llama_decode -3), which is why resident REQUIRES it here.
+  # boundary (llama_decode -3), which is why resident and batched REQUIRE it
+  # here.
   # `thinking: true` stays — one reasoning level means no head swaps, so the
   # reasoning band stays out of n_seq_max.
   #
@@ -200,9 +208,14 @@ knowledge:
   tokens_bin: ./data/gemma-4-26b-a4b.tokens.bin
   token_limit: 32768
 
+# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED. The
+# resident_seq_cache / kv_unified / session_full_replay lines in model: agree
+# with it and stay; swa_full: true, which batched requires, is stated there.
+cache_strategy: batched
+
 resources:
-  decode_mode: pool
   cpu_threads: 16
+  max_concurrent_requests: 1
 
 logging:
   enabled: true

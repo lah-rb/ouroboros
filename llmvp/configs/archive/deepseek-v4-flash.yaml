@@ -1,3 +1,7 @@
+# ── ARCHIVED 2026-12-11 ── owner (fork drop): a pool config whose weights are
+# on no machine; archived rather than migrated to batched unverified. As
+# archived: decode_mode pool, measured on the Mac in pool.
+#
 # DeepSeek-V4-Flash-0731 — unsloth UD-IQ3_XXS. INTAKE 2026-08-03.
 #
 # The largest weights the fleet has ever carried (104.2 GB across 4 shards)

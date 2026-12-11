@@ -1,3 +1,12 @@
+# 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork): the
+# schema default (pool, S1) -> cache_strategy hybrid_batched (S4), one seat,
+# n_ctx unchanged. UNVERIFIED: not booted since (the weights are on no
+# machine). When they are: bank the template (--gguf-geometry --template ->
+# tests/fixtures/qwen4_chat_template.jinja), measure kv_bytes_per_token
+# (--probe-context), then boot S4 for a 3-turn thinking session at efforts
+# 0 / 50 / 100 and one vision request; the degen-retry overrides below do
+# not apply under batched yet.
+#
 # Qwen 4 35B-A3B (unsloth Q8_0, two shards; mmproj F32 beside it), added
 # 2026-12-06. Architecture qwen4exp, as Qwen 3.8 Flash Next: 40 layers and
 # one next-token prediction layer, gated delta-net recurrence with full
@@ -13,6 +22,11 @@
 # layers) exactly, and the header formula over-counts this architecture, so
 # the computed figure is written below until --probe-context measures it on
 # this machine.
+
+# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED. As
+# Qwen 3.8 Flash Next (same arch): hybrid, so the restricted profile, S4.
+cache_strategy: hybrid_batched
+
 app:
   host: "0.0.0.0"
   port: 8008

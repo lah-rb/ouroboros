@@ -1,14 +1,12 @@
-# Flint as a BATCHED server: seats in ONE context, for concurrent fan-out.
+# Flint's multi-seat variant: 8 seats in ONE context, for concurrent fan-out.
 #
 # n_ctx is the SHARED cell pool across the seats; model_max_context bounds
 # one stream (the trained 262,144). Sized at the trained range to begin
 # with: 26.3 GB of KV by the header formula beside 26.0 GB of weights.
-# Batched forfeits what reference.yaml step 4 lists (the session flow-fork,
-# the prior-reasoning strip, per-request sampling, the cold snapshot
-# rebuild); it buys concurrency.
+# The strategy (batched, S3) is the base's since 2026-12-11 (it was
+# resident, S2, before): this file changes the seat count. UNVERIFIED like
+# the base (weights on no machine).
 extends: flint-40b-a2.5
-
-cache_strategy: batched
 
 model:
   name: "flint-40b-a2.5-batched"
@@ -17,5 +15,4 @@ knowledge:
   tokens_bin: "./data/flint-40b-a2.5-batched.tokens.bin"
 
 resources:
-  decode_mode: batched
   max_concurrent_requests: 8

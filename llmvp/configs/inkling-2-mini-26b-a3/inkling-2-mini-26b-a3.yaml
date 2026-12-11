@@ -1,6 +1,11 @@
 # Inkling 2 Mini (26.4B, 3.4B active) — mudler/Inkling-2-Mini-APEX-GGUF,
 # APEX I-Balanced.
 #
+# 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork):
+# cache_strategy resident (S2, never booted as such) -> hybrid_batched (S4),
+# one seat, n_ctx unchanged. TO BE VERIFIED 2026-12-11 on the box's two
+# 3090s at n_ctx 32,768 (llmvp.py --parity --only ouro).
+#
 # Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
 # What each step found is recorded here, in the procedure's order.
 #
@@ -68,6 +73,8 @@
 # reasoning_content back, with no last-turn gate, and neither card asks for
 # it to be kept. By the procedure's reading that makes the stripped history
 # the canonical one (the muse-glimmer shape): strip_prior_reasoning true.
+# Inert since 2026-12-11: batched has no prior-reasoning strip (the boot
+# warns), so sessions keep prior reasoning.
 #
 # ── 3d. REASONING DIAL ───────────────────────────────────────────────
 # Six levels, all mapped in the format yaml (none 0 · minimal 0.1 · low 0.2
@@ -83,16 +90,24 @@
 # thinking_mode.
 #
 # ── 4. STRATEGY AND swa_full ─────────────────────────────────────────
-# resident, the default. swa_full TRUE: interleaved SWA, and LLMvp pins a
-# static head that seats and sessions fork from (reference.yaml step 1).
+# hybrid_batched (S4), one seat (resident, S2, until 2026-12-11).
+# llama.cpp reports this model's memory as hybrid/recurrent (the looped
+# arch carries a short convolution cache per sequence), and batched on such
+# a model is the restricted profile: fork / append / clear seats, nothing
+# else. It forfeits what reference.yaml step 4 lists (the session flow-fork,
+# the prior-reasoning strip, per-request sampling and levels, the cold
+# snapshot rebuild), so the thinking effort is the baked head's for every
+# seat. swa_full TRUE: interleaved SWA; S4 does not require it, and it is
+# what the -batched variant's boots (2026-11-22 and 12-09) ran.
 #
 # ── 5. BOOT VERDICT (read under the batched variant, 2026-11-22) ─────
 #   🧬 Hybrid/recurrent model detected   (a recurrent-state buffer beside
 #      the KV: 25.6 MiB for 7 sequences — the arch's short convolution)
 #   🧩 Resident-seq cache ACTIVE (memory_can_shift=True)
 #   under batched: the restricted hybrid profile, sessions full-replay,
-#   turn rollback none. The POOL verdict of this base (session strategy,
-#   turn rollback) has not been read: it has only been booted batched.
+#   turn rollback none. That variant asked for the resident cache
+#   (cache_strategy batched + hybrid_batched); this base's hybrid_batched
+#   does not, so the 🧩 line will not print. Its pool verdict was never read.
 # Speed, one stream on this Mac: the 24,146-token head of the Kippa persona
 # prefilled in 190.9 s (126 tok/s); decode 19–23 tok/s. Three passes through
 # the middle layers are paid on every token.
@@ -117,7 +132,8 @@ graphql:
   max_aliases: 50
   introspection_enabled: true
 
-cache_strategy: resident
+# 2026-12-11: batched replaces pool (owner: drop the fork). To be verified.
+cache_strategy: hybrid_batched
 
 model:
   name: "inkling-2-mini-26b-a3"

@@ -1,5 +1,11 @@
 # Recursive Flint (40B-A2.5B) — RecursiveSI/flint-int4-gguf, Q4_1.
 #
+# 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork):
+# cache_strategy resident (S2) -> batched (S3), one seat, n_ctx unchanged.
+# UNVERIFIED: not booted since (the weights are on no machine). When they
+# are: boot it and read the batched verdict and the KV lines, and re-probe
+# the ceiling (--probe-context): the 262,144 below was measured in pool.
+#
 # Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
 # What each step found is recorded here, in the procedure's order.
 #
@@ -74,7 +80,10 @@
 # the same substance) and is stated in formats/flint.yaml as what it is.
 #
 # ── 4. STRATEGY AND swa_full ─────────────────────────────────────────
-# resident, the default. swa_full TRUE, against the card's "leave unset":
+# batched (S3), one seat (resident, S2, until 2026-12-11). Batched forfeits
+# what reference.yaml step 4 lists (the session flow-fork, per-request
+# sampling, the cold snapshot rebuild); the -batched variant adds seats.
+# swa_full TRUE, against the card's "leave unset":
 # the card speaks for one llama-server stream, where windowed layers may
 # drop what fell out of their 513 tokens. LLMvp pins a static head and
 # forks or rewinds onto it; on interleaved-SWA models that corrupts at the
@@ -98,7 +107,8 @@ graphql:
   max_aliases: 50
   introspection_enabled: true
 
-cache_strategy: resident
+# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED.
+cache_strategy: batched
 
 model:
   name: "flint-40b-a2.5"
