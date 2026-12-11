@@ -1100,8 +1100,8 @@ rounds, 300 tokens; the committed code at abf35840; `kv_rows_muse_20261211/` hol
 ## The fork leaves LLMVP: what went, and the gates without it (2026-12-11)
 
 The owner (2026-12-11): "fork drop as recommended" (the fork-drop plan, stage 4; stage 3 had removed pool decode mode
-the same day). LLMVP now runs on `ouro_llama` alone. The `llama-cpp-python` package stays installed and pinned in
-`llmvp/pyproject.toml` until stage 5, unused: nothing in `llmvp/` outside `llmvp/dev/` imports it
+the same day). LLMVP now runs on `ouro_llama` alone. Stage 4 left the `llama-cpp-python` package installed and pinned in
+`llmvp/pyproject.toml`, unused (stage 5, below, removed both): nothing in `llmvp/` outside `llmvp/dev/` imports it
 (`tests/test_no_fork_import.py` scans the source; `tests/conftest.py`'s guard, now with no exemptions, fails a test
 that loads it). The llmvp suite passes with the package made unimportable.
 
@@ -1164,22 +1164,46 @@ A config still naming what went is refused at load, one line each:
   `--only ouro` still parses.
 - **(c)** the soak, `m4_soak.py`, unchanged but for its binding switch.
 
-**Owed on GPUs** (none of this ran on 2026-12-11; CPU only). The bundle builds make libraries only, and the box's
-default bundle's tree has no tools: build them in the tree's own build directory, `build/` (not `build-ouro/`,
-which is the shim's):
+**The gates on the box's cards (2026-12-11, 10:19-10:36, stage-4 code; records in `~/tmp/forkdrop/stage4/`).** The
+bundle builds make libraries only and the default bundle's tree had no tools, so they were built first in the
+tree's own build directory, `build/` (not `build-ouro/`, which is the shim's):
 
     cmake --build ~/build/ouro_trees/fork-b11372/build --target llama-perplexity llama-completion
     cmake --build ~/build/ouro_trees/upstream-b12902/build --target llama-completion   # it has llama-perplexity
 
-Then on the box, cards free (rock_olmo; attribute VRAM by process):
+| gate | command | result |
+|---|---|---|
+| (a) perplexity | `llmvp.py --ppl-gate` (fork-b11372) | PASSED on all four models: qwen25-7b 17.2386, gemma4-12b 129.1401, qwen35-9b 13.1048, muse-30b 12.9054; every chunk equal to the tree's `llama-perplexity` |
+| (a) stream | `llmvp.py --stream-gate --model-set none --model Qwen2.5-7B-Instruct-Q4_K_M.gguf --split none` | IDENTICAL to the tree's `llama-completion` |
+| (a) stream, MiMo | `llmvp.py --stream-gate --n 64` (moe-stream-ds41) | IDENTICAL |
+| neutrality | `dev/llama_bindings/neutrality.py` (ouro alone) | PASSED: determinism, and cp / restore / rm self-consistent |
+| (b') one tree | `llmvp.py --parity --config muse-glimmer-30b-cuda --no-judge` | (identical) PASSED |
+| (b') two trees | `llmvp.py --parity --bundle upstream-b12902 --against-bundle fork-b11372 --config muse-glimmer-30b-cuda --no-judge` | (functional) PASSED |
+| cold snapshot | a session started from a snapshot that has gone cold (stage 2d) | the new session recalled the snapshot's code word; no refusals, scrubs or KV pressure |
 
-    cd llmvp && .venv/bin/python llmvp.py --ppl-gate                                   # fork-b11372, 4 models
-    .venv/bin/python llmvp.py --stream-gate --model-set none --model ~/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf --split none
-    .venv/bin/python ../dev/llama_bindings/neutrality.py                               # [--against <stage-3 fork baseline run>]
-    .venv/bin/python llmvp.py --parity --config muse-glimmer-30b-cuda --no-judge       # default vs itself: byte-identical
-    .venv/bin/python llmvp.py --parity --bundle upstream-b12902 --against-bundle fork-b11372 --config muse-glimmer-30b-cuda --no-judge
+Against the stage-0 record (ouro, before any of this work): all eleven text scenarios of `--parity` are equal
+character for character, with the muse draft scheme on and with it off. Three things differ and none is an answer:
+the record's key `binding` is now `bundle`; the worker gained a `needle` scenario, which adds its own engine steps
+and drafter counts (505 -> 528 steps without the scheme); and the three-request `concurrent` scenario, which the
+tool only reports, is not stable from run to run: the two halves of ONE stage-4 run disagree on it (requests join
+steps in a different order, and logits round by cache layout). Before the fork went, the last fork-referenced
+baseline was taken on stage-3 code: `--parity` fork against ouro PASSED, neutrality with the fork as the second
+consumer PASSED, and `m4_soak.py` ran muse for one hour with `passed: true` (`~/tmp/forkdrop/fork_reference/`).
 
-and the serving config boots (muse-glimmer-30b-cuda: a session, one vision request, DFlash `h_failures` 0). The Mac
-(on the owner's word): the same tools built in the tree its `fork-b12625` names (`tree` in its manifest), the same
-four gates with `--parity --config qwen3.8-27b-batched`, one vision request and DFlash stats. The 3060: its serving
-config boots and `--parity --only` runs.
+**Stage 5: the pin and the box's venv (2026-12-11).** `llmvp/pyproject.toml` loses `"llama-cpp-python"` and the
+whole `[tool.uv.sources]` block (its 70 lines of bump history are in git); `jinja2>=3.1` joins the dev group,
+because it used to arrive with the fork and the chat-template golden tests skip without it. `uv lock --offline`
+removed exactly three packages (llama-cpp-python 0.4.8, diskcache 5.6.3, pillow 12.2.0) and moved no other
+version. On the box: `uv pip uninstall --python llmvp/.venv/bin/python llama-cpp-python diskcache pillow` (the
+0.4.2 CUDA build, kept as a tarball in `~/tmp/forkdrop/venv_backup_box/` since it cannot be rebuilt offline);
+`import llama_cpp` then fails; llmvp suite 2361 passed / 1 skipped, repository suite 5176 passed / 10 skipped,
+cli-smoke 20/20; and muse boots from the main tree and passes `--parity` with the same eleven texts
+(`llama_cpp_imported: false`, needle found, drafter failures 0). `uv sync --inexact` inside `llmvp/` no longer
+rebuilds anything on a machine at this commit. Fourteen scripts still import the fork and are records, not tools:
+the thirteen marked historical in stage 4 and `dev/rock_olmo/paddle_cpu_ocr.py` (a CPU OCR one-off, not reviewed).
+
+**Owed on the other machines** (each on the owner's word). The Mac: uninstall the same three packages, build the
+tools in the tree its `fork-b12625` names (`tree` in its manifest), run the gates above with `--parity --config
+qwen3.8-27b-batched`, one vision request, and the drafter's stats (`trimmed_positions > 0`, failures 0). The 3060:
+uninstall, its serving config boots, `--parity` runs, and a secondary model answers a vision request
+(`loadModel(name: "ovis-ocr2-3060")`, then `visionCompletion` reporting `handler: "private-renderer"`).

@@ -12,8 +12,9 @@ of something upstream does; update the status when upstream changes.
 ## The stack these were found on
 
 - Binding: JamePeng's llama-cpp-python fork, 0.4.8 at ef94af52 (pinned in
-  `pyproject.toml`). It vendors llama.cpp as a git submodule and applies no
-  patches of its own to it.
+  `pyproject.toml` until 2026-12-11, when LLMvp moved to its own binding,
+  `ouro_llama`, and the pin was removed). It vendors llama.cpp as a git
+  submodule and applies no patches of its own to it.
 - llama.cpp: ggml-org/llama.cpp at cbb1c1c5 (2026-11-21), as vendored by that
   binding.
 

@@ -22,89 +22,17 @@ dependencies = [
     "black>=26.3.1",
     "strawberry-graphql>=0.262.0",
     "websockets>=14.0",
-    "llama-cpp-python",
     "numpy>=1.26.0",
     # GGUF metadata/tensor inspection (offline model forensics — arch, BOS
     # flags, chat-template tags — without hand-parsing the binary header).
     "gguf>=0.10.0",
 ]
 
-[tool.uv.sources]
-# 2026-07-02 advance (prev rev d37951799450b6461ac73160630371c9d1d36065 = 0.3.39):
-# picks up the gemma4uv multimodal projector (unblocks gemma-4 vision via the
-# fork's mtmd — one-runtime consolidation), Gemma 4 12B support, and
-# ReasoningBudgetSampler (-1/0/N first-reasoning-block budget control — the
-# adaptive-reasoning decision layer's actuation primitive). EAGLE-3 remains
-# unbound (the new speculative work is NGram-class only).
-# 0.3.44 / llama.cpp b10131 (was 8b38e72c = 0.3.40 / b9860). Bumped 2026-07-26
-# for the `laguna` arch, which lands at b10087 and is absent from b9860.
-# Validated in a throwaway venv first: 409/409 llmvp tests, and every
-# internal LLMVP leans on (LlamaContext/LlamaBatch/memory_seq_cp/rm/keep,
-# LLAMA_MAX_SEQ, llama_state_seq_get_size) still present. NOTE the MTP/nextn
-# symbols went missing (binding declares, vendor no longer exports) — MTP was
-# already NO-GO at 0-1% acceptance, but dev/mtp_spike.py will not run on this pin.
-# 0.4.0-Milestone / llama.cpp b11058 (was 8a3bcbfb = 0.3.46 / b10355). Bumped
-# 2026-09-20 for the `qwen4exp` arch (Qwen3.8 Flash Next) — a hybrid SSM +
-# sparse-attention-indexer MoE that b10355 cannot load at all (the arch string
-# is absent from libllama). Lands llama-memory-hybrid-idx, the indexer cache
-# backing it.
-# Validated in a throwaway venv first: 1119/1119 llmvp tests, and a signature
-# dump of every internal LLMVP drives (LlamaContext/LlamaBatch/LlamaModel,
-# memory_seq_cp/rm/add/pos_max, LLAMA_MAX_SEQ, llama_state_seq_*, the mtmd
-# surface) diffed ADDITIVE-ONLY across the major bump — 62/62 present.
-# THREE default changes ride along; only the third reaches us:
-#   - dry_penalty_last_n 0 -> 64: inert, we only set it when dry_multiplier>0.
-#   - a `presence_penalty` alias joins `present_penalty`: inert, we pass the
-#     real kwarg (a would-be silent no-op going live — cf. the dead-kwarg class).
-#   - load_mode MMAP -> AUTO, plus a new lazy_mode=AUTO (lazy for marked
-#     tensors >4 GiB, requires mmap). We pass neither, so this DOES reach us —
-#     and it is wanted here: qwen4exp's per_layer_token_embd is a 26.8 GiB
-#     sparse PLE table, exactly the tensor lazy loading is for.
-# 0.4.2 / llama.cpp b11372 (was ea19e8d1 = 0.4.0 / b11058). Bumped 2026-10-10
-# (operator: migrate the workstation and the Mac together). TWO CHANGES REACHED
-# US that the 0.4.0 signature diff could not see:
-#   - Llama.reset() memory_clear(True)s the WHOLE native context since upstream
-#     e40b507 (2026-09-17; already in 0.4.0). LLMVP owns its seqs: every reset
-#     goes through inference/llama_compat.soft_reset (the 0.3.46 meaning) and a
-#     guard test keeps raw resets out. The Mac ran 0.4.0 with the wiping reset.
-#   - llama.cpp fused DFlash's drafter encode+inject into one decode on
-#     n_embd_enc-wide raw features (b10355 -> b11058); the old two-step inject
-#     segfaulted at boot. speculative_dflash.fused_injection picks the path.
-# Workstation (CUDA, 2x3090 tensor split, DFlash): single stream 85 -> 97 tok/s,
-# 4 streams ~132 -> ~230 aggregate; vision batched path unchanged.
-# 0.4.8 / llama.cpp cbb1c1c5 of 2026-11-21 (was 528cf248 = 0.4.2 / b11372).
-# Bumped 2026-11-22 for two archs absent from b11372's libllama: `flint`
-# (Recursive Flint; upstream PR #30928, first release b11803) and
-# `inkling2_loop` (Inkling 2 Mini; PR #32694 of 2026-11-20 and its fix #32704
-# of 2026-11-21 — 0.4.8 vendors a commit 14 past that fix).
-# Validated in a throwaway venv first, ON THE MAC ONLY: the llmvp suite, and
-# a dump of the binding's whole surface (every ctypes signature, every member
-# of the classes LLMVP drives, the struct fields; 8,735 entries on 0.4.2)
-# diffed against 0.4.8 and read for every name llmvp's source mentions.
-# ONE CHANGE REACHED US:
-#   - llama_token_is_eog is no longer bound (the fork aligned with llama.cpp's
-#     1.0 native API and dropped the pruned exports). The pool generate loop
-#     and the batched engine's end check called it; both now call
-#     llama_vocab_is_eog, which 0.4.2 binds as well. The suite found it: 26
-#     errors, all the tests' monkeypatch of the missing name.
-# In the fork's changelog between 0.4.3 and 0.4.8, and not reaching us as far
-# as the source shows: defrag_thold gone from the context params (never set
-# here), LlamaModel.token_cls() gone (never called), the state-source API
-# renamed (never called), LlamaContext.decode grew keyword-only start/count
-# (additive), Llama.__init__ grew model_shards (additive). The fork also says
-# it removed a DUPLICATE application of user logit biases in its sampler;
-# whether LLMVP's own sampling path ever had the duplicate was not checked.
-# Seen on the Mac after the bump: qwen3-next batched boots, answers through
-# the tool loop and gives its seats back as before; flint and inkling2_loop
-# load and decode.
-# NOT VALIDATED: the workstation (CUDA wheel, DFlash, tensor split). The
-# 0.4.2 bump needed two ports there (c022993, ec96a14); this one has not been
-# run on it.
-llama-cpp-python = { git = "https://github.com/JamePeng/llama-cpp-python.git", rev = "ef94af52" }
-
 [dependency-groups]
 dev = [
     "ruff>=0.15.16",
+    # The chat-template golden tests render with it (it came in with the llama.cpp fork until 2026-12-11).
+    "jinja2>=3.1",
 ]
 
 [tool.black]

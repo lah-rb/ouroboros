@@ -147,6 +147,6 @@ the renderer-driven private path only. The gates no longer need a second binding
 and memory-op self-consistency; `--against` another bundle); gate (b') is `llmvp.py --parity --bundle NEW
 --against-bundle TRUSTED` (byte-identical on one tree, functional across trees); gate (c) is unchanged.
 `m2_probe.py`, `inventory.py` and `CONTRACT.md` are retired (their records are this file and RESULTS.md).
-RESULTS.md, "The fork leaves LLMVP". Left: stage 5 drops `llama-cpp-python` from `llmvp/pyproject.toml` and the
-venvs; until then the package stays installed and unused.
+RESULTS.md, "The fork leaves LLMVP". Stage 5 (the same day) dropped `llama-cpp-python` from `llmvp/pyproject.toml`,
+the lock and the box's venv; the Mac's and the 3060's venvs still hold it, unused, until each is updated.
 
