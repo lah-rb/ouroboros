@@ -12,10 +12,11 @@ from early in a long registry) so a corrupted window shows as a wrong answer, no
   concurrent   the same N prompts, `--conc` at once (co-batched; texts may move with timing, answers must not)
   session      a three-turn full-replay session: a registry, then two needles asked back from it
 
-One worker per arm (one binding per process), LLMVP's real backend in process, as llmvp/onboarding/parity.py (llmvp.py --parity)
-does. The reference arm is the full profile on full-size caches (--set model.swa_full=true ...).
+One worker per arm (one bundle per process), LLMVP's real backend in process, as llmvp/onboarding/parity.py (llmvp.py --parity)
+does. The reference arm is the full profile on full-size caches (--set model.swa_full=true ...). On ouro_llama only
+since 2026-12-11 (the fork, and the --binding switch, left LLMVP that day).
 
-    python dev/llama_bindings/m3d_window.py --config gemma-4-12b-3060 --binding ouro --label windowed \\
+    python dev/llama_bindings/m3d_window.py --config gemma-4-12b-3060 --label windowed \\
         --set resources.max_concurrent_requests=3 --n-ctx 16384
 """
 
@@ -36,7 +37,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 LLMVP = REPO / "llmvp"
 PYTHON = LLMVP / ".venv" / "bin" / "python"
-CUDA_LIBS = Path.home() / "cuda-libs"
+CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
 
 WORDS = ["amber", "basalt", "cobalt", "dune", "ember", "fjord", "garnet", "heron", "indigo", "jasper", "kestrel",
          "lichen", "marble", "nimbus", "onyx", "pumice", "quartz", "raven", "slate", "tundra", "umber", "vesper",
@@ -87,9 +88,7 @@ def worker(a) -> None:
             node = node.setdefault(part, {})
         node[parts[-1]] = yaml.safe_load(value)
     raw["model"]["seed"] = 12345
-    raw["model"]["llama_backend"] = a.binding
-    if a.binding == "ouro":
-        raw["model"]["ouro_bundle"] = a.bundle
+    raw["model"]["ouro_bundle"] = a.bundle
     raw["logging"] = {"enabled": False}
     if a.n_ctx:
         raw["model"]["n_ctx"] = a.n_ctx
@@ -100,7 +99,7 @@ def worker(a) -> None:
     from core.session_manager import SessionManager
 
     T = 1e-6
-    out: dict = {"binding": a.binding, "label": a.label, "config": a.config, "set": a.set or [],
+    out: dict = {"bundle": a.bundle, "label": a.label, "config": a.config, "set": a.set or [],
                  "n_ctx": config.model.n_ctx, "swa_full": config.model.swa_full,
                  "hybrid_batched": config.model.hybrid_batched}
     # needles asked from the first tenth of the registry: far outside the window by the question
@@ -175,7 +174,7 @@ def worker(a) -> None:
 def summarize(rec: dict) -> dict:
     eng = rec.get("engine") or {}
     pick = {k: v for k, v in eng.items() if re.search(r"pressure|scrub|refus|seats|n_seq|steps", k)}
-    return {"label": rec["label"], "binding": rec["binding"], "n_ctx": rec["n_ctx"], "swa_full": rec["swa_full"],
+    return {"label": rec["label"], "bundle": rec.get("bundle"), "n_ctx": rec["n_ctx"], "swa_full": rec["swa_full"],
             "n_swa": rec.get("n_swa"), "prompt_tokens": rec.get("prompt_tokens"),
             "sequential_hits": sum(x["hit"] for x in rec["sequential"]), "n": len(rec["sequential"]),
             "concurrent_hits": sum(x["hit"] for x in rec["concurrent"]),
@@ -187,8 +186,7 @@ def summarize(rec: dict) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--worker", action="store_true")
-    ap.add_argument("--binding", choices=["fork", "ouro"], default="ouro")
-    ap.add_argument("--bundle", default="fork-b11372")
+    ap.add_argument("--bundle", help="default: the machine's default bundle")
     ap.add_argument("--config", default="gemma-4-12b-3060")
     ap.add_argument("--label", default="windowed")
     ap.add_argument("--n", type=int, default=6, help="needle prompts")
@@ -210,8 +208,9 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     rec = out / f"{a.label}.json"
     env = dict(os.environ)
-    env["LD_LIBRARY_PATH"] = f"{bundle / 'lib'}:{CUDA_LIBS}" if a.binding == "fork" else str(CUDA_LIBS)
-    cmd = [str(PYTHON), "-u", __file__, "--worker", "--binding", a.binding, "--bundle", str(bundle),
+    if sys.platform != "darwin":
+        env["LD_LIBRARY_PATH"] = str(CUDA_LIBS)
+    cmd = [str(PYTHON), "-u", __file__, "--worker", "--bundle", str(bundle),
            "--config", a.config, "--label", a.label, "--n", str(a.n), "--lines", str(a.lines), "--conc", str(a.conc),
            "--max-tokens", str(a.max_tokens), "--n-ctx", str(a.n_ctx), "--out", str(rec)]
     for item in a.set or []:

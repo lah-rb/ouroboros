@@ -176,16 +176,9 @@ class ModelConfig(_StrictSection):
     # interleaved-SWA models (gemma-4). Re-arms the preflight against real
     # geometry rather than disabling it by inflating kv_preflight_gb.
     kv_bytes_per_token_measured: Optional[int] = None
-    # HOST-RAM context checkpoints the binding keeps for "hybrid" models —
-    # recurrent/hybrid memory, AND any SWA model run without swa_full. It saves
-    # a full context-state copy every 4,096 prefill tokens (at most three per
-    # prompt) and retains up to 16 across requests, for prefix reuse past the
-    # sliding window. None = the binding's default (16); 0 disables the cache.
-    # Measured 2026-10-01: gemma-4-12b on the 3060 box (a 10 GB VM) kept ~0.5 GB
-    # per checkpoint and was OOM-killed by HOST RAM (7.7 GB peak) on its third
-    # 12-18k-token pack turn — stateless turns over different documents that
-    # can never reuse a checkpoint.
-    ctx_checkpoints: Optional[int] = None
+    # (ctx_checkpoints -- the fork's host-RAM hybrid checkpoint FIFO, which
+    # LLMVP always ran at 0 -- went with the llama-cpp-python fork on
+    # 2026-12-11: REMOVED_FORK_KEYS.)
 
     # ── PROBE-VERIFIED CEILING: a measurement outranks an estimate ─────
     # Written by `api/main.py --probe-context`, which boots this model at
@@ -268,15 +261,11 @@ class ModelConfig(_StrictSection):
     # ~/llmvp_backends/default (a symlink to one bundle: one pointer per
     # machine swaps the llama.cpp its configs run on). Name a bundle here
     # only when the config needs one tree (a streaming bundle).
-    # "fork": the JamePeng llama-cpp-python fork.
-    # "auto" (THE DEFAULT since 2026-12-09, operator: "get everyone using
-    # ouro_llama as the default"; it was "fork"): ouro wherever ouro serves
-    # the config, the fork where it does not. Ouro does not serve the
-    # handler vision path (nor did it serve decode_mode pool, removed on
-    # 2026-12-11). The validator below replaces "auto" with
-    # the binding it resolved to, so every reader sees "ouro" or "fork", and
-    # the boot log says which and why. Stating "ouro" on a config it cannot
-    # serve is still refused. One binding per process.
+    # "auto" (the default) is ouro too: the only binding since 2026-12-11,
+    # when "fork" (the JamePeng llama-cpp-python fork) was removed and is
+    # refused by name (REMOVED_VALUES). The validator below replaces "auto"
+    # with "ouro", and the boot log says whether the config stated it. One
+    # bundle per process.
     llama_backend: str = "auto"
     ouro_bundle: Optional[str] = None
     # MoE expert STREAMING (a streaming bundle, ouro only; 2026-12-01, M5): routed
@@ -602,28 +591,20 @@ class ModelConfig(_StrictSection):
     # COSTS NO EXTRA WEIGHTS. mtmd_init_from_file binds the llama_model, not a
     # context, so the projector attaches to the model already resident (muse:
     # 1.40GB beside 19.65GB). What it DOES cost is a private single-seq context
-    # — see _create_vision_instance. The projector must never be attached to a
-    # pooled instance: MTMDChatHandler is hard-coded to seq_id=0 and calls
-    # memory_clear(True) on a prefix mismatch, which would obliterate
-    # SEQ_STATIC, the flow band, the snapshot band and every pinned reasoning
-    # head while the text path kept running and silently produced wrong output.
+    # — see _create_vision_instance.
     mmproj_path: Optional[Path] = None
-    # Which llama-cpp-python MTMD handler renders the vision prompt. None =
-    # resolve from `family` (the way formats/registry.py resolves a renderer),
-    # falling back to GenericMTMDChatHandler. Name one explicitly when the
-    # family default is wrong: the family handlers pin the model's own
-    # BOS/EOS/image tokens where Generic only infers a template, which is the
-    # leading explanation for qwen3.6-35b-a3 returning zero tokens under
-    # Generic in the 2026-08-11 bake-off.
-    vision_handler: Optional[str] = None
+    # (vision_handler -- which of the fork's MTMD chat handlers rendered the
+    # vision prompt -- went with the llama-cpp-python fork on 2026-12-11:
+    # REMOVED_FORK_KEYS.)
     # WHICH PATH serves vision when the batched engine does not (2026-10-06).
     # "auto"/"private": the RENDERER-DRIVEN private path -- the repo's own
     # family prompt (reasoning heads, forced or open content channel), media
     # installed through the instance's mtmd context, LLMVP's generate loop,
-    # the shared answer finisher -- with the mtmd handler as its fallback.
-    # "handler": the handler path only (its GGUF chat template and decode
-    # loop): paddle keeps it until an A/B against the OCR it was tuned on.
-    vision_path: Literal["auto", "private", "handler"] = "auto"
+    # the shared answer finisher. The only path since 2026-12-11: "handler"
+    # (the fork's MTMD chat handler, and the private path's fallback) went
+    # with the fork and is refused by name (REMOVED_VALUES); a private-path
+    # failure is the request's error.
+    vision_path: Literal["auto", "private"] = "auto"
     # Window for the vision context. Small on purpose — it is per-request and
     # carries no static prefix, so it needs room for one image plus a turn,
     # not a session.
@@ -641,11 +622,11 @@ class ModelConfig(_StrictSection):
     # and gives back exactly that parallelism.
     #
     # WIDTH IS CONTEXTS, NOT SEQUENCES, and that is the whole safety argument.
-    # MTMDChatHandler.__call__ is written against seq 0 and keeps its token
-    # ledger on the Llama object (`n_tokens`, `input_ids`), so N sequences in
-    # ONE context would race on that ledger no matter what seq id the eval
-    # was handed. N contexts each holding one sequence keeps every one of the
-    # handler's assumptions true by construction. Weights are shared
+    # The private path keeps its token ledger on the Llama object (`n_tokens`,
+    # `input_ids`) and works on seq 0, so N sequences in ONE context would
+    # race on that ledger no matter what seq id the eval was handed. N
+    # contexts each holding one sequence keeps that assumption true by
+    # construction. Weights are shared
     # (mtmd_init_from_file binds the MODEL), so the cost is KV only:
     # vision_n_ctx x kv_bytes_per_token x width.
     vision_pool_size: int = 1
@@ -1013,7 +994,7 @@ class ResourcesConfig(_StrictSection):
     # pattern. Its memory profile is the cache strategy (cache_strategy:
     # batched | hybrid_batched | windowed_batched), checked at load / at
     # backend init. "pool" (N independent contexts, one per slot; the default
-    # until then) is refused by name (Config._refuse_pool_mode).
+    # until then) is refused by name (Config._refuse_removed).
     decode_mode: Literal["batched"] = "batched"
     # Max prompt tokens fed per step while other streams decode (prefill/
     # decode interleave). None => model.n_batch. Lower = snappier decode
@@ -1095,15 +1076,24 @@ def resolve_working_seats(resources) -> int:
     return DEFAULT_BATCHED_SEATS
 
 
-# ── Pool decode mode: removed 2026-12-11, its keys refused by name ──────
-# The owner's decision ("fork drop as recommended", 2026-12-11): pool mode and
-# everything only it had went, nothing ported. For one cycle a config that
-# still states a pool-only key is REFUSED with a line naming the key and its
-# batched equivalent, rather than silently dropped or left to the generic
-# extra-field error. One table, one validator (Config._refuse_pool_mode);
-# drop both after the next cycle. (section, key) -> the batched equivalent, or
-# None where there is none; "personas.*" is any entry of the personas map.
+# ── Removed configuration, refused by name for one cycle ────────────────
+# The owner's decision ("fork drop as recommended", 2026-12-11) took out two
+# things, nothing ported: pool decode mode with everything only it had, and
+# the llama-cpp-python fork binding (LLMVP runs on ouro_llama only). For one
+# cycle a config that still states a removed key, or a removed value of a key
+# that stays, is REFUSED with one line naming it, the day it went and its
+# equivalent, rather than silently dropped or left to the generic extra-field
+# error. One mechanism: the tables below, removed_refusals() and
+# Config._refuse_removed; drop them after the next cycle.
 POOL_REMOVED_ON = "2026-12-11"
+FORK_REMOVED_ON = "2026-12-11"
+#: removal -> (what went, the day, whose equivalent the tables name)
+REMOVALS: Dict[str, tuple] = {
+    "pool": ("pool mode", POOL_REMOVED_ON, "batched"),
+    "fork": ("the llama-cpp-python fork", FORK_REMOVED_ON, "ouro_llama"),
+}
+# (section, key) -> the equivalent, or None where there is none; "personas.*"
+# is any entry of the personas map.
 _DFLASH = "model.speculative_type: dflash (the batched engine's drafter)"
 REMOVED_POOL_KEYS: Dict[tuple, Optional[str]] = {
     ("model", "speculative"): _DFLASH,
@@ -1120,6 +1110,30 @@ REMOVED_POOL_KEYS: Dict[tuple, Optional[str]] = {
     ("resources", "scale_down_cooldown"): None,
     ("personas.*", "n_ctx"): "model.n_ctx (a persona is a head in the one context)",
 }
+REMOVED_FORK_KEYS: Dict[tuple, Optional[str]] = {
+    ("model", "vision_handler"): (
+        "model.family (the private path renders the family's own prompt)"
+    ),
+    ("model", "ctx_checkpoints"): None,
+}
+#: (section, key, value) -> (removal, what to use instead): a value that went
+#: while its key stays. "{strategies}" is filled in with the cache strategies.
+REMOVED_VALUES: Dict[tuple, tuple] = {
+    ("resources", "decode_mode", "pool"): (
+        "pool",
+        "cache_strategy {strategies} — see dev/caching/FEATURE_MATRIX.md",
+    ),
+    ("model", "llama_backend", "fork"): (
+        "fork",
+        "auto or ouro (ouro_llama, the only binding) — see "
+        "dev/llama_bindings/RESULTS.md",
+    ),
+    ("model", "vision_path", "handler"): (
+        "fork",
+        "auto or private (the renderer-driven private path; the handler was "
+        "the fork's)",
+    ),
+}
 
 
 def _strategy_names() -> str:
@@ -1127,40 +1141,58 @@ def _strategy_names() -> str:
     return " | ".join(CACHE_STRATEGIES)
 
 
-def removed_pool_key_message(where: str, equivalent: Optional[str]) -> str:
-    """The one line a removed pool key is refused with."""
+def removed_key_message(
+    where: str, equivalent: Optional[str], removal: str = "pool"
+) -> str:
+    """The one line a removed key is refused with."""
+    what, day, successor = REMOVALS[removal]
     tail = (
-        f"the batched equivalent is {equivalent}"
+        f"the {successor} equivalent is {equivalent}"
         if equivalent
-        else "there is no batched equivalent: remove the line"
+        else f"there is no {successor} equivalent: remove the line"
     )
-    return f"{where} went with pool mode on {POOL_REMOVED_ON}; {tail}"
+    return f"{where} went with {what} on {day}; {tail}"
 
 
-def pool_mode_refusals(data: Any) -> List[str]:
-    """Every refusal a raw config dict earns for pool mode: decode_mode 'pool'
-    and each removed key it states, one line each (empty when none)."""
+def removed_value_message(key: str, value: str) -> Optional[str]:
+    """The one line a removed value is refused with (None: not removed)."""
+    for (_section, k, v), (removal, use) in REMOVED_VALUES.items():
+        if (k, v) == (key, value):
+            day = REMOVALS[removal][1]
+            use = use.format(strategies=_strategy_names())
+            return f"{key} {value!r} was removed ({day}); use {use}"
+    return None
+
+
+def removed_refusals(data: Any) -> List[str]:
+    """Every refusal a raw config dict earns for what was removed (pool mode,
+    the fork): each removed value and each removed key it states, one line
+    each (empty when none)."""
     if not isinstance(data, dict):
         return []
     lines: List[str] = []
-    resources = data.get("resources")
-    if isinstance(resources, dict) and resources.get("decode_mode") == "pool":
-        lines.append(
-            f"decode_mode 'pool' was removed ({POOL_REMOVED_ON}); use cache_strategy "
-            f"{_strategy_names()} — see dev/caching/FEATURE_MATRIX.md"
-        )
-    for (section, key), equivalent in REMOVED_POOL_KEYS.items():
-        if section == "personas.*":
-            personas = data.get("personas")
-            for name, entry in (personas or {}).items():
-                if isinstance(entry, dict) and key in entry:
-                    lines.append(
-                        removed_pool_key_message(f"personas.{name}.{key}", equivalent)
-                    )
-            continue
+    for section, key, value in REMOVED_VALUES:
         block = data.get(section)
-        if isinstance(block, dict) and key in block:
-            lines.append(removed_pool_key_message(f"{section}.{key}", equivalent))
+        if isinstance(block, dict) and block.get(key) == value:
+            lines.append(removed_value_message(key, value))
+    tables = (("pool", REMOVED_POOL_KEYS), ("fork", REMOVED_FORK_KEYS))
+    for removal, table in tables:
+        for (section, key), equivalent in table.items():
+            if section == "personas.*":
+                personas = data.get("personas")
+                for name, entry in (personas or {}).items():
+                    if isinstance(entry, dict) and key in entry:
+                        lines.append(
+                            removed_key_message(
+                                f"personas.{name}.{key}", equivalent, removal
+                            )
+                        )
+                continue
+            block = data.get(section)
+            if isinstance(block, dict) and key in block:
+                lines.append(
+                    removed_key_message(f"{section}.{key}", equivalent, removal)
+                )
     return lines
 
 
@@ -1182,8 +1214,8 @@ class Config(_StrictSection):
     # map. Absent map => single-persona behavior, all existing configs valid.
     personas: Dict[str, PersonaConfig] = Field(default_factory=dict)
     # How model.llama_backend got its value ("stated in the config", or "by
-    # default" with the reason a default fell to the fork): for the boot log,
-    # since a defaulted binding is not a line anyone can read in the file.
+    # default"): for the boot log, since a defaulted binding is not a line
+    # anyone can read in the file.
     _binding_note: str = PrivateAttr(default="")
 
     @model_validator(mode="before")
@@ -1198,10 +1230,11 @@ class Config(_StrictSection):
 
     @model_validator(mode="before")
     @classmethod
-    def _refuse_pool_mode(cls, data):
-        # Pool decode mode was removed on 2026-12-11: its value and its keys
-        # are refused by name (REMOVED_POOL_KEYS), one line each.
-        lines = pool_mode_refusals(data)
+    def _refuse_removed(cls, data):
+        # Pool decode mode and the llama-cpp-python fork were removed on
+        # 2026-12-11: their values and their keys are refused by name
+        # (REMOVED_VALUES, REMOVED_POOL_KEYS, REMOVED_FORK_KEYS), one line each.
+        lines = removed_refusals(data)
         if lines:
             raise ValueError("\n".join(lines))
         return data
@@ -1266,40 +1299,18 @@ class Config(_StrictSection):
             and self.model.vision_image_max_tokens < 1
         ):
             raise ValueError("model.vision_image_max_tokens must be >= 1")
-        if self.model.llama_backend not in ("auto", "fork", "ouro"):
+        if self.model.llama_backend not in ("auto", "ouro"):
             raise ValueError(
-                "model.llama_backend must be 'auto', 'fork' or 'ouro', got "
+                "model.llama_backend must be 'auto' or 'ouro', got "
                 f"{self.model.llama_backend!r}"
             )
-        handler_vision = (
-            str(getattr(self.model, "vision_path", "auto") or "auto") == "handler"
-        )
         if self.model.llama_backend == "auto":
-            # ouro wherever it serves the config; the reason is kept for the
-            # boot log (the choice is not a line in the config).
-            why = "the handler vision path" if handler_vision else ""
-            self.model.llama_backend = "fork" if why else "ouro"
-            self._binding_note = (
-                f"by default: ouro_llama does not serve {why}" if why else "by default"
-            )
+            # ouro, the one binding; the note is for the boot log (the choice
+            # is not a line in the config).
+            self.model.llama_backend = "ouro"
+            self._binding_note = "by default"
         else:
             self._binding_note = "stated in the config"
-        if self.model.llama_backend == "ouro":
-            if handler_vision:
-                raise ValueError(
-                    "model.vision_path 'handler' is the fork's chat-handler path; "
-                    "llama_backend 'ouro' serves vision through the renderer-driven "
-                    "private path (vision_path: auto) and batched vision"
-                )
-        elif (
-            self.model.moe_stream
-            or self.model.ouro_env
-            or self.model.moe_stream_lean is not None
-        ):
-            raise ValueError(
-                "model.moe_stream / model.ouro_env need llama_backend 'ouro' and a "
-                "streaming bundle (the fork has no expert streaming)"
-            )
         if self.model.moe_stream_slots is not None and self.model.moe_stream_slots < 1:
             raise ValueError("model.moe_stream_slots must be >= 1")
         if self.model.moe_stream_lean is not None and not (
@@ -2129,7 +2140,7 @@ def expand_cache_strategy(raw: dict) -> list[str]:
         return []
     if name in REMOVED_CACHE_STRATEGIES:
         raise ValueError(
-            removed_pool_key_message(
+            removed_key_message(
                 f"cache_strategy {name!r}",
                 f"cache_strategy {REMOVED_CACHE_STRATEGIES[name]}",
             )

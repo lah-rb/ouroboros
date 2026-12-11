@@ -1096,3 +1096,90 @@ rounds, 300 tokens; the committed code at abf35840; `kv_rows_muse_20261211/` hol
   scheme is another one: `[2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 1]`.
 - One run of the tool an arm: differences of a few percent are inside its noise (the three arms' one-stream
   plain figures: 59.7, 60.9, 61.3).
+
+## The fork leaves LLMVP: what went, and the gates without it (2026-12-11)
+
+The owner (2026-12-11): "fork drop as recommended" (the fork-drop plan, stage 4; stage 3 had removed pool decode mode
+the same day). LLMVP now runs on `ouro_llama` alone. The `llama-cpp-python` package stays installed and pinned in
+`llmvp/pyproject.toml` until stage 5, unused: nothing in `llmvp/` outside `llmvp/dev/` imports it
+(`tests/test_no_fork_import.py` scans the source; `tests/conftest.py`'s guard, now with no exemptions, fails a test
+that loads it). The llmvp suite passes with the package made unimportable.
+
+**What went** (lines removed / added in each file):
+
+- `inference/llama_compat.py` (-154 / +51): the `FORK` kind, every fork tail, the no-config-means-fork fallback,
+  `is_ouro()`, and `install_log_callback` (unreferenced). `backend_kind()` is "ouro" and fixes the process's
+  bundle at first use; `ouro_module()` and `bundle_lib_dir()` call it (the latch used to ride on `is_ouro()`).
+- `inference/backends/llama_cpp_backend.py` (-265 / +52): the fork's log forwarding, `_FORK_CTX_CHECKPOINTS`,
+  `_ctx_checkpoints` and the `ctx_checkpoints=` keyword (always 0), the fork's vision-instance build (its MTMD chat
+  handler), the fork's context rebuild, the chat-handler close at shutdown, the `_hybrid_cache_mgr` reset.
+- `inference/speculative_dflash.py` (-367 / +78): `fused_injection`, `kv_override_array`, the `_ouro` / `_lc` /
+  `_internals` switches and every fork branch (model load, context, `_pos_max` / `_pos_min`, `process`,
+  `_inject`, `draft`). The 2026-12-10 fixes (the trim after each injected chunk, `bridge()` on ouro) are the only
+  path now.
+- `inference/vision_batched.py` (-183 / +23): `_bitmap_from_buf` and the fork branches of `MtmdEncoder`.
+- `inference/vision_handlers.py` deleted (101). `core/inference.py` (-128 / +55): the handler path and the
+  handler-mtmd adoption in `_run_vision_private`. A request the private path does not serve now fails with
+  "vision: the private path did not serve this request (no vision path is left to try); see the log for why".
+- `ouro_llama/compat.py` (-24 / +11): `draft_model`, `ctx_checkpoints` and `logits_all` are no longer accepted
+  (an unknown keyword is a TypeError); LLMVP passes none of them.
+- `core/config.py` (-110 / +121): one removal mechanism for both removals (`REMOVALS`, `REMOVED_POOL_KEYS`,
+  `REMOVED_FORK_KEYS`, `REMOVED_VALUES`, `removed_refusals()`, `Config._refuse_removed`); the fields
+  `vision_handler` and `ctx_checkpoints`; `vision_path` is `auto | private`; `llama_backend` is `auto | ouro`
+  (auto = ouro). The `ctx_checkpoints: 0` line left 7 live configs (two 3060 ones keep it as a comment under
+  their explanation); `archive/mimo-v2.6-flash` keeps it and is refused for it.
+- `dev/llama_bindings/`: `m2_probe.py`, `inventory.py` and `CONTRACT.md` retired (M2 and the contract are recorded
+  above and in PLAN.md); `ppl_check.py` moved into LLMVP; `m3d_window.py` and `m4_soak.py` lost their `--binding`.
+
+A config still naming what went is refused at load, one line each:
+
+    llama_backend 'fork' was removed (2026-12-11); use auto or ouro (ouro_llama, the only binding) — see dev/llama_bindings/RESULTS.md
+    vision_path 'handler' was removed (2026-12-11); use auto or private (the renderer-driven private path; the handler was the fork's)
+    model.vision_handler went with the llama-cpp-python fork on 2026-12-11; the ouro_llama equivalent is model.family (the private path renders the family's own prompt)
+    model.ctx_checkpoints went with the llama-cpp-python fork on 2026-12-11; there is no ouro_llama equivalent: remove the line
+
+**The gates now.** The fork was gate (a)'s independent consumer of libllama and gate (b)'s trusted side.
+
+- **(a') the binding is faithful to its tree.**
+  - `llmvp.py --ppl-gate [--bundle B] [--bin-dir D] [--ref-bundle R] [--models ...]`: `ppl_check.py` moved to
+    `llmvp/onboarding/ppl_gate.py`, its model table to `onboarding/gate_models.py` (shared with neutrality.py,
+    the fork's `ctx_checkpoints` dropped from it). Every printed perplexity digit and the 14 `llama_context:`
+    settings equal to the tree's `llama-perplexity`; a tool that scored nothing now fails.
+  - `llmvp.py --stream-gate [--model-set none --model X.gguf] [--bundle B] [--bin-dir D] [--split ...]`: MiMo's
+    streamed run is one model set (the default; its tool line and ouro options are unchanged, pinned in
+    `tests/test_binding_gates.py`); `--model-set none` takes any GGUF on any bundle, the tool from the bundle's tree.
+  - `python dev/llama_bindings/neutrality.py [--bundle B] [--against B2 | --against RUN_DIR]`: ouro alone. M1's
+    PROTOCOL twice in fresh contexts (determinism), then three memory-op checks that keep the cell layout:
+    (i) a seq_cp copy decodes like its source in the same cell, (ii) state save, clear, restore decodes as before
+    the clear, (iii) a tail seq_rm and the same tokens again give the same logits (skipped where llama.cpp refuses
+    a partial seq_rm). `--against` another bundle: byte-identical on the same tree, drift reported across trees;
+    `--against` an earlier run's directory (a fork-era one included): its recorded ouro output, with its options.
+    The checks (i)-(iii) are new and had not run on a GPU on 2026-12-11.
+- **(b') LLMVP on the candidate:** `llmvp.py --parity [--bundle NEW] [--against-bundle TRUSTED] --config CFG`,
+  two ouro workers (the default: the machine's default bundle against itself). The same tree (manifest commit and
+  patches): every sequential scenario byte-identical, as before. Different trees: a functional gate (every scenario
+  completes; no KV pressure, refusals, decode or drafter failures; the needle found, the session complete, the
+  snapshot purged), the texts reported with a similarity figure. A needle scenario was added (a code word from
+  early in a 60-line registry, m3d_window.py's). No worker may import `llama_cpp`. `--only` runs one bundle;
+  `--only ouro` still parses.
+- **(c)** the soak, `m4_soak.py`, unchanged but for its binding switch.
+
+**Owed on GPUs** (none of this ran on 2026-12-11; CPU only). The bundle builds make libraries only, and the box's
+default bundle's tree has no tools: build them in the tree's own build directory, `build/` (not `build-ouro/`,
+which is the shim's):
+
+    cmake --build ~/build/ouro_trees/fork-b11372/build --target llama-perplexity llama-completion
+    cmake --build ~/build/ouro_trees/upstream-b12902/build --target llama-completion   # it has llama-perplexity
+
+Then on the box, cards free (rock_olmo; attribute VRAM by process):
+
+    cd llmvp && .venv/bin/python llmvp.py --ppl-gate                                   # fork-b11372, 4 models
+    .venv/bin/python llmvp.py --stream-gate --model-set none --model ~/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf --split none
+    .venv/bin/python ../dev/llama_bindings/neutrality.py                               # [--against <stage-3 fork baseline run>]
+    .venv/bin/python llmvp.py --parity --config muse-glimmer-30b-cuda --no-judge       # default vs itself: byte-identical
+    .venv/bin/python llmvp.py --parity --bundle upstream-b12902 --against-bundle fork-b11372 --config muse-glimmer-30b-cuda --no-judge
+
+and the serving config boots (muse-glimmer-30b-cuda: a session, one vision request, DFlash `h_failures` 0). The Mac
+(on the owner's word): the same tools built in the tree its `fork-b12625` names (`tree` in its manifest), the same
+four gates with `--parity --config qwen3.8-27b-batched`, one vision request and DFlash stats. The 3060: its serving
+config boots and `--parity --only` runs.

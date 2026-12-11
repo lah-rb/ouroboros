@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Stress-test KV-cache reuse strategies on a real model — grounding for the cache redesign.
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Stress-test KV-cache reuse strategies on a real model — grounding for the cache redesign.
 
 Three tiers of "reuse a prefix's KV without re-prefilling it":
   T3 full_save_state — Llama.save_state()/load_state(): whole-context LlamaState blob. What LLMVP

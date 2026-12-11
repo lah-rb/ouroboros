@@ -37,7 +37,7 @@ _BAN_LOGIT = -1e30
 class ThinkHoldSampler:
     """Ban ``ban_token_id`` for the first ``hold_tokens`` accepted tokens.
 
-    Thin composition over llama_cpp's CustomSampler (imported lazily so the
+    Thin composition over the binding's CustomSampler (imported lazily so the
     module stays importable without the binding, e.g. in unit tests that
     drive ``_apply``/``_accept`` directly).
     """
@@ -65,7 +65,7 @@ class ThinkHoldSampler:
         self._count = 0
 
     def as_custom_sampler(self):
-        """The llama_cpp CustomSampler wrapping this instance's callbacks."""
+        """The binding's CustomSampler wrapping this instance's callbacks."""
         if self._custom is None:
             from inference.llama_compat import sampling
 

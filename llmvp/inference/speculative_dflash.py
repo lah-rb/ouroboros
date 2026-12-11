@@ -6,9 +6,9 @@ non-causal pass). Benched on the two-3090 rig: tensor split decodes 59 tok/s
 per stream plain and 92-111 with the drafter (1.56-1.80x), pack quality
 unchanged (dev/bench_spec_decode.py, dev/spec_dflash_smoke.py). llama.cpp's
 own loop lives in common/speculative.cpp, which no binding reaches; everything
-it CALLS is bound by the fork (llama_set/get_embeddings_layer_inp,
-llama_get_embeddings_nextn, llama_model_target_layer_ids, ctx_other ...), so
-the loop is reimplemented here, on the engine's own context.
+it CALLS is bound by ouro_llama's shim (set/get_embeddings_layer_inp,
+get_embeddings_nextn, target_layer_ids, the context's other ...), so the loop
+is reimplemented here, on the engine's own context.
 
 HOW IT STAYS IN STEP WITH THE TARGET. The drafter keeps a KV cache that must
 mirror the target's, row for row: every target position needs the drafter's
@@ -51,10 +51,8 @@ split, main gpu) -- a drafter on one plain GPU aborts in graph_reserve.
 
 from __future__ import annotations
 
-import ctypes
 import logging
 import os
-import re
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -101,26 +99,6 @@ _MIRRORED = (
 _FORGET_ON = ("memory_seq_add", "memory_seq_div")
 
 
-def fused_injection(binding_version: str, override: Optional[str] = None) -> bool:
-    """Does this llama.cpp inject DFlash features in ONE fused decode?
-
-    Upstream fused the drafter's injection between b10355 (fork 0.3.46) and
-    b11058 (fork 0.4.0): the inject batch now carries the RAW concatenated
-    target-layer features, n_embd_enc wide, and a single llama_decode on the
-    drafter encodes them and writes its K/V at the target positions
-    (common/speculative.cpp). The old path -- llama_encode the features, read
-    the n_embd_dec-wide encoder output, decode that -- handed the new decode
-    n_embd_dec-wide rows that it read as n_embd_enc-wide: a memcpy past the
-    buffer, the 2026-10-10 boot segfault on 0.4.0 and 0.4.2.
-    Decided by the binding's version (fork 0.4.0 vendors b11058);
-    LLMVP_DFLASH_FUSED=1/0 forces either path."""
-    if override in ("0", "1"):
-        return override == "1"
-    nums = [int(x) for x in re.findall(r"\d+", str(binding_version or ""))[:3]]
-    nums += [0] * (3 - len(nums))
-    return tuple(nums) >= (0, 4, 0)
-
-
 def covered_rows(rows: Sequence[Tuple[int, List[int]]], pos_max: Any) -> List[int]:
     """Indices of the batch rows the drafter can inject: each row must extend
     its seq(s) by exactly one position -- the first row of a seq right after
@@ -148,40 +126,6 @@ def covered_rows(rows: Sequence[Tuple[int, List[int]]], pos_max: Any) -> List[in
         else:
             broken.update(seqs)
     return keep
-
-
-def kv_override_array(lc: Any, overrides: Optional[Dict[str, Any]]) -> Any:
-    """llama.cpp's kv_overrides for a model loaded through the low-level API:
-    a ctypes array of llama_model_kv_override ending in an empty key, built as
-    llama_cpp.Llama builds its own (bool before int: a bool IS an int). None
-    for no overrides. The caller keeps the array alive while the model loads."""
-    if not overrides:
-        return None
-    kinds = lc.LlamaModelKVOverrideType
-    arr = (lc.llama_model_kv_override * (len(overrides) + 1))()
-    for i, (key, val) in enumerate(overrides.items()):
-        arr[i].key = str(key).encode("utf-8")
-        if isinstance(val, bool):
-            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_BOOL.value
-            arr[i].value.val_bool = val
-        elif isinstance(val, int):
-            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_INT.value
-            arr[i].value.val_i64 = val
-        elif isinstance(val, float):
-            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_FLOAT.value
-            arr[i].value.val_f64 = val
-        elif isinstance(val, str):
-            raw = val.encode("utf-8")
-            if len(raw) >= 128:
-                raise ValueError(f"kv override {key!r}: a string of 128 bytes or more")
-            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_STR.value
-            arr[i].value.val_str = raw
-        else:
-            raise ValueError(
-                f"kv override {key!r}: {type(val).__name__} is not bool, int, float or str"
-            )
-    arr[len(overrides)].key = b"\0"
-    return arr
 
 
 def drafter_attends_causally(meta_value: Optional[str]) -> bool:
@@ -242,18 +186,6 @@ class DFlashDrafter:
         cache_type: str = "q8_0",
         kv_overrides: Optional[Dict[str, Any]] = None,
     ):
-        from inference.llama_compat import is_ouro
-
-        self._ouro = is_ouro()
-        if self._ouro:
-            self._lc = None
-            self._internals = None
-        else:
-            import llama_cpp
-            from llama_cpp import _internals as internals
-
-            self._lc = llama_cpp
-            self._internals = internals
         self.primary = primary
         self.draft_path = str(draft_path)
         self.enabled = True
@@ -267,139 +199,64 @@ class DFlashDrafter:
         # SAME placement as the target (see the module docstring's trap).
         t0 = time.perf_counter()
         block = 16
-        if getattr(self, "_ouro", False):
-            from ouro_llama.compat import CompatModel
+        from ouro_llama.compat import CompatModel
 
-            placement = {
-                k: v
-                for k, v in primary.model_params.options.items()
-                if k in ("n_gpu_layers", "split_mode", "main_gpu", "tensor_split")
-            }
-            # model.speculative_draft_kv_overrides (core/config.py)
-            self.model = CompatModel(
-                self.draft_path,
-                placement,
-                kv_overrides=dict(kv_overrides) if kv_overrides else None,
-            )
-            if kv_overrides:
-                logger.info(
-                    "🔧 DFlash drafter metadata overrides: %s", dict(kv_overrides)
-                )
-            ids = self.model.target_layer_ids()
-            if not ids:
-                raise RuntimeError(
-                    f"{draft_path}: not a DFlash drafter (no target layers)"
-                )
-            self.layers: List[int] = [int(i) for i in ids]
-            self.n_embd_tgt = int(primary._model.n_embd())
-            self.n_embd_dec = int(self.model.n_embd())
-            self.n_embd_enc = len(self.layers) * self.n_embd_tgt
-            # every ouro bundle is past b11058 (fused injection); the override still forces either path
-            self.fused_inject = os.environ.get("LLMVP_DFLASH_FUSED") != "0"
-            if not self.fused_inject:
-                raise RuntimeError(
-                    "DFlash on ouro_llama supports the fused injection only"
-                )
-            self.mask = int(self.model.special("mask"))
-            self.n_vocab = int(self.model.n_vocab)
-            meta_all = self.model.metadata()
-            meta = meta_all.get("dflash.block_size")
-            if meta is not None:
-                try:
-                    block = int(meta)
-                except ValueError:
-                    pass
-            # Block attention as the file says (drafter_attends_causally).
-            causal_meta = meta_all.get("dflash.attention.causal")
-            # DFlash2: the selector's candidates a position (0 = the first kind).
-            # Asked of the tree, as the fork branch asks it. A bundle that
-            # cannot answer (its tree or its shim predates DFlash2) must not
-            # run a selector drafter as the first kind: it would draft each
-            # row's argmax of the WRONG head and only lower acceptance
-            # silently. The file says which kind it is (<arch>.selector_top_k).
+        placement = {
+            k: v
+            for k, v in primary.model_params.options.items()
+            if k in ("n_gpu_layers", "split_mode", "main_gpu", "tensor_split")
+        }
+        # model.speculative_draft_kv_overrides (core/config.py)
+        self.model = CompatModel(
+            self.draft_path,
+            placement,
+            kv_overrides=dict(kv_overrides) if kv_overrides else None,
+        )
+        if kv_overrides:
+            logger.info("🔧 DFlash drafter metadata overrides: %s", dict(kv_overrides))
+        ids = self.model.target_layer_ids()
+        if not ids:
+            raise RuntimeError(f"{draft_path}: not a DFlash drafter (no target layers)")
+        self.layers: List[int] = [int(i) for i in ids]
+        self.n_embd_tgt = int(primary._model.n_embd())
+        self.n_embd_dec = int(self.model.n_embd())
+        self.n_embd_enc = len(self.layers) * self.n_embd_tgt
+        # every ouro bundle is past b11058 (fused injection); the override still forces either path
+        self.fused_inject = os.environ.get("LLMVP_DFLASH_FUSED") != "0"
+        if not self.fused_inject:
+            raise RuntimeError("DFlash on ouro_llama supports the fused injection only")
+        self.mask = int(self.model.special("mask"))
+        self.n_vocab = int(self.model.n_vocab)
+        meta_all = self.model.metadata()
+        meta = meta_all.get("dflash.block_size")
+        if meta is not None:
             try:
-                self.selector_top_k = max(
-                    0, int(self.model.int("dflash_selector_top_k"))
-                )
-            except Exception:  # noqa: BLE001 -- UnsupportedOption: read the file
-                self.selector_top_k = 0
-                if selector_in_metadata(meta_all) > 0:
-                    raise RuntimeError(
-                        f"{draft_path}: a DFlash2 (selector) drafter, and this "
-                        "ouro_llama bundle cannot read its selector (the tree or "
-                        "the shim predates DFlash2); rebuild the bundle "
-                        "(llmvp.py --build-bundle) or name a newer one"
-                    )
-            try:
-                self.n_swa = max(0, int(self.model.int("n_swa")))
-            except Exception:  # noqa: BLE001 -- unaskable: no window, nothing trimmed
-                self.n_swa = 0
-        else:
-            llama_cpp = self._lc
-            internals = self._internals
-            src = primary.model_params
-            mp = llama_cpp.llama_model_default_params()
-            mp.n_gpu_layers = src.n_gpu_layers
-            mp.split_mode = src.split_mode
-            mp.main_gpu = src.main_gpu
-            mp.tensor_split = src.tensor_split
-            mp.devices = src.devices
-            # model.speculative_draft_kv_overrides (core/config.py); kept on self
-            # so the array outlives the load that reads it.
-            self._kv_overrides_array = kv_override_array(llama_cpp, kv_overrides)
-            if self._kv_overrides_array is not None:
-                mp.kv_overrides = self._kv_overrides_array
-                logger.info(
-                    "🔧 DFlash drafter metadata overrides: %s", dict(kv_overrides)
-                )
-            self.model = internals.LlamaModel(
-                path_model=self.draft_path, params=mp, verbose=False
-            )
-            m = self.model.model
-            n = llama_cpp.llama_model_target_layer_ids_n(m)
-            ids = llama_cpp.llama_model_target_layer_ids(m)
-            if n <= 0 or not ids:
-                raise RuntimeError(
-                    f"{draft_path}: not a DFlash drafter (no target layers)"
-                )
-            self.layers = [int(ids[i]) for i in range(n)]
-            self.n_embd_tgt = int(llama_cpp.llama_model_n_embd(primary._model.model))
-            self.n_embd_dec = int(llama_cpp.llama_model_n_embd(m))
-            self.n_embd_enc = len(self.layers) * self.n_embd_tgt
-            self.fused_inject = fused_injection(
-                getattr(llama_cpp, "__version__", ""),
-                os.environ.get("LLMVP_DFLASH_FUSED"),
-            )
-            vocab = llama_cpp.llama_model_get_vocab(m)
-            self.mask = int(llama_cpp.llama_vocab_mask(vocab))
-            self.n_vocab = int(llama_cpp.llama_vocab_n_tokens(vocab))
-            buf = ctypes.create_string_buffer(32)
-            if (
-                llama_cpp.llama_model_meta_val_str(m, b"dflash.block_size", buf, 32)
-                >= 0
-            ):
-                try:
-                    block = int(buf.value.decode())
-                except ValueError:
-                    pass
-            # Block attention as the file says (drafter_attends_causally).
-            cbuf = ctypes.create_string_buffer(16)
-            got = llama_cpp.llama_model_meta_val_str(
-                m, b"dflash.attention.causal", cbuf, 16
-            )
-            causal_meta = cbuf.value.decode() if got >= 0 else None
-            # DFlash2: the selector's candidates a position (0 = the first kind,
-            # whose draft is each row's argmax). See the module docstring.
+                block = int(meta)
+            except ValueError:
+                pass
+        # Block attention as the file says (drafter_attends_causally).
+        causal_meta = meta_all.get("dflash.attention.causal")
+        # DFlash2: the selector's candidates a position (0 = the first kind).
+        # Asked of the tree. A bundle that
+        # cannot answer (its tree or its shim predates DFlash2) must not
+        # run a selector drafter as the first kind: it would draft each
+        # row's argmax of the WRONG head and only lower acceptance
+        # silently. The file says which kind it is (<arch>.selector_top_k).
+        try:
+            self.selector_top_k = max(0, int(self.model.int("dflash_selector_top_k")))
+        except Exception:  # noqa: BLE001 -- UnsupportedOption: read the file
             self.selector_top_k = 0
-            top_k = getattr(llama_cpp, "llama_model_dflash_selector_top_k", None)
-            if top_k is not None:
-                try:
-                    self.selector_top_k = max(0, int(top_k(m)))
-                except Exception:  # noqa: BLE001 -- an older binding: the first kind
-                    self.selector_top_k = 0
-            # The drafter's sliding window (0: none, and no seq is trimmed).
-            n_swa = getattr(llama_cpp, "llama_model_n_swa", None)
-            self.n_swa = max(0, int(n_swa(m))) if n_swa is not None else 0
+            if selector_in_metadata(meta_all) > 0:
+                raise RuntimeError(
+                    f"{draft_path}: a DFlash2 (selector) drafter, and this "
+                    "ouro_llama bundle cannot read its selector (the tree or "
+                    "the shim predates DFlash2); rebuild the bundle "
+                    "(llmvp.py --build-bundle) or name a newer one"
+                )
+        try:
+            self.n_swa = max(0, int(self.model.int("n_swa")))
+        except Exception:  # noqa: BLE001 -- unaskable: no window, nothing trimmed
+            self.n_swa = 0
         # DFlash denoises [id_last, mask * (block-1)] in place: at most block-1.
         self.n_max = max(1, min(int(n_max), block - 1))
         self.causal = drafter_attends_causally(causal_meta)
@@ -450,48 +307,8 @@ class DFlashDrafter:
 
     def create_ctx(self, target_ctx: Any) -> None:
         """Build the drafter context linked to ``target_ctx`` and attach."""
-        if getattr(self, "_ouro", False):
-            self._create_ctx_ouro(target_ctx)
-            return
-        lc = self._lc
-        cp = lc.llama_context_params.from_buffer_copy(self.primary.context_params)
-        cp.ctx_other = target_ctx.ctx
-        cp.n_rs_seq = 0
-        cp.type_k = cp.type_v = CACHE_TYPES[self.cache_type]
-        cp.embeddings = False
-        # SMALL BATCHES. Copied from the target, the drafter reserved compute
-        # and logit buffers for 2,048-row batches (1.6 GB of compute alone),
-        # which left 0.9 GB free per 3090 at boot. It never needs that: a
-        # draft is <= streams x (n_max + 1) rows, and injection is chunked.
-        cp.n_batch = min(int(cp.n_batch), DRAFT_BATCH)
-        cp.n_ubatch = min(int(cp.n_ubatch), DRAFT_BATCH)
-        # A WINDOWED cache. Every drafter layer is sliding-window (2,048), so
-        # it never attends past the window; a full-size cache (the target's
-        # swa_full, which LLMVP needs for its forked heads) reserved all
-        # 327,680 cells plus a compute scratch scaled to them -- 1.7 GB of KV
-        # and 1.5 GB of compute for positions no drafter layer reads.
-        cp.swa_full = DRAFT_SWA_FULL
-        self.ctx = self._internals.LlamaContext(
-            model=self.model, params=cp, verbose=False
-        )
-        lc.llama_set_embeddings_nextn(self.ctx.ctx, True, True)
-        lc.llama_set_causal_attn(self.ctx.ctx, bool(getattr(self, "causal", False)))
-        for lid in self.layers:
-            lc.llama_set_embeddings_layer_inp(target_ctx.ctx, lid, True)
-        self.n_batch = int(cp.n_batch)
-        self.n_ubatch = int(cp.n_ubatch)
-        self.n_seq_max = int(cp.n_seq_max)
-        self._b_inject = self._internals.LlamaBatch(
-            n_tokens=self.n_batch,
-            # fused (llama.cpp >= b11058): raw features; else the encoder output
-            embd=self.n_embd_enc if self.fused_inject else self.n_embd_dec,
-            n_seq_max=self.n_seq_max,
-            verbose=False,
-        )
-        self._b_draft = self._internals.LlamaBatch(
-            n_tokens=self.n_batch, embd=0, n_seq_max=self.n_seq_max, verbose=False
-        )
-        self._attach(target_ctx)
+        self._create_ctx_ouro(target_ctx)
+        return
 
     def _create_ctx_ouro(self, target_ctx: Any) -> None:
         """create_ctx on ouro_llama: the same drafter context, from the target's options."""
@@ -627,14 +444,10 @@ class DFlashDrafter:
     # ── process(): features -> encode -> inject ───────────────────
 
     def _pos_max(self, seq: int) -> int:
-        if getattr(self, "_ouro", False):
-            return int(self.ctx.memory_seq_pos_max(int(seq)))
-        return int(self._lc.llama_memory_seq_pos_max(self.ctx.get_memory(), int(seq)))
+        return int(self.ctx.memory_seq_pos_max(int(seq)))
 
     def _pos_min(self, seq: int) -> int:
-        if getattr(self, "_ouro", False):
-            return int(self.ctx.memory_seq_pos_min(int(seq)))
-        return int(self._lc.llama_memory_seq_pos_min(self.ctx.get_memory(), int(seq)))
+        return int(self.ctx.memory_seq_pos_min(int(seq)))
 
     def _trim(self, seqs: Sequence[int]) -> None:
         """Drop what each of ``seqs`` holds behind its window.
@@ -699,57 +512,8 @@ class DFlashDrafter:
 
     def process(self, batch: Any) -> None:
         """Inject the features of the target batch just decoded."""
-        if getattr(self, "_ouro", False):
-            self._process_ouro(batch)
-            return
-        lc = self._lc
-        raw = batch.batch
-        n = int(raw.n_tokens)
-        if n <= 0:
-            return
-        keep = covered_rows(
-            [
-                (
-                    int(raw.pos[i]),
-                    [int(raw.seq_id[i][k]) for k in range(int(raw.n_seq_id[i]))],
-                )
-                for i in range(n)
-            ],
-            self._pos_max,
-        )
-        if len(keep) != n:
-            self.h_skipped_rows += n - len(keep)
-            if self.h_skipped_rows == n - len(keep) or self.h_skipped_rows % 10000 < n:
-                logger.warning(
-                    "DFlash: %d of %d target rows not injected (seq not covered) "
-                    "[%d total]",
-                    n - len(keep),
-                    n,
-                    self.h_skipped_rows,
-                )
-        if not keep:
-            return
-        if self._feat is None or self._feat.shape[0] < n:
-            self._feat = np.empty(
-                (max(n, self.n_batch), self.n_embd_enc), dtype=np.float32
-            )
-        feat = self._feat
-        for k, lid in enumerate(self.layers):
-            ptr = lc.llama_get_embeddings_layer_inp(self.target.ctx, lid)
-            if not ptr:
-                raise RuntimeError(f"target layer {lid} input was not extracted")
-            src = np.ctypeslib.as_array(ptr, shape=(n, self.n_embd_tgt))
-            feat[:n, k * self.n_embd_tgt : (k + 1) * self.n_embd_tgt] = src
-        rows = feat[keep] if len(keep) != n else feat[:n]
-        rows = np.ascontiguousarray(rows)
-        self._inject(
-            rows,
-            [int(raw.pos[i]) for i in keep],
-            [
-                [int(raw.seq_id[i][k]) for k in range(int(raw.n_seq_id[i]))]
-                for i in keep
-            ],
-        )
+        self._process_ouro(batch)
+        return
 
     def bridge(self, seq: int, start: int, end: int) -> None:
         """Keep ``seq`` covered across positions [start, end) that the target
@@ -781,41 +545,8 @@ class DFlashDrafter:
     ) -> None:
         """Encode target-feature ``rows`` (n_embd_enc wide) and write them into
         the drafter's KV at ``positions`` / ``seqs``, n_ubatch at a time."""
-        if getattr(self, "_ouro", False):
-            self._inject_ouro(rows, positions, seqs)
-            return
-        lc = self._lc
-        inj = self._b_inject.batch
-        for off in range(0, len(rows), self.n_ubatch):
-            chunk = np.ascontiguousarray(rows[off : off + self.n_ubatch])
-            m = chunk.shape[0]
-            if self.fused_inject:
-                # ONE decode encodes and injects (see fused_injection)
-                ctypes.memmove(inj.embd, chunk.ctypes.data, m * self.n_embd_enc * 4)
-            else:
-                enc = lc.llama_batch()
-                enc.n_tokens = m
-                enc.embd = chunk.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-                rc = lc.llama_encode(self.ctx.ctx, enc)
-                if rc != 0:
-                    raise RuntimeError(f"llama_encode rc={rc}")
-                g = lc.llama_get_embeddings_nextn(self.ctx.ctx)
-                if not g:
-                    raise RuntimeError("drafter encoder produced no output")
-                ctypes.memmove(inj.embd, g, m * self.n_embd_dec * 4)
-            for j in range(m):
-                inj.pos[j] = int(positions[off + j])
-                row_seqs = seqs[off + j]
-                inj.n_seq_id[j] = len(row_seqs)
-                for k, sq in enumerate(row_seqs):
-                    inj.seq_id[j][k] = int(sq)
-                inj.logits[j] = 0
-            inj.n_tokens = m
-            rc = lc.llama_decode(self.ctx.ctx, inj)
-            if rc != 0:
-                raise RuntimeError(f"inject decode rc={rc} ({m} rows)")
-            self.h_injected_rows += m
-            self._trim([s for ss in seqs[off : off + m] for s in ss])
+        self._inject_ouro(rows, positions, seqs)
+        return
 
     def _process_ouro(self, batch: Any) -> None:
         """process() on ouro_llama: the same rows, features and fused injection."""
@@ -861,8 +592,8 @@ class DFlashDrafter:
     ) -> None:
         """_inject on ouro_llama, for process() and bridge() alike: always the
         fused injection (__init__), so ``rows`` go into the batch as they are.
-        bridge() reached the fork's loop on this binding until 2026-12-11, and
-        each image it bridged counted a drafter failure."""
+        (bridge() reached the fork's loop on this binding until 2026-12-11, and
+        each image it bridged counted a drafter failure.)"""
         inj = self._b_inject
         for off in range(0, len(rows), self.n_ubatch):
             chunk = rows[off : off + self.n_ubatch]
@@ -885,7 +616,7 @@ class DFlashDrafter:
             if rc != 0:
                 raise RuntimeError(f"inject decode rc={rc} ({m} rows)")
             self.h_injected_rows += m
-            # As the fork's loop does after every chunk: without it a pinned
+            # After every chunk (as the fork's loop did): without it a pinned
             # head fills the drafter's windowed cache (_trim), its decodes
             # fail, and speculation switches itself off. Missing on this
             # binding from 2026-12-09 (ouro_llama became the default) to
@@ -901,11 +632,9 @@ class DFlashDrafter:
         mask block is removed again (the verify batch injects the real rows)."""
         if not items or not self.enabled or self.ctx is None:
             return {}
-        lc = self._lc
         b = self._b_draft
         b.reset()
         spans: List[Tuple[int, int, int]] = []  # (seq, first mask row, k)
-        ouro = getattr(self, "_ouro", False)
         # A selector drafter needs equal blocks (module docstring): every
         # block is the longest asked for, and a stream takes its first k.
         top_k = int(getattr(self, "selector_top_k", 0) or 0)
@@ -916,7 +645,7 @@ class DFlashDrafter:
             asked[int(seq)] = int(k)
             if lattice:
                 k = block
-            if (b.n_tokens() if ouro else b.batch.n_tokens) + 1 + k > self.n_batch:
+            if b.n_tokens() + 1 + k > self.n_batch:
                 break
             # EVERY row an output, the anchor included: llama.cpp drops
             # non-output rows before the last layer, which a CAUSAL model never
@@ -926,32 +655,25 @@ class DFlashDrafter:
             # instead of [t1, t2, t3]: 20% acceptance instead of 54%, live
             # 2026-10-02). llama.cpp's own loop adds them all with logits on.
             b.add_token(int(last), int(n_past), [int(seq)], True)
-            first = int(b.n_tokens() if ouro else b.batch.n_tokens)
+            first = int(b.n_tokens())
             for j in range(k):
                 b.add_token(self.mask, int(n_past) + 1 + j, [int(seq)], True)
             spans.append((int(seq), first, int(k)))
-        if getattr(self, "_ouro", False):
-            try:
-                rc = self.ctx.decode(b)
-            except Exception:  # noqa: BLE001 -- a failed draft is a plain step
-                rc = -1
-        else:
-            rc = lc.llama_decode(self.ctx.ctx, b.batch)
+        try:
+            rc = self.ctx.decode(b)
+        except Exception:  # noqa: BLE001 -- a failed draft is a plain step
+            rc = -1
         out: Dict[int, List[int]] = {}
         try:
             if rc != 0:
                 self._fail(f"draft decode rc={rc}")
                 return {}
             if lattice:
-                ptr = (
-                    self.ctx.get_embeddings_nextn()
-                    if ouro
-                    else lc.llama_get_embeddings_nextn(self.ctx.ctx)
-                )
+                ptr = self.ctx.get_embeddings_nextn()
                 if not ptr:
                     self._fail("the selector left no lattice")
                     return {}
-                n_rows = int(b.n_tokens() if ouro else b.batch.n_tokens)
+                n_rows = int(b.n_tokens())
                 rows = np.ctypeslib.as_array(ptr, shape=(n_rows, self.n_embd_dec))
                 for seq, first, k in spans:
                     out[seq] = walk_lattice(rows, first, k, top_k)[: asked[seq]]
@@ -959,25 +681,14 @@ class DFlashDrafter:
             for seq, first, k in spans:
                 toks = []
                 for j in range(k):
-                    ptr = (
-                        self.ctx.get_logits_ith(first + j)
-                        if getattr(self, "_ouro", False)
-                        else lc.llama_get_logits_ith(self.ctx.ctx, first + j)
-                    )
+                    ptr = self.ctx.get_logits_ith(first + j)
                     row = np.ctypeslib.as_array(ptr, shape=(self.n_vocab,))
                     toks.append(int(row.argmax()))
                 out[seq] = toks
             return out
         finally:
             for seq, first, k in spans:
-                n_past = (
-                    int(
-                        b.pos(first)
-                        if getattr(self, "_ouro", False)
-                        else b.batch.pos[first]
-                    )
-                    - 1
-                )
+                n_past = int(b.pos(first)) - 1
                 self.ctx.memory_seq_rm(seq, n_past, -1)
 
     def record(self, drafted: int, accepted: int, kind: str = "default") -> None:

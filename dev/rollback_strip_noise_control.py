@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Is a strip-arm top-1 flip on a non-reproducible model noise or the rollback?
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Is a strip-arm top-1 flip on a non-reproducible model noise or the rollback?
 
 cache_strategy_stress.py --mode rollback holds the strip arm (rollback + replay
 of [K + ANS]) to the inline stream [P, K + ANS, NEXT]. On qwen4exp past ~30k

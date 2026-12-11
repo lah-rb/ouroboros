@@ -7,11 +7,11 @@ pattern for API-layer tests that exercise module-level config views.
 New shared fakes/fixtures go here, not in individual files.
 
 The suite runs without the llama-cpp-python fork (2026-12-11, the fork-drop
-plan's stage 2f): every test sees ``inference.llama_compat`` pinned to the
-test binding below (``ouro_test_binding``), and a test that imports
-``llama_cpp`` fails (the fork guard, at the end of this file). A test that
-needs a real ouro bundle runs it in a subprocess (test_ouro_llama.py,
-``OURO_LLAMA_TEST_BUNDLE``).
+plan's stage 2f; the fork left LLMVP itself in stage 4, the same day): every
+test sees ``inference.llama_compat`` pinned to the test binding below
+(``ouro_test_binding``), and a test that imports ``llama_cpp`` fails (the fork
+guard, at the end of this file; no exceptions). A test that needs a real ouro
+bundle runs it in a subprocess (test_ouro_llama.py, ``OURO_LLAMA_TEST_BUNDLE``).
 """
 
 from __future__ import annotations
@@ -471,18 +471,17 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def ouro_test_binding(request, monkeypatch):
-    """Pin inference.llama_compat to the test binding: the ouro kind whatever
-    config is installed (no config at all included, where production's
-    fallback is the fork), ouro_module() -> OuroTestBinding.module, and
-    llama_class / make_batch / is_eog, which reach the shim without going
-    through ouro_module(), to the fakes above."""
+    """Pin inference.llama_compat to the test binding: the process's binding
+    latched (ouro, no bundle) whatever config is installed, ouro_module() ->
+    OuroTestBinding.module, and llama_class / make_batch / is_eog, which reach
+    the shim without going through ouro_module(), to the fakes above."""
     if request.node.get_closest_marker("real_binding_seam"):
         yield None
         return
     binding = OuroTestBinding()
     monkeypatch.setattr(llama_compat, "_kind", llama_compat.OURO)
     monkeypatch.setattr(llama_compat, "_bundle", None)
-    monkeypatch.setattr(llama_compat, "_configured", lambda: (llama_compat.OURO, None))
+    monkeypatch.setattr(llama_compat, "_configured", lambda: None)
     monkeypatch.setattr(llama_compat, "ouro_module", lambda: binding.module)
     monkeypatch.setattr(llama_compat, "llama_class", lambda: NoModelLlama)
     monkeypatch.setattr(llama_compat, "make_batch", binding.make_batch)
@@ -493,17 +492,22 @@ def ouro_test_binding(request, monkeypatch):
 # ── the fork guard ────────────────────────────────────────────────────
 #
 # A test (or the collection of a test file) that imports llama_cpp fails, and
-# its report names it. The file below still tests the fork itself; stage 4 of
-# the fork-drop plan deletes it, and this guard then has no exceptions. Between their tests the fork's modules are held out of
-# sys.modules (the same objects go back in for each of their tests), so an
-# import anywhere else is still seen.
+# its report names it. No file is exempt since 2026-12-11 (stage 4 of the
+# fork-drop plan: the fork left LLMVP; test_no_fork_import.py scans the
+# source for the statement itself). The fork's modules are held out of
+# sys.modules after a failure, so an import anywhere else is still seen.
 
-_FORK_ALLOWED = frozenset({"test_dflash_drafter_metadata.py"})
 _held_fork: dict = {}
 
 
 def _fork_modules() -> list[str]:
-    return [n for n in sys.modules if n == "llama_cpp" or n.startswith("llama_cpp.")]
+    """The fork's modules actually loaded (a None entry blocks an import: it
+    is not one)."""
+    return [
+        n
+        for n, m in list(sys.modules.items())
+        if m is not None and (n == "llama_cpp" or n.startswith("llama_cpp."))
+    ]
 
 
 def _hold_fork() -> None:
@@ -511,14 +515,10 @@ def _hold_fork() -> None:
         _held_fork.setdefault(name, sys.modules.pop(name))
 
 
-def _fork_allowed(node) -> bool:
-    return Path(str(node.path)).name in _FORK_ALLOWED
-
-
 _FORK_HINT = (
-    "LLMVP's tests run without the llama-cpp-python fork: use the "
-    "ouro_test_binding fixture (tests/conftest.py), or a subprocess for a "
-    "real bundle"
+    "LLMVP's tests run without the llama-cpp-python fork (it left LLMVP on "
+    "2026-12-11): use the ouro_test_binding fixture (tests/conftest.py), or a "
+    "subprocess for a real bundle"
 )
 
 
@@ -528,18 +528,9 @@ def pytest_make_collect_report(collector):
     if not _fork_modules():
         return
     _hold_fork()
-    if not _fork_allowed(collector):
-        report = outcome.get_result()
-        report.outcome = "failed"
-        report.longrepr = (
-            f"collecting {collector.nodeid} imported llama_cpp. {_FORK_HINT}."
-        )
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_runtest_setup(item):
-    if _fork_allowed(item):
-        sys.modules.update(_held_fork)
+    report = outcome.get_result()
+    report.outcome = "failed"
+    report.longrepr = f"collecting {collector.nodeid} imported llama_cpp. {_FORK_HINT}."
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -548,10 +539,9 @@ def pytest_runtest_makereport(item, call):
     if call.when != "teardown" or not _fork_modules():
         return
     _hold_fork()
-    if not _fork_allowed(item):
-        report = outcome.get_result()
-        report.outcome = "failed"
-        report.longrepr = f"{item.nodeid} imported llama_cpp. {_FORK_HINT}."
+    report = outcome.get_result()
+    report.outcome = "failed"
+    report.longrepr = f"{item.nodeid} imported llama_cpp. {_FORK_HINT}."
 
 
 def pytest_sessionfinish(session, exitstatus):

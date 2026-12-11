@@ -35,6 +35,17 @@ uv run llmvp.py --rest --backend
 uv run llmvp.py --stop
 ```
 
+## THE llama.cpp BINDING
+LLMVP runs on its own binding, `ouro_llama` (`ouro_llama/`), from a bundle (`~/llmvp_backends/default`, or the
+config's `model.ouro_bundle`). The llama-cpp-python fork was removed on 2026-12-11: do not import `llama_cpp`
+anywhere in LLMVP (tests/test_no_fork_import.py and the guard in tests/conftest.py fail on it). A new bundle is
+gated before it serves:
+```bash
+uv run llmvp.py --ppl-gate --bundle NEW            # perplexity equal to the tree's llama-perplexity
+uv run llmvp.py --stream-gate --model-set none --model X.gguf --bundle NEW   # greedy text equal to llama-completion
+uv run llmvp.py --parity --config CFG --bundle NEW --against-bundle TRUSTED --no-judge
+```
+
 ## BENCHMARKING / DEMONSTRATION TESTING
 ```bash
 # Run benchmark against GraphQL API with WebSocket subscriptions

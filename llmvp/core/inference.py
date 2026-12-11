@@ -2401,13 +2401,16 @@ async def refresh_context(reason: str = "manual") -> dict:
 # message to `str(msg.get("content"))`, which turns a list-of-parts into
 # "[{'type': 'text'...}]" with no error, and the whole text stack downstream
 # is typed `prompt_tokens: List[int]` — image embeddings are not token ids and
-# cannot cross that boundary. So vision hands `messages` to the mtmd handler,
-# which builds its own prompt from the model's chat template.
+# cannot cross that boundary. So vision renders its own prompt from `messages`
+# (the family renderer: render_vision_prompt) and installs the media through
+# an mtmd context: on a batched seat, or on a private vision context. (Until
+# 2026-12-11 the fork's mtmd chat handler was a third path, built from the
+# model's chat template; it went with the fork.)
 #
 # What that means, stated plainly so nobody looks for it later: the vision path
-# has NO static prefix (SOUL.md), NO resident-seq cache, NO flow cache, and NO
-# FSM extraction. Its response therefore reports no cache telemetry rather than
-# reporting zeros that would read as cache misses.
+# has NO static prefix (SOUL.md), NO resident-seq cache and NO flow cache. Its
+# response therefore reports no cache telemetry rather than reporting zeros
+# that would read as cache misses.
 # ══════════════════════════════════════════════════════════════════════
 
 
@@ -2503,7 +2506,7 @@ def _vision_intake(
     """(system_text, user_text, images) for the request shape the RENDERER-
     DRIVEN paths serve -- one user message (text + images) and an optional
     system message -- or None for anything else (multi-turn, assistant
-    history, unknown parts), which keeps the mtmd handler path. Images come
+    history, unknown parts), which no vision path serves. Images come
     back as raw BYTES (the encoder wants buffers, not data URIs); the media
     marker stands where each image sat. ImageIntakeError raises straight
     through: it is the shared 4xx shape.
@@ -2588,13 +2591,14 @@ async def _run_vision_private(
 ):
     """THE RENDERER-DRIVEN PRIVATE PATH (2026-10-06): the batched path's
     prompt, install and generation, on a private vision context instead of an
-    engine seat. Returns a VisionOutcome, or None to fall back to the mtmd
-    handler path -- same contract as _run_vision_batched.
+    engine seat. Returns a VisionOutcome, or None when it cannot serve the
+    request (run_vision_completion then raises: since 2026-12-11 there is no
+    handler path to fall back to).
 
     ``backend`` may be a HOT SECONDARY's (2026-12-11): everything here reads
     the serving backend and ``mcfg``, except the FSM split, which reads the
-    active config's family -- ``fsm`` is False for a secondary, as on the
-    handler path (_vision_answer).
+    active config's family -- ``fsm`` is False for a secondary
+    (_vision_answer).
 
     WHY. The pool path handed the whole request to llama-cpp-python's MTMD
     handler: ITS prompt (the GGUF chat template), ITS decode loop (stopping on
@@ -2608,16 +2612,14 @@ async def _run_vision_private(
     decode with the family's stop text and guards. Only WHERE the tokens
     decode differs from the batched path.
 
-    The handler's mtmd context is ADOPTED, not duplicated: each private
-    vision instance owns one handler (one projector copy), and the instance
-    checkout makes it exclusive."""
+    Each private vision instance owns one mtmd context (one projector copy:
+    ``_private_mtmd``), and the instance checkout makes it exclusive."""
     import time as _time
 
     from fastapi.concurrency import run_in_threadpool
 
     from inference.vision_batched import (
         MediaChunk,
-        MtmdEncoder,
         VisionInstallError,
         render_vision_prompt,
         resolve_vision_effort,
@@ -2632,8 +2634,8 @@ async def _run_vision_private(
     # one resolution serves the prompt and the reply's FSM split below.
     try:
         vis = resolve_vision_effort(mcfg.family, effort, mcfg)
-    except Exception:  # noqa: BLE001 — never worse than the handler path
-        log.exception("private vision: effort resolution failed — handler fallback")
+    except Exception:  # noqa: BLE001 — the request fails with a clear error
+        log.exception("private vision: effort resolution failed — not served")
         return None
     stats = getattr(backend, "_vision_private_stats", None)
     if stats is None:
@@ -2643,15 +2645,12 @@ async def _run_vision_private(
     t0 = _time.time()
     try:
         async with backend.acquire_vision_instance() as inst:
-            handler = getattr(inst, "chat_handler", None)
             own = getattr(inst, "_private_mtmd", None)  # ouro: the instance's own mtmd
-            if own is None and (
-                handler is None or not hasattr(handler, "_init_mtmd_context")
-            ):
+            if own is None:
                 return None
             # THE WHOLE REQUEST IS GPU WORK, so the guard covers all of it --
             # mtmd init, the install's llama_decode calls, generation and the
-            # scrub -- exactly as the handler path's does. Refreshes and latch
+            # scrub -- as the handler path's did. Refreshes and latch
             # heals drain on _active_generations alone; an unguarded install
             # was invisible to them, and a proactive refresh freed Metal under
             # a live decode: SIGSEGV in llama_decode on the Mac, 2026-10-06
@@ -2659,12 +2658,6 @@ async def _run_vision_private(
             # 00:08:45, happened to survive).
             async with backend.generation_guard():
                 enc = own
-                if enc is None:
-                    await run_in_threadpool(handler._init_mtmd_context, inst)
-                    enc = MtmdEncoder(str(mcfg.mmproj_path))
-                    enc._ctx = handler.mtmd_ctx
-                    enc._marker = handler.media_marker
-                    inst._private_mtmd = enc
                 media_open, media_close = _vision_media_wrappers(mcfg.family)
                 intake = _vision_intake(
                     messages,
@@ -2755,11 +2748,13 @@ async def _run_vision_private(
     except (DegenerateGenerationError, ImageIntakeError):
         raise
     except VisionInstallError as exc:
-        log.warning("private vision install failed (%s) — handler fallback", exc)
+        # (the "fallbacks" counter keeps its name: since 2026-12-11 each is a
+        # request the private path failed, with nothing to fall back to)
+        log.warning("private vision install failed (%s) — not served", exc)
         stats["fallbacks"] += 1
         return None
-    except Exception:  # noqa: BLE001 — never worse than the handler path
-        log.exception("private vision failed — handler fallback")
+    except Exception:  # noqa: BLE001 — the request fails with a clear error
+        log.exception("private vision failed — not served")
         stats["fallbacks"] += 1
         return None
 
@@ -3009,7 +3004,8 @@ async def run_vision_completion(
     reasoning: Optional[str] = None,
     effort: Optional[int] = None,
 ) -> VisionOutcome:
-    """Run one image+text completion through the mtmd handler.
+    """Run one image+text completion: batched vision, else the renderer-driven
+    private path (a failure there is the request's error).
 
     ``effort``: reasoning effort 0-100; None = the serving config's
     default_effort, as on the text path; 0 = no thinking wherever the path can
@@ -3025,24 +3021,21 @@ async def run_vision_completion(
     ``model`` routes to a HOT SECONDARY (Phase 2b). Vision is the path where
     that works with almost no surgery, and the reason is structural: unlike
     ``run_completion`` it never touches ``static_tokens_manager`` or
-    ``get_cached_tokenizer`` — the mtmd handler builds the prompt from the
-    model's OWN chat template. The text path resolves its tokenizer and static
+    ``get_cached_tokenizer`` — the private path renders the prompt from the
+    SERVING config's family and tokenizes it with the serving model's mtmd
+    context. The text path resolves its tokenizer and static
     buffer through the ACTIVE config, so routing text to a secondary would
     tokenize with the primary's tokenizer and prepend the primary's static
     head: silently wrong tokens, no error. De-globalizing that is the Phase 2
     "de-globalize the request path" work and is NOT done here.
     """
-    import time as _time
     from pathlib import Path
-
-    from fastapi.concurrency import run_in_threadpool
 
     from inference.vision_images import (
         ImageIntakeError,
         resolve_image_part,
         to_data_uri,
     )
-    from inference.vision_text import clean as vision_clean
     from inference.vision_text import stop_strings as vision_stop_strings
 
     effort = request_effort(effort, reasoning)  # raises on an invalid value
@@ -3115,6 +3108,9 @@ async def run_vision_completion(
         )
 
     # ── THE REASONING DIAL, VIA THE SYSTEM BLOCK ────────────────────────
+    # (2026-12-11: only the handler path, removed with the fork, read
+    # `prepared`; the batched and private paths render their own prompt from
+    # `messages`. This block is dead and is left for the tidy pass.)
     # The mtmd handler builds its prompt from the MODEL'S OWN chat template,
     # so the renderer's generation-prompt gate never runs here and a caller
     # had no way to ask for a depth at all — the vision path served whatever
@@ -3187,10 +3183,10 @@ async def run_vision_completion(
     else:
         resolved_temp = resolve_temperature(temperature)
 
-    # SEAL THE TURN WITH THE FAMILY'S OWN TERMINATOR. The mtmd handler builds
-    # its prompt from the model's chat template and never consults the FSM, so
+    # SEAL THE TURN WITH THE FAMILY'S OWN TERMINATOR. The mtmd handler built
+    # its prompt from the model's chat template and never consulted the FSM, so
     # without this a family that reopens the assistant role between messages
-    # simply re-answers — measured on muse, which emitted
+    # simply re-answered — measured on muse, which emitted
     # `<|start|>assistant to=user<|message|>` mid-answer and started again.
     # Honouring the terminator the model itself emits is what the text path
     # has always done; it is not a cap and costs nothing when the model stops
@@ -3200,7 +3196,7 @@ async def run_vision_completion(
     # ── BATCHED VISION (model.vision_batched) ───────────────────────────
     # The engine-resident path: encode once, decode as an ordinary stream
     # in the shared batched context. Primary model only (the engine is the
-    # primary's); every failure inside falls back to the pool path below,
+    # primary's); every failure inside falls back to the private path below,
     # so a broken install costs latency, never a new error shape.
     if bool(getattr(mcfg, "vision_batched", False)) and not model:
         outcome = await _run_vision_batched(
@@ -3219,94 +3215,25 @@ async def run_vision_completion(
 
     # ── THE RENDERER-DRIVEN PRIVATE PATH (model.vision_path) ──────────────
     # The batched path's prompt, install and generation on a private vision
-    # context; the mtmd handler path below is its fallback. A hot secondary
-    # too (2026-12-11): its backend has its own config and vision contexts.
-    # Until then a secondary went straight to the handler path, which on
-    # ouro_llama raises -- the OCR backup loop's secondary among them. Only
-    # the FSM split reads the active config, so a secondary skips it.
+    # context; since 2026-12-11 the only path past batched vision (the fork's
+    # mtmd handler path, its fallback until then, went with the fork). A hot
+    # secondary too (2026-12-11): its backend has its own config and vision
+    # contexts. Only the FSM split reads the active config, so a secondary
+    # skips it.
     is_primary = (not model) or backend is await _get_backend(None)
-    if str(getattr(mcfg, "vision_path", "auto") or "auto") != "handler":
-        outcome = await _run_vision_private(
-            backend,
-            mcfg,
-            messages,
-            _path_effort,
-            stops,
-            resolved_max,
-            resolved_temp,
-            fsm=is_primary,
-        )
-        if outcome is not None:
-            return _stamp(outcome)
-
-    # TWO DIFFERENT GUARDS, doing two different jobs — the comment here used
-    # to say this "serializes with text generation", which is wrong and was
-    # worth catching: generation_guard is a COUNTING guard. It holds off drains,
-    # JIT scaling and swap teardown while GPU work is live, and deliberately
-    # lets generations run CONCURRENTLY. It never excluded anything from this
-    # call. The exclusion that matters — one owner per vision context, so
-    # concurrent requests cannot race on the handler's token ledger — comes
-    # from the checkout below.
-    from inference.llama_compat import is_ouro
-
-    if is_ouro():
-        # The handler path is the fork's Python chat handler; ouro has the
-        # renderer-driven private path (above) and batched vision only.
-        raise RuntimeError(
-            "vision: the private path did not serve this request and the handler "
-            "path is fork-only (llama_backend 'ouro'); see the log for why"
-        )
-    t0 = _time.time()
-    async with backend.acquire_vision_instance() as inst:
-        # Read while we still OWN the instance. Once the checkout closes the
-        # context belongs to the next request, and reaching back into it for
-        # telemetry is how a harmless-looking read becomes a race later.
-        handler = type(getattr(inst, "chat_handler", None)).__name__
-        async with backend.generation_guard():
-            result = await run_in_threadpool(
-                lambda: inst.create_chat_completion(
-                    messages=prepared,
-                    max_tokens=resolved_max,
-                    temperature=resolved_temp,
-                    **({"stop": stops} if stops else {}),
-                )
-            )
-    decode_ms = (_time.time() - t0) * 1000.0
-
-    choice = (result.get("choices") or [{}])[0]
-    msg_out = choice.get("message") or {}
-    # Then repair what still arrives: a stop string fires on an exact match,
-    # and a family with two closers has more than one way to leak.
-    text = _vision_answer(
-        msg_out.get("content") or "",
-        mcfg.family,
-        bool(_vis is not None and _vis.think),
+    outcome = await _run_vision_private(
+        backend,
+        mcfg,
+        messages,
+        _path_effort,
+        stops,
+        resolved_max,
+        resolved_temp,
         fsm=is_primary,
     )
-    usage = result.get("usage") or {}
-    generated = int(usage.get("completion_tokens") or 0)
-
-    # A zero-token vision response is a BUDGET symptom on some models, not a
-    # broken model: qwen3.6-35b-a3 returns nothing at max_tokens 1400 and
-    # answers fine at 300 (measured 2026-08-12, dev/VL_BAKEOFF_2026-08-11.md).
-    # Say so, because "" with no explanation sent the last diagnosis of this
-    # exact symptom down a two-day wrong path.
-    if generated == 0 and not text:
-        log.warning(
-            "vision returned ZERO tokens at max_tokens=%d — some models fail at "
-            "large budgets and answer fine at smaller ones; try lowering it "
-            "before suspecting the model or the projector",
-            resolved_max,
-        )
-
-    return _stamp(
-        VisionOutcome(
-            text=text,
-            generated_tokens=generated,
-            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-            image_count=image_count,
-            vision_model=mcfg.name,
-            handler=handler,
-            decode_ms=round(decode_ms, 1),
-        )
+    if outcome is not None:
+        return _stamp(outcome)
+    raise RuntimeError(
+        "vision: the private path did not serve this request (no vision path "
+        "is left to try); see the log for why"
     )

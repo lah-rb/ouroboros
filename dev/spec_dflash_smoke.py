@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""DFlash speculative decoding through LLMVP's OWN binding -- smoke test (2026-10-02).
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+DFlash speculative decoding through LLMVP's OWN binding -- smoke test (2026-10-02).
 
 The llama-server bench (dev/bench_spec_decode.py) measured muse + its DFlash
 drafter on llama.cpp 7e4c0a9. LLMVP runs the JamePeng llama-cpp-python fork

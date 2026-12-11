@@ -1,53 +1,12 @@
 """A DFlash drafter is loaded with its own metadata overrides
 (model.speculative_draft_kv_overrides) and attends as its file says
-(dflash.attention.causal), as llama.cpp's own loop does."""
+(dflash.attention.causal), as llama.cpp's own loop does. (The fork's ctypes
+override array and its three tests went with the fork on 2026-12-11; ouro's
+CompatModel takes the overrides as a dict: tests/test_kv_overrides.py.)"""
 
 import inspect
 
 import pytest
-
-
-def test_overrides_become_a_terminated_array():
-    import llama_cpp
-
-    from inference.speculative_dflash import kv_override_array
-
-    arr = kv_override_array(
-        llama_cpp,
-        {"tokenizer.ggml.pre": "qwen35", "a.int": 7, "a.bool": True, "a.float": 0.5},
-    )
-    kinds = llama_cpp.LlamaModelKVOverrideType
-    assert len(arr) == 5
-    assert arr[0].key == b"tokenizer.ggml.pre"
-    assert arr[0].tag == kinds.LLAMA_KV_OVERRIDE_TYPE_STR.value
-    assert arr[0].value.val_str == b"qwen35"
-    assert arr[1].tag == kinds.LLAMA_KV_OVERRIDE_TYPE_INT.value
-    assert arr[1].value.val_i64 == 7
-    assert arr[2].tag == kinds.LLAMA_KV_OVERRIDE_TYPE_BOOL.value
-    assert arr[2].value.val_bool is True
-    assert arr[3].tag == kinds.LLAMA_KV_OVERRIDE_TYPE_FLOAT.value
-    assert arr[3].value.val_f64 == 0.5
-    assert arr[4].key == b""
-
-
-def test_no_overrides_no_array():
-    import llama_cpp
-
-    from inference.speculative_dflash import kv_override_array
-
-    assert kv_override_array(llama_cpp, None) is None
-    assert kv_override_array(llama_cpp, {}) is None
-
-
-def test_a_value_llama_cpp_cannot_hold_is_refused():
-    import llama_cpp
-
-    from inference.speculative_dflash import kv_override_array
-
-    with pytest.raises(ValueError):
-        kv_override_array(llama_cpp, {"k": ["a list"]})
-    with pytest.raises(ValueError):
-        kv_override_array(llama_cpp, {"k": "x" * 128})
 
 
 @pytest.mark.parametrize(
@@ -61,14 +20,21 @@ def test_the_drafter_attends_causally_only_when_its_file_says_so(value, causal):
 
 
 def test_the_context_takes_the_files_attention():
+    """On ouro_llama (2026-12-11: until then pinned on the fork's branch, whose
+    model params took a ctypes override array -- kv_override_array, gone with
+    it): the attention as the file says, and the overrides handed to the
+    drafter's model load itself."""
     from inference.speculative_dflash import DFlashDrafter
 
-    src = inspect.getsource(DFlashDrafter.create_ctx)
-    assert "llama_set_causal_attn(self.ctx.ctx, False)" not in src
-    assert 'getattr(self, "causal"' in src
+    src = inspect.getsource(DFlashDrafter._create_ctx_ouro)
+    assert "set_causal_attn(False)" not in src
+    assert 'set_causal_attn(bool(getattr(self, "causal"' in src
     init = inspect.getsource(DFlashDrafter.__init__)
     assert "dflash.attention.causal" in init
-    assert init.index("mp.kv_overrides") < init.index("internals.LlamaModel(")
+    load = init.index("self.model = CompatModel(")
+    assert init.index("kv_overrides=dict(kv_overrides)", load) < init.index(
+        ")", load + 30
+    )
 
 
 def test_the_backend_passes_the_drafter_its_overrides():

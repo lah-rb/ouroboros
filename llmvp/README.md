@@ -14,6 +14,12 @@ A high-performance Graphql (Strawberry) server for local LLMs with static knowle
   text only). The projector binds the resident model (no second weight
   load) and serves from a private single-sequence context the batched engine
   never sees, so the text path is untouched. Off unless `model.mmproj_path` is set.
+- **Its own llama.cpp binding**: `ouro_llama` (`ouro_llama/`), a C shim built against one llama.cpp tree into a
+  bundle under `~/llmvp_backends/` (`llmvp.py --build-bundle`); a config runs on the machine's default bundle
+  (`~/llmvp_backends/default`) unless it names one (`model.ouro_bundle`). The llama-cpp-python fork LLMVP ran on
+  before was removed on 2026-12-11 (a config naming it, `model.llama_backend: fork`, is refused). A new bundle is
+  gated by `llmvp.py --ppl-gate` and `--stream-gate` (ouro against the tree's own tools) and `--parity --bundle
+  <new> --against-bundle <trusted>` (LLMVP's scenarios): `configs/reference.yaml`, the llama.cpp binding block.
 - **Configuration-Driven**: YAML-based configuration system
 - **Jinja Template Integration**: Flexible chat formatting with template support
 
@@ -23,6 +29,8 @@ A high-performance Graphql (Strawberry) server for local LLMs with static knowle
 
 - Python 3.11+
 - [uv](https://github.com/astral-sh/uv)
+- an `ouro_llama` bundle for the machine (`uv run llmvp.py --build-bundle --help`), linked as
+  `~/llmvp_backends/default`
 
 ### Installation
 

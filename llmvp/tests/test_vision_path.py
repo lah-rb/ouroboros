@@ -2,11 +2,12 @@
 
 Three properties matter more than the feature working:
 
-1. The vision instance is NEVER a pool slot. MTMDChatHandler is hard-coded to
-   seq_id=0 and calls memory_clear(True) on a prefix mismatch, which clears
-   EVERY sequence. On a pooled instance that destroys SEQ_STATIC, the flow
-   band, the snapshot band and every pinned reasoning head — and the text path
-   keeps running afterwards producing wrong output with no error at all.
+1. The vision instance is NEVER a seat of the text path's context. The private
+   path works on seq 0 of its own single-sequence context (the fork's
+   MTMDChatHandler, until 2026-12-11, was hard-coded to seq_id=0 and called
+   memory_clear(True) on a prefix mismatch, clearing EVERY sequence: on a
+   shared context that destroys every pinned head and band, and the text path
+   keeps running afterwards producing wrong output with no error at all).
 2. Vision is INERT until called. A config that declares a projector must not
    change one byte of the text path.
 3. Image intake is a SECURITY boundary, not a convenience.
@@ -19,7 +20,6 @@ import os
 
 import pytest
 
-from inference.vision_handlers import resolve_handler_name
 from inference.vision_images import (
     ImageIntakeError,
     resolve_image_part,
@@ -27,36 +27,6 @@ from inference.vision_images import (
 )
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"payload" * 20
-
-
-# ── handler resolution (pure — no llama_cpp import) ───────────────────
-
-
-@pytest.mark.parametrize(
-    "family,expected",
-    [
-        ("chatml", "Qwen3VLChatHandler"),
-        ("qwen", "Qwen3VLChatHandler"),
-        ("gemma", "Gemma4ChatHandler"),
-        ("step3", "Step3VLChatHandler"),
-        ("paddleocr", "PaddleOCRChatHandler"),
-        ("muse-glimmer", "GenericMTMDChatHandler"),  # no dedicated handler
-        ("", "GenericMTMDChatHandler"),
-    ],
-)
-def test_family_resolves_to_its_handler(family, expected):
-    assert resolve_handler_name(family) == expected
-
-
-def test_explicit_handler_overrides_the_family_default():
-    assert resolve_handler_name("chatml", "generic") == "GenericMTMDChatHandler"
-    assert resolve_handler_name("muse-glimmer", "qwen3vl") == "Qwen3VLChatHandler"
-    # A class name is accepted as-is.
-    assert resolve_handler_name("x", "Step3VLChatHandler") == "Step3VLChatHandler"
-
-
-def test_auto_means_resolve_by_family():
-    assert resolve_handler_name("gemma", "auto") == "Gemma4ChatHandler"
 
 
 # ── image intake: the security boundary ───────────────────────────────
@@ -178,7 +148,11 @@ def test_vision_instance_is_never_registered_as_a_pool_slot():
 
     from inference.backends import llama_cpp_backend as mod
 
-    for name in ("_create_vision_instance", "get_vision_instance"):
+    for name in (
+        "_create_vision_instance",
+        "_create_vision_instance_ouro",
+        "get_vision_instance",
+    ):
         src = inspect.getsource(getattr(mod.LlamaCppBackend, name))
         for forbidden in (
             "_all_instances",
@@ -194,27 +168,17 @@ def test_vision_instance_is_never_registered_as_a_pool_slot():
 
 
 def test_vision_instance_is_built_single_sequence():
-    """n_seq_max=1 is what makes the handler's hard-coded seq_id=0 SAFE rather
-    than dangerous — seq 0 becomes the only sequence it can reach."""
+    """n_seq_max=1 is what makes the private path's seq 0 SAFE rather than
+    dangerous — seq 0 becomes the only sequence it can reach. (Pinned in the
+    fork's branch until 2026-12-11; the context is ouro's sibling now.)"""
     import inspect
 
     from inference.backends import llama_cpp_backend as mod
 
     src = inspect.getsource(mod.LlamaCppBackend._create_vision_instance)
-    assert "n_seq_max = 1" in src or "n_seq_max=1" in src
-
-
-def test_only_generic_handler_receives_chat_format():
-    """The family handlers carry a fixed CHAT_FORMAT and raise TypeError on the
-    kwarg — passing it unconditionally broke every family handler at
-    construction (caught live 2026-08-12)."""
-    import inspect
-
-    from inference.backends import llama_cpp_backend as mod
-
-    src = inspect.getsource(mod.LlamaCppBackend._create_vision_instance)
-    assert "GenericMTMDChatHandler" in src, "the chat_format guard is gone"
-    assert 'handler_kwargs["chat_format"]' in src
+    assert "return self._create_vision_instance_ouro(primary, n_ctx)" in src
+    ouro = inspect.getsource(mod.LlamaCppBackend._create_vision_instance_ouro)
+    assert "primary.sibling(n_ctx=n_ctx, n_seq_max=1)" in ouro
 
 
 # ── vision must be INERT until called ─────────────────────────────────
@@ -263,7 +227,6 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
         make_config(
             model_extra={
                 "mmproj_path": "/nonexistent/mmproj.gguf",
-                "vision_handler": "qwen3vl",
                 "vision_n_ctx": 4096,
                 "vision_image_roots": ["/tmp"],
             }

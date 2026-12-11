@@ -1,4 +1,6 @@
-"""Muse-Glimmer raw-stream probe — what does the model ACTUALLY emit?
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Muse-Glimmer raw-stream probe — what does the model ACTUALLY emit?
 
 Every layer above the model has been eliminated by other means (framing is
 byte-exact against the published template, tools are not injected, stop tokens

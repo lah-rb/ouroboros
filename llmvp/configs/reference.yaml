@@ -405,7 +405,11 @@
 #       --packed /mnt/stream/<name>-pack3
 # It runs the tree's llama-completion and ouro_llama over the bundle at the
 # same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL. For another
-# streaming tree add --tree <tree> --bundle <its bundle>.
+# streaming tree add --bin-dir <tree>/build/bin --bundle <its bundle> (--tree
+# <tree>, the older spelling, still works). The same gate takes any GGUF
+# unstreamed (--model-set none --model <gguf>); it and --ppl-gate are the
+# binding's reference since the llama-cpp-python fork left LLMVP (2026-12-11;
+# see the llama.cpp binding block below).
 # State `swa_full: False`. llama.cpp's C default is TRUE (the tools default
 # it off), and full-size sliding-window caches do not fit beside the slots:
 # M5's first probe ran out of memory on exactly that.
@@ -434,7 +438,7 @@
 #   THIS model's pack; RAM_CACHE_GB (96) is the host footprint the KV
 #   preflight counts.
 #   cache_strategy: windowed_batched (SWA, with swa_full: false) or
-#   hybrid_batched (recurrent) · ctx_checkpoints: 0 · flow_kv_cache: false
+#   hybrid_batched (recurrent) · flow_kv_cache: false
 #   max_concurrent_requests: 1 · app.backend_timeout ≥ 1800
 # • n_ctx, graphql.max_tokens and generation.max_tokens_default MOVE
 #   TOGETHER. Ouroboros reserves 8,192 tokens of every turn for output: at
@@ -450,8 +454,8 @@
 #   offload. Read `🧮 KV preflight … OK` at boot; before the fix it refused
 #   MiMo at 557 GB.
 # • A streamed model HOLDS BOTH CARDS: nothing else may run on the GPUs.
-#   One bundle per process, so there is no swap_model to or from fork
-#   configs.
+#   One bundle per process, so there is no swap_model to or from a config
+#   on another bundle.
 #
 # ── S6. MEASURE (in place of step 6's --probe-context) ───────────────
 #   .venv/bin/python llmvp.py --slot-sweep --config <cfg> --slots S \
@@ -491,11 +495,11 @@
 #
 # ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
 #   .venv/bin/python llmvp.py --parity --config <cfg> \
-#       --bundle moe-stream --only ouro
-# Stateless, two efforts (the legacy "low" and "high": 10 and 75), a
-# three-turn session, snapshot, flow,
-# rebuild; grammar and vision as the model warrants (a GBNF answer degenerated
-# on MiMo).
+#       --bundle moe-stream-ds41 --only
+# Stateless, three efforts (0, 50, 100), a three-turn session, snapshot, flow,
+# a needle, rebuild; grammar and vision as the model warrants (a GBNF answer
+# degenerated on MiMo). (--only runs the one bundle; "--only ouro", the
+# spelling from before 2026-12-11, still does.)
 # Then one long reasoning completion watched live with
 #   ouroboros.py llmvp peek --follow
 # Thinking and answer must both be non-empty (step 3b), and the speed should
@@ -672,12 +676,8 @@ model:
   # 22.59x across the fleet), so a config without this is guarded against an
   # estimate rather than a fact. Written by `--probe-context`.
   kv_bytes_per_token_measured: 71680
-  # [O] Type: int — host-RAM context checkpoints the binding keeps for
-  # "hybrid" models (recurrent/hybrid memory, or SWA without swa_full): one
-  # state copy per 4,096 prefill tokens, up to this many retained across
-  # requests. 0 disables the cache — for stateless workloads on a small-RAM
-  # host (gemma-4-12b-3060). Default: unset = the binding's 16.
-  ctx_checkpoints: 16
+  # (ctx_checkpoints, the fork's host-RAM hybrid checkpoints, went with the
+  # llama-cpp-python fork on 2026-12-11; a config stating it is refused.)
   # [O] Type: int — an n_ctx OBSERVED to load AND decode on this machine; the
   # preflight honours it over its own arithmetic. Bound to the weights it was
   # measured against (below) so a requant invalidates it rather than silently
@@ -787,16 +787,31 @@ model:
   #                                          #     Measure it per machine: llmvp.py --draft-scheme
 
   # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
-  # [O] Which binding loads the model. "ouro": LLMVP's own bindings
+  # [O] The binding that loads the model: "ouro", LLMVP's own bindings
   # (llmvp/ouro_llama), a C shim built against one llama.cpp tree into a bundle
-  # under ~/llmvp_backends/ (llmvp.py --build-bundle). "fork": the
-  # JamePeng llama-cpp-python fork. Unset = "auto" (the default since
-  # 2026-12-09; it was "fork"): ouro wherever ouro serves the config, the fork
-  # where it does not, and the boot log says which and why ("🧩 llama.cpp
-  # binding: ..."). (Pool mode, which ouro never served, was removed on
-  # 2026-12-11.) Vision: batched vision and the dedicated (private, renderer-driven) path both work on
-  # ouro; `vision_path: handler` (the fork's chat handler) is fork-only. One
-  # binding per process.
+  # under ~/llmvp_backends/ (llmvp.py --build-bundle). The only binding since
+  # 2026-12-11: "fork" (the JamePeng llama-cpp-python fork) was removed that
+  # day and a config naming it is refused with one line, as are
+  # `vision_path: handler`, `vision_handler` and `ctx_checkpoints`, which went
+  # with it (dev/llama_bindings/RESULTS.md). Unset = "auto" = ouro; the boot
+  # log names the bundle ("🧩 llama.cpp binding: ouro_llama, bundle ...").
+  #
+  # THE BINDING'S GATES, before a new bundle serves (a new llama.cpp tree, a
+  # shim change, a rebuild on another toolchain). The fork was their
+  # reference until 2026-12-11; now (dev/llama_bindings/RESULTS.md):
+  #   (a') the binding is faithful to its tree. Build the tree's tools first
+  #        (a bundle build makes libraries only):
+  #          cmake --build <tree>/build --target llama-perplexity llama-completion
+  #        then .venv/bin/python llmvp.py --ppl-gate --bundle <new> (every
+  #        printed perplexity digit and llama_context: setting equal to the
+  #        tree's llama-perplexity), .venv/bin/python llmvp.py --stream-gate
+  #        --model-set none --model <gguf> --bundle <new> (greedy text identical
+  #        to its llama-completion), and python ../dev/llama_bindings/
+  #        neutrality.py --bundle <new> (memory ops self-consistent);
+  #   (b') LLMVP on it: .venv/bin/python llmvp.py --parity --config <cfg>
+  #        --bundle <new> --against-bundle <trusted> --no-judge: byte-identical
+  #        on the same tree, a functional gate (nothing fails, no pressure, no
+  #        refusals, the needle found) across trees.
   #
   # The bundle: `ouro_bundle`, else $OURO_LLAMA_BUNDLE, else the MACHINE'S
   # DEFAULT, ~/llmvp_backends/default, a symlink to one bundle beside it
@@ -804,12 +819,12 @@ model:
   # only when it needs one tree (the streaming configs); every other config
   # follows the pointer, so swapping a machine's llama.cpp is one command and
   # no config edit. The boot line names the bundle, its tree and its commit.
-  # llama_backend: auto                      # [O] auto | ouro | fork, default auto
+  # llama_backend: auto                      # [O] auto | ouro, default auto (= ouro)
   # ouro_bundle: moe-stream-ds41             # [O] bundle name or path; default: see above
   #
   # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
   # ~/build/moe_stream/llama.cpp) loads routed experts from disk into a per-layer cache
-  # on the cards. Ouro only; refused on the fork. See configs/mimo-v2.6-pro, and the
+  # on the cards. See configs/mimo-v2.6-pro, and the
   # streamed-model procedure (steps S1–S9) at the top of this file.
   # moe_stream: false                        # [O] bool; stream the routed experts
   # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
@@ -916,38 +931,23 @@ model:
   #
   # COSTS NO SECOND WEIGHT LOAD. mtmd binds the llama_model, not a context, so
   # the projector attaches to weights already resident (muse: 1.40GB beside
-  # 19.65GB). It DOES cost a private single-sequence context.
-  #
-  # THAT PRIVATE CONTEXT IS NOT OPTIONAL. MTMDChatHandler is hard-coded to
-  # seq_id=0 and calls memory_clear(True) on a prefix mismatch — on a POOLED
-  # instance that clears every sequence, destroying SEQ_STATIC, the flow band,
-  # the snapshot band and each pinned reasoning head, after which the text path
-  # keeps running and silently produces wrong output. The vision instance is
-  # therefore never a pool slot; n_seq_max=1 makes the handler's assumption
-  # true rather than dangerous.
+  # 19.65GB). It DOES cost a private single-sequence context (n_seq_max 1),
+  # apart from the context the text path's heads and seats live in.
   #
   # [O] Type: path — the multimodal projector beside the model.
   # Default: unset (no vision)
   mmproj_path: /path/to/mmproj-F16.gguf
-  # [O] Type: str — which llama-cpp-python MTMD handler renders the prompt.
-  # Unset resolves from `family` (as formats/registry.py resolves a renderer),
-  # falling back to GenericMTMDChatHandler. Name one when the family default is
-  # wrong: family handlers pin the model's own BOS/EOS/image tokens where
-  # Generic only infers a template — the leading explanation for
-  # qwen3.6-35b-a3 returning ZERO tokens under Generic in the 2026-08-11
-  # bake-off while the upstream CLI drove it fine.
-  # Accepts a short name (generic|qwen3vl|step3vl|gemma4|glm41v|glm46v|
-  # paddleocr|minicpm|llava15|llava16|moondream) or the class name.
-  # Default: unset (auto by family)
-  vision_handler: qwen3vl
-  # [O] Type: "auto"|"private"|"handler" — which path serves vision when the
-  # batched engine does not (2026-10-06). auto/private: the RENDERER-DRIVEN
-  # private path — the repo's own family prompt (reasoning heads, forced or
-  # open content channel, gemma's pre-closed thought), media installed
-  # through the instance's mtmd context, LLMVP's generate loop and the shared
-  # answer finisher — with the mtmd handler as its fallback. handler: the
-  # mtmd handler only (its GGUF chat template and decode loop); paddle keeps
-  # it until an A/B on real crops. Default: auto
+  # (vision_handler, the fork's MTMD chat handler choice, went with the
+  # llama-cpp-python fork on 2026-12-11; a config stating it is refused.)
+  # [O] Type: "auto"|"private" — which path serves vision when the batched
+  # engine does not (2026-10-06): the RENDERER-DRIVEN private path — the
+  # repo's own family prompt (reasoning heads, forced or open content
+  # channel, gemma's pre-closed thought), media installed through the
+  # instance's mtmd context, LLMVP's generate loop and the shared answer
+  # finisher. The two names are the same path; a failure there is the
+  # request's error. "handler" (the fork's mtmd chat handler, and the
+  # private path's fallback) went with the fork on 2026-12-11 and is refused.
+  # Default: auto
   vision_path: auto
   # [O] Type: int — window for the vision context. The 8192 default is a
   # CONSERVATIVE INTAKE VALUE, not a recommendation: it is enough for one
@@ -970,11 +970,11 @@ model:
   # for a workload that fans out: PaddleOCR fires region crops concurrently
   # and its subprocess path was MEASURED to saturate at 4 (2026-08-12), so a
   # 1-wide pool serves those crops strictly serially.
-  # WIDTH IS CONTEXTS, NOT SEQUENCES, and that is the safety argument:
-  # MTMDChatHandler is written against seq 0 and keeps its token ledger on the
-  # Llama object (n_tokens, input_ids), so N sequences in ONE context would
-  # race on that ledger whatever seq id the eval was handed. N contexts each
-  # holding one sequence keeps every handler assumption true by construction.
+  # WIDTH IS CONTEXTS, NOT SEQUENCES, and that is the safety argument: the
+  # private path works on seq 0 and keeps its token ledger on the Llama
+  # object (n_tokens, input_ids), so N sequences in ONE context would race on
+  # that ledger whatever seq id the eval was handed. N contexts each holding
+  # one sequence keeps that assumption true by construction.
   # Weights are shared (the projector binds the MODEL), so the cost is KV
   # only: vision_n_ctx x kv_bytes_per_token x width. Paddle at 32768 is
   # 0.56 GB per context. Default: 1

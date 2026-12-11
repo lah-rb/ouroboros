@@ -1,12 +1,13 @@
-"""The slice of the llama-cpp-python fork's ``Llama`` that LLMVP's batched path uses, on ouro_llama (PLAN.md, M3).
+"""LLMVP's ``Llama``, on ouro_llama (PLAN.md, M3): the slice of the llama-cpp-python fork's ``Llama`` that LLMVP used.
 
 LLMVP's batched backend holds one primary ``Llama`` and reaches through it: ``_ctx`` (decode, memory ops, logits,
 per-sequence state), ``_model`` (vocab, tokenize, n_vocab()), ``_batch``, ``eval()`` (persona and reasoning heads
-are pinned with it), the token ledger (``n_tokens``, ``input_ids``, ``scores``) and a few sizes. ``OuroLlama`` is
-that slice as our own code: the fork's method names on ouro's Model / Context / Batch, and a port of ``eval()``
-(chunking by n_batch, halving on "no KV slot", the context shift, the ledger). Pool mode (``Llama.generate``,
-chat handlers, n-gram drafts, hybrid checkpoint caches) is not here: the operator dropped those paths, and pool
-configs stay on the fork.
+are pinned with it), the token ledger (``n_tokens``, ``input_ids``, ``scores``) and a few sizes; the private vision
+path adds ``sibling()`` and ``generate()``. ``OuroLlama`` is that slice as our own code: the fork's method names on
+ouro's Model / Context / Batch (LLMVP was written against them), and a port of ``eval()`` (chunking by n_batch,
+halving on "no KV slot", the context shift, the ledger). The fork itself was removed from LLMVP on 2026-12-11
+(dev/llama_bindings/RESULTS.md), and with it pool mode, chat handlers, n-gram drafts and hybrid checkpoint caches,
+none of which is here.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
-from ._lib import OuroError, load, loaded
+from ._lib import load, loaded
 from .core import Batch, Context, DecodeAbort, Model
 
 _SPLIT = {0: "none", 1: "layer", 2: "row", 3: "tensor"}
@@ -262,8 +263,9 @@ def _fork_kwargs_to_options(kw: dict) -> tuple[dict, dict]:
 class OuroLlama:
     """The batched path's slice of the fork's Llama, on ouro_llama.
 
-    Accepts the keyword arguments LLMVP passes the fork. Rejected: a draft model (n-gram speculation was dropped)
-    and hybrid checkpoints (``ctx_checkpoints`` > 0; LLMVP passes 0 and rolls back with turn_checkpoint.py).
+    Accepts the keyword arguments LLMVP passes; any other is refused (TypeError). Since 2026-12-11 that includes
+    the fork's ``draft_model`` (n-gram speculation), ``ctx_checkpoints`` (its hybrid checkpoint cache) and
+    ``logits_all``, which LLMVP no longer passes.
     """
 
     _ACCEPTED = {
@@ -305,10 +307,7 @@ class OuroLlama:
         "type_v",
         "seed",
         "verbose",
-        "ctx_checkpoints",
-        "draft_model",
         "n_keep",
-        "logits_all",
         "moe_stream",
         "moe_stream_slots",
         "moe_stream_io_threads",
@@ -320,18 +319,6 @@ class OuroLlama:
         if unknown:
             raise TypeError(f"OuroLlama: unsupported keyword argument(s) {unknown}")
         load(bundle)
-        if kw.get("draft_model") is not None:
-            raise OuroError(
-                "ouro_llama: draft_model (n-gram speculation) is not supported; it was dropped"
-            )
-        if int(kw.get("ctx_checkpoints") or 0) > 0:
-            raise OuroError(
-                "ouro_llama: ctx_checkpoints > 0 (the fork's hybrid checkpoint cache) is not ported"
-            )
-        if kw.get("logits_all"):
-            raise OuroError(
-                "ouro_llama: logits_all is not supported (the batched path reads rows by index)"
-            )
         self.model_path = str(model_path)
         self.verbose = bool(kw.get("verbose", False))
         self._seed = (

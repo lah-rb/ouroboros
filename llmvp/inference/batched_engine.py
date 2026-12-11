@@ -668,7 +668,7 @@ class BatchedEngine:
         self.h_flow_hits = 0
         self.h_flow_evicts = 0
         self._capture_dir = capture_dir
-        # Injectable llama_cpp touchpoints (unit tests run without the
+        # Injectable binding touchpoints (unit tests run without the
         # native lib; production uses the defaults below).
         self._sampler_factory = sampler_factory or self._default_sampler_factory
         self._is_eog = is_eog or self._default_is_eog

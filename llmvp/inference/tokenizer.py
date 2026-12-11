@@ -104,7 +104,7 @@ def get_cached_tokenizer(config: Optional[Any] = None) -> Any:
     keyed by their own model path.
 
     Returns:
-        Tokenizer instance (llama_cpp.Llama or transformers.AutoTokenizer)
+        Tokenizer instance (ouro_llama's compat Llama or transformers.AutoTokenizer)
     """
     active = get_config()
     cfg = config if config is not None else active
@@ -199,7 +199,7 @@ def tokenize_text(
     Tokenize text using the provided tokenizer.
 
     Args:
-        tokenizer: Tokenizer instance (llama_cpp.Llama or transformers tokenizer)
+        tokenizer: Tokenizer instance (ouro_llama's compat Llama or transformers tokenizer)
         text: Text to tokenize
         add_bos: If True, prepend the BOS token. Should be True when
                  tokenizing the static prefix (system prompt) since

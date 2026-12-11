@@ -14,11 +14,12 @@ Output is one JSON line per cycle plus a summary: errors by kind, latency percen
 failures, drift within --max-drift-mb-h.
 
 Two ways to drive it:
-  --url      a live server (launched by the operator's usual means, running `model.llama_backend: ouro`)
-  --config   LLMVP's backend IN PROCESS (as llmvp/onboarding/parity.py loads it), the binding chosen by --binding; nothing global
-             is touched (no active_config pointer, no port), and RSS / VRAM are this process's own
+  --url      a live server (launched by the operator's usual means)
+  --config   LLMVP's backend IN PROCESS (as llmvp/onboarding/parity.py loads it), on --bundle (default: the machine's
+             default bundle; ouro_llama only since 2026-12-11, when the fork and the --binding switch left LLMVP);
+             nothing global is touched (no active_config pointer, no port), and RSS / VRAM are this process's own
 
-    python dev/llama_bindings/m4_soak.py --config muse-glimmer-30b-cuda --binding ouro --hours 2 --out DIR
+    python dev/llama_bindings/m4_soak.py --config muse-glimmer-30b-cuda --hours 2 --out DIR
     python dev/llama_bindings/m4_soak.py --url http://127.0.0.1:8018/graphql --hours 2 --pid 12345 --out DIR
 """
 
@@ -110,7 +111,7 @@ def vision(url, image: Path, max_tokens):
 class InProcess:
     """The GraphQL calls' in-process twins over LLMVP's own entry points (core.inference, SessionManager)."""
 
-    def __init__(self, config: str, binding: str, bundle: str):
+    def __init__(self, config: str, bundle: str | None):
         import asyncio
         import logging
         import os
@@ -122,8 +123,7 @@ class InProcess:
 
         raw, _b, _o = _resolve_raw_config(Path(resolve_config_path(config)).resolve(), logging.getLogger("soak"),
                                           apply_n_ctx=True)
-        raw["model"]["llama_backend"] = binding
-        if binding == "ouro":
+        if bundle:
             raw["model"]["ouro_bundle"] = bundle
         raw["logging"] = {"enabled": False}
         set_config(Config(**raw))
@@ -206,8 +206,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="")
     ap.add_argument("--config", default="", help="in process: LLMVP's backend on this config")
-    ap.add_argument("--binding", default="ouro", choices=["fork", "ouro"])
-    ap.add_argument("--bundle", default="fork-b11372")
+    ap.add_argument("--bundle", help="in process: the bundle (default: the machine's default bundle)")
     ap.add_argument("--hours", type=float, default=1.0)
     ap.add_argument("--streams", type=int, default=4)
     ap.add_argument("--max-tokens", type=int, default=200)
@@ -225,7 +224,7 @@ def main() -> None:
     if a.config:
         import os
 
-        ip = InProcess(a.config, a.binding, a.bundle)
+        ip = InProcess(a.config, a.bundle)
         a.pid = os.getpid()
         do_completion = lambda u, *r: ip.completion(*r)  # noqa: E731
         do_session = lambda u, *r: ip.session(*r)  # noqa: E731

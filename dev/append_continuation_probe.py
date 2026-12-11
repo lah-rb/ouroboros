@@ -30,6 +30,9 @@ text. The probe FAILS LOUDLY if the two arms diverge in output — that is the
 correctness question, and a speed win that changes answers is not a win.
 
     llmvp/.venv/bin/python dev/append_continuation_probe.py [n_turns]
+
+Ported to ouro_llama on 2026-12-11 (the llama-cpp-python fork left LLMVP): the compat Llama on the machine's
+default bundle ($OURO_LLAMA_BUNDLE to name another), with the fork's names; nothing else changed.
 """
 
 import sys
@@ -39,7 +42,7 @@ from pathlib import Path
 LLMVP = Path(__file__).resolve().parent.parent / "llmvp"
 sys.path.insert(0, str(LLMVP))
 
-from llama_cpp import Llama  # noqa: E402
+from ouro_llama.compat import OuroLlama as Llama  # noqa: E402
 from formats.registry import get_renderer  # noqa: E402
 from formats.renderer import join_segments  # noqa: E402
 

@@ -10,7 +10,6 @@ Private vision contexts share the primary's weights. (Pool decode mode
 
 import asyncio
 import contextlib
-import ctypes
 import dataclasses
 import logging
 from core.config import resolve_working_seats
@@ -52,12 +51,6 @@ log = logging.getLogger("llm-mvp")
 SEQ_WORKING = 0
 
 
-# The binding's automatic hybrid checkpoint FIFO (Llama(ctx_checkpoints=...)).
-# Zero disables every save site — see the comment at the Llama() call in
-# _create_primary_instance for why nothing here would ever read them.
-_FORK_CTX_CHECKPOINTS = 0
-
-
 @dataclasses.dataclass
 class InstanceMeta:
     """Per-instance lifecycle metadata for LRU reaping and health output."""
@@ -74,10 +67,10 @@ class InstanceMeta:
 # status 5 (Insufficient Memory)` and the sticky-latch notice `backend is in
 # error state from a previous command buffer failure` that explain every
 # llama_decode -3. Forward native logs into our logger instead so production
-# is never blind to the first failure of an episode. Module-level refs keep
-# the ctypes callback alive (GC'd callbacks segfault the C side).
+# is never blind to the first failure of an episode (ouro_llama's set_log
+# keeps its own C callback alive; the ref here marks it installed).
 _GGML_LOG_LEVELS = {2: logging.INFO, 3: logging.WARNING, 4: logging.ERROR}
-_ggml_log_cb = None  # ctypes CFUNCTYPE ref — MUST outlive the process
+_ggml_log_cb = None  # the installed callback: once per process
 _ggml_line_buf: dict = {"buf": ""}
 
 # Fraction of physical memory a KV+weights allocation may claim.
@@ -136,9 +129,7 @@ def _install_ggml_log_forwarding() -> None:
     global _ggml_log_cb
     if _ggml_log_cb is not None:
         return  # once per process
-    import ctypes
-
-    from inference.llama_compat import binding_note, is_ouro
+    from inference.llama_compat import binding_note
 
     note = binding_note()
     note = f"; {note}" if note else ""
@@ -161,37 +152,26 @@ def _install_ggml_log_forwarding() -> None:
         except Exception:  # noqa: BLE001 — a log hook must never throw into C
             pass
 
-    if is_ouro():
-        from inference.llama_compat import ouro_module
+    from inference.llama_compat import ouro_module
 
-        _ggml_log_cb = _cb
-        bundle = ouro_module().loaded()
-        bundle.set_log(
-            lambda level, text: _cb(level, text.encode("utf-8", errors="replace"), None)
-        )
-        log.info("🔎 ggml native log forwarding installed (ouro_llama)")
-        # Which llama.cpp this process runs: a config that names no bundle
-        # takes the machine's default, so the answer is not in the config.
-        man = getattr(bundle, "manifest", None) or {}
-        log.info(
-            "🧩 llama.cpp binding: ouro_llama, bundle %s (%s @ %s, built %s%s)",
-            getattr(getattr(bundle, "path", None), "name", "?"),
-            man.get("tree", "?"),
-            str(man.get("commit", "?"))[:12],
-            man.get("built", "?"),
-            note,
-        )
-        return
-    import llama_cpp
-
-    _ggml_log_cb = llama_cpp.ggml_log_callback(_cb)
-    llama_cpp.llama_log_set(_ggml_log_cb, ctypes.c_void_p(0))
-    log.info("🔎 ggml native log forwarding installed (llama_log_set)")
+    _ggml_log_cb = _cb
+    bundle = ouro_module().loaded()
+    bundle.set_log(
+        lambda level, text: _cb(level, text.encode("utf-8", errors="replace"), None)
+    )
+    log.info("🔎 ggml native log forwarding installed (ouro_llama)")
+    # Which llama.cpp this process runs: a config that names no bundle
+    # takes the machine's default, so the answer is not in the config.
+    man = getattr(bundle, "manifest", None) or {}
     log.info(
-        "🧩 llama.cpp binding: the llama-cpp-python fork %s (model.llama_backend fork%s)",
-        getattr(llama_cpp, "__version__", "?"),
+        "🧩 llama.cpp binding: ouro_llama, bundle %s (%s @ %s, built %s%s)",
+        getattr(getattr(bundle, "path", None), "name", "?"),
+        man.get("tree", "?"),
+        str(man.get("commit", "?"))[:12],
+        man.get("built", "?"),
         note,
     )
+    return
 
 
 def _pool_cells(allocation: int, seq_window: int) -> int:
@@ -205,8 +185,8 @@ def _pool_cells(allocation: int, seq_window: int) -> int:
 
 class LlamaCppBackend(BaseBackend):
     """
-    Llama.cpp backend implementation (the ouro_llama bindings, or the
-    llama-cpp-python fork until it is dropped).
+    Llama.cpp backend implementation, on the ouro_llama bindings (the
+    llama-cpp-python fork it also ran on went on 2026-12-11).
 
     One primary ``Llama`` instance loads the model weights and owns the
     ONE context the batched decode engine runs every seat on (ONE
@@ -616,7 +596,7 @@ class LlamaCppBackend(BaseBackend):
         )
 
     def _get_llama_class(self):
-        """Lazy import Llama class: the fork's, or ouro_llama's compat Llama (model.llama_backend)."""
+        """Lazy import Llama class: ouro_llama's compat Llama."""
         if self._llama_module is None:
             from inference.llama_compat import llama_class
 
@@ -759,21 +739,9 @@ class LlamaCppBackend(BaseBackend):
                 if getattr(self.config.model, "n_ubatch", None)
                 else {}
             ),
-            # (No draft_model: the n-gram draft went with pool mode, 2026-12-11.)
-            # The binding's own hybrid checkpoints OFF. On a hybrid/recurrent model
-            # (and on SWA without swa_full) it snapshots the recurrent state twice
-            # per generate (an N-1 split + the finally) and periodically inside
-            # long evals — ~113 MiB GPU->host each on qwen4exp, up to 16 retained
-            # (~1.8 GiB of unified memory per instance). Nothing here consumes
-            # them: every generate passes reset=False, which bypasses the
-            # binding's prefix-match restore, and draft models are skipped on
-            # hybrids.
-            # ONE source for the value (_ctx_checkpoints): the 2026-10-04 merge
-            # kept this default AND the config knob's **kwargs, so every config
-            # that set the knob (all three 3060 text configs) died in Llama()
-            # with "got multiple values for keyword argument" and the box could
-            # swap to nothing but paddle.
-            ctx_checkpoints=self._ctx_checkpoints(),
+            # (No draft_model: the n-gram draft went with pool mode, 2026-12-11.
+            # No ctx_checkpoints: the fork's hybrid checkpoint FIFO, always 0
+            # here, went with the fork on 2026-12-11.)
             # RoPE/YaRN overrides — omitted entirely unless a config sets them,
             # so the default path is byte-identical to before this existed.
             **self._rope_kwargs(),
@@ -810,17 +778,6 @@ class LlamaCppBackend(BaseBackend):
         from inference.llama_compat import n_rs_seq
 
         return n_rs_seq(primary._ctx)  # binding-neutral; unaskable reads as no ring
-
-    def _ctx_checkpoints(self) -> int:
-        """The binding's hybrid checkpoint FIFO depth: the config's
-        ``ctx_checkpoints`` when set (core/config.py; the 3060 configs set 0
-        for the 10 GB VM's host RAM), else _FORK_CTX_CHECKPOINTS (0 —
-        nothing here reads them)."""
-        n = getattr(self.config.model, "ctx_checkpoints", None)
-        if n is None:
-            return _FORK_CTX_CHECKPOINTS
-        log.info("🧷 hybrid context checkpoints: %d (config)", int(n))
-        return int(n)
 
     # RoPE/YaRN params llama.cpp accepts. Each maps a config field of the same
     # name to the Llama() kwarg; unset (None) means "don't pass it", which
@@ -895,151 +852,33 @@ class LlamaCppBackend(BaseBackend):
     # ------------------------------------------------------------------
 
     def _create_vision_instance(self, primary: Any) -> Any:
-        """A private instance carrying the mtmd chat handler.
+        """A private single-sequence vision instance (_create_vision_instance_ouro).
 
-        WHY THIS IS NOT A POOL SLOT, AND MUST NEVER BECOME ONE.
-        ``MTMDChatHandler.__call__`` is hard-coded to ``seq_id=0`` and, on a
-        prefix mismatch, calls ``llama._ctx.memory_clear(True)`` — which clears
-        EVERY sequence, not just its own. On a pooled instance that single call
-        destroys SEQ_STATIC, the flow band, the snapshot band and every pinned
-        reasoning head, and the text path keeps running afterwards producing
-        wrong output with no error at all. Nothing downstream would catch it.
+        WHY THIS IS NOT A SEAT, AND MUST NEVER BECOME ONE. The private path
+        works on seq 0 and keeps its token ledger on the Llama object; a
+        context of its own with ``n_seq_max=1`` makes seq 0 the only sequence
+        it can reach, so nothing it does to its memory touches the batched
+        context's heads and seats.
 
-        Giving vision its own context with ``n_seq_max=1`` makes the handler's
-        assumption TRUE instead of dangerous: seq 0 is the only sequence it
-        can reach, and clearing it destroys nothing else.
-
-        Weights are shared with the primary (``model=primary._model``) — the
+        Weights are shared with the primary (``primary.sibling``) — the
         projector binds the MODEL, not a context (mtmd_init_from_file), so this
         costs one small context plus the mmproj, never a second weight load.
-
-        The handler is attached HERE and never to the primary: pool slots are
-        shallow copies of the primary (``_create_shared_instance``), which do
-        not reset ``chat_handler`` — it would be aliased into every slot with a
-        single-owner ``close()``.
+        (Until 2026-12-11 the fork built it here with its MTMD chat handler,
+        which was hard-coded to seq 0 and cleared EVERY sequence on a prefix
+        mismatch: the reason it never shared the text path's context.)
         """
         self._refuse_second_context_on_tensor_split("a vision context")
-        from inference.llama_compat import is_ouro
 
         mcfg = self.config.model
         n_ctx = int(getattr(mcfg, "vision_n_ctx", 8192) or 8192)
-        if is_ouro():
-            return self._create_vision_instance_ouro(primary, n_ctx)
-        from llama_cpp import internals
-
-        from inference.vision_handlers import load_handler_class
-
-        # SHALLOW CLONE, explicitly — NOT copy.copy. On builds where Llama
-        # defines __setstate__, copy.copy routes through the pickle reduce
-        # protocol and RELOADS THE MODEL FROM DISK before we ever overwrite
-        # the context: a second 19.6 GB weight upload that failed instantly
-        # on the 24 GB card (muse vision 500s, 2026-08-16) and silently
-        # doubled paddle's footprint per vision context. Unified-memory
-        # mmap made the same reload invisible on the M1. Everything this
-        # instance must own is overwritten right below; everything else —
-        # the model above all — is deliberately shared.
-        inst = object.__new__(type(primary))
-        inst.__dict__.update(primary.__dict__)
-        inst._stack = contextlib.ExitStack()
-
-        # Own params: our own window AND a single sequence.
-        params = type(primary.context_params).from_buffer_copy(primary.context_params)
-        params.n_ctx = n_ctx
-        params.n_seq_max = 1
-        inst.context_params = params
-
-        inst._ctx = internals.LlamaContext(
-            model=primary._model, params=params, verbose=False
-        )
-        inst._n_ctx = n_ctx
-        inst._n_ctx_seq = n_ctx
-        inst._persona_n_ctx = None
-        inst._batch = internals.LlamaBatch(
-            n_tokens=primary.n_batch, embd=0, n_seq_max=1, verbose=False
-        )
-        inst.input_ids = np.ndarray((n_ctx,), dtype=np.intc)
-        logits_rows = n_ctx if primary._logits_all else 1
-        inst.scores = np.ndarray((logits_rows, primary._n_vocab), dtype=np.single)
-        inst._candidates = internals.LlamaTokenDataArray(n_vocab=primary._n_vocab)
-        inst.n_tokens = 0
-        inst._mirostat_mu = ctypes.c_float(2.0 * 5.0)
-        inst._sampler = None
-        inst._sampling_ctx = None
-        inst.cache = None
-        inst._hybrid_cache_mgr = None
-        # Speculative decoding is off for vision: the draft model has no
-        # projector and the handler drives its own decode loop.
-        inst.draft_model = None
-
-        handler_cls = load_handler_class(
-            mcfg.family, getattr(mcfg, "vision_handler", None)
-        )
-        # ONLY Generic takes chat_format. The family handlers carry a fixed
-        # CHAT_FORMAT class attribute and REJECT the kwarg with a TypeError —
-        # their __init__ is (force_reasoning, add_vision_id, **kwargs) over a
-        # base of (mmproj_path, verbose, use_gpu, image_min/max_tokens).
-        # PLACEMENT. The handler's signature carries only use_gpu — a bool, no
-        # device index — so by default mtmd allocates on device 0 whatever
-        # main_gpu says. But clip.cpp consults MTMD_BACKEND_DEVICE via getenv
-        # at every mtmd_init_from_file and resolves it with
-        # ggml_backend_init_by_name, so exporting it around construction is
-        # per-model projector placement: paddle's projector can sit on CUDA1
-        # beside its weights while muse keeps the default. use_gpu false keeps
-        # the projector in host RAM. resident_models.footprint_by_device
-        # charges whichever device this selects.
-        handler_kwargs: dict = {
-            "mmproj_path": str(mcfg.mmproj_path),
-            "verbose": False,
-            "use_gpu": bool(getattr(mcfg, "vision_projector_gpu", True)),
-        }
-        if getattr(mcfg, "vision_image_max_tokens", None):
-            handler_kwargs["image_max_tokens"] = int(mcfg.vision_image_max_tokens)
-        if handler_cls.__name__ == "GenericMTMDChatHandler":
-            handler_kwargs["chat_format"] = None
-        proj_dev = getattr(mcfg, "vision_projector_device", None)
-        if proj_dev and handler_kwargs["use_gpu"]:
-            prior = os.environ.get("MTMD_BACKEND_DEVICE")
-            os.environ["MTMD_BACKEND_DEVICE"] = str(proj_dev)
-            try:
-                inst.chat_handler = handler_cls(**handler_kwargs)
-                # EAGER, AND INSIDE THE ENV SCOPE, because construction does
-                # not touch mtmd at all: _init_mtmd_context runs on the FIRST
-                # VISION REQUEST (it needs the Llama object), long after a
-                # construction-scoped env var is restored. The first version
-                # of this scoped only the constructor, and the projector
-                # landed on device 0 anyway — caught by per-process nvidia-smi
-                # attribution (+1.3 GB on CUDA0), not by any error. The init
-                # is guarded (`if self.mtmd_ctx is not None: return`), so the
-                # request-path call becomes a no-op. Eager also matches the
-                # governor, which charges the projector at admission rather
-                # than at first use.
-                init = getattr(inst.chat_handler, "_init_mtmd_context", None)
-                if callable(init):
-                    init(inst)
-            finally:
-                # Restore, never leak: the env var is process-wide and the
-                # NEXT model's projector must not inherit this one's device.
-                if prior is None:
-                    os.environ.pop("MTMD_BACKEND_DEVICE", None)
-                else:
-                    os.environ["MTMD_BACKEND_DEVICE"] = prior
-        else:
-            inst.chat_handler = handler_cls(**handler_kwargs)
-        log.info(
-            "👁  Vision instance ready — handler=%s n_ctx=%d mmproj=%s",
-            handler_cls.__name__,
-            n_ctx,
-            os.path.basename(str(mcfg.mmproj_path)),
-        )
-        return inst
+        return self._create_vision_instance_ouro(primary, n_ctx)
 
     def _create_vision_instance_ouro(self, primary: Any, n_ctx: int) -> Any:
         """The private vision instance on the ouro binding: a second context on the
         primary's weights (n_seq_max 1, vision_n_ctx) with its OWN mtmd context
-        (the projector binds the model), so the renderer-driven private path runs
-        exactly as it does on the fork, minus the fork's chat handler (which on
-        the fork only lends the private path its mtmd context, and is the
-        handler fallback; neither exists here)."""
+        (the projector binds the model), for the renderer-driven private path.
+        (The fork's chat handler, which lent that path its mtmd context and was
+        the handler fallback, went with the fork on 2026-12-11.)"""
         from inference.vision_batched import MtmdEncoder
 
         mcfg = self.config.model
@@ -1524,8 +1363,6 @@ class LlamaCppBackend(BaseBackend):
         then re-pin every head. Runs ON the decode thread (via the engine's
         rebuild hook) or with the engine paused (refresh) — never while a
         step is in flight."""
-        from inference.llama_compat import is_ouro
-
         primary = self._primary_instance
         started = time.perf_counter()
         # Memory black box (2026-08-03). The swarm kill died 2.5s into this
@@ -1548,48 +1385,10 @@ class LlamaCppBackend(BaseBackend):
                 self._spec.release_ctx()
             except Exception:  # noqa: BLE001
                 log.exception("⚠️ DFlash drafter release FAILED during rebuild")
-        if is_ouro():
-            # the compat Llama drops and rebuilds its context + batch from the same options
-            primary.rebuild_context()
-            if _memwatch is not None:
-                _memwatch.mark("allocated")
-        else:
-            from llama_cpp import internals
-
-            try:
-                if primary._ctx is not None:
-                    primary._ctx.close()
-            except Exception:
-                log.exception("⚠️ context close FAILED during batched rebuild")
-            try:
-                if primary._batch is not None:
-                    primary._batch.close()
-            except Exception:
-                log.exception("⚠️ batch close FAILED during batched rebuild")
-            if _memwatch is not None:
-                _memwatch.mark("closed")
-            primary._ctx = internals.LlamaContext(
-                model=primary._model, params=primary.context_params, verbose=False
-            )
-            primary._batch = internals.LlamaBatch(
-                n_tokens=primary.n_batch,
-                embd=0,
-                n_seq_max=primary.context_params.n_seq_max,
-                verbose=False,
-            )
-            if _memwatch is not None:
-                _memwatch.mark("allocated")
-            primary.input_ids = np.ndarray((primary._n_ctx,), dtype=np.intc)
-            logits_rows = primary._n_ctx if primary._logits_all else 1
-            primary.scores = np.ndarray(
-                (logits_rows, primary._n_vocab), dtype=np.single
-            )
-            primary._candidates = internals.LlamaTokenDataArray(
-                n_vocab=primary._n_vocab
-            )
-            primary.n_tokens = 0
-            primary._sampler = None
-            primary._sampling_ctx = None
+        # the compat Llama drops and rebuilds its context + batch from the same options
+        primary.rebuild_context()
+        if _memwatch is not None:
+            _memwatch.mark("allocated")
         if self._spec is not None:
             try:
                 self._spec.create_ctx(primary._ctx)
@@ -2332,16 +2131,15 @@ class LlamaCppBackend(BaseBackend):
     @staticmethod
     def _context_kv_unified(inst: Any) -> Optional[bool]:
         """Whether ``inst``'s context was BUILT with kv_unified, when it can
-        say: ouro's compat keeps the options dict, the fork the ctypes params
-        struct. None when it cannot tell (test doubles)."""
+        say: ouro's compat keeps the options dict. None when it cannot tell
+        (test doubles)."""
         params = getattr(inst, "context_params", None)
         if params is None:
             return None
         opts = getattr(params, "options", None)
         if isinstance(opts, dict):
             return bool(opts["kv_unified"]) if "kv_unified" in opts else None
-        val = getattr(params, "kv_unified", None)
-        return val if isinstance(val, bool) else None
+        return None
 
     def _reasoning_graft_refusal(self, inst: Any = None) -> Optional[str]:
         """Why this boot cannot build reasoning heads as SHORT-WINDOW GRAFTS
@@ -3235,22 +3033,14 @@ class LlamaCppBackend(BaseBackend):
         pool_size = len(self._all_instances)
 
         # Free the vision instance FIRST — it holds a context over the shared
-        # model plus an mtmd context of its own, and the primary's close() will
-        # not free the handler because the handler lives here, not there.
-        # EVERY vision context, not just the first. Each pool member owns its
-        # own mtmd_ctx and its own llama_context; freeing only _vision_instance
-        # would strand the rest — wired GPU memory with no handle left, which
-        # is the leak class the factory's teardown latch exists for.
+        # model. EVERY vision context, not just the first: freeing only
+        # _vision_instance would strand the rest — wired GPU memory with no
+        # handle left, which is the leak class the factory's teardown latch
+        # exists for. (Until 2026-12-11 each also held the fork's chat
+        # handler, closed here.)
         for vinst in self._vision_instances or (
             [self._vision_instance] if self._vision_instance is not None else []
         ):
-            handler = getattr(vinst, "chat_handler", None)
-            if handler is not None:
-                try:
-                    handler.close()  # frees mtmd_ctx
-                except Exception as exc:  # noqa: BLE001 — teardown must finish
-                    log.warning(f"⚠️ Error closing vision handler: {exc}")
-                vinst.chat_handler = None
             self._close_shared_context(vinst)
         self._vision_instances = []
         self._vision_pool = None
@@ -3915,9 +3705,6 @@ class LlamaCppBackend(BaseBackend):
                     with contextlib.suppress(Exception):
                         obj.close()
                     setattr(inst, attr, None)
-            # Hybrid checkpoint manager references ctx — clear before
-            # closing the context to avoid dangling pointers.
-            inst._hybrid_cache_mgr = None
             if inst._ctx is not None:
                 inst._ctx.close()
                 inst._ctx = None

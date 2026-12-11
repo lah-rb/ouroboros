@@ -96,10 +96,15 @@ def _archived(path) -> bool:
     return (C.CONFIGS_DIR / "archive") in path.parents
 
 
-#: How a pool-mode removal reads (core/config.py: pool_mode_refusals,
-#: removed_pool_key_message, REMOVED_CACHE_STRATEGIES), 2026-12-11.
+#: How a pool-mode removal reads (core/config.py: removed_refusals,
+#: removed_key_message, REMOVED_CACHE_STRATEGIES), 2026-12-11.
 _POOL_REFUSAL = re.compile(
     r"decode_mode 'pool' was removed \(2026-12-11\)|went with pool mode on 2026-12-11"
+)
+#: How a removal that went with the llama-cpp-python fork reads (2026-12-11).
+_FORK_REFUSAL = re.compile(
+    r"(llama_backend 'fork'|vision_path 'handler') was removed \(2026-12-11\)"
+    r"|went with the llama-cpp-python fork on 2026-12-11"
 )
 
 
@@ -125,15 +130,18 @@ def test_every_config_loads_strictly_through_the_real_loader(path):
     """The whole catalog through the loader's own steps (the extends chain,
     the redirect, the cache_strategy expansion) and the strict models. A
     stale key anywhere fails here, naming the config. archive/ holds records
-    kept as they ran: one either loads, or is refused BY NAME for pool mode
-    (removed 2026-12-11: its value, a pool-only key, or a pool strategy)."""
+    kept as they ran: one either loads, or is refused BY NAME for what was
+    removed on 2026-12-11 (pool mode: its value, a pool-only key, or a pool
+    strategy; the fork: its value, or a key that went with it)."""
     if not _archived(path):
         _load(path)
         return
     try:
         _load(path)
     except ValueError as exc:
-        assert _POOL_REFUSAL.search(str(exc)), str(exc)
+        assert _POOL_REFUSAL.search(str(exc)) or _FORK_REFUSAL.search(str(exc)), str(
+            exc
+        )
 
 
 def _was_pool(path) -> bool:
@@ -179,7 +187,7 @@ def test_each_removed_pool_key_is_refused_with_its_line(section, key):
         raw = _raw(**{section: {key: None}})
         where = f"{section}.{key}"
     equivalent = C.REMOVED_POOL_KEYS[(section, key)]
-    expected = C.removed_pool_key_message(where, equivalent)
+    expected = C.removed_key_message(where, equivalent)
     with pytest.raises(ValidationError) as err:
         Config(**raw)
     assert expected in str(err.value)
@@ -224,6 +232,41 @@ def test_the_retired_system_prompt_key_is_refused():
     """The key six config files carried while no code read it."""
     with pytest.raises(ValidationError, match="system_prompt"):
         Config(**_raw(prompt={"system_prompt": "You are a helpful assistant."}))
+
+
+@pytest.mark.parametrize("section,key", sorted(C.REMOVED_FORK_KEYS))
+def test_each_key_that_went_with_the_fork_is_refused_with_its_line(section, key):
+    """The same mechanism for the llama-cpp-python fork (removed 2026-12-11):
+    vision_handler and ctx_checkpoints, one line each."""
+    equivalent = C.REMOVED_FORK_KEYS[(section, key)]
+    expected = C.removed_key_message(f"{section}.{key}", equivalent, "fork")
+    with pytest.raises(ValidationError) as err:
+        Config(**_raw(**{section: {key: None}}))
+    assert expected in str(err.value)
+    assert "went with the llama-cpp-python fork on 2026-12-11" in expected
+    if equivalent:
+        assert f"the ouro_llama equivalent is {equivalent}" in expected
+
+
+@pytest.mark.parametrize("section,key,value", sorted(C.REMOVED_VALUES))
+def test_each_removed_value_is_refused_with_its_line(section, key, value):
+    """A key that stays with a value that went (decode_mode 'pool',
+    llama_backend 'fork', vision_path 'handler'): one dated line, naming what
+    to use instead."""
+    expected = C.removed_value_message(key, value)
+    assert expected and f"{key} {value!r} was removed (2026-12-11); use " in expected
+    with pytest.raises(ValidationError) as err:
+        Config(**_raw(**{section: {key: value}}))
+    assert expected in str(err.value)
+    assert C.removed_value_message(key, "auto") is None
+
+
+def test_the_archive_holds_a_record_refused_for_the_fork():
+    """archive/mimo-v2.6-flash states ctx_checkpoints: 0 (a batched record):
+    the fork's refusal, not a pool one, and not a load."""
+    path = C.CONFIGS_DIR / "archive" / "mimo-v2.6-flash" / "mimo-v2.6-flash.yaml"
+    with pytest.raises(ValueError, match=_FORK_REFUSAL):
+        _load(path)
 
 
 def test_documentation_keys_are_not_configuration():

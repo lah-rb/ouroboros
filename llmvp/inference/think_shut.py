@@ -84,7 +84,7 @@ class ThinkShut:
 class ThinkShutSampler:
     """Ban ``close_token_id`` while the stream has no thought open.
 
-    Thin composition over llama_cpp's CustomSampler (imported lazily so the
+    Thin composition over the binding's CustomSampler (imported lazily so the
     module stays importable without the binding, e.g. in unit tests that
     drive ``_apply``/``_accept`` directly).
     """
@@ -120,7 +120,7 @@ class ThinkShutSampler:
         self.state.reset()
 
     def as_custom_sampler(self):
-        """The llama_cpp CustomSampler wrapping this instance's callbacks."""
+        """The binding's CustomSampler wrapping this instance's callbacks."""
         if self._custom is None:
             from inference.llama_compat import sampling
 

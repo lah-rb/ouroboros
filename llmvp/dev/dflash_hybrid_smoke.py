@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""DFlash on a HYBRID target, outside the engine: does it draft, are the
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+DFlash on a HYBRID target, outside the engine: does it draft, are the
 drafts taken, is the text the same, and what does it do to tokens a second
 with K streams in one batch?
 

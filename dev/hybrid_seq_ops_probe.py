@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Sequence-op capability probe for hybrid/recurrent models on the CURRENT
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Sequence-op capability probe for hybrid/recurrent models on the CURRENT
 binding (operator, 2026-10-11; results and reading in dev/caching/HYBRID.md §3).
 
 WHY. The batched engine refused every hybrid wholesale. The plan proposed a

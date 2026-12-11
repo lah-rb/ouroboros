@@ -93,7 +93,6 @@ model:
     LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
     LLAMA_MOE_STREAM_WAVE_SUMK: "1"
     LLAMA_MOE_STREAM_WAVE_DEFER: "1"
-  ctx_checkpoints: 0
   flow_kv_cache: false
   thinking_available: true
   # The effort line lives in the cached head and this profile pins no other head, so default_effort is the

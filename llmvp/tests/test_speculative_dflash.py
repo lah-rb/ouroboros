@@ -292,6 +292,27 @@ def test_dflash_config_rules():
         )
 
 
+class _OuroBatch:
+    """ouro_llama.compat.CompatBatch as draft() uses it: n_tokens() and pos(i)
+    are calls (2026-12-11: the drafter's tests ran on the fork's batch shape
+    until the fork left)."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def reset(self):
+        self.rows.clear()
+
+    def n_tokens(self):
+        return len(self.rows)
+
+    def pos(self, i):
+        return self.rows[i][1]
+
+    def add_token(self, token, pos, seqs, logits):
+        self.rows.append((token, pos, tuple(seqs), logits))
+
+
 def test_every_draft_row_is_an_output_the_anchor_included():
     """Live 2026-10-02: with the anchor row's logits off, llama.cpp dropped it
     before the drafter's last layer; the non-causal block then predicted one
@@ -300,25 +321,11 @@ def test_every_draft_row_is_an_output_the_anchor_included():
 
     d = _bare_drafter()
     rows = []
-
-    class _B:
-        def __init__(self):
-            self.batch = SimpleNamespace(n_tokens=0, pos=[0] * 64)
-
-        def reset(self):
-            self.batch.n_tokens = 0
-            rows.clear()
-
-        def add_token(self, token, pos, seqs, logits):
-            self.batch.pos[self.batch.n_tokens] = pos
-            self.batch.n_tokens += 1
-            rows.append((token, pos, tuple(seqs), logits))
-
-    d._b_draft = _B()
+    d._b_draft = _OuroBatch(rows)
     d.n_batch = 64
     d.mask = 999
-    d.ctx = SimpleNamespace(ctx=object(), memory_seq_rm=lambda *a: True)
-    d._lc = SimpleNamespace(llama_decode=lambda ctx, batch: 1)  # stop after building
+    # ouro_llama.compat's context: a failed decode stops the draft after building
+    d.ctx = SimpleNamespace(decode=lambda batch: 1, memory_seq_rm=lambda *a: True)
     d.h_failures = 0
     d.draft([(4, 50, 7, 3)])
     assert rows == [
@@ -560,6 +567,9 @@ def test_the_lattice_walk_follows_the_best_score_given_the_token_before():
 
 
 def test_a_selector_drafter_makes_every_block_the_same_length():
+    """And walks its lattice, read through ouro_llama's context and batch
+    (2026-12-09; until then a selector drafter was refused on ouro_llama,
+    which kept the Qwen 3.8 drafter on the fork)."""
     import ctypes
     from types import SimpleNamespace
 
@@ -569,77 +579,7 @@ def test_a_selector_drafter_makes_every_block_the_same_length():
     d.selector_top_k = 2
     d.n_embd_dec = 16
     rows = []
-
-    class _B:
-        def __init__(self):
-            self.batch = SimpleNamespace(n_tokens=0, pos=[0] * 64)
-
-        def reset(self):
-            self.batch.n_tokens = 0
-            rows.clear()
-
-        def add_token(self, token, pos, seqs, logits):
-            self.batch.pos[self.batch.n_tokens] = pos
-            self.batch.n_tokens += 1
-            rows.append((token, pos, tuple(seqs), logits))
-
-    d._b_draft = _B()
-    d.n_batch = 64
-    d.mask = 999
-    cut = []
-    d.ctx = SimpleNamespace(ctx=object(), memory_seq_rm=lambda *a: cut.append(a))
-    block = [
-        np.zeros(16, dtype=np.float32),
-        _lattice_row([70, 71], [[0.1, 0.9], [0.1, 0.9]]),
-        _lattice_row([80, 81], [[0.2, 0.8], [0.7, 0.3]]),
-        _lattice_row([90, 91], [[0.6, 0.4], [0.1, 0.5]]),
-    ]
-    lattice = np.ascontiguousarray(np.stack(block + block))
-    d._lc = SimpleNamespace(
-        llama_decode=lambda ctx, batch: 0,
-        llama_get_embeddings_nextn=lambda ctx: lattice.ctypes.data_as(
-            ctypes.POINTER(ctypes.c_float)
-        ),
-    )
-    # one stream may take three drafts, the other has room for one
-    out = d.draft([(4, 50, 7, 3), (5, 20, 8, 1)])
-    assert [r[:3] for r in rows] == [
-        (7, 50, (4,)), (999, 51, (4,)), (999, 52, (4,)), (999, 53, (4,)),
-        (8, 20, (5,)), (999, 21, (5,)), (999, 22, (5,)), (999, 23, (5,)),
-    ]  # fmt: skip
-    assert out == {4: [71, 80, 90], 5: [71]}, "each takes what it asked for"
-    assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
-
-
-def test_a_selector_drafter_walks_its_lattice_on_ouro_llama_too():
-    """2026-12-09 (ouro_llama became the default binding): the same draft, read
-    through ouro_llama's context and batch. Until then a selector drafter was
-    refused on this binding, which kept the Qwen 3.8 drafter on the fork."""
-    import ctypes
-    from types import SimpleNamespace
-
-    import numpy as np
-
-    d = _bare_drafter()
-    d._ouro = True
-    d.selector_top_k = 2
-    d.n_embd_dec = 16
-    rows = []
-
-    class _B:  # ouro_llama.compat.CompatBatch: n_tokens() and pos(i) are calls
-        def reset(self):
-            rows.clear()
-
-        def n_tokens(self):
-            return len(rows)
-
-        def pos(self, i):
-            return rows[i][1]
-
-        def add_token(self, token, pos, seqs, logits):
-            rows.append((token, pos, tuple(seqs), logits))
-
-    d._b_draft = _B()
+    d._b_draft = _OuroBatch(rows)
     d.n_batch = 64
     d.mask = 999
     cut = []
@@ -657,13 +597,15 @@ def test_a_selector_drafter_walks_its_lattice_on_ouro_llama_too():
         ),
         memory_seq_rm=lambda *a: cut.append(a),
     )
-    d._lc = None  # nothing on this path may reach for the fork
+    # one stream may take three drafts, the other has room for one
     out = d.draft([(4, 50, 7, 3), (5, 20, 8, 1)])
-    assert len(rows) == 8 and all(
-        r[3] for r in rows
-    ), "equal blocks, every row an output"
-    assert out == {4: [71, 80, 90], 5: [71]}
-    assert cut == [(4, 50, -1), (5, 20, -1)]
+    assert [r[:3] for r in rows] == [
+        (7, 50, (4,)), (999, 51, (4,)), (999, 52, (4,)), (999, 53, (4,)),
+        (8, 20, (5,)), (999, 21, (5,)), (999, 22, (5,)), (999, 23, (5,)),
+    ]  # fmt: skip
+    assert all(r[3] for r in rows), "equal blocks, every row an output"
+    assert out == {4: [71, 80, 90], 5: [71]}, "each takes what it asked for"
+    assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
 
 
 def test_a_bundle_that_cannot_be_asked_reads_the_selector_from_the_file():
@@ -710,69 +652,19 @@ def test_stats_split_acceptance_by_kind():
     assert st["by_kind"]["default"]["accepted_hist"] == [0, 1, 0, 2]
 
 
-# ── 2026-10-10: llama.cpp fused the injection (b10355 -> b11058) ──────
+# ── the injection: raw target features, one decode (fused since b11058) ──
+# (fused_injection, the legacy encode-then-decode path and the fork's ctypes
+# batch went with the fork on 2026-12-11: every ouro bundle is past b11058.)
 
 
-def test_fused_injection_follows_the_binding_version_and_the_override():
-    from inference.speculative_dflash import fused_injection
-
-    assert fused_injection("0.3.46") is False
-    assert fused_injection("0.4.0") is True and fused_injection("0.4.2") is True
-    assert fused_injection("1.0.0") is True and fused_injection("") is False
-    assert fused_injection("0.3.46", "1") is True
-    assert fused_injection("0.4.2", "0") is False
-
-
-class _FakeLC:
-    """The low-level calls process() makes, over ctypes-backed buffers."""
-
-    def __init__(self, layers, n_tgt, n_dec):
-        import ctypes
-
-        import numpy as np
-
-        self.ct, self.np = ctypes, np
-        self.n_tgt, self.n_dec = n_tgt, n_dec
-        # target layer inputs: layer L, row r, col c = L*1000 + r*10 + c
-        self.layer_arrays = {
-            lid: np.array(
-                [[lid * 1000 + r * 10 + c for c in range(n_tgt)] for r in range(8)],
-                dtype=np.float32,
-            )
-            for lid in layers
-        }
-        self.encoded = []  # (n_tokens) per llama_encode
-        self.decoded = []  # embd rows seen by each llama_decode
-        self._enc_out = None
-
-    def llama_get_embeddings_layer_inp(self, ctx, lid):
-        return self.layer_arrays[lid].ctypes.data_as(self.ct.POINTER(self.ct.c_float))
-
-    def llama_batch(self):
-        from types import SimpleNamespace
-
-        return SimpleNamespace(n_tokens=0, embd=None)
-
-    def llama_encode(self, ctx, enc):
-        m = enc.n_tokens
-        self.encoded.append(m)
-        # the encoder's output: n_dec wide, value = 7 + row
-        self._enc_out = self.np.array(
-            [[7 + r] * self.n_dec for r in range(m)], dtype=self.np.float32
-        )
-        return 0
-
-    def llama_get_embeddings_nextn(self, ctx):
-        return self._enc_out.ctypes.data_as(self.ct.POINTER(self.ct.c_float))
-
-    def llama_decode(self, ctx, inj):
-        self.decoded.append((inj.n_tokens, list(inj.embd[: inj.n_tokens * inj._width])))
-        return 0
-
-
-def _process_drafter(fused, layers=(2, 14), n_tgt=4, n_dec=3):
+def _process_drafter(layers=(2, 14), n_tgt=4, n_dec=3):
+    """A drafter over ouro_llama-shaped doubles: the target's layer inputs (layer
+    L, row r, col c = L*1000 + r*10 + c), an inject batch that records what it
+    is given, a context that records each decode."""
     import ctypes
     from types import SimpleNamespace
+
+    import numpy as np
 
     from inference.speculative_dflash import DFlashDrafter
 
@@ -780,70 +672,60 @@ def _process_drafter(fused, layers=(2, 14), n_tgt=4, n_dec=3):
     d.layers = list(layers)
     d.n_embd_tgt, d.n_embd_dec = n_tgt, n_dec
     d.n_embd_enc = len(layers) * n_tgt
-    d.fused_inject = fused
+    d.fused_inject = True
     d.n_batch, d.n_ubatch = 4, 2
     d._feat, d.h_skipped_rows, d.h_injected_rows = None, 0, 0
-    d._lc = _FakeLC(layers, n_tgt, n_dec)
-    d.ctx = SimpleNamespace(ctx="DFT")
-    d.target = SimpleNamespace(ctx="TGT")
-    d._pos_max = lambda seq: -1
-    width = d.n_embd_enc if fused else n_dec
-    seq_rows = [(ctypes.c_int32 * 2)() for _ in range(4)]
-    inj = SimpleNamespace(
-        embd=(ctypes.c_float * (4 * width))(),
-        pos=(ctypes.c_int32 * 4)(),
-        n_seq_id=(ctypes.c_int32 * 4)(),
-        seq_id=seq_rows,
-        logits=(ctypes.c_int8 * 4)(),
-        n_tokens=0,
-        _width=width,
-    )
-    d._b_inject = SimpleNamespace(batch=inj)
-    return d
-
-
-def _target_batch(n):
-    from types import SimpleNamespace
-
-    return SimpleNamespace(
-        batch=SimpleNamespace(
-            n_tokens=n, pos=list(range(n)), n_seq_id=[1] * n, seq_id=[[3]] * n
+    feats = {
+        lid: np.array(
+            [[lid * 1000 + r * 10 + c for c in range(n_tgt)] for r in range(8)],
+            dtype=np.float32,
+        )
+        for lid in layers
+    }
+    d.target = SimpleNamespace(
+        get_embeddings_layer_inp=lambda lid: feats[lid].ctypes.data_as(
+            ctypes.POINTER(ctypes.c_float)
         )
     )
 
+    class _Inject:  # ouro_llama.compat.CompatBatch, as _inject_ouro uses it
+        def reset(self):
+            self.rows = []
 
-def test_fused_injection_decodes_the_raw_features_with_no_encode():
+        def add_embeddings(self, chunk, positions, seqs, logits):
+            self.rows.append(
+                (np.asarray(chunk).copy(), list(positions), list(seqs), list(logits))
+            )
+
+    d._b_inject = _Inject()
+    d.injected = []
+    d.ctx = SimpleNamespace(decode=lambda b: d.injected.append(list(b.rows)) or 0)
+    d._pos_max = lambda seq: -1
+    return d
+
+
+def _target_batch(n, seq=3):
+    """A target batch as ouro_llama's batch reports its rows (positions, seq
+    counts, seq ids)."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(rows=lambda: (list(range(n)), [1] * n, [[seq]] * n))
+
+
+def test_the_injection_decodes_the_raw_features_layer_major_per_row():
     """llama.cpp >= b11058: the inject batch is n_embd_enc wide and holds the
-    target features, layer-major per row -- one decode, no llama_encode."""
-    d = _process_drafter(fused=True)
+    target features, layer-major per row -- one decode, no encode. (Pinned on
+    the fork's ctypes batch until 2026-12-11.)"""
+    d = _process_drafter()
     d.process(_target_batch(3))
-    assert d._lc.encoded == [], "the fused path never calls llama_encode"
-    assert [n for n, _ in d._lc.decoded] == [2, 1]  # chunked by n_ubatch
-    rows = d._lc.decoded[0][1]
+    assert [len(r[0][1]) for r in d.injected] == [2, 1]  # chunked by n_ubatch
+    first, second = d.injected[0][0], d.injected[1][0]
+    assert first[0].shape == (2, 8) and first[2] == [3] and first[3] == [False] * 2
     # row 0: layer 2 cols 0..3, then layer 14 cols 0..3
-    assert rows[:8] == [2000, 2001, 2002, 2003, 14000, 14001, 14002, 14003]
-    assert rows[8:16] == [2010, 2011, 2012, 2013, 14010, 14011, 14012, 14013]
-    assert d._lc.decoded[1][1][:8] == [
-        2020,
-        2021,
-        2022,
-        2023,
-        14020,
-        14021,
-        14022,
-        14023,
-    ]
-    assert d.h_injected_rows == 3
-
-
-def test_legacy_injection_encodes_then_decodes_the_encoder_output():
-    """llama.cpp b10355 (fork 0.3.46): encode the features, decode the
-    n_embd_dec-wide encoder output -- unchanged."""
-    d = _process_drafter(fused=False)
-    d.process(_target_batch(3))
-    assert d._lc.encoded == [2, 1]
-    assert d._lc.decoded[0][1] == [7, 7, 7, 8, 8, 8]
-    assert d._lc.decoded[1][1] == [7, 7, 7]
+    assert list(first[0][0]) == [2000, 2001, 2002, 2003, 14000, 14001, 14002, 14003]
+    assert list(first[0][1]) == [2010, 2011, 2012, 2013, 14010, 14011, 14012, 14013]
+    assert list(second[0][0]) == [2020, 2021, 2022, 2023, 14020, 14021, 14022, 14023]
+    assert first[1] == [0, 1] and second[1] == [2]
     assert d.h_injected_rows == 3
 
 
@@ -939,51 +821,15 @@ def test_the_drafter_drops_what_a_seq_holds_behind_its_window():
 
 
 def test_each_injected_chunk_trims_the_seqs_it_wrote():
-    d = _process_drafter(fused=True)
-    trims = []
-    d._trim = lambda seqs: trims.append(list(seqs))
-    d.process(_target_batch(3))
-    assert trims == [[3, 3], [3]]  # chunked by n_ubatch (2)
-
-
-def test_each_injected_chunk_trims_the_seqs_it_wrote_on_ouro_llama_too():
     """The trim was only on the fork's path, and ouro_llama became the default
     binding on 2026-12-09: a drafter with a pinned head (Kippa, 29k tokens)
     then ran without the 2026-12-02 fix. Found 2026-12-10 while planning the
     fork's removal."""
-    import ctypes
-    from types import SimpleNamespace
-
-    import numpy as np
-
-    d = _process_drafter(fused=True)
-    d._ouro, d._lc = True, None  # nothing on this path may reach for the fork
-    n = 3
-    feats = {
-        lid: np.full((n, d.n_embd_tgt), float(lid), dtype=np.float32)
-        for lid in d.layers
-    }
-    d.target = SimpleNamespace(
-        get_embeddings_layer_inp=lambda lid: feats[lid].ctypes.data_as(
-            ctypes.POINTER(ctypes.c_float)
-        )
-    )
-    injected = []
-
-    class _Inject:  # ouro_llama.compat.CompatBatch, as _process_ouro uses it
-        def reset(self):
-            self.rows = []
-
-        def add_embeddings(self, chunk, positions, seqs, logits):
-            self.rows.append((chunk.shape, list(positions), list(seqs)))
-
-    d._b_inject = _Inject()
-    d.ctx = SimpleNamespace(decode=lambda b: injected.append(list(b.rows)) or 0)
+    d = _process_drafter()
     trims = []
     d._trim = lambda seqs: trims.append(list(seqs))
-    batch = SimpleNamespace(rows=lambda: ([0, 1, 2], [1, 1, 1], [[3], [3], [3]]))
-    d.process(batch)
-    assert [r[0][1] for r in injected] == [[0, 1], [2]], "two chunks of n_ubatch (2)"
+    d.process(_target_batch(3))
+    assert [r[0][1] for r in d.injected] == [[0, 1], [2]], "two chunks of n_ubatch (2)"
     assert trims == [[3, 3], [3]], "each chunk trims the seqs it wrote"
     assert d.h_injected_rows == 3
 
@@ -1000,7 +846,6 @@ def test_bridge_injects_through_ouro_llamas_batch_and_trims():
     from inference.speculative_dflash import DFlashDrafter
 
     d = object.__new__(DFlashDrafter)
-    d._ouro, d._lc = True, None  # nothing on this path may reach for the fork
     d.enabled, d.disabled_reason = True, ""
     d.n_embd_enc, d.n_ubatch = 8, 2
     d.h_failures = d.h_bridged_rows = d.h_injected_rows = 0

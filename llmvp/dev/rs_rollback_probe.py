@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Does the pinned build's recurrent rollback ring (context param n_rs_seq)
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Does the pinned build's recurrent rollback ring (context param n_rs_seq)
 make a DFlash verify-and-reject step exact on a GDN hybrid, and what does the
 ring cost when several seats decode in one batch?
 

@@ -70,7 +70,7 @@ model:
   # NO HOST-RAM CHECKPOINTS: a hybrid keeps context-state copies in host RAM,
   # and the box is a 10 GB VM (the gemma bench was OOM-killed on its third
   # pack turn before this was set). Turns are stateless; nothing reuses one.
-  ctx_checkpoints: 0
+  # ctx_checkpoints: 0 -- removed with the llama-cpp-python fork 2026-12-11 (ouro_llama keeps no checkpoints)
   flow_kv_cache: false
   session_full_replay: true
   thinking_available: true

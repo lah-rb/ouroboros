@@ -88,7 +88,6 @@ model:
     LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
     LLAMA_MOE_STREAM_WAVE_SUMK: "1"
     LLAMA_MOE_STREAM_WAVE_DEFER: "1"
-  ctx_checkpoints: 0
   flow_kv_cache: false
   thinking_available: true
   # effort 0 -> chat mode (</think>); 1-100 -> thinking at that effort, written natively (formats/deepseek41.yaml).

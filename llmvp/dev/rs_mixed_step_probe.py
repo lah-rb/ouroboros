@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Does a cut of rejected draft rows hold when the same step also reads?
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Does a cut of rejected draft rows hold when the same step also reads?
 
 dev/rs_rollback_probe.py showed the recurrent rollback ring exact for
 streams that each bring the SAME number of rows to a decode. The engine's

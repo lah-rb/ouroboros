@@ -18,6 +18,10 @@ kernel past it.
 
 The median of --steps steps after three to warm up, each pass over the rows
 in turn up and down. Stop LLMVP first: the GPU must be free.
+
+Ported to ouro_llama on 2026-12-11 (the llama-cpp-python fork left LLMVP): the
+compat Llama and batch on --bundle (default: the machine's default bundle);
+the summary names the bundle where it named the fork's version.
 """
 
 from __future__ import annotations
@@ -26,6 +30,9 @@ import argparse
 import json
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # llmvp/
 
 
 def parse_rows(text: str) -> list:
@@ -48,27 +55,28 @@ def main() -> int:
     ap.add_argument("--passes", type=int, default=2)
     ap.add_argument("--prompt-tokens", type=int, default=32)
     ap.add_argument("--out")
+    ap.add_argument("--bundle", help="the ouro_llama bundle (default: the machine's)")
     a = ap.parse_args()
 
-    import llama_cpp
-    from llama_cpp import _internals as internals
+    import ouro_llama
+    from ouro_llama.compat import CompatBatch, OuroLlama
 
     sizes = parse_rows(a.rows)
     top = max(sizes)
-    llm = llama_cpp.Llama(
-        model_path=a.model,
+    llm = OuroLlama(
+        a.model,
+        bundle=a.bundle,
         n_ctx=max(4096, top * (a.prompt_tokens + a.steps + 8) * 2),
         n_batch=512,
         n_ubatch=512,
         n_seq_max=top + 1,
         kv_unified=True,
         n_gpu_layers=-1,
-        logits_all=False,
         seed=0,
         verbose=False,
     )
     ctx = llm._ctx
-    batch = internals.LlamaBatch(n_tokens=512, embd=0, n_seq_max=top + 1)
+    batch = CompatBatch(n_tokens=512, embd=0, n_seq_max=top + 1)
     text = (
         "The river runs north past the old mill, under three bridges and "
         "through a town that grew up around its fords long before the road."
@@ -108,7 +116,7 @@ def main() -> int:
             print(f"{r:3d} rows: {res[r][-1]:.4f} s a step", flush=True)
     summary = {
         "model": a.model,
-        "binding": getattr(llama_cpp, "__version__", "?"),
+        "binding": "ouro_llama " + ouro_llama.loaded().path.name,
         "median_seconds_a_step": {str(r): v for r, v in sorted(res.items())},
     }
     print("\nrows  seconds a step (each pass)")

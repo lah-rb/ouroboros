@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""OCR sampling A/B (2026-10-04): is paddle's T=0.8 what injects foreign script?
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+OCR sampling A/B (2026-10-04): is paddle's T=0.8 what injects foreign script?
 
 The finding this answers. PaddleOCR-VL drops CJK/Thai/Tamil/Arabic/Cyrillic
 fragments into Latin-script prose and paraphrases the sentence around them

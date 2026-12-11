@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""M3's gate (PLAN.md): LLMVP's own backend, in process, on the fork and on ouro_llama over the same bundle.
-2026-12-01.
+"""Gate (b'): LLMVP's own backend, in process, on a candidate ouro_llama bundle against a trusted one.
 
-One worker per binding (one binding per process), each loading the same config through LLMVP's real
-LlamaCppBackend (batched engine, persona and reasoning heads, DFlash, batched vision, sessions) and running the
-same scenario in order:
+M3's gate (PLAN.md, 2026-12-01) ran the llama-cpp-python fork against ouro_llama over the same bundle. The fork left
+LLMVP on 2026-12-11; since then the gate is bundle against bundle, both on ouro_llama: --bundle (the candidate,
+default the machine's default bundle) against --against-bundle (default: --bundle itself).
+
+One worker per bundle (one bundle per process; the same bundle twice is two processes), each loading the same config
+through LLMVP's real LlamaCppBackend (batched engine, persona and reasoning heads, DFlash, batched vision, sessions)
+and running the same scenario in order:
 
   stateless   two completions near-greedy (temperature 1e-6, fixed seed)
   reasoning   the same prompt at efforts 0, 50 and 100 (10 and 75 until 2026-12-04; D23). Answers gated; the
@@ -18,18 +21,28 @@ same scenario in order:
               from the snapshot (hot on resident, re-prefill otherwise) and continued; purged after
   flow        M4 gate (b): the same static_prefix + flow_key twice (the second a flow-cache hit where the config
               runs flow_kv_cache); texts and hit / cached-prefix figures
+  needle      a code word asked back from early in a ~60-line registry (dev/llama_bindings/m3d_window.py's needle),
+              so a corrupted cache shows as a wrong answer, not only a different text
   rebuild     refresh_context (the batched context rebuild), then a completion
   stats       M4 gate (b): the engine's counters after every sequential scenario (speculative drafted / accepted /
               verify steps, engine steps, pressure, refusals), gated: deterministic up to here
-  concurrent  three identical completions at once (reported only: co-batching follows timing, and the fork's
-              own output moves between runs)
+  concurrent  three identical completions at once (reported only: co-batching follows timing, and output
+              moves between runs of one binding)
   swap        with --swap-to NAME: swap_model to NAME, a completion, swap back, a completion (M4 gate (b))
 
-The fork worker runs the fork's Python with LD_LIBRARY_PATH on the bundle, so both workers compute with the same
-libraries. Gate: every sequential scenario's text identical across the two.
+The gate depends on the two bundles' trees (their manifests' tree commits):
+  SAME TREE (the same bundle, or a toolchain / shim rebuild): every sequential scenario's text byte-identical
+              (M1's drift arm was byte-identical across compilers), as the fork-against-ouro gate was;
+  DIFFERENT TREES: drift is real (M1b: max |dlogit| 0.5-2.06, greedy holding 6-48 tokens), so the gate is
+              functional: every scenario completes, the engine counters show no KV pressure, no refusals and no
+              drafter failures, and the session, snapshot and needle checks pass on both. The texts are reported
+              with a similarity figure, not gated.
+Both: no worker may import llama_cpp (the fork), a regression check.
 
-    cd llmvp && .venv/bin/python llmvp.py --parity --bundle fork-b11372 --config muse-glimmer-30b-cuda
-    cd llmvp && .venv/bin/python llmvp.py --parity --bundle moe-stream --config mimo-v2.6-pro --only ouro
+    cd llmvp && .venv/bin/python llmvp.py --parity --config muse-glimmer-30b-cuda --no-judge
+    cd llmvp && .venv/bin/python llmvp.py --parity --bundle upstream-b12902 --against-bundle fork-b11372 \
+        --config muse-glimmer-30b-cuda --no-judge
+    cd llmvp && .venv/bin/python llmvp.py --parity --bundle moe-stream-ds41 --config mimo-v2.6-pro --only
 """
 
 from __future__ import annotations
@@ -38,8 +51,10 @@ import argparse
 import asyncio
 import base64
 import datetime as dt
+import difflib
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -79,6 +94,31 @@ JUDGE_MODEL = "claude-sonnet-5-5"
 GBNF = r"""root ::= answer " because " reason "."
 answer ::= "yes" | "no"
 reason ::= [a-z] [a-z ]+"""
+# the needle (dev/llama_bindings/m3d_window.py): a registry of NEEDLE_LINES samples, the code word of an early one
+NEEDLE_WORDS = ["amber", "basalt", "cobalt", "dune", "ember", "fjord", "garnet", "heron", "indigo", "jasper",
+                "kestrel", "lichen", "marble", "nimbus", "onyx", "pumice", "quartz", "raven", "slate", "tundra"]  # fmt: skip
+NEEDLE_LINES = 60
+NEEDLE_ASK = 4
+
+
+def needle_prompt(seed: int = 7) -> tuple[str, str]:
+    """A registry prompt and the code word it asks back (the gold)."""
+    rng = random.Random(seed)
+    lines, codes = [], {}
+    for i in range(1, NEEDLE_LINES + 1):
+        sid = f"S-{seed:02d}{i:03d}"
+        code = f"{rng.choice(NEEDLE_WORDS)}-{rng.choice(NEEDLE_WORDS)}-{rng.randint(10, 99)}"
+        lines.append(
+            f"Sample {sid} is stored in drawer D-{rng.randint(1, 60)} with code word {code}."
+        )
+        codes[sid] = code
+    sid = f"S-{seed:02d}{NEEDLE_ASK:03d}"
+    prompt = (
+        "Below is a sample registry.\n\n"
+        + "\n".join(lines)
+        + f"\n\nWhat is the code word for sample {sid}? Reply with the code word only."
+    )
+    return prompt, codes[sid]
 
 
 def judge_character(traces: dict, config: str) -> dict:
@@ -178,9 +218,7 @@ def worker(a) -> None:
             node = node.setdefault(part, {})
         node[parts[-1]] = yaml.safe_load(value)
     raw["model"]["seed"] = 12345
-    raw["model"]["llama_backend"] = a.binding
-    if a.binding == "ouro":
-        raw["model"]["ouro_bundle"] = a.bundle
+    raw["model"]["ouro_bundle"] = a.bundle
     raw["logging"] = {"enabled": False}
     if a.n_ctx:
         raw["model"]["n_ctx"] = a.n_ctx
@@ -196,7 +234,7 @@ def worker(a) -> None:
     from core.session_manager import SessionManager
 
     T = 1e-6
-    out: dict = {"binding": a.binding, "config": a.config}
+    out: dict = {"label": a.label, "bundle": a.bundle, "config": a.config}
 
     async def run() -> None:
         t0 = time.monotonic()
@@ -220,7 +258,7 @@ def worker(a) -> None:
             # EFFORTS 0 / 50 / 100 (operator 2026-12-04, dev/effort_line/EXPLAINED.md D23):
             # 0 is the off state wherever a family has one (10 and 75 both think on
             # deepseek41, hy3 and qwen38, so the closed-gate path went untested), 50 the
-            # middle, 100 the top. The answers are gated across bindings as before; the
+            # middle, 100 the top. The answers are gated across bundles as before; the
             # traces are MEASURED (reasoning tokens) and kept whole for the parent's
             # character judge (reasoning_traces, reported only).
             import core.interaction_logger as _il
@@ -316,6 +354,13 @@ def worker(a) -> None:
             except Exception as exc:  # noqa: BLE001
                 flow.append({"error": f"{type(exc).__name__}: {exc}"})
         out["flow"] = flow
+        prompt, gold = needle_prompt()
+        text = await comp(prompt)
+        out["needle"] = {
+            "text": text,
+            "gold": gold,
+            "hit": isinstance(text, str) and gold in text,
+        }
         if getattr(
             config.model, "mmproj_path", None
         ):  # batched vision, or the dedicated private path
@@ -454,10 +499,10 @@ def worker(a) -> None:
         await backend.shutdown()
 
     asyncio.run(run())
-    # the ouro path must never load the fork (two libggml copies in one process)
+    # LLMVP must never load the fork (gone since 2026-12-11; two libggml copies in one process)
     out["llama_cpp_imported"] = "llama_cpp" in sys.modules
     Path(a.out).write_text(json.dumps(out, indent=1))
-    print("done", a.binding)
+    print("done", a.label)
     sys.stdout.flush()
     os._exit(0)  # skip native finalizers, as dev/batched_parity.py does
 
@@ -469,6 +514,7 @@ SCENARIOS = [
     "session",
     "snapshot",
     "flow",
+    "needle",
     "vision",
     "after_rebuild",
     "stats",
@@ -477,13 +523,117 @@ SCENARIOS = [
 ]
 
 
-def main() -> None:
+#: the counters the functional gate needs at zero (the worker's "stats")
+ZERO_STATS = ("kv_pressure_events", "hybrid_refusals", "decode_failures")
+
+
+def _errors(value) -> list:
+    """Every {"error": ...} a scenario's record holds, however nested."""
+    if isinstance(value, dict):
+        if "error" in value and len(value) <= 2:
+            return [value["error"]]
+        return [e for v in value.values() for e in _errors(v)]
+    if isinstance(value, list):
+        return [e for v in value for e in _errors(v)]
+    return []
+
+
+def _similarity(x, y) -> float:
+    return round(
+        difflib.SequenceMatcher(
+            None, json.dumps(x, sort_keys=True), json.dumps(y, sort_keys=True)
+        ).ratio(),
+        4,
+    )
+
+
+def functional_checks(run: dict) -> dict:
+    """What one worker must show whatever its tree: no scenario failed, no KV pressure, no refusals, no decode or
+    drafter failures, the needle found, the session's three turns and the snapshot purged.
+    """
+    stats = run.get("stats") or {}
+    spec = stats.get("speculative") or {}
+    snap = run.get("snapshot") or {}
+    failed = {s: _errors(run.get(s)) for s in SCENARIOS if _errors(run.get(s))}
+    return {
+        "no_scenario_failed": not failed,
+        "failed": failed,
+        "zero_counters": {k: not stats.get(k) for k in ZERO_STATS},
+        "no_drafter_failures": not spec.get("failures"),
+        "needle_hit": bool((run.get("needle") or {}).get("hit")),
+        "session_complete": len(run.get("session") or []) == 3
+        and not _errors(run.get("session")),
+        "snapshot_purged": bool(snap.get("purged")),
+        "no_fork": not run.get("llama_cpp_imported"),
+    }
+
+
+def _passed(checks: dict) -> bool:
+    return all(
+        v if isinstance(v, bool) else all(v.values())
+        for k, v in checks.items()
+        if k != "failed"
+    )
+
+
+def compare_runs(a: dict, b: dict, same_tree: bool) -> dict:
+    """The gate over two workers' records (a = --bundle, b = --against-bundle). The same tree: every sequential
+    scenario byte-identical (concurrent is co-batched by timing: reported). Different trees: each side's
+    functional checks; texts reported with a similarity figure."""
+    present = [s for s in SCENARIOS if s in a or s in b]
+    identical = {s: a.get(s) == b.get(s) for s in present}
+    checks = {"bundle": functional_checks(a), "against": functional_checks(b)}
+    if same_tree:
+        gated = {k: v for k, v in identical.items() if k != "concurrent"}
+        passed = (
+            all(gated.values())
+            and checks["bundle"]["no_fork"]
+            and checks["against"]["no_fork"]
+        )
+        mode = "identical"
+    else:
+        gated = {}
+        passed = _passed(checks["bundle"]) and _passed(checks["against"])
+        mode = "functional"
+    return {
+        "mode": mode,
+        "identical": identical,
+        "similarity": {s: _similarity(a.get(s), b.get(s)) for s in present},
+        "gated": sorted(gated) if same_tree else ["functional checks"],
+        "checks": checks,
+        "concurrent_equal": {
+            "bundle": a.get("concurrent_equal"),
+            "against": b.get("concurrent_equal"),
+        },
+        "passed": bool(passed),
+    }
+
+
+def tree_of(bundle: Path) -> tuple:
+    """A bundle's llama.cpp: its manifest's (tree commit, patches). Two bundles with the same are the same tree
+    (a toolchain or a shim rebuild); anything else, a different one."""
+    try:
+        m = json.loads((Path(bundle) / "manifest.json").read_text())
+    except (OSError, ValueError):
+        return (str(Path(bundle).resolve()),)
+    return (m.get("commit"), json.dumps(m.get("patches") or [], sort_keys=True))
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--worker", action="store_true")
-    ap.add_argument("--binding", choices=["fork", "ouro"])
-    ap.add_argument("--bundle", default="fork-b11372")
+    ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--label", default="bundle", help=argparse.SUPPRESS)
+    ap.add_argument(
+        "--bundle",
+        help="the candidate bundle (default: the machine's default bundle, ~/llmvp_backends/default "
+        "or $OURO_LLAMA_BUNDLE)",
+    )
+    ap.add_argument(
+        "--against-bundle",
+        help="the trusted bundle it is gated against (default: --bundle itself, which must be byte-identical)",
+    )
     ap.add_argument("--config", default="muse-glimmer-30b-cuda")
     ap.add_argument("--max-tokens", type=int, default=96)
     ap.add_argument(
@@ -491,7 +641,12 @@ def main() -> None:
     )
     ap.add_argument("--out")
     ap.add_argument(
-        "--only", choices=["fork", "ouro"], help="run one binding (no comparison)"
+        "--only",
+        nargs="?",
+        const="bundle",
+        choices=["bundle", "ouro"],
+        help="run --bundle alone, no comparison (the scenario runner; 'ouro' is the spelling from before "
+        "2026-12-11)",
     )
     ap.add_argument(
         "--set",
@@ -509,7 +664,19 @@ def main() -> None:
         action="store_true",
         help="skip the reasoning traces' character judge (a claude -p call)",
     )
-    a = ap.parse_args()
+    return ap
+
+
+def worker_env() -> dict:
+    """A worker's environment: the CUDA runtime on Linux (the bundle's own libraries are found by ouro_llama)."""
+    env = dict(os.environ)
+    if sys.platform != "darwin":
+        env["LD_LIBRARY_PATH"] = str(CUDA_LIBS)
+    return env
+
+
+def main() -> None:
+    a = build_parser().parse_args()
     if a.worker:
         worker(a)
         return
@@ -517,6 +684,7 @@ def main() -> None:
     from ouro_llama._lib import resolve_bundle
 
     bundle = resolve_bundle(a.bundle)
+    against = resolve_bundle(a.against_bundle) if a.against_bundle else bundle
     out = (
         Path(a.out).expanduser()
         if a.out
@@ -526,30 +694,21 @@ def main() -> None:
         / f"m3_{a.config}_{dt.datetime.now():%Y%m%d_%H%M%S}"
     )
     out.mkdir(parents=True, exist_ok=True)
-    cuda = str(CUDA_LIBS)
+    arms = (
+        [("bundle", bundle)] if a.only else [("bundle", bundle), ("against", against)]
+    )
     runs = {}
-    for binding in ([a.only] if a.only else ["fork", "ouro"]):
-        env = dict(os.environ)
-        if (
-            sys.platform == "darwin"
-        ):  # the fork's own override variables (Metal bundles)
-            if binding == "fork":
-                env["LLAMA_CPP_LIB_PATH"] = str(bundle / "lib")
-                env["MTMD_CPP_LIB"] = str(bundle / "lib" / "libmtmd.dylib")
-        else:
-            env["LD_LIBRARY_PATH"] = (
-                f"{bundle / 'lib'}:{cuda}" if binding == "fork" else cuda
-            )
-        rec = out / f"{binding}.json"
+    for label, path in arms:
+        rec = out / f"{label}.json"
         cmd = [
             str(PYTHON),
             "-u",
             __file__,
             "--worker",
-            "--binding",
-            binding,
+            "--label",
+            label,
             "--bundle",
-            str(bundle),
+            str(path),
             "--config",
             a.config,
             "--max-tokens",
@@ -565,55 +724,55 @@ def main() -> None:
             cmd += ["--image", a.image]
         if a.swap_to:
             cmd += ["--swap-to", a.swap_to]
-        print(f"== {binding}", flush=True)
-        with open(out / f"{binding}.log", "w") as log:
+        print(f"== {label}: {path.name}", flush=True)
+        with open(out / f"{label}.log", "w") as log:
             r = subprocess.run(
-                cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO)
+                cmd,
+                env=worker_env(),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                cwd=str(REPO),
             )
         if r.returncode != 0 or not rec.exists():
             raise SystemExit(
-                f"{binding} worker failed ({r.returncode}); see {out / f'{binding}.log'}"
+                f"{label} worker failed ({r.returncode}); see {out / f'{label}.log'}"
             )
-        runs[binding] = json.loads(rec.read_text())
+        runs[label] = json.loads(rec.read_text())
         print(
             json.dumps(
                 {
-                    binding: {
-                        "boot_s": runs[binding].get("boot_s"),
-                        "concurrent_equal": runs[binding].get("concurrent_equal"),
-                        "llama_cpp_imported": runs[binding].get("llama_cpp_imported"),
+                    label: {
+                        "bundle": path.name,
+                        "boot_s": runs[label].get("boot_s"),
+                        "concurrent_equal": runs[label].get("concurrent_equal"),
+                        "llama_cpp_imported": runs[label].get("llama_cpp_imported"),
                     }
                 }
             ),
             flush=True,
         )
-        if binding == "ouro" and runs[binding].get("llama_cpp_imported"):
+        if runs[label].get("llama_cpp_imported"):
             raise SystemExit(
-                "the ouro worker imported llama_cpp: a fork import is still reachable on the ouro path"
+                f"the {label} worker imported llama_cpp: a fork import is reachable in LLMVP"
             )
     if len(runs) == 2:
-        f, o = runs["fork"], runs["ouro"]
-        res = {s: f.get(s) == o.get(s) for s in SCENARIOS if s in f or s in o}
-        # concurrent streams are co-batched by timing, which moves the output on the fork itself between runs
-        # (a control run of the fork, 2026-12-01): reported, not gated
-        gated = {k: v for k, v in res.items() if k != "concurrent"}
+        same_tree = tree_of(bundle) == tree_of(against)
         summary = {
             "config": a.config,
             "bundle": str(bundle),
-            "identical": res,
-            "gated": sorted(gated),
-            "concurrent_equal": {
-                "fork": f.get("concurrent_equal"),
-                "ouro": o.get("concurrent_equal"),
-            },
-            "passed": all(gated.values()),
+            "against_bundle": str(against),
+            "same_tree": same_tree,
+            **compare_runs(runs["bundle"], runs["against"], same_tree),
         }
         (out / "summary.json").write_text(json.dumps(summary, indent=1))
-        print(json.dumps(summary["identical"]))
+        print(json.dumps({"mode": summary["mode"], "identical": summary["identical"]}))
+        if not same_tree:
+            print(json.dumps({"similarity": summary["similarity"]}))
         print(
-            f"M3 parity {'PASSED' if summary['passed'] else 'FAILED'}; {out / 'summary.json'}"
+            f"--parity ({summary['mode']}) {'PASSED' if summary['passed'] else 'FAILED'}; "
+            f"{out / 'summary.json'}"
         )
-    base = runs.get("ouro") or next(iter(runs.values()), {})
+    base = runs.get("bundle") or next(iter(runs.values()), {})
     traces = base.get("reasoning_traces")
     if traces:
         measured = {k: v.get("reasoning_tokens") for k, v in traces.items()}

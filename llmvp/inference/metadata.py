@@ -63,7 +63,7 @@ def read_metadata(llm_instance) -> ModelMetadata:
     since metadata lives in the GGUF header, not the tensor data.
 
     Args:
-        llm_instance: A llama_cpp.Llama instance (full or vocab_only).
+        llm_instance: A Llama instance (ouro_llama's compat Llama; full or vocab_only).
 
     Returns:
         ModelMetadata with all fields populated from the GGUF file.

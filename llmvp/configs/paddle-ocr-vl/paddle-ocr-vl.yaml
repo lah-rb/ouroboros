@@ -29,16 +29,16 @@
 # prompt from the ACTIVE config's tokenizer and static buffer, so a text
 # request routed to a secondary would tokenize with
 # the primary's tokenizer and prepend the primary's static head — silently
-# wrong tokens, no error. Only the vision path is safe, because the mtmd
-# handler builds the prompt from THIS model's own chat template.
+# wrong tokens, no error. Only the vision path is safe, because it renders
+# the prompt from THIS config's family (the private path; until 2026-12-11
+# the fork's mtmd handler built it from the model's own chat template).
 #
 # Driving it as a text decoder is also just meaningless: with no image
 # attached it degenerated after 57 tokens (`cycle period 2 x 12`) in the
 # 2026-08-13 pair probe. A vision model with nothing to look at has no work.
 #
-# family: paddleocr resolves PaddleOCRChatHandler via
-# inference/vision_handlers._FAMILY_HANDLERS, matching general.architecture in
-# the GGUF. formats/paddleocr.yaml (added 2026-08-29 for the batched path)
+# family: paddleocr (the fork's PaddleOCRChatHandler went with the fork on
+# 2026-12-11). formats/paddleocr.yaml (added 2026-08-29 for the batched path)
 # gives the seal — `</s>` plus `<|end_of_sentence|>` — so vision_text strips
 # the template's own terminators; the model closes on `</s>` (eos id 2)
 # natively either way. The template is a plain

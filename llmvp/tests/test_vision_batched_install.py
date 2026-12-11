@@ -286,23 +286,25 @@ async def test_flag_off_never_touches_the_batched_path(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_batched_failure_falls_back_to_pool(monkeypatch):
-    """A None from the batched helper must fall THROUGH to the pool path
-    (here: reach the pool path's intake and fail on its own terms), never
-    surface a batched-shaped error."""
+async def test_batched_failure_falls_back_to_the_private_path(monkeypatch):
+    """A None from the batched helper must fall THROUGH to the private path
+    (here: reach it and fail on its own terms), never surface a batched-shaped
+    error. (Until 2026-12-11 the pool/handler path came after the private one;
+    it went with the fork.)"""
     from core import inference as ci
 
-    seen = {"batched": 0}
+    seen = {"batched": 0, "private": 0}
 
     async def _none(*a, **k):
         seen["batched"] += 1
         return None
 
+    async def _private(*a, **k):
+        seen["private"] += 1
+        raise RuntimeError("private-path-reached")
+
     monkeypatch.setattr(ci, "_run_vision_batched", _none)
-    # the path after batched (and private) is the fork's handler path (stage 4 of
-    # the fork-drop plan removes it): take its dispatch as on the fork; the
-    # sentinel checkout below stops before any import
-    monkeypatch.setattr("inference.llama_compat.is_ouro", lambda: False)
+    monkeypatch.setattr(ci, "_run_vision_private", _private)
 
     class _Cfg:
         vision_batched = True
@@ -322,16 +324,16 @@ async def test_batched_failure_falls_back_to_pool(monkeypatch):
     async def _gb(model=None):
         return _Backend()
 
-    def _sentinel(*a, **k):
-        raise RuntimeError("pool-path-reached")
+    def _never(*a, **k):
+        raise AssertionError("no vision context outside the private path")
 
-    _Backend.acquire_vision_instance = _sentinel
+    _Backend.acquire_vision_instance = _never
     monkeypatch.setattr(ci, "_get_backend", _gb)
     # A tiny valid data URI gets past intake; the batched helper returns
-    # None; the request must then reach the POOL path's checkout (our
-    # sentinel) — proving fall-through, not error surfacing.
+    # None; the request must then reach the PRIVATE path (our sentinel) —
+    # proving fall-through, not error surfacing.
     uri = "data:image/png;base64," + base64.b64encode(b"png?").decode()
-    with pytest.raises(RuntimeError, match="pool-path-reached"):
+    with pytest.raises(RuntimeError, match="private-path-reached"):
         await ci.run_vision_completion(
             messages=[
                 {
@@ -343,7 +345,7 @@ async def test_batched_failure_falls_back_to_pool(monkeypatch):
                 }
             ]
         )
-    assert seen["batched"] == 1
+    assert seen == {"batched": 1, "private": 1}
 
 
 def test_install_preflight_scrubs_disagreeing_kv():

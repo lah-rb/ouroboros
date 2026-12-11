@@ -48,7 +48,7 @@ speculative engines, multimodal, chat formats). It has no C code of its own. cty
    format family; replay caching at first (its 60 SWA layers make `swa_full` too costly at 16 slots; measured
    separately); Ouroboros timeouts for ~100 s turns and its GPU lanes paused while MiMo holds both cards.
 
-## What LLMVP uses today (the contract; `inventory.py` regenerates `CONTRACT.md`)
+## What LLMVP used from the fork (2026-12-01; the contract `inventory.py` wrote to `CONTRACT.md`, both retired 2026-12-11)
 
 About 30 llama C functions and 26 mtmd functions called directly; through the fork's internals 150 uses of
 `._ctx` (memory rm / cp / add / pos_max / clear / can_shift, decode, logits, per-sequence state), `LlamaBatch`,
@@ -137,4 +137,16 @@ drafter runs on ouro. The Mac has a Metal bundle at the fork 0.4.8's commit (`fo
 passed there on seven families and four serving configs. RESULTS.md, "ouro_llama becomes the default binding".
 Left: the Mac pulls the change (its checkout is the operator's); the fork stays a dependency for pool configs,
 the gates and the tests that import it.
+
+**The fork is retired (2026-12-11; owner: "fork drop as recommended").** Pool decode mode went first (the fork-drop
+plan's stage 3), then the fork binding itself (stage 4): LLMVP imports `llama_cpp` nowhere (a source scan and the
+suite's runtime guard both fail on it), `model.llama_backend` takes `auto | ouro` (`fork` is refused at load with one
+dated line, as are `vision_path: handler`, `vision_handler` and `ctx_checkpoints`), and the dedicated vision path is
+the renderer-driven private path only. The gates no longer need a second binding: gate (a') is `llmvp.py
+--ppl-gate` and `--stream-gate` (ouro against the tree's own tools) plus `neutrality.py` (ouro alone: determinism
+and memory-op self-consistency; `--against` another bundle); gate (b') is `llmvp.py --parity --bundle NEW
+--against-bundle TRUSTED` (byte-identical on one tree, functional across trees); gate (c) is unchanged.
+`m2_probe.py`, `inventory.py` and `CONTRACT.md` are retired (their records are this file and RESULTS.md).
+RESULTS.md, "The fork leaves LLMVP". Left: stage 5 drops `llama-cpp-python` from `llmvp/pyproject.toml` and the
+venvs; until then the package stays installed and unused.
 

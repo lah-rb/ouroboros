@@ -1,4 +1,6 @@
-"""Qwen3.8 dial probe — does the reasoning_effort dial MOVE, and does
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Qwen3.8 dial probe — does the reasoning_effort dial MOVE, and does
 extraction survive a real completion?
 
 Owed by the onboarding (llmvp/configs/qwen3.8-27b.yaml, OWED PROBES c+d):

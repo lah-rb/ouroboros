@@ -1,4 +1,6 @@
-"""VL bench over the 10-figure held-out set.
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+VL bench over the 10-figure held-out set.
 
 The 2-figure bake-off ranked the field but two figures cannot tell a real
 capability gap from a fluke, so this runs a held-out set of 10 (5 papers,

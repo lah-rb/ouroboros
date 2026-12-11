@@ -91,7 +91,6 @@ model:
     LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
     LLAMA_MOE_STREAM_WAVE_SUMK: "1"
     LLAMA_MOE_STREAM_WAVE_DEFER: "1"
-  ctx_checkpoints: 0
   flow_kv_cache: false
   thinking_available: true
   thinking: "per_request"  # no effort (no default_effort -> 0) -> thinking off (<think></think>); 50-100 -> MiMo reasons

@@ -284,10 +284,13 @@ def run_collect_training():
 # model in configs/reference.yaml's order (S1 geometry, S2 pack, S3 bundle + gate, S6 sweep,
 # S7 parity). 2026-12-10: --gguf-geometry, --build-bundle and --draft-scheme moved in from
 # dev/gguf_geometry.py, dev/llama_bindings/build_bundle.py and llmvp/dev/draft_scheme.py.
+# 2026-12-11 (the llama-cpp-python fork left LLMVP): --ppl-gate moved in from
+# dev/llama_bindings/ppl_check.py; it, --stream-gate and --parity are the binding's gates.
 # Each value is the tool's module, imported from llmvp/.
 ONBOARDING_FLAGS = {
     "--pack-experts": "onboarding.expert_pack",
     "--stream-gate": "onboarding.stream_gate",
+    "--ppl-gate": "onboarding.ppl_gate",
     "--parity": "onboarding.parity",
     "--slot-sweep": "onboarding.slot_sweep",
     "--gguf-geometry": "onboarding.gguf_geometry",

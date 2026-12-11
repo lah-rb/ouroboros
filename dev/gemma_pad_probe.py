@@ -1,4 +1,6 @@
-"""Gemma-4 thinking-toggle PADDING probe (2026-07-22).
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Gemma-4 thinking-toggle PADDING probe (2026-07-22).
 
 Question: our reasoning head-swap is free only when the on/off heads are the
 SAME token length. Gemma-4 toggles thinking by INSERTING `<|think|>\n` (2 tok:

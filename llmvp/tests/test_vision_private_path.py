@@ -37,21 +37,22 @@ class _Ctx:
 
 
 class _Inst:
+    """A private vision instance as ouro builds it (_create_vision_instance_ouro):
+    its own mtmd context, ready (_private_mtmd). Until 2026-12-11 this double
+    carried the fork's chat handler, whose mtmd context the path adopted."""
+
     def __init__(self):
+        from inference.vision_batched import MtmdEncoder
+
         self.n_tokens = 5  # stale state from a previous user
         self.input_ids = np.zeros(4096, dtype=np.intc)
         self.n_batch = 64
         self._ctx = _Ctx()
         self._model = SimpleNamespace(n_embd_inp=lambda: 8)
         self.evals = []
-        self.chat_handler = SimpleNamespace(
-            mtmd_ctx=None,
-            media_marker="<__media__>",
-            _init_mtmd_context=self._init,
-        )
-
-    def _init(self, inst):
-        self.chat_handler.mtmd_ctx = "MTMD"
+        enc = MtmdEncoder("mmproj.gguf")
+        enc._ctx, enc._marker = "MTMD", "<__media__>"
+        self._private_mtmd = enc
 
     def eval(self, toks):
         self.evals.append((self.n_tokens, list(toks)))
@@ -153,12 +154,20 @@ async def test_install_order_positions_and_continuation(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_install_falls_back_to_the_handler_path(monkeypatch):
+async def test_a_failed_install_is_not_served_and_is_counted(monkeypatch):
     r = _rig(monkeypatch, decode=lambda n_past: n_past)  # image moved nothing
     out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
     assert out is None
     assert r.backend._vision_private_stats["fallbacks"] == 1
     assert r.inst.n_tokens == 0  # scrubbed even on the way out
+
+
+@pytest.mark.asyncio
+async def test_an_instance_without_its_own_mtmd_is_not_served(monkeypatch):
+    r = _rig(monkeypatch)
+    r.inst._private_mtmd = None
+    out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
+    assert out is None and r.seen["gen"] == []
 
 
 @pytest.mark.asyncio
@@ -175,8 +184,12 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_the_handler_pin_never_enters_the_private_path(monkeypatch):
-    """paddle keeps vision_path: handler until an A/B on real crops."""
+async def test_a_request_the_private_path_cannot_serve_fails_with_a_clear_error(
+    monkeypatch,
+):
+    """Since 2026-12-11 nothing comes after the private path: the fork's mtmd
+    handler path (its fallback, and paddle's pinned path until 2026-12-01) went
+    with the fork, and `vision_path: handler` is refused at load."""
     from core import inference as ci
 
     entered = {"private": 0}
@@ -186,13 +199,10 @@ async def test_the_handler_pin_never_enters_the_private_path(monkeypatch):
         return None
 
     monkeypatch.setattr(ci, "_run_vision_private", _private)
-    # the handler path is the fork's (stage 4 of the fork-drop plan removes it):
-    # take its dispatch as on the fork; the checkout below stops before any import
-    monkeypatch.setattr("inference.llama_compat.is_ouro", lambda: False)
 
     class _Cfg:
         vision_batched = False
-        vision_path = "handler"
+        vision_path = "auto"
         mmproj_path = "/x/mmproj.gguf"
         family = "paddleocr"
         name = "paddle"
@@ -207,7 +217,7 @@ async def test_the_handler_pin_never_enters_the_private_path(monkeypatch):
         config = type("C", (), {"model": _Cfg(), "generation": _Gen()})()
 
         def acquire_vision_instance(self):
-            raise RuntimeError("handler-path-reached")
+            raise AssertionError("no vision context outside the private path")
 
     be = _Backend()
 
@@ -218,14 +228,14 @@ async def test_the_handler_pin_never_enters_the_private_path(monkeypatch):
     monkeypatch.setattr(
         "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
     )
-    with pytest.raises(RuntimeError, match="handler-path-reached"):
+    with pytest.raises(RuntimeError, match="the private path did not serve"):
         await ci.run_vision_completion(
             messages=[{"role": "user", "content": [
                 {"type": "text", "text": "OCR:"},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},
             ]}]  # fmt: skip
         )
-    assert entered["private"] == 0
+    assert entered["private"] == 1
 
 
 def test_the_shared_intake_serves_one_user_message_and_refuses_history(monkeypatch):
@@ -265,30 +275,6 @@ def test_paddle_renders_its_own_template_and_leaves_the_brackets_to_mtmd():
     assert out == "<|begin_of_sentence|>User: <__media__>OCR:\nAssistant:\n"
 
 
-def test_the_bitmap_helper_matches_either_binding_signature():
-    """The Mac's binding (video support) takes a trailing init option; the
-    Linux one stops at `placeholder`. A 4-argument call on the Mac raised
-    TypeError and sent every private request to the handler fallback."""
-    from inference.vision_batched import _bitmap_from_buf
-
-    class _Old:
-        @staticmethod
-        def mtmd_helper_bitmap_init_from_buf(ctx, buf, n, placeholder, /):
-            return ("old", n, placeholder)
-
-    class _New:
-        @staticmethod
-        def mtmd_helper_init_opt_default():
-            return "OPT"
-
-        @staticmethod
-        def mtmd_helper_bitmap_init_from_buf(ctx, buf, n, placeholder, opt, /):
-            return ("new", n, placeholder, opt)
-
-    assert _bitmap_from_buf(_Old, None, b"x", 1) == ("old", 1, False)
-    assert _bitmap_from_buf(_New, None, b"x", 1) == ("new", 1, False, "OPT")
-
-
 @pytest.mark.asyncio
 async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
     """Refreshes and latch heals drain on _active_generations alone. The
@@ -307,7 +293,8 @@ async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
             depth["n"] -= 1
 
     r.backend.generation_guard = _guard
-    rm, ev, init = r.inst._ctx.memory_seq_rm, r.inst.eval, r.inst._init
+    enc = r.inst._private_mtmd
+    rm, ev, encode = r.inst._ctx.memory_seq_rm, r.inst.eval, enc.encode
 
     def _rm(*a):
         calls.append(("scrub", depth["n"]))
@@ -317,15 +304,15 @@ async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
         calls.append(("eval", depth["n"]))
         return ev(toks)
 
-    def _init(inst):
-        calls.append(("mtmd init", depth["n"]))
-        return init(inst)
+    def _encode(chunk, n_embd):
+        calls.append(("encode", depth["n"]))
+        return encode(chunk, n_embd)
 
-    r.inst._ctx.memory_seq_rm, r.inst.eval = _rm, _ev
-    r.inst.chat_handler._init_mtmd_context = _init
+    r.inst._ctx.memory_seq_rm, r.inst.eval, enc.encode = _rm, _ev, _encode
     out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
     assert out is not None
-    assert [c for c, _ in calls] == ["mtmd init", "scrub", "eval", "scrub"]
+    # (until 2026-12-11 the fork's handler-mtmd adoption ran first, guarded too)
+    assert [c for c, _ in calls] == ["scrub", "eval", "encode", "scrub"]
     assert all(d == 1 for _, d in calls), calls
 
 
@@ -336,11 +323,8 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
     backup loop loads its OCR model as a secondary). The private path serves
     it from the secondary's own backend and config; only the FSM split, which
     reads the ACTIVE config's family, is left out, as on the handler path."""
-    import inference.llama_compat as lc
-
     r = _rig(monkeypatch)
     ci = r.ci
-    monkeypatch.setattr(lc, "is_ouro", lambda: True)
     r.mcfg.name = "ovis-ocr2"
     r.mcfg.vision_path = "auto"
     r.mcfg.vision_batched = False

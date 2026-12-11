@@ -170,7 +170,7 @@ class TestExplainExport:
         full = export_config("fam-big-wide", full=True)
         assert full["model"]["n_ctx"] == 131072
         assert (
-            "ctx_checkpoints" in full["model"]
+            "vision_n_ctx" in full["model"]
         ), "defaults the files never set are filled in"
 
 

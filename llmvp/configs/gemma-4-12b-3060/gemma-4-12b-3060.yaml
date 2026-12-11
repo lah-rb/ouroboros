@@ -91,7 +91,7 @@ model:
   # third pack turn (7.7 GB peak, 2026-10-01). Pack turns are stateless over
   # different documents, and the static head has its own snapshot, so a
   # checkpoint is never reused.
-  ctx_checkpoints: 0
+  # ctx_checkpoints: 0 -- removed with the llama-cpp-python fork 2026-12-11 (ouro_llama keeps no checkpoints)
   flow_kv_cache: false
   thinking_available: true
   thinking: "per_request"

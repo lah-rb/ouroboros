@@ -1,7 +1,7 @@
-"""The llama.cpp binding seam (model.llama_backend: fork | ouro; dev/llama_bindings/PLAN.md, M3, 2026-12-01).
+"""The llama.cpp binding seam (model.llama_backend: auto | ouro; dev/llama_bindings/PLAN.md, M3, 2026-12-01).
 
-Config rules, the one-binding-per-process latch, the batched grammar fix, and the compat Llama's translation of
-the fork's keyword arguments. The bundle-loading check runs in a subprocess (one binding per process) and needs a
+Config rules (the llama-cpp-python fork was removed on 2026-12-11 and is refused by name), the one-bundle-per-process
+latch, the batched grammar fix, and the compat Llama's translation of the keyword arguments LLMVP passes. The bundle-loading check runs in a subprocess (one binding per process) and needs a
 built bundle plus a small GGUF; it skips without them.
 """
 
@@ -68,39 +68,71 @@ def test_ngram_speculation_is_refused_by_name():
 
 
 def test_unknown_binding_is_an_error():
-    with pytest.raises(ValueError, match="'fork' or 'ouro'"):
+    with pytest.raises(ValueError, match="'auto' or 'ouro'"):
         _batched(llama_backend="ik")
 
 
+#: The one-line refusals (core/config.py REMOVED_VALUES / REMOVED_FORK_KEYS).
+FORK_REFUSED = "llama_backend 'fork' was removed (2026-12-11); use auto or ouro"
+HANDLER_REFUSED = "vision_path 'handler' was removed (2026-12-11); use auto or private"
+
+
+def test_the_fork_is_refused_by_name():
+    """The llama-cpp-python fork was removed on 2026-12-11 (owner: "fork drop
+    as recommended"): a config naming it fails at load with one dated line."""
+    with pytest.raises(ValueError) as err:
+        _batched(llama_backend="fork")
+    assert FORK_REFUSED in str(err.value)
+
+
+def test_what_went_with_the_fork_is_refused_by_name():
+    """The handler vision path, the handler choice and the fork's hybrid
+    checkpoints went with it: each refused with its own line."""
+    with pytest.raises(ValueError) as err:
+        _batched(vision_path="handler")
+    assert HANDLER_REFUSED in str(err.value)
+    for key in ("vision_handler", "ctx_checkpoints"):
+        with pytest.raises(ValueError) as err:
+            _batched(**{key: None})
+        assert f"model.{key} went with the llama-cpp-python fork on 2026-12-11" in str(
+            err.value
+        )
+
+
 @pytest.mark.real_binding_seam  # the latch itself, not the suite's test binding
-def test_the_binding_is_fixed_at_first_use():
+def test_the_bundle_is_fixed_at_first_use():
+    """The first use fixes the process's bundle from the config installed then;
+    a later config naming another bundle does not move it (two libggml copies
+    cannot share a process: ouro_llama.load refuses the second)."""
     with installed_config(_batched(llama_backend="ouro", ouro_bundle="x")):
         assert llama_compat.backend_kind() == "ouro"
-    with installed_config(
-        _batched(llama_backend="fork")
-    ):  # a later config naming the fork: refused, not switched
-        with pytest.raises(RuntimeError, match="its own"):
-            llama_compat.backend_kind()
+        assert llama_compat._bundle == "x"
+    with installed_config(_batched(ouro_bundle="y")):
+        assert llama_compat.backend_kind() == "ouro"
+        assert llama_compat._bundle == "x"
 
 
 @pytest.mark.real_binding_seam  # the latch itself, not the suite's test binding
-def test_the_default_binding_is_ouro_wherever_ouro_serves_the_config():
-    """Operator, 2026-12-09: "get everyone using ouro_llama as the default". A
-    config that says nothing runs on ouro when ouro can serve it, and on the
-    fork when it cannot: the handler vision path. (Pool mode, the other case,
-    was removed on 2026-12-11.)"""
+def test_the_binding_is_ouro_by_default_and_the_boot_log_says_so():
+    """Operator, 2026-12-09: "get everyone using ouro_llama as the default"; the
+    only binding since 2026-12-11. auto resolves to ouro, and the note for the
+    boot log says whether the config stated it."""
     c = _batched()
     assert c.model.llama_backend == "ouro" and c._binding_note == "by default"
     with installed_config(c):
-        assert llama_compat.backend_kind() == "ouro" and llama_compat.is_ouro()
+        assert llama_compat.backend_kind() == "ouro"
         assert llama_compat.binding_note() == "by default"
-    llama_compat._reset_for_tests()
-    # the handler vision path, which ouro lacks, falls to the fork
-    handler = _batched(vision_path="handler")
-    assert handler.model.llama_backend == "fork" and "handler" in handler._binding_note
-    # a stated binding is kept, and says so
-    assert _batched(llama_backend="fork")._binding_note == "stated in the config"
+    assert _batched(llama_backend="ouro")._binding_note == "stated in the config"
     assert _batched(llama_backend="auto").model.llama_backend == "ouro"
+
+
+@pytest.mark.real_binding_seam  # the module as production imports it
+def test_nothing_in_the_seam_reaches_for_the_fork():
+    import inspect
+
+    src = inspect.getsource(llama_compat)
+    assert "import llama_cpp" not in src and "from llama_cpp" not in src
+    assert not hasattr(llama_compat, "FORK") and not hasattr(llama_compat, "is_ouro")
 
 
 def test_a_config_that_names_no_bundle_takes_the_machines_default(
@@ -247,11 +279,6 @@ def test_compat_vocab_only_tokenizer_in_a_fresh_process():
     assert r.returncode == 0 and "VOCAB OK" in r.stdout, (
         r.stdout[-2000:] + r.stderr[-4000:]
     )
-
-
-def test_ouro_refuses_the_handler_vision_path():
-    with pytest.raises(ValueError, match="chat-handler path"):
-        _batched(llama_backend="ouro", vision_path="handler")
 
 
 def test_a_non_causal_image_past_n_ubatch_is_refused_not_aborted():
@@ -426,15 +453,9 @@ def test_no_window_reserve_for_per_sequence_window_streams(monkeypatch):
     assert backend("mimo2")._per_seq_window_streams() is False
 
 
-def test_moe_streaming_is_ouro_only_and_reaches_the_model_options():
+def test_moe_streaming_reaches_the_model_options():
     from ouro_llama.compat import _fork_kwargs_to_options
 
-    with pytest.raises(ValueError, match="streaming bundle"):
-        _batched(llama_backend="fork", moe_stream=True)
-    with pytest.raises(ValueError, match="streaming bundle"):
-        _batched(llama_backend="fork", ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})
-    with pytest.raises(ValueError, match="streaming bundle"):
-        _batched(vision_path="handler", moe_stream=True)  # handler: the fork by default
     c = _batched(llama_backend="ouro", ouro_bundle="moe-stream", moe_stream=True,
                  moe_stream_slots=16, moe_stream_io_threads=8, moe_stream_direct=True,
                  ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})  # fmt: skip

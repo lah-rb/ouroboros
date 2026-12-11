@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Does a K-shift survive muse's TENSOR split? (2026-10-14)
+"""Needs the llama_cpp fork (removed from LLMVP 2026-12-11): historical.
+
+Does a K-shift survive muse's TENSOR split? (2026-10-14)
 
 The LLMVP abort of 2026-10-14 07:44 (GGML_ASSERT(buffer) at ggml-backend.cpp:345)
 came 0.4 s after the night's only windowed seat: batched_engine.window_seat_sync
