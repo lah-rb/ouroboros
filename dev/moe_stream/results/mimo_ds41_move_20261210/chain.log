@@ -1,0 +1,36 @@
+22:51:02 A: stream gates
+22:53:41   old tree rc=0
+22:56:08   new tree rc=0
+22:56:08 B: cross-tree logits (2 chunks of 512, the production environment, 15 slots)
+22:57:17   kld_old_base: exit 0 Final estimate: PPL = 2.2828 | KLD  | max  | same top 
+22:58:26   kld_old_again: exit 0  | KLD 0.000001 ± 0.000000 | max 0.000049 | same top 100.000 ± 0.000
+22:59:27   kld_new_vs_old: exit 0  | KLD 0.006389 ± 0.000700 | max 0.164745 | same top 96.471 ± 0.818
+23:00:29   kld_new_base: exit 0 Final estimate: PPL = 2.2799 | KLD  | max  | same top 
+23:00:29 C: speed through LLMVP (3 turns of 256 tokens an arm)
+23:00:29   start speed_exact_moe-stream_r1 (load 22.77)
+23:07:34   done speed_exact_moe-stream_r1 rc=0 RESULT {"config": "mimo-v2.6-pro", "bundle": "moe-stream", "lean": null, "draft": 0, "slots": 12, "boot_s": 118.8, "write_tok_s": 2.856, "acceptance":
+23:08:04   waited 30 s for a test suite to end
+23:08:04   start speed_exact_moe-stream-ds41_r1 (load 18.75)
+23:15:08   done speed_exact_moe-stream-ds41_r1 rc=0 RESULT {"config": "mimo-v2.6-pro", "bundle": "moe-stream-ds41", "lean": null, "draft": 0, "slots": 12, "boot_s": 112.9, "write_tok_s": 2.826, "accepta
+23:15:08   start speed_lean05_moe-stream_r1 (load 21.58)
+23:20:28   done speed_lean05_moe-stream_r1 rc=0 RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_s": 112.4, "write_tok_s": 4.329, "accept
+23:20:28   start speed_lean05_moe-stream-ds41_r1 (load 23.26)
+dev/moe_stream/results/mimo_ds41_move_20261210/run.sh: line 46: 3228169 Segmentation fault         (core dumped) timeout 3600 .venv/bin/python -u ../dev/moe_stream/mac_port/llmvp_spec.py --config $cfg --bundle $b --n 256 --out $D/$name.json > $D/$name.log 2>&1 < /dev/null
+23:21:31   done speed_lean05_moe-stream-ds41_r1 rc=139 
+23:21:31   start speed_lean1_moe-stream_r1 (load 16.66)
+23:25:55   done speed_lean1_moe-stream_r1 rc=0 RESULT {"config": "mimo-v2.6-pro-lean1", "bundle": "moe-stream", "lean": 1, "draft": 0, "slots": 12, "boot_s": 105.5, "write_tok_s": 5.853, "acceptanc
+23:25:55   start speed_lean1_moe-stream-ds41_r1 (load 16.03)
+23:30:13   done speed_lean1_moe-stream-ds41_r1 rc=0 RESULT {"config": "mimo-v2.6-pro-lean1", "bundle": "moe-stream-ds41", "lean": 1, "draft": 0, "slots": 12, "boot_s": 98.2, "write_tok_s": 5.752, "accep
+23:30:13   start speed_exact_moe-stream_r2 (load 14.63)
+23:37:17   done speed_exact_moe-stream_r2 rc=0 RESULT {"config": "mimo-v2.6-pro", "bundle": "moe-stream", "lean": null, "draft": 0, "slots": 12, "boot_s": 119.1, "write_tok_s": 2.873, "acceptance":
+23:37:17   start speed_exact_moe-stream-ds41_r2 (load 26.33)
+23:44:15   done speed_exact_moe-stream-ds41_r2 rc=0 RESULT {"config": "mimo-v2.6-pro", "bundle": "moe-stream-ds41", "lean": null, "draft": 0, "slots": 12, "boot_s": 111.9, "write_tok_s": 2.862, "accepta
+23:44:15   start speed_lean05_moe-stream_r2 (load 26.11)
+23:49:33   done speed_lean05_moe-stream_r2 rc=0 RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_s": 113.1, "write_tok_s": 4.414, "accept
+23:49:33   start speed_lean05_moe-stream-ds41_r2 (load 18.52)
+23:54:42   done speed_lean05_moe-stream-ds41_r2 rc=0 RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "boot_s": 109.9, "write_tok_s": 4.573, "a
+23:54:42   start speed_lean1_moe-stream_r2 (load 19.48)
+23:59:10   done speed_lean1_moe-stream_r2 rc=0 RESULT {"config": "mimo-v2.6-pro-lean1", "bundle": "moe-stream", "lean": 1, "draft": 0, "slots": 12, "boot_s": 106.8, "write_tok_s": 5.735, "acceptanc
+23:59:10   start speed_lean1_moe-stream-ds41_r2 (load 20.77)
+00:03:29   done speed_lean1_moe-stream-ds41_r2 rc=0 RESULT {"config": "mimo-v2.6-pro-lean1", "bundle": "moe-stream-ds41", "lean": 1, "draft": 0, "slots": 12, "boot_s": 99.6, "write_tok_s": 5.804, "accep
+00:03:29 CHAIN DONE

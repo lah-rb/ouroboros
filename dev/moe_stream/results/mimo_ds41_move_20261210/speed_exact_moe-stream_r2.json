@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro",
+ "lean": null,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 13.2,
+   "total_s": 98.3,
+   "write_s": 85.1,
+   "write_tok_s": 2.996,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 9.4,
+   "total_s": 103.6,
+   "write_s": 94.2,
+   "write_tok_s": 2.707,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one ",
+   "reasoning": "",
+   "text": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. No sorted()\n    or list.sort() is used.\n    \"\"\"\n    merged: list[int] = []\n    i = j = 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n    # Exactly one of the two lists may have leftover elements; both\n    # leftovers are already sorted, so append them in order.\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Time complexity: O(n + m)** where n and m are the lengths of the two input lists. Each element is visited exactly once by exactly one pointer,"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 10.7,
+   "total_s": 97.7,
+   "write_s": 87.0,
+   "write_tok_s": 2.931,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "**Given**\n- River width: 120 m\n- Current: 1.5 m/s east\n- Swimmer's still-water speed: 2.5 m/s\n\n**1. Heading to land dire",
+   "reasoning": "",
+   "text": "**Given**\n- River width: 120 m\n- Current: 1.5 m/s east\n- Swimmer's still-water speed: 2.5 m/s\n\n**1. Heading to land directly north**\n\nTo cancel the eastward current, the swimmer must aim upstream (west of north) so the westward component of their swimming velocity equals 1.5 m/s.\n\nLet \u03b8 be the angle west of north:\n\n$$2.5\\sin\\theta = 1.5 \\implies \\sin\\theta = 0.6 \\implies \\theta \\approx 36.9\u00b0$$\n\n**Heading: 36.9\u00b0 west of north** (i.e. N 36."
+  }
+ ],
+ "boot_s": 119.1,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 2.873,
+ "acceptance": null
+}

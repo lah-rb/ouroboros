@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean05",
+ "lean": 0.5,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 10.5,
+   "total_s": 70.5,
+   "write_s": 60.0,
+   "write_tok_s": 4.25,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 7.0,
+   "total_s": 67.5,
+   "write_s": 60.5,
+   "write_tok_s": 4.215,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted l",
+   "reasoning": "",
+   "text": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted lists of integers into a single sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Does not use\n    sorted() or list.sort().\n    \"\"\"\n    merged: List[int] = []\n    i = j = 0\n\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:          # <= keeps the merge stable\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n\n    # At most one list still has elements left; both tails are already\n    # sorted and all remaining values are >= everything in `merged`.\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Time complexity: O(n + m)**, where `n = len(a)` and `m = len(b)`. Each iteration of the loop consumes exactly one element from one of the two"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 8.1,
+   "total_s": 64.3,
+   "write_s": 56.2,
+   "write_tok_s": 4.537,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "**Heading (to land directly north):**\n\nThe swimmer must cancel the eastward current. Let \u03b8 be the angle measured west of",
+   "reasoning": "",
+   "text": "**Heading (to land directly north):**\n\nThe swimmer must cancel the eastward current. Let \u03b8 be the angle measured west of north"
+  }
+ ],
+ "boot_s": 112.4,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 4.329,
+ "acceptance": null
+}

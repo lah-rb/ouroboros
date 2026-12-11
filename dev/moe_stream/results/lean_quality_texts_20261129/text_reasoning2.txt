@@ -1,0 +1,112 @@
+<think>We need to solve $x^2 + y^2 + z^2 = 3xyz$ for positive integers with $x \leq y \leq z \leq 1000$.
+
+This is the Markov equation! The Markov equation is $x^2 + y^2 + z^2 = 3xyz$.
+
+The solutions to the Markov equation are called Markov triples. Let me recall the theory.
+
+The fundamental solution is $(1, 1, 1)$: $1 + 1 + 1 = 3 \cdot 1 \cdot 1 \cdot 1 = 3$. ✓
+
+From any solution $(x, y, z)$, we can generate new solutions by "Vieta jumping" or the Markov tree structure. Given a solution $(x, y, z)$, if we fix two variables and solve for the third, we get a quadratic. For example, fixing $y$ and $z$, we get $x^2 - 3yz \cdot x + (y^2 + z^2) = 0$. If $x$ is one root, the other root is $x' = 3yz - x$ (by Vieta's formulas, since the sum of roots is $3yz$).
+
+So from $(x, y, z)$, we can generate $(3yz - x, y, z)$ as another solution.
+
+Starting from $(1, 1, 1)$:
+- Fix $y=1, z=1$: $x' = 3 \cdot 1 \cdot 1 - 1 = 2$. So $(2, 1, 1)$, which sorted is $(1, 1, 2)$.
+- From $(1, 1, 2)$: Fix $x=1, z=2$: $y' = 3 \cdot 1 \cdot 2 - 1 = 5$. So $(1, 5, 2)$, sorted $(1, 2, 5)$.
+- From $(1, 1, 2)$: Fix $x=1, y=1$: $z' = 3 \cdot 1 \cdot 1 - 2 = 1$. So $(1, 1, 1)$, which we already have.
+- From $(1, 1, 2)$: Fix $y=1, z=2$: $x' = 3 \cdot 1 \cdot 2 - 1 = 5$. So $(5, 1, 2)$, sorted $(1, 2, 5)$.
+
+Wait, let me be more careful. Let me think about the Markov tree structure.
+
+The Markov tree starts from $(1, 1, 1)$. Each node has three children (one for each coordinate that can be "jumped"). But since we want $x \leq y \leq z$, we need to be careful.
+
+Actually, let me think about this differently. The standard approach is:
+
+Given a Markov triple $(x, y, z)$ with $x \leq y \leq z$, the "children" are obtained by replacing one of the coordinates with the other root of the corresponding quadratic.
+
+If we replace $x$ with $x' = 3yz - x$, since $x \leq y \leq z$, we have $x' = 3yz - x \geq 3yz - z = z(3y-1) \geq z \cdot 2 = 2z > z$. So $x'$ is the largest element.
+
+If we replace $y$ with $y' = 3xz - y$, since $x \leq y \leq z$, we have $y' = 3xz - y$. This could be larger or smaller than $z$.
+
+If we replace $z$ with $z' = 3xy - z$, since $x \leq y \leq z$, we have $z' = 3xy - z$. This could be smaller than $z$.
+
+Actually, the key insight is that for a Markov triple $(x, y, z)$ with $x \leq y \leq z$, the "parent" is obtained by replacing the largest element $z$ with $z' = 3xy - z$. Since $z$ is the largest root of $t^2 - 3xy \cdot t + (x^2 + y^2) = 0$, and the other root is $z' = 3xy - z$, we need $z' < z$ (which means $z' < z$ iff $3xy - z < z$ iff $3xy < 2z$... hmm, that's not always true).
+
+Wait, let me reconsider. For the quadratic $t^2 - 3xy \cdot t + (x^2 + y^2) = 0$, the roots are $z$ and $z' = 3xy - z$. The product of roots is $x^2 + y^2$, so $z \cdot z' = x^2 + y^2$. Since $z \geq y \geq x$, we have $z' = (x^2 + y^2)/z \leq (x^2 + y^2)/y = x^2/y + y \leq y + y = 2y$ (since $x \leq y$). Actually $x^2/y \leq y$ since $x \leq y$. So $z' \leq 2y$.
+
+Hmm, but we need $z' \leq z$ to go "down" in the tree. Since $z \geq y$ and $z' \leq 2y$, we have $z' \leq 2y \leq 2z$. So $z'$ could be larger than $z$.
+
+Actually wait. Let me think again. We have $z \cdot z' = x^2 + y^2$. Since $z \geq y \geq x$, we get $z' = (x^2 + y^2)/z \leq (x^2 + y^2)/y$. Now $x^2 + y^2 \leq y^2 + y^2 = 2y^2$, so $z' \leq 2y^2/y = 2y$. But also $z' = (x^2+y^2)/z \leq (x^2+y^2)/y$.
+
+Hmm, but is $z' \leq z$? We have $z' = (x^2+y^2)/z$. For $z' \leq z$, we need $x^2 + y^2 \leq z^2$. Since $z \geq y \geq x$, we have $z^2 \geq y^2 \geq x^2$, so $z^2 \geq y^2$ but we need $z^2 \geq x^2 + y^2$. This is not always true (e.g., if $z = y = x$, then $z^2 = x^2 < x^2 + y^2 = 2x^2$).
+
+For $(1, 1, 1)$: $z' = (1+1)/1 = 2 > 1 = z$. So the "other root" is larger.
+
+For $(1, 1, 2)$: $z' = (1+1)/2 = 1 < 2 = z$. So the other root is smaller.
+
+For $(1, 2, 5)$: $z' = (1+4)/5 = 1 < 5 = z$. So the other root is smaller.
+
+For $(1, 5, 13)$: $z' = (1+25)/13 = 2 < 13 = z$. So the other root is smaller.
+
+OK so the pattern is: once we get past $(1, 1, 1)$ and $(1, 1, 2)$, the "other root" for the largest element is always smaller.
+
+Let me think about the Markov tree more carefully.
+
+The Markov tree is structured as follows. Each Markov triple $(x, y, z)$ with $x \leq y \leq z$ has a unique "parent" obtained by replacing $z$ with $z' = 3xy - z$ (the other root), and then re-sorting. The "children" are obtained by replacing $x$ or $y$ with their corresponding other roots.
+
+Actually, I think the standard Markov tree works like this:
+
+From $(x, y, z)$ with $x \leq y \leq z$, the three "neighbors" are:
+1. $(3yz - x, y, z)$ - replacing $x$
+2. $(x, 3xz - y, z)$ - replacing $y$  
+3. $(x, y, 3xy - z)$ - replacing $z$
+
+The "parent" is the one where we replace the largest element (which gives the smallest new element). The "children" are the ones where we replace the smaller elements (which gives larger new elements).
+
+Let me verify: from $(1, 1, 2)$:
+1. Replace $x=1$: $(3 \cdot 1 \cdot 2 - 1, 1, 2) = (5, 1, 2)$, sorted $(1, 2, 5)$
+2. Replace $y=1$: $(1, 3 \cdot 1 \cdot 2 - 1, 2) = (1, 5, 2)$, sorted $(1, 2, 5)$
+3. Replace $z=2$: $(1, 1, 3 \cdot 1 \cdot 1 - 2) = (1, 1, 1)$
+
+So from $(1, 1, 2)$, the parent is $(1, 1, 1)$ (replacing $z$), and the children are $(1, 2, 5)$ (from replacing $x$ or $y$).
+
+From $(1, 2, 5)$:
+1. Replace $x=1$: $(3 \cdot 2 \cdot 5 - 1, 2, 5) = (29, 2, 5)$, sorted $(2, 5, 29)$
+2. Replace $y=2$: $(1, 3 \cdot 1 \cdot 5 - 2, 5) = (1, 13, 5)$, sorted $(1, 5, 13)$
+3. Replace $z=5$: $(1, 2, 3 \cdot 1 \cdot 2 - 5) = (1, 2, 1)$, sorted $(1, 1, 2)$
+
+So from $(1, 2, 5)$, the parent is $(1, 1, 2)$ (replacing $z$), and the children are $(2, 5, 29)$ and $(1, 5, 13)$.
+
+From $(1, 5, 13)$:
+1. Replace $x=1$: $(3 \cdot 5 \cdot 13 - 1, 5, 13) = (194, 5, 13)$, sorted $(5, 13, 194)$
+2. Replace $y=5$: $(1, 3 \cdot 1 \cdot 13 - 5, 13) = (1, 34, 13)$, sorted $(1, 13, 34)$
+3. Replace $z=13$: $(1, 5, 3 \cdot 1 \cdot 5 - 13) = (1, 5, 2)$, sorted $(1, 2, 5)$
+
+Parent: $(1, 2, 5)$, children: $(5, 13, 194)$ and $(1, 13, 34)$.
+
+From $(2, 5, 29)$:
+1. Replace $x=2$: $(3 \cdot 5 \cdot 29 - 2, 5, 29) = (433, 5, 29)$, sorted $(5, 29, 433)$
+2. Replace $y=5$: $(2, 3 \cdot 2 \cdot 29 - 5, 29) = (2, 169, 29)$, sorted $(2, 29, 169)$
+3. Replace $z=29$: $(2, 5, 3 \cdot 2 \cdot 5 - 29) = (2, 5, 1)$, sorted $(1, 2, 5)$
+
+Parent: $(1, 2, 5)$, children: $(5, 29, 433)$ and $(2, 29, 169)$.
+
+From $(1, 13, 34)$:
+1. Replace $x=1$: $(3 \cdot 13 \cdot 34 - 1, 13, 34) = (1325, 13, 34)$, sorted $(13, 34, 1325)$
+2. Replace $y=13$: $(1, 3 \cdot 1 \cdot 34 - 13, 34) = (1, 89, 34)$, sorted $(1, 34, 89)$
+3. Replace $z=34$: $(1, 13, 3 \cdot 1 \cdot 13 - 34) = (1, 13, 5)$, sorted $(1, 5, 13)$
+
+Parent: $(1, 5, 13)$, children: $(13, 34, 1325)$ and $(1, 34, 89)$.
+
+From $(5, 13, 194)$:
+1. Replace $x=5$: $(3 \cdot 13 \cdot 194 - 5, 13, 194) = (7561, 13, 194)$, sorted $(13, 194, 7561)$
+2. Replace $y=13$: $(5, 3 \cdot 5 \cdot 194 - 13, 194) = (5, 2897, 194)$, sorted $(5, 194, 2897)$
+3. Replace $z=194$: $(5, 13, 3 \cdot 5 \cdot 13 - 194) = (5, 13, 1)$, sorted $(1, 5, 13)$
+
+Parent: $(1, 5, 13)$, children: $(13, 194, 7561)$ and $(5, 194, 2897)$.
+
+Now let me continue and find all triples with all elements $\leq 1000$.
+
+Let me organize the Markov tree and track which triples have all elements $\leq 1000$.
+
+Level 0:

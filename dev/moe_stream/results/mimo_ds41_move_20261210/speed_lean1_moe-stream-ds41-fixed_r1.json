@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean1",
+ "lean": 1,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream-ds41",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 8.9,
+   "total_s": 51.8,
+   "write_s": 42.9,
+   "write_tok_s": 5.944,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 6.4,
+   "total_s": 51.4,
+   "write_s": 45.0,
+   "write_tok_s": 5.667,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one ",
+   "reasoning": "",
+   "text": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Does not use\n    sorted() or list.sort().\n    \"\"\"\n    merged: list[int] = []\n    i = j = 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n    # At most one list still has remaining elements; both are already sorted.\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Complexity**\n\n- **Time: O(n + m)** where `n = len(a)` and `m = len(b)`. Each element is visited exactly once by exactly one pointer, and each comparison/append is O(1).\n- **Space: O(n + m)** for the output list. The algorithm itself uses only two index variables (O("
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 7.1,
+   "total_s": 47.2,
+   "write_s": 40.1,
+   "write_tok_s": 6.359,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "## Setting Up\n\nLet north be the $+y$ axis and east be the $+x$ axis. The river current is $\\vec{v}_w = (1.5, 0)$ m/s. Th",
+   "reasoning": "",
+   "text": "## Setting Up\n\nLet north be the $+y$ axis and east be the $+x$ axis. The river current is $\\vec{v}_w = (1.5, 0)$ m/s. The swimmer's velocity relative to the water has magnitude 2.5 m/s and some heading angle $\\theta$, measured **west of north** (we expect an upstream heading to fight the drift).\n\nGround velocity components:\n\n$$v_x = 2.5\\sin\\theta \\cdot(-"
+  }
+ ],
+ "boot_s": 98.6,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 5.977,
+ "acceptance": null
+}

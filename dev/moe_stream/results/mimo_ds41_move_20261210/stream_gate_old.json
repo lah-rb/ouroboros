@@ -1,0 +1,16 @@
+{
+ "ref": {
+  "text": ":\n\nA. calcite\nB. quartz\nC. gypsum\nD. talc\nE. malachite\n\nThe correct answer is E. malachite.\n\nRaman spectroscopy is a powerful technique for identifying minerals based on their unique vibrational modes. The strong bands near 1086, 711, and 281 wavenumbers are characteristic of malachite, a copper carbonate hydroxide mineral.\n\nHere's why the other options are incorrect:\n\nA. Calcite (CaCO3) has a strong band near 1086 wavenumbers, but its\n\n",
+  "rc": 0,
+  "s": 80.1,
+  "stderr_tail": "enalty = 0.000, presence_penalty = 0.000\n\tdry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64\n\ttop_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000\n\tmirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900\n0.26.459.241 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy \n0.26.459.242 I generate: n_ctx = 8192, n_batch = 512, n_predict = 128, n_keep = 0\n0.26.459.242 I \n1.14.755.757 I common_perf_print:    sampling time =      23.79 ms\n1.14.755.758 I common_perf_print:    samplers time =       7.64 ms /   166 tokens\n1.14.755.763 I common_perf_print:        load time =    8502.56 ms\n1.14.755.764 I common_perf_print: prompt eval time =    8501.94 ms /    38 tokens (  223.74 ms per token,     4.47 tokens per second)\n1.14.755.765 I common_perf_print:        eval time =   39767.90 ms /   127 runs   (  313.13 ms per token,     3.19 tokens per second)\n1.14.755.766 I common_perf_print:       total time =   48297.10 ms /   165 tokens\n1.14.755.766 I common_perf_print: unaccounted time =       3.47 ms /   0.0 %      (total - sampling - prompt eval - eval) / (total)\n1.14.755.767 I common_perf_print:    graphs reused =        126\n1.14.755.767 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)\n"
+ },
+ "ouro": {
+  "text": ":\n\nA. calcite\nB. quartz\nC. gypsum\nD. talc\nE. malachite\n\nThe correct answer is E. malachite.\n\nRaman spectroscopy is a powerful technique for identifying minerals based on their unique vibrational modes. The strong bands near 1086, 711, and 281 wavenumbers are characteristic of malachite, a copper carbonate hydroxide mineral.\n\nHere's why the other options are incorrect:\n\nA. Calcite (CaCO3) has a strong band near 1086 wavenumbers, but its",
+  "n_prompt": 38,
+  "n_gen": 128,
+  "load_s": 26.8,
+  "gen_s": 46.9
+ },
+ "identical": true
+}

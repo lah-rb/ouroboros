@@ -1,0 +1,35 @@
+00:04:34 start moe-stream-ds41 run 1
+00:06:44   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:06:44 start moe-stream-ds41 run 2
+00:08:58   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:08:58 start moe-stream-ds41 run 3
+00:11:07   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:11:07 start moe-stream-ds41 run 4
+00:13:24   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:13:24 start moe-stream-ds41 run 5
+00:15:32   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:15:32 start moe-stream-ds41 run 6
+00:17:40   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:17:40 start moe-stream-ds41 run 7
+00:19:49   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:19:49 start moe-stream-ds41 run 8
+00:21:57   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream-ds41", "lean": 0.5, "draft": 0, "slots": 12, "
+00:21:57 moe-stream-ds41: 0 crash(es) in 8 run(s)
+00:21:57 start moe-stream run 1
+00:24:15   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:24:15 start moe-stream run 2
+00:26:34   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:26:34 start moe-stream run 3
+00:28:52   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:28:52 start moe-stream run 4
+00:31:10   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:31:10 start moe-stream run 5
+00:33:28   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:33:28 start moe-stream run 6
+00:35:51   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:35:51 start moe-stream run 7
+00:38:10   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:38:10 start moe-stream run 8
+00:40:27   ok: RESULT {"config": "mimo-v2.6-pro-lean05", "bundle": "moe-stream", "lean": 0.5, "draft": 0, "slots": 12, "boot_
+00:40:27 moe-stream: 0 crash(es) in 8 run(s)
+00:40:27 REPRO DONE

@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean05",
+ "lean": 0.5,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 10.6,
+   "total_s": 69.0,
+   "write_s": 58.4,
+   "write_tok_s": 4.366,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 7.1,
+   "total_s": 68.4,
+   "write_s": 61.3,
+   "write_tok_s": 4.16,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one ",
+   "reasoning": "",
+   "text": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Does not use\n    sorted() or list.sort().\n    \"\"\"\n    merged: list[int] = []\n    i = j = 0\n\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:          # <= keeps the merge stable\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n\n    # At most one list still has elements left; both slices are already\n    # sorted and all remaining values are >= everything in `merged`.\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Time complexity: O(n + m)**, where `n = len(a)` and `m = len(b)"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 8.1,
+   "total_s": 61.7,
+   "write_s": 53.6,
+   "write_tok_s": 4.757,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  }
+ ],
+ "boot_s": 113.1,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 4.414,
+ "acceptance": null
+}

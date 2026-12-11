@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro",
+ "lean": null,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream-ds41",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 13.1,
+   "total_s": 97.9,
+   "write_s": 84.8,
+   "write_tok_s": 3.007,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 9.3,
+   "total_s": 103.8,
+   "write_s": 94.5,
+   "write_tok_s": 2.698,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one ",
+   "reasoning": "",
+   "text": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Does not use\n    sorted() or list.sort().\n    \"\"\"\n    merged: list[int] = []\n    i = j = 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:          # <= keeps the merge stable\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n    # At most one list still has elements; both slices are already sorted.\n    merged.extend(a[i"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 10.7,
+   "total_s": 98.0,
+   "write_s": 87.3,
+   "write_tok_s": 2.921,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "## River Crossing \u2014 Solution\n\n**Setup.** Let east be +x and north be +y. Water velocity: **v**_w = (1.5, 0) m/s. Swimmer",
+   "reasoning": "",
+   "text": "## River Crossing \u2014 Solution\n\n**Setup.** Let east be +x and north be +y. Water velocity: **v**_w = (1.5, 0) m/s. Swimmer's velocity relative to water has magnitude 2.5 m/s; the swimmer's velocity relative to ground is **v** = **v**_sw + **v**_w.\n\n**1. Heading to land due north.** To land directly north, the ground velocity must have zero x-component:\n\n$$v"
+  }
+ ],
+ "boot_s": 111.4,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 2.869,
+ "acceptance": null
+}

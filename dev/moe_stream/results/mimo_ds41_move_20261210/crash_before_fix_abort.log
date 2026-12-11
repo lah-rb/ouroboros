@@ -1,0 +1,1550 @@
+warning: File "/home/lah-rb/.pyenv/versions/3.11.9/bin/python3.11-gdb.py" auto-loading has been declined by your `auto-load safe-path' set to "$debugdir:$datadir/auto-load".
+To enable execution of this file add
+	add-auto-load-safe-path /home/lah-rb/.pyenv/versions/3.11.9/bin/python3.11-gdb.py
+line to your configuration file "/home/lah-rb/.config/gdb/gdbinit".
+To completely disable this security protection add
+	set auto-load safe-path /
+line to your configuration file "/home/lah-rb/.config/gdb/gdbinit".
+For more information about this security protection see the
+"Auto-loading safe path" section in the GDB manual.  E.g., run from the shell:
+	info "(gdb)Auto-loading safe path"
+
+This GDB supports auto-downloading debuginfo from the following URLs:
+  <https://debuginfod.ubuntu.com>
+Enable debuginfod for this session? (y or [n]) [answered N; input not from terminal]
+Debuginfod has been disabled.
+To make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/x86_64-linux-gnu/libthread_db.so.1".
+⚠️ Backend not yet initialized — triggering async initialization from inference layer (should only happen in tests or unusual startup sequences)
+🔧 Creating llama.cpp backend
+Loaded format schema for mimo2 (MiMo-V2 (Xiaomi))
+🔧 Initializing llama_cpp backend
+🧮 KV preflight (expert streaming): host = loader RAM cache 103.1 GB (weights and KV on the cards)
+🧮 KV preflight: n_ctx=114688 → 0.0GB KV + 103.1GB weights = 103.1GB (budget 115.2GB, physical 132.5GB, swa_full=False) — OK
+ggml_cuda_init: found 2 CUDA devices (Total VRAM: 48249 MiB):
+  Device 0: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24123 MiB
+  Device 1: NVIDIA GeForce RTX 3090, compute capability 8.6, VMM: yes, VRAM: 24126 MiB
+🔎 ggml native log forwarding installed (ouro_llama)
+🧩 llama.cpp binding: ouro_llama, bundle moe-stream-ds41 (/home/lah-rb/build/moe_stream_ds41/llama.cpp @ 5616842aec45, built 2026-12-07T17:45:44; stated in the config)
+🔥 Initializing Llama pool (eager mode, limit=1)
+🌊 bundle environment: LLAMA_MOE_STREAM_READ_CHUNK_KB=128 LLAMA_MOE_STREAM_READ_THREADS=32 LLAMA_MOE_STREAM_OVERLAP=1 LLAMA_MOE_STREAM_PINNED=1 LLAMA_MOE_STREAM_DIRECT_CHUNKED=1 GGML_META_PARALLEL_SET=1 LLAMA_MOE_STREAM_RAM_CACHE_GB=96 LLAMA_MOE_STREAM_PACKED=/mnt/stream/mimo-v2.6-pro-rl-pack3 LLAMA_MOE_STREAM_PREFETCH=2 LLAMA_MOE_STREAM_UPLOAD_AHEAD=1 LLAMA_MOE_STREAM_HINT_ONECOPY=1 LLAMA_MOE_STREAM_HINT_TOPK=1 GGML_META_GRAPH_CACHE=1 LLAMA_MOE_STREAM_SKIP_WAVES=1 LLAMA_MOE_STREAM_WAVE_CHUNK_KB=1024 LLAMA_MOE_STREAM_WAVE_AHEAD=4 LLAMA_MOE_STREAM_WAVE_NOCACHE=1 LLAMA_MOE_STREAM_WAVE_SUMK=1 LLAMA_MOE_STREAM_WAVE_DEFER=1 LLAMA_MOE_STREAM_ROUTE_LEAN=0.5 LLAMA_MOE_STREAM_LOOKAHEAD_LEAN=0.5
+✅ Loaded static token buffer [default] (1867 tokens) from data/mimo-v2.6-pro.tokens.bin
+🪟 Windowed sliding-window cache: window 128, pinned heads [1867] -> 14 reserve seq id(s) for their out-of-window cells
+🧷 hybrid context checkpoints: 0 (config)
+🧭 RoPE/YaRN: no overrides — llama.cpp resolves from GGUF metadata and its own defaults
+ggml: llama_model_load: MoE expert streaming: keeping mmap, without prefetch, for lazily read tensors
+ggml: llama_model_loader: additional 6 GGUFs metadata loaded.
+ggml: llama_model_loader: loaded meta data with 45 key-value pairs and 691 tensors from /mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf (version GGUF V3 (latest))
+ggml: llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+ggml: llama_model_loader: - kv   0:                       general.architecture str              = mimo2
+ggml: llama_model_loader: - kv   1:                               general.type str              = model
+ggml: llama_model_loader: - kv   2:                     general.sampling.top_p f32              = 0.950000
+ggml: llama_model_loader: - kv   3:                      general.sampling.temp f32              = 1.000000
+ggml: llama_model_loader: - kv   4:                               general.name str              = MiMo-V2.6-Pro-RL
+ggml: llama_model_loader: - kv   5:                         general.size_label str              = 384x24B
+ggml: llama_model_loader: - kv   6:                            general.license str              = mit
+ggml: llama_model_loader: - kv   7:                               general.tags arr[str,9]       = ["text-generation", "multimodal", "vi...
+ggml: llama_model_loader: - kv   8:                          general.languages arr[str,2]       = ["en", "zh"]
+ggml: llama_model_loader: - kv   9:                          mimo2.block_count u32              = 70
+ggml: llama_model_loader: - kv  10:                       mimo2.context_length u32              = 1048576
+ggml: llama_model_loader: - kv  11:                     mimo2.embedding_length u32              = 6144
+ggml: llama_model_loader: - kv  12:                  mimo2.feed_forward_length u32              = 16384
+ggml: llama_model_loader: - kv  13:                 mimo2.attention.head_count u32              = 128
+ggml: llama_model_loader: - kv  14:              mimo2.attention.head_count_kv arr[i32,70]      = [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, ...
+ggml: llama_model_loader: - kv  15:                       mimo2.rope.freq_base f32              = 10000000.000000
+ggml: llama_model_loader: - kv  16:                   mimo2.rope.freq_base_swa f32              = 10000.000000
+ggml: llama_model_loader: - kv  17:                         mimo2.expert_count u32              = 384
+ggml: llama_model_loader: - kv  18:                    mimo2.expert_used_count u32              = 8
+ggml: llama_model_loader: - kv  19:                   mimo2.expert_group_count u32              = 1
+ggml: llama_model_loader: - kv  20:              mimo2.expert_group_used_count u32              = 1
+ggml: llama_model_loader: - kv  21:                   mimo2.expert_gating_func u32              = 2
+ggml: llama_model_loader: - kv  22:                 mimo2.attention.key_length u32              = 192
+ggml: llama_model_loader: - kv  23:               mimo2.attention.value_length u32              = 128
+ggml: llama_model_loader: - kv  24:             mimo2.attention.sliding_window u32              = 128
+ggml: llama_model_loader: - kv  25:     mimo2.attention.sliding_window_pattern arr[i32,70]      = [0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, ...
+ggml: llama_model_loader: - kv  26:           mimo2.expert_feed_forward_length u32              = 2048
+ggml: llama_model_loader: - kv  27:                 mimo2.rope.dimension_count u32              = 64
+ggml: llama_model_loader: - kv  28:     mimo2.attention.layer_norm_rms_epsilon f32              = 0.000010
+ggml: llama_model_loader: - kv  29:                mimo2.attention.value_scale f32              = 0.612000
+ggml: llama_model_loader: - kv  30:                       tokenizer.ggml.model str              = gpt2
+ggml: llama_model_loader: - kv  31:                         tokenizer.ggml.pre str              = qwen2
+ggml: llama_model_loader: - kv  32:                      tokenizer.ggml.tokens arr[str,152576]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+ggml: llama_model_loader: - kv  33:                  tokenizer.ggml.token_type arr[i32,152576]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+ggml: llama_model_loader: - kv  34:                      tokenizer.ggml.merges arr[str,151387]  = ["Ġ Ġ", "ĠĠ ĠĠ", "i n", "Ġ t",...
+ggml: llama_model_loader: - kv  35:                tokenizer.ggml.eos_token_id u32              = 151645
+ggml: llama_model_loader: - kv  36:            tokenizer.ggml.padding_token_id u32              = 151643
+ggml: llama_model_loader: - kv  37:               tokenizer.ggml.add_bos_token bool             = false
+ggml: llama_model_loader: - kv  38:               tokenizer.ggml.add_eos_token bool             = false
+ggml: llama_model_loader: - kv  39:                    tokenizer.chat_template str              = {%- macro render_value(value) -%}\n   ...
+ggml: llama_model_loader: - kv  40:               general.quantization_version u32              = 2
+ggml: llama_model_loader: - kv  41:                          general.file_type u32              = 38
+ggml: llama_model_loader: - kv  42:                                   split.no u16              = 0
+ggml: llama_model_loader: - kv  43:                                split.count u16              = 7
+ggml: llama_model_loader: - kv  44:                        split.tensors.count i32              = 691
+ggml: llama_model_loader: - type  f32:  339 tensors
+ggml: llama_model_loader: - type q8_0:  145 tensors
+ggml: llama_model_loader: - type mxfp4:  207 tensors
+ggml: print_info: file format = GGUF V3 (latest)
+ggml: print_info: file type   = MXFP4 MoE
+ggml: print_info: file size   = 516.14 GiB (4.34 BPW)
+ggml: llama_prepare_model_devices: skipping CPU (13th Gen Intel(R) Core(TM) i9-13900KF) for tensor parallelism
+ggml: llama_prepare_model_devices: creating a Meta device for tensor parallelism from 2 devices:
+ggml: llama_prepare_model_devices: - device 0: CUDA0 (NVIDIA GeForce RTX 3090)
+ggml: llama_prepare_model_devices: - device 1: CUDA1 (NVIDIA GeForce RTX 3090)
+ggml: llama_prepare_model_devices: using device Meta() (Meta()) (unknown id) - 47136 MiB free
+ggml: load: 0 unused tokens
+ggml: load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+ggml: load: printing all EOG tokens:
+ggml: load:   - 128247 ('</s>')
+ggml: load:   - 151643 ('<|endoftext|>')
+ggml: load:   - 151645 ('<|im_end|>')
+ggml: load:   - 151662 ('<|fim_pad|>')
+ggml: load:   - 151663 ('<|repo_name|>')
+ggml: load:   - 151664 ('<|file_sep|>')
+ggml: load: special tokens cache size = 33
+ggml: load: token to piece cache size = 0.9312 MB
+ggml: print_info: arch                  = mimo2
+ggml: print_info: vocab_only            = 0
+ggml: print_info: no_alloc              = 0
+ggml: print_info: n_ctx_train           = 1048576
+ggml: print_info: n_embd_inp            = 6144
+ggml: print_info: n_embd                = 6144
+ggml: print_info: n_embd_out            = 6144
+ggml: print_info: n_layer               = 70
+ggml: print_info: n_layer_all           = 70
+ggml: print_info: n_head                = 128
+ggml: print_info: n_head_kv             = 8
+ggml: print_info: n_rot                 = 64
+ggml: print_info: n_swa                 = 128
+ggml: print_info: is_swa_any            = 1
+ggml: print_info: non_causal_type       = 0
+ggml: print_info: n_embd_head_k         = 192
+ggml: print_info: n_embd_head_v         = 128
+ggml: print_info: n_gqa                 = 16
+ggml: print_info: n_embd_k_gqa          = 1536
+ggml: print_info: n_embd_v_gqa          = 1024
+ggml: print_info: f_norm_eps            = 0.0e+00
+ggml: print_info: f_norm_rms_eps        = 1.0e-05
+ggml: print_info: f_clamp_kqv           = 0.0e+00
+ggml: print_info: f_max_alibi_bias      = 0.0e+00
+ggml: print_info: f_logit_scale         = 0.0e+00
+ggml: print_info: f_attn_scale          = 0.0e+00
+ggml: print_info: f_attn_value_scale    = 0.6120
+ggml: print_info: n_ff                  = 16384
+ggml: print_info: n_expert              = 384
+ggml: print_info: n_expert_used         = 8
+ggml: print_info: n_expert_groups       = 1
+ggml: print_info: n_group_used          = 1
+ggml: print_info: causal attn           = 1
+ggml: print_info: pooling type          = -1
+ggml: print_info: rope type             = 2
+ggml: print_info: rope scaling          = linear
+ggml: print_info: freq_base_train       = 10000000.0
+ggml: print_info: freq_scale_train      = 1
+ggml: print_info: freq_base_swa         = 10000.0
+ggml: print_info: freq_scale_swa        = 1
+ggml: print_info: n_embd_head_k_swa     = 192
+ggml: print_info: n_embd_head_v_swa     = 128
+ggml: print_info: n_rot_swa             = 64
+ggml: print_info: n_ctx_orig_yarn       = 1048576
+ggml: print_info: rope_yarn_log_mul     = 0.0000
+ggml: print_info: rope_finetuned        = unknown
+ggml: print_info: model type            = ?B
+ggml: print_info: model params          = 1.02 T
+ggml: print_info: general.name          = MiMo-V2.6-Pro-RL
+ggml: print_info: vocab type            = BPE
+ggml: print_info: n_vocab               = 152576
+ggml: print_info: n_merges              = 151387
+ggml: print_info: BOS token             = 11 ','
+ggml: print_info: EOS token             = 151645 '<|im_end|>'
+ggml: print_info: EOT token             = 151645 '<|im_end|>'
+ggml: print_info: PAD token             = 151643 '<|endoftext|>'
+ggml: print_info: LF token              = 198 'Ċ'
+ggml: print_info: FIM PRE token         = 151659 '<|fim_prefix|>'
+ggml: print_info: FIM SUF token         = 151661 '<|fim_suffix|>'
+ggml: print_info: FIM MID token         = 151660 '<|fim_middle|>'
+ggml: print_info: FIM PAD token         = 151662 '<|fim_pad|>'
+ggml: print_info: FIM REP token         = 151663 '<|repo_name|>'
+ggml: print_info: FIM SEP token         = 151664 '<|file_sep|>'
+ggml: print_info: EOG token             = 128247 '</s>'
+ggml: print_info: EOG token             = 151643 '<|endoftext|>'
+ggml: print_info: EOG token             = 151645 '<|im_end|>'
+ggml: print_info: EOG token             = 151662 '<|fim_pad|>'
+ggml: print_info: EOG token             = 151663 '<|repo_name|>'
+ggml: print_info: EOG token             = 151664 '<|file_sep|>'
+ggml: print_info: max token length      = 256
+ggml: load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+ggml: llama_moe_stream: MoE expert streaming leans the router towards loaded experts by 0.500 logits: the output is NOT the model's exact one
+ggml: llama_moe_stream: MoE expert streaming's lookahead leans towards loaded experts by 0.500 logits
+ggml: llama_moe_stream: MoE expert streaming runs large ubatches in waves of half the slots, skipping other waves' pairs
+ggml: llama_moe_stream: MoE expert streaming waves weight and sum their pairs before the cards exchange them
+ggml: llama_moe_stream: MoE expert streaming waves keep a layer's output partial on each card; the cards exchange it once a layer
+ggml: llama_moe_stream: MoE expert streaming waves read in 1024 KiB chunks, 4 waves ahead, keeping out of the RAM cache
+ggml: llama_moe_stream: MoE expert streaming reads ahead: up to 2 guesses a layer from the lookahead's top 8, a pool of 128 RAM slots, 4 threads
+ggml: llama_moe_stream: MoE expert streaming uploads ahead: up to 1 of the lookahead's top 4 a layer, while the cards compute
+ggml: llama_moe_stream: MoE expert streaming takes the lookahead's guesses with a top-k, not an argsort
+ggml: llama_moe_stream: MoE expert streaming fetches the routing and the lookahead's guesses in one copy
+ggml: llama_moe_stream: MoE expert streaming reads in 128 KiB chunks on 32 reader threads, uploads overlapped with reads, O_DIRECT
+ggml: load_tensors: MoE expert SSD streaming enabled, 12 of 384 experts cached per layer, 8 I/O threads
+ggml: alloc_bufs:       Meta() expert cache size =  7917.75 MiB (12 slots per layer)
+ggml: alloc_bufs: MoE expert streaming staging: CUDA_Host
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: impl: file '/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf' opened with direct I/O (alignment: 4096 bytes)
+ggml: open_files: MoE expert streaming uses O_DIRECT (page cache bypassed)
+ggml: open_packs: MoE expert streaming takes 69 layers' experts packed (format 3) from /mnt/stream/mimo-v2.6-pro-rl-pack3 (largest record 18.62 MiB), decoded on the cards
+ggml: alloc_ram_cache: MoE expert streaming RAM cache: 5278 slots of 18.62 MiB = 96.0 GiB (pinned), 5278 asked for, allocated in 25.2 s
+ggml: load_tensors: offloading output layer to GPU
+ggml: load_tensors: offloading 69 repeating layers to GPU
+ggml: load_tensors: offloaded 71/71 layers to GPU
+ggml: load_tensors:   CPU_Mapped model buffer size =   949.88 MiB
+ggml: load_tensors:       Meta() model buffer size = 10735.17 MiB
+ggml: llama_context: constructing llama_context
+ggml: llama_context: MoE expert streaming with 12 cache slots, n_ubatch = 512
+ggml: llama_context: n_seq_max             = 16
+ggml: llama_context: n_ctx                 = 114688
+ggml: llama_context: n_ctx_seq             = 114688
+ggml: llama_context: n_batch               = 512
+ggml: llama_context: n_ubatch              = 512
+ggml: llama_context: causal_attn           = 1
+ggml: llama_context: flash_attn            = enabled
+ggml: llama_context: kv_unified            = true
+ggml: llama_context: freq_base             = 10000000.0
+ggml: llama_context: freq_scale            = 1
+ggml: llama_context: n_rs_seq              = 0
+ggml: llama_context: rs_replay             = false
+ggml: llama_context: n_outputs_max         = 512
+ggml: llama_context: n_outputs_max_per_seq = 1
+ggml: llama_context: n_ctx_seq (114688) < n_ctx_train (1048576) -- the full capacity of the model will not be utilized
+ggml: NCCL not compiled in; falling back to internal AllReduce.  Recompile with -DGGML_CUDA_NCCL=ON for best multi-GPU performance.
+ggml: ggml_cuda_ar_pipeline_init: initialized AllReduce pipeline: 2 GPUs, 1024 KB chunked kernel staging + 32 MB copy-engine staging per GPU
+ggml: llama_context:  CUDA_Host  output buffer size =     9.31 MiB
+ggml: llama_kv_cache_iswa: creating non-SWA KV cache, size = 114688 cells
+ggml: llama_kv_cache:     Meta() KV buffer size =  2800.00 MiB
+ggml: llama_kv_cache: size = 5600.00 MiB (114688 cells,  10 layers, 16/1 seqs), K (f16): 3360.00 MiB, V (f16): 2240.00 MiB
+ggml: llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 192
+ggml: llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 128
+ggml: llama_kv_cache_iswa: creating     SWA KV cache, size = 2560 cells
+ggml: llama_kv_cache:     Meta() KV buffer size =   375.00 MiB
+ggml: llama_kv_cache: size =  750.00 MiB (  2560 cells,  60 layers, 16/1 seqs), K (f16):  450.00 MiB, V (f16):  300.00 MiB
+ggml: llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 192
+ggml: llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 128
+ggml: sched_reserve: reserving ...
+ggml: resolve_fused_ops: Flash Attention over K/V rows enabled
+ggml: resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+ggml: resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+ggml: resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+ggml: resolve_fused_ops: fused DeepSeek V4 HC post enabled
+ggml: sched_reserve:     Meta() compute buffer size =   467.68 MiB
+ggml: sched_reserve:  CUDA_Host compute buffer size =   169.79 MiB
+ggml: sched_reserve: graph (pp bs=512, tg bs=16): nodes = 104574 / 37920, splits = 8834 / 3038, input objects = 5 / 5, input tensors = 14 / 14
+ggml: sched_reserve: reserve took 670.47 ms, sched copies = 1
+🧬 hybrid batched: restricted memory profile (fork / append / clear seats; sessions full-replay; no window, splice, flow pin, snapshot band or reasoning band)
+🧩 session strategy: full_replay (resident_requested=False, memory_can_shift=False, n_ctx=114688, n_seq_max=16, n_ctx_seq=114688)
+🧩 turn rollback: none (batched seats)
+/home/lah-rb/build/moe_stream_ds41/llama.cpp/ggml/src/ggml-backend-meta.cpp:655: unsupported mul_mat split states: node=ffn_moe_up-65 src0=blk.65.ffn_up_exps.weight.stream_cache axis=0 src1=ffn_norm-65 (reshaped) axis=10
+
+Thread 40 "python" received signal SIGABRT, Aborted.
+[Switching to Thread 0x7fff485fc6c0 (LWP 3340730)]
+__pthread_kill_implementation (threadid=<optimized out>, signo=6, no_tid=0) at ./nptl/pthread_kill.c:44
+warning: 44	./nptl/pthread_kill.c: No such file or directory
+
+=== CRASH BACKTRACE ===
+#0  __pthread_kill_implementation (threadid=<optimized out>, signo=6, no_tid=0) at ./nptl/pthread_kill.c:44
+#1  __pthread_kill_internal (threadid=<optimized out>, signo=6) at ./nptl/pthread_kill.c:89
+#2  __GI___pthread_kill (threadid=<optimized out>, signo=signo@entry=6) at ./nptl/pthread_kill.c:100
+#3  0x00007ffff7445b7e in __GI_raise (sig=sig@entry=6) at ../sysdeps/posix/raise.c:26
+#4  0x00007ffff74288ec in __GI_abort () at ./stdlib/abort.c:77
+#5  0x00007fffa2709cb1 in ggml_abort () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#6  0x00007fffa273ba44 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#7  0x00007fffa2733f52 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#8  0x00007fffa273cfe9 in ggml_backend_meta_get_split_state(ggml_tensor const*, bool) [clone .constprop.0] () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#9  0x00007fffa2746566 in ggml_backend_meta_graph_compute(ggml_backend*, ggml_cgraph*) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#10 0x00007fffa272b869 in ggml_backend_sched_graph_compute_async () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#11 0x00007fff9ae9b86c in llama_context::graph_compute(ggml_cgraph*, bool) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#12 0x00007fff9ae9f34a in llama_context::process_ubatch(llama_ubatch const&, llm_graph_type, llama_memory_context_i*, ggml_status&) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#13 0x00007fff9aea99d9 in llama_context::decode(llama_batch_ext const&) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#14 0x00007ffff53bd056 in ?? () from /usr/lib/x86_64-linux-gnu/libffi.so.8
+#15 0x00007ffff53b8d16 in ?? () from /usr/lib/x86_64-linux-gnu/libffi.so.8
+#16 0x00007ffff53bb7ae in ffi_call () from /usr/lib/x86_64-linux-gnu/libffi.so.8
+#17 0x00007ffff53f071e in _call_function_pointer (argtypecount=<optimized out>, argcount=<optimized out>, resmem=0x7fff485fb700, restype=<optimized out>, atypes=<optimized out>, avalues=0x7fff485fb6e0, pProc=0x7ffff522d3b0 <ouro_decode>, flags=4353) at /tmp/python-build.20250509175354.55475/Python-3.11.9/Modules/_ctypes/callproc.c:923
+#18 _ctypes_callproc (pProc=pProc@entry=0x7ffff522d3b0 <ouro_decode>, argtuple=argtuple@entry=0x7fff40817d80, flags=<optimized out>, argtypes=argtypes@entry=0x7fff84f448c0, restype=<optimized out>, checker=<optimized out>) at /tmp/python-build.20250509175354.55475/Python-3.11.9/Modules/_ctypes/callproc.c:1262
+#19 0x00007ffff53ea6fe in PyCFuncPtr_call (self=<optimized out>, inargs=<optimized out>, kwds=0x0) at /tmp/python-build.20250509175354.55475/Python-3.11.9/Modules/_ctypes/_ctypes.c:4201
+#20 0x00007ffff7960341 in _PyObject_MakeTpCall (tstate=0x55555b7a2630, callable=callable@entry=0x7fff84e79a50, args=args@entry=0x7ffff5f657c0, nargs=2, keywords=keywords@entry=0x0) at Objects/call.c:214
+#21 0x00007ffff79609bf in _PyObject_VectorcallTstate (kwnames=0x0, nargsf=<optimized out>, args=0x7ffff5f657c0, callable=0x7fff84e79a50, tstate=<optimized out>) at ./Include/internal/pycore_call.h:90
+#22 0x00007ffff790347c in _PyEval_EvalFrameDefault (tstate=<optimized out>, frame=<optimized out>, throwflag=<optimized out>) at Python/ceval.c:4769
+#23 0x00007ffff7a61668 in _PyEval_EvalFrame (throwflag=0, frame=0x7ffff5f651e0, tstate=0x55555b7a2630) at ./Include/internal/pycore_ceval.h:73
+#24 _PyEval_Vector (tstate=0x55555b7a2630, func=<optimized out>, locals=<optimized out>, args=<optimized out>, argcount=<optimized out>, kwnames=<optimized out>) at Python/ceval.c:6434
+#25 0x00007ffff7963384 in _PyObject_VectorcallTstate (kwnames=0x0, nargsf=1, args=0x7fff485fbad8, callable=0x7fffa28f6d40, tstate=0x55555b7a2630) at ./Include/internal/pycore_call.h:92
+#26 method_vectorcall (method=<optimized out>, args=0x7ffff7d76330 <_PyRuntime+58928>, nargsf=<optimized out>, kwnames=0x0) at Objects/classobject.c:67
+#27 0x00007ffff7b367b8 in _PyObject_VectorcallTstate (kwnames=0x0, nargsf=0, args=<optimized out>, callable=0x7fff47b8f580, tstate=0x55555b7a2630) at ./Include/internal/pycore_call.h:92
+#28 partial_vectorcall (pto=<optimized out>, args=0x7ffff6040f00, nargsf=<optimized out>, kwnames=0x0) at ./Modules/_functoolsmodule.c:223
+#29 0x00007ffff7a7af5b in _PyObject_VectorcallTstate (kwnames=<optimized out>, nargsf=<optimized out>, args=<optimized out>, callable=0x7fff84f36ed0, tstate=0x55555b7a2630) at ./Include/internal/pycore_call.h:92
+#30 context_run (self=0x7fff40838100, args=<optimized out>, nargs=<optimized out>, kwnames=<optimized out>) at Python/context.c:673
+#31 0x00007ffff79b58f6 in cfunction_vectorcall_FASTCALL_KEYWORDS (func=0x7fffa2913b50, args=0x7ffff6040ef8, nargsf=<optimized out>, kwnames=<optimized out>) at Objects/methodobject.c:443
+#32 0x00007ffff7905986 in do_call_core (use_tracing=<optimized out>, kwdict=0x0, callargs=0x7ffff6040ee0, func=0x7fffa2913b50, tstate=<optimized out>) at Python/ceval.c:7349
+#33 _PyEval_EvalFrameDefault (tstate=<optimized out>, frame=<optimized out>, throwflag=<optimized out>) at Python/ceval.c:5376
+#34 0x00007ffff7a61668 in _PyEval_EvalFrame (throwflag=0, frame=0x7ffff5f65020, tstate=0x55555b7a2630) at ./Include/internal/pycore_ceval.h:73
+#35 _PyEval_Vector (tstate=0x55555b7a2630, func=<optimized out>, locals=<optimized out>, args=<optimized out>, argcount=<optimized out>, kwnames=<optimized out>) at Python/ceval.c:6434
+#36 0x00007ffff7963384 in _PyObject_VectorcallTstate (kwnames=0x0, nargsf=1, args=0x7fff485fbde8, callable=0x7ffff6ce59e0, tstate=0x55555b7a2630) at ./Include/internal/pycore_call.h:92
+#37 method_vectorcall (method=<optimized out>, args=0x7ffff7d76330 <_PyRuntime+58928>, nargsf=<optimized out>, kwnames=0x0) at Objects/classobject.c:67
+#38 0x00007ffff7b2f542 in thread_run (boot_raw=0x55555d0cef50) at ./Modules/_threadmodule.c:1124
+#39 0x00007ffff7abd56b in pythread_wrapper (arg=<optimized out>) at Python/thread_pthread.h:241
+#40 0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#41 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+=== ALL THREADS ===
+
+Thread 115 (Thread 0x7ffab07e86c0 (LWP 3340958) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=2952691712, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=2952691712, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=2952691712, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 114 (Thread 0x7ffab0fe96c0 (LWP 3340957) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=2961084416, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=2961084416, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=2961084416, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 113 (Thread 0x7ffab17ea6c0 (LWP 3340956) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=2969477120, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=2969477120, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=2969477120, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 112 (Thread 0x7ffab1feb6c0 (LWP 3340955) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=2977869824, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=2977869824, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=2977869824, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 111 (Thread 0x7ffab27ec6c0 (LWP 3340954) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=2986262528, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=2986262528, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=2986262528, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 110 (Thread 0x7ffab2fed6c0 (LWP 3340953) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=2994655232, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=2994655232, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=2994655232, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 109 (Thread 0x7ffab37ee6c0 (LWP 3340952) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3003047936, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3003047936, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3003047936, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 108 (Thread 0x7ffab3fef6c0 (LWP 3340951) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3011440640, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3011440640, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3011440640, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 107 (Thread 0x7ffab47f06c0 (LWP 3340950) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3019833344, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3019833344, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3019833344, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 106 (Thread 0x7ffab4ff16c0 (LWP 3340949) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3028226048, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3028226048, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3028226048, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 105 (Thread 0x7ffab57f26c0 (LWP 3340948) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3036618752, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3036618752, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3036618752, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 104 (Thread 0x7ffab5ff36c0 (LWP 3340947) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3045011456, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3045011456, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3045011456, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 103 (Thread 0x7ffab67f46c0 (LWP 3340946) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3053404160, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3053404160, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3053404160, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 102 (Thread 0x7ffab6ff56c0 (LWP 3340945) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3061796864, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3061796864, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3061796864, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 101 (Thread 0x7ffab77f66c0 (LWP 3340944) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3070189568, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3070189568, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3070189568, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 100 (Thread 0x7ffab7ff76c0 (LWP 3340943) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3078582272, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3078582272, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3078582272, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 99 (Thread 0x7ffab87f86c0 (LWP 3340942) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3086974976, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3086974976, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3086974976, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 98 (Thread 0x7ffab8ff96c0 (LWP 3340941) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3095367680, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3095367680, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3095367680, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 97 (Thread 0x7ffab97fa6c0 (LWP 3340940) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3103760384, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3103760384, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3103760384, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 96 (Thread 0x7ffab9ffb6c0 (LWP 3340939) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3112153088, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3112153088, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3112153088, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 95 (Thread 0x7ffaba7fc6c0 (LWP 3340938) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3120545792, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3120545792, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3120545792, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 94 (Thread 0x7ffabaffd6c0 (LWP 3340937) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3128938496, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3128938496, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3128938496, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 93 (Thread 0x7ffabb7fe6c0 (LWP 3340936) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3137331200, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3137331200, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3137331200, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 92 (Thread 0x7ffabbfff6c0 (LWP 3340935) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3145723904, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3145723904, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3145723904, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 91 (Thread 0x7ffae0ffd6c0 (LWP 3340934) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3766472704, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3766472704, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3766472704, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 90 (Thread 0x7ffae17fe6c0 (LWP 3340933) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3774865408, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3774865408, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3774865408, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 89 (Thread 0x7ffae1fff6c0 (LWP 3340932) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=3783258112, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=3783258112, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=3783258112, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 88 (Thread 0x7ffafeff56c0 (LWP 3340931) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=4269756416, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=4269756416, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=4269756416, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 87 (Thread 0x7fff0e7e96c0 (LWP 3340930) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=234786816, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=234786816, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=234786816, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 86 (Thread 0x7fff0efea6c0 (LWP 3340929) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=243179520, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=243179520, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=243179520, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 85 (Thread 0x7fff0f7eb6c0 (LWP 3340928) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=251572224, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=251572224, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=251572224, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 84 (Thread 0x7fff0ffec6c0 (LWP 3340927) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429480, a2=<optimized out>, a3=a3@entry=259964928, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bed68, expected=259964928, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bed68, expected=259964928, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bed68, expected=expected@entry=3983, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bed20, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bed20) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afce031 in llama_moe_stream::reader_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 83 (Thread 0x7fff107ed6c0 (LWP 3340926) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095430388, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bf0f4, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bf0f4, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bf0f4, expected=expected@entry=263, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afda18f in llama_moe_stream::prefetch_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 82 (Thread 0x7fff10fee6c0 (LWP 3340925) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095430388, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bf0f4, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bf0f4, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bf0f4, expected=expected@entry=263, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afda18f in llama_moe_stream::prefetch_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 81 (Thread 0x7fff117ef6c0 (LWP 3340924) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095430388, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bf0f4, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bf0f4, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bf0f4, expected=expected@entry=263, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afda18f in llama_moe_stream::prefetch_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 80 (Thread 0x7fff11ff06c0 (LWP 3340923) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095430388, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bf0f4, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bf0f4, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bf0f4, expected=expected@entry=263, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afda18f in llama_moe_stream::prefetch_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 79 (Thread 0x7fff127f16c0 (LWP 3340922) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 78 (Thread 0x7fff12ff26c0 (LWP 3340921) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 77 (Thread 0x7fff137f36c0 (LWP 3340920) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 76 (Thread 0x7fff13ff46c0 (LWP 3340919) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 75 (Thread 0x7fff147f56c0 (LWP 3340918) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=3, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=3, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=3, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 74 (Thread 0x7fff14ff66c0 (LWP 3340917) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 73 (Thread 0x7fff157f76c0 (LWP 3340916) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=3, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=3, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=3, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 72 (Thread 0x7fff15ff86c0 (LWP 3340915) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825095429184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555b7bec40, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555b7bec40, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555b7bec40, expected=expected@entry=14938, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555b7bebf8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555b7bebf8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff9afd8bab in llama_moe_stream::worker_loop() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 71 (Thread 0x7ffaff7f66c0 (LWP 3340913) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 70 (Thread 0x7ffaffff76c0 (LWP 3340912) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 69 (Thread 0x7ffb007f86c0 (LWP 3340911) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 68 (Thread 0x7ffb00ff96c0 (LWP 3340910) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 67 (Thread 0x7ffb017fa6c0 (LWP 3340909) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 66 (Thread 0x7ffb01ffb6c0 (LWP 3340908) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 65 (Thread 0x7ffb027fc6c0 (LWP 3340907) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 64 (Thread 0x7ffb02ffd6c0 (LWP 3340906) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 63 (Thread 0x7ffb037fe6c0 (LWP 3340905) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 62 (Thread 0x7ffb03fff6c0 (LWP 3340904) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 61 (Thread 0x7ffb08ff96c0 (LWP 3340903) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 60 (Thread 0x7ffb097fa6c0 (LWP 3340902) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 59 (Thread 0x7ffb09ffb6c0 (LWP 3340901) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 58 (Thread 0x7ffb0a7fc6c0 (LWP 3340900) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 57 (Thread 0x7ffb0affd6c0 (LWP 3340899) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 56 (Thread 0x7ffb0b7fe6c0 (LWP 3340898) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 55 (Thread 0x7ffb0bfff6c0 (LWP 3340897) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 54 (Thread 0x7ffb18ffd6c0 (LWP 3340896) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 53 (Thread 0x7ffb197fe6c0 (LWP 3340895) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 52 (Thread 0x7ffb19fff6c0 (LWP 3340894) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 51 (Thread 0x7ffb62b046c0 (LWP 3340893) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 50 (Thread 0x7ffb633056c0 (LWP 3340892) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 49 (Thread 0x7ffb63b066c0 (LWP 3340891) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 48 (Thread 0x7ffef4afa6c0 (LWP 3340890) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 47 (Thread 0x7ffef52fb6c0 (LWP 3340889) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 46 (Thread 0x7fff417fd6c0 (LWP 3340888) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 45 (Thread 0x7fff41ffe6c0 (LWP 3340887) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 44 (Thread 0x7fff427ff6c0 (LWP 3340886) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 43 (Thread 0x7fff468fe6c0 (LWP 3340885) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 42 (Thread 0x7fff470ff6c0 (LWP 3340884) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 41 (Thread 0x7fff47aff6c0 (LWP 3340883) "python"):
+#0  0x00007ffff525aab0 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#1  0x00007ffff5257b39 in ?? () from /usr/lib/x86_64-linux-gnu/libgomp.so.1
+#2  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#3  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 40 (Thread 0x7fff485fc6c0 (LWP 3340730) "python"):
+#0  __pthread_kill_implementation (threadid=<optimized out>, signo=6, no_tid=0) at ./nptl/pthread_kill.c:44
+#1  __pthread_kill_internal (threadid=<optimized out>, signo=6) at ./nptl/pthread_kill.c:89
+#2  __GI___pthread_kill (threadid=<optimized out>, signo=signo@entry=6) at ./nptl/pthread_kill.c:100
+#3  0x00007ffff7445b7e in __GI_raise (sig=sig@entry=6) at ../sysdeps/posix/raise.c:26
+#4  0x00007ffff74288ec in __GI_abort () at ./stdlib/abort.c:77
+#5  0x00007fffa2709cb1 in ggml_abort () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#6  0x00007fffa273ba44 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#7  0x00007fffa2733f52 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#8  0x00007fffa273cfe9 in ggml_backend_meta_get_split_state(ggml_tensor const*, bool) [clone .constprop.0] () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#9  0x00007fffa2746566 in ggml_backend_meta_graph_compute(ggml_backend*, ggml_cgraph*) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#10 0x00007fffa272b869 in ggml_backend_sched_graph_compute_async () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#11 0x00007fff9ae9b86c in llama_context::graph_compute(ggml_cgraph*, bool) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#12 0x00007fff9ae9f34a in llama_context::process_ubatch(llama_ubatch const&, llm_graph_type, llama_memory_context_i*, ggml_status&) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#13 0x00007fff9aea99d9 in llama_context::decode(llama_batch_ext const&) () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libllama.so
+#14 0x00007ffff53bd056 in ?? () from /usr/lib/x86_64-linux-gnu/libffi.so.8
+#15 0x00007ffff53b8d16 in ?? () from /usr/lib/x86_64-linux-gnu/libffi.so.8
+
+Thread 39 (Thread 0x7fff49fff6c0 (LWP 3340586) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825114626116, a2=<optimized out>, a3=a3@entry=1467615696, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x55555ca0d844, expected=1467615696, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x55555ca0d844, expected=1467615696, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x55555ca0d844, expected=expected@entry=197, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x55555ca0d7f8, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x55555ca0d7f8) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fffa2749d41 in std::thread::_State_impl<std::thread::_Invoker<std::tuple<ggml_backend_meta_set_helper::ggml_backend_meta_set_helper()::{lambda()#1}> > >::_M_run() () from /home/lah-rb/llmvp_backends/moe-stream-ds41/lib/libggml-base.so
+#8  0x00007ffff2cf5ef9 in ?? () from /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 38 (Thread 0x7fff860716c0 (LWP 3339985) "cuda-EvtHandlr"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=0, a5=0, a6=0, nr=7) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=0, nr=7) at ./nptl/cancellation.c:75
+#3  0x00007ffff7527d4e in __GI___poll (fds=<optimized out>, nfds=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/poll.c:29
+#4  0x00007fff90903ad7 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#5  0x00007fff909df425 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#6  0x00007fff908ee573 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#7  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#8  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 37 (Thread 0x7fff868726c0 (LWP 3339984) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825007266192, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=876099897, futex_word=0x5555563aa990, expected=0, op=876099760, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x5555563aa990, expected=0, clockid=0, abstime=0x0, private=876099897, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x5555563aa990, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x7fff86871e10, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a3462 in __pthread_cond_wait_common (cond=0x5555563aa970, mutex=0x5555563dcc90, clockid=<optimized out>, abstime=0x7fff86871e10) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_timedwait64 (cond=0x5555563aa970, mutex=0x5555563dcc90, abstime=0x7fff86871e10) at ./nptl/pthread_cond_wait.c:478
+#7  0x00007fff9084974e in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#8  0x00007fff908ee573 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 36 (Thread 0x7fff870736c0 (LWP 3339983) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=0, a5=0, a6=0, nr=7) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=0, nr=7) at ./nptl/cancellation.c:75
+#3  0x00007ffff7527d4e in __GI___poll (fds=<optimized out>, nfds=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/poll.c:29
+#4  0x00007fff90903ad7 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#5  0x00007fff909df425 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#6  0x00007fff908ee573 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#7  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#8  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 35 (Thread 0x7fff88f736c0 (LWP 3339982) "cuda-EvtHandlr"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=0, a5=0, a6=0, nr=7) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=0, nr=7) at ./nptl/cancellation.c:75
+#3  0x00007ffff7527d4e in __GI___poll (fds=<optimized out>, nfds=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/poll.c:29
+#4  0x00007fff90903ad7 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#5  0x00007fff909df425 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#6  0x00007fff908ee573 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#7  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#8  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 34 (Thread 0x7fff97bbc6c0 (LWP 3339981) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=93825007513552, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=825768249, futex_word=0x5555563e6fd0, expected=0, op=825768112, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x5555563e6fd0, expected=0, clockid=0, abstime=0x0, private=825768249, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x5555563e6fd0, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x7fff97bbbe10, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a3462 in __pthread_cond_wait_common (cond=0x5555563e6fb0, mutex=0x5555563cbc50, clockid=<optimized out>, abstime=0x7fff97bbbe10) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_timedwait64 (cond=0x5555563e6fb0, mutex=0x5555563cbc50, abstime=0x7fff97bbbe10) at ./nptl/pthread_cond_wait.c:478
+#7  0x00007fff9084974e in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#8  0x00007fff908ee573 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#9  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#10 0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 33 (Thread 0x7fff9a7ff6c0 (LWP 3339808) "cuda00002000009"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=0, a5=0, a6=0, nr=7) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=0, nr=7) at ./nptl/cancellation.c:75
+#3  0x00007ffff7527d4e in __GI___poll (fds=<optimized out>, nfds=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/poll.c:29
+#4  0x00007fff90903ad7 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#5  0x00007fff909df425 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#6  0x00007fff908ee573 in ?? () from /usr/lib/x86_64-linux-gnu/libcuda.so.1
+#7  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#8  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 32 (Thread 0x7fffa31e16c0 (LWP 3339661) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293157208, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d8358 <thread_status+3928>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d8358 <thread_status+3928>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d8358 <thread_status+3928>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8310 <thread_status+3856>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8310 <thread_status+3856>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 31 (Thread 0x7fffa39e26c0 (LWP 3339660) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293157080, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d82d8 <thread_status+3800>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d82d8 <thread_status+3800>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d82d8 <thread_status+3800>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8290 <thread_status+3728>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8290 <thread_status+3728>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 30 (Thread 0x7fffa41e36c0 (LWP 3339659) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156952, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d8258 <thread_status+3672>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d8258 <thread_status+3672>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d8258 <thread_status+3672>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8210 <thread_status+3600>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8210 <thread_status+3600>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 29 (Thread 0x7fffa49e46c0 (LWP 3339658) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156824, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d81d8 <thread_status+3544>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d81d8 <thread_status+3544>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d81d8 <thread_status+3544>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8190 <thread_status+3472>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8190 <thread_status+3472>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 28 (Thread 0x7fffa51e56c0 (LWP 3339657) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156696, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d8158 <thread_status+3416>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d8158 <thread_status+3416>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d8158 <thread_status+3416>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8110 <thread_status+3344>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8110 <thread_status+3344>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 27 (Thread 0x7fffa59e66c0 (LWP 3339656) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156568, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d80d8 <thread_status+3288>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d80d8 <thread_status+3288>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d80d8 <thread_status+3288>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8090 <thread_status+3216>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8090 <thread_status+3216>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 26 (Thread 0x7fffa61e76c0 (LWP 3339655) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156440, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d8058 <thread_status+3160>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d8058 <thread_status+3160>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d8058 <thread_status+3160>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d8010 <thread_status+3088>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d8010 <thread_status+3088>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 25 (Thread 0x7fffa69e86c0 (LWP 3339654) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156312, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7fd8 <thread_status+3032>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7fd8 <thread_status+3032>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7fd8 <thread_status+3032>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7f90 <thread_status+2960>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7f90 <thread_status+2960>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 24 (Thread 0x7fffa71e96c0 (LWP 3339653) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156184, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7f58 <thread_status+2904>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7f58 <thread_status+2904>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7f58 <thread_status+2904>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7f10 <thread_status+2832>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7f10 <thread_status+2832>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 23 (Thread 0x7fffa79ea6c0 (LWP 3339652) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293156056, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7ed8 <thread_status+2776>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7ed8 <thread_status+2776>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7ed8 <thread_status+2776>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7e90 <thread_status+2704>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7e90 <thread_status+2704>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 22 (Thread 0x7fffa81eb6c0 (LWP 3339651) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155928, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7e58 <thread_status+2648>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7e58 <thread_status+2648>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7e58 <thread_status+2648>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7e10 <thread_status+2576>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7e10 <thread_status+2576>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 21 (Thread 0x7fffa89ec6c0 (LWP 3339650) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155800, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7dd8 <thread_status+2520>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7dd8 <thread_status+2520>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7dd8 <thread_status+2520>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7d90 <thread_status+2448>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7d90 <thread_status+2448>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 20 (Thread 0x7fffa91ed6c0 (LWP 3339649) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155672, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7d58 <thread_status+2392>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7d58 <thread_status+2392>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7d58 <thread_status+2392>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7d10 <thread_status+2320>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7d10 <thread_status+2320>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 19 (Thread 0x7fffa99ee6c0 (LWP 3339648) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155544, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7cd8 <thread_status+2264>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7cd8 <thread_status+2264>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7cd8 <thread_status+2264>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7c90 <thread_status+2192>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7c90 <thread_status+2192>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 18 (Thread 0x7fffaa1ef6c0 (LWP 3339647) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155416, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7c58 <thread_status+2136>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7c58 <thread_status+2136>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7c58 <thread_status+2136>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7c10 <thread_status+2064>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7c10 <thread_status+2064>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 17 (Thread 0x7fffaa9f06c0 (LWP 3339646) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155288, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7bd8 <thread_status+2008>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7bd8 <thread_status+2008>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7bd8 <thread_status+2008>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7b90 <thread_status+1936>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7b90 <thread_status+1936>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 16 (Thread 0x7fffab1f16c0 (LWP 3339645) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155160, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7b58 <thread_status+1880>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7b58 <thread_status+1880>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7b58 <thread_status+1880>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7b10 <thread_status+1808>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7b10 <thread_status+1808>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 15 (Thread 0x7fffab9f26c0 (LWP 3339644) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293155032, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7ad8 <thread_status+1752>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7ad8 <thread_status+1752>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7ad8 <thread_status+1752>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7a90 <thread_status+1680>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7a90 <thread_status+1680>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 14 (Thread 0x7fffac1f36c0 (LWP 3339643) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154904, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7a58 <thread_status+1624>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7a58 <thread_status+1624>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7a58 <thread_status+1624>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7a10 <thread_status+1552>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7a10 <thread_status+1552>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 13 (Thread 0x7fffac9f46c0 (LWP 3339642) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154776, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d79d8 <thread_status+1496>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d79d8 <thread_status+1496>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d79d8 <thread_status+1496>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7990 <thread_status+1424>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7990 <thread_status+1424>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 12 (Thread 0x7fffad1f56c0 (LWP 3339641) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154648, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7958 <thread_status+1368>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7958 <thread_status+1368>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7958 <thread_status+1368>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7910 <thread_status+1296>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7910 <thread_status+1296>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 11 (Thread 0x7fffad9f66c0 (LWP 3339640) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154520, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d78d8 <thread_status+1240>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d78d8 <thread_status+1240>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d78d8 <thread_status+1240>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7890 <thread_status+1168>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7890 <thread_status+1168>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 10 (Thread 0x7fffae1f76c0 (LWP 3339639) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154392, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7858 <thread_status+1112>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7858 <thread_status+1112>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7858 <thread_status+1112>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7810 <thread_status+1040>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7810 <thread_status+1040>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 9 (Thread 0x7fffae9f86c0 (LWP 3339638) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154264, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d77d8 <thread_status+984>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d77d8 <thread_status+984>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d77d8 <thread_status+984>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7790 <thread_status+912>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7790 <thread_status+912>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 8 (Thread 0x7fffaf1f96c0 (LWP 3339637) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154136, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7758 <thread_status+856>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7758 <thread_status+856>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7758 <thread_status+856>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7710 <thread_status+784>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7710 <thread_status+784>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 7 (Thread 0x7fffaf9fa6c0 (LWP 3339636) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293154008, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d76d8 <thread_status+728>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d76d8 <thread_status+728>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d76d8 <thread_status+728>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7690 <thread_status+656>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7690 <thread_status+656>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 6 (Thread 0x7fffb01fb6c0 (LWP 3339635) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293153880, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7658 <thread_status+600>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7658 <thread_status+600>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7658 <thread_status+600>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7610 <thread_status+528>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7610 <thread_status+528>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 5 (Thread 0x7fffb09fc6c0 (LWP 3339634) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293153752, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d75d8 <thread_status+472>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d75d8 <thread_status+472>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d75d8 <thread_status+472>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7590 <thread_status+400>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7590 <thread_status+400>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 4 (Thread 0x7fffb11fd6c0 (LWP 3339633) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293153624, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7558 <thread_status+344>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7558 <thread_status+344>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7558 <thread_status+344>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7510 <thread_status+272>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7510 <thread_status+272>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 3 (Thread 0x7fffb19fe6c0 (LWP 3339632) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293153496, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d74d8 <thread_status+216>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d74d8 <thread_status+216>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d74d8 <thread_status+216>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7490 <thread_status+144>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7490 <thread_status+144>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 2 (Thread 0x7fffb21ff6c0 (LWP 3339631) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a03ec in __internal_syscall_cancel (a1=a1@entry=140737293153368, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff74a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7ffff45d7458 <thread_status+88>, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7ffff45d7458 <thread_status+88>, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7ffff45d7458 <thread_status+88>, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff74a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x7ffff45d7410 <thread_status+16>, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x7ffff45d7410 <thread_status+16>) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007ffff343881b in blas_thread_server () from /home/lah-rb/Repos/ouroboros/llmvp/.venv/lib/python3.11/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-8fb3d286.so
+#8  0x00007ffff74a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+#9  0x00007ffff753770c in __GI___clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 1 (Thread 0x7ffff7e75b80 (LWP 3339615) "python"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff74a047c in __internal_syscall_cancel (a1=<optimized out>, a2=140737345256032, a3=1, a4=-1, a5=0, a6=0, nr=232) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=a2@entry=140737345256032, a3=a3@entry=1, a4=a4@entry=-1, a5=a5@entry=0, a6=a6@entry=0, nr=232) at ./nptl/cancellation.c:75
+#3  0x00007ffff75379f5 in epoll_wait (epfd=<optimized out>, events=events@entry=0x7ffff7787a60, maxevents=maxevents@entry=1, timeout=timeout@entry=-1) at ../sysdeps/unix/sysv/linux/epoll_wait.c:30
+#4  0x00007ffff7dd9a52 in select_epoll_poll_impl (maxevents=<optimized out>, timeout_obj=<optimized out>, self=0x7fffa28fcff0) at /tmp/python-build.20250509175354.55475/Python-3.11.9/Modules/selectmodule.c:1597
+#5  select_epoll_poll (self=0x7fffa28fcff0, args=<optimized out>, nargs=<optimized out>, kwnames=<optimized out>) at /tmp/python-build.20250509175354.55475/Python-3.11.9/Modules/clinic/selectmodule.c.h:841
+#6  0x00007ffff796d1f6 in method_vectorcall_FASTCALL_KEYWORDS (func=0x7ffff6b1db20, args=0x7ffff7fa9580, nargsf=<optimized out>, kwnames=0x0) at Objects/descrobject.c:426
+#7  0x00007ffff7960987 in _PyObject_VectorcallTstate (kwnames=0x7ffff74a047c <__syscall_cancel+92>, nargsf=<optimized out>, args=0x7ffff7fa9580, callable=0x7ffff6b1db20, tstate=0x7ffff7d906b8 <_PyRuntime+166328>) at ./Include/internal/pycore_call.h:92
+#8  PyObject_Vectorcall (callable=callable@entry=0x7ffff6b1db20, args=args@entry=0x7ffff7fa9580, nargsf=<optimized out>, kwnames=kwnames@entry=0x0) at Objects/call.c:299
+#9  0x00007ffff790347c in _PyEval_EvalFrameDefault (tstate=<optimized out>, frame=<optimized out>, throwflag=<optimized out>) at Python/ceval.c:4769
+#10 0x00007ffff7a614f4 in _PyEval_EvalFrame (throwflag=0, frame=0x7ffff7fa9020, tstate=0x7ffff7d906b8 <_PyRuntime+166328>) at ./Include/internal/pycore_ceval.h:73
+#11 _PyEval_Vector (args=0x0, argcount=0, kwnames=0x0, locals=0x7ffff77f3500, func=0x7ffff6d149a0, tstate=0x7ffff7d906b8 <_PyRuntime+166328>) at Python/ceval.c:6434
+#12 PyEval_EvalCode (co=co@entry=0x7ffff7710d50, globals=globals@entry=0x7ffff77f3500, locals=locals@entry=0x7ffff77f3500) at Python/ceval.c:1148
+#13 0x00007ffff7aabf09 in run_eval_code_obj (locals=0x7ffff77f3500, globals=0x7ffff77f3500, co=0x7ffff7710d50, tstate=0x7ffff7d906b8 <_PyRuntime+166328>) at Python/pythonrun.c:1741
+#14 run_mod (mod=<optimized out>, filename=filename@entry=0x7ffff77964b0, globals=globals@entry=0x7ffff77f3500, locals=locals@entry=0x7ffff77f3500, flags=flags@entry=0x7fffffffcc48, arena=arena@entry=0x7ffff771b7b0) at Python/pythonrun.c:1762
+#15 0x00007ffff7aad89e in pyrun_file (flags=0x7fffffffcc48, closeit=1, locals=0x7ffff77f3500, globals=0x7ffff77f3500, start=257, filename=0x7ffff77964b0, fp=<optimized out>) at Python/pythonrun.c:1657

@@ -118,7 +118,9 @@ def main():
     ap.add_argument("--lean", type=float, default=None, help="moe_stream_lean (default: none, exact)")
     ap.add_argument("--draft", type=int, default=0, help="speculative_n_max; 0 = no drafter")
     ap.add_argument("--slots", type=int, default=None, help="moe_stream_slots (a drafter needs room: 56)")
+    ap.add_argument("--bundle", default=None, help="ouro_bundle (another streaming tree's bundle, same config)")
     ap.add_argument("--n", type=int, default=256, help="tokens a turn")
+    ap.add_argument("--turns", type=int, default=len(PROMPTS), help="how many of the turns to run")
     ap.add_argument("--effort", type=int, default=100)
     ap.add_argument("--profile", action="store_true", help="time the engine's step and its parts (StepProfile)")
     ap.add_argument("--out", required=True)
@@ -133,10 +135,10 @@ def main():
     model["seed"] = 12345
     if a.slots:
         model["moe_stream_slots"] = a.slots
-    if a.lean is not None:
+    if a.bundle:
+        model["ouro_bundle"] = a.bundle
+    if a.lean is not None:  # not given: whatever the config says (a lean variant keeps its lean)
         model["moe_stream_lean"] = a.lean
-    else:
-        model.pop("moe_stream_lean", None)
     for k in ("speculative_type", "speculative_draft_model", "speculative_n_max", "speculative_scheme"):
         model.pop(k, None)
     if a.draft > 0:
@@ -148,8 +150,9 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     lines = TrackerLines()
     logging.getLogger().addHandler(lines)
-    out = {"config": a.config, "lean": a.lean, "draft": a.draft, "slots": model.get("moe_stream_slots"), "n": a.n,
-           "effort": a.effort, "turns": []}
+    out = {"config": a.config, "lean": model.get("moe_stream_lean"), "draft": a.draft,
+           "slots": model.get("moe_stream_slots"), "bundle": model.get("ouro_bundle"), "n": a.n, "effort": a.effort,
+           "turns": []}
 
     async def run():
         t = time.monotonic()
@@ -158,7 +161,7 @@ def main():
         print("boot", out["boot_s"], flush=True)
         profile = StepProfile(backend._engine) if a.profile else None
         prev = {}
-        for i, p in enumerate(PROMPTS):
+        for i, p in enumerate(PROMPTS[: a.turns]):
             lines.take()
             r = await run_completion(p, max_tokens=a.n, temperature=0.0, effort=a.effort)
             first, total, generated = lines.take()
@@ -178,13 +181,15 @@ def main():
                 "accepted": (cur.get("accepted") or 0) - (prev.get("accepted") or 0),
                 "verify_steps": (cur.get("verify_steps") or 0) - (prev.get("verify_steps") or 0),
                 "text_head": (getattr(r, "reasoning", None) or getattr(r, "text", "") or "")[:120],
+                "reasoning": getattr(r, "reasoning", None) or "",
+                "text": getattr(r, "text", "") or "",
             }
             if profile is not None:
                 turn["profile"] = profile.take()
             prev = cur
             out["turns"].append(turn)
             out["speculative"] = cur
-            print("turn", json.dumps(turn), flush=True)
+            print("turn", json.dumps({k: v for k, v in turn.items() if k not in ("text", "reasoning")}), flush=True)
         eng = find(backend.get_health_status(), "batched_engine") or backend.get_health_status()
         out["engine"] = {k: find(eng, k) for k in ENGINE_KEYS}
         await backend.shutdown()
@@ -197,7 +202,7 @@ def main():
     out["acceptance"] = round(sum(t["accepted"] for t in out["turns"]) / drafted, 3) if drafted else None
     Path(a.out).expanduser().parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).expanduser().write_text(json.dumps(out, indent=1))
-    print("RESULT", json.dumps({k: out[k] for k in ("lean", "draft", "slots", "boot_s", "write_tok_s", "acceptance",
+    print("RESULT", json.dumps({k: out[k] for k in ("config", "bundle", "lean", "draft", "slots", "boot_s", "write_tok_s", "acceptance",
                                                     "speculative", "engine")}),
           "per turn", [t["write_tok_s"] for t in out["turns"]], flush=True)
     os._exit(0)

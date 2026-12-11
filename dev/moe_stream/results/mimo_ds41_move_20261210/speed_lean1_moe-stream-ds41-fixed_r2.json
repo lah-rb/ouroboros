@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean1",
+ "lean": 1,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream-ds41",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 8.9,
+   "total_s": 52.4,
+   "write_s": 43.5,
+   "write_tok_s": 5.862,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 6.3,
+   "total_s": 53.5,
+   "write_s": 47.2,
+   "write_tok_s": 5.403,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted l",
+   "reasoning": "",
+   "text": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Neither input is\n    modified; a new list"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 7.1,
+   "total_s": 49.8,
+   "write_s": 42.7,
+   "write_tok_s": 5.972,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  }
+ ],
+ "boot_s": 98.1,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 5.735,
+ "acceptance": null
+}

@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro",
+ "lean": null,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 13.2,
+   "total_s": 98.3,
+   "write_s": 85.1,
+   "write_tok_s": 2.996,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 9.4,
+   "total_s": 102.5,
+   "write_s": 93.1,
+   "write_tok_s": 2.739,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one ",
+   "reasoning": "",
+   "text": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses a two-pointer technique: at each step, take the smaller of the\n    two current elements and advance that list's pointer. When one list\n    is exhausted, append the remainder of the other.\n    \"\"\"\n    merged: list[int] = []\n    i = j = 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Time complexity: O(n + m)** where n and m are the lengths of the two input lists. Each element is visited exactly once by exactly one pointer, and each comparison/append is O(1). There is no nested iteration and no sorting pass.\n\n**Space complexity: O(n + m)** for the output list. The algorithm itself uses only two index variables (O(1) auxiliary space) beyond the result,"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 10.7,
+   "total_s": 100.4,
+   "write_s": 89.7,
+   "write_tok_s": 2.843,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "**Heading:** The swimmer must aim upstream so the westward component of their swimming velocity cancels the current. Wit",
+   "reasoning": "",
+   "text": "**Heading:** The swimmer must aim upstream so the westward component of their swimming velocity cancels the current. With $v_s = 2.5$ m/s and $v_r = 1.5$ m/s:\n\n$$\\sin\\theta = \\frac{v_r}{v_s} = \\frac{1.5}{2.5} = 0.6 \\implies \\theta \\approx 36.9^\\circ \\text{ west of north}$$\n\n**Crossing time:** The component of swimming velocity across the river is\n\n$$"
+  }
+ ],
+ "boot_s": 118.8,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 2.856,
+ "acceptance": null
+}

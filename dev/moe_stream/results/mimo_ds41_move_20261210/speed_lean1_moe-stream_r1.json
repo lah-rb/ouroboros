@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean1",
+ "lean": 1,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 8.9,
+   "total_s": 54.1,
+   "write_s": 45.2,
+   "write_tok_s": 5.642,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 6.4,
+   "total_s": 52.0,
+   "write_s": 45.6,
+   "write_tok_s": 5.592,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one ",
+   "reasoning": "",
+   "text": "```python\ndef merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Does not use\n    sorted() or list.sort().\n    \"\"\"\n    merged: list[int] = []\n    i = j = 0\n\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:          # <= keeps the merge stable\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n\n    # At most one of these loops runs, and only over the leftover tail.\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Complexity**\n\n- **Time: O(n + m)** where `n = len(a)` and `m = len(b)`. Each element is compared at most once and appended exactly once; the two pointers only move forward, so total work is linear in"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 7.0,
+   "total_s": 46.9,
+   "write_s": 39.9,
+   "write_tok_s": 6.391,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "**Setup.** Let north be +y and east be +x. The river current is **v**_r = (1.5, 0) m/s. The swimmer's velocity relative ",
+   "reasoning": "",
+   "text": "**Setup.** Let north be +y and east be +x. The river current is **v**_r = (1.5, 0) m/s. The swimmer's velocity relative to the water has magnitude 2."
+  }
+ ],
+ "boot_s": 105.5,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 5.853,
+ "acceptance": null
+}

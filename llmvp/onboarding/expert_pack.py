@@ -25,7 +25,9 @@ from pathlib import Path
 # The streaming tree whose gguf-py reads the headers. 2026-12-04: DeepSeek-V4.1's engram is F8_E4M3 (type 43),
 # which only the tree ported to upstream e5cd6e34b knows; MOE_STREAM_TREE=~/build/moe_stream_ds41/llama.cpp
 MOE_STREAM_TREE = Path(
-    os.environ.get("MOE_STREAM_TREE", str(Path.home() / "build/moe_stream/llama.cpp"))
+    os.environ.get(
+        "MOE_STREAM_TREE", str(Path.home() / "build/moe_stream_ds41/llama.cpp")
+    )
 )
 sys.path.insert(0, str(MOE_STREAM_TREE / "gguf-py"))
 from gguf import GGUFReader  # noqa: E402

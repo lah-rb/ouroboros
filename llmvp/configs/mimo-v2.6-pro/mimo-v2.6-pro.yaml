@@ -58,7 +58,12 @@ model:
   n_ubatch: 512
   swa_full: false
   llama_backend: ouro
-  ouro_bundle: moe-stream
+  # 2026-12-11: moved from `moe-stream` (the October tree, upstream 23deec025) to the newer streaming tree
+  # (upstream e5cd6e34b), the one GLM-5.3 and the Mac's MiMo run on. Gate identical, logits KLD 0.006 against
+  # the old tree, speed level (exact 2.87 / 2.87, lean 0.5 4.56 / 4.37, lean 1 5.86 / 5.79 tok/s new / old),
+  # after a lock on the two-card backend's split-state cache (2 crashes in 37 boots before it, 0 in 60
+  # after). dev/moe_stream/results/mimo_ds41_move_20261210/. The old bundle is still in ~/llmvp_backends.
+  ouro_bundle: moe-stream-ds41
   moe_stream: true
   moe_stream_slots: 12  # 16 measured best; a slot (~570 / 660 MiB on card 0 / 1) buys ~20-25k context
   moe_stream_io_threads: 8

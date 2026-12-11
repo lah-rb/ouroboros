@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean05",
+ "lean": 0.5,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream-ds41",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 10.3,
+   "total_s": 62.6,
+   "write_s": 52.3,
+   "write_tok_s": 4.876,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 7.3,
+   "total_s": 67.4,
+   "write_s": 60.1,
+   "write_tok_s": 4.243,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted l",
+   "reasoning": "",
+   "text": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted lists of integers into one sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Does not use\n    sorted() or list.sort().\n\n    Args:\n        a: A list of integers sorted in non-decreasing order.\n        b: A list of integers sorted in non-decreasing order.\n\n    Returns:\n        A new list containing all elements of a and b in sorted order.\n    \"\"\"\n    merged: List[int] = []\n    i = 0  # pointer into a\n    j = 0  # pointer into b\n\n    while i < len(a) and j < len(b):\n        # <= keeps the merge stable: ties prefer the element from a.\n        if a[i] <= b[j]:\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n\n    # Exactly one of these loops runs; the other list is already exhausted.\n    while i < len(a):\n        merged.append"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 8.1,
+   "total_s": 65.1,
+   "write_s": 57.0,
+   "write_tok_s": 4.474,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "**Heading**\n\nTo land directly north, the swimmer's east\u2013west velocity must cancel the current. Heading \u03b8 west of north:\n",
+   "reasoning": "",
+   "text": "**Heading**\n\nTo land directly north, the swimmer's east\u2013west velocity must cancel the current. Heading \u03b8 west of north:\n\n$$v_s \\sin\\"
+  }
+ ],
+ "boot_s": 104.3,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 4.516,
+ "acceptance": null
+}

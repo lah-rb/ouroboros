@@ -1,0 +1,226 @@
+## Step 28: the decode kernel, the alternatives to it, and what the lean does (2026-11-29, night)
+
+The operator (2026-11-29): "Which kernel did you use? Are there competative kernels to also test? Can you explain what the lean mechanism does to achieve the speedup?"
+
+**The kernels in use.** The expert matrix products are llama.cpp's own, unchanged: at one token a layer's eight experts go through `mul_mat_vec_q` with the MXFP4 × Q8_1 dot product (`vec_dot_mxfp4_q8_1`), reading the weights from the cache slots. The decode of the packed weights is mine, `k_moe_unpack2` in `patch_packed.py`: a canonical Huffman code with two tables (a block's exponent byte, its sixteen code bytes) and codes of at most 12 bits, so one lookup in a 4,096-entry table decodes a byte. One GPU thread a chunk of 8 blocks (136 output bytes); a warp's 32 threads find their start in the stream by adding up the chunks' lengths with shuffles. Each block of 128 threads copies the 16 KB of tables into shared memory 16 bytes a load; the stream is read 32 bits at a time with the next word fetched ahead, and the output written 32 bits at a time. It runs on a second CUDA stream that waits for each piece's copy by an event, so a piece is decoded while the next is copied.
+
+**How much better could any lossless coder do?** (`entropy_bounds.py`, `results/codec_bench_20261129/entropy_bounds.txt`, 27 slabs of three layers):
+- The order-0 entropy of the packer's own model (exponent byte and code bytes apart) is 3.80 bits a weight, **0.894** of MXFP4's 4.25; the packer reaches 0.915 over the whole model. The 2 % between is Huffman's whole-bit codes (an exponent byte carries 0.6–2.2 bits but costs at least 1) and the chunks' lengths and padding.
+- A coder that models context gains a little more: a code byte given its block's exponent carries 0.07–0.33 bits less than on its own (7.54 against 7.62 in most layers); given the byte before it 0.01–0.1 less; given its position in the block nothing; the nibbles of a byte are nearly independent. With the best context for each, **0.881**.
+- So any coder can save at most about 3.5 % more bytes than the packer, a practical one perhaps half of that.
+
+**nvCOMP, NVIDIA's GPU compression library** (`nvcomp_bench.cu` / `.py`, `nvidia-nvcomp-cu12` 5.0.0.6 in a scratch environment, `results/codec_bench_20261129/nvcomp_bench.txt`): its rANS coder is the strongest general GPU entropy coder at hand. On one expert's six pieces, every round trip exact:
+
+| layer 35, expert 7 | of raw | decode of a piece |
+|---|---|---|
+| the packer, format 2 | **0.923** | **0.047 ms** |
+| nvCOMP rANS on the bytes as they are, chunks of 16 KiB – 1 MiB | 0.993 – 0.946 | 0.046 – 0.129 ms |
+| nvCOMP rANS, exponent and code bytes as two streams, chunks of 256 KiB | 0.925 | 0.059–0.067 ms, then a pass to interleave them again |
+| nvCOMP rANS, the two streams, code chunks of 1 MiB | 0.911 | 0.145 ms |
+
+Layers 3 and 66 the same way. On the bytes as they are it loses 3–7 %: one table for all bytes throws away what the exponent byte's low entropy gives. Split like the packer it reaches the packer's size at a third more decode time, and is 1.3 % smaller only with chunks so large that its decode takes three times as long. On a layer 1.3 % fewer bytes is about 0.05 ms of the 3.66 ms of copies, and the longer decode adds 0.1 ms to the tail: nvCOMP loses here. Not tested, and why: DietGPU (Meta's GPU rANS) is the same kind of coder; DFloat11's decoder is a Huffman decoder like this one with smaller tables (it codes BF16 exponents); self-synchronizing Huffman decoders do without the lengths, which cost 1.2 %. None of them can pass the bound above. The one candidate with room is a coder of my own: rANS with the code bytes' tables chosen by the block's exponent, which could take the packer from 0.915 to about 0.89 for perhaps 2 % of speed, if its decode is as fast.
+
+**What the lean does.**
+- In every layer the router scores all 384 experts from the token's state and the top 8 run; their outputs are mixed by weights from those scores (MiMo: a sigmoid of the score, then a per-expert selection bias for the choice only, the eight weights normalized).
+- The cards hold only 17 of a layer's 384 experts. Every chosen expert that is not among them has to be loaded (20 MB: from the RAM cache or the drives, then over the links) before the layer can run, and that is 90 % of a token's time.
+- The lean adds d to the score of every expert already in the layer's slots, for the choice of the eight only. The mixing weights stay the router's own. So where a loaded expert's score is within d of the eighth choice that is not loaded, the loaded one runs in its place, mixed in by its own (slightly lower) weight.
+- That is cheap because the choices near the cut are close: a token's 384 scores spread by about one logit, and the experts ranked 7th to 12th sit within small fractions of that. The replay of step 22 kept 99.5 % of the router's weight at d = 0.2 while changing 16 % of the chosen experts.
+- It feeds itself: an expert that is kept in a slot is a candidate again at the next token, so the slots' hit rate rises and the loads fall (on format 2, 118,370 loads in 256 tokens exact, 65,289 at 0.5, 28,644 at 2). A token is about 36 ms plus 69 times the stall, and the stall follows the loads: 3.78 ms a layer exact, 2.02 at 0.5, 0.86 at 2, hence 305 → 183 → 103 ms a token.
+- What it costs is that a token is computed with a somewhat different set of experts. Up to 0.5 the swapped experts are ones the router barely preferred and the perplexity does not move (step 27); from about 1 on the lean starts replacing experts that mattered.
+- One thing it leaves on the table: the read-ahead and the upload-ahead still guess from the plain scores, so under a lean they guess less well (upload-ahead 90 → 75 % used at 0.5). A lookahead that applies the lean as well would guess better.
+
+## Step 29: a little lean in the guesses as well (2026-11-29, night)
+
+The operator (2026-11-29): "Let's see a how a little lean in the other areas works as well. If an old pack set needs to be deleted you should delete it without my permission if it can be recreated from what we have on disc. Consider it a standing permission for this Mimo side project."
+
+- **Deleted under that permission:** the format-1 pack set (`/mnt/stream/mimo-v2.6-pro-rl-pack/`, 452 GiB, superseded by format 2). `moe_pack.py --format 1 --out /mnt/stream/mimo-v2.6-pro-rl-pack` rebuilds it from the GGUF on the stripe in about seven minutes. The stripe has 471 GiB free.
+- **The change** (`patch_route_lean.py`): the read-ahead and the upload-ahead guess the next layer's experts from a lookahead, the next layer's router applied to this layer's input (step 18). Under a routing lean they guessed the plain choice, not the leaned one (step 28's last point). `LLAMA_MOE_STREAM_LOOKAHEAD_LEAN=<d2>` (`stripe_window.py` `lalean=`) puts d2 on the lookahead's score of every expert in the next layer's slots, from the same input the router's lean comes from. That input is now a 0/1 marker of the slots, which the router scales by its lean and the lookahead by its own.
+- **Gate** (OLMoE, CPU, `results/gate_20261129_lookahead_lean/`): with the routing exact and a lookahead lean of 0.2 the text is the exact one and more of the guesses are used (read-ahead 80.5 → 88.6 %, upload-ahead 93.9 → 95.3 %). With a routing lean of 0.2 the new build gives step 24's text (five runs over the two builds), so the marker routes the same.
+- **Found by the gate: a routing lean with the guessing paths on is not quite deterministic.** One run in six gave another text. Under a lean a token's routing depends on which experts are in the slots, and whether a guessed load is still in flight changes which slot is given up next (a loading slot is never evicted). Without the read-ahead and the upload-ahead the lean runs are identical. It does not touch the exact path, whose output never depends on the slots.
+
+**Registered 2026-11-29 22:56, before the window** (format 2, the best configuration, `pack=2`):
+- Routing exact, lookahead lean 0.2 or 0.5: the output stays October's; speed level to −2 % (the leaned guesses skip experts that are in the slots anyway, so fewer get guessed and the guesses that remain are the uncached ones the plain lookahead also had).
+- Routing lean 0.5, lookahead lean 0.5: the guesses are used more (upload-ahead 75 → 85 %+), **+2 to +5 %** over the routing lean alone (182.5 ms); with 0.25 about half of that. Routing lean 1 with lookahead lean 1: +3 to +7 % over lean 1 alone (142.6 ms).
+- A run-to-run spread of a per cent or so in the lean arms, from the nondeterminism above.
+
+### Step 29, result (2026-11-29 22:56–23:37; `results/stripe_window_20261129_225629.json`, `…_231424.json`)
+
+| arm (format 2) | a token, every run | mean | read-ahead: read, used | upload-ahead: issued, used |
+|---|---|---|---|---|
+| routing exact | 305.4 · 305.5 · 305.5 ms | 305.5 | 38,180, 74 % | 21,242, 90 % |
+| exact, lookahead lean 0.2 | 300.5 | | 32,041, 78 % | 18,243, 91 % |
+| exact, lookahead lean 0.5 | 299.8 · 312.4 · 312.2 | (see below) | 24,400, 83 % | 14,389, 93 % |
+| exact, lookahead lean 1 | 316.8 · 316.9 | 316.8 (−3.6 %) | 16,098, 91 % | 10,300, 95 % |
+| routing lean 0.5 | 182.6 · 178.3 · 179.4 · 183.3 | 180.9 | 31,800–32,500, 49–52 % | 21,500, 73–75 % |
+| lean 0.5, lookahead 0.25 | 174.4 · 174.6 · 181.7 | **176.9 (+2.3 %)** | 26,000–27,600, 55–58 % | 18,000, 84–86 % |
+| lean 0.5, lookahead 0.5 | 176.5 · 179.2 | 177.9 (+1.7 %) | 20,000–21,100, 69–71 % | 15,000, 91 % |
+| routing lean 1 | 136.9 | | 30,703, 39 % | 21,582, 66 % |
+| lean 1, lookahead 1 | **130.9 (7.64 tok/s)** | (+4.6 %) | 12,926, 74 % | 11,316, 92 % |
+
+Every exact-routing text is October's.
+
+- **With the routing exact a lookahead lean costs speed** (registered: level to −2 %): −2.2 % at 0.5 and −3.6 % at 1, each repeating to 0.2 ms. The lean pushes experts that are in the slots anyway into the lookahead's top places, so fewer uncached experts get guessed. The remaining guesses are more often right, but more of the reads now fall inside the stall (read time a load 0.70 → 0.90 → 1.01 ms). The first window's 299.8 ms at 0.5 made the same guesses to within three (24,395 read-aheads) and ran while the remote session loaded card 0 less (encoder 5.5 % against about 7 %), its links at 27.2 GB/s against 26.2; it is the session, not the lean.
+- **Under a routing lean it pays a little:** +2.3 % at 0.5 with a lookahead of 0.25, +1.7 % with 0.5 (registered +2 to +5 %), and +4.6 % at 1 with a lookahead of 1 (registered +3 to +7 %; single runs). The guesses are used far more often (upload-ahead 74 → 91 %, read-ahead 50 → 70 %), and they drop the experts the leaned router would have passed over for a loaded one.
+- The lean arms spread by ±1.4 % run to run (178.3–183.3 ms at 0.5), the nondeterminism found in the gate; the gains at 0.5 are one to two of those spreads, so they are probable, not certain.
+- **Settings now:** exact `…@pack=2` with no lookahead lean (3.27–3.34 tok/s depending on the remote session); divergent `…@pack=2@lean=0.5@lalean=0.25` (176.9 ms, 5.65 tok/s) and `…@lean=1@lalean=1` (7.64 tok/s, with step 27's ~2 % perplexity cost of the routing lean of 1).
+
+## Step 30: the lean with the lookahead lean, on step 27's quality test (2026-11-29/30, night)
+
+The operator (2026-11-29): "... if you can the best looking lean + lookahead configs on the same perplexity testing you used for just the lean to see where exceptable divergence lies." The lookahead lean changes which experts are loaded early, so under a routing lean it changes which are in the slots at the start of a token, and with that the routing. Step 27's three unseen texts and its saved exact logits (`lean_quality.py --base`), one exact run of this build against them as a control on the reasoning text, and these settings (routing : lookahead): 0.5 : 0.25 and 0.5 : 0.5 (step 29's best at 0.5), 1 : 1 and 1 : 0.5, and the plain 0.5 and 1 once more, which also shows how far a lean's numbers move between runs (the leaned runs are not deterministic, step 29).
+
+**Registered 2026-11-29 23:44, before the runs.**
+- The control: zero divergence and 100 % agreement (the exact path did not change).
+- A lookahead lean leaves the cost of its routing lean where it is: within about one error of the plain lean's perplexity change at the same routing lean, on every text. I.e. 0.5 : 0.25 and 0.5 : 0.5 cost nothing measurable, 1 : 1 and 1 : 0.5 about +2 %, like step 27's 0.5 and 1.
+- The repeats of the plain 0.5 and 1 land within one error of step 27's numbers.
+
+### Step 30, result (2026-11-29 23:44 – 2026-11-30 01:09; `results/lean_quality_reasoning_20261129_234415/`, `…_code_20261130_000930/`, `…_prose_20261130_003945/`)
+
+The control, this build's exact configuration against step 27's saved exact logits on the reasoning text: mean KL divergence 0.000000, the same top token on 100 % of positions, perplexity 1.545446 against 1.5454. The saved logits stand for this build. Then, every setting against them (perplexity change ± its paired error):
+
+| routing : lookahead lean | code | prose | reasoning | mean KL divergence | the same top token |
+|---|---|---|---|---|---|
+| 0.5 : 0 (step 27's setting again) | +0.9 ± 1.3 % | −1.3 ± 1.5 % | +0.2 ± 0.9 % | 0.032 / 0.078 / 0.028 | 95.0 / 88.2 / 95.3 % |
+| **0.5 : 0.25** | +1.0 ± 1.2 | −2.1 ± 2.0 | −0.7 ± 0.9 | 0.034 / 0.085 / 0.030 | 93.5 / 88.0 / 96.3 |
+| 0.5 : 0.5 | +1.1 ± 1.2 | −1.0 ± 1.3 | +0.4 ± 1.0 | 0.033 / 0.069 / 0.029 | 94.0 / 87.5 / 96.9 |
+| 1 : 0 (step 27's setting again) | +1.6 ± 1.5 | −1.6 ± 2.2 | +1.2 ± 1.3 | 0.053 / 0.124 / 0.040 | 92.7 / 84.6 / 96.1 |
+| 1 : 0.5 | +1.8 ± 1.5 | +2.4 ± 1.9 | +3.3 ± 1.1 | 0.049 / 0.121 / 0.036 | 92.5 / 85.0 / 95.7 |
+| **1 : 1** | +1.6 ± 1.5 | +1.8 ± 1.8 | +1.3 ± 1.2 | 0.051 / 0.114 / 0.042 | 92.2 / 84.4 / 94.7 |
+
+(Step 27 for comparison, the plain leans: 0.5 gave +1.1 / −1.6 / +0.3 %, 1 gave +1.2 / +2.1 / +3.3 %.)
+
+- **The lookahead lean adds no cost of its own** (as registered). At a routing lean of 0.5 all three variants scatter around zero inside their errors, as step 27's did. At 1 all of them sit above zero: over the four lean-1 measurements on each text, about +1.6 % (code), +0.7 % (prose), +2.3 % (reasoning).
+- **The repeats move.** The plain lean of 1 on the prose went from +2.1 % in step 27 to −1.6 % here, the reasoning text from +3.3 % to +1.2 %. A leaned run is not deterministic (step 29), so its perplexity change carries a spread of one to two points on top of its error. Settings closer together than about 2 % cannot be told apart by one run each.
+- **Where acceptable divergence lies, by this test:** a routing lean of 0.5, with a lookahead lean of up to 0.5, costs nothing measurable (−2.1 to +1.1 % around zero, like reordered arithmetic in step 27). A routing lean of 1, with or without a lookahead lean, costs about 1.5–2 % perplexity. Step 27 put 2 at 7–9 % and 4 at about 50 %. So with these numbers: **0.5 : 0.25 (5.65 tok/s) is free, 1 : 1 (7.64 tok/s) costs about 1.5–2 %**, and beyond 1 the cost grows quickly.
+
+## Step 31: OpenZL, and a third pack format from what it shows (2026-11-30, night)
+
+The operator (2026-11-29): "... if you can use OpenZL from meta to pack the weights better before the huffman decode?"
+
+**What OpenZL is and where it can sit.** OpenZL (Meta, github.com/facebook/openzl, v0.3.0 of 2026-09-28, built in `~/tmp/moe_stripe/openzl/src`) compresses data whose format it is told (SDDL, a data description language) by splitting it into typed streams and searching a graph of transforms and entropy coders for each (ACE training). Its decoder runs on the CPU. It cannot sit in front of the cards' Huffman decode: its output is already entropy-coded (a second entropy coder finds nothing to take), and decoding it on the CPU would send raw bytes over the links, which are the wall. What it can do is say how small a format-aware coder gets these bytes, and so what the packer leaves.
+
+**Measured so far** (`~/tmp/moe_stripe/openzl/desc/`: an MXFP4 piece as blocks of an exponent byte and 16 code bytes, as bytes; the same with every byte position a field of its own; layer 35, expert 7, piece 0, 3.34 MB):
+- generic profiles: `serial` (zstd) 0.948 of raw, `u8` 0.944;
+- the block description, trained on the piece itself (`--train-inline`, 5.5 minutes of ACE search): **0.903**, round trip exact, decoded on the CPU at 119 MB/s; the per-position description 0.906 (642 MB/s). The description with the code bytes as a numeric array fails inside OpenZL's struct conversion.
+- The format-2 packer gets **0.923** on the same layer. OpenZL lands at the order-0 bound of step 28 (about 0.90 for this layer) and the per-position split gains nothing: it finds no structure the packer misses, it only codes it 2 % tighter. Held-out training (12 pieces of eight other experts) is still running.
+
+**Where the packer's 2 % goes, and what a GPU format can take back** (`format3_sizes.py`, sizes only, calibrated: format 2 as modelled 0.9232 on layer 35, the file 0.9236): Huffman's whole bits on the exponent byte, the chunks' byte padding and length bytes, and one table for all code bytes where the block's exponent tells something about them (step 28). Modelled on layers 3, 35 and 66: code tables chosen by the exponent (3 classes) −0.8 %, chunks bit by bit with W-bit lengths −0.4 %, exponents coded in pairs −0.3 %; all three 0.900–0.908, within half a per cent of OpenZL.
+
+**Format 3** (`moe_pack.cpp` "MOEPACK3", `moe_pack.py --format 3`): format 2 plus the first two (the pairs need an escape path for 0.3 %, left out). Three layers packed (every piece decoded again and compared): layer 3 0.8923 (−0.31 % against format 2), layer 35 0.9128 (−1.17 %), layer 66 0.9121 (−1.43 %). `unpack_bench3.cu`: the card decodes one expert's six pieces to the raw bytes exactly (timed later, on idle cards). `patch_packed.py` reads format 3 (`k_moe_unpack3`; its tables are 32 KB in shared memory instead of 16).
+
+**Registered 2026-11-30 00:33, before format 3 is timed on the model:** the whole model packs to about 0.903 of raw (format 2: 0.9153); the bytes over the links fall by about 1.2 %; with the decode as fast as format 2's or nearly, **+0.7 to +1.5 %** a token over format 2 (exact, every text October's, every slot equal to the model's file under `pverify`).
+
+### Step 31, results (2026-11-30 00:00–01:41; `results/openzl_20261130/`, `results/stripe_window_20261130_011329.json`, `…_012918.json`)
+
+**OpenZL held out** (trained on 12 pieces of layer 35 from eight other experts: 57 minutes of ACE search for the block description, 5 for the per-position one; then compressed and decompressed on the CPU, every round trip exact). The plan it found splits the code bytes into 4-bit values (`zl.bitunpack`, 4) and tokenizes and clusters the streams before its entropy coders (`blocks_bytes.inspect.json`).
+
+| layer, expert | format 2 | **format 3** | OpenZL, block description | OpenZL, per position |
+|---|---|---|---|---|
+| 3, 7 | 0.9165 | 0.9057 | 0.8939 | 0.9015 (piece 0) |
+| 35, 7 | 0.9231 | 0.9127 | 0.9032 | 0.9056 (piece 0) |
+| 35, 101 | 0.9246 | 0.9133 | 0.9046 | |
+| 66, 7 | 0.9258 | 0.9116 | 0.9062 | 0.9100 (piece 0) |
+
+OpenZL compresses at 44 MB/s and decompresses at about 250 MB/s on one core. Format 3 takes half of the 2 % that OpenZL keeps over format 2. The rest is mostly what parallel decoding costs, the per-chunk lengths, plus Huffman's whole bits where OpenZL's coders use fractions.
+
+**Format 3 on the whole model:** 481.2 GB, **0.9056** of raw (format 2: 0.9153; registered about 0.903). Verified on the cards: all 36,769 decoded slots of a 16-token run equal the model's file, 0.9036 of the raw bytes sent. Its kernel decodes a piece in 0.055 ms against format 2's 0.047 (its tables are 32 KB), but the pipelined time a piece is lower (0.260 against 0.261 ms, `unpack_bench3.cu`).
+
+**Speed** (the second window ran with no remote session connected, the card-0 encoder at 0 %; the first had a session connecting partway and is confounded by it):
+
+| | format 2 | format 3 | |
+|---|---|---|---|
+| exact (three runs each) | 297.68 · 297.27 · 297.44 ms | **289.99 · 290.39 · 290.16 ms (3.45 tok/s)** | **+2.5 %** |
+| lean 0.5, lookahead 0.25 | 169.43 ms | 165.93 ms (6.03 tok/s) | +2.1 % |
+| lean 1, lookahead 1 | 129.33 ms | 121.61 ms (8.22 tok/s) | +6.3 % (single runs; ±1.4 % run to run) |
+
+Every exact text October's. **Format 3 pays more than registered** (+0.7 to +1.5 %): the links carry 28.7 GB/s while copying against 28.0, so the smaller pieces also keep the links busier. **The best exact configuration is now** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3`: 3.45 tok/s with no remote session connected.
+
+Format 2's set was deleted under the operator's standing permission (`moe_pack.py --format 2` rebuilds it in about seven minutes); the stripe holds the GGUF and format 3, 476 GiB free.
+
+## Step 32: the speed ceiling, and the cards' free memory (2026-11-30)
+
+The operator (2026-11-30): "One can you measure the model speed with the initial experts frozen on to the gpu so that we know the max speed achieveable on this setup? Also, do the cards have any extra space on them with the experts fully loaded?"
+
+- **Frozen experts:** a routing lean of 1,000 logits with the read-ahead and the upload-ahead off. After a layer's first token every expert already in its slots outranks every other, so the router only ever picks among them, and nothing is loaded again: the experts of the first token stay frozen on the cards. The output is meaningless; the speed is what the setup does with no loads at all. Arms: the best exact configuration (format 3) as reference; frozen unpacked; frozen with format 3; frozen with the guessing paths on and a lookahead lean of 1,000 (to see that they then load nothing either).
+- **Free memory:** `nvidia-smi` every half second through the window, each card's memory in use against its 24,576 MiB.
+
+**Registered 2026-11-30 01:30:** zero loads after the first token; a token is then the ~36 ms outside the loads (24 ms of the cards computing, step 17), **25–30 tok/s**, and the packing makes no difference. Memory at 17 slots: card 0 about 0.9 GB free (the desktop holds 0.6 GB of the card), card 1 about 1.9 GB; a slot needs 0.69 GB on each card, so an 18th slot fits on card 1 only.
+
+### Step 32, result (2026-11-30 01:48–01:53, `results/stripe_window_20261130_014840.json`, `results/frozen_20261130/`; no remote session connected)
+
+| arm | a token | gen tok/s | prompt, a token | loads in the run |
+|---|---|---|---|---|
+| the best exact configuration (format 3) | 290.21 ms | 3.45 | 292.5 ms | 118,375 |
+| **experts frozen** (routing lean 1,000, no read-ahead or upload-ahead) | **31.32 ms** | **31.9** | 40.0 ms | 621 (the first token's) |
+| frozen, format 3 | 32.66 ms | 30.6 | 39.7 ms | 621 |
+| frozen, read-ahead and upload-ahead on, lookahead lean 1,000 | 36.72 ms | 27.2 | 42.5 ms | 625 |
+
+- **The ceiling of this setup is about 32 tok/s** (registered 25–30): with nothing to load a token takes 31.3 ms, the cards' computing and the host's share of it. The exact configuration is at 11 % of that; the stall is everything between.
+- **Found on the way: the guessing paths cost about 5 ms a token on their own** (36.7 against 31.3 ms, while guessing nothing: every guess is an expert already in a slot). The lookahead is a small matrix product and a top-k a layer, but its result has to come back to the host for every layer. In a normal exact token that is 1.8 % of 290 ms; at a routing lean of 1 about 4 % of 122 ms. Fetching it together with the layer's routing would take most of it back.
+- **Free memory**, at the busiest moment of generation (537 samples): card 0 uses 23,512 of 24,576 MiB, **1,064 MiB free** (of which the desktop takes about 620 MiB when idle); card 1 22,910 MiB, **1,666 MiB free**. One slot more needs 660 MiB on each card (three weights' halves, 10.03 MB a layer, 69 layers). So an 18th slot should fit while no remote session is connected; step 23's attempt failed by under 200 MiB with one connected. Not yet tried this way. **Corrected 2026-11-30 (step 34):** `nvidia-smi`'s "used" leaves out the 453 MiB a card the driver reserves, so the free memory at that moment was 615 MiB on card 0 and 1,222 on card 1; with the desktop on card 0 an 18th slot does not fit there (the registration, about 0.9 GB free on card 0 and an 18th slot on card 1 only, was the closer reading).
+
+## Step 33: the lean from 0.5 to 1 in steps of 0.1 (2026-11-30)
+
+The operator (2026-11-30): "Can you run ,1 increments between a .5 lean and a 1 lean? I would like to know a more exact number for when the lean stops being cheap on quality." Routing leans 0.6, 0.7, 0.8 and 0.9 on step 27's three texts against its saved exact logits (`run_step33.sh`), each twice, because a leaned run moves by one to two points between runs (step 30). The lookahead lean is left at 0: step 30 found it adds no cost.
+
+**Registered 2026-11-30 01:30:** pooled over the three texts and both passes, the perplexity change climbs from about zero at 0.5 to about +1.5–2 % at 1. I expect the first lean whose pooled change sits more than one pooled error above zero at 0.7 or 0.8. With these errors (about ±0.6 % pooled a lean) the knee can be placed to about ±0.1, not finer.
+
+**Extended while it ran** (the operator, 2026-11-30: "With that in mind it might make sense to plot out the shape between 1 and 2 by tenths as well."): routing leans 1.1 to 1.9 by tenths on the same three texts, once each (`run_step33b.sh`; above 1 the costs are larger than the one-to-two-point spread between runs), and afterwards a speed window over every tenth from 0.5 to 2 (format 3, lookahead lean equal to the routing lean) so that each cost has its speed. Registered 2026-11-30 02:55: the pooled perplexity change climbs from about +1.6 % at 1 to about +8 % at 2 (step 27); I expect it to grow faster than linearly (+3 % near 1.4, +5 % near 1.7), as the jump from 2 (+8 %) to 4 (+50 %) suggests.
+
+
+### Step 33, results (2026-11-30 01:53–05:24; `results/lean_quality_{reasoning,code,prose}_20261130_015324/`, `…_020524/`, `…_022405/` (first pass), `…_024249/`, `…_025455/`, `…_031334/` (second pass), `…_033216/`, `…_035322/`, `…_042512/` (1.1 to 1.9); the speed window `results/stripe_window_20261130_045724.json`; the table from `lean_knee.py --speed results/stripe_window_20261130_045724.json`, saved in `results/lean_knee_latest.json`)
+
+Every routing lean on the three unseen texts against the exact logits, steps 27, 30 and 33 pooled (per text the mean of its runs; over the texts inverse-variance), with the KL divergence and the share of positions where exact's top token stays on top (mean over the texts), and each lean's speed in one window (format 3, lookahead lean equal to the routing lean, 256 tokens, one run a lean; the exact reference twice, 289.8 and 289.2 ms, opening and closing the window). The fit is cost = 1.689 % × lean^2.42 (weighted least squares over every lean, χ² 11.9 on 16 degrees of freedom).
+
+| routing lean | perplexity change, pooled | fitted | mean KL divergence | same top token | a token | tok/s | × exact | slot hits |
+|---|---|---|---|---|---|---|---|---|
+| NCCL (reordered arithmetic, harmless) | +0.31 % | | 0.0201 | 94.7 % | | | | |
+| 0 (exact) | | | | | 289.5 ms | 3.45 | 1.00 | 37.4 % |
+| 0.2 | −0.25 ± 0.53 % | +0.03 % | 0.0320 | 93.7 % | | | | |
+| 0.5 | +0.13 ± 0.47 % | +0.32 % | 0.0451 | 92.9 % | 166.8 ms | 5.99 | 1.73 | 66.3 % |
+| 0.6 | +0.68 ± 0.44 % | +0.49 % | 0.0467 | 92.2 % | 155.8 ms | 6.42 | 1.86 | 69.0 % |
+| 0.7 | +1.30 ± 0.50 % | +0.71 % | 0.0528 | 91.9 % | 147.0 ms | 6.80 | 1.97 | 71.1 % |
+| 0.8 | +0.76 ± 0.53 % | +0.98 % | 0.0576 | 91.7 % | 133.9 ms | 7.47 | 2.16 | 74.2 % |
+| 0.9 | +1.43 ± 0.59 % | +1.31 % | 0.0620 | 91.9 % | 128.5 ms | 7.78 | 2.25 | 75.6 % |
+| 1.0 | +1.61 ± 0.68 % | +1.69 % | 0.0681 | 91.4 % | 124.8 ms | 8.02 | 2.32 | 76.8 % |
+| 1.1 | +3.38 ± 0.98 % | +2.13 % | 0.0796 | 90.2 % | 116.8 ms | 8.57 | 2.48 | 78.6 % |
+| 1.2 | +4.00 ± 0.97 % | +2.63 % | 0.0850 | 90.0 % | 107.8 ms | 9.28 | 2.68 | 80.7 % |
+| 1.3 | +4.05 ± 0.99 % | +3.19 % | 0.0878 | 89.4 % | 100.6 ms | 9.94 | 2.88 | 82.2 % |
+| 1.4 | +4.02 ± 1.08 % | +3.81 % | 0.0983 | 88.2 % | 98.8 ms | 10.12 | 2.93 | 83.0 % |
+| 1.5 | +4.70 ± 1.09 % | +4.51 % | 0.0991 | 89.0 % | 94.7 ms | 10.56 | 3.06 | 84.2 % |
+| 1.6 | +5.65 ± 1.30 % | +5.27 % | 0.1149 | 87.2 % | 92.8 ms | 10.77 | 3.12 | 84.7 % |
+| 1.7 | +4.05 ± 1.27 % | +6.10 % | 0.1226 | 87.1 % | 86.8 ms | 11.51 | 3.33 | 86.1 % |
+| 1.8 | +6.78 ± 1.32 % | +7.01 % | 0.1399 | 86.6 % | 83.7 ms | 11.95 | 3.46 | 87.0 % |
+| 1.9 | +6.20 ± 1.37 % | +7.99 % | 0.1390 | 86.9 % | 78.9 ms | 12.67 | 3.67 | 88.0 % |
+| 2.0 | +8.20 ± 1.38 % | +9.04 % | 0.1586 | 85.8 % | 78.2 ms | 12.78 | 3.70 | 88.4 % |
+| 4.0 | +50.5 ± 3.9 % | +48.4 % | 0.5294 | 72.4 % | 83.8 ms (format 2, step 27) | 11.94 | | |
+
+- **There is no knee; the cost grows smoothly, about as the lean to the power 2.4.** The fitted cost reaches 0.25 % at a lean of 0.45, **0.5 % at 0.60, 1 % at 0.81, 2 % at 1.07**, 5 % at 1.57 and 9 % at 2. Read lean by lean: 0.5 is the last lean whose perplexity change (+0.13 ± 0.47 %) is level with NCCL's harmless reordering (+0.31 ± 0.42 %); 0.6 sits 1.6 errors above zero and 0.7 2.6 errors, and from 0.7 on every lean is clearly above. Registered: the first lean more than one error above zero at 0.7 or 0.8; it is 0.6 (by 1.6 errors), so the cost starts a tenth earlier than I expected. Registered +1.5–2 % at 1: +1.61 %.
+- **Between 1 and 2 the cost rises faster than I registered:** +3 % is reached near 1.27 (registered 1.4) and +5 % near 1.57 (registered 1.7). The single runs scatter around the curve by one to two points, as step 30 found (1.7 reads +4.05 % between +5.65 at 1.6 and +6.78 at 1.8), so the curve, not a single lean, is the reading. Faster than linear, as registered.
+- **The divergence itself grows almost in a straight line,** from 0.045 at 0.5 to 0.159 at 2 (about 0.075 a unit of lean), with the share of unchanged top tokens falling from 92.9 to 85.8 %. Even 0.2 diverges 1.6 times as much as NCCL's reordering; the perplexity, which only counts whether the change hurts, shows no cost there. The lean moves the output from the first tenth on; it starts to make it worse between 0.5 and 0.7.
+- **The speed rises steadily:** 5.99 tok/s at 0.5, 8.02 at 1, 12.78 at 2 (1.73, 2.32 and 3.70 times exact), the slots' hit rate going from 37 % exact to 66, 77 and 88 %. One run a lean, so each point carries about one window's spread (~1.4 %); the two flat steps (1.3 to 1.4, 1.9 to 2.0) are inside it. These agree with step 31 (6.03 at 0.5, 8.22 at 1 with its lookahead leans) within 2.5 %.
+- **What a percent of perplexity buys falls fourfold over the range:** from 0.5 to 0.8, +1.5 tok/s for +0.7 % (fitted); from 0.8 to 1.1, +1.1 tok/s for +1.2 %; from 1.1 to 1.5, +2.0 tok/s for +2.4 %; from 1.5 to 2, +2.2 tok/s for +4.5 %. So the cheap end is 0.5 (no measurable cost, 6.0 tok/s), the "about 1 %" point is 0.8 (7.5 tok/s, 2.16 times exact), and past about 1.1 every further tok/s costs more than a percent. Free-generation task accuracy is still not measured; perplexity and top-token agreement on three texts are all this says.
+
+## Step 34: an 18th slot, with half the context (2026-11-30)
+
+Step 33's window tried an 18th slot (`results/stripe_window_20261130_052127.json`): it ran out of memory on card 0 at the first token, in the packed decode's staging allocation (`cudaMalloc` of the arena, `ggml_backend_cuda_moe_unpack`), after the cache itself had been allocated. Reading the memory again, step 32's free figures were wrong: `nvidia-smi`'s "used" leaves out 453 MiB a card that the driver reserves (`memory.reserved`; total = reserved + used + free). At the busiest moment at 17 slots card 0 has **615 MiB free**, not 1,064, and card 1 **1,222 MiB**, not 1,666. A slot needs 660 MiB a card (`Meta() expert cache size` 11,876.62 MiB at 18 slots against 11,216.81 at 17), so card 0 is about 45 MiB short while it carries the desktop (622 MiB now: the GNOME remote desktop daemon 260, VS Code's GPU process 88, the shell 88, RustDesk 23 and others).
+
+The context's own KV cache is 200 MiB a card at 8,192 tokens (10 full-attention layers; the sliding-window cache is 37.5 MiB and does not grow with it). At 4,096 tokens it is 100 MiB, enough for the prompt and 256 tokens many times over. `ctx=<tokens>` is a new setting of `stripe_window.py` (`--ctx` of `measure_mimo.py`). Window: 17 and 18 slots at a context of 4,096, exact, in the order A B B A, then the pair at a lean of 0.8 (step 33's "about 1 %" point).
+
+**Registered 2026-11-30 05:26, before the run:** the 18th slot now fits on card 0 by about 55 MiB. Exact text unchanged (the exact path does not depend on which experts are cached). About 1.7 % fewer misses (step 23's simulation) and +1 to +2 % in speed, which is about one window's spread between repeats (~1.4 %), so it may read as level. At a lean of 0.8 a bigger share, +2 to +4 %, because the lean also has one more expert a layer to lean towards. A 19th slot would need 1,320 MiB a card and fits on neither.
+
+### Step 34, result (2026-11-30 05:27–05:38, `results/stripe_window_20261130_052657.json`, VRAM in `results/step34_20261130/step34_vram.csv`; the failed 18-slot try at the full context in `results/stripe_window_20261130_052127.json` and `results/step33_20261130/slots18_vram.csv`)
+
+| arm (format 3, context 4,096) | a token | gen tok/s | misses | slot hits | busiest moment, free MiB (card 0 / card 1) |
+|---|---|---|---|---|---|
+| 17 slots, exact | 289.48 / 289.20 ms | 3.46 | 118,383 / 118,381 | 37.4 % | 713 / 1,322 |
+| **18 slots, exact** | **285.55 / 285.39 ms** | **3.50** | 116,452 / 116,450 | 38.5 % | **52 / 662** |
+| 18 slots, lean 0.8 (lookahead lean 0.8) | 135.66 ms | 7.37 | 49,260 | 74.0 % | 46 / 656 |
+| 17 slots, lean 0.8 (lookahead lean 0.8) | 136.60 ms | 7.32 | 49,980 | 73.6 % | 707 / 1,322 |
+
+Free memory here is 24,576 MiB less "used" and "reserved", at the busiest half-second sample of each run.
+
+- **The 18th slot fits at a context of 4,096 tokens and is worth +1.4 % exact** (285.5 against 289.3 ms, 3.50 tok/s), from 1.6 % fewer misses; the repeats agree to 0.3 ms and the text is October's. As registered (+1 to +2 %, about 1.7 % fewer misses).
+- **Under a lean of 0.8 it is level** (+0.7 %, inside the spread between leaned runs; the lean picks among what is loaded, and one more slot changes its hit rate by 0.4 points). Registered +2 to +4 %: not so. The 17-slot leaned run here (136.6 ms) is 2 % slower than step 33's at the full context (133.9 ms), the usual spread between leaned runs.
+- **Card 0 keeps 52 MiB at 18 slots.** Halving the context freed 98–100 MiB a card, as the KV sizes said, and the 18th slot took 660. That is a thin margin: a desktop program that takes more of card 0 before the run starts would stop it, and an 8,192-token context does not fit at 18 slots while the desktop is on card 0. A 19th slot needs 1,320 MiB a card and does not fit on either card even at 4,096 tokens (card 1 has 1,322 at 17 slots; card 0, without the desktop, about 1,335).
+- **Found on the way:** each card's memory in use climbs steadily by about 185 MiB (22,846 to 23,034 MiB on card 0) over the 16 s in which the loader pins its 96 GiB RAM cache, and stops when the pinning ends: about 2 MiB of each card for every GiB of pinned host memory, which I take to be the cards' mapping of it (with unified addressing every pinned allocation is mapped). A smaller RAM cache would give some of it back, at a cost in hits far larger than one slot's worth; not pursued.
+- So the cards have about 0.6 GB (card 0) and 1.2 GB (card 1) to spare at the standard 17 slots and 8,192 tokens, and an 18th slot is a small exact lever (+1.4 %) that costs half the context. I leave `slots=17` with the full context as the standard; `slots=18@ctx=4096` is there for short exact runs.

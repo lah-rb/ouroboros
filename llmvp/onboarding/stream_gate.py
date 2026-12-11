@@ -5,8 +5,9 @@
 The same raw-text prompt, greedy, at the same settings (the best exact chat configuration of
 dev/moe_stream/MIMO_1T_STREAMING.md, step 43's "e16wd": tensor split over both cards, context 8,192, flash attention,
 512-token micro-batches, 16 expert slots, 8 I/O threads, O_DIRECT, and its environment), through
-  ref    the tree's llama-completion (~/build/moe_stream/llama.cpp/build/bin), as the measurements ran it
-  ouro   ouro_llama over the moe-stream bundle (built from that tree's build directory)
+  ref    the tree's llama-completion (~/build/moe_stream_ds41/llama.cpp/build/bin; until 2026-12-11 the October tree,
+         ~/build/moe_stream, as the first measurements ran it)
+  ouro   ouro_llama over the bundle built from that tree's build directory (moe-stream-ds41)
 Gate: the generated text identical.
 
     cd llmvp && .venv/bin/python llmvp.py --stream-gate [--n 64] [--slots 16] [--ub 512] [--model <part-1.gguf>] \
@@ -33,9 +34,8 @@ LLMVP = HERE.parents[1] / "llmvp"
 # The Mac (Metal, one device, unified memory; 2026-12-09, dev/moe_stream/mac_port/README.md): the streaming tree
 # is the e5cd6e34b port, there is no two-card split, no O_DIRECT, and none of the CUDA-only paths.
 MAC = sys.platform == "darwin"
-TREE_BIN = (
-    Path.home() / "build" / ("moe_stream_ds41" if MAC else "moe_stream") / "llama.cpp" / "build" / "bin"
-)  # fmt: skip
+# One streaming tree on every machine since 2026-12-11 (the box's MiMo left the October tree, ~/build/moe_stream).
+TREE_BIN = Path.home() / "build" / "moe_stream_ds41" / "llama.cpp" / "build" / "bin"
 MODEL = (
     Path.home()
     / "models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf"
@@ -183,7 +183,7 @@ def main() -> None:
     )
     ap.add_argument(
         "--bundle",
-        default="moe-stream-ds41" if MAC else "moe-stream",
+        default="moe-stream-ds41",
         help="the ouro_llama bundle built from that tree",
     )
     a = ap.parse_args()

@@ -324,37 +324,43 @@ Levers not yet pulled:
 
 ## Reproduce
 
-1. Build:
+1. Build. The tree is upstream llama.cpp `23deec025` plus one patch, `moe_stream_tree/stream_23deec025.patch`
+   (captured from the live tree on 2026-12-10; `moe_stream_tree/README.md` says how and what was checked):
    ```
-   ~/build/moe_stream/llama.cpp   (git checkout moe-stream-on-master)
-   python dev/moe_stream/patch_tensor_split.py   # only needed for -sm tensor
-   python dev/moe_stream/patch_chunked_reads.py  # LLAMA_MOE_STREAM_READ_CHUNK_KB=2048 turns it on
-   python dev/moe_stream/patch_upload_overlap.py # LLAMA_MOE_STREAM_OVERLAP=1, LLAMA_MOE_STREAM_PINNED=1
-   python dev/moe_stream/patch_fadvise_random.py # LLAMA_MOE_STREAM_FADV_RANDOM=1: no kernel read-ahead (needed on the stripe)
-   python dev/moe_stream/patch_direct_chunked.py # LLAMA_MOE_STREAM_DIRECT_CHUNKED=1: chunks and pinned staging under O_DIRECT
-   python dev/moe_stream/patch_parallel_upload.py # GGML_META_PARALLEL_SET=1: a split slab goes to both GPUs at once
-   python dev/moe_stream/patch_ram_cache.py      # LLAMA_MOE_STREAM_RAM_CACHE_GB=<n>: the loader's own RAM cache of expert slabs
-   python dev/moe_stream/patch_uring.py          # LLAMA_MOE_STREAM_URING=1 (did not pay; needs -DLLAMA_MOE_STREAM_URING_ROOT=...)
-   python dev/moe_stream/patch_uring_fifo.py     # LLAMA_MOE_STREAM_URING=2 (level with the reader pool at best)
-   python dev/moe_stream/patch_prefetch.py       # LLAMA_MOE_STREAM_PREFETCH=<m>: read m guesses a layer ahead of the routing
-   python dev/moe_stream/patch_upload_ahead.py   # LLAMA_MOE_STREAM_UPLOAD_AHEAD=<n>: load the next layer's guesses while the cards compute
-   python dev/moe_stream/patch_route_lean.py     # LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN=<logits> (NOT exact)
-   python dev/moe_stream/patch_packed.py         # LLAMA_MOE_STREAM_PACKED=<pack dir>: packed experts, decoded on the cards
-   python dev/moe_stream/patch_hint_onecopy.py   # LLAMA_MOE_STREAM_HINT_ONECOPY=1: routing and guesses in one copy
-   python dev/moe_stream/patch_hint_topk.py      # LLAMA_MOE_STREAM_HINT_TOPK=1: the guesses by a one-warp top-k
-   python dev/moe_stream/patch_meta_graph_cache.py # GGML_META_GRAPH_CACHE=1: the two-card backend keeps every split's subgraphs
-   python dev/moe_stream/patch_guess_slot.py     # LLAMA_MOE_STREAM_GUESS_SLOT=1: one slot a layer for the upload-ahead's guess
-   python dev/moe_stream/patch_skip_waves.py     # LLAMA_MOE_STREAM_SKIP_WAVES=1: large micro-batches in waves that skip, for reading prompts
-   python dev/moe_stream/patch_wave_reads.py     # LLAMA_MOE_STREAM_WAVE_CHUNK_KB / _WAVE_AHEAD / _WAVE_NOCACHE: the waves' reads
-   python dev/moe_stream/patch_wave_sumk.py      # LLAMA_MOE_STREAM_WAVE_SUMK=1: each wave weights and sums its pairs before the cards exchange them
-   python dev/moe_stream/patch_wave_defer.py     # LLAMA_MOE_STREAM_WAVE_DEFER=1: a layer's waves stay partial on each card, one exchange a layer
-   python dev/moe_stream/patch_gpu_route.py      # LLAMA_MOE_STREAM_GPU_ROUTE=1: the routing on the cards through a pinned mailbox; needs
-                                                 #   CUDA_MODULE_LOADING=EAGER GGML_CUDA_DISABLE_GRAPHS=1 CUDA_DEVICE_MAX_CONNECTIONS=32
-   python dev/moe_stream/patch_gpu_waves.py      # LLAMA_MOE_STREAM_GPU_WAVES=1: the batched read's waves through the same mailbox
-   python dev/moe_stream/patch_route_poll.py     # GGML_MOE_ROUTE_POLL_NS=<ns>: how often the routing kernel reads the mailbox (diagnosis)
-   python dev/moe_stream/patch_route_prepare.py  # with the routing on the cards, the loader's workers and decode resources made up front
+   git clone https://github.com/ggml-org/llama.cpp && cd llama.cpp && git checkout 23deec025
+   git apply <repo>/dev/moe_stream/moe_stream_tree/stream_23deec025.patch
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
+   ```
+   What the patch holds, by the script that first wrote each part into the tree (the scripts were removed on
+   2026-12-10; git history has them, last at `48e9cafb`) and the switch that turns it on:
+   ```
+   patch_tensor_split.py   # only needed for -sm tensor
+   patch_chunked_reads.py  # LLAMA_MOE_STREAM_READ_CHUNK_KB=2048 turns it on
+   patch_upload_overlap.py # LLAMA_MOE_STREAM_OVERLAP=1, LLAMA_MOE_STREAM_PINNED=1
+   patch_fadvise_random.py # LLAMA_MOE_STREAM_FADV_RANDOM=1: no kernel read-ahead (needed on the stripe)
+   patch_direct_chunked.py # LLAMA_MOE_STREAM_DIRECT_CHUNKED=1: chunks and pinned staging under O_DIRECT
+   patch_parallel_upload.py # GGML_META_PARALLEL_SET=1: a split slab goes to both GPUs at once
+   patch_ram_cache.py      # LLAMA_MOE_STREAM_RAM_CACHE_GB=<n>: the loader's own RAM cache of expert slabs
+   patch_uring.py          # LLAMA_MOE_STREAM_URING=1 (did not pay; needs -DLLAMA_MOE_STREAM_URING_ROOT=...)
+   patch_uring_fifo.py     # LLAMA_MOE_STREAM_URING=2 (level with the reader pool at best)
+   patch_prefetch.py       # LLAMA_MOE_STREAM_PREFETCH=<m>: read m guesses a layer ahead of the routing
+   patch_upload_ahead.py   # LLAMA_MOE_STREAM_UPLOAD_AHEAD=<n>: load the next layer's guesses while the cards compute
+   patch_route_lean.py     # LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN=<logits> (NOT exact)
+   patch_packed.py         # LLAMA_MOE_STREAM_PACKED=<pack dir>: packed experts, decoded on the cards
+   patch_hint_onecopy.py   # LLAMA_MOE_STREAM_HINT_ONECOPY=1: routing and guesses in one copy
+   patch_hint_topk.py      # LLAMA_MOE_STREAM_HINT_TOPK=1: the guesses by a one-warp top-k
+   patch_meta_graph_cache.py # GGML_META_GRAPH_CACHE=1: the two-card backend keeps every split's subgraphs
+   patch_guess_slot.py     # LLAMA_MOE_STREAM_GUESS_SLOT=1: one slot a layer for the upload-ahead's guess
+   patch_skip_waves.py     # LLAMA_MOE_STREAM_SKIP_WAVES=1: large micro-batches in waves that skip, for reading prompts
+   patch_wave_reads.py     # LLAMA_MOE_STREAM_WAVE_CHUNK_KB / _WAVE_AHEAD / _WAVE_NOCACHE: the waves' reads
+   patch_wave_sumk.py      # LLAMA_MOE_STREAM_WAVE_SUMK=1: each wave weights and sums its pairs before the cards exchange them
+   patch_wave_defer.py     # LLAMA_MOE_STREAM_WAVE_DEFER=1: a layer's waves stay partial on each card, one exchange a layer
+   patch_gpu_route.py      # LLAMA_MOE_STREAM_GPU_ROUTE=1: the routing on the cards through a pinned mailbox; needs
+                                                 #   CUDA_MODULE_LOADING=EAGER GGML_CUDA_DISABLE_GRAPHS=1 CUDA_DEVICE_MAX_CONNECTIONS=32
+   patch_gpu_waves.py      # LLAMA_MOE_STREAM_GPU_WAVES=1: the batched read's waves through the same mailbox
+   patch_route_poll.py     # GGML_MOE_ROUTE_POLL_NS=<ns>: how often the routing kernel reads the mailbox (diagnosis)
+   patch_route_prepare.py  # with the routing on the cards, the loader's workers and decode resources made up front
    ```
 2. Download, about 3 h at 50 MB/s:
    ```
@@ -390,6 +396,48 @@ Files in `dev/moe_stream/`:
 - Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36), `patch_guess_slot.py` (step 37), `measure_followup.py` (step 38), `patch_skip_waves.py` (step 39), `patch_wave_reads.py`, `patch_wave_sumk.py` (step 41).
 - Since 2026-12-01: `followup_table.py` (a follow-up window's table and chat-turn times, step 42), `patch_wave_defer.py` (step 43), `patch_gpu_route.py`, `spin_test.cu`, `spin_test2.cu` (step 44: the routing on the cards and the deadlocks it met), `patch_gpu_waves.py`, `patch_route_prepare.py` (step 45), `patch_route_poll.py` (step 44's diagnosis); `measure_mimo.py --batch` (step 46).
 - `results/`.
+
+## The box's MiMo moves to the newer streaming tree (2026-12-11)
+
+The operator (2026-12-10): "Delete the patch scripts and move Mimo to the newer tree. The power can be used
+overnight without contention." Until now the box's `mimo-v2.6-pro` ran on the `moe-stream` bundle (the October
+tree, upstream `23deec025`); GLM-5.3 and the Mac's MiMo ran on `moe-stream-ds41` (upstream `e5cd6e34b`,
+`ds41_port/`). Since 2026-12-11 `mimo-v2.6-pro` (and its two lean variants, which extend it) name
+`moe-stream-ds41`. Everything below is in `results/mimo_ds41_move_20261210/` (`run.sh`, `postfix.sh`, the logs).
+
+**The gate.** `llmvp.py --stream-gate` on each tree: ouro_llama over the bundle writes the same 128 tokens as that
+tree's own `llama-completion`. Identical on both, before and after the fix below.
+
+**Across the trees it is a llama.cpp bump, not an identity.** The new tree's logits against the old tree's as the
+base (`llama-perplexity`, the production environment, 15 slots, two chunks of 512): KLD 0.0064 ± 0.0007, the same
+top token on 96.5 %, perplexity 2.2799 against 2.2828. The old tree against itself: KLD 0.000001. The two trees'
+greedy texts agree for 127 characters and then take another near-tie. `ds41_port/README.md` measured each tree
+against a resident model on Qwen3-30B and found the new one the closer of the two (0.0019 against 0.0048).
+
+**Speed, through LLMVP's real backend** (12 slots, 114,688 context, three turns of 256 tokens, writing speed in
+tok/s, two rounds; these are below step 43's figures because of the geometry, not the tree):
+
+| | old bundle | new bundle | new bundle with the lock |
+|---|---|---|---|
+| exact | 2.86 / 2.87 | 2.83 / 2.86 | 2.87 / 2.86 |
+| lean 0.5 | 4.33 / 4.41 | crash / 4.57 | 4.60 / 4.52 |
+| lean 1 | 5.85 / 5.74 | 5.75 / 5.80 | 5.98 / 5.74 |
+
+**A race in the two-card backend, found by the move.** One lean-0.5 arm on the new bundle died with a segfault
+inside libstdc++ 54 s in, at the start of the persona head's read. Repeated under gdb with busy loops beside it,
+the same boot aborted once more: `ggml-backend-meta.cpp:655: unsupported mul_mat split states: node=ffn_moe_up-65
+src0=blk.65.ffn_up_exps.weight.stream_cache axis=0 ...` (`crash_before_fix_abort.log`). Two of 37 boots. The
+backend keeps a `std::map` of each tensor's split state with no lock; at a model's first prompt read the decode
+thread fills it while the loader's upload threads look their tensors up in it, so an entry is read half-written
+(the abort) or after a `clear()` (the segfault). The October tree has the same code and has never shown it; why
+the window is wider in the new tree was not found. Fixed in the tree (`270bef8c9`: one recursive lock around the
+lookup), bundle rebuilt, patch regenerated. With the lock: the gate identical, the logits against the old tree
+exactly as before it (KLD 0.006389, 96.471 %), speed as in the table, and **0 crashes in 60 boots** of the same
+hunt (66 with the speed arms).
+
+**Not done.** GLM-5.3 serves from the rebuilt bundle and was not booted on it (its config is layer split and
+does not run the two-card backend). The Mac's tree is the patch as of `bbe556fae`, without the lock (one device:
+no two-card backend). The October tree, its bundle and its gate evidence are kept; nothing serves from them.
 
 ## The Mac (2026-12-09)
 

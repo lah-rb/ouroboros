@@ -1,0 +1,75 @@
+{
+ "config": "mimo-v2.6-pro-lean05",
+ "lean": 0.5,
+ "draft": 0,
+ "slots": 12,
+ "bundle": "moe-stream-ds41",
+ "n": 256,
+ "effort": 100,
+ "turns": [
+  {
+   "i": 0,
+   "gen_tokens": 256,
+   "first_token_s": 11.0,
+   "total_s": 63.5,
+   "write_s": 52.5,
+   "write_tok_s": 4.857,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  },
+  {
+   "i": 1,
+   "gen_tokens": 256,
+   "first_token_s": 7.3,
+   "total_s": 67.5,
+   "write_s": 60.2,
+   "write_tok_s": 4.236,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted l",
+   "reasoning": "",
+   "text": "```python\nfrom typing import List\n\n\ndef merge_sorted(a: List[int], b: List[int]) -> List[int]:\n    \"\"\"Merge two sorted lists of integers into a single sorted list.\n\n    Uses the classic two-pointer merge from merge sort. Neither input is\n    modified; a new list is returned.\n\n    Args:\n        a: Ascending sorted list of integers.\n        b: Ascending sorted list of integers.\n\n    Returns:\n        A new ascending sorted list containing all elements of a and b.\n    \"\"\"\n    merged: List[int] = []\n    i = j = 0\n\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:          # <= keeps the merge stable\n            merged.append(a[i])\n            i += 1\n        else:\n            merged.append(b[j])\n            j += 1\n\n    # Exactly one of these slices is non-empty; append its remainder.\n    merged.extend(a[i:])\n    merged.extend(b[j:])\n    return merged\n```\n\n**Time complexity: O(n"
+  },
+  {
+   "i": 2,
+   "gen_tokens": 256,
+   "first_token_s": 8.1,
+   "total_s": 61.7,
+   "write_s": 53.6,
+   "write_tok_s": 4.757,
+   "drafted": 0,
+   "accepted": 0,
+   "verify_steps": 0,
+   "text_head": "",
+   "reasoning": "",
+   "text": ""
+  }
+ ],
+ "boot_s": 105.9,
+ "speculative": {
+  "drafted": null,
+  "accepted": null,
+  "verify_steps": null,
+  "failures": null,
+  "enabled": null,
+  "selector_top_k": null,
+  "disabled_reason": null
+ },
+ "engine": {
+  "recurrent_state": false,
+  "swa_window": 128,
+  "rollback_ring": 0,
+  "draft_cut_refusals": 0,
+  "draft_stand_downs": 0,
+  "draft_split_steps": 0,
+  "kv_pressure_events": 0,
+  "hybrid_scrubs": 0
+ },
+ "write_tok_s": 4.6,
+ "acceptance": null
+}
