@@ -9,15 +9,14 @@ Catches runtime errors like:
 
 Updated for Context Contract Architecture (flow_directive inputs,
 current flow names, proper mock data shapes).
+
+Run from the repo root: `ouroboros.py smoke` (or `python -m agent.flow_smoke`).
 """
 
 import asyncio
 import json
 import sys
 from pathlib import Path
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from agent.models import FlowDefinition
 from agent.actions.registry import build_action_registry

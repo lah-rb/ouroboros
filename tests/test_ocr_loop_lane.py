@@ -86,13 +86,9 @@ def reader_and_judge(monkeypatch):
 
 
 def test_the_prompt_is_ovis_official_prompt():
-    bench = (
-        Path(__file__).resolve().parent.parent
-        / "dev"
-        / "ocr_backup_bench"
-        / "ovis_prompt.txt"
-    )
-    assert M.PROMPT == "\n" + bench.read_text().strip()
+    # A copy of the OCR backup bench's prompt (dev/ocr_backup_bench/ovis_prompt.txt).
+    official = Path(__file__).resolve().parent / "data" / "ovis_prompt.txt"
+    assert M.PROMPT == "\n" + official.read_text().strip()
 
 
 def test_selection_follows_the_approved_order_and_skips_claims_and_reader_failures():

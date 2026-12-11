@@ -78,6 +78,9 @@ from typing import Optional
 from agent.mission_config import parse_duration
 
 ROOT = Path(__file__).resolve().parents[2]
+#: The blind-panel staging script (strip, identifier scan, per-judge copies).
+#: Run by its path, so it needs neither the package nor a working directory.
+STAGE_SCRIPT = Path(__file__).resolve().with_name("stage.py")
 
 # ── League run protocol (TIER_RUBRIC v2 §2, epoch v2.0) ──────────────
 # Contemplators (<20 cyc/h measured) get a HARD 30-work-cycle cap — the
@@ -753,7 +756,7 @@ class TierRun:
             rc = subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "dev/blind_panel/stage.py"),
+                    str(STAGE_SCRIPT),
                     "--judges",
                     "1",
                     # THE ARM CANNOT PASS CARRYING ITS OWN NAME. stage.py's

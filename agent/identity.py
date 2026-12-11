@@ -23,8 +23,8 @@ the papers side goes back to `oa_unresolved` with the source recorded in `identi
 fetch path skips, so recovery, the browser or the operator list fetches it again. A document that is another
 record's paper (`salvage_target`) is handed to that record when it lacks one.
 
-The text helpers and TitleIndex moved here from dev/manual_intake/intake.py, which imports them back: one
-matcher for the operator's intake and the pipeline.
+The text helpers and TitleIndex moved here from the manual intake (now tools/manual_intake.py), which imports
+them back: one matcher for the operator's intake and the pipeline.
 """
 
 from __future__ import annotations

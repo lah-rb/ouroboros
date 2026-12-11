@@ -1137,12 +1137,6 @@ def cmd_smoke(args: argparse.Namespace) -> None:
     import subprocess
 
     project_root = os.path.dirname(os.path.abspath(__file__))
-    smoke_script = os.path.join(project_root, "dev", "smoke_test.py")
-
-    if not os.path.exists(smoke_script):
-        print(f"Error: smoke test not found: {smoke_script}")
-        sys.exit(1)
-
     compiled_path = os.path.join(project_root, "flows", "compiled.json")
     if not os.path.exists(compiled_path):
         print(
@@ -1152,7 +1146,9 @@ def cmd_smoke(args: argparse.Namespace) -> None:
 
     env = os.environ.copy()
     env["PYTHONPATH"] = project_root + os.pathsep + env.get("PYTHONPATH", "")
-    result = subprocess.run([sys.executable, smoke_script], cwd=project_root, env=env)
+    result = subprocess.run(
+        [sys.executable, "-m", "agent.flow_smoke"], cwd=project_root, env=env
+    )
     sys.exit(result.returncode)
 
 
@@ -1161,15 +1157,11 @@ def cmd_cli_smoke(args: argparse.Namespace) -> None:
     import subprocess
 
     project_root = os.path.dirname(os.path.abspath(__file__))
-    script = os.path.join(project_root, "dev", "cli_smoke.py")
-
-    if not os.path.exists(script):
-        print(f"Error: CLI smoke script not found: {script}")
-        sys.exit(1)
-
     env = os.environ.copy()
     env["PYTHONPATH"] = project_root + os.pathsep + env.get("PYTHONPATH", "")
-    result = subprocess.run([sys.executable, script], cwd=project_root, env=env)
+    result = subprocess.run(
+        [sys.executable, "-m", "agent.cli_smoke"], cwd=project_root, env=env
+    )
     sys.exit(result.returncode)
 
 

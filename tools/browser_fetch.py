@@ -8,13 +8,13 @@ agent) and headless Chromium with "Access Denied", while the operator's own
 browser downloads them with one click. robots.txt neither allows nor disallows
 the /pdf paths, and the operator ruled a respectful full-browser crawler fine.
 
-WHAT IT DOES, per item of an intake fetch list (`intake.py export --route
+WHAT IT DOES, per item of an intake fetch list (`tools/manual_intake.py export --route
 browser`: the papers agent/acquisition_routes.py gives this fetcher): open the article page in a WINDOWED Chromium on the operator's
 desktop (persistent profile of its own), pause as a reader would, then have the
 page fetch() its own "Download PDF" link -- the same browser, cookies and
 request as the click, minus Chromium's download machinery, which segfaulted
 under Playwright -- save the bytes into a bundle folder, and check it is a PDF.
-`intake.py ingest --list <list> --bundle <folder>` then verifies each file's
+`tools/manual_intake.py ingest --list <list> --bundle <folder>` then verifies each file's
 first page against its record and books it, exactly as for the operator's
 manual downloads.
 
@@ -412,7 +412,7 @@ async def run(args) -> int:
         else list_path
     )
     print(f"\nfetched {ok}, failed {fails}; last list position tried #{last_pos}")
-    print(f"ingest: .venv/bin/python dev/manual_intake/intake.py ingest --list {rel} "
+    print(f"ingest: .venv/bin/python tools/manual_intake.py ingest --list {rel} "
           f"--bundle {bundle} --through {last_pos}")  # fmt: skip
     return 0
 
@@ -422,7 +422,7 @@ def main() -> int:
     ap.add_argument(
         "--list",
         required=True,
-        help="an intake fetch list (intake.py export --route browser)",
+        help="an intake fetch list (tools/manual_intake.py export --route browser)",
     )
     ap.add_argument("--bundle", default=str(BUNDLE))
     ap.add_argument("--start", type=int, default=1, help="first list position to try")

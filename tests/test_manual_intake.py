@@ -1,7 +1,6 @@
-"""dev/manual_intake/intake.py: list parsing, first-page matching, host inference,
+"""tools/manual_intake.py: list parsing, first-page matching, host inference,
 ranking order, HTML fragment extraction and the rows it books."""
 
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -9,12 +8,16 @@ from pathlib import Path
 
 import pytest
 
-_SPEC = importlib.util.spec_from_file_location(
-    "intake",
-    Path(__file__).resolve().parents[1] / "dev" / "manual_intake" / "intake.py",
-)
-intake = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(intake)
+import tools.manual_intake as intake
+
+
+def test_the_fetch_lists_stay_in_dev_and_the_brief_ships_with_the_tool():
+    """The tool moved out of dev/manual_intake/; its fetch lists did not (some
+    are untracked working files, and every ledger row cites that path)."""
+    root = Path(__file__).resolve().parents[1]
+    assert intake.REPO == root
+    assert intake.LISTS == root / "dev" / "manual_intake" / "lists"
+    assert intake.BRIEF.is_file()
 
 
 def _papers():

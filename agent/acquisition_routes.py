@@ -245,7 +245,7 @@ def pending_new_leads(rec: dict) -> list[str]:
     """The record's NEW LEADS not yet attempted, off walled hosts: links a
     tool added after the crawler's walks and marked in `oa_new_leads` (the
     OpenAlex snapshot, dev/openalex_local_enrich.py; BenchChem's cited works,
-    dev/benchchem_refs.py). The recovery lane tries exactly these
+    tools/benchchem_refs.py). The recovery lane tries exactly these
     (scholarly_actions._try_new_locations). An explicit mark, not "stored but
     not in oa_attempted": a stale retry's re-arm clears oa_attempted, and
     every stored link would read as new."""

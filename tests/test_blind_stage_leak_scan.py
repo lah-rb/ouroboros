@@ -1,6 +1,6 @@
 """The blind-panel identifier scan: what BLOCKS a flight, and what does not.
 
-`dev/blind_panel/stage.py` is the gate between a staged artifact and a judge.
+`agent/tier/stage.py` is the gate between a staged artifact and a judge.
 It had no test, and on 2026-08-05 it blocked all five FRONTIER face-offs on
 `reap` inside the word "reapplied" — in a docstring, in the v2.0 anchor, which
 is constant across every flight and therefore discriminates nothing.
@@ -18,18 +18,14 @@ end the same way: a confident, well-argued, unblinded verdict.
 
 from __future__ import annotations
 
-import importlib.util
 import re
 from pathlib import Path
 
 import pytest
 
+from agent.tier import stage
+
 ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location(
-    "blind_stage", ROOT / "dev" / "blind_panel" / "stage.py"
-)
-stage = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(stage)
 
 PAT = re.compile("|".join(re.escape(s) for s in stage.IDENTIFIERS), re.I)
 
@@ -179,3 +175,37 @@ class TestTheArmsOwnStemsAtTheEndOfAWord:
         pat = re.compile("|".join(re.escape(s) for s in stage.IDENTIFIERS), re.I)
         m = pat.search(text)
         assert m and stage._is_blocking(text, m) is blocking
+
+
+class TestTheRunnerStagesThroughTheScript:
+    """The tier runner runs the staging script as a subprocess and reads its
+    verdict off three stdout headings. Run that path end to end on a tiny
+    artifact, so a move of the script or a change to a heading fails here
+    rather than as an arm manifested UNBLINDED mid-batch."""
+
+    def _stage(self, tmp_path, files: dict[str, str], config: str):
+        from agent.tier.runner import STAGE_SCRIPT, TierRun
+
+        assert STAGE_SCRIPT == Path(stage.__file__).resolve()
+        work = tmp_path / "work"
+        work.mkdir()
+        for name, text in files.items():
+            (work / name).write_text(text)
+        base = tmp_path / "batch"
+        base.mkdir()
+        dest = TierRun(arms=[config], base=base)._stage(work, 1, config)
+        return dest, (base / "MANIFEST.txt").read_text()
+
+    def test_a_clean_arm_is_staged(self, tmp_path):
+        dest, manifest = self._stage(
+            tmp_path, {"main.py": "print('a lantern flickers')\n"}, "ventus-30b"
+        )
+        assert dest and (Path(dest) / "alpha" / "main.py").is_file()
+        assert manifest.split()[-1] == "staged"
+        assert not (Path(dest) / "KEY.json").exists()
+
+    def test_an_arm_carrying_its_own_name_is_blocked(self, tmp_path):
+        _, manifest = self._stage(
+            tmp_path, {"README.md": "# Built by Ventus-30b\n"}, "ventus-30b"
+        )
+        assert manifest.split()[-1] == "BLOCKED_model_name_leak"

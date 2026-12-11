@@ -371,10 +371,18 @@ def main() -> int:
     # framework is common to every arm and discriminates nothing. Scanning the
     # docs with the artifact's list blocks the packet on a non-leak, which is
     # how a safety check gets switched off for being noisy.
-    import sys
+    #
+    # agent/tier/stage.py by its path: importing the package would run
+    # agent/tier/__init__.py (the runner, pydantic, yaml), and this script runs
+    # under a bare python3.
+    import importlib.util
 
-    sys.path.insert(0, str(HERE))
-    from stage import _extend_identifiers, scan  # noqa: E402
+    _spec = importlib.util.spec_from_file_location(
+        "stage", HERE.parents[1] / "agent" / "tier" / "stage.py"
+    )
+    _stage = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_stage)
+    _extend_identifiers, scan = _stage._extend_identifiers, _stage.scan
 
     # The arm's own name outranks the denylist — same rule, same helper, same
     # moment as stage.py: BEFORE any scanning.

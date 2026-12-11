@@ -4,8 +4,8 @@ Catches silent import rot: a subcommand whose handler imports a deleted
 module will fail to parse even its own --help invocation. Cheap way to
 keep dead CLI commands from accumulating hidden errors.
 
-Run:
-    python dev/cli_smoke.py
+Run from the repo root:
+    ouroboros.py cli-smoke        (or: python -m agent.cli_smoke)
 
 Exits non-zero on any failure.
 """

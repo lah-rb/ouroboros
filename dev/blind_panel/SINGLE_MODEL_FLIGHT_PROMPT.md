@@ -42,7 +42,7 @@ promote a single-judge result into a ladder placement.
 
 ## Running one
 
-    python3 dev/blind_panel/stage.py --judges N <a>/alpha <b>/alpha <c>/alpha \
+    python3 agent/tier/stage.py --judges N <a>/alpha <b>/alpha <c>/alpha \
         --out <blind_root>
     python3 dev/blind_panel/make_judge_packet.py <blind_root>/judge1/alpha \
         --out <blind_root>/packet/alpha        # and beta, gamma

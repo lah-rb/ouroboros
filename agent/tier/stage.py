@@ -21,9 +21,9 @@ reports, its own notes. Those are part of the artifact, and yesterday one of
 them contained a false claim the panel caught by playing. Removing them would
 hide real differences. Judges are told to treat any such claim as unverified.
 
-Usage:
-  python stage.py --judges 3 ~/run_a ~/run_b
-  python stage.py --judges 3 --out /tmp/panel ~/run_a ~/run_b ~/run_c
+Usage (from the repo root; the tier runner runs it by its path):
+  python -m agent.tier.stage --judges 3 ~/run_a ~/run_b
+  python -m agent.tier.stage --judges 3 --out /tmp/panel ~/run_a ~/run_b ~/run_c
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def arm_identifier_stems(config_name: str) -> list[str]:
         # (mimo-v2.6-pro-lean1 blocked its own arm on "boolean" and "clean",
         # 2026-12-03)
         "lean",
-    }
+    }  # fmt: skip
     stems = {config_name.strip().lower()}
     for token in re.split(r"[^a-zA-Z]+", config_name):
         if len(token) >= 4 and token.lower() not in GENERIC_WORDS:

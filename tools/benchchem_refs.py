@@ -35,9 +35,9 @@ citations are LEADS: the topaz hub alone gave 22 papers new to the databank,
 
 Only `book --apply` writes to the databank.
 
-    python dev/benchchem_refs.py crawl --seed b1169984 --max-hubs 50
-    python dev/benchchem_refs.py resolve
-    python dev/benchchem_refs.py report
+    python tools/benchchem_refs.py crawl --seed b1169984 --max-hubs 50
+    python tools/benchchem_refs.py resolve
+    python tools/benchchem_refs.py report
 """
 
 from __future__ import annotations
@@ -763,13 +763,8 @@ def cmd_labels_prep(a) -> int:
 def cmd_labels_merge(a) -> int:
     """Clean label files only (the intake's repeated-reason rule) -> labels on
     works.jsonl rows (labelled.jsonl) and a yield table."""
-    import importlib.util
+    import tools.manual_intake as intake
 
-    spec = importlib.util.spec_from_file_location(
-        "intake", Path(__file__).resolve().parent / "manual_intake" / "intake.py"
-    )
-    intake = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(intake)
     out = Path(a.out)
     got = {}
     # every pass: labels/ (the pilot) and labels/<pass>/, each with its own ids

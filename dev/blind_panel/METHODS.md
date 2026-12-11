@@ -38,7 +38,8 @@ which is the direction people forget to check for.
 
 ## Protocol
 
-1. **Stage blind.** `python stage.py --judges <N> <run_a> <run_b>` (N by step 3)
+1. **Stage blind.** `python -m agent.tier.stage --judges <N> <run_a> <run_b>`
+   from the repo root (N by step 3; `ouroboros.py tier` runs it per arm)
    - randomized label assignment; key written where judges never look
    - strips `.agent/` (goal ledger AND objective), run/create logs, traces,
      figures, venvs, caches

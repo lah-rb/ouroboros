@@ -1,7 +1,7 @@
 """SWE Phase B fixes 2–4: brownfield never re-designs, lenient arch parse,
 scaffolding parse floor + env-phase protect_existing.
 
-Pins the three defects from dev/SWE_PHASE_A_FINDINGS.md:
+Pins the three defects from dev/archive/docs/SWE_PHASE_A_FINDINGS.md:
   - langcodes: failed ingest parse (pydantic list-for-string) dropped the
     mission into greenfield blueprint design, which the gate rightly
     rejected until the run died — goals-present missions never re-plan.

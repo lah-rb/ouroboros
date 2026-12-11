@@ -1,13 +1,8 @@
-"""dev/benchchem_refs.py: hub parsing, the mineral filter and link -> work resolution."""
+"""tools/benchchem_refs.py: hub parsing, the mineral filter and link -> work resolution."""
 
-import importlib.util
 from pathlib import Path
 
-_SPEC = importlib.util.spec_from_file_location(
-    "benchchem_refs", Path(__file__).resolve().parents[1] / "dev" / "benchchem_refs.py"
-)
-br = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(br)
+import tools.benchchem_refs as br
 
 
 def test_links_resolve_to_dois_titles_and_ids():

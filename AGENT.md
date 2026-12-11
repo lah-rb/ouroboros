@@ -61,8 +61,8 @@ These norms apply to AI-directed changes as much as to human ones. If a change a
 | Architecture / design decisions | `IMPLEMENTATION.md` | |
 | Prompt quality / conventions | `PROMPTING_CONVENTIONS.md` | |
 | Static analysis of flow contracts | `agent/flow_lint.py` | `uv run ouroboros.py lint-flows` |
-| Smoke testing | `dev/smoke_test.py` | `uv run ouroboros.py smoke` |
-| CLI import-rot gate | `dev/cli_smoke.py` | `uv run ouroboros.py cli-smoke` |
+| Smoke testing | `agent/flow_smoke.py` | `uv run ouroboros.py smoke` |
+| CLI import-rot gate | `agent/cli_smoke.py` | `uv run ouroboros.py cli-smoke` |
 | Test philosophy / structure rules | `TESTING.md` | |
 | Deferred-work delegation brief | `OPEN_TASKS.md` | |
 

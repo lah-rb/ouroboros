@@ -1,6 +1,6 @@
 """SWE Phase B.5 — repair verification loop, test gate, and budget floors.
 
-Pins the pivot from localization to verification (dev/SWE_PHASE_A_FINDINGS.md):
+Pins the pivot from localization to verification (dev/archive/docs/SWE_PHASE_A_FINDINGS.md):
 the repo's own failing tests become a repair goal's ground truth (M1), their
 source seeds the diagnose prompt so the fix matches the call signature (M2), an
 edit that breaks collection re-diagnoses instead of proceeding (M2), a smoke

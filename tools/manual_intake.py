@@ -5,7 +5,7 @@ WHY. The acquisition lanes cannot reach the `oa_unresolved` papers: about half
 sit behind publisher bot walls (HTTP 403, or an HTML challenge page) and half
 behind dead links. A person in a browser gets through where a crawler must not
 (ingest_reading_list.py: this project does not defeat bot management). The
-2026-09-24 pilot (scholar_title_pilot.md) recovered 7 of 10 randomly drawn
+2026-09-24 pilot (dev/manual_intake/scholar_title_pilot.md) recovered 7 of 10 randomly drawn
 unresolved papers at ~30 s each, by searching Google Scholar for the exact
 title and taking the PDF from its sidebar. This tool makes that a lane. It
 never fetches anything: the operator browses, the tool ranks the work and
@@ -69,9 +69,9 @@ Papers side:
 Files are COPIED; the bundle is left as it was. The ledger
 (<corpus>/manual_intake/ledger.jsonl) keeps every export, hit and miss.
 
-  .venv/bin/python dev/manual_intake/intake.py export --n 80
-  .venv/bin/python dev/manual_intake/intake.py ingest --list dev/manual_intake/lists/<list>.md --through 60
-  .venv/bin/python dev/manual_intake/intake.py ingest --list ... --through 60 --apply
+  .venv/bin/python tools/manual_intake.py export --n 80
+  .venv/bin/python tools/manual_intake.py ingest --list dev/manual_intake/lists/<list>.md --through 60
+  .venv/bin/python tools/manual_intake.py ingest --list ... --through 60 --apply
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from agent import identity as _identity  # noqa: E402
@@ -122,7 +122,9 @@ CORPUS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
 DATABANK = CORPUS / "databank"
 INTAKE = CORPUS / "manual_intake"
 LEDGER = INTAKE / "ledger.jsonl"
-LISTS = Path(__file__).resolve().parent / "lists"
+#: The fetch lists stay with the operator's intake records (some are untracked
+#: working files): every export writes there and every ledger row cites that path.
+LISTS = REPO / "dev" / "manual_intake" / "lists"
 BUNDLE = Path(os.path.expanduser("~/Downloads/paper_bundle"))
 
 TIERS = ((0.75, "high"), (0.60, "good"), (0.45, "fair"), (0.0, "low"))
@@ -551,7 +553,7 @@ def fit_fetch_model(
 
 PRIORITY_LABELS = INTAKE / "priority_labels.jsonl"
 IMPACT = INTAKE / "openalex_impact.json"
-BRIEF = Path(__file__).resolve().parent / "priority_brief.md"
+BRIEF = Path(__file__).resolve().with_name("manual_intake_brief.md")
 CATEGORY_ORDER = ("core", "relevant", "unlabeled", "peripheral", "off-topic")
 LABELS = ("core", "relevant", "peripheral", "off-topic")
 PMC_FETCH_FLOOR = 0.95  # reasoned: open content behind a challenge (2/2 listed fetched)
@@ -821,7 +823,7 @@ def cmd_export(args) -> int:
         f"Save each hit to `{BUNDLE}` under any name. When you stop, note the number of the last item you tried "
         "and ingest with `--through` that number:",
         "",
-        f"    .venv/bin/python dev/manual_intake/intake.py ingest --list {out.relative_to(REPO)} --through N",
+        f"    .venv/bin/python tools/manual_intake.py ingest --list {out.relative_to(REPO)} --through N",
         "",
     ]
     for i, it in enumerate(chosen, 1):
@@ -1589,7 +1591,7 @@ def cmd_labels_prep(args) -> int:
         "Give each batch to one Sonnet agent: read brief.md + charter.md, label batch_NN.md,"
     )
     print(
-        "write labels_NN.jsonl (Write tool only, no code). Then: intake.py labels-merge --pass",
+        "write labels_NN.jsonl (Write tool only, no code). Then: tools/manual_intake.py labels-merge --pass",
         out,
     )
     return 0
