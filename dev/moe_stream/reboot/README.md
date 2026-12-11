@@ -9,7 +9,8 @@ After the restart somebody has to log in at the machine and start RustDesk befor
 
 ## Before the restart
 
-1. *Optional, one minute:* `sudo dev/moe_stream/reboot/10_mrrs.sh 4096`, then tell Claude. It runs the copy
+1. *Optional, one minute (its script, `10_mrrs.sh`, was removed 2026-12-10: the question it asked is settled, and
+   git history has it):* `sudo dev/moe_stream/reboot/10_mrrs.sh 4096`, then tell Claude. It runs the copy
    benchmark (20 s) with the larger read requests while the IOMMU still translates. The setting goes back to 512 at
    the restart by itself.
 2. `sudo dev/moe_stream/reboot/20_iommu.sh on` adds `iommu.passthrough=1` to the kernel's command line. It writes
@@ -18,7 +19,8 @@ After the restart somebody has to log in at the machine and start RustDesk befor
 
 ## After the restart
 
-4. *Optional, 40 s, only at the machine and BEFORE logging in to the desktop:* at the login screen press
+4. *Optional, 40 s, only at the machine and BEFORE logging in to the desktop (its script, `40_headless_bench.sh`,
+   was removed 2026-12-10 for the same reason):* at the login screen press
    Ctrl+Alt+F3, log in on the text console and run `sudo dev/moe_stream/reboot/40_headless_bench.sh`. It stops the
    display manager, runs the copy benchmark with nothing on the cards (at 512 and at 4096 bytes), and starts the
    display manager again. This is the test of "desktop or slot" for card 0. Ctrl+Alt+F1 returns to the login screen.
