@@ -1,6 +1,0 @@
-#!/bin/bash
-cd /home/lah-rb/Repos/ouroboros/dev/moe_stream || exit 1
-P=/home/lah-rb/Repos/ouroboros/.venv/bin/python
-"$P" -u measure_spec.py --arms base17,dflash1_17,dflash3_w17,dflash7_w17 --env LLAMA_MOE_STREAM_PACKED=/mnt/stream/mimo-v2.6-pro-rl-pack3 --env LLAMA_MOE_STREAM_PREFETCH=2 --env LLAMA_MOE_STREAM_UPLOAD_AHEAD=1 --env LLAMA_MOE_STREAM_HINT_ONECOPY=1 --env LLAMA_MOE_STREAM_HINT_TOPK=1 --env GGML_META_GRAPH_CACHE=1 --env LLAMA_MOE_STREAM_SKIP_WAVES=1 --env LLAMA_MOE_STREAM_WAVE_SUMK=1 --env LLAMA_MOE_STREAM_WAVE_CHUNK_KB=1024 --env LLAMA_MOE_STREAM_WAVE_AHEAD=4 --env LLAMA_MOE_STREAM_WAVE_NOCACHE=1 > /home/lah-rb/tmp/moe_stripe/window_step41_dflash_exact.log 2>&1
-"$P" -u measure_spec.py --arms base17,dflash1_17,dflash3_w17,dflash7_w17 --env LLAMA_MOE_STREAM_PACKED=/mnt/stream/mimo-v2.6-pro-rl-pack3 --env LLAMA_MOE_STREAM_PREFETCH=2 --env LLAMA_MOE_STREAM_UPLOAD_AHEAD=1 --env LLAMA_MOE_STREAM_HINT_ONECOPY=1 --env LLAMA_MOE_STREAM_HINT_TOPK=1 --env GGML_META_GRAPH_CACHE=1 --env LLAMA_MOE_STREAM_SKIP_WAVES=1 --env LLAMA_MOE_STREAM_WAVE_SUMK=1 --env LLAMA_MOE_STREAM_WAVE_CHUNK_KB=1024 --env LLAMA_MOE_STREAM_WAVE_AHEAD=4 --env LLAMA_MOE_STREAM_WAVE_NOCACHE=1 --env LLAMA_MOE_STREAM_ROUTE_LEAN=1 --env LLAMA_MOE_STREAM_LOOKAHEAD_LEAN=1 > /home/lah-rb/tmp/moe_stripe/window_step41_dflash_lean.log 2>&1
-echo "ALL DONE $(date +%T)"

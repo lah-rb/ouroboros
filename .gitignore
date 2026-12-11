@@ -46,12 +46,6 @@ logs/
 # checkout) and is sensitive besides.
 /.agent/
 
-# Archived run artifacts (dev/archived_runs/): the resumable core is tracked
-# (workspace source + .agent/mission.json), but per-run TRACES are heavy
-# analysis data — 8.3MB for a single 7h run — and stay local only.
-dev/archived_runs/*/.agent/traces/
-dev/archived_runs/*/run_throughput.png
-
 # ── Regenerable artifacts and log churn (untracked 2026-07-30) ──────
 # Pre-tokenized static buffers: derived from knowledge/ + the persona files
 # (both tracked) and auto-rebuilt when missing or stale, so versioning them
@@ -81,3 +75,7 @@ dev/rock_olmo/candle_demo.zip
 # dev/rock_olmo/bench/forgetting_cpu.json). base/ is the pairing reference for every later checkpoint.
 dev/rock_olmo/bench/cpu/
 dev/rock_olmo/bench/gpu/
+
+# KLD base-logit dumps the dev/moe_stream gate scripts write (50-160 MB each,
+# rebuilt by rerunning the gate): never tracked.
+dev/moe_stream/results/**/*.bin
