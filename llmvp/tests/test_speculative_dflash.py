@@ -944,3 +944,45 @@ def test_each_injected_chunk_trims_the_seqs_it_wrote():
     d._trim = lambda seqs: trims.append(list(seqs))
     d.process(_target_batch(3))
     assert trims == [[3, 3], [3]]  # chunked by n_ubatch (2)
+
+
+def test_each_injected_chunk_trims_the_seqs_it_wrote_on_ouro_llama_too():
+    """The trim was only on the fork's path, and ouro_llama became the default
+    binding on 2026-12-09: a drafter with a pinned head (Kippa, 29k tokens)
+    then ran without the 2026-12-02 fix. Found 2026-12-10 while planning the
+    fork's removal."""
+    import ctypes
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    d = _process_drafter(fused=True)
+    d._ouro, d._lc = True, None  # nothing on this path may reach for the fork
+    n = 3
+    feats = {
+        lid: np.full((n, d.n_embd_tgt), float(lid), dtype=np.float32)
+        for lid in d.layers
+    }
+    d.target = SimpleNamespace(
+        get_embeddings_layer_inp=lambda lid: feats[lid].ctypes.data_as(
+            ctypes.POINTER(ctypes.c_float)
+        )
+    )
+    injected = []
+
+    class _Inject:  # ouro_llama.compat.CompatBatch, as _process_ouro uses it
+        def reset(self):
+            self.rows = []
+
+        def add_embeddings(self, chunk, positions, seqs, logits):
+            self.rows.append((chunk.shape, list(positions), list(seqs)))
+
+    d._b_inject = _Inject()
+    d.ctx = SimpleNamespace(decode=lambda b: injected.append(list(b.rows)) or 0)
+    trims = []
+    d._trim = lambda seqs: trims.append(list(seqs))
+    batch = SimpleNamespace(rows=lambda: ([0, 1, 2], [1, 1, 1], [[3], [3], [3]]))
+    d.process(batch)
+    assert [r[0][1] for r in injected] == [[0, 1], [2]], "two chunks of n_ubatch (2)"
+    assert trims == [[3, 3], [3]], "each chunk trims the seqs it wrote"
+    assert d.h_injected_rows == 3

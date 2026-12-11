@@ -328,7 +328,7 @@ class DFlashDrafter:
                         f"{draft_path}: a DFlash2 (selector) drafter, and this "
                         "ouro_llama bundle cannot read its selector (the tree or "
                         "the shim predates DFlash2); rebuild the bundle "
-                        "(dev/llama_bindings/build_bundle.py) or name a newer one"
+                        "(llmvp.py --build-bundle) or name a newer one"
                     )
             try:
                 self.n_swa = max(0, int(self.model.int("n_swa")))
@@ -426,7 +426,7 @@ class DFlashDrafter:
         self.h_by_kind: Dict[str, list] = {}
         # Per BLOCK drafted (a scheme drafts different lengths at different
         # loads): {drafted: [verify steps, accepted, accepted-length
-        # histogram 0..drafted]}. dev/draft_scheme.py reads it.
+        # histogram 0..drafted]}. onboarding/draft_scheme.py reads it.
         self.h_by_block: Dict[int, list] = {}
         self.create_ctx(primary._ctx)
         logger.info(
@@ -873,6 +873,11 @@ class DFlashDrafter:
             if rc != 0:
                 raise RuntimeError(f"inject decode rc={rc} ({m} rows)")
             self.h_injected_rows += m
+            # As _inject does after every chunk: without it a pinned head fills
+            # the drafter's windowed cache (_trim), its decodes fail, and
+            # speculation switches itself off. Missing on this binding from
+            # 2026-12-09 (ouro_llama became the default) to 2026-12-11.
+            self._trim([s for q in range(m) for s in row_seqs[keep[off + q]]])
 
     # ── draft() ───────────────────────────────────────────────────
 
