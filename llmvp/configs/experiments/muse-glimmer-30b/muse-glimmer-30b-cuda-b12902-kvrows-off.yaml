@@ -1,0 +1,7 @@
+# kv_rows test, 2026-12-11: as muse-glimmer-30b-cuda-b12902, with kv_rows off (one attention over the whole
+# cache, the setting that made the drafter pay at every load on the Mac's Qwen 3.8, Kippa 2026-12-03).
+extends: muse-glimmer-30b-cuda
+model:
+  llama_backend: ouro
+  ouro_bundle: upstream-b12902
+  kv_rows: false

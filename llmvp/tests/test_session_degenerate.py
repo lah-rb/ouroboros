@@ -149,6 +149,42 @@ def test_normal_turn_advances_without_state_surgery():
     assert sess.last_assistant_text == "hello world"
 
 
+def test_a_streamed_turn_hands_its_thinking_to_the_tracker():
+    """A streamed turn yields raw chunks; its reasoning still has to reach the
+    tracker's last-thinking channel (the GraphQL thinking endpoint). Until
+    2026-12-11 that happened only as a by-product of the prior-turn strip,
+    which went with pool mode."""
+    from unittest.mock import patch
+
+    import core.inference as ci
+    from core.generation_tracker import get_tracker
+
+    async def thinking_gen():
+        for ch in (
+            "<|channel>thought\nweigh the two ",
+            "options<channel|>",
+            "Take the first.",
+        ):
+            yield ch
+
+    mgr = SessionManager(FakeBackend(thinking_gen))
+    _inst, sess = _make_session(mgr)
+
+    async def drive():
+        return [c async for c in mgr.session_turn("s1", "which one?", max_tokens=64)]
+
+    with (
+        patch.object(ci, "_get_fsm_family", return_value="gemma"),
+        patch.object(ci, "_get_delimiter", return_value="<channel|>"),
+    ):
+        chunks = asyncio.run(drive())
+
+    assert "".join(chunks).endswith("Take the first."), "the stream is still raw"
+    got = (get_tracker().get_thinking() or {}).get("content", "")
+    assert "weigh the two options" in got
+    assert sess.turn_count == 1
+
+
 def test_legacy_splice_is_deleted():
     """The save_state/load_state per-turn splice must stay gone: no
     current_state field, no load of evolving session state in the source."""

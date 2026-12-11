@@ -209,6 +209,12 @@ model:
   speculative_type: dflash
   speculative_draft_model: /home/lah-rb/models/dflash-kquant.gguf
   speculative_n_max: 3
+  # Drafts a stream by the number of streams writing (entry i: i + 1 writing), measured 2026-12-11 with
+  # `llmvp.py --draft-scheme` on this bundle (dev/llama_bindings/kv_rows_muse_20261211): a block of three at
+  # every load lost to plain decoding at 2 streams (105 against 109 tok/s) and at 12 (376 against 380). The
+  # entries for 3, 9 and 10 writing were not measured and follow their neighbours. Measure again when the
+  # bundle changes: on upstream-b12902 the same tool chose [2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 1].
+  speculative_scheme: [2, 1, 1, 3, 2, 2, 3, 2, 1, 1, 1, 1]
   speculative_draft_cache_type: q8_0
 
 resources:

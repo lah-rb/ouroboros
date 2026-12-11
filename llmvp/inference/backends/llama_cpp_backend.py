@@ -32,7 +32,13 @@ from inference.head_graft import (
     build_grafted_head,
     plan_graft,
 )
-from inference.llama_compat import KV_ROWS_DISABLE, apply_kv_rows, soft_reset
+from inference.llama_compat import (
+    KV_ROWS_DISABLE,
+    apply_kv_rows,
+    bundle_lib_dir,
+    kv_rows_known,
+    soft_reset,
+)
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import TokenPipeline, build_capture_meta
@@ -697,15 +703,25 @@ class LlamaCppBackend(BaseBackend):
         if not apply_kv_rows(asked) and bool(
             getattr(self.config.model, "kv_unified", False)
         ):
-            log.info(
-                "🔧 kv_rows off (%s): one attention over the whole cache for "
-                "every row of a pass, not a slice a sequence",
-                (
-                    "model.kv_rows"
-                    if asked is False
-                    else f"{KV_ROWS_DISABLE} in the environment"
-                ),
+            source = (
+                "model.kv_rows"
+                if asked is False
+                else f"{KV_ROWS_DISABLE} in the environment"
             )
+            if kv_rows_known(bundle_lib_dir()) is False:
+                # A tree older than kv_rows ignores the switch without a word
+                # (2026-12-11: the box's fork-b11372, measured with muse).
+                log.warning(
+                    "🔧 kv_rows off was asked for (%s), but this bundle's "
+                    "llama.cpp predates kv_rows: the setting does nothing here",
+                    source,
+                )
+            else:
+                log.info(
+                    "🔧 kv_rows off (%s): one attention over the whole cache for "
+                    "every row of a pass, not a slice a sequence",
+                    source,
+                )
 
         # model.kv_overrides: GGUF metadata over the file's own (config.py).
         overrides = getattr(self.config.model, "kv_overrides", None)

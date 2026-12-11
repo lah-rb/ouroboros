@@ -233,6 +233,20 @@ def _generate_session_id() -> str:
     return uuid.uuid4().hex[:16]
 
 
+def _hand_thinking_to_tracker(raw: str, prefilled_think) -> None:
+    """Give a finished turn's reasoning to the generation tracker (advisory:
+    never a turn's failure). ``_strip_delimiter`` extracts it with the format's
+    FSM and promotes it to the tracker's last-thinking field."""
+    if not raw:
+        return
+    try:
+        from core.inference import _strip_delimiter
+
+        _strip_delimiter(raw, prefilled_think=prefilled_think)
+    except Exception:  # noqa: BLE001
+        log.debug("thinking hand-off to the tracker failed", exc_info=True)
+
+
 class SessionManager:
     """Manages memoryful inference sessions.
 
@@ -850,6 +864,18 @@ class SessionManager:
                 ):
                     generated_parts.append(chunk)
                     yield chunk
+
+                # The turn's thinking for the tracker's last-thinking channel (the
+                # GraphQL thinking endpoint, reasoningTokens' source). A streamed
+                # turn yields raw chunks, so nothing else extracts it. The
+                # prior-turn strip did this as a by-product on the configs that had
+                # it on (muse-glimmer-30b-cuda among them); the strip went with
+                # pool mode on 2026-12-11 and the hand-off stays, for every
+                # streamed turn.
+                _hand_thinking_to_tracker(
+                    "".join(generated_parts),
+                    getattr(session, "last_prefilled_think", None),
+                )
 
                 if resident:
                     if replay_history:  # the seat holds it now (see above)

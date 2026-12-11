@@ -1,0 +1,605 @@
+{
+ "config": "muse-glimmer-30b-cuda-b12902",
+ "margin": 0.03,
+ "scheme": [
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  0,
+  0,
+  0,
+  1
+ ],
+ "picks": {
+  "1": {
+   "block": 2,
+   "against_standing_down": 1.5623895198560347
+  },
+  "2": {
+   "block": 2,
+   "against_standing_down": 1.4133601045834867
+  },
+  "4": {
+   "block": 2,
+   "against_standing_down": 1.3767758373607335
+  },
+  "5": {
+   "block": 2,
+   "against_standing_down": 1.3366258904213897
+  },
+  "6": {
+   "block": 2,
+   "against_standing_down": 1.2771104555094865
+  },
+  "8": {
+   "block": 2,
+   "against_standing_down": 1.2688613202177756
+  },
+  "11": {
+   "block": 0,
+   "against_standing_down": 1.0
+  },
+  "12": {
+   "block": 1,
+   "against_standing_down": 1.1115198093268306
+  }
+ },
+ "guessed": [
+  3,
+  7,
+  9,
+  10
+ ],
+ "profile": {
+  "1,0": {
+   "steps": 624,
+   "tokens": 624,
+   "rows": 624,
+   "seconds": 10.767199999999999,
+   "tokens_per_second": 57.95378557099339,
+   "tokens_per_step": 1.0,
+   "rows_per_step": 1.0
+  },
+  "1,1": {
+   "steps": 386,
+   "tokens": 656,
+   "rows": 772,
+   "seconds": 8.1711,
+   "tokens_per_second": 80.28294844023449,
+   "tokens_per_step": 1.6994818652849741,
+   "rows_per_step": 2.0
+  },
+  "1,2": {
+   "steps": 350,
+   "tokens": 699,
+   "rows": 1049,
+   "seconds": 7.719799999999999,
+   "tokens_per_second": 90.54638721210395,
+   "tokens_per_step": 1.997142857142857,
+   "rows_per_step": 2.9971428571428573
+  },
+  "1,3": {
+   "steps": 310,
+   "tokens": 657,
+   "rows": 1229,
+   "seconds": 7.3171,
+   "tokens_per_second": 89.78967077120717,
+   "tokens_per_step": 2.1193548387096772,
+   "rows_per_step": 3.964516129032258
+  },
+  "2,0": {
+   "steps": 593,
+   "tokens": 1185,
+   "rows": 1186,
+   "seconds": 10.7053,
+   "tokens_per_second": 110.69283439044213,
+   "tokens_per_step": 1.9983136593591906,
+   "rows_per_step": 2.0
+  },
+  "2,1": {
+   "steps": 367,
+   "tokens": 1218,
+   "rows": 1465,
+   "seconds": 8.793099999999999,
+   "tokens_per_second": 138.51770137949075,
+   "tokens_per_step": 3.318801089918256,
+   "rows_per_step": 3.991825613079019
+  },
+  "2,2": {
+   "steps": 311,
+   "tokens": 1254,
+   "rows": 1859,
+   "seconds": 8.0154,
+   "tokens_per_second": 156.44883599071787,
+   "tokens_per_step": 4.032154340836013,
+   "rows_per_step": 5.977491961414791
+  },
+  "2,3": {
+   "steps": 339,
+   "tokens": 1403,
+   "rows": 2694,
+   "seconds": 9.4364,
+   "tokens_per_second": 148.6795811962189,
+   "tokens_per_step": 4.1386430678466075,
+   "rows_per_step": 7.946902654867257
+  },
+  "3,0": {
+   "steps": 2,
+   "tokens": 6,
+   "rows": 6,
+   "seconds": 0.056,
+   "tokens_per_second": 107.14285714285714,
+   "tokens_per_step": 3.0,
+   "rows_per_step": 3.0
+  },
+  "3,1": {
+   "steps": 21,
+   "tokens": 105,
+   "rows": 123,
+   "seconds": 0.6230999999999999,
+   "tokens_per_second": 168.51227732306214,
+   "tokens_per_step": 5.0,
+   "rows_per_step": 5.857142857142857
+  },
+  "3,2": {
+   "steps": 30,
+   "tokens": 186,
+   "rows": 264,
+   "seconds": 0.9420999999999999,
+   "tokens_per_second": 197.43127056575736,
+   "tokens_per_step": 6.2,
+   "rows_per_step": 8.8
+  },
+  "3,3": {
+   "steps": 34,
+   "tokens": 203,
+   "rows": 397,
+   "seconds": 1.1275,
+   "tokens_per_second": 180.04434589800445,
+   "tokens_per_step": 5.970588235294118,
+   "rows_per_step": 11.676470588235293
+  },
+  "4,0": {
+   "steps": 597,
+   "tokens": 2388,
+   "rows": 2388,
+   "seconds": 12.487100000000002,
+   "tokens_per_second": 191.23735695237482,
+   "tokens_per_step": 4.0,
+   "rows_per_step": 4.0
+  },
+  "4,1": {
+   "steps": 374,
+   "tokens": 2515,
+   "rows": 2989,
+   "seconds": 10.7615,
+   "tokens_per_second": 233.70347999814152,
+   "tokens_per_step": 6.724598930481283,
+   "rows_per_step": 7.991978609625669
+  },
+  "4,2": {
+   "steps": 291,
+   "tokens": 2395,
+   "rows": 3480,
+   "seconds": 9.096400000000001,
+   "tokens_per_second": 263.29097225275933,
+   "tokens_per_step": 8.230240549828178,
+   "rows_per_step": 11.958762886597938
+  },
+  "4,3": {
+   "steps": 277,
+   "tokens": 2425,
+   "rows": 4410,
+   "seconds": 9.257499999999999,
+   "tokens_per_second": 261.9497704563868,
+   "tokens_per_step": 8.754512635379061,
+   "rows_per_step": 15.92057761732852
+  },
+  "5,0": {
+   "steps": 79,
+   "tokens": 395,
+   "rows": 395,
+   "seconds": 1.7554,
+   "tokens_per_second": 225.0199384755611,
+   "tokens_per_step": 5.0,
+   "rows_per_step": 5.0
+  },
+  "5,1": {
+   "steps": 44,
+   "tokens": 376,
+   "rows": 439,
+   "seconds": 1.3985999999999998,
+   "tokens_per_second": 268.8402688402689,
+   "tokens_per_step": 8.545454545454545,
+   "rows_per_step": 9.977272727272727
+  },
+  "5,2": {
+   "steps": 40,
+   "tokens": 435,
+   "rows": 597,
+   "seconds": 1.4463,
+   "tokens_per_second": 300.76747562746317,
+   "tokens_per_step": 10.875,
+   "rows_per_step": 14.925
+  },
+  "5,3": {
+   "steps": 57,
+   "tokens": 607,
+   "rows": 1131,
+   "seconds": 2.2986,
+   "tokens_per_second": 264.07378404246066,
+   "tokens_per_step": 10.649122807017545,
+   "rows_per_step": 19.842105263157894
+  },
+  "6,0": {
+   "steps": 516,
+   "tokens": 3095,
+   "rows": 3096,
+   "seconds": 12.0915,
+   "tokens_per_second": 255.96493404457678,
+   "tokens_per_step": 5.998062015503876,
+   "rows_per_step": 6.0
+  },
+  "6,1": {
+   "steps": 298,
+   "tokens": 2982,
+   "rows": 3571,
+   "seconds": 9.515300000000002,
+   "tokens_per_second": 313.3900139774888,
+   "tokens_per_step": 10.006711409395972,
+   "rows_per_step": 11.983221476510067
+  },
+  "6,2": {
+   "steps": 237,
+   "tokens": 2940,
+   "rows": 4258,
+   "seconds": 8.9937,
+   "tokens_per_second": 326.89549351212514,
+   "tokens_per_step": 12.405063291139241,
+   "rows_per_step": 17.966244725738395
+  },
+  "6,3": {
+   "steps": 229,
+   "tokens": 2929,
+   "rows": 5479,
+   "seconds": 9.4714,
+   "tokens_per_second": 309.2467850581752,
+   "tokens_per_step": 12.790393013100436,
+   "rows_per_step": 23.925764192139738
+  },
+  "7,0": {
+   "steps": 39,
+   "tokens": 273,
+   "rows": 273,
+   "seconds": 0.965,
+   "tokens_per_second": 282.9015544041451,
+   "tokens_per_step": 7.0,
+   "rows_per_step": 7.0
+  },
+  "7,1": {
+   "steps": 73,
+   "tokens": 892,
+   "rows": 1022,
+   "seconds": 2.609,
+   "tokens_per_second": 341.8934457646608,
+   "tokens_per_step": 12.219178082191782,
+   "rows_per_step": 14.0
+  },
+  "7,2": {
+   "steps": 42,
+   "tokens": 615,
+   "rows": 875,
+   "seconds": 1.7877,
+   "tokens_per_second": 344.0174525927169,
+   "tokens_per_step": 14.642857142857142,
+   "rows_per_step": 20.833333333333332
+  },
+  "7,3": {
+   "steps": 70,
+   "tokens": 1137,
+   "rows": 1954,
+   "seconds": 3.4904,
+   "tokens_per_second": 325.7506303002521,
+   "tokens_per_step": 16.242857142857144,
+   "rows_per_step": 27.914285714285715
+  },
+  "8,0": {
+   "steps": 557,
+   "tokens": 4455,
+   "rows": 4456,
+   "seconds": 14.2929,
+   "tokens_per_second": 311.69321831118947,
+   "tokens_per_step": 7.998204667863555,
+   "rows_per_step": 8.0
+  },
+  "8,1": {
+   "steps": 269,
+   "tokens": 3637,
+   "rows": 4301,
+   "seconds": 9.5724,
+   "tokens_per_second": 379.94651289122896,
+   "tokens_per_step": 13.520446096654275,
+   "rows_per_step": 15.988847583643123
+  },
+  "8,2": {
+   "steps": 240,
+   "tokens": 3958,
+   "rows": 5757,
+   "seconds": 10.0077,
+   "tokens_per_second": 395.49546848926326,
+   "tokens_per_step": 16.491666666666667,
+   "rows_per_step": 23.9875
+  },
+  "8,3": {
+   "steps": 177,
+   "tokens": 3078,
+   "rows": 5653,
+   "seconds": 9.0703,
+   "tokens_per_second": 339.3493048741497,
+   "tokens_per_step": 17.389830508474578,
+   "rows_per_step": 31.937853107344633
+  },
+  "9,1": {
+   "steps": 1,
+   "tokens": 14,
+   "rows": 17,
+   "seconds": 0.048,
+   "tokens_per_second": 291.6666666666667,
+   "tokens_per_step": 14.0,
+   "rows_per_step": 17.0
+  },
+  "9,2": {
+   "steps": 12,
+   "tokens": 221,
+   "rows": 321,
+   "seconds": 0.6266,
+   "tokens_per_second": 352.6970954356846,
+   "tokens_per_step": 18.416666666666668,
+   "rows_per_step": 26.75
+  },
+  "9,3": {
+   "steps": 13,
+   "tokens": 241,
+   "rows": 468,
+   "seconds": 0.745,
+   "tokens_per_second": 323.48993288590606,
+   "tokens_per_step": 18.53846153846154,
+   "rows_per_step": 36.0
+  },
+  "10,1": {
+   "steps": 12,
+   "tokens": 204,
+   "rows": 239,
+   "seconds": 0.5334,
+   "tokens_per_second": 382.45219347581553,
+   "tokens_per_step": 17.0,
+   "rows_per_step": 19.916666666666668
+  },
+  "10,2": {
+   "steps": 8,
+   "tokens": 158,
+   "rows": 237,
+   "seconds": 0.4537,
+   "tokens_per_second": 348.2477407978841,
+   "tokens_per_step": 19.75,
+   "rows_per_step": 29.625
+  },
+  "10,3": {
+   "steps": 25,
+   "tokens": 489,
+   "rows": 996,
+   "seconds": 1.5384,
+   "tokens_per_second": 317.8627145085803,
+   "tokens_per_step": 19.56,
+   "rows_per_step": 39.84
+  },
+  "11,0": {
+   "steps": 122,
+   "tokens": 1342,
+   "rows": 1342,
+   "seconds": 3.5367,
+   "tokens_per_second": 379.44976955919356,
+   "tokens_per_step": 11.0,
+   "rows_per_step": 11.0
+  },
+  "11,1": {
+   "steps": 24,
+   "tokens": 434,
+   "rows": 525,
+   "seconds": 1.1173,
+   "tokens_per_second": 388.4364092007518,
+   "tokens_per_step": 18.083333333333332,
+   "rows_per_step": 21.875
+  },
+  "11,2": {
+   "steps": 22,
+   "tokens": 501,
+   "rows": 724,
+   "seconds": 1.3147,
+   "tokens_per_second": 381.07553053928655,
+   "tokens_per_step": 22.772727272727273,
+   "rows_per_step": 32.90909090909091
+  },
+  "11,3": {
+   "steps": 22,
+   "tokens": 521,
+   "rows": 964,
+   "seconds": 1.5101,
+   "tokens_per_second": 345.0102642209125,
+   "tokens_per_step": 23.681818181818183,
+   "rows_per_step": 43.81818181818182
+  },
+  "12,0": {
+   "steps": 472,
+   "tokens": 5663,
+   "rows": 5664,
+   "seconds": 13.6747,
+   "tokens_per_second": 414.1224304737947,
+   "tokens_per_step": 11.997881355932204,
+   "rows_per_step": 12.0
+  },
+  "12,1": {
+   "steps": 296,
+   "tokens": 6001,
+   "rows": 7101,
+   "seconds": 13.037,
+   "tokens_per_second": 460.3052849581959,
+   "tokens_per_step": 20.27364864864865,
+   "rows_per_step": 23.989864864864863
+  },
+  "12,2": {
+   "steps": 221,
+   "tokens": 5609,
+   "rows": 7947,
+   "seconds": 12.9232,
+   "tokens_per_second": 434.0256283273493,
+   "tokens_per_step": 25.380090497737555,
+   "rows_per_step": 35.959276018099544
+  },
+  "12,3": {
+   "steps": 191,
+   "tokens": 5129,
+   "rows": 9155,
+   "seconds": 12.9513,
+   "tokens_per_second": 396.0220209554253,
+   "tokens_per_step": 26.853403141361255,
+   "rows_per_step": 47.931937172774866
+  }
+ },
+ "plain_profile": {
+  "1,0": {
+   "steps": 640,
+   "tokens": 640,
+   "rows": 640,
+   "seconds": 10.543600000000001,
+   "tokens_per_second": 60.700330058044685,
+   "tokens_per_step": 1.0,
+   "rows_per_step": 1.0
+  },
+  "2,0": {
+   "steps": 564,
+   "tokens": 1127,
+   "rows": 1128,
+   "seconds": 10.0952,
+   "tokens_per_second": 111.63721372533482,
+   "tokens_per_step": 1.99822695035461,
+   "rows_per_step": 2.0
+  },
+  "3,0": {
+   "steps": 2,
+   "tokens": 6,
+   "rows": 6,
+   "seconds": 0.0545,
+   "tokens_per_second": 110.09174311926606,
+   "tokens_per_step": 3.0,
+   "rows_per_step": 3.0
+  },
+  "4,0": {
+   "steps": 596,
+   "tokens": 2384,
+   "rows": 2384,
+   "seconds": 12.3387,
+   "tokens_per_second": 193.21322343520794,
+   "tokens_per_step": 4.0,
+   "rows_per_step": 4.0
+  },
+  "5,0": {
+   "steps": 93,
+   "tokens": 465,
+   "rows": 465,
+   "seconds": 2.0608,
+   "tokens_per_second": 225.64052795031057,
+   "tokens_per_step": 5.0,
+   "rows_per_step": 5.0
+  },
+  "6,0": {
+   "steps": 503,
+   "tokens": 3017,
+   "rows": 3018,
+   "seconds": 11.5026,
+   "tokens_per_second": 262.28852607236627,
+   "tokens_per_step": 5.998011928429423,
+   "rows_per_step": 6.0
+  },
+  "7,0": {
+   "steps": 81,
+   "tokens": 566,
+   "rows": 567,
+   "seconds": 1.9402,
+   "tokens_per_second": 291.7225028347593,
+   "tokens_per_step": 6.987654320987654,
+   "rows_per_step": 7.0
+  },
+  "8,0": {
+   "steps": 514,
+   "tokens": 4111,
+   "rows": 4112,
+   "seconds": 12.8471,
+   "tokens_per_second": 319.99439562235835,
+   "tokens_per_step": 7.998054474708171,
+   "rows_per_step": 8.0
+  },
+  "10,0": {
+   "steps": 5,
+   "tokens": 50,
+   "rows": 50,
+   "seconds": 0.1458,
+   "tokens_per_second": 342.9355281207133,
+   "tokens_per_step": 10.0,
+   "rows_per_step": 10.0
+  },
+  "11,0": {
+   "steps": 94,
+   "tokens": 1033,
+   "rows": 1034,
+   "seconds": 2.566,
+   "tokens_per_second": 402.57209664848017,
+   "tokens_per_step": 10.98936170212766,
+   "rows_per_step": 11.0
+  },
+  "12,0": {
+   "steps": 495,
+   "tokens": 5939,
+   "rows": 5940,
+   "seconds": 13.8435,
+   "tokens_per_second": 429.0100046953444,
+   "tokens_per_step": 11.997979797979799,
+   "rows_per_step": 12.0
+  }
+ },
+ "acceptance_by_block": {
+  "1": {
+   "verify_steps": 11500,
+   "accepted": 7926,
+   "accepted_hist": [
+    3574,
+    7926
+   ]
+  },
+  "2": {
+   "verify_steps": 9329,
+   "accepted": 10101,
+   "accepted_hist": [
+    2911,
+    2735,
+    3683
+   ]
+  },
+  "3": {
+   "verify_steps": 8804,
+   "accepted": 10379,
+   "accepted_hist": [
+    2808,
+    2881,
+    1847,
+    1268
+   ]
+  }
+ },
+ "report": "Tokens a second with that many streams writing (steps of pure decoding), against the drafter standing down; in brackets the rows a step:\n| Writing | Plain | Standing down | 1 a block | 2 a block | 3 a block | Chosen |\n|---|---|---|---|---|---|---|\n| 1 | 60.7 | 58.0 | 1.39x (2) | 1.56x (3) | 1.55x (4) | 2 |\n| 2 | 111.6 | 110.7 | 1.25x (4) | 1.41x (6) | 1.34x (8) | 2 |\n| 4 | 193.2 | 191.2 | 1.22x (8) | 1.38x (12) | 1.37x (16) | 2 |\n| 5 | 225.6 | 225.0 | 1.19x (10) | 1.34x (15) | 1.17x (20) | 2 |\n| 6 | 262.3 | 256.0 | 1.22x (12) | 1.28x (18) | 1.21x (24) | 2 |\n| 8 | 320.0 | 311.7 | 1.22x (16) | 1.27x (24) | 1.09x (32) | 2 |\n| 11 | 402.6 | 379.4 | - | - | - | 0 |\n| 12 | 429.0 | 414.1 | 1.11x (24) | 1.05x (36) | 0.96x (48) | 1 |\n\nThe drafter's own counts, by block:\n| Block | Drafts accepted | Tokens a verify step | Draft j taken (j = 1, 2, ...) |\n|---|---|---|---|\n| 1 | 69% | 1.69 | 69% |\n| 2 | 54% | 2.08 | 69%, 39% |\n| 3 | 39% | 2.18 | 68%, 35%, 14% |\n\nEnd to end in the same boot, tokens a second (against standing down):\n| Askers | chosen | standing down | Plain |\n|---|---|---|---|\n| 1 | 89.5 (1.47x) | 60.9 | 60.9 |\n| 2 | 150.5 (1.36x) | 110.5 | 107.8 |\n| 4 | 246.4 (1.28x) | 192.3 | 190.4 |\n| 6 | 312.0 (1.24x) | 251.4 | 252.5 |\n| 8 | 361.6 (1.20x) | 302.5 | 311.0 |\n| 12 | 422.4 (1.07x) | 395.8 | 413.2 |\n\nConfig lines:\n\nmodel:\n  speculative_n_max: 2\n  speculative_scheme: [2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 1]\n  # and no speculative_max_streams\n(not measured, taken from their neighbours: [3, 7, 9, 10] streams writing)"
+}

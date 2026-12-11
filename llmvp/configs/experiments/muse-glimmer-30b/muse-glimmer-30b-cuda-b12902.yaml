@@ -1,0 +1,8 @@
+# kv_rows test, 2026-12-11 (the operator: "make sure that our bindings took this argument and test its effect on
+# this machine with muse glimmer"). The box's muse config on a newer llama.cpp tree: its own bundle, fork-b11372,
+# predates kv_rows (attention over K/V rows), so the switch does nothing there. This arm: the newer tree with
+# llama.cpp's default, one attention slice a sequence.
+extends: muse-glimmer-30b-cuda
+model:
+  llama_backend: ouro
+  ouro_bundle: upstream-b12902

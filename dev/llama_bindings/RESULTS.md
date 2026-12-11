@@ -1051,3 +1051,48 @@ structural test is the one that decides.
 Live on the Mac (MiMo-V2.6-Pro, Metal, the streaming bundle, 56 slots, lean 1 and 0.5): 3,356 rows drafted over
 five arms and the smoke, no cut refused, no drafter failure, no pressure event, no scrub. Whether drafting PAYS there is a separate question:
 `dev/moe_stream/mac_port/README.md`.
+
+## kv_rows on the box: carried by the binding, without effect on CUDA; the newer tree is the gain (2026-12-11)
+
+The operator (2026-12-11): "we had made a simple adjustment to an argument that effected dflash cache on the Mac. It
+extended dflashes effectiveness beyond a few seats to always being more effective when on. I would like it if you
+made sure that our bindings took this argument and test its effect on this machine with muse glimmer."
+
+**The argument** is `model.kv_rows: false` (`core/config.py`): llama.cpp's `LLAMA_KV_ROWS_DISABLE`, set in the
+environment before the first context is made (`llama_compat.apply_kv_rows`), so that one attention pass reads the
+whole unified cache instead of one slice a sequence. On the Mac's Qwen 3.8 (Kippa, 2026-12-03; ggml-metal picks its
+few-query kernel by the rows in a slice): 15 writers plain 56.0 -> 65.6 tok/s, drafting three a stream 54.7 -> 93.5,
+and the drafter then paid at every load.
+
+**ouro_llama carries it.** Through the binding on the box, a context on `upstream-b12902` reports "Flash Attention
+over K/V rows enabled" with the setting unset and "LLAMA_KV_ROWS_DISABLE set, disabling kv_rows" with it off. On
+`fork-b11372`, the box's default bundle and the one muse runs on, the tree predates kv_rows: the switch is read by
+nobody, and LLMVP logged "kv_rows off" all the same. It now warns instead (`llama_compat.kv_rows_known` looks for
+the switch in the bundle's own libllama; `tests/test_kv_rows.py`).
+
+**The effect on the box** (`llmvp.py --draft-scheme`, 12 seats, streams 1 / 2 / 4 / 6 / 8 / 12, blocks 0-3, two
+rounds, 300 tokens; the committed code at abf35840; `kv_rows_muse_20261211/` holds each arm's `scheme.md` and
+`scheme.json`). End to end, tok/s over all streams, plain / with the drafter on the scheme the tool chose:
+
+| streams | fork-b11372 (today) | upstream-b12902, kv_rows default | upstream-b12902, kv_rows off |
+|---|---|---|---|
+| 1 | 59.7 / 87.0 | 60.9 / 89.5 | 61.3 / 87.8 |
+| 2 | 107.6 / 121.8 | 107.8 / 150.5 | 112.6 / 148.8 |
+| 4 | 171.7 / 210.8 | 190.4 / 246.4 | 193.0 / 244.1 |
+| 6 | 201.8 / 258.2 | 252.5 / 312.0 | 253.1 / 282.4 |
+| 8 | 220.6 / 309.8 | 311.0 / 361.6 | 315.7 / 360.7 |
+| 12 | 367.4 / 375.2 | 413.2 / 422.4 | 421.5 / 422.2 |
+
+- **kv_rows on or off: no difference on CUDA**, within 1-2 % at every load, plain and drafted. (The 282 at six
+  streams is the scheme, not the switch: that arm's scheme stood down at five streams writing, a load the tool was
+  not asked and did not measure. Step for step at six: 325.7 against 326.9.) Leave it unset on the box.
+- **The drafter pays at every load here already**, on all three arms. What the config lacked was a scheme: a
+  block of three at every load lost to plain at 2 streams (104.6 against 108.6) and at 12 (376.3 against 380.3).
+  `muse-glimmer-30b-cuda` now has `speculative_scheme: [2, 1, 1, 3, 2, 2, 3, 2, 1, 1, 1, 1]` (3, 9 and 10 writing
+  taken from their neighbours).
+- **The newer tree is much faster for muse**, whatever kv_rows says: with the drafter +24 % at 2 streams, +17 % at
+  4, +21 % at 6, +17 % at 8, +13 % at 12; plain +25 % at 6 and +41 % at 8. That is a bundle bump for the box
+  (`configs/experiments/muse-glimmer-30b/muse-glimmer-30b-cuda-b12902.yaml` is the arm), to be gated, and its
+  scheme is another one: `[2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 1]`.
+- One run of the tool an arm: differences of a few percent are inside its noise (the three arms' one-stream
+  plain figures: 59.7, 60.9, 61.3).

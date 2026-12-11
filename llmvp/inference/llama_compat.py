@@ -84,6 +84,43 @@ def apply_kv_rows(
     return KV_ROWS_DISABLE not in env
 
 
+def kv_rows_known(lib_dir: "os.PathLike[str] | str | None") -> Optional[bool]:
+    """Does the llama.cpp in ``lib_dir`` (a bundle's lib/) read the kv_rows
+    switch? True / False from its libllama, None when that cannot be told (no
+    directory, no library). A tree older than kv_rows ignores the switch
+    silently (fork-b11372, the box's default bundle until it is bumped), and
+    ``model.kv_rows: false`` then does nothing."""
+    if not lib_dir:
+        return None
+    try:
+        from pathlib import Path
+
+        libs = [
+            p
+            for p in Path(lib_dir).iterdir()
+            if p.name.startswith("libllama.") and p.is_file() and not p.is_symlink()
+        ]
+        if not libs:
+            return None
+        needle = KV_ROWS_DISABLE.encode()
+        return any(needle in p.read_bytes() for p in libs)
+    except OSError:
+        return None
+
+
+def bundle_lib_dir() -> Optional[str]:
+    """lib/ of the ouro_llama bundle this process serves on, or None (the fork,
+    or no bundle resolved)."""
+    try:
+        if backend_kind() != OURO:
+            return None
+        import ouro_llama
+
+        return str(ouro_llama.resolve_bundle(_bundle) / "lib")
+    except Exception:  # noqa: BLE001 -- advisory
+        return None
+
+
 # ---- which binding ----------------------------------------------------------------------------------------------
 
 
