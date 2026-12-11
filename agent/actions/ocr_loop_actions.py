@@ -19,7 +19,8 @@ Booked:
                                         the changed chunks, and a packed one is repacked when that patch
                                         books (translation_actions; `ocr_loops.repack_after_patch`).
   anything else -> QUARANTINED for the operator, with the reason and the judge's notes in
-      `ocr_loops.repairs`.
+      `ocr_loops.repairs`. The operator's ways out (Opus restore, Opus arbitration, the denial check)
+      are agent/actions/ocr_loop_quarantine.py, run by hand from tools/ocr_loop_fallback.py.
   the backup reader or the judge unavailable -> nothing booked: the document stays held and is tried later.
 
 Operator rulings: never the PDF text layer (sanitation); the judge judges and never transcribes; repairs

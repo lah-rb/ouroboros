@@ -24,9 +24,26 @@ while the mission runs with it on: the lane's claim is in-process.
                          papers released before the lane booked repacks itself (`repack_owed`, 10-16):
                          queue them needs_repack
 
+AFTER QUARANTINE (agent/actions/ocr_loop_quarantine.py; dev/ocr_loop_arbiter and dev/denial_check hold the
+2026-10-16 runs). These call Claude through `claude -p` and cost money on EVERY run: without --apply the
+models still run and their verdicts are logged, only the booking is skipped.
+  restore --key K ... [--apply]
+                         Opus (boss-opus) writes what the page image shows at each marker of a quarantined
+                         document; the lane's Sonnet judge rules; every page complete -> released
+  arbitrate --spots FILE [--apply]
+                         Opus reads the judge's rejected places (near misses) on the page image and returns
+                         the smallest edits; every place fixed -> released. FILE: a JSON list of {"key": ...}
+  denial-check [--key K ...] [--apply]
+                         Sonnet rules whether a quarantined DENIED paper's denial holds on its merits:
+                         strong -> `ocr_loops.status` known_damage (no longer held); weak/unclear -> stays
+                         quarantined. Default: every denied quarantined paper. Stops at a provider limit.
+
     .venv/bin/python tools/ocr_loop_fallback.py status
     .venv/bin/python tools/ocr_loop_fallback.py requeue --reason "shares no stretch" --apply
     .venv/bin/python tools/ocr_loop_fallback.py repair --group unreviewed --apply
+    .venv/bin/python tools/ocr_loop_fallback.py restore --key K1 K2 [--apply]
+    .venv/bin/python tools/ocr_loop_fallback.py arbitrate --spots spots.json [--apply]
+    .venv/bin/python tools/ocr_loop_fallback.py denial-check [--key K ...] [--apply]
 """
 
 from __future__ import annotations
@@ -187,26 +204,207 @@ async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: 
     return 0
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument(
-        "command", choices=("status", "mark", "repair", "requeue", "queue-repacks")
-    )
-    ap.add_argument("--root", default=CORPUS)
-    ap.add_argument("--group", choices=(*M.GROUPS, "all"), default="unreviewed")
-    ap.add_argument("--key", nargs="*", default=[])
-    ap.add_argument("--reason", default="")
-    ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--apply", action="store_true")
-    ap.add_argument("--no-judge", action="store_true")
-    ap.add_argument(
+# ── after quarantine (agent/actions/ocr_loop_quarantine.py) ─────────────────
+
+
+async def cmd_restore(root: str, keys: list[str], apply: bool) -> int:
+    from agent.actions import ocr_loop_quarantine as Q
+
+    fx, db = await _bank(root)
+    for key in keys:
+        rec = db.get(key) or {}
+        if (rec.get("ocr_loops") or {}).get("status") != "quarantined":
+            print(json.dumps({"key": key, "skip": "not quarantined"}), flush=True)
+            continue
+        res = await Q.restore_one(fx, key, rec, apply)
+        print(json.dumps(res, ensure_ascii=False)[:600], flush=True)
+    return 0
+
+
+async def cmd_arbitrate(root: str, spots: str, apply: bool) -> int:
+    from agent.actions import ocr_loop_quarantine as Q
+
+    fx, db = await _bank(root)
+    with open(spots, encoding="utf-8") as fh:
+        keys = sorted({s["key"] for s in json.load(fh)})
+    for key in keys:
+        rec = db.get(key) or {}
+        if (rec.get("ocr_loops") or {}).get("status") != "quarantined":
+            print(json.dumps({"key": key, "skip": "not quarantined"}))
+            continue
+        res = await Q.arbitrate_one(fx, key, rec, apply)
+        res.pop("rows", None)
+        print(json.dumps(res, ensure_ascii=False), flush=True)
+    return 0
+
+
+async def cmd_denial_check(root: str, keys: list[str], apply: bool) -> int:
+    from agent.actions import ocr_loop_quarantine as Q
+
+    fx, db = await _bank(root)
+    with open(os.path.join(root, ".agent", "mission.json"), encoding="utf-8") as fh:
+        objective = json.load(fh)["objective"]
+    keys = keys or sorted(k for k, r in db.items() if Q.denial_check_candidate(r))
+    print(f"{len(keys)} denied quarantined paper(s)", flush=True)
+    for key in keys:
+        rec = db.get(key) or {}
+        if not Q.denial_check_candidate(rec):
+            print(
+                json.dumps({"key": key, "skip": "not a denied quarantined paper"}),
+                flush=True,
+            )
+            continue
+        res = await Q.denial_check_one(fx, key, rec, objective, apply)
+        print(
+            json.dumps(
+                {
+                    x: res.get(x)
+                    for x in (
+                        "key",
+                        "deny_category",
+                        "verdict",
+                        "damage_relevant",
+                        "note",
+                        "booked",
+                        "skip",
+                    )
+                    if res.get(x) is not None
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
+        if res.get("limited"):
+            print("limited: stopping")
+            break
+    return 0
+
+
+#: The lane commands' flags and defaults. Every lane command takes all of them, before or after the
+#: command name, as the single-parser CLI did; defaults are filled in after parsing (a subparser's own
+#: default would overwrite a flag given before the command).
+_LANE_DEFAULTS = {
+    "root": CORPUS,
+    "group": "unreviewed",
+    "key": [],
+    "reason": "",
+    "limit": 0,
+    "apply": False,
+    "no_judge": False,
+    "from_quarantine": False,
+}
+_LANE_COMMANDS = {
+    "status": "documents by hold state and group",
+    "mark": "hold every document whose markdown carries a marker",
+    "repair": "re-read, splice, judge and book held documents",
+    "requeue": "put quarantined documents back on hold",
+    "queue-repacks": "queue released packed papers owed a repack",
+}
+_COST = """
+Calls Claude (`claude -p`): every run costs money, with or without --apply;
+without --apply the models still run and nothing is booked."""
+_RESTORE_HELP = """\
+Opus (boss-opus) writes what the page image shows at each marker of a
+quarantined document (the lost passage, the whole table, nothing, or the whole
+page); the lane's Sonnet judge rules on one changed region per page. Every page
+complete -> released through ocr_loop_actions.book_release
+(`ocr_loops.restoration`); otherwise the attempt is kept as
+`ocr_loops.restore_attempt`, and the next pass shows Opus the judge's
+objections. Rows: <root>/.agent/ocr_loop_restore/results.jsonl.
+"""
+_ARBITRATE_HELP = """\
+For each quarantined document named in --spots, Opus reads every place the
+judge rejected (BEFORE, the INSERTED read, AFTER, the judge's verdict and note)
+on the page image, says whether the judge was right, and returns the smallest
+{old, new} edits. Every place fixed -> released through
+ocr_loop_actions.book_release (`ocr_loops.arbitration`); otherwise the
+arbitration is recorded and the document stays quarantined. Per-place rows:
+<root>/.agent/ocr_loop_arbiter/results.jsonl.
+"""
+_DENIAL_CHECK_HELP = """\
+For each quarantined DENIED paper (default: all of them), the reader
+(boss-sonnet-reader) gets the paper as its reviewer read it, the review record,
+the OCR damage, the mission objective (<root>/.agent/mission.json) and the
+charters (<root>/.agent/charters.yaml), and rules: strong -> `ocr_loops.status`
+= known_damage (no longer held); weak / unclear -> stays quarantined. The check
+is kept as `ocr_loops.denial_check`. Stops at a provider limit. Rows:
+<root>/.agent/denial_check/results.jsonl.
+"""
+
+
+def _lane_flags(p: argparse.ArgumentParser) -> None:
+    s = argparse.SUPPRESS
+    p.add_argument("--root", default=s, help=f"the corpus (default {CORPUS})")
+    p.add_argument("--group", choices=(*M.GROUPS, "all"), default=s)
+    p.add_argument("--key", nargs="*", default=s)
+    p.add_argument("--reason", default=s)
+    p.add_argument("--limit", type=int, default=s)
+    p.add_argument("--apply", action="store_true", default=s)
+    p.add_argument("--no-judge", action="store_true", default=s)
+    p.add_argument(
         "--from-quarantine",
         action="store_true",
+        default=s,
         help="with --key: re-run quarantined documents",
     )
-    a = ap.parse_args()
+
+
+def _parser() -> argparse.ArgumentParser:
+    raw = argparse.RawDescriptionHelpFormatter
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=raw)
+    _lane_flags(ap)
+    sub = ap.add_subparsers(dest="command", required=True, metavar="command")
+    for name, what in _LANE_COMMANDS.items():
+        _lane_flags(sub.add_parser(name, help=what, description=what))
+    root_help = f"the corpus (default {CORPUS})"
+    p = sub.add_parser(
+        "restore",
+        formatter_class=raw,
+        help="Opus restores a quarantined document from the page image; Sonnet judges",
+        description=_RESTORE_HELP + _COST,
+    )
+    p.add_argument("--root", default=argparse.SUPPRESS, help=root_help)
+    p.add_argument("--key", "--keys", dest="key", nargs="+", required=True)
+    p.add_argument("--apply", action="store_true", help="book the outcome")
+    p = sub.add_parser(
+        "arbitrate",
+        formatter_class=raw,
+        help="Opus fixes the judge's near-miss rejections with small edits",
+        description=_ARBITRATE_HELP + _COST,
+    )
+    p.add_argument("--root", default=argparse.SUPPRESS, help=root_help)
+    p.add_argument(
+        "--spots", required=True, help='a JSON list of {"key": ...} (dev: spots.json)'
+    )
+    p.add_argument("--apply", action="store_true", help="book the outcome")
+    p = sub.add_parser(
+        "denial-check",
+        formatter_class=raw,
+        help="Sonnet rules whether a quarantined paper's denial holds (strong -> known_damage)",
+        description=_DENIAL_CHECK_HELP + _COST,
+    )
+    p.add_argument("--root", default=argparse.SUPPRESS, help=root_help)
+    p.add_argument("--key", "--keys", dest="key", nargs="*", default=argparse.SUPPRESS)
+    p.add_argument("--apply", action="store_true", help="book the verdicts")
+    return ap
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    a = _parser().parse_args(argv)
+    for k, v in _LANE_DEFAULTS.items():
+        if not hasattr(a, k):
+            setattr(a, k, list(v) if isinstance(v, list) else v)
+    return a
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = parse_args(argv)
+    if a.command == "restore":
+        return asyncio.run(cmd_restore(a.root, a.key, a.apply))
+    if a.command == "arbitrate":
+        return asyncio.run(cmd_arbitrate(a.root, a.spots, a.apply))
+    if a.command == "denial-check":
+        return asyncio.run(cmd_denial_check(a.root, a.key, a.apply))
     if a.command == "status":
         return asyncio.run(cmd_status(a.root))
     if a.command == "mark":

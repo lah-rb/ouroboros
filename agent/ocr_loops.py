@@ -57,6 +57,10 @@ PAGE_SEP = L.PAGE_SEP
 
 #: `ocr_loops.status` values that keep a document out of every lane.
 HELD_STATES = ("held", "quarantined")
+#: `ocr_loops.status` of a quarantined DENIED paper whose denial holds on its merits (the denial check,
+#: tools/ocr_loop_fallback.py denial-check, 2026-10-16): it is with the rest of the denied papers, its
+#: damage on record (`ocr_loops.denial_check`). NOT held: no lane repairs it and no stage waits on it.
+KNOWN_DAMAGE = "known_damage"
 
 
 def held(record: dict) -> bool:

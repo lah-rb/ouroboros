@@ -37,6 +37,6 @@ Where no variant spliced, all three variants failed for the same reason:
 
 ## Reading
 
-**Mostly systematic.** In 13 of 16 documents a varied re-read did not help. Resolution and sampling rescue a few, about one in five, so a single varied retry is cheap insurance before quarantine. What remains needs a different reader or a model that restores from the page image (`dev/ocr_loop_arbiter/restore.py`: Opus restores, Sonnet judges).
+**Mostly systematic.** In 13 of 16 documents a varied re-read did not help. Resolution and sampling rescue a few, about one in five, so a single varied retry is cheap insurance before quarantine. What remains needs a different reader or a model that restores from the page image (`dev/ocr_loop_arbiter/restore.py`, now `tools/ocr_loop_fallback.py restore`: Opus restores, Sonnet judges).
 
 **Paddle was not re-run.** On this fleet a paddle re-read needs a host swap: the box serves the repack lane, and paddle inside the local muse server deadlocks. Paddle's own loop guard already retries warmer before it collapses a loop.

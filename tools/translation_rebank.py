@@ -43,6 +43,20 @@ file touched in the last 10 minutes is skipped: the drain may be on it.
   -- re-bank onto the SAME source with a language judge, so exactly the
   units with a foreign passage (gap markers included) become the patch.
     .venv/bin/python tools/translation_rebank.py --keys K1 K2 [--dry-run]
+
+  FILL GAPS (fill-gaps, 2026-10-16; record: dev/translation_gaps): a patch
+  books with at most 2 chunks left in the source language; beyond that it is
+  RETIRED (`retranslate_failed: "N of M chunks would be gaps"`) and nothing
+  clears it -- the old English and the old pack stand, and an OCR-loop
+  repair's `repack_after_patch` never fires. The reader (boss-sonnet-reader,
+  read-only `claude -p`) translates each missing chunk under the drain's own
+  role and constraints; each answer passes the drain's per-chunk check or is
+  never banked; reference-list chunks ride through untranslated, as the drain
+  does. With --apply the chunks are banked at the paper's epoch and the patch
+  is re-armed for the drain. CALLS CLAUDE unless --list: without --apply the
+  reader still runs and nothing is written to the databank.
+    .venv/bin/python tools/translation_rebank.py fill-gaps --list
+    .venv/bin/python tools/translation_rebank.py fill-gaps [--keys K ...] [--apply]
 """
 
 from __future__ import annotations
@@ -51,6 +65,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -500,7 +515,270 @@ async def main_async(a) -> int:
     return 0
 
 
+# ── fill-gaps: the reader translates a retired patch's gap chunks (dev/translation_gaps) ──
+
+GAP_FILL_PURPOSE, GAP_FILL_CAP = "translation_gap_fill", 40
+#: The stage's working files under the corpus: one directory per paper, and results.jsonl.
+GAP_FILL_DIR = Path(".agent") / "translation_gaps"
+#: The drain never banks these (translation_actions.translate_text): content lost or the wrong language.
+GAP_FILL_BLOCKED = ("output truncated", "table", "tables", "output not English")
+#: Source characters per reader call: the replies stay well inside one answer.
+GAP_FILL_GROUP_CHARS = 30_000
+_GAP_ANSWER_RE = re.compile(r"<<<CHUNK (\d+)>>>[ \t]*\n(.*?)\n[ \t]*<<<END \1>>>", re.S)
+
+
+def _gap_fill_rules() -> str:
+    """The drain's translator role and constraints, verbatim from its prompt template."""
+    import yaml
+
+    spec = yaml.safe_load((REPO / "prompts/scraper/translate_chunk.yaml").read_text())
+    by_id = {s["id"]: s["content"] for s in spec["sections"]}
+    return by_id["system_role"].strip() + "\n\n" + by_id["constraints"].strip()
+
+
+GAP_FILL_BRIEF = """{rules}
+
+The chunks are the files `chunk_<N>.md` in this directory: read each one and translate ALL of it (every
+chunk listed below). Chunks: {listing}.
+
+Answer with ONLY the translations, each between its own markers, nothing before, between or after them:
+
+<<<CHUNK N>>>
+(the English markdown of chunk N)
+<<<END N>>>
+"""
+
+
+def _gap_bank_state(ws: Path, key: str, src: str) -> tuple[list[int], int] | None:
+    """(the bank's PLAN, its chunk count) when the plan tiles this source, else None."""
+    from agent.actions import translation_actions as T
+
+    path = ws / T._parts_path(key)
+    plan = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if "plan" in row:
+            plan = row
+    if not plan or plan.get("src_len") != len(src) or not plan_fits(src, plan["plan"]):
+        return None
+    return plan["plan"], len(plan["plan"])
+
+
+async def fill_gaps(
+    fx, key: str, rec: dict, apply: bool, listing: bool = False
+) -> dict:
+    """One retired patch: the reader translates its missing chunks, the drain's check decides what is
+    banked; on `apply` the chunks are banked and the patch re-armed. `listing`: report the missing
+    chunks and call nothing."""
+    from agent.actions import translation_actions as T
+    from agent.actions.cloud_escalation import escalate_agent, reader_cli
+
+    ws = Path(getattr(fx, "working_directory", "") or ".")
+    src = (ws / rec["md_path"]).read_text(encoding="utf-8")
+    state = _gap_bank_state(ws, key, src)
+    if state is None:
+        return {"key": key, "skip": "the bank holds no plan for the current source"}
+    plan, n = state
+    epoch = int(rec.get("translate_epoch") or 0)
+    raw = chunks_from_plan(src, plan)
+    # the drain's cleaning: what it prompts with and checks against
+    chunks = [strip_table_decoration(T.collapse_source_loops(c)[0]) for c in raw]
+    done = await T._load_parts(fx, key, n, len(src), epoch)
+    ref = T.reference_chunk_indices(src, raw)
+    # A REFERENCE LIST RIDES THROUGH UNTRANSLATED, as the drain does: copied, never sent to a model (a
+    # chapter's list after a page break was missed by the drain's detector until 2026-10-16).
+    ride = {i: chunks[i] for i in sorted(ref) if i not in done}
+    missing = [i for i in range(n) if i not in done and i not in ref]
+    if not missing and not ride:
+        return {"key": key, "skip": "no chunk is missing"}
+    if listing:
+        return {"key": key, "chunks": n, "epoch": epoch, "ride": sorted(ride),
+                "missing": {i: len(chunks[i]) for i in missing}}  # fmt: skip
+    stage = ws / GAP_FILL_DIR / key[:120]
+    stage.mkdir(parents=True, exist_ok=True)
+    groups, cur, size = [], [], 0
+    for i in missing:
+        if cur and size + len(chunks[i]) > GAP_FILL_GROUP_CHARS:
+            groups.append(cur)
+            cur, size = [], 0
+        cur.append(i)
+        size += len(chunks[i])
+    if cur:
+        groups.append(cur)
+    answers: dict[int, str] = {}
+    notes = []
+    for g in groups:
+        for i in g:
+            (stage / f"chunk_{i}.md").write_text(chunks[i], encoding="utf-8")
+        (stage / "BRIEF.md").write_text(
+            GAP_FILL_BRIEF.format(
+                rules=_gap_fill_rules(),
+                listing=", ".join(f"chunk_{i}.md" for i in g),
+            ),
+            encoding="utf-8",
+        )
+        esc = await escalate_agent(
+            fx,
+            "Follow BRIEF.md in this directory.",
+            purpose=GAP_FILL_PURPOSE,
+            daily_cap=GAP_FILL_CAP,
+            working_dir=str(stage),
+            max_turns=10 + 2 * len(g),
+            timeout_s=900 + 300 * len(g),
+        )
+        if not esc.ok:
+            notes.append(
+                f"chunks {g}: reader unavailable: {(esc.error or esc.skipped)[:120]}"
+            )
+            continue
+        got = {
+            int(m.group(1)): m.group(2) for m in _GAP_ANSWER_RE.finditer(esc.text or "")
+        }
+        if not set(g) <= set(got):
+            (stage / f"reply_{g[0]}.txt").write_text(esc.text or "", encoding="utf-8")
+            notes.append(
+                f"chunks {sorted(set(g) - set(got))}: no answer in the reply (kept)"
+            )
+        answers.update({i: t for i, t in got.items() if i in g})
+    banked, refused = {}, {}
+    for i, text in sorted(answers.items()):
+        text = T.unfence(chunks[i], text)
+        text, _ = T.reinsert_missing_imgs(chunks[i], text)
+        problem = (
+            T._span_problem(chunks[i], text)
+            if text.strip()
+            else "empty translation text"
+        )
+        if problem.startswith(GAP_FILL_BLOCKED) or problem == "empty translation text":
+            refused[i] = problem
+        else:
+            banked[i] = text
+            if problem:
+                notes.append(
+                    f"chunk {i}: banked with '{problem}' (the assembly gate decides)"
+                )
+    by = reader_cli()[1]
+    now = datetime.now(timezone.utc).isoformat()
+    out = {
+        "key": key,
+        "chunks": n,
+        "missing": missing,
+        "ride": sorted(ride),
+        "banked": sorted(banked),
+        "refused": refused,
+        "notes": notes,
+    }
+    if apply and (banked or ride):
+        # BANK FIRST, RE-ARM LAST: no lane sees the patch owed before its chunks are on disk.
+        await fx.append_file(
+            T._parts_path(key),
+            "".join(
+                json.dumps({"idx": i, "n": n, "src_len": len(src), "attempt": epoch, "text": t,
+                            "filled_by": by, "at": now}, ensure_ascii=False) + "\n"
+                for i, t in sorted(banked.items())
+            )
+            + "".join(
+                json.dumps({"idx": i, "n": n, "src_len": len(src), "attempt": epoch, "text": t,
+                            "filled_by": "reference ride", "at": now}, ensure_ascii=False) + "\n"
+                for i, t in ride.items()
+            ),
+        )  # fmt: skip
+        info = dict(rec.get("retranslate_info") or {})
+        info["gap_fill"] = {"by": by, "at": now, "banked": sorted(banked), "reference_ride": sorted(ride),
+                            "refused": sorted(refused), "retired_as": rec.get("retranslate_failed", "")}  # fmt: skip
+        await append_extraction_records(
+            fx,
+            [
+                {
+                    **rec,
+                    "retranslate": True,
+                    "retranslate_failed": "",
+                    "retranslate_info": info,
+                }
+            ],
+        )
+        out["rearmed"] = True
+    log = ws / GAP_FILL_DIR / "results.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(out, ensure_ascii=False) + "\n")
+    return out
+
+
+def _retired_gap_patches(db: dict) -> list[str]:
+    return [
+        k
+        for k, r in db.items()
+        if not r.get("retranslate")
+        and "would be gaps" in str(r.get("retranslate_failed") or "")
+        and (r.get("retranslate_info") or {})
+        .get("mode", "")
+        .startswith("ocr_loop_repair")
+        and r.get("translated")
+        and r.get("md_path")
+    ]
+
+
+async def fill_gaps_async(a) -> int:
+    fx = LocalEffects(str(Path(a.workspace)))
+    db = await read_databank(fx)
+    keys = a.keys or _retired_gap_patches(db)
+    sem = asyncio.Semaphore(3)
+
+    async def one(key: str) -> None:
+        async with sem:
+            rec = db.get(key) or {}
+            if rec.get("retranslate") or not rec.get("translated"):
+                res = {"key": key, "skip": "not a retired patch"}
+            else:
+                res = await fill_gaps(fx, key, rec, a.apply, a.list)
+            print(json.dumps(res, ensure_ascii=False)[:700], flush=True)
+
+    await asyncio.gather(*(one(k) for k in keys))
+    return 0
+
+
+def fill_gaps_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="translation_rebank.py fill-gaps",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""\
+The reader (boss-sonnet-reader, read-only `claude -p`) translates the gap
+chunks of RETIRED translation patches (more than 2 chunks would be gaps), under
+the drain's own role and constraints (prompts/scraper/translate_chunk.yaml).
+Each answer goes through the drain's per-chunk check (unfence,
+reinsert_missing_imgs, _span_problem): a truncated, table-broken or
+non-English answer is never banked. Reference-list chunks ride through
+untranslated. With --apply the passing chunks are banked at the paper's epoch
+(`filled_by` on each row) and the patch is re-armed (`retranslate` true, the
+failure cleared, `retranslate_info.gap_fill`); the drain assembles, gates and
+books it, and the repack follows. Default papers: every retired patch of an
+OCR-loop repair. Rows: <workspace>/.agent/translation_gaps/results.jsonl.
+
+Calls Claude unless --list: every run costs money, with or without --apply;
+without --apply nothing is banked or re-armed.""",
+    )
+    ap.add_argument(
+        "--workspace",
+        default=DEFAULT_WORKSPACE,
+        help="the corpus (default %(default)s)",
+    )
+    ap.add_argument("--keys", nargs="*")
+    ap.add_argument(
+        "--apply", action="store_true", help="bank the chunks and re-arm the patch"
+    )
+    ap.add_argument(
+        "--list", action="store_true", help="show the missing chunks; call nothing"
+    )
+    return ap
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["fill-gaps"]:
+        return asyncio.run(fill_gaps_async(fill_gaps_parser().parse_args(sys.argv[2:])))
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

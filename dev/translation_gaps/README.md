@@ -1,5 +1,7 @@
 # Sonnet fills the gaps of retired translation patches (2026-10-16)
 
+`fill_gaps.py` is a host subcommand since 2026-12-10: `tools/translation_rebank.py fill-gaps [--keys K ...] [--list | --apply]`, with the same brief, model, cap and databank writes. Its rows now go to `<corpus>/.agent/translation_gaps/results.jsonl`. The script is in git history (last present at `48e9cafb`).
+
 ## Question
 
 A translation patch may book with at most 2 chunks still in the source language (operator ruling, 2026-10-05). After the 2026-10-16 OCR-loop repairs, seven patches had 3 to 5 such gap chunks and were retired. A retired patch leaves the old English and the old pack standing, and the repack the OCR repair queued never fires. The operator asked Sonnet agents to fill the gaps directly.

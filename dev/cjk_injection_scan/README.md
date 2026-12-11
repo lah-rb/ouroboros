@@ -1,5 +1,7 @@
 # Paddle's CJK injection in non-CJK sources (2026-10-16)
 
+The four scripts are one host tool since 2026-12-10, `tools/cjk_injection.py`, with the subcommands `scan` (scan.py), `verify` (verify.py), `vision --runs FILE` (vision_check.py) and `mark --keys K ... [--vision] [--apply]` (mark_runs.py). Its work files go to `<corpus>/.agent/cjk_injection/`, or to `--dir`. The files here are the 2026-10-16 run; `look.json` was its `--runs` file. The scripts are in git history (last present at `48e9cafb`).
+
 ## Question
 
 LIBS thesis chunk 135 carried about 1,800 characters of invented Japanese inside a French section, a looping run of dates. The OCR-loop guard misses it, because the dates vary and no unit repeats exactly, and no translation of it is English. How much of the corpus carries such injections?

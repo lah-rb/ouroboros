@@ -1,5 +1,7 @@
 # Opus arbitrates the OCR-loop judge's near-misses (2026-10-16)
 
+The two stages are host tools since 2026-12-10: `tools/ocr_loop_fallback.py arbitrate --spots FILE [--apply]` and `tools/ocr_loop_fallback.py restore --key K ... [--apply]`. Their logic is in `agent/actions/ocr_loop_quarantine.py`, with the same briefs, models, caps and databank writes. Their rows now go under `<corpus>/.agent/`; the files here are the 2026-10-16 runs. `cleanup.py` and `fill.py` were removed on 2026-12-10, and `fill.py`'s untracked `fill_results.jsonl` with them. Every script is in git history (last present at `48e9cafb`).
+
 ## Question
 
 The OCR-loop judge (Sonnet) rejected 14 quarantined documents on what its notes called one small defect, for example "'ápice' garbled as 'ángice'" or "an extra duplicate '10'". The operator's question: if Opus reads the same spots, does it come out on Sonnet's side? If it does, the judge could be allowed to make small corrections itself.
