@@ -39,15 +39,15 @@ def test_hybrid_batched_needs_batched_and_shared_cells_only():
     with pytest.raises(ValueError, match="only applies to decode_mode 'batched'"):
         Config.model_validate(_cfg("pool", {"hybrid_batched": True}))
     with pytest.raises(ValueError, match="kv_unified"):
-        Config.model_validate(_cfg("batched", {"hybrid_batched": True}))
+        Config.model_validate(_cfg("batched", {"hybrid_batched": True}, stack=False))
     # not the resident stack: sessions full-replay, swa_full is meaningless here
     c = Config.model_validate(
-        _cfg("batched", {"hybrid_batched": True, "kv_unified": True})
+        _cfg("batched", {"hybrid_batched": True, "kv_unified": True}, stack=False)
     )
     assert c.model.hybrid_batched and not c.model.resident_seq_cache
     # the plain profile keeps its requirements
     with pytest.raises(ValueError, match="resident_seq_cache"):
-        Config.model_validate(_cfg("batched", {"kv_unified": True}))
+        Config.model_validate(_cfg("batched", {"kv_unified": True}, stack=False))
 
 
 def test_hybrid_batched_takes_a_dflash_drafter():
@@ -60,6 +60,7 @@ def test_hybrid_batched_takes_a_dflash_drafter():
             "batched",
             {"hybrid_batched": True, "kv_unified": True, "speculative_type": "dflash",
              "speculative_draft_model": "/x.gguf"},
+            stack=False,
         )
     )  # fmt: skip
     assert c.model.hybrid_batched and c.model.speculative_type == "dflash"

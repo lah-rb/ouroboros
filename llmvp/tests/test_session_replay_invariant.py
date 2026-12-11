@@ -77,10 +77,8 @@ class _Renderer:
 
 
 @pytest.fixture(autouse=True)
-def _stubs(monkeypatch):
-    import llama_cpp
-
-    monkeypatch.setattr(llama_cpp, "llama_vocab_is_eog", lambda vocab, t: t == 0)
+def _stubs(monkeypatch, ouro_test_binding):
+    ouro_test_binding.eog = lambda t: t == 0  # token 0 ends a generation
     monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
     monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
     monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))

@@ -282,7 +282,7 @@ def test_a_tokenizer_that_fails_breaks_nothing():
 
 def test_batched_params_builder_arms_custom_sampler():
     from inference.batched_engine import build_sampling_params
-    from llama_cpp._internals import CommonSamplerType
+    from ouro_llama.sampling import CommonSamplerType
 
     params = build_sampling_params(
         {"think_shut": {"close_id": CLOSE, "open_id": OPEN}}, seed=1, fallback_seed=1

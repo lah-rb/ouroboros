@@ -781,6 +781,9 @@ class DFlashDrafter:
     ) -> None:
         """Encode target-feature ``rows`` (n_embd_enc wide) and write them into
         the drafter's KV at ``positions`` / ``seqs``, n_ubatch at a time."""
+        if getattr(self, "_ouro", False):
+            self._inject_ouro(rows, positions, seqs)
+            return
         lc = self._lc
         inj = self._b_inject.batch
         for off in range(0, len(rows), self.n_ubatch):
@@ -851,21 +854,30 @@ class DFlashDrafter:
             feat[:n, k * self.n_embd_tgt : (k + 1) * self.n_embd_tgt] = src
         rows = feat[keep] if len(keep) != n else feat[:n]
         rows = np.ascontiguousarray(rows)
+        self._inject(rows, [int(pos_arr[i]) for i in keep], [row_seqs[i] for i in keep])
+
+    def _inject_ouro(
+        self, rows: Any, positions: Sequence[int], seqs: Sequence[Sequence[int]]
+    ) -> None:
+        """_inject on ouro_llama, for process() and bridge() alike: always the
+        fused injection (__init__), so ``rows`` go into the batch as they are.
+        bridge() reached the fork's loop on this binding until 2026-12-11, and
+        each image it bridged counted a drafter failure."""
         inj = self._b_inject
-        for off in range(0, len(keep), self.n_ubatch):
+        for off in range(0, len(rows), self.n_ubatch):
             chunk = rows[off : off + self.n_ubatch]
             m = chunk.shape[0]
             inj.reset()
             j = 0
             while j < m:  # runs of rows sharing one sequence set
-                seqs = row_seqs[keep[off + j]]
+                row_seqs = seqs[off + j]
                 e = j + 1
-                while e < m and row_seqs[keep[off + e]] == seqs:
+                while e < m and seqs[off + e] == row_seqs:
                     e += 1
                 inj.add_embeddings(
                     chunk[j:e],
-                    [int(pos_arr[keep[off + q]]) for q in range(j, e)],
-                    seqs,
+                    [int(positions[off + q]) for q in range(j, e)],
+                    row_seqs,
                     [False] * (e - j),
                 )
                 j = e
@@ -873,11 +885,12 @@ class DFlashDrafter:
             if rc != 0:
                 raise RuntimeError(f"inject decode rc={rc} ({m} rows)")
             self.h_injected_rows += m
-            # As _inject does after every chunk: without it a pinned head fills
-            # the drafter's windowed cache (_trim), its decodes fail, and
-            # speculation switches itself off. Missing on this binding from
-            # 2026-12-09 (ouro_llama became the default) to 2026-12-11.
-            self._trim([s for q in range(m) for s in row_seqs[keep[off + q]]])
+            # As the fork's loop does after every chunk: without it a pinned
+            # head fills the drafter's windowed cache (_trim), its decodes
+            # fail, and speculation switches itself off. Missing on this
+            # binding from 2026-12-09 (ouro_llama became the default) to
+            # 2026-12-11.
+            self._trim([s for ss in seqs[off : off + m] for s in ss])
 
     # ── draft() ───────────────────────────────────────────────────
 

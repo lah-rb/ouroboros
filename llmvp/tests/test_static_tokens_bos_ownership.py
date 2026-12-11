@@ -9,10 +9,16 @@ gemma-4-12b QAT (spec <bos>, GGUF add_bos=true) served every request on
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 
 import pytest
 
 from preprocessing.builder import tokenizer_adds_bos
+
+LLMVP = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
@@ -33,10 +39,50 @@ def test_ownership(add_bos, spec_bos, template_bos, expected):
 GEMMA = "/home/lah-rb/models/gemma-4-12b-it-qat/gemma-4-12b-it-qat-q4_0.gguf"
 
 
-@pytest.mark.skipif(not os.path.exists(GEMMA), reason="gemma-4-12b weights absent")
-def test_the_gemma_static_prefix_starts_with_one_bos():
-    from core.config import load_named_config
-    from preprocessing.builder import build_static_tokens
+def _bundle_ok() -> bool:
+    try:
+        from ouro_llama._lib import resolve_bundle
 
-    ids = build_static_tokens(load_named_config("gemma-4-12b-3060"))
-    assert ids[0] == 2 and ids[1] != 2
+        resolve_bundle(os.environ.get("OURO_LLAMA_TEST_BUNDLE"))
+        return True
+    except Exception:
+        return False
+
+
+# The suite runs no binding in-process (tests/conftest.py), so the real
+# tokenizer is the config's own binding (ouro) in a fresh process, vocab only,
+# on the machine's bundle ($OURO_LLAMA_TEST_BUNDLE names another).
+BOS = textwrap.dedent("""
+    import sys
+    from core.config import load_named_config, set_config
+    from inference import llama_compat
+    from preprocessing.builder import build_static_tokens
+    cfg = load_named_config("gemma-4-12b-3060")
+    set_config(cfg)
+    assert llama_compat.backend_kind() == "ouro", llama_compat.backend_kind()
+    ids = build_static_tokens(cfg)
+    assert ids[0] == 2 and ids[1] != 2, ids[:4]
+    assert "llama_cpp" not in sys.modules
+    print("BOS OK")
+    """)
+
+
+@pytest.mark.skipif(
+    not os.path.exists(GEMMA) or not _bundle_ok(),
+    reason="gemma-4-12b weights or an ouro bundle absent",
+)
+def test_the_gemma_static_prefix_starts_with_one_bos():
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
+    if os.environ.get("OURO_LLAMA_TEST_BUNDLE"):
+        env["OURO_LLAMA_BUNDLE"] = os.environ["OURO_LLAMA_TEST_BUNDLE"]
+    r = subprocess.run(
+        [sys.executable, "-c", BOS],
+        cwd=str(LLMVP),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert r.returncode == 0 and "BOS OK" in r.stdout, (
+        r.stdout[-2000:] + r.stderr[-4000:]
+    )

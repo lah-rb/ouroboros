@@ -2583,11 +2583,18 @@ async def _run_vision_private(
     stops: list,
     resolved_max: int,
     resolved_temp: float,
+    *,
+    fsm: bool = True,
 ):
     """THE RENDERER-DRIVEN PRIVATE PATH (2026-10-06): the batched path's
     prompt, install and generation, on a private vision context instead of an
     engine seat. Returns a VisionOutcome, or None to fall back to the mtmd
     handler path -- same contract as _run_vision_batched.
+
+    ``backend`` may be a HOT SECONDARY's (2026-12-11): everything here reads
+    the serving backend and ``mcfg``, except the FSM split, which reads the
+    active config's family -- ``fsm`` is False for a secondary, as on the
+    handler path (_vision_answer).
 
     WHY. The pool path handed the whole request to llama-cpp-python's MTMD
     handler: ITS prompt (the GGUF chat template), ITS decode loop (stopping on
@@ -2734,7 +2741,7 @@ async def _run_vision_private(
                         await run_in_threadpool(_scrub)  # never hand on a used context
                     except Exception:  # noqa: BLE001
                         log.exception("private vision: context scrub failed")
-        text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=True)
+        text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=fsm)
         stats["served"] += 1
         return VisionOutcome(
             text=text,
@@ -3212,10 +3219,13 @@ async def run_vision_completion(
 
     # ── THE RENDERER-DRIVEN PRIVATE PATH (model.vision_path) ──────────────
     # The batched path's prompt, install and generation on a private vision
-    # context; the mtmd handler path below is its fallback. The PRIMARY only:
-    # _strip_delimiter and the static machinery read the active config.
+    # context; the mtmd handler path below is its fallback. A hot secondary
+    # too (2026-12-11): its backend has its own config and vision contexts.
+    # Until then a secondary went straight to the handler path, which on
+    # ouro_llama raises -- the OCR backup loop's secondary among them. Only
+    # the FSM split reads the active config, so a secondary skips it.
     is_primary = (not model) or backend is await _get_backend(None)
-    if str(getattr(mcfg, "vision_path", "auto") or "auto") != "handler" and is_primary:
+    if str(getattr(mcfg, "vision_path", "auto") or "auto") != "handler":
         outcome = await _run_vision_private(
             backend,
             mcfg,
@@ -3224,6 +3234,7 @@ async def run_vision_completion(
             stops,
             resolved_max,
             resolved_temp,
+            fsm=is_primary,
         )
         if outcome is not None:
             return _stamp(outcome)

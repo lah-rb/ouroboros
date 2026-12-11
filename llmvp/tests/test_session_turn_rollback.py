@@ -98,10 +98,8 @@ def _span(family, think_on, gen_tokens, gen_start, tokenizer):
 
 
 @pytest.fixture(autouse=True)
-def _stubs(monkeypatch):
-    import llama_cpp
-
-    monkeypatch.setattr(llama_cpp, "llama_vocab_is_eog", lambda vocab, t: t == 0)
+def _stubs(monkeypatch, ouro_test_binding):
+    ouro_test_binding.eog = lambda t: t == 0  # token 0 ends a generation
     monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
     monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
     monkeypatch.setattr(sm, "tokenize_segments", _segments_to_tokens)
@@ -110,11 +108,12 @@ def _stubs(monkeypatch):
 
 def _setup(script, strip=True):
     cfg = make_config(
+        "pool",  # per-turn rollback is pool-only (the fork-drop plan's stage 3 removes it)
         model_extra={
             "family": "qwen38",
             "thinking": "on",
             "strip_prior_reasoning": strip,
-        }
+        },
     )
     backend = make_pool_backend(cfg)
     backend._turn_rollback = "partial"

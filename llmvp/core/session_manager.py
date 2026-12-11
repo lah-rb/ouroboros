@@ -597,13 +597,13 @@ class SessionManager:
 
         if snap_entry is not None:
             # THE SEAT MUST SURVIVE A FAILED FORK. Everything from here to
-            # registration can raise — most reliably `rebuild_snapshot_cold`,
-            # which under batched ALWAYS raises on a cold entry (a seat has no
-            # .eval), and every entry goes cold after any context refresh. The
-            # instance was acquired above and, on a batched seat, already
-            # marked `pinned` — so an escaping exception left it leased with
-            # no session to release it, and the seat reaper skips pinned seats
-            # by design. That is one seat of 128 gone permanently, per call.
+            # registration can raise (the fork's persona guard, the pool's
+            # cold rebuild). The instance was acquired above and, on a batched
+            # seat, already marked `pinned` — so an escaping exception left it
+            # leased with no session to release it, and the seat reaper skips
+            # pinned seats by design. That is one seat of 128 gone
+            # permanently, per call.
+            mode = "resident" if resident else "replay"
             try:
                 session.snapshot_forked = True
                 session.turn_count = int(snap_entry.get("turn_count") or 0)
@@ -616,7 +616,20 @@ class SessionManager:
                         got = await run_in_threadpool(
                             self._backend.fork_snapshot_seq, instance, from_snapshot
                         )
-                        if got is None:
+                        if got is None and (
+                            getattr(self._backend, "_decode_mode", "") == "batched"
+                        ):
+                            # COLD ON A BATCHED SEAT (2026-12-11). The pool's
+                            # rebuild evaluates on the instance, which a seat
+                            # cannot, so it raised here -- and every context
+                            # refresh demotes every pin to cold. The seat
+                            # holds its static head only: seed the history
+                            # and let the first turn prefill it with its own
+                            # prompt (session_turn), a stream like any other.
+                            session.token_history = list(snap_entry["dyn_tokens"])
+                            session.kv_dirty = True
+                            mode = "replay (cold, batched)"
+                        elif got is None:
                             await run_in_threadpool(
                                 self._backend.rebuild_snapshot_cold,
                                 instance,
@@ -650,7 +663,7 @@ class SessionManager:
                 session_id,
                 from_snapshot,
                 session.turn_count,
-                "resident" if resident else "replay",
+                mode,
             )
 
         self._sessions[session_id] = session
@@ -767,6 +780,15 @@ class SessionManager:
             pre_turn_pos = 0
             flow_turn_suffix = None  # set by the turn-0 flow fork, if any
             append_ok = False
+            # A cold snapshot fork on a batched seat (start_session) seeded a
+            # history the seat does not hold: this turn prefills it ahead of
+            # its own tokens, onto the bare static head -- anything an earlier,
+            # unfinished attempt left above the head is dropped first. Cleared
+            # when the turn commits; until then every turn starts over.
+            replay_history: list = []
+            if resident and session.kv_dirty and session.token_history:
+                replay_history = list(session.token_history)
+                await run_in_threadpool(instance.purge_to, int(instance.static_len))
             if resident:
                 # Turn 0 of a flow session: fork the pinned [global static + flow
                 # head] onto the live seq (BUILD once per instance, HIT after) so
@@ -930,6 +952,8 @@ class SessionManager:
                     # turn_only only; the append fast path above does the same
                     # for full-replay sessions whose KV is still trustworthy.)
                     turn_tokens = list(session.token_history) + turn_only
+                elif replay_history:
+                    turn_tokens = replay_history + turn_only
 
             # Resident windowing: if this turn + its generation won't fit in the
             # context, slide the window (drop the oldest turns, keep the static
@@ -968,6 +992,9 @@ class SessionManager:
                     pre_turn_pos = await run_in_threadpool(
                         self._backend._window_resident_seq, instance, n_keep
                     )
+            # The replayed history is part of the session, not of this turn: a
+            # degenerate purge or a rewind of this turn keeps it.
+            pre_turn_pos += len(replay_history)
 
             # Build generation kwargs
             gen_kwargs = {}
@@ -1086,6 +1113,9 @@ class SessionManager:
                     yield chunk
 
                 if resident:
+                    if replay_history:  # the seat holds it now (see above)
+                        session.token_history = []
+                        session.kv_dirty = False
                     # Resident-live: KV stays live on seq 0 — NO save_state, NO
                     # token_history. Optional Factor-4 in-place CoT strip
                     # (model.resident_strip_reasoning): drop this turn's reasoning
@@ -1141,6 +1171,11 @@ class SessionManager:
                     # decode thread); pool instances keep the seq-0 surgery.
                     if hasattr(instance, "purge_to"):
                         await run_in_threadpool(instance.purge_to, pre_turn_pos)
+                        if replay_history:
+                            # A verdict on sampled tokens: the replayed history
+                            # was prefilled, and the purge kept it.
+                            session.token_history = []
+                            session.kv_dirty = False
                     else:
 
                         def _purge_resident() -> bool:
@@ -1836,6 +1871,14 @@ class SessionManager:
         if session is None:
             raise KeyError(f"unknown session {session_id}")
         resident = bool(getattr(self._backend, "_resident_active", False))
+        if resident and session.kv_dirty and session.token_history:
+            # A cold batched fork whose history no turn has prefilled yet
+            # (start_session): the seat holds the static head alone, and a pin
+            # of it would be a snapshot without its content.
+            raise RuntimeError(
+                f"session {session_id} was forked from a cold snapshot and has not "
+                "run a turn yet — snapshot it after its first turn"
+            )
         async with self._generation_guard():
             if resident:
                 info = await run_in_threadpool(

@@ -30,6 +30,7 @@ BUNDLE = os.environ.get("OURO_LLAMA_TEST_BUNDLE", "fork-b11372")
 
 @pytest.fixture(autouse=True)
 def _fresh_latch():
+    # (the suite's test binding pins the latch to ouro; the latch tests are marked real_binding_seam)
     llama_compat._reset_for_tests()
     yield
     llama_compat._reset_for_tests()
@@ -76,6 +77,7 @@ def test_unknown_binding_is_an_error():
         _batched(llama_backend="ik")
 
 
+@pytest.mark.real_binding_seam  # the latch itself, not the suite's test binding
 def test_the_binding_is_fixed_at_first_use():
     with installed_config(_batched(llama_backend="ouro", ouro_bundle="x")):
         assert llama_compat.backend_kind() == "ouro"
@@ -86,6 +88,7 @@ def test_the_binding_is_fixed_at_first_use():
             llama_compat.backend_kind()
 
 
+@pytest.mark.real_binding_seam  # the latch itself, not the suite's test binding
 def test_the_default_binding_is_ouro_wherever_ouro_serves_the_config():
     """Operator, 2026-12-09: "get everyone using ouro_llama as the default". A
     config that says nothing runs on ouro when ouro can serve it (batched), and
@@ -139,26 +142,23 @@ def test_a_config_that_names_no_bundle_takes_the_machines_default(
 
 
 def test_batched_grammar_accepts_the_gbnf_string():
-    # StreamRequest.grammar is the GBNF text; the builder used to read `grammar._grammar` from it and raise
+    # StreamRequest.grammar is the GBNF text; the builder used to read `grammar._grammar` from it and raise.
+    # ouro's sampling classes, from the suite's test binding (until 2026-12-11 a fork config here: the fork's).
     from inference.batched_engine import build_sampling_params
 
-    with installed_config(
-        _batched(llama_backend="fork")
-    ):  # the fork's sampling classes
-        p = build_sampling_params({}, seed=1, fallback_seed=0, grammar='root ::= "a"')
-        assert p.grammar == 'root ::= "a"'
+    p = build_sampling_params({}, seed=1, fallback_seed=0, grammar='root ::= "a"')
+    assert p.grammar == 'root ::= "a"'
 
-        class G:
-            _grammar = 'root ::= "b"'
+    class G:
+        _grammar = 'root ::= "b"'
 
-        assert (
-            build_sampling_params({}, seed=1, fallback_seed=0, grammar=G()).grammar
-            == 'root ::= "b"'
-        )
-        assert (
-            build_sampling_params({}, seed=1, fallback_seed=0, grammar=None).grammar
-            == ""
-        )
+    assert (
+        build_sampling_params({}, seed=1, fallback_seed=0, grammar=G()).grammar
+        == 'root ::= "b"'
+    )
+    assert (
+        build_sampling_params({}, seed=1, fallback_seed=0, grammar=None).grammar == ""
+    )
 
 
 def test_compat_options_follow_the_forks_defaults():

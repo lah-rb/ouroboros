@@ -2199,8 +2199,9 @@ CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
         },
         "resources": {"decode_mode": "pool"},
     },
-    # S3 — concurrency, bought by forfeiting the session flow-fork, the CoT
-    # strip, sampling overrides and the cold-snapshot rebuild.
+    # S3 — concurrency, bought by forfeiting the session flow-fork and the CoT
+    # strip (sampling overrides and cold snapshots work since 2026-12-11; a
+    # cold snapshot replays with the session's first turn).
     "batched": {
         "model": {
             "resident_seq_cache": True,

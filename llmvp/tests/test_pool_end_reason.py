@@ -16,11 +16,9 @@ from conftest import FakeGenLlama, make_pool_backend
 
 
 @pytest.fixture
-def eog(monkeypatch):
+def eog(ouro_test_binding):
     """Token 0 is end-of-generation; everything else is ordinary."""
-    import llama_cpp
-
-    monkeypatch.setattr(llama_cpp, "llama_vocab_is_eog", lambda vocab, t: t == 0)
+    ouro_test_binding.eog = lambda t: t == 0
 
 
 def _run(backend, inst, *, max_tokens, prompt=(5, 6), stop_texts=None):

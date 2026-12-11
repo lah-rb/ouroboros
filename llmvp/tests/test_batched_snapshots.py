@@ -254,3 +254,147 @@ class TestPurgeAndDemotion:
         b.purge_snapshot("doc:a")
         out = b.snapshot_working_seq(_seat(seq=2), "doc:b")
         assert out["resident"] is True
+
+
+# ── a cold fork on a batched seat replays (2026-12-11) ──────────────────
+
+TURN = [1, 2]  # tokenize_segments is stubbed to this per turn
+
+
+class _Renderer:
+    def for_config(self, model_cfg):
+        return self
+
+    def render_turn_transition_segments(self):
+        return []
+
+    def render_user_segments(self, prompt):
+        return [(prompt, False)]
+
+    def render_generation_prompt_segments(self, effort=None):
+        return []
+
+    def resolve(self, effort=None, reasoning=None):
+        return SimpleNamespace(think=False)
+
+    def prefills_think_opener(self, effort=None):
+        return False
+
+    def stop_tokens(self, mode=None):
+        return []
+
+
+class _Seat(SimpleNamespace):
+    """A SeqSlot as the session layer sees it: purge_to is a tail cut."""
+
+    def purge_to(self, pos):
+        self.purges.append(pos)
+        del self.input_ids[pos:]
+        self.n_tokens = pos
+
+
+class TestColdForkReplays:
+    """Every context refresh (30 min / 75 requests) demotes every pin to cold,
+    and a cold fork on a batched seat raised (rebuild_snapshot_cold evaluates
+    on the instance, which a seat cannot): the curator's ingest-once tier lost
+    its snapshots on the production shape. Now the session seeds the history
+    and its first turn prefills it, as a replay session does."""
+
+    @pytest.fixture(autouse=True)
+    def _stubs(self, monkeypatch):
+        import core.session_manager as sm
+
+        monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
+        monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
+        monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))
+
+    def _cold(self, degenerate_on=(), abandon_on=()):
+        from core.session_manager import SessionManager
+        from inference.repetition import DegenerateGenerationError
+
+        b = _backend()
+        b._resident_active = True  # S3: batched + the resident cache
+        b._ready_event.set()
+        b.config.model.family = "fake"
+        b.snapshot_working_seq(_seat(), "doc:a")  # dyn [20..24] over a head of 3
+        b._snap_registry["doc:a"]["turn_count"] = 2
+        # a context refresh: the pin is gone, the entry cold
+        b._demote_batched_snapshots()
+        seat = _Seat(
+            seq=2, persona="default", n_tokens=3, static_len=3, pinned=False,
+            input_ids=[7, 8, 9], _engine_ref=_Engine(), shared_pins={}, purges=[],
+        )  # fmt: skip
+        prompts = []
+
+        async def acquire(persona=None):
+            return seat
+
+        async def generate(*, instance, prompt_tokens, max_tokens, temperature, **kw):
+            prompts.append(list(prompt_tokens))
+            instance.input_ids += list(prompt_tokens) + [99]
+            instance.n_tokens = len(instance.input_ids)
+            yield "x"
+            if len(prompts) in degenerate_on:
+                raise DegenerateGenerationError("cycle", tokens_generated=1)
+
+        b.acquire_instance = acquire
+        b.generate_stream_async = generate
+        mgr = SessionManager(b)
+
+        async def turn(sid):
+            out = []
+            async for chunk in mgr.session_turn(sid, "q", max_tokens=8):
+                out.append(chunk)
+                if len(prompts) in abandon_on:
+                    break  # the consumer walks away mid-turn
+            return out
+
+        return b, mgr, seat, prompts, turn
+
+    def test_the_first_turn_prefills_the_history_then_turns_append(self):
+        import asyncio
+
+        b, mgr, seat, prompts, turn = self._cold()
+
+        async def run():
+            sid = (await mgr.start_session(from_snapshot="doc:a")).session_id
+            sess = mgr._sessions[sid]
+            assert sess.token_history == [20, 21, 22, 23, 24] and sess.kv_dirty
+            assert sess.turn_count == 2 and seat.pinned is True
+            with pytest.raises(RuntimeError, match="cold snapshot"):
+                await mgr.session_snapshot(sid, "doc:b")  # nothing to pin yet
+            await turn(sid)
+            assert prompts[0] == [20, 21, 22, 23, 24] + TURN, "history, then turn"
+            assert sess.token_history == [] and sess.kv_dirty is False
+            assert sess.last_turn.pre_turn_pos == 3 + 5, "the history is no turn's"
+            await turn(sid)
+            assert prompts[1] == TURN, "the next turn appends"
+            assert seat.input_ids[:8] == [7, 8, 9, 20, 21, 22, 23, 24]
+
+        asyncio.run(run())
+        ctx_ops = b._primary_instance._ctx.ops
+        assert not [op for op in ctx_ops if op[0] == "cp" and op[2] == 2]
+
+    def test_an_unfinished_replay_starts_over_and_a_degenerate_one_keeps_it(self):
+        import asyncio
+
+        from inference.repetition import DegenerateGenerationError
+
+        b, mgr, seat, prompts, turn = self._cold(abandon_on=(1,), degenerate_on=(2,))
+        history = [20, 21, 22, 23, 24]
+
+        async def run():
+            sid = (await mgr.start_session(from_snapshot="doc:a")).session_id
+            sess = mgr._sessions[sid]
+            await turn(sid)  # abandoned: the seat holds a partial replay
+            assert sess.kv_dirty and sess.token_history == history
+            with pytest.raises(DegenerateGenerationError):
+                await turn(sid)
+            assert seat.purges[:2] == [3, 3], "back to the bare head, twice"
+            assert prompts[1] == history + TURN, "the history replayed again"
+            assert seat.purges[2] == 3 + 5, "the degenerate purge keeps it"
+            assert sess.kv_dirty is False and sess.token_history == []
+            await turn(sid)
+            assert prompts[2] == TURN and seat.purges[3:] == []
+
+        asyncio.run(run())

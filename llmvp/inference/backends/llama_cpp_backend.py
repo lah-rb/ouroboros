@@ -4141,9 +4141,10 @@ class LlamaCppBackend(BaseBackend):
     def _demote_batched_snapshots(self) -> int:
         """The rebuilt context holds NO snapshot cells: demote every hot pin
         to cold (registry survives; resident flag cleared) — the same demotion
-        the pool refresh performs. Under batched, cold = re-capture (the v1
-        boundary rebuild_snapshot_cold enforces with a clean raise). Extracted
-        from _rebuild_batched_context so it is testable without a context."""
+        the pool refresh performs. Under batched, a fork from a cold entry
+        replays its tokens with the session's first turn (session_manager,
+        2026-12-11). Extracted from _rebuild_batched_context so it is testable
+        without a context."""
         for _k in list(self._batched_snap_seqs):
             if _k in self._snap_registry:
                 self._snap_registry[_k]["resident"] = False
@@ -4226,14 +4227,12 @@ class LlamaCppBackend(BaseBackend):
     def _fork_snapshot_seat(self, seat: Any, key: str) -> Optional[int]:
         """Batched hot fork: snapshot-band seq → this session's seat.
 
-        Returns the forked position, or None on a cold entry — and under
-        batched, cold stays a CLEAN REFUSAL downstream (rebuild_snapshot_cold
-        raises): the pool cold path replays via ``inst.eval``, which a seat
-        does not have, and evaluating a 30k-token history inside a control op
-        would stall every live stream at that step boundary. v1 boundary,
-        stated: capture-then-fork-hot is the designed use (label trees, doc
-        fan-outs); a snapshot that survived a context rebuild must be
-        re-captured from a live session."""
+        Returns the forked position, or None on a cold entry. Under batched
+        rebuild_snapshot_cold refuses a cold entry: the pool cold path replays
+        via ``inst.eval``, which a seat does not have, and evaluating a
+        30k-token history inside a control op would stall every live stream
+        at that step boundary. The session layer replays it instead, as the
+        prefill of the session's first turn (start_session, 2026-12-11)."""
         entry = self._snap_registry[key]
         self._guard_snapshot_persona(seat, key, entry)
         snap_seq = self._batched_snap_seqs.get(key)
@@ -6843,10 +6842,11 @@ class LlamaCppBackend(BaseBackend):
                     flow_prefix_len,
                     list(prompt_tokens[:flow_prefix_len]),
                 )
-        # Sampling overrides are pool-only in v1 (the degen-retry path); the
-        # batched engine's per-stream sampling doesn't take them yet.
-        if kwargs.pop("sampling_overrides", None):
-            log.debug("sampling_overrides is pool-only — ignored in batched mode")
+        # Per-request sampling overrides (the degen-retry recipe: presence
+        # penalty + a widened window), merged over the config's defaults below
+        # as generate_stream_sync does. Dropped here until 2026-12-11, so a
+        # batched retry ran at its temperature alone.
+        _sampling_overrides = kwargs.pop("sampling_overrides", None)
 
         # Per-request reasoning effort for STATELESS completions (batched
         # parity with generate_stream_sync). Session turns never carry the
@@ -6908,6 +6908,8 @@ class LlamaCppBackend(BaseBackend):
 
         sampling_kwargs = self._build_generate_kwargs(temperature)
         sampling_kwargs.pop("reset", None)
+        if _sampling_overrides:
+            sampling_kwargs.update(_sampling_overrides)
         # Think-hold: request-level close-tag ban for the first N tokens
         # (inference/think_hold.py). Consumed by _build_sampling_params as a
         # per-stream CustomSampler.

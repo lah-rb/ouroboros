@@ -978,9 +978,10 @@ def test_tensor_split_allows_one_pool_seat_and_the_batched_engine():
     assert many.working_seats == 8
 
 
-def test_backend_refuses_a_second_context_on_tensor_split():
+def test_backend_refuses_a_second_context_on_tensor_split(monkeypatch):
     """The runtime guard: raise (one failed request) before llama.cpp's
     assert aborts the server (every request dies)."""
+    import sys
     import types
 
     import pytest as _pytest
@@ -993,6 +994,12 @@ def test_backend_refuses_a_second_context_on_tensor_split():
     )
     with _pytest.raises(RuntimeError, match="one llama context per model"):
         be._create_vision_instance(object())
+    # A pool seat (pool only, and the fork's: the fork-drop plan's stage 3
+    # removes it) imports the fork's internals before it refuses; a stand-in
+    # module keeps the fork itself out of the suite.
+    fork = types.ModuleType("llama_cpp")
+    fork.internals = types.ModuleType("llama_cpp.internals")
+    monkeypatch.setitem(sys.modules, "llama_cpp", fork)
     with _pytest.raises(RuntimeError, match="a pool seat"):
         be._create_shared_instance(object())
     be.config.model.split_mode = "layer"

@@ -5,41 +5,13 @@ qwen loop work, and the alternating-pool path forwards them to
 Llama.generate(). `build_sampling_params` only ever read 8 fields, so under
 `decode_mode: batched` (the default) those mitigations were silently INERT —
 configured, logged, and doing nothing. These tests pin the passthrough.
+
+The sampling classes are ouro_llama's (ouro_llama/sampling.py), from the
+suite's test binding (tests/conftest.py, ouro_test_binding); until 2026-12-11
+an autouse fixture installed a fork config here and the fork's classes served.
 """
 
-import pytest
-
 from inference.batched_engine import build_sampling_params
-
-
-@pytest.fixture(autouse=True)
-def _fork_config():
-    """build_sampling_params picks the binding's sampling module from the PROCESS
-    config. Pin a fork batched config so these tests do not ride on the machine's
-    active config, which may name ouro (the box's does since 2026-12-01) while an
-    earlier test in the process already fixed the binding to the fork."""
-    from conftest import make_config
-    from core.config import get_config, set_config
-
-    prev = getattr(get_config, "_config", None)
-    set_config(
-        make_config(
-            "batched",
-            model_extra={
-                # stated: a batched config that says nothing runs on ouro_llama
-                # since 2026-12-09, and these are the fork's sampling classes
-                "llama_backend": "fork",
-                "resident_seq_cache": True,
-                "swa_full": True,
-                "kv_unified": True,
-            },
-        )
-    )
-    yield
-    if prev is not None:
-        set_config(prev)
-    else:
-        get_config._config = None
 
 
 def _params(**kwargs):
@@ -106,3 +78,46 @@ class TestUnconfiguredModelsAreUnchanged:
         p = _params(penalty_last_n=None, dry_multiplier=None, logit_bias=None)
         assert p.dry_multiplier == 0.0
         assert not p.logit_bias
+
+
+class TestDegenRetryOverridesReachTheBatchedStream:
+    """session_turn_complete's degeneration retry re-drives the turn with
+    sampling_overrides (presence 1.5, a widened penalty window). The pool path
+    merged them; _batched_stream dropped them (2026-12-11), so a batched retry
+    ran at its temperature alone."""
+
+    def _submitted(self, **kwargs):
+        import asyncio
+
+        from tests.test_batched_seat_release import FakeEngine, _backend, _wire
+
+        class _Engine(FakeEngine):
+            def submit(self, req):
+                self.submitted.append(req)
+                req.out.finish()  # the stream ends at once, cleanly
+                return "stream-1"
+
+        be, engine = _backend(), _Engine()
+
+        async def scenario():
+            (seat,) = _wire(be, engine)
+            return await be.generate_async(
+                seat, [1, 2, 3], max_tokens=8, temperature=1.0, **kwargs
+            )
+
+        assert asyncio.run(scenario()) == ""
+        (req,) = engine.submitted
+        return req
+
+    def test_overrides_are_merged_over_the_config_defaults(self):
+        req = self._submitted(
+            sampling_overrides={"present_penalty": 1.5, "penalty_last_n": 2048}
+        )
+        kw = req.sampling_kwargs
+        assert kw["present_penalty"] == 1.5 and kw["penalty_last_n"] == 2048
+        assert kw["temp"] == 1.0 and "reset" not in kw
+        p = build_sampling_params(kw, seed=1, fallback_seed=1)
+        assert (p.penalty_present, p.penalty_last_n) == (1.5, 2048)
+        # and a first attempt, with none, keeps the config's defaults
+        kw = self._submitted().sampling_kwargs
+        assert kw["present_penalty"] == 0.0 and "penalty_last_n" not in kw

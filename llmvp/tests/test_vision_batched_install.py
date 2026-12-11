@@ -89,12 +89,13 @@ def test_embd_install_sentinels_and_media_mark():
     assert slot.input_ids[5:] == [BatchedEngine.MEDIA_SENTINEL] * n_rows
     assert all(t < 0 for t in slot.input_ids[5:])  # never a real vocab id
     assert slot.has_media is True
-    # the real LlamaBatch holds the LAST sub-batch: 3 rows at pos 13..15
-    raw = eng._embd_batch.batch
-    assert raw.n_tokens == 3
-    assert [raw.pos[j] for j in range(3)] == [13, 14, 15]
-    assert [raw.seq_id[j][0] for j in range(3)] == [1, 1, 1]
-    assert [raw.logits[j] for j in range(3)] == [0, 0, 0]
+    # the binding's batch holds the LAST sub-batch: 3 rows at pos 13..15
+    # (ouro's add_embeddings call; until 2026-12-11 the fork's LlamaBatch)
+    rows, pos, seqs, logits = eng._embd_batch.embeddings
+    assert len(rows) == 3 and eng._embd_batch.n_tokens() == 3
+    assert pos == [13, 14, 15]
+    assert seqs == [1]
+    assert logits == [False, False, False]
 
 
 # ── prepare_seat interplay ───────────────────────────────────────────
@@ -298,6 +299,10 @@ async def test_batched_failure_falls_back_to_pool(monkeypatch):
         return None
 
     monkeypatch.setattr(ci, "_run_vision_batched", _none)
+    # the path after batched (and private) is the fork's handler path (stage 4 of
+    # the fork-drop plan removes it): take its dispatch as on the fork; the
+    # sentinel checkout below stops before any import
+    monkeypatch.setattr("inference.llama_compat.is_ouro", lambda: False)
 
     class _Cfg:
         vision_batched = True

@@ -186,6 +186,9 @@ async def test_the_handler_pin_never_enters_the_private_path(monkeypatch):
         return None
 
     monkeypatch.setattr(ci, "_run_vision_private", _private)
+    # the handler path is the fork's (stage 4 of the fork-drop plan removes it):
+    # take its dispatch as on the fork; the checkout below stops before any import
+    monkeypatch.setattr("inference.llama_compat.is_ouro", lambda: False)
 
     class _Cfg:
         vision_batched = False
@@ -324,3 +327,58 @@ async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
     assert out is not None
     assert [c for c, _ in calls] == ["mtmd init", "scrub", "eval", "scrub"]
     assert all(d == 1 for _, d in calls), calls
+
+
+@pytest.mark.asyncio
+async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
+    """loadModel + visionCompletion(model: ...): a secondary went straight to
+    the handler path, which ouro_llama does not have, so it raised (the OCR
+    backup loop loads its OCR model as a secondary). The private path serves
+    it from the secondary's own backend and config; only the FSM split, which
+    reads the ACTIVE config's family, is left out, as on the handler path."""
+    import inference.llama_compat as lc
+
+    r = _rig(monkeypatch)
+    ci = r.ci
+    monkeypatch.setattr(lc, "is_ouro", lambda: True)
+    r.mcfg.name = "ovis-ocr2"
+    r.mcfg.vision_path = "auto"
+    r.mcfg.vision_batched = False
+    r.backend.config = SimpleNamespace(
+        model=r.mcfg,
+        generation=SimpleNamespace(max_tokens_default=321, temperature_default=0.0),
+    )
+
+    class _Primary:
+        def acquire_vision_instance(self):
+            raise AssertionError("the primary's vision contexts were reached")
+
+    primary = _Primary()
+
+    async def _gb(model=None):
+        return r.backend if model == "ovis-ocr2" else primary
+
+    monkeypatch.setattr(ci, "_get_backend", _gb)
+    answers = []
+    finish = ci._vision_answer
+
+    def _answer(raw, family, think, *, fsm):
+        answers.append((think, fsm))
+        return finish(raw, family, think, fsm=fsm)
+
+    monkeypatch.setattr(ci, "_vision_answer", _answer)
+
+    def _no_fsm(*a, **k):
+        raise AssertionError("the active config's FSM split ran on a secondary")
+
+    monkeypatch.setattr(ci, "_strip_delimiter", _no_fsm)
+    out = await ci.run_vision_completion(messages=r.msgs, model="ovis-ocr2", effort=60)
+    assert out.handler == "private-renderer" and out.vision_model == "ovis-ocr2"
+    assert answers == [(True, False)], "a thinking request, finished without FSM"
+    assert r.seen["gen"][0][0] == 13, "decoded on the secondary's own instance"
+    assert r.seen["gen"][0][2]["static_in_prompt"] is False
+    assert r.backend._vision_private_stats == {
+        "served": 1,
+        "fallbacks": 0,
+        "install_ms_last": r.backend._vision_private_stats["install_ms_last"],
+    }

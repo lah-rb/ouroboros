@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from conftest import BATCHED_MODEL_FLAGS as _BATCHED_MODEL_FLAGS
 from core.config import Config
 from inference.batched_engine import (
     BatchedEngine,
@@ -22,7 +23,14 @@ from inference.batched_engine import (
 # ── config preconditions ──────────────────────────────────────────────
 
 
-def _cfg(decode_mode="pool", model_extra=None, resources_extra=None) -> dict:
+def _cfg(
+    decode_mode="batched", model_extra=None, resources_extra=None, *, stack=None
+) -> dict:
+    """A raw config dict. Batched by default, with the resident stack batched
+    needs; ``stack=False`` leaves the stack out (the validator's own tests),
+    and a pool dict never carries it."""
+    if stack is None:
+        stack = decode_mode == "batched"
     return {
         "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
         "model": {
@@ -33,6 +41,7 @@ def _cfg(decode_mode="pool", model_extra=None, resources_extra=None) -> dict:
             "n_gpu_layers": 0,
             "seed": -1,
             "verbose": False,
+            **(_BATCHED_MODEL_FLAGS if stack else {}),
             **(model_extra or {}),
         },
         "prompt": {"persona_file": "./knowledge/SOUL.md"},
@@ -48,29 +57,26 @@ def _cfg(decode_mode="pool", model_extra=None, resources_extra=None) -> dict:
     }
 
 
-_BATCHED_MODEL_FLAGS = {
-    "resident_seq_cache": True,
-    "swa_full": True,
-    "kv_unified": True,
-}
-
-
 def test_decode_mode_defaults_to_pool_and_old_configs_load():
-    c = Config.model_validate(_cfg())
+    c = Config.model_validate(_cfg("pool"))
     assert c.resources.decode_mode == "pool"
     # A config dict without the key at all (every existing yaml) must load.
-    raw = _cfg()
+    raw = _cfg("pool")
     del raw["resources"]["decode_mode"]
     assert Config.model_validate(raw).resources.decode_mode == "pool"
 
 
 def test_batched_requires_resident_stack():
     with pytest.raises(ValueError, match="resident_seq_cache"):
-        Config.model_validate(_cfg("batched"))
+        Config.model_validate(_cfg("batched", stack=False))
     # Each missing flag is named.
     with pytest.raises(ValueError, match="kv_unified"):
         Config.model_validate(
-            _cfg("batched", {"resident_seq_cache": True, "swa_full": True})
+            _cfg(
+                "batched",
+                {"resident_seq_cache": True, "swa_full": True},
+                stack=False,
+            )
         )
     # Full stack passes.
     c = Config.model_validate(_cfg("batched", _BATCHED_MODEL_FLAGS))
@@ -222,13 +228,14 @@ class FakeCtx:
         self.seq_add_calls = []
 
     def decode(self, batch):
-        # A REAL LlamaBatch (the engine's lazy embd batch for vision
-        # installs) has no .rows; record its row count instead so embd
-        # decodes still register as decode calls.
+        # The engine's lazy embd batch for vision installs (the binding's
+        # batch: conftest's FakeCompatBatch under the test binding) has no
+        # .rows; record its row count instead so embd decodes still register
+        # as decode calls.
         self.decoded_batches.append(
             list(batch.rows)
             if hasattr(batch, "rows")
-            else [("embd", int(batch.batch.n_tokens))]
+            else [("embd", int(batch.n_tokens()))]
         )
         if self.decode_script:
             code = self.decode_script.pop(0)

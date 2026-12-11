@@ -5,22 +5,42 @@ from test_batched_engine's local ``_cfg``); ``installed_config`` installs
 it as the process config and restores the prior one afterwards — the
 pattern for API-layer tests that exercise module-level config views.
 New shared fakes/fixtures go here, not in individual files.
+
+The suite runs without the llama-cpp-python fork (2026-12-11, the fork-drop
+plan's stage 2f): every test sees ``inference.llama_compat`` pinned to the
+test binding below (``ouro_test_binding``), and a test that imports
+``llama_cpp`` fails (the fork guard, at the end of this file). A test that
+needs a real ouro bundle runs it in a subprocess (test_ouro_llama.py,
+``OURO_LLAMA_TEST_BUNDLE``).
 """
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
 from core.config import Config, get_config, set_config
+from inference import llama_compat
+
+#: What decode_mode "batched" needs on the model (core/config.py's validator).
+BATCHED_MODEL_FLAGS = {"resident_seq_cache": True, "swa_full": True, "kv_unified": True}
 
 
 def make_config(
-    decode_mode: str = "pool",
+    decode_mode: str = "batched",
     model_extra: dict | None = None,
     resources_extra: dict | None = None,
     generation_extra: dict | None = None,
 ) -> Config:
-    """Minimal valid Config with targeted overrides per section."""
+    """Minimal valid Config with targeted overrides per section.
+
+    Batched by default, with the resident stack batched needs (``model_extra``
+    overrides it). A test that wants pool says ``decode_mode="pool"``; pool is
+    still the schema's default until the fork-drop plan's stage 3 removes it."""
+    stack = BATCHED_MODEL_FLAGS if decode_mode == "batched" else {}
     return Config.model_validate(
         {
             "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
@@ -32,6 +52,7 @@ def make_config(
                 "n_gpu_layers": 0,
                 "seed": -1,
                 "verbose": False,
+                **stack,
                 **(model_extra or {}),
             },
             "prompt": {"persona_file": "./knowledge/SOUL.md"},
@@ -280,7 +301,7 @@ def make_pool_backend(config=None):
     ``generate_stream_sync`` against a ``FakeGenLlama``."""
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
-    backend = LlamaCppBackend(config or make_config())
+    backend = LlamaCppBackend(config or make_config("pool"))
     backend._resident_static_len = 0
     # initialize() opens the readiness gate; generation_guard waits on it.
     backend._ready_event.set()
@@ -298,3 +319,250 @@ def installed_config():
         set_config(prev)
     else:
         get_config._config = None
+
+
+# ── the test binding ──────────────────────────────────────────────────
+#
+# inference.llama_compat as ouro_llama serves it, with no bundle: ouro's pure-
+# Python sampling types (ouro_llama/sampling.py) and fakes for everything that
+# would call into the shim. Production never runs this; a test that needs the
+# real shim runs a bundle in a subprocess (test_ouro_llama.py).
+
+
+class FakeCustomSampler:
+    """ouro's CustomSampler without the shim: keeps the callbacks it was
+    armed with (the real one hands them to C)."""
+
+    def __init__(
+        self,
+        apply_func,
+        accept_func=None,
+        reset_func=None,
+        free_func=None,
+        clone_func=None,
+        name="custom",
+    ):
+        if not callable(apply_func):
+            raise TypeError("apply_func must be callable")
+        self.apply_func = apply_func
+        self.accept_func = accept_func
+        self.reset_func = reset_func
+        self.name = name
+
+
+class FakeSamplingContext:
+    """ouro's SamplingContext without the shim: the params and model it was
+    built with, and the tokens accepted. It samples nothing: a test that
+    decodes injects its own sampler (BatchedEngine's sampler_factory)."""
+
+    def __init__(self, params=None, model=None):
+        if model is None:
+            raise RuntimeError("SamplingContext: model must not be None")
+        self.params = params
+        self.model = model
+        self.accepted: list[int] = []
+
+    def accept(self, token: int, accept_grammar: bool) -> None:
+        self.accepted.append(int(token))
+
+    def reset(self) -> None:
+        self.accepted.clear()
+
+    def sample(self, *args, **kwargs) -> int:
+        raise NotImplementedError("the test binding samples nothing")
+
+    def close(self) -> None:
+        pass
+
+
+class FakeCompatBatch:
+    """ouro's CompatBatch without the shim: what was added since the last
+    reset, as (token, pos, seq_ids, logits) rows and the embedding call."""
+
+    def __init__(self, n_tokens: int, embd: int, n_seq_max: int) -> None:
+        self.n_tokens_capacity = n_tokens
+        self.embd = embd
+        self.n_seq_max = n_seq_max
+        self.tokens: list[tuple] = []
+        self.embeddings: tuple | None = None  # (rows, positions, seq_ids, logits)
+
+    def reset(self) -> None:
+        self.tokens = []
+        self.embeddings = None
+
+    def add_token(self, token, pos, seq_ids, logits) -> int:
+        self.tokens.append((int(token), int(pos), list(seq_ids), bool(logits)))
+        return len(self.tokens) - 1
+
+    def add_embeddings(self, rows, positions, seq_ids, logits) -> None:
+        self.embeddings = (rows, list(positions), list(seq_ids), list(logits))
+
+    def n_tokens(self) -> int:
+        if self.embeddings is not None:
+            return len(self.embeddings[1])
+        return len(self.tokens)
+
+    def close(self) -> None:
+        pass
+
+
+class FakeBundle:
+    """The loaded bundle as LLMVP reads it: its name, manifest and log hook."""
+
+    path = Path("test-binding")
+    manifest = {"tree": "test-binding", "commit": "-", "built": "-"}
+
+    def __init__(self) -> None:
+        self.log = None
+
+    def set_log(self, fn) -> None:
+        self.log = fn
+
+
+class NoModelLlama:
+    """``llama_class()`` under the test binding: a load fails as ouro's
+    does when it cannot load (the suite loads no model)."""
+
+    def __init__(self, model_path: str = "", **kwargs) -> None:
+        from ouro_llama import OuroError
+
+        raise OuroError(f"test binding: the llmvp suite loads no model ({model_path})")
+
+
+class OuroTestBinding:
+    """What ``ouro_test_binding`` pins. ``eog`` is the end-of-generation hook:
+    set it (token -> bool) where a test's model double has no
+    ``token_is_eog``."""
+
+    def __init__(self) -> None:
+        from ouro_llama import sampling as ol_sampling
+
+        self.bundle = FakeBundle()
+        self.eog = None
+        self.batches: list[FakeCompatBatch] = []
+        self.module = SimpleNamespace(
+            SamplingParams=ol_sampling.SamplingParams,
+            CommonSamplerType=ol_sampling.CommonSamplerType,
+            LogitBias=ol_sampling.LogitBias,
+            SamplingContext=FakeSamplingContext,
+            CustomSampler=FakeCustomSampler,
+            load=lambda bundle=None: self.bundle,
+            loaded=lambda: self.bundle,
+        )
+
+    def make_batch(self, n_tokens: int, embd: int, n_seq_max: int) -> FakeCompatBatch:
+        batch = FakeCompatBatch(n_tokens, embd, n_seq_max)
+        self.batches.append(batch)
+        return batch
+
+    def is_eog(self, model, token: int) -> bool:
+        if self.eog is not None:
+            return bool(self.eog(int(token)))
+        return bool(model.token_is_eog(int(token)))
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "real_binding_seam: run with inference.llama_compat unpinned (the "
+        "binding-latch tests; they must not reach a binding's objects)",
+    )
+
+
+@pytest.fixture(autouse=True)
+def ouro_test_binding(request, monkeypatch):
+    """Pin inference.llama_compat to the test binding: the ouro kind whatever
+    config is installed (no config at all included, where production's
+    fallback is the fork), ouro_module() -> OuroTestBinding.module, and
+    llama_class / make_batch / is_eog, which reach the shim without going
+    through ouro_module(), to the fakes above."""
+    if request.node.get_closest_marker("real_binding_seam"):
+        yield None
+        return
+    binding = OuroTestBinding()
+    monkeypatch.setattr(llama_compat, "_kind", llama_compat.OURO)
+    monkeypatch.setattr(llama_compat, "_bundle", None)
+    monkeypatch.setattr(llama_compat, "_configured", lambda: (llama_compat.OURO, None))
+    monkeypatch.setattr(llama_compat, "ouro_module", lambda: binding.module)
+    monkeypatch.setattr(llama_compat, "llama_class", lambda: NoModelLlama)
+    monkeypatch.setattr(llama_compat, "make_batch", binding.make_batch)
+    monkeypatch.setattr(llama_compat, "is_eog", binding.is_eog)
+    yield binding
+
+
+# ── the fork guard ────────────────────────────────────────────────────
+#
+# A test (or the collection of a test file) that imports llama_cpp fails, and
+# its report names it. The two files below still test the fork itself; stages
+# 3 and 4 of the fork-drop plan delete them, and this guard then has no
+# exceptions. Between their tests the fork's modules are held out of
+# sys.modules (the same objects go back in for each of their tests), so an
+# import anywhere else is still seen.
+
+_FORK_ALLOWED = frozenset(
+    {"test_pool_shared_instance.py", "test_dflash_drafter_metadata.py"}
+)
+_held_fork: dict = {}
+
+
+def _fork_modules() -> list[str]:
+    return [n for n in sys.modules if n == "llama_cpp" or n.startswith("llama_cpp.")]
+
+
+def _hold_fork() -> None:
+    for name in _fork_modules():
+        _held_fork.setdefault(name, sys.modules.pop(name))
+
+
+def _fork_allowed(node) -> bool:
+    return Path(str(node.path)).name in _FORK_ALLOWED
+
+
+_FORK_HINT = (
+    "LLMVP's tests run without the llama-cpp-python fork: use the "
+    "ouro_test_binding fixture (tests/conftest.py), or a subprocess for a "
+    "real bundle"
+)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_make_collect_report(collector):
+    outcome = yield
+    if not _fork_modules():
+        return
+    _hold_fork()
+    if not _fork_allowed(collector):
+        report = outcome.get_result()
+        report.outcome = "failed"
+        report.longrepr = (
+            f"collecting {collector.nodeid} imported llama_cpp. {_FORK_HINT}."
+        )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    if _fork_allowed(item):
+        sys.modules.update(_held_fork)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    if call.when != "teardown" or not _fork_modules():
+        return
+    _hold_fork()
+    if not _fork_allowed(item):
+        report = outcome.get_result()
+        report.outcome = "failed"
+        report.longrepr = f"{item.nodeid} imported llama_cpp. {_FORK_HINT}."
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if _fork_modules():  # imported outside every test and every collection
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(
+                f"llama_cpp was imported outside any test: {_fork_modules()[:5]}",
+                red=True,
+            )

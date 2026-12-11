@@ -986,3 +986,66 @@ def test_each_injected_chunk_trims_the_seqs_it_wrote_on_ouro_llama_too():
     assert [r[0][1] for r in injected] == [[0, 1], [2]], "two chunks of n_ubatch (2)"
     assert trims == [[3, 3], [3]], "each chunk trims the seqs it wrote"
     assert d.h_injected_rows == 3
+
+
+def test_bridge_injects_through_ouro_llamas_batch_and_trims():
+    """bridge() reached the fork's loop (self._lc, self._b_inject.batch) on
+    ouro_llama too, so every image it bridged counted a drafter failure and
+    the seq decoded plainly from then on. Found 2026-12-10 while planning the
+    fork's removal: ouro_llama has been the default binding since 12-09."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from inference.speculative_dflash import DFlashDrafter
+
+    d = object.__new__(DFlashDrafter)
+    d._ouro, d._lc = True, None  # nothing on this path may reach for the fork
+    d.enabled, d.disabled_reason = True, ""
+    d.n_embd_enc, d.n_ubatch = 8, 2
+    d.h_failures = d.h_bridged_rows = d.h_injected_rows = 0
+    kv_end = {3: 99}
+    decoded = []
+
+    class _Inject:  # ouro_llama.compat.CompatBatch: reset + add_embeddings
+        def reset(self):
+            self.rows = []
+
+        def add_embeddings(self, chunk, positions, seqs, logits):
+            chunk = np.asarray(chunk)
+            self.rows.append(
+                (
+                    chunk.shape,
+                    list(positions),
+                    list(seqs),
+                    float(np.abs(chunk).sum()),
+                    list(logits),
+                )
+            )
+
+    def decode(batch):
+        decoded.append(list(batch.rows))
+        for _, positions, seqs, _, _ in batch.rows:
+            for s in seqs:
+                kv_end[s] = max(kv_end.get(s, -1), *positions)
+        return 0
+
+    d._b_inject = _Inject()
+    d.ctx = SimpleNamespace(
+        decode=decode, memory_seq_pos_max=lambda seq: kv_end.get(seq, -1)
+    )
+    trims = []
+    d._trim = lambda seqs: trims.append(list(seqs))
+
+    d.bridge(3, 100, 103)  # an image of 3 positions right after the KV end
+    assert d.h_failures == 0, "a bridge on ouro_llama is not a drafter failure"
+    assert decoded == [
+        [((2, 8), [100, 101], [3], 0.0, [False, False])],
+        [((1, 8), [102], [3], 0.0, [False])],
+    ], "zero rows, n_ubatch (2) at a time, no logits"
+    assert kv_end[3] == 102 and d.h_bridged_rows == 3 and d.h_injected_rows == 3
+    assert trims == [[3, 3], [3]], "each chunk trims the seqs it wrote"
+
+    d.ctx.decode = lambda batch: 1  # a failed inject decode is one failure
+    d.bridge(3, 103, 104)
+    assert d.h_failures == 1 and d.h_bridged_rows == 3

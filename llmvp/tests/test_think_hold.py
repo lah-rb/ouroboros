@@ -165,7 +165,7 @@ def test_batched_params_builder_arms_custom_sampler():
     params = build_sampling_params(
         {"think_hold": {"token_id": 19, "n": 10}}, seed=1, fallback_seed=1
     )
-    from llama_cpp._internals import CommonSamplerType
+    from ouro_llama.sampling import CommonSamplerType
 
     assert len(params.custom_samplers) == 1
     assert CommonSamplerType.CUSTOM in params.samplers

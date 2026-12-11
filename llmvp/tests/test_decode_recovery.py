@@ -131,22 +131,14 @@ def test_failed_heal_keeps_flag_and_does_not_crash():
     asyncio.run(main())
 
 
-def test_ggml_log_forwarding_installs_once(monkeypatch):
+def test_ggml_log_forwarding_installs_once(monkeypatch, ouro_test_binding):
+    # on ouro the hook is the bundle's set_log (until 2026-12-11 a fake fork
+    # module here, and its llama_log_set)
     import inference.backends.llama_cpp_backend as mod
 
     calls = []
-
-    class FakeLlamaCpp:
-        @staticmethod
-        def ggml_log_callback(fn):
-            return fn
-
-        @staticmethod
-        def llama_log_set(cb, ud):
-            calls.append(cb)
-
     monkeypatch.setattr(mod, "_ggml_log_cb", None)
-    monkeypatch.setitem(__import__("sys").modules, "llama_cpp", FakeLlamaCpp)
+    monkeypatch.setattr(ouro_test_binding.bundle, "set_log", calls.append)
     _install_ggml_log_forwarding()
     _install_ggml_log_forwarding()  # idempotent
     assert len(calls) == 1

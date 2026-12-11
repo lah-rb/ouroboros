@@ -2,16 +2,17 @@
 head is built with and the backend's own instance (core/config.py)."""
 
 import inspect
-import sys
-import types
 from types import SimpleNamespace
 
 
 def _tokenizer_kwargs(monkeypatch, overrides):
+    # the binding's Llama class, recording (until 2026-12-11 a fake fork module)
+    from inference import llama_compat
+
     seen = {}
-    fake = types.ModuleType("llama_cpp")
-    fake.Llama = lambda **kw: seen.update(kw) or object()
-    monkeypatch.setitem(sys.modules, "llama_cpp", fake)
+    monkeypatch.setattr(
+        llama_compat, "llama_class", lambda: lambda **kw: seen.update(kw) or object()
+    )
     from inference.tokenizer import _create_llama_tokenizer
 
     cfg = SimpleNamespace(model=SimpleNamespace(path="m.gguf", kv_overrides=overrides))
