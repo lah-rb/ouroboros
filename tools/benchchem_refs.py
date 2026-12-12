@@ -14,7 +14,11 @@ citations are LEADS: the topaz hub alone gave 22 papers new to the databank,
            list + groups, varieties and pigments) plus one hop through a
            mineral-class product ("silicate"); 10 s between requests
            (robots.txt Crawl-delay), Retry-After honoured on 429. Each hub
-           is saved gzipped; crawl.jsonl logs every fetch.
+           is saved gzipped; crawl.jsonl logs every fetch. Since 2026-12 the
+           site answers every plain HTTP client with a "Verifying browser"
+           page: the crawl stops there and books nothing (BROWSER_CHECK). The
+           hubs were largely explored by then; the next attempt should open
+           them in a full browser environment.
   resolve  every hub's outside links -> works: a DOI in the URL, publisher
            patterns (MDPI, RSC, arXiv), title slugs (ResearchGate, Semantic
            Scholar, GeoScienceWorld, SciSpace) against the local OpenAlex
@@ -81,6 +85,15 @@ DELAY_S = 10.0  # robots.txt Crawl-delay for AI crawlers (2026-09-24); --delay r
 #: (how a..l ended), a hub is done on a 200; anything else stops the run
 #: unbooked, and a re-run resumes from there.
 BLOCK_STOP = 3  # consecutive non-200 hub fetches that end a crawl run
+#: fetch()'s status for the site's browser-check interstitial: HTTP 200 with a
+#: "Verifying browser" page and no hub in it. This crawler sends no cookie and
+#: runs no script to pass it, so the crawl stops there.
+BROWSER_CHECK = 0
+_BROWSER_CHECK_TITLE = re.compile(r"<title>\s*Verifying browser\s*</title>", re.I)
+BROWSER_CHECK_NOTE = (
+    "benchchem.com answers with its browser check, which this crawler does not "
+    "pass. The next attempt should open the hubs in a full browser environment."
+)
 
 # Names the catalogue uses that are not IMA species: groups, varieties,
 # rocks-as-products and the historical pigments the corpus collects.
@@ -280,16 +293,15 @@ def classify(url: str) -> tuple[str, str]:
 def fetch(url: str, tries: int = 3) -> tuple[int, str]:
     req = urllib.request.Request(
         url,
-        headers={
-            "User-Agent": user_agent(),
-            "Cookie": "bc_pass=1",
-            "Accept": "text/html",
-        },
+        headers={"User-Agent": user_agent(), "Accept": "text/html"},
     )
     for _ in range(tries):
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
-                return r.status, r.read().decode("utf-8", errors="replace")
+                page = r.read().decode("utf-8", errors="replace")
+                if _BROWSER_CHECK_TITLE.search(page):
+                    return BROWSER_CHECK, ""
+                return r.status, page
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 wait = float(e.headers.get("Retry-After") or 60)
@@ -337,6 +349,9 @@ def cmd_crawl(a) -> int:
         last = time.time()
         status, page = fetch(HUB_URL.format(pid=pid))
         fetched += 1
+        if status == BROWSER_CHECK:
+            print(f"BLOCKED at {pid}: {BROWSER_CHECK_NOTE}", flush=True)
+            return 2
         if status != 200:
             blocked += 1
             print(
@@ -444,8 +459,11 @@ def cmd_index(a) -> int:
             last = time.time()
             status, html = fetch(INDEX_URL.format(letter=letter, page=page))
             if status != 200:
+                why = (
+                    BROWSER_CHECK_NOTE if status == BROWSER_CHECK else f"HTTP {status}"
+                )
                 print(
-                    f"BLOCKED at {letter}/{page}: HTTP {status}; stopping (re-run resumes)",
+                    f"BLOCKED at {letter}/{page}: {why}; stopping (re-run resumes)",
                     flush=True,
                 )
                 return 2

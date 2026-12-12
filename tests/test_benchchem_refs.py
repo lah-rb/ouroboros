@@ -152,3 +152,71 @@ def test_cas_style_names_of_reagents_are_not_minerals():
     )
     assert not br.is_mineral("Acetamide", names) and not br.is_mineral("Urea", names)
     assert br.is_mineral("Kaolin, washed", names)
+
+
+class _Page:
+    """A urlopen() answer: a 200 with the given body."""
+
+    status = 200
+
+    def __init__(self, body: str):
+        self._body = body.encode()
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+
+_CHECK_PAGE = "<html><head><title>Verifying browser</title></head><body></body></html>"
+
+
+def test_the_browser_check_page_is_a_block_and_no_cookie_is_sent(monkeypatch):
+    """The site's "Verifying browser" interstitial arrives as HTTP 200. It is
+    its own status, never a hub with zero links, and the request carries no
+    cookie that would preset the check."""
+    seen = []
+
+    def urlopen(req, timeout=None):
+        seen.append(req)
+        return _Page(_CHECK_PAGE)
+
+    monkeypatch.setattr(br.urllib.request, "urlopen", urlopen)
+    assert br.fetch("https://www.benchchem.com/product/b1169984/docs") == (
+        br.BROWSER_CHECK,
+        "",
+    )
+    assert seen[0].get_header("Cookie") is None
+    assert "Ouroboros-corpus-builder" in seen[0].get_header("User-agent")
+    monkeypatch.setattr(br.urllib.request, "urlopen", lambda req, timeout=None: _Page(
+        "<html><head><title>Topaz Documentation Hub | BenchChem</title></head></html>"
+    ))  # fmt: skip
+    status, page = br.fetch("https://www.benchchem.com/product/b1169500/docs")
+    assert status == 200 and "Topaz" in page
+
+
+def test_a_crawl_stops_at_the_browser_check_and_books_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    import argparse
+
+    monkeypatch.setattr(
+        br.urllib.request, "urlopen", lambda req, timeout=None: _Page(_CHECK_PAGE)
+    )
+    monkeypatch.setattr(br, "DELAY_S", 0.0)
+    args = argparse.Namespace(
+        out=str(tmp_path),
+        seed=["b1169984"],
+        from_index=False,
+        max_hubs=1,
+        max_fetches=3,
+    )
+    assert br.cmd_crawl(args) == 2
+    assert "full browser environment" in capsys.readouterr().out
+    log = tmp_path / "crawl.jsonl"
+    assert not log.exists() or log.read_text() == ""
+    assert not list((tmp_path / "hubs").glob("*.html.gz"))
