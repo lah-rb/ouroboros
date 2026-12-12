@@ -112,7 +112,7 @@ def _configured() -> Optional[str]:
     try:
         from core.config import get_config
 
-        return getattr(get_config().model, "ouro_bundle", None)
+        return get_config().model.ouro_bundle
     except Exception:  # no config yet (unit tests)
         return None
 
@@ -150,6 +150,23 @@ def llama_class() -> Callable[..., Any]:
     from ouro_llama.compat import OuroLlama
 
     return functools.partial(OuroLlama, bundle=_bundle)
+
+
+def compat_classes() -> SimpleNamespace:
+    """ouro's compat Model, Context and Batch, bound to the process's bundle: what the DFlash drafter builds its
+    own model and context from."""
+    ouro_module()
+    from ouro_llama.compat import CompatBatch, CompatContext, CompatModel
+
+    return SimpleNamespace(Model=CompatModel, Context=CompatContext, Batch=CompatBatch)
+
+
+def mtmd_class() -> Callable[..., Any]:
+    """ouro's Mtmd (a projector context on a loaded model), bound to the process's bundle."""
+    ouro_module()
+    from ouro_llama import Mtmd
+
+    return Mtmd
 
 
 def make_batch(n_tokens: int, embd: int, n_seq_max: int) -> Any:

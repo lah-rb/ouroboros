@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import schema_config
 from core.config import Config, PersonaConfig
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 
@@ -82,9 +83,10 @@ def test_a_persona_n_ctx_is_refused_by_name():
 
 def test_cross_persona_snapshot_guard():
     b = LlamaCppBackend(
-        SimpleNamespace(
+        schema_config(
             resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=2),
             app=SimpleNamespace(backend_timeout=0.2),
+            model=SimpleNamespace(family=""),
         )
     )
     seat = SimpleNamespace(seq=0, persona="user_sim")

@@ -24,6 +24,7 @@ from core.session_manager import (
     SessionState,
 )
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from conftest import schema_config  # noqa: E402
 
 # ── backend-level: the registry ───────────────────────────────────────
 
@@ -33,13 +34,14 @@ def _make_backend(snapshot_max=2, flow_band=False) -> LlamaCppBackend:
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
+            family="",
             resident_seq_cache=True,
             session_snapshot_max=snapshot_max,
             flow_kv_cache=flow_band,
             flow_kv_cache_max=4,
         ),
     )
-    backend = LlamaCppBackend(config)
+    backend = LlamaCppBackend(schema_config(config))
     backend._resident_active = True
     backend._resident_static_len = 3
     return backend
@@ -227,7 +229,7 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
         _resident_active = True
         _resident_static_len = 3
         # Phase 2a: the manager reads config from its backend.
-        config = SimpleNamespace(model=_Model(), generation=None)
+        config = schema_config(model=_Model(), generation=SimpleNamespace())
 
         def _window_resident_seq(self, inst, n_keep):
             windowed.append(n_keep)

@@ -108,6 +108,38 @@ async def test_completion_truncated_uses_config_default_ceiling(
     assert resp.truncated is True
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tokens,end_reason,expect_truncated",
+    [
+        (100, "", True),  # the whole budget
+        (40, "length", True),  # the engine's budget, below the caller's
+        (40, "kv_pressure_truncated", True),  # a KV-pressure window
+        (40, "completed", False),  # ended on its own
+    ],
+)
+async def test_create_completion_reports_truncated_as_completion_does(
+    installed_config, monkeypatch, tokens, end_reason, expect_truncated
+):
+    """createCompletion reported truncated: false for every request; both
+    resolvers derive the flag the same way now."""
+    import api.graphql_api as gql
+
+    async def fake_run_completion(**kwargs):
+        return _outcome(tokens=tokens, generated_tokens=tokens, end_reason=end_reason)
+
+    async def no_remote(request):
+        return None
+
+    monkeypatch.setattr(gql, "run_completion", fake_run_completion)
+    monkeypatch.setattr(gql, "_serve_remote_if_routed", no_remote)
+
+    request = gql.CompletionRequest(prompt="p", max_tokens=100)
+    created = await gql.Mutation().create_completion(request=request)
+    queried = await gql.Query().completion(request=request)
+    assert created.truncated is queried.truncated is expect_truncated
+
+
 # ── REST: response shaping + error mapping ────────────────────────────
 
 

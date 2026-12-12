@@ -332,13 +332,13 @@ class Query:
             raise PublicError(COULD_NOT_ANSWER) from None
         finally:
             times.log("asker left")  # written already unless the caller went
-        budget = inference.resolve_max_tokens(None)
         return PublicCompletion(
             text=outcome.text if outcome.text.strip() else NO_ANSWER,
             tokens_generated=outcome.tokens_generated,
-            truncated=(
-                outcome.tokens_generated >= budget
-                or getattr(outcome, "truncated_by_engine", False)
+            truncated=inference.is_truncated(
+                outcome.tokens_generated,
+                inference.resolve_max_tokens(None),
+                outcome.end_reason,
             ),
         )
 

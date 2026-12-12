@@ -19,20 +19,20 @@ LLMVP extracts usable content from raw model output using a deterministic finite
 
 `curated.json` contains ~292 hand-annotated examples across Harmony, ChatML, and Tekken families. Annotations use `***[C]***` / `***[T]***` inline fences to mark content and thinking phases.
 
-These examples no longer feed a training pipeline — they're now a regression corpus. The FSM's correctness can be verified by checking that `fsm_extract_phases(raw)` recovers the same C/T regions that the fences define.
+These examples no longer feed a training pipeline, and no test reads them: they are an annotated corpus. A new edge case is pinned in `llmvp/tests/test_fsm_labeller.py`, where `fsm_extract_phases(raw)` must recover the C/T regions its fences define.
 
 ### Adding new fixtures
 
 Two ways to collect raw examples for annotation:
 
-**Synthetic suite (`--collect-training`)** — runs a fixed prompt set against a running backend, captures raw outputs:
+**Synthetic suite (`--collect-training`, `training/collect.py`)** — runs a fixed prompt set against a running backend, captures raw outputs:
 
 ```
 uv run llmvp.py --backend          # start serving
 uv run llmvp.py --collect-training  # run the suite
 ```
 
-Writes to `logs/captured_raw.json`. Each entry has a prompt ID and category.
+Writes one JSON object a line to `logs/captured_raw.jsonl` (the previous file kept as `.jsonl.bak`), tagged with the config's format family. Each entry has a prompt ID and category.
 
 **Infield capture (`--log-training`)** — captures every raw model response during live serving. Run while the agent is working a real mission to collect edge cases from actual operational conditions:
 
@@ -41,11 +41,11 @@ uv run llmvp.py --backend --log-training
 # ... run missions against this backend ...
 ```
 
-Writes to the same `logs/captured_raw.json` with sequenced IDs (`infield-0001`, ...).
+Appends to the same `logs/captured_raw.jsonl`, entries built the same way, with sequenced IDs (`infield-0001`, ...).
 
 ### Annotation workflow
 
-1. Review `logs/captured_raw.json`
+1. Review `logs/captured_raw.jsonl`
 2. Add `***[C]***...***[C]***` fences around content spans and `***[T]***...***[T]***` fences around thinking spans
 3. Copy annotated entries to `curated.json`
 4. The FSM test suite (`llmvp/tests/test_fsm_labeller.py`) is the right place to assert that the FSM handles new edge cases correctly

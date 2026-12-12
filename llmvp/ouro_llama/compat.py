@@ -18,20 +18,6 @@ import numpy as np
 from ._lib import load
 from .core import Batch, Context, DecodeAbort, DecodeError, Model
 
-_SPLIT = {0: "none", 1: "layer", 2: "row", 3: "tensor"}
-_FLASH = {-1: "auto", 0: "off", 1: "on"}
-_ROPE_SCALING = {-1: "unspecified", 0: "none", 1: "linear", 2: "yarn", 3: "longrope"}
-_GGML_TYPE = {
-    0: "f32",
-    1: "f16",
-    2: "q4_0",
-    3: "q4_1",
-    6: "q5_0",
-    7: "q5_1",
-    8: "q8_0",
-    30: "bf16",
-}
-
 
 class _CallableInt(int):
     """An int that can also be called: the fork's LlamaModel.n_vocab() is a method, ouro's Model.n_vocab a value."""
@@ -126,157 +112,39 @@ class CompatContext(Context):
             return 0
 
 
-def _fork_kwargs_to_options(kw: dict) -> tuple[dict, dict]:
-    """The keyword arguments LLMVP gives the fork's Llama(...), as ouro model / context options, with the fork's
-    own defaults for what is not given (llama-cpp-python 0.4.2, Llama.__init__), so both build the same structs.
-    """
-    import multiprocessing
-
-    ngl = kw.get("n_gpu_layers", "auto")
-    if isinstance(ngl, str):
-        ngl = {"auto": -1, "all": -2}.get(ngl.strip().lower(), ngl)
-    mo: dict = {
-        "n_gpu_layers": int(ngl),
-        "split_mode": _SPLIT[int(kw.get("split_mode", 1))],
-        "load_mode": "auto",
-        "lazy_mode": "auto",
-        "main_gpu": int(kw.get("main_gpu", 0) or 0),
-        "vocab_only": bool(kw.get("vocab_only", False)),
-        "check_tensors": bool(kw.get("check_tensors", False)),
-        "use_extra_bufts": bool(kw.get("use_extra_bufts", True)),
-        "no_host": bool(kw.get("no_host", False)),
-        "no_alloc": bool(kw.get("no_alloc", False)),
-        "load_mtp": bool(kw.get("load_mtp", False)),
-    }
-    if kw.get("tensor_split"):
-        mo["tensor_split"] = [float(x) for x in kw["tensor_split"]]
-    # MoE expert streaming (a streaming bundle; LLMVP's model.moe_stream*)
-    if kw.get("moe_stream"):
-        mo["moe_stream"] = True
-        for key in ("moe_stream_slots", "moe_stream_io_threads"):
-            if kw.get(key):
-                mo[key] = int(kw[key])
-        if kw.get("moe_stream_direct"):
-            mo["moe_stream_direct"] = True
-    n_ctx = int(kw.get("n_ctx", 512))
-    n_batch = min(n_ctx, int(kw.get("n_batch", 2048)))
-    co: dict = {
-        "n_ctx": n_ctx,
-        "n_batch": n_batch,
-        "n_ubatch": min(n_batch, int(kw.get("n_ubatch", 512))),
-        "n_seq_max": max(1, int(kw.get("n_seq_max", 1))),
-        "n_rs_seq": max(int(kw.get("n_rs_seq", 0)), 0),
-        "n_outputs_max": max(int(kw.get("n_outputs_max", 0)), 0),
-        "n_outputs_max_per_seq": max(int(kw.get("n_outputs_max_per_seq", 1)), 0),
-        "n_threads": int(
-            kw.get("n_threads") or max(multiprocessing.cpu_count() // 2, 1)
-        ),
-        "n_threads_batch": int(
-            kw.get("n_threads_batch") or multiprocessing.cpu_count()
-        ),
-        "rope_scaling_type": _ROPE_SCALING[int(kw.get("rope_scaling_type", -1))],
-        "flash_attn": _FLASH[int(kw.get("flash_attn_type", -1))],
-        "rope_freq_base": float(kw.get("rope_freq_base", 0.0)),
-        "rope_freq_scale": float(kw.get("rope_freq_scale", 0.0)),
-        "yarn_ext_factor": float(kw.get("yarn_ext_factor", -1.0)),
-        "yarn_attn_factor": float(kw.get("yarn_attn_factor", 1.0)),
-        "yarn_beta_fast": float(kw.get("yarn_beta_fast", 32.0)),
-        "yarn_beta_slow": float(kw.get("yarn_beta_slow", 1.0)),
-        "yarn_orig_ctx": int(kw.get("yarn_orig_ctx", 0)),
-        "embeddings": bool(kw.get("embeddings", False)),
-        "offload_kqv": bool(kw.get("offload_kqv", True)),
-        "no_perf": bool(kw.get("no_perf", False)),
-    }
-    for key in (
-        "op_offload",
-        "swa_full",
-        "kv_unified",
-    ):  # None = llama.cpp's default, as the fork leaves it
-        if kw.get(key) is not None:
-            co[key] = bool(kw[key])
-    for key in ("type_k", "type_v"):
-        if kw.get(key) is not None:
-            v = kw[key]
-            co[key] = _GGML_TYPE[int(v)] if isinstance(v, int) else str(v)
-    return mo, co
-
-
 class OuroLlama:
     """One model and its context, as LLMVP's backend uses them, on ouro_llama.
 
-    Accepts the keyword arguments LLMVP passes; any other is refused (TypeError).
+    ``model_options`` and ``context_options`` are ouro's own (ouro_llama/shim/ouro_llama.h; LLMVP builds them from a
+    config in inference/load_options.py); ``context_options`` is None for a vocab-only model, which has no context.
     """
 
-    _ACCEPTED = {
-        "n_gpu_layers",
-        "split_mode",
-        "main_gpu",
-        "tensor_split",
-        "vocab_only",
-        "check_tensors",
-        "use_extra_bufts",
-        "no_host",
-        "no_alloc",
-        "load_mtp",
-        "n_ctx",
-        "n_batch",
-        "n_ubatch",
-        "n_seq_max",
-        "n_rs_seq",
-        "n_outputs_max",
-        "n_outputs_max_per_seq",
-        "n_threads",
-        "n_threads_batch",
-        "rope_scaling_type",
-        "flash_attn_type",
-        "rope_freq_base",
-        "rope_freq_scale",
-        "yarn_ext_factor",
-        "yarn_attn_factor",
-        "yarn_beta_fast",
-        "yarn_beta_slow",
-        "yarn_orig_ctx",
-        "embeddings",
-        "offload_kqv",
-        "no_perf",
-        "op_offload",
-        "swa_full",
-        "kv_unified",
-        "type_k",
-        "type_v",
-        "seed",
-        "verbose",
-        "n_keep",
-        "moe_stream",
-        "moe_stream_slots",
-        "moe_stream_io_threads",
-        "moe_stream_direct",
-        "kv_overrides",
-    }
-
-    def __init__(self, model_path: str, *, bundle: Optional[str] = None, **kw: Any):
-        unknown = sorted(set(kw) - self._ACCEPTED)
-        if unknown:
-            raise TypeError(f"OuroLlama: unsupported keyword argument(s) {unknown}")
+    def __init__(
+        self,
+        model_path: str,
+        model_options: dict,
+        context_options: Optional[dict] = None,
+        *,
+        bundle: Optional[str] = None,
+        seed: Optional[int] = None,
+        n_keep: int = 256,
+        kv_overrides: Optional[dict] = None,
+        verbose: bool = False,
+    ):
         load(bundle)
         self.model_path = str(model_path)
-        self.verbose = bool(kw.get("verbose", False))
-        self._seed = (
-            int(kw["seed"])
-            if kw.get("seed") is not None and int(kw["seed"]) >= 0
-            else 0xFFFFFFFF
-        )
-        self._model_options, self._context_options = _fork_kwargs_to_options(kw)
+        self.verbose = bool(verbose)
+        self._seed = int(seed) if seed is not None and int(seed) >= 0 else 0xFFFFFFFF
+        self.model_options = dict(model_options)
+        self.context_options = dict(context_options or {})
         self._model = CompatModel(
-            self.model_path, self._model_options, kv_overrides=kw.get("kv_overrides")
+            self.model_path, self.model_options, kv_overrides=kv_overrides
         )
         self._owns_model = True
-        self.metadata = (
-            self._model.metadata()
-        )  # the fork's Llama.metadata: GGUF key -> value strings
+        self.metadata = self._model.metadata()  # GGUF key -> value strings
         self._n_vocab = int(self._model.n_vocab)
-        self.vocab_only = bool(kw.get("vocab_only"))
-        self.n_keep = int(kw.get("n_keep", 256))  # the fork's default
+        self.vocab_only = bool(self.model_options.get("vocab_only"))
+        self.n_keep = int(n_keep)  # tokens a context shift keeps at the front
         self._ctx: Optional[CompatContext] = None
         self._batch: Optional[CompatBatch] = None
         self.n_tokens = 0
@@ -291,7 +159,7 @@ class OuroLlama:
     # ---- context lifecycle ----------------------------------------------------------------------------------------
 
     def _build_context(self) -> None:
-        self._ctx = CompatContext(self._model, self._context_options)
+        self._ctx = CompatContext(self._model, self.context_options)
         self._n_ctx = self._ctx.n_ctx()
         self.n_batch = self._ctx.n_batch()
         self.n_ubatch = self._ctx.n_ubatch()
@@ -301,15 +169,13 @@ class OuroLlama:
         self.input_ids = np.ndarray((self._n_ctx,), dtype=np.intc)
         self.scores = np.ndarray((1, self._n_vocab), dtype=np.single)
         self.n_tokens = 0
-        # the fork's struct views LLMVP reads (n_seq_max) or copies (the DFlash drafter: compat options instead)
+        # the sizes the context was built with (the session-strategy log, the per-seq window's arithmetic)
         self.context_params = SimpleNamespace(
             n_seq_max=self._ctx.n_seq_max(),
             n_ctx=self._n_ctx,
             n_batch=self.n_batch,
             n_ubatch=self.n_ubatch,
-            options=dict(self._context_options),
         )
-        self.model_params = SimpleNamespace(options=dict(self._model_options))
 
     def rebuild_context(self) -> None:
         """Drop the context and its batch and build both again from the same options (the weights stay)."""
@@ -324,9 +190,9 @@ class OuroLlama:
         self._build_context()
 
     def sibling(self, *, n_ctx: int, n_seq_max: int = 1) -> "OuroLlama":
-        """A second context on the same weights: the dedicated vision path's private context (the fork's
-        _create_vision_instance copies the primary and builds a context with n_ctx / n_seq_max changed; this is
-        that, with the shared model never freed by the sibling)."""
+        """A second context on the same weights, built from this one's context options with ``n_ctx`` and
+        ``n_seq_max`` replaced: the private vision path's context. The sibling never frees the shared model.
+        """
         sib = object.__new__(OuroLlama)
         skip = (
             "_ctx",
@@ -337,8 +203,8 @@ class OuroLlama:
             "_sampling_ctx",
         )
         sib.__dict__.update({k: v for k, v in self.__dict__.items() if k not in skip})
-        sib._context_options = dict(
-            self._context_options, n_ctx=int(n_ctx), n_seq_max=int(n_seq_max)
+        sib.context_options = dict(
+            self.context_options, n_ctx=int(n_ctx), n_seq_max=int(n_seq_max)
         )
         sib._owns_model = False
         sib._ctx = None

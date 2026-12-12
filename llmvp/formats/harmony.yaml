@@ -46,6 +46,9 @@ system_block:
 traits:
   fold_system_into_first_user: false
   supports_developer_role: true
+  # <|return|> becomes <|end|> in history: a session turn stops when a
+  # non-empty final message closes (inference/final_channel_stop.py).
+  session_final_channel_stop: true
 
 turn_transition:
   needs_close: true

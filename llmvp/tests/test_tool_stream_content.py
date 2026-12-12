@@ -26,6 +26,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from conftest import schema_config  # noqa: E402
 from core import inference  # noqa: E402
 from core.pair_times import PairTimes  # noqa: E402
 from tools.protocol import has_tool_call, parse_tool_call  # noqa: E402
@@ -34,7 +35,11 @@ from tools.protocol import has_tool_call, parse_tool_call  # noqa: E402
 class _Backend:
     """Yields scripted generations, one per call, a few characters a chunk."""
 
-    capabilities = SimpleNamespace(manual_pooling=False)
+    async def acquire_instance(self, persona=None):
+        return self  # the double is its own seat
+
+    async def release_instance(self, instance):
+        pass
 
     def __init__(self, generations):
         self.generations = list(generations)
@@ -79,9 +84,9 @@ def _run(
     tool calls that ran, and the backend. ``heard``: a list the stages of the
     streamed pair are told to (core/pair_times.py)."""
     backend = _Backend(generations)
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         tools=SimpleNamespace(enabled=True, max_iterations=3, call_format=call_format),
-        model=SimpleNamespace(family=family, stream_context_limit=10**9),
+        model=SimpleNamespace(family=family, n_ctx=10**9),
     )
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(

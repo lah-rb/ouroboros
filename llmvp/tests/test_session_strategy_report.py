@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from conftest import schema_config  # noqa: E402
 
 
 class ShiftCtx:
@@ -44,6 +45,7 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
+            family="",
             resident_seq_cache=resident_requested,
             session_full_replay=full_replay,
             session_snapshot_max=0,
@@ -51,7 +53,7 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
             flow_kv_cache_max=4,
         ),
     )
-    return LlamaCppBackend(config)
+    return LlamaCppBackend(schema_config(config))
 
 
 def _with_ctx(backend, can_shift=True, raises=False, n_ctx=32768, n_seq_max=1):

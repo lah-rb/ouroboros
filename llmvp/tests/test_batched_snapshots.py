@@ -19,6 +19,7 @@ import pytest
 
 from inference.batched_engine import plan_seq_map
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from conftest import schema_config  # noqa: E402
 
 # ── the seq-map arithmetic (pure) ────────────────────────────────────────
 
@@ -92,6 +93,7 @@ def _backend(snapshots=2) -> LlamaCppBackend:
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
+            family="",
             resident_seq_cache=True,
             session_snapshot_max=snapshots,
             session_full_replay=True,
@@ -99,9 +101,10 @@ def _backend(snapshots=2) -> LlamaCppBackend:
             flow_kv_cache_max=4,
             reasoning_head_swap=False,
         ),
+        generation=SimpleNamespace(),
         personas={},
     )
-    b = LlamaCppBackend(config)
+    b = LlamaCppBackend(schema_config(config))
     b._pool_size = 4
     b._snap_registry = OrderedDict()
     b._batched_snap_seqs = {}

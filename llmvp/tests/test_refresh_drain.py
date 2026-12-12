@@ -16,6 +16,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 def _backend(drain_s=0.5) -> LlamaCppBackend:
@@ -26,12 +27,13 @@ def _backend(drain_s=0.5) -> LlamaCppBackend:
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
+            family="",
             context_refresh_interval=75,
             context_refresh_seconds=1800,
             context_refresh_drain_s=drain_s,
         ),
     )
-    be = LlamaCppBackend(config)
+    be = LlamaCppBackend(schema_config(config))
     be._refresh_drain_s = drain_s
     be._refresh_settle_s = 0.2  # keep the give-up path fast under test
     return be

@@ -36,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
     sys.path.insert(0, str(HERE.parent))
-from onboarding._gate import LLMVP, run_worker, vram  # noqa: E402
+from onboarding._gate import LLMVP, PYTHON, run_worker, vram, worker_env  # noqa: E402
 
 # The warm-up and measured prompts read a fixed, long technical text: the first 16,000 characters of
 # dev/moe_stream/MIMO_1T_STREAMING.md as of a6ac187d (2026-12-09), FROZEN into assets/ on 2026-12-10. A FROZEN
@@ -263,7 +263,7 @@ def main() -> None:
     rec = out / f"{tag}.json"
     cmd = (
         [
-            sys.executable,
+            PYTHON,
             "-u",
             __file__,
             "--worker",
@@ -283,7 +283,7 @@ def main() -> None:
         + (["--boot-only"] if a.boot_only else [])
         + (["--trace"] if a.trace else [])
     )
-    env = dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs"))
+    env = worker_env()
     # A worker that dies before writing leaves the PREVIOUS run's record in place, and this would print it as
     # the new result (2026-12-07: a config validation error read as the earlier boot error, twice).
     rec.unlink(missing_ok=True)

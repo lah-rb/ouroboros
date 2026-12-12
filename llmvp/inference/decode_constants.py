@@ -22,6 +22,6 @@ DETOK_TAIL = 16
 # budget, which can sit below the caller's max_tokens (the vision loop caps at
 # the context remaining; batched admission sizes against free cells), so the
 # caller's `tokens_generated >= max_tokens` test cannot see the cut. Both
-# loops report it; `CompletionOutcome.truncated_by_engine` and
-# sessionCompletion read it.
+# loops report it; `core.inference.is_truncated` (every response's truncated
+# flag) reads it.
 END_LENGTH = "length"

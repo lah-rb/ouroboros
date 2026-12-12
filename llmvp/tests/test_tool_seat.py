@@ -25,6 +25,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from conftest import schema_config  # noqa: E402
 from core import inference  # noqa: E402
 from core.pair_times import parse_line  # noqa: E402
 
@@ -71,8 +72,6 @@ class _Seat:
 
 class _Engine:
     """Scripted generations on seats, with the engine's bookkeeping."""
-
-    capabilities = SimpleNamespace(manual_pooling=True)
 
     def __init__(self, generations, seat_type=_Seat):
         self.generations = list(generations)
@@ -203,9 +202,9 @@ def _run(
 def _prepare(monkeypatch, engine, family="chatml"):
     """Stand-ins for everything around the loops; returns the list the tool
     calls are recorded in."""
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         tools=SimpleNamespace(enabled=True, max_iterations=3),
-        model=SimpleNamespace(family=family, stream_context_limit=10**9),
+        model=SimpleNamespace(family=family, n_ctx=10**9),
     )
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(
@@ -237,14 +236,26 @@ def _prepare(monkeypatch, engine, family="chatml"):
     monkeypatch.setattr(inference, "_get_backend", get_backend)
     calls = []
 
+    import tools.protocol as protocol
+    import tools.registry as registry
+
+    real = registry.get_registry()
+
     class _Registry:
+        """The real registry with a recorded, canned execute."""
+
         def execute(self, name, params):
             calls.append((name, params))
             return '{"dice": "D8"}'
 
-    import tools.registry as registry
+        def __getattr__(self, attr):
+            return getattr(real, attr)
 
-    monkeypatch.setattr(registry, "get_registry", lambda: _Registry())
+    fake = _Registry()
+    # protocol binds get_registry at import: patch both names, so the test does
+    # not depend on which module was imported first.
+    monkeypatch.setattr(registry, "get_registry", lambda: fake)
+    monkeypatch.setattr(protocol, "get_registry", lambda: fake)
     return calls
 
 
@@ -492,9 +503,9 @@ def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
     """A consumer that stops listening mid-answer closes the generator; the
     seat goes back then, not when the generator happens to be collected."""
     engine = _Engine([("A long answer that is never finished.", _EOG)])
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         tools=SimpleNamespace(enabled=True, max_iterations=3),
-        model=SimpleNamespace(family="chatml", stream_context_limit=10**9),
+        model=SimpleNamespace(family="chatml", n_ctx=10**9),
     )
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(

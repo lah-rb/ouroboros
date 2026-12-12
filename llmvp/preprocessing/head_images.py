@@ -144,7 +144,7 @@ def image_paths(text: str, base_dir: Path) -> List[Path]:
 
 
 def images_enabled(config) -> bool:
-    return bool(getattr(getattr(config, "knowledge", None), "images", False))
+    return config.knowledge.images
 
 
 def persona_images(persona_file) -> List[Path]:

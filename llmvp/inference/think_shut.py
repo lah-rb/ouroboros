@@ -48,7 +48,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from inference.think_hold import BAN_LOGIT, BanSampler
+from inference.think_hold import BAN_LOGIT, BanSampler, think_tag_ids
 
 log = logging.getLogger("llm-mvp")
 
@@ -120,8 +120,8 @@ def resolve_think_shut_kwargs(renderer, tokenizer, effort=None) -> Optional[dict
 
     Asks the renderer whether THIS request's generation prompt opens no
     thought on a family that declares the ban (``FormatRenderer.think_shut``),
-    then resolves both tags to single token ids. Tags of several tokens are
-    refused loudly.
+    then resolves both tags to single token ids (think_tag_ids); two tags that
+    are one token are refused too.
     """
     shut = getattr(renderer, "think_shut", None)
     if shut is None:
@@ -130,24 +130,11 @@ def resolve_think_shut_kwargs(renderer, tokenizer, effort=None) -> Optional[dict
     if not resolved:
         return None
     close_tag, open_tag = resolved
-    try:
-        from inference.tokenizer import tokenize_text
-
-        close_ids = tokenize_text(tokenizer, close_tag, special=True)
-        open_ids = tokenize_text(tokenizer, open_tag, special=True)
-    except Exception:  # noqa: BLE001 — a ban must never break a request
-        log.warning("think_shut: tag tokenization failed", exc_info=True)
+    ids = think_tag_ids(tokenizer, [close_tag, open_tag], "think_shut")
+    if ids is None:
         return None
-    if len(close_ids) != 1 or len(open_ids) != 1:
-        log.warning(
-            "think_shut refused: %r is %d tokens and %r is %d (need exactly 1 each)",
-            close_tag,
-            len(close_ids),
-            open_tag,
-            len(open_ids),
-        )
-        return None
-    if int(close_ids[0]) == int(open_ids[0]):
+    close_id, open_id = ids
+    if close_id == open_id:
         log.warning("think_shut refused: %r and %r are one token", close_tag, open_tag)
         return None
-    return {"close_id": int(close_ids[0]), "open_id": int(open_ids[0])}
+    return {"close_id": close_id, "open_id": open_id}

@@ -34,10 +34,11 @@ import core.inference as inference
 class _RecordingBackend:
     """Captures the kwargs generate_async actually receives."""
 
-    class _Caps:
-        manual_pooling = False
+    async def acquire_instance(self, persona=None):
+        return self  # the double is its own seat
 
-    capabilities = _Caps()
+    async def release_instance(self, instance):
+        pass
 
     def __init__(self, produced: int = 5):
         self.calls: list[dict] = []

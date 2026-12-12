@@ -25,7 +25,6 @@ class _Seat(SimpleNamespace):
 
 
 class _Backend:
-    capabilities = SimpleNamespace(manual_pooling=True)
     config = None
 
     def __init__(self):

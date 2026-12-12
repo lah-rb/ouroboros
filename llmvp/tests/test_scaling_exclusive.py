@@ -20,6 +20,7 @@ import time
 from types import SimpleNamespace
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from conftest import schema_config  # noqa: E402
 
 
 def make_backend() -> LlamaCppBackend:
@@ -27,8 +28,9 @@ def make_backend() -> LlamaCppBackend:
     config = SimpleNamespace(
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
+        model=SimpleNamespace(family=""),
     )
-    backend = LlamaCppBackend(config)
+    backend = LlamaCppBackend(schema_config(config))
     backend._primary_instance = object()
     backend._ready_event.set()
     return backend

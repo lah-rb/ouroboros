@@ -41,6 +41,7 @@ try:
 except ImportError:  # pragma: no cover — the venv that has it is llmvp's
     sys.exit("psutil not available. Run with llmvp/.venv/bin/python, which has it.")
 
+#: Where the recorder writes (and core/context_probe.py, which launches it, keeps its runs and reads its CSVs).
 RUNS = Path.home() / "ouroboros-runs"
 
 

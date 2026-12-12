@@ -26,25 +26,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import RecordingCtx
+from conftest import RecordingCtx, schema_config
+from core.config import GenerationConfig
 from inference.backends.llama_cpp_backend import LlamaCppBackend
-from inference.batched_engine import BatchedEngine, PersonaHead, SeqSlot
+from inference.batched_engine import (
+    BatchedEngine,
+    CacheProfile,
+    EngineOptions,
+    PersonaHead,
+    SeqSlot,
+)
 
 STATIC = [1, 2, 3, 4]
 SEAT = 7
 
 # Mirrors GenerationConfig: _build_generate_kwargs reads these by attribute.
-_GENERATION = SimpleNamespace(
-    top_p=None,
-    top_k=None,
-    min_p=None,
-    presence_penalty=None,
-    repeat_penalty=None,
-    penalty_last_n=None,
-    dry_multiplier=None,
-    penalty_freq=None,
-    logit_bias=None,
-)
+_GENERATION = GenerationConfig.model_construct()  # the schema's defaults
 
 
 class HeadEngine:
@@ -55,16 +52,15 @@ class HeadEngine:
 
     install_head_sync = BatchedEngine.install_head_sync
     _install_head = BatchedEngine._install_head
-    _fork_head = BatchedEngine._fork_head
     splice_head_sync = BatchedEngine.splice_head_sync
     _seat_rm = BatchedEngine._seat_rm
     _fork_debt = BatchedEngine._fork_debt
     _refuse = BatchedEngine._refuse
-    count_shared_head_once = False
+    options = EngineOptions()
 
     def __init__(self, backend, head_len=None) -> None:
         self._llama = SimpleNamespace(_ctx=RecordingCtx())
-        self._hybrid = False
+        self.profile = CacheProfile()
         self._seats: list = []
         self.h_hybrid_refusals = 0
         self._persona_heads = {
@@ -131,7 +127,7 @@ def _backend(
         ),
         generation=_GENERATION,
     )
-    b = LlamaCppBackend(config)
+    b = LlamaCppBackend(schema_config(config))
     b._engine = HeadEngine(b, head_len)
     b._ready_event.set()
     return b
@@ -218,7 +214,7 @@ def test_a_hybrid_never_splices_but_still_installs_at_turn_0():
     is exact and stays allowed."""
     b = _backend("harmony", default_effort=50)
     b._is_hybrid = True
-    b._engine._hybrid = True
+    b._engine.profile = CacheProfile(restricted=True, recurrent=True)
     seat = _seat(b, n_tokens=10)
     assert b._splice_reasoning_head(seat, 100) is False
     assert _line(b, seat) == "medium"
@@ -450,12 +446,9 @@ def _drive_session(monkeypatch, backend, seat, efforts):
         _resident_active = True
         _resident_static_len = len(STATIC)
         _reasoning_head_swap = True
-        config = SimpleNamespace(
-            model=SimpleNamespace(
-                family="test",
-                session_full_replay=True,
-            ),
-            generation=None,
+        config = schema_config(
+            model=SimpleNamespace(family="test"),
+            generation=SimpleNamespace(),
         )
 
         def _install_reasoning_head(self, i, effort):

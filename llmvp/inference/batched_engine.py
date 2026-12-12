@@ -28,8 +28,12 @@ Seq map: ``[0..W)`` working seats, ``[W..W+P)`` persona static heads,
 prepared by forking the persona head (memory_seq_cp), so there is no
 per-persona slot starvation.
 
-MEMORY PROFILES (dev/caching/HYBRID.md §3-4, 2026-10-11). "full" is the attention-KV
-engine every op below was written for. "hybrid" (config model.hybrid_batched)
+MEMORY PROFILES (dev/caching/HYBRID.md §3-4, 2026-10-11), described by the
+backend in one CacheProfile handed to the constructor. The full profile
+(cache_strategy batched) is the attention-KV engine every op below was written
+for. The restricted profile (``CacheProfile.restricted``: cache_strategy
+hybrid_batched, or windowed_batched for a sliding-window model on windowed
+caches; health's memory_profile "hybrid")
 serves recurrent/hybrid models with the STATELESS SUBSET the op probe proved
 on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): whole-seq fork, clear
 and append, N streams per step, per-seat state moves. A tail seq_rm is
@@ -588,6 +592,75 @@ _PRESSURE_BACKOFF_MAX_S = 0.25
 _PRESSURE_GIVE_UP = 64
 
 
+@dataclass(frozen=True)
+class CacheProfile:
+    """What the engine may do to the shared cache: one description, built by
+    the backend from the config's cache strategy and the loaded model.
+
+    ``restricted``: the restricted memory profile (cache_strategy
+    hybrid_batched / windowed_batched): whole-seq fork, append and clear
+    only -- no window slide, head splice or flow pin, and every tail cut
+    verified. ``recurrent``: the model carries recurrent state (a draft's
+    rejected rows can be cut only inside its rollback ring). ``swa_window``:
+    the sliding window of windowed caches (swa_full off), else 0 (the rewind
+    checks a cut against it). ``rs_ring``: the recurrent-state snapshots a
+    sequence the context granted (n_rs_seq), 0 = none."""
+
+    restricted: bool = False
+    recurrent: bool = False
+    swa_window: int = 0
+    rs_ring: int = 0
+
+    @property
+    def strategy(self) -> str:
+        """The cache strategy this is (core/config.CACHE_STRATEGIES)."""
+        if not self.restricted:
+            return "batched"
+        return "hybrid_batched" if self.recurrent else "windowed_batched"
+
+    def draft_refusal(self, block: int) -> Optional[str]:
+        """Why a draft of *block* tokens cannot run on this cache, or None if
+        it can. Rejected draft rows are cut with a tail seq_rm, which recurrent
+        state takes only inside its rollback ring (n_rs_seq), and a step undone
+        under KV pressure cuts the last token with them: the ring must be
+        longer than the block. A cache without recurrent state needs no ring
+        (the restricted profile on windowed caches has its cuts checked against
+        the window, see BatchedEngine._rewind_seq)."""
+        if self.recurrent and int(self.rs_ring) <= int(block):
+            return f"rollback ring {int(self.rs_ring)} cannot hold a block of {block}"
+        return None
+
+
+@dataclass
+class EngineOptions:
+    """The rest of how the backend configures the engine (beyond its cache
+    profile and its drafter); the defaults keep it testable standalone.
+
+    ``family``: the format family (its traits decide the session final-channel
+    stop).
+    ``count_shared_head_once``: resources.count_shared_head_once (_shared_len).
+    ``long_cycle_guard``: generation.long_cycle_guard_enabled.
+    ``repetition_guard``: a fresh degenerate-repetition guard a generation, or
+    None for the default RepetitionGuard (the factory may itself return None:
+    no guard). ``spec_max_streams``: draft only while at most this many
+    streams write (model.speculative_max_streams; None = at any load).
+    ``draft_scheme``: the initial block by load (set_draft_scheme).
+    ``on_unservable``: called with the unhealed count when it reaches
+    UNHEALED_LIMIT. ``extra_occupancy`` / ``extra_occupancy_by_key``: cells
+    held on the backend's snapshot band, in all and per pin key (cached ints
+    only: they run on the decode thread)."""
+
+    family: str = ""
+    count_shared_head_once: bool = False
+    long_cycle_guard: bool = True
+    repetition_guard: Optional[Callable[[], Any]] = None
+    spec_max_streams: Optional[int] = None
+    draft_scheme: Optional[Sequence[int]] = None
+    on_unservable: Optional[Callable[[int], None]] = None
+    extra_occupancy: Optional[Callable[[], int]] = None
+    extra_occupancy_by_key: Optional[Callable[[], Dict[str, dict]]] = None
+
+
 class _AdmitVerdict(Enum):
     ADMIT = "admit"
     QUEUE = "queue"  # no room now; retry when a stream retires
@@ -610,23 +683,16 @@ class BatchedEngine:
         is_eog: Optional[Callable[[int], bool]] = None,
         seats: Optional[List[SeqSlot]] = None,
         rebuild_fn: Optional[Callable[[], None]] = None,
-        memory_profile: str = "full",
+        profile: Optional[CacheProfile] = None,
+        options: Optional[EngineOptions] = None,
+        drafter: Any = None,
+        reasoning_heads: Optional[Dict[str, PersonaHead]] = None,
     ):
-        if memory_profile not in ("full", "hybrid"):
-            raise ValueError(
-                f"memory_profile must be 'full' or 'hybrid', got {memory_profile!r}"
-            )
         self._llama = llama  # the primary Llama instance (owns ctx/model)
-        # "hybrid": recurrent state -- the stateless subset only (module doc).
-        self._hybrid = memory_profile == "hybrid"
-        # The sliding window when the model runs WINDOWED caches (swa_full off) on
-        # the restricted profile, else 0; set by the backend after construction.
-        self._swa_window = 0
-        # Does the model carry recurrent state? None = not told: the restricted
-        # profile means yes. It also serves a sliding-window model on windowed
-        # caches that has none (the backend says so after construction): its
-        # drafter needs no rollback ring.
-        self._recurrent: Optional[bool] = None
+        # What the engine may do to the cache (CacheProfile); the restricted
+        # profile runs the stateless subset only (module doc).
+        self.profile = profile or CacheProfile()
+        self.options = options or EngineOptions()
         self.h_hybrid_refusals = 0  # unsafe ops refused before reaching llama.cpp
         self.h_hybrid_scrubs = (
             0  # seats emptied because their state could not be cut back
@@ -640,17 +706,12 @@ class BatchedEngine:
         self._consecutive_pressure = 0
         # Seam: tests record instead of sleeping the decode thread.
         self._sleep = time.sleep
-        # Injected by the backend: cells held on the snapshot band, which the
-        # engine cannot see. Cached ints only — this runs on the decode thread.
-        self.extra_occupancy_fn: Optional[Callable[[], int]] = None
-        # The same band PER PIN KEY ({key: cells}), so cells a live seat shares
-        # with a pin (SeqSlot.shared_pins) count once. Preferred when set.
-        self.extra_occupancy_by_key_fn: Optional[Callable[[], Dict[str, int]]] = None
         # The queue head failed to fit with nothing running (the backstop).
         self._queue_stalled = False
         self.h_queue_stall_failures = 0
         self._persona_heads: Dict[str, PersonaHead] = dict(persona_heads or {})
-        self._reasoning_heads: Dict[str, PersonaHead] = {}  # point line -> head
+        # point line -> head
+        self._reasoning_heads: Dict[str, PersonaHead] = dict(reasoning_heads or {})
         # Stateless flow cache (batched): key -> FlowPin on the seq map's flow
         # band. LRU to the band size; cleared on context rebuild (cells die).
         self._flow_pins: "OrderedDict[str, FlowPin]" = OrderedDict()
@@ -665,6 +726,8 @@ class BatchedEngine:
         # All working seats (for fatal-latch flagging) + the backend's
         # context-rebuild hook (runs ON the decode thread after a latch).
         self._seats: List[SeqSlot] = list(seats or [])
+        for seat in self._seats:
+            seat._engine_ref = self  # purge_to routes through this engine
         self._rebuild_fn = rebuild_fn
 
         self._streams: Dict[str, StreamState] = {}
@@ -706,30 +769,23 @@ class BatchedEngine:
         # Reset by any decode that lands (_decode_landed).
         self.h_unhealed_decode_failures = 0
         self._healed_since_failure = False
-        # Called with the unhealed count when it reaches UNHEALED_LIMIT (the
-        # backend stops the process: LlamaCppBackend._declare_unservable).
-        self.on_unservable: Optional[Callable[[int], None]] = None
         # Streams failed ALONE by the seq/KV agreement check in _step instead
         # of taking the whole shared batch down with them.
         self.h_seq_conflicts = 0
         # Occupied-seat clears refused — each one is a PREVENTED seq-wedge;
         # a nonzero count means some caller's seat bookkeeping went stale.
         self.h_clear_refusals = 0
-        # Speculative drafter (inference/speculative_dflash.DFlashDrafter),
-        # injected by the backend when the config asks for it. None = plain.
-        self._spec: Any = None
-        # Recurrent-state snapshots a sequence the context keeps (llama.cpp
-        # n_rs_seq), set by the backend. With recurrent state a draft's
-        # rejected rows can only be cut inside this ring: 0 = no drafting.
-        self._rs_ring = 0
+        # Speculative drafter (inference/speculative_dflash.DFlashDrafter)
+        # when the config asks for it; None = plain (and after it is disabled).
+        self._spec: Any = drafter
         self.h_draft_cut_refusals = 0
-        # Draft only while at most this many streams are writing in a step
-        # (config model.speculative_max_streams); None = at any load.
-        self._spec_max_streams: Optional[int] = None
-        # Or the block by load (config model.speculative_scheme): entry i is
+        # The block by load (config model.speculative_scheme): entry i is
         # the drafts a stream when i + 1 streams are writing; 0 or past the
-        # end = plain. Set with set_draft_scheme; None = n_max at any load.
+        # end = plain. Set with set_draft_scheme; None = n_max at any load
+        # (options.spec_max_streams applies).
         self._spec_scheme: Optional[Tuple[int, ...]] = None
+        if self.options.draft_scheme is not None:
+            self.set_draft_scheme(self.options.draft_scheme)
         self.h_draft_stand_downs = 0  # steps decoded plainly by the load rule
         # Steps whose drafting streams decoded ahead of the rest (_cut_alone).
         self.h_split_steps = 0
@@ -961,22 +1017,22 @@ class BatchedEngine:
     # 53,248-cell pool to admit TWO streams, while 24 forks of that head
     # decoded side by side in 32,768 cells (2026-11-22, gemma-4-31b driven
     # directly). `count_shared_head_once` (resources.count_shared_head_once,
-    # default False) counts each pinned head once and each seat by what lies
-    # beyond its fork. Off, every number below is what it always was.
-    count_shared_head_once: bool = False
+    # default False; EngineOptions) counts each pinned head once and each seat
+    # by what lies beyond its fork. Off, every number below is what it always
+    # was.
 
     def _shared_len(self, seat: Any) -> int:
         """Leading cells of `seat` that belong to a pinned head. `static_len`
         is only ever set by a fork of one (prepare_seat, the refork paths, the
         reasoning head swap) and zeroed by a bare clear."""
-        if not self.count_shared_head_once or seat is None:
+        if not self.options.count_shared_head_once or seat is None:
             return 0
         return int(getattr(seat, "static_len", 0) or 0)
 
     def _head_cells(self) -> int:
         """The pinned heads themselves, once each — held on their own seqs,
         which the per-seat sums never visit."""
-        if not self.count_shared_head_once:
+        if not self.options.count_shared_head_once:
             return 0
         heads = list(self._persona_heads.values()) + list(
             self._reasoning_heads.values()
@@ -986,7 +1042,7 @@ class BatchedEngine:
     def _fork_debt(self, head: "PersonaHead") -> int:
         """The head's media cell debt as a seat forking it books it: none when
         the head is counted once (_head_cells holds it), all of it otherwise."""
-        return 0 if self.count_shared_head_once else int(head.cell_debt)
+        return 0 if self.options.count_shared_head_once else int(head.cell_debt)
 
     def _pinned_occupancy(self) -> int:
         """Cells that will still be held after every evictable stream is gone.
@@ -1049,7 +1105,7 @@ class BatchedEngine:
             holding that head already counts them (its static_len); with no
             such seat, the first pin of the persona carries them.
         """
-        by_key = self.extra_occupancy_by_key_fn
+        by_key = self.options.extra_occupancy_by_key
         if by_key is not None:
             try:
                 pins = dict(by_key() or {})
@@ -1075,7 +1131,7 @@ class BatchedEngine:
                             shared = max(shared, min(int(n), int(seat.n_tokens)))
                     net += max(0, cells - shared)
                 return net
-        fn = self.extra_occupancy_fn
+        fn = self.options.extra_occupancy
         if fn is not None:
             try:
                 return int(fn() or 0)
@@ -1319,11 +1375,9 @@ class BatchedEngine:
             return
 
         guard = self._make_repetition_guard()
-        final_stop = None
-        if req.session_mode and self._family() == "harmony":
-            from inference.final_channel_stop import FinalChannelStop
+        from inference.final_channel_stop import session_stop
 
-            final_stop = FinalChannelStop()
+        final_stop = session_stop(self.options.family) if req.session_mode else None
 
         # Lazy capture meta: the 768-token prompt-tail detok is paid at DUMP
         # time (rare), not per admission.
@@ -1463,7 +1517,7 @@ class BatchedEngine:
         cut, and only then the plain rows and the reads follow. A shorter
         draft (a stream at the end of its budget) is dropped for the step,
         and a group holds no more rows than one pass takes (n_ubatch)."""
-        if not drafts or not self._hybrid:
+        if not drafts or not self.profile.restricted:
             return []
         block = max(len(d) for d in drafts.values())
         whole: List[StreamState] = []
@@ -1706,7 +1760,8 @@ class BatchedEngine:
             if not 0 < writing <= len(scheme):
                 return 0
             return min(int(n_max), int(scheme[writing - 1]))
-        if self._spec_max_streams is not None and writing > int(self._spec_max_streams):
+        limit = self.options.spec_max_streams
+        if limit is not None and writing > int(limit):
             return 0
         return int(n_max)
 
@@ -1722,8 +1777,8 @@ class BatchedEngine:
             "🧬 seq %d: %s (ring %d, window %d) -- refusal #%d",
             s.slot.seq,
             why,
-            int(self._rs_ring),
-            int(self._swa_window),
+            int(self.profile.rs_ring),
+            int(self.profile.swa_window),
             self.h_draft_cut_refusals,
         )
         if s.phase is StreamPhase.DONE:
@@ -1736,22 +1791,13 @@ class BatchedEngine:
         else:
             self._spec = None
 
-    def _has_recurrent_state(self) -> bool:
-        return self._hybrid if self._recurrent is None else bool(self._recurrent)
-
     def _draft_for(self, active: List["StreamState"]) -> Dict[str, List[int]]:
         """{stream_id: drafted tokens} for this step (empty without a drafter)."""
         spec = self._spec
         if spec is None or not getattr(spec, "enabled", False):
             return {}
-        if self._has_recurrent_state() and int(self._rs_ring) <= int(spec.n_max):
-            # Rejected draft rows are cut with a tail seq_rm, which recurrent
-            # state takes only inside its rollback ring (n_rs_seq), and a
-            # step undone under KV pressure cuts the last token with them.
-            # No ring, or one too short for a whole block: plain decoding.
-            # (The restricted profile on windowed caches alone has no recurrent
-            # state: its cuts are checked against the window, see _rewind_seq.)
-            return {}
+        if self.profile.draft_refusal(int(spec.n_max)):
+            return {}  # no ring, or one too short for a whole block: plain decoding
         # Decided each step, on the streams writing in it: a verify step costs
         # block + 1 rows a stream, and what a row costs depends on how many
         # the batch already has (speculative_scheme, speculative_max_streams).
@@ -2195,9 +2241,9 @@ class BatchedEngine:
             # the backend, which stops the process (releasing the weights is
             # the only action that protects the machine).
             self._fatal = exc
-            if self.on_unservable is not None:
+            if self.options.on_unservable is not None:
                 try:
-                    self.on_unservable(self.h_unhealed_decode_failures)
+                    self.options.on_unservable(self.h_unhealed_decode_failures)
                 except Exception:  # noqa: BLE001 — the engine stays parked
                     logger.exception("unservable hook failed")
             return
@@ -2252,19 +2298,18 @@ class BatchedEngine:
 
     # -- seat operations (call via control()) ----------------------------------
 
-    def _fork_head(self, slot: SeqSlot, head: PersonaHead) -> None:
+    def _install_head(self, slot: SeqSlot, head: PersonaHead) -> None:
         """Whole-seq replace of a seat's KV with a pinned head (DECODE THREAD):
-        the seq cleared, the head's cells shared onto it, the ledger the head's."""
+        the seq cleared, the head's cells shared onto it, and the state of a
+        seat that holds only that head. The one way a seat is put back to a
+        head: a new session (prepare_seat), a head swap (install_head_sync)
+        and a purge to the head (_purge_seat)."""
         self._seat_rm(slot.seq, 0, -1)
         if head.n_tokens > 0:
             self._llama._ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
         slot.n_tokens = head.n_tokens
         slot.static_len = head.n_tokens
         slot.input_ids = list(head.tokens)
-
-    def _install_head(self, slot: SeqSlot, head: PersonaHead) -> None:
-        """_fork_head, and the state of a seat that holds only that head."""
-        self._fork_head(slot, head)
         # has_media is about rows ABOVE the head (they cannot be replayed); a
         # head's own images stay below every rollback, window and snapshot.
         slot.has_media = False
@@ -2355,7 +2400,7 @@ class BatchedEngine:
         def _do() -> int:
             ctx = self._llama._ctx
             n_tokens = int(slot.n_tokens)
-            if self._hybrid:
+            if self.profile.restricted:
                 # A recurrent state cannot forget its middle; seq_add aborts the
                 # process on the GDN qwens. Same answer as a media seat.
                 self._refuse("window", slot)
@@ -2407,7 +2452,7 @@ class BatchedEngine:
         band = self._seq_map.flow_seqs
         if not len(band) or key in self._flow_pins:
             return
-        if getattr(self, "_hybrid", False):
+        if self.profile.restricted:
             # The pin is a PARTIAL copy [0, plen) -- accepted by llama.cpp on a
             # recurrent seq and silently wrong (the state holds the tail too).
             self._refuse("flow pin", s.slot)
@@ -2555,7 +2600,7 @@ class BatchedEngine:
         def _do() -> bool:
             ctx = self._llama._ctx
             hlen = head.n_tokens
-            if self._hybrid:
+            if self.profile.restricted:
                 # A front seq_rm is accepted on recurrent state and leaves it wrong.
                 self._refuse("head splice", slot)
                 return False
@@ -2604,7 +2649,8 @@ class BatchedEngine:
         the recurrent half refuses a cut through cells it already absorbed (False),
         and only a cache that now ends at pos - 1 counts as rewound."""
         ctx = self._llama._ctx
-        if self._hybrid and self._swa_window > 0:
+        window = self.profile.swa_window
+        if self.profile.restricted and window > 0:
             # A windowed cache gives a cell away as soon as it leaves its seq's
             # window (llama_kv_cache::find_slot: masked against seq_pos_max + 1),
             # to any seq, and accepts a cut below what it still holds silently
@@ -2621,10 +2667,10 @@ class BatchedEngine:
             last = int(ctx.memory_seq_pos_max(seq))
             if int(pos) <= last:
                 start = int(ctx.memory_seq_pos_min(seq))
-                if start > max(0, int(pos) - int(self._swa_window) + 1):
+                if start > max(0, int(pos) - int(window) + 1):
                     return False
         ok = self._seat_rm(seq, pos, -1)
-        if not self._hybrid:
+        if not self.profile.restricted:
             return True
         if ok is False:
             return False
@@ -2660,7 +2706,7 @@ class BatchedEngine:
         Hybrid: nothing above pos -> nothing to do; back to the persona head ->
         clear + re-fork it (whole-seq ops); anywhere else -> scrub, and the
         owner's refresh flag sends it to replay."""
-        if not self._hybrid:
+        if not self.profile.restricted:
             self._seat_rm(slot.seq, pos, -1)
             del slot.input_ids[pos:]
             slot.n_tokens = pos
@@ -2669,7 +2715,7 @@ class BatchedEngine:
             return
         head = self._persona_heads.get(slot.persona)
         if head is not None and pos == head.n_tokens == int(slot.static_len):
-            self._fork_head(slot, head)
+            self._install_head(slot, head)
             return
         self._scrub_seat(slot, f"purge to {pos} has no recurrent state to return to")
 
@@ -2716,20 +2762,9 @@ class BatchedEngine:
         # actually SUCCEEDED.
         return self._batch
 
-    def _family(self) -> str:
-        return getattr(self, "family", "") or getattr(
-            getattr(self._llama, "config", None), "family", ""
-        )
-
-    # The backend injects these two policy hooks at construction time (they
-    # read config.generation); defaults keep the engine testable standalone.
-    _repetition_guard_factory: Optional[Callable[[], Any]] = None
-    _long_cycle_enabled: bool = True
-    family: str = ""
-
     def _make_repetition_guard(self) -> Any:
-        if self._repetition_guard_factory is not None:
-            return self._repetition_guard_factory()
+        if self.options.repetition_guard is not None:
+            return self.options.repetition_guard()
         try:
             from inference.repetition import RepetitionGuard
 
@@ -2738,7 +2773,7 @@ class BatchedEngine:
             return None
 
     def _long_cycle_on(self) -> bool:
-        return self._long_cycle_enabled
+        return self.options.long_cycle_guard
 
     # -- health -----------------------------------------------------------
 
@@ -2865,14 +2900,15 @@ class BatchedEngine:
             "latch_heals": self.h_latch_heals,
             "unhealed_decode_failures": self.h_unhealed_decode_failures,
             "clear_refusals": self.h_clear_refusals,
-            "memory_profile": "hybrid" if self._hybrid else "full",
+            "memory_profile": "hybrid" if self.profile.restricted else "full",
+            "cache_strategy": self.profile.strategy,
             "hybrid_refusals": self.h_hybrid_refusals,
             "hybrid_scrubs": self.h_hybrid_scrubs,
-            "recurrent_state": self._has_recurrent_state(),
-            "swa_window": int(self._swa_window),
-            "rollback_ring": int(self._rs_ring),
+            "recurrent_state": self.profile.recurrent,
+            "swa_window": int(self.profile.swa_window),
+            "rollback_ring": int(self.profile.rs_ring),
             "draft_cut_refusals": self.h_draft_cut_refusals,
-            "draft_max_streams": self._spec_max_streams,
+            "draft_max_streams": self.options.spec_max_streams,
             "draft_scheme": (
                 list(self._spec_scheme) if self._spec_scheme is not None else None
             ),

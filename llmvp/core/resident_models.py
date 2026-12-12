@@ -94,6 +94,14 @@ _CPU_DEVICE = -1
 
 _GGML_LIB = None
 
+# The image encoder's compute buffer for a model whose config declares no
+# measured vision_first_request_bytes: what its first vision request allocates
+# on the projector's device beyond the projector and vision contexts the formula
+# prices. Muse's encoder took 1,256 MiB for a 3,185-token figure (2026-12-12,
+# CUDA0, ~/tmp/editing_pass/gpu/layer); this is that, rounded up. A guess for
+# any other model, which is why a measured figure in the config replaces it.
+UNMEASURED_ENCODER_BYTES = 1536 * 1024**2
+
 
 def wired_limit_bytes() -> int:
     """The GPU wired ceiling, from sysctl, else the documented default."""
@@ -237,7 +245,7 @@ def device_capacity_bytes(device: int = 0) -> int:
 
 def model_device(config: Any) -> int:
     """The GPU this config's weights and KV land on (``main_gpu``, else 0)."""
-    dev = getattr(config.model, "main_gpu", None)
+    dev = config.model.main_gpu
     return int(dev) if dev is not None else 0
 
 
@@ -250,10 +258,9 @@ def split_shares(config: Any) -> Optional[dict]:
     knowable in advance; total capacity stands in for it (equal cards split
     evenly either way).
     """
-    mode = str(getattr(config.model, "split_mode", "none") or "none").lower()
-    if mode == "none":
+    if (config.model.split_mode or "none") == "none":
         return None
-    ts = getattr(config.model, "tensor_split", None)
+    ts = config.model.tensor_split
     if ts:
         weights = [float(x) for x in ts]
     else:
@@ -270,7 +277,9 @@ def split_shares(config: Any) -> Optional[dict]:
 
 
 def footprint_by_device(config: Any) -> dict:
-    """Bytes this config will claim, keyed by the device that actually pays.
+    """Bytes this config will claim, keyed by the device that actually pays:
+    what loading it allocates and what its vision path allocates, as priced
+    (_priced_by_device).
 
     Weights and KV follow ``main_gpu`` — or, for a model split over several
     cards (``split_mode`` layer / tensor), spread in ``split_shares``
@@ -297,47 +306,56 @@ def footprint_by_device(config: Any) -> dict:
 
     On a single-GPU host every term keys to 0 and this is the old arithmetic.
     """
+    return _merge_devices(*_priced_by_device(config))
+
+
+def _priced_by_device(config: Any) -> tuple[dict, dict]:
+    """(what loading ``config`` allocates, what its vision path allocates),
+    each keyed by device, as priced: weights + text KV; projector + vision
+    contexts. The second is empty for a model without a projector. See
+    footprint_by_device for where each term is charged."""
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
     mcfg = config.model
     dev = model_device(config)
     shares = split_shares(config)
-    by_dev: dict = {}
+    load: dict = {}
+    vision: dict = {}
 
-    def charge(device: int, amount: int) -> None:
+    def charge(by_dev: dict, device: int, amount: int) -> None:
         by_dev[device] = by_dev.get(device, 0) + int(amount)
 
-    def place(amount: int) -> None:
+    def place(by_dev: dict, amount: int) -> None:
         """Weights and KV: the pinned card, or every card of a split."""
         if not shares:
-            charge(dev, amount)
+            charge(by_dev, dev, amount)
             return
         items = sorted(shares.items())
         left = int(amount)
         for i, (d, frac) in enumerate(items):
             part = left if i == len(items) - 1 else int(amount * frac)
-            charge(d, part)
+            charge(by_dev, d, part)
             left -= part
 
     # probe_verified_weights_bytes, when the config declares it, is a MEASURED
     # figure and beats the file-size upper bound.
-    verified = getattr(mcfg, "probe_verified_weights_bytes", None)
+    verified = mcfg.probe_verified_weights_bytes
     if verified:
-        place(int(verified))
+        place(load, int(verified))
     else:
         try:
-            place(LlamaCppBackend.weights_bytes_total(str(mcfg.path)))
+            place(load, LlamaCppBackend.weights_bytes_total(str(mcfg.path)))
         except OSError as exc:
             raise ValueError(f"cannot size weights at {mcfg.path}: {exc}") from exc
 
-    mmproj = getattr(mcfg, "mmproj_path", None)
+    mmproj = mcfg.mmproj_path
     if mmproj:
         # Counted SEPARATELY on purpose: weights_bytes_total deliberately
         # excludes a sibling mmproj-*.gguf, and probe_verified_weights_bytes
         # was measured without it too. Charged to the device the projector
         # will actually land on — see projector_device and the note above.
         try:
-            charge(projector_device(config), os.path.getsize(str(mmproj)))
+            charge(vision, projector_device(config), os.path.getsize(str(mmproj)))
         except OSError:
             log.warning("resident: mmproj %s unreadable — not counted", mmproj)
 
@@ -351,10 +369,8 @@ def footprint_by_device(config: Any) -> dict:
         # gemma-4-12b-3060 (sliding-window layers, measured 26,624 B/token) came
         # out at 42.5 GB on a 12 GB card, and the governor refused a 2.3 GB
         # secondary beside it (2026-10-16).
-        per_tok = kv_bytes_per_token(
-            str(mcfg.path), getattr(mcfg, "kv_bytes_per_token_measured", None)
-        )
-        place(per_tok * int(mcfg.n_ctx))
+        per_tok = kv_bytes_per_token(str(mcfg.path), mcfg.kv_bytes_per_token_measured)
+        place(load, per_tok * int(mcfg.n_ctx))
         # THE VISION POOL IS REAL KV and must be priced. Each pool member is a
         # private context of its own — paddle at vision_n_ctx 32768 x 4 is
         # 2.25 GB, which is larger than its weights and projector combined.
@@ -367,20 +383,60 @@ def footprint_by_device(config: Any) -> dict:
         # the projector does not: they are built from the primary's model with
         # ordinary context params, and only the mtmd projector escapes placement.
         if mmproj:
-            width = max(1, int(getattr(mcfg, "vision_pool_size", 1) or 1))
-            place(per_tok * int(getattr(mcfg, "vision_n_ctx", 8192) or 8192) * width)
+            width = max(1, mcfg.vision_pool_size or 1)
+            place(vision, per_tok * (mcfg.vision_n_ctx or 8192) * width)
     except Exception as exc:  # noqa: BLE001 — header shapes vary by arch
         raise ValueError(
             f"cannot compute KV geometry for {mcfg.name}: {exc} — "
             "declare kv_bytes_per_token_measured or run --probe-context"
         ) from exc
-    return by_dev
+    return load, vision
+
+
+def first_vision_by_device(config: Any) -> dict:
+    """What a model's first vision request allocates, keyed by device: the
+    config's measured ``vision_first_request_bytes``, else the projector and
+    vision contexts as priced plus UNMEASURED_ENCODER_BYTES for the image
+    encoder on the projector's device (host RAM for a CPU projector: no card
+    charge). Empty for a model without a projector. Lazy memory: a device's
+    free memory shows none of it until that request has run."""
+    mcfg = config.model
+    if not mcfg.mmproj_path:
+        return {}
+    measured = mcfg.vision_first_request_bytes
+    if measured is not None:
+        return {int(d): int(n) for d, n in measured.items()}
+    _, vision = _priced_by_device(config)
+    return _merge_devices(vision, _unmeasured_encoder(config))
+
+
+def _unmeasured_encoder(config: Any) -> dict:
+    """UNMEASURED_ENCODER_BYTES on the projector's device; nothing for a CPU
+    projector (its encoder runs in host RAM)."""
+    dev = projector_device(config)
+    return {} if dev == _CPU_DEVICE else {dev: UNMEASURED_ENCODER_BYTES}
+
+
+def need_by_device(config: Any) -> dict:
+    """What loading ``config`` and serving its first vision request allocate,
+    keyed by device: footprint_by_device with its priced vision part replaced
+    by first_vision_by_device (a measured figure, or the price plus the
+    encoder). The compute buffers loading reserves are not in it; the headroom
+    covers them (headroom_bytes)."""
+    mcfg = config.model
+    need = footprint_by_device(config)
+    if not mcfg.mmproj_path:
+        return need
+    if mcfg.vision_first_request_bytes is None:
+        return _merge_devices(need, _unmeasured_encoder(config))
+    _, priced_vision = _priced_by_device(config)
+    load = {d: n - priced_vision.get(d, 0) for d, n in need.items()}
+    return _merge_devices(load, first_vision_by_device(config))
 
 
 def projector_on_gpu(config: Any) -> bool:
     """Whether the mtmd projector is offloaded (config ``vision_projector_gpu``)."""
-    val = getattr(config.model, "vision_projector_gpu", None)
-    return True if val is None else bool(val)
+    return bool(config.model.vision_projector_gpu)
 
 
 def projector_device(config: Any) -> int:
@@ -394,7 +450,7 @@ def projector_device(config: Any) -> int:
     """
     if not projector_on_gpu(config):
         return _CPU_DEVICE
-    name = getattr(config.model, "vision_projector_device", None)
+    name = config.model.vision_projector_device
     if name:
         for dev in gpu_devices():
             if dev["name"] == str(name):
@@ -520,9 +576,25 @@ def _merge_devices(*maps: dict) -> dict:
 def admission_check(config: Any) -> tuple[bool, str, dict]:
     """May ``config`` be loaded alongside what is already hot?
 
-    Counts the PRIMARY too: it is the largest resident model in every
-    realistic deployment, and a governor that ignored it would admit a
-    second model into memory the primary already owns.
+    TWO CHECKS PER DEVICE, both must pass.
+
+    PRICED: what is hot (by footprint_by_device) plus what ``config`` will
+    claim, against the device's capacity less headroom. Counts the PRIMARY
+    too: it is the largest resident model in every realistic deployment, and a
+    governor that ignored it would admit a second model into memory the
+    primary already owns.
+
+    MEASURED (2026-12-12): what ``config`` needs (need_by_device: its load and
+    its first vision request) plus what every loaded model that has not served
+    a vision request yet still needs for its first (first_vision_by_device:
+    lazy, so free memory does not show it), plus headroom, against the
+    device's free memory NOW (gpu_devices: ggml_backend_dev_memory). The price
+    misses what nothing prices: compute buffers, a drafter, the CUDA context, a
+    projector that landed elsewhere, other processes. Measured on the 2x3090
+    box: muse at boot left CUDA0 3,370 MiB free where the price saw 4.7 GB;
+    after muse's first vision request 620 MiB, and ovis-ocr2 (2.3 GB priced)
+    passed the priced check and died in the loader with a CUDA OOM; loaded
+    first, it left too little for either model's first vision request.
 
     PER DEVICE, because memory is not one pool. This box has two 24 GB
     3090s (a 3090 + 12 GB 3060 until 2026-09-28); a model declares which it
@@ -535,7 +607,7 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
     from inference.backends import factory
 
     name = config.model.name
-    if str(getattr(config.model, "split_mode", "none") or "none").lower() != "none":
+    if (config.model.split_mode or "none") != "none":
         # A layer/tensor split spreads one model over every card, so there is no
         # single device to charge and the per-device question is malformed.
         # Refused rather than guessed: no config uses it, and silently
@@ -543,7 +615,7 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
         return (
             False,
             f"{name} declares split_mode "
-            f"{getattr(config.model, 'split_mode')!r}: the memory governor "
+            f"{config.model.split_mode!r}: the memory governor "
             f"can only size a model pinned to one device (split_mode: none). "
             f"Pin it, or load it as the primary where no admission runs.",
             {},
@@ -577,27 +649,41 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
         "perDevice": {},
     }
 
-    for dev, want in sorted(want_by_dev.items()):
+    try:
+        need_by_dev = need_by_device(config)
+        owed_by_dev, owers = _owed_first_vision(primary)
+    except ValueError as exc:
+        return False, str(exc), facts
+    devices = gpu_devices()
+    free_by_dev = {int(d["index"]): int(d["free_bytes"]) for d in devices}
+
+    for dev in sorted(set(want_by_dev) | set(need_by_dev)):
+        want = want_by_dev.get(dev, 0)
         if dev == _CPU_DEVICE:
             # Host RAM. Priced in the report so the figure reconciles, but not
             # gated: a CPU-offloaded projector competes with the page cache,
             # not with a card, and this governor exists to protect cards.
             facts["perDevice"]["cpu"] = {"requestedBytes": want}
             continue
+        label = devices[dev]["name"] if dev < len(devices) else f"device {dev}"
         capacity = device_capacity_bytes(dev)
         headroom = headroom_bytes(dev)
         budget = capacity - headroom
         used = used_by_dev.get(dev, 0)
+        need = need_by_dev.get(dev, 0)
+        owed = owed_by_dev.get(dev, 0)
+        free = free_by_dev.get(dev)
         facts["perDevice"][str(dev)] = {
             "capacityBytes": capacity,
             "headroomBytes": headroom,
             "budgetBytes": budget,
             "usedBytes": used,
             "requestedBytes": want,
+            "needBytes": need,
+            "owedBytes": owed,
+            "freeBytes": free,
         }
         if used + want > budget:
-            devices = gpu_devices()
-            label = devices[dev]["name"] if dev < len(devices) else f"device {dev}"
             return (
                 False,
                 (
@@ -611,7 +697,56 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
                 ),
                 facts,
             )
+        if free is None:
+            log.warning(
+                "resident: no free-memory reading for %s — admitting %s on the "
+                "priced check alone",
+                label,
+                name,
+            )
+            continue
+        if need + owed + headroom > free:
+            held = ", ".join(
+                f"{who} {amount / gb:.1f} GB" for who, amount in owers.get(dev, [])
+            )
+            return (
+                False,
+                (
+                    f"{name} needs {need / gb:.1f} GB on {label} (loading it "
+                    f"and its first vision request); {label} has "
+                    f"{free / gb:.1f} GB free now"
+                    + (
+                        f", {owed / gb:.1f} GB of which is held for the first "
+                        f"vision request of a model already loaded ({held})"
+                        if owed
+                        else ""
+                    )
+                    + f", and keeps {headroom / gb:.1f} GB of headroom. "
+                    f"Unload something on that device, lower its n_ctx or "
+                    f"vision_pool_size, or pin it elsewhere with main_gpu."
+                ),
+                facts,
+            )
     return True, "", facts
+
+
+def _owed_first_vision(primary: Any) -> tuple[dict, dict]:
+    """What the loaded models (``primary`` and every hot secondary) still need
+    for their first vision request, keyed by device, and who needs it
+    (``{device: [(name, bytes), ...]}``). A model that has served a vision
+    request owes nothing: its buffers exist, and free memory shows them."""
+    loaded = [primary] if primary is not None else []
+    loaded += [e.backend for e in _registry.entries.values()]
+    owed: dict = {}
+    owers: dict = {}
+    for backend in loaded:
+        first = first_vision_by_device(backend.config)
+        if not first or backend.vision_served:
+            continue
+        for dev, amount in first.items():
+            owed[dev] = owed.get(dev, 0) + int(amount)
+            owers.setdefault(dev, []).append((backend.config.model.name, int(amount)))
+    return owed, owers
 
 
 async def load(name: str) -> Any:
@@ -658,15 +793,20 @@ async def load(name: str) -> Any:
         # "77.5 GB budget free" was reported on a box whose largest pool is
         # 24 GB, and the load it green-lit killed the process.
         gb = 1024**3
-        where = ", ".join(
-            f"{'cpu' if k == 'cpu' else 'dev' + k} "
-            f"{v['requestedBytes'] / gb:.1f}GB"
-            + (
-                ""
-                if k == "cpu"
-                else f"/{(v['budgetBytes'] - v['usedBytes']) / gb:.1f}GB free"
+
+        def _device(k: str, v: dict) -> str:
+            if k == "cpu":
+                return f"cpu {v['requestedBytes'] / gb:.1f}GB"
+            free = v["freeBytes"]
+            return (
+                f"dev{k} {v['requestedBytes'] / gb:.1f}GB of "
+                f"{(v['budgetBytes'] - v['usedBytes']) / gb:.1f}GB priced free, "
+                f"{v['needBytes'] / gb:.1f}GB with its first vision request of "
+                + ("unread" if free is None else f"{free / gb:.1f}GB measured free")
             )
-            for k, v in sorted(facts.get("perDevice", {}).items())
+
+        where = ", ".join(
+            _device(k, v) for k, v in sorted(facts.get("perDevice", {}).items())
         )
         log.info(
             "🔥 resident load %s (%.1f GB est — %s)",

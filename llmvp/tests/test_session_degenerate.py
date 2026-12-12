@@ -18,6 +18,7 @@ import asyncio
 import pytest
 
 import core.session_manager as sm
+from core.config import GenerationConfig
 from core.session_manager import SessionManager, SessionState
 from inference.repetition import DegenerateGenerationError
 
@@ -87,6 +88,7 @@ class _FakeModel:
 
 class _FakeConfig:
     model = _FakeModel()
+    generation = GenerationConfig.model_construct()  # the schema's defaults
 
 
 @pytest.fixture(autouse=True)
@@ -258,12 +260,9 @@ def test_floored_deep_turn_completes_through_session_turn():
     The pure-function tests above never execute the logging branch —
     this drives the floor through session_turn itself."""
 
-    class _GenCfg:
-        session_temp_floor = 0.5
-        session_temp_floor_after_turn = None  # default 2
-
     class _FloorConfig(_FakeConfig):
-        generation = _GenCfg()
+        # session_temp_floor_after_turn unset: the third turn on
+        generation = GenerationConfig.model_construct(session_temp_floor=0.5)
 
     async def good_gen(**kwargs):
         yield "ok"

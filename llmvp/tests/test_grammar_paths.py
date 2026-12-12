@@ -20,8 +20,13 @@ GRAMMAR = 'root ::= "yes" | "no"'
 
 
 class _Backend:
-    capabilities = SimpleNamespace(manual_pooling=False)
     config = None
+
+    async def acquire_instance(self, persona=None):
+        return self  # the double is its own seat
+
+    async def release_instance(self, instance):
+        pass
 
     def __init__(self):
         self.calls: list = []

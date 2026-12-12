@@ -189,10 +189,11 @@ def test_a_call_written_before_the_mark_is_made(monkeypatch, before):
     text, calls, backend = _run(monkeypatch, "qwen38", [whole, "She heals 2."])
     assert calls == [("card_lookup", {"query": "Liliel"})]
     assert text == before + "She heals 2."
-    # What followed the mark was never read.
-    assert backend.read <= len(_pieces(before + CALL + "\n</think>")) + len(
-        _pieces("She heals 2.")
-    )
+    # Past the call only the wait for the turn's own end was read
+    # (inference._AFTER_CALL_CHUNKS), and none of it was sent (above).
+    assert backend.read <= len(_pieces(before + CALL)) + (
+        inference._AFTER_CALL_CHUNKS + 1
+    ) + len(_pieces("She heals 2."))
 
 
 def test_a_fenced_json_call_written_before_the_mark_is_made(monkeypatch):

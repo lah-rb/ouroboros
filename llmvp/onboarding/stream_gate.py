@@ -39,53 +39,46 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
     sys.path.insert(0, str(HERE.parent))
-from onboarding._gate import LLMVP, MAC, worker_env  # noqa: E402
+from onboarding._gate import (  # noqa: E402
+    LLMVP,
+    MAC,
+    PYTHON,
+    split_flags,
+    split_options,
+    worker_env,
+)
 
 # On the Mac (2026-12-09, dev/moe_stream/mac_port/README.md) the streaming tree is the e5cd6e34b port: there is no
 # two-card split, no O_DIRECT, and none of the CUDA-only paths.
 # One streaming tree on every machine since 2026-12-11 (the box's MiMo left the October tree, ~/build/moe_stream).
 TREE_BIN = Path.home() / "build" / "moe_stream_ds41" / "llama.cpp" / "build" / "bin"
-MODEL = (
-    Path.home()
-    / "models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf"
-    if MAC
-    else Path("/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf")
-)
 PROMPT = (
     "Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers. "
     "The mineral is most likely"
 )
-# the e16wd environment: step 13's loader, step 36's packing and guessing, step 39-43's batched waves
-ENV = {
-    "LLAMA_MOE_STREAM_READ_CHUNK_KB": "128", "LLAMA_MOE_STREAM_READ_THREADS": "32", "LLAMA_MOE_STREAM_OVERLAP": "1",
-    "LLAMA_MOE_STREAM_PINNED": "1", "LLAMA_MOE_STREAM_DIRECT_CHUNKED": "1", "GGML_META_PARALLEL_SET": "1",
-    "LLAMA_MOE_STREAM_RAM_CACHE_GB": "96",
-    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3", "LLAMA_MOE_STREAM_PREFETCH": "2",
-    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1", "LLAMA_MOE_STREAM_HINT_ONECOPY": "1", "LLAMA_MOE_STREAM_HINT_TOPK": "1",
-    "GGML_META_GRAPH_CACHE": "1",
-    "LLAMA_MOE_STREAM_SKIP_WAVES": "1", "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024", "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
-    "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1", "LLAMA_MOE_STREAM_WAVE_SUMK": "1", "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
-}  # fmt: skip
-if MAC:
-    # configs/mimo-v2.6-pro/mimo-v2.6-pro-mac.yaml's environment: buffered chunked reads, read-ahead and
-    # upload-ahead with their small pool. No packed experts, no waves knobs (CUDA code).
-    ENV = {
-        "LLAMA_MOE_STREAM_READ_CHUNK_KB": "1024", "LLAMA_MOE_STREAM_READ_THREADS": "16",
-        "LLAMA_MOE_STREAM_OVERLAP": "1", "LLAMA_MOE_STREAM_RAM_CACHE_GB": "4", "LLAMA_MOE_STREAM_PREFETCH": "2",
-        "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1", "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
-    }  # fmt: skip
+#: The production config each streamed model set measures: its GGUF, loader environment, split and bundle are
+#: read from it (core.config.load_named_config), so the gate measures what LLMVP serves on this machine.
+SET_CONFIGS = {"mimo-v2.6-pro": "mimo-v2.6-pro-mac" if MAC else "mimo-v2.6-pro"}
 
-#: name -> the model, its loader environment, whether its experts stream, its split, bundle and tool directory.
-#: "none" is the plain set: --model names the GGUF, the rest comes from the bundle.
-MODEL_SETS = {
-    "mimo-v2.6-pro": {
-        "model": MODEL,
-        "env": ENV,
+
+def _config_set(name: str) -> dict:
+    from core.config import load_named_config
+
+    m = load_named_config(name).model
+    return {
+        "model": Path(m.path),
+        "env": dict(m.ouro_env or {}),
         "stream": True,
-        "split": None if MAC else "tensor",
-        "bundle": "moe-stream-ds41",
+        "split": m.split_mode,
+        "bundle": m.ouro_bundle,
         "bin_dir": TREE_BIN,
-    },
+    }
+
+
+#: name -> the model, its loader environment, whether its experts stream, its split, bundle and tool directory
+#: (a streamed set's from its production config, SET_CONFIGS). "none" is the plain set: --model names the GGUF,
+#: the rest comes from the bundle.
+MODEL_SETS = {
     "none": {
         "model": None,
         "env": {},
@@ -96,30 +89,19 @@ MODEL_SETS = {
     },
 }
 
+
+def model_set(name: str) -> dict:
+    """The settings of model set `name`."""
+    return _config_set(SET_CONFIGS[name]) if name in SET_CONFIGS else MODEL_SETS[name]
+
+
 SPLITS = ("none", "layer", "tensor")
-
-
-def split_args(split) -> list:
-    """The tool's split flags; None passes none (the Mac: one device)."""
-    if split is None:
-        return []
-    return ["-sm", split] + (["-ts", "1,1"] if split == "tensor" else [])
-
-
-def split_options(split) -> dict:
-    """The same split as ouro model options."""
-    if split is None:
-        return {}
-    return {
-        "split_mode": split,
-        **({"tensor_split": [1.0, 1.0]} if split == "tensor" else {}),
-    }
 
 
 def resolve(a) -> argparse.Namespace:
     """Fill what the command line left to the model set: the GGUF, the environment, the split, the bundle and the
     tool directory (a plain set's tool directory comes from its bundle's manifest)."""
-    s = MODEL_SETS[a.model_set]
+    s = model_set(a.model_set)
     a.stream = bool(s["stream"])
     a.env = dict(s["env"])
     if a.packed and a.stream:
@@ -153,7 +135,7 @@ def tool_cmd(a) -> list:
     if a.stream:
         stream = ["--moe-stream-cache", f"{a.slots}s", "--moe-stream-io-threads", "8"]
         stream += [] if MAC else ["--moe-stream-direct"]
-    return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), "-ngl", "99", *split_args(a.split),
+    return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), "-ngl", "99", *split_flags(a.split),
             "-c", str(a.ctx), "-fa", "on", "-ub", str(a.ub), "-b", str(max(512, a.ub)), *stream,
             "-no-cnv", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-p", PROMPT]  # fmt: skip
 
@@ -240,7 +222,7 @@ def ouro(a) -> dict:
 
 def child_cmd(a) -> list:
     """The ouro side's own process (one bundle per process), with everything resolve() filled in."""
-    cmd = [sys.executable, __file__, "--which", "ouro", "--model-set", a.model_set, "--model", str(a.model),
+    cmd = [PYTHON, __file__, "--which", "ouro", "--model-set", a.model_set, "--model", str(a.model),
            "--n", str(a.n), "--slots", str(a.slots), "--ub", str(a.ub), "--ctx", str(a.ctx)]  # fmt: skip
     if a.packed:
         cmd += ["--packed", str(a.packed)]
@@ -258,7 +240,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--which", choices=["ref", "ouro", "both"], default="both")
     ap.add_argument(
         "--model-set",
-        choices=list(MODEL_SETS),
+        choices=[*SET_CONFIGS, *MODEL_SETS],
         default="mimo-v2.6-pro",
         help="the model and its run (default mimo-v2.6-pro, streamed); none = --model as a plain model",
     )

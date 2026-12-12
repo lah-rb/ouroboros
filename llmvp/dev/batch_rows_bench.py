@@ -59,21 +59,24 @@ def main() -> int:
     a = ap.parse_args()
 
     import ouro_llama
+    from inference.load_options import context_options, model_options
     from ouro_llama.compat import CompatBatch, OuroLlama
 
     sizes = parse_rows(a.rows)
     top = max(sizes)
+    settings = {
+        "n_ctx": max(4096, top * (a.prompt_tokens + a.steps + 8) * 2),
+        "n_batch": 512,
+        "n_ubatch": 512,
+        "kv_unified": True,
+        "n_gpu_layers": -1,
+    }
     llm = OuroLlama(
         a.model,
+        model_options(settings),
+        context_options(settings, n_seq_max=top + 1),
         bundle=a.bundle,
-        n_ctx=max(4096, top * (a.prompt_tokens + a.steps + 8) * 2),
-        n_batch=512,
-        n_ubatch=512,
-        n_seq_max=top + 1,
-        kv_unified=True,
-        n_gpu_layers=-1,
         seed=0,
-        verbose=False,
     )
     ctx = llm._ctx
     batch = CompatBatch(n_tokens=512, embd=0, n_seq_max=top + 1)

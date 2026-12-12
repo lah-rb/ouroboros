@@ -376,7 +376,7 @@ class TestCellsHeldOutsideTheSeatsAreCounted:
         eng = _engine_with(FakeCtx(decode_script=[0]), samplers={})
         eng._llama._n_ctx = POOL
         before = eng._free_cells(POOL)
-        eng.extra_occupancy_fn = lambda: 30_000
+        eng.options.extra_occupancy = lambda: 30_000
         assert eng._free_cells(POOL) == before - 30_000
 
     def test_media_cell_debt_counts_against_free_cells(self):
@@ -408,7 +408,7 @@ class TestCellsHeldOutsideTheSeatsAreCounted:
 
         eng = _engine_with(FakeCtx(decode_script=[0]), samplers={})
         eng._llama._n_ctx = POOL
-        eng.extra_occupancy_fn = boom
+        eng.options.extra_occupancy = boom
         assert eng._free_cells(POOL) > 0  # no exception escapes
 
     def test_band_pressure_queues_and_never_fails_the_caller(self):
@@ -421,7 +421,7 @@ class TestCellsHeldOutsideTheSeatsAreCounted:
             n_batch=2048,
         )
         eng._llama._n_ctx = POOL
-        eng.extra_occupancy_fn = lambda: 60_000
+        eng.options.extra_occupancy = lambda: 60_000
 
         req = _req("big", _prompt(4_000), max_tokens=2_048, slot=_seat(3))
         _got, verdict = eng._size_against_pool(req, POOL, 2)
@@ -537,7 +537,7 @@ class TestCellsASeatSharesWithASnapshotCountOnce:
         if shared:
             seat.shared_pins["m4_snapshot"] = 2219
         eng._seats = [seat]
-        eng.extra_occupancy_by_key_fn = lambda: {"m4_snapshot": 2219}
+        eng.options.extra_occupancy_by_key = lambda: {"m4_snapshot": 2219}
         req = _req("t", _prompt(17), max_tokens=160, slot=seat)
         return eng, seat, req
 
@@ -563,7 +563,7 @@ class TestCellsASeatSharesWithASnapshotCountOnce:
         # the pin's first 2047 cells ARE the head's -- only its 172 own count
         eng, seat, _ = self._paddle(shared=False)
         seat.pinned, seat.n_tokens, seat.persona = False, 2047, "default"
-        eng.extra_occupancy_by_key_fn = lambda: {
+        eng.options.extra_occupancy_by_key = lambda: {
             "m4_snapshot": {"cells": 2219, "static_len": 2047, "persona": "default"}
         }
         assert eng._snapshot_band_net() == 172
@@ -654,7 +654,7 @@ class TestASharedHeadIsCountedOnce:
             "default": PersonaHead(name="default", seq=seats, tokens=[1] * self.HEAD)
         }
         eng._seats = [self._seat(i) for i in range(seats)]
-        eng.count_shared_head_once = on
+        eng.options.count_shared_head_once = on
         return eng
 
     def _seat(self, seq, pinned=False, n_tokens=None):
@@ -742,7 +742,7 @@ class TestASharedHeadIsCountedOnce:
 
     def test_the_setting_is_off_unless_asked_for(self):
         from core.config import ResourcesConfig
-        from inference.batched_engine import BatchedEngine
+        from inference.batched_engine import EngineOptions
 
-        assert BatchedEngine.count_shared_head_once is False
+        assert EngineOptions().count_shared_head_once is False
         assert ResourcesConfig(cpu_threads=1).count_shared_head_once is False

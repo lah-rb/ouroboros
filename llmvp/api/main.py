@@ -240,6 +240,57 @@ def stop_background_server():
         return False
 
 
+def restart_background_server(purge: bool = True) -> int:
+    """`llmvp.py --restart`: a graceful --stop, a wait for the process to fully
+    exit, then --backend relaunched detached. A FULL process teardown clears
+    accumulated system/memory state the in-process refresh can't (the ~weights
+    + creep), for periodic maintenance or A/B-ing a restart against the
+    refresh. Needs no config: the relaunch loads it.
+
+    ``purge`` (off with --no-purge): flush the OS file cache before the
+    relaunch, so it is a COLD load. Without it the freed weights sit in the
+    page cache and the new process re-reads them straight back ("dump to cache
+    then jump right back") -- not a clean break. Best-effort; needs the scoped
+    NOPASSWD sudoers for /usr/sbin/purge."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    me = os.path.join(here, "llmvp.py")
+    subprocess.run([sys.executable, me, "--stop"], cwd=here)
+    for _ in range(45):  # wait until the api/main.py process is gone
+        if not subprocess.run(
+            ["pgrep", "-f", "api/main.py"], capture_output=True
+        ).stdout.strip():
+            break
+        time.sleep(2)
+    time.sleep(3)  # let the 61GB teardown settle so the relaunch is clean
+    if purge:
+        try:
+            r = subprocess.run(
+                ["sudo", "-n", "/usr/sbin/purge"], capture_output=True, timeout=180
+            )
+            print(
+                "🧹 purge:",
+                (
+                    "ok"
+                    if r.returncode == 0
+                    else f"skipped ({r.stderr.decode()[:60].strip()})"
+                ),
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"🧹 purge skipped: {e}")
+    logf = open("/tmp/llmvp_restart.log", "a")
+    subprocess.Popen(
+        [sys.executable, me, "--backend"],
+        cwd=here,
+        stdout=logf,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    print(
+        "🔄 --restart: stopped + backend relaunching (detached -> /tmp/llmvp_restart.log)"
+    )
+    return 0
+
+
 def run_server(host: str, port: int, log_level: str, skip_knowledge: bool = False):
     """
     Run the GraphQL API server.
@@ -466,49 +517,11 @@ def main():
     if args.log_training:
         from core.interaction_logger import enable_training_log_mode
 
-        # Family resolution order (most→least authoritative):
-        #   1. config.model.family — the runtime source of truth.
-        #      This is what the FSM labeler actually uses during
-        #      inference, so the capture tag should match it. Model
-        #      names change often (vendor releases a "v2", renames
-        #      a checkpoint, etc.); name-based heuristics drift but
-        #      the config is explicit.
-        #   2. Name heuristics — used only as a fallback when
-        #      config.model.family is missing or literally the
-        #      string "unknown". These provide a last-chance guess
-        #      but should never override an explicit config value.
-        #   3. "unknown" — final fallback; surfaced as a warning so
-        #      the operator knows the capture won't be family-tagged
-        #      correctly.
-        model_name = config.model.name if config else "unknown"
-        config_family = (config.model.family if config else "").strip()
-
-        if config_family and config_family != "unknown":
-            family = config_family
-        else:
-            name_lower = model_name.lower()
-            if "gpt-oss" in name_lower:
-                family = "gpt-oss"
-            elif "qwen" in name_lower:
-                family = "qwen3"
-            elif "devstral" in name_lower or "mistral" in name_lower:
-                family = "tekken"
-            elif "nemotron" in name_lower:
-                # Nemotron uses ChatML chat template with prefilled
-                # thinking (output stream contains </think> without
-                # a matching <think> opener; the opener is primed by
-                # the template). Same handling as qwen3.5.
-                family = "chatml"
-            else:
-                family = "unknown"
-                log.warning(
-                    "Training capture: could not determine family for "
-                    "model=%r (config.family=%r). Captures will be "
-                    "tagged 'unknown' and skipped by FSM fixture loaders. "
-                    "Set model.family explicitly in your LLMVP config.",
-                    model_name,
-                    config_family,
-                )
+        # The format family the FSM labels this model's output with: the
+        # config's (ModelConfig.family is required, and a family without a
+        # format yaml cannot boot).
+        model_name = config.model.name
+        family = config.model.family
 
         enable_training_log_mode(family, model_name)
         log.info(

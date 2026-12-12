@@ -22,6 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from conftest import schema_config  # noqa: E402
 from inference.think_shut import (  # noqa: E402
     ThinkShut,
     ThinkShutSampler,
@@ -280,7 +281,11 @@ def test_batched_params_builder_arms_custom_sampler():
 
 
 class _Backend:
-    capabilities = SimpleNamespace(manual_pooling=False)
+    async def acquire_instance(self, persona=None):
+        return self  # the double is its own seat
+
+    async def release_instance(self, instance):
+        pass
 
     def __init__(self):
         self.kwargs = []
@@ -304,9 +309,9 @@ def test_the_tool_loops_send_it_when_the_request_has_one(monkeypatch, payload, w
     from core import inference
 
     backend = _Backend()
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         tools=SimpleNamespace(enabled=True, max_iterations=3, call_format="markup"),
-        model=SimpleNamespace(family="qwen38", stream_context_limit=10**9),
+        model=SimpleNamespace(family="qwen38", n_ctx=10**9),
     )
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(

@@ -20,6 +20,7 @@ from concurrent.futures import Future
 
 import pytest
 
+from core.config import GenerationConfig, ModelConfig
 from inference.batched_engine import BatchedEngine, PersonaHead, SeqSlot
 from inference.vision_batched import (
     MediaChunk,
@@ -314,12 +315,12 @@ async def test_batched_failure_falls_back_to_the_private_path(monkeypatch):
         vision_image_roots = []
         vision_max_image_bytes = 1024
 
-    class _Gen:
-        max_tokens_default = 32
-        temperature_default = 0.0
+    _gen = GenerationConfig.model_construct(
+        max_tokens_default=32, temperature_default=0.0
+    )
 
     class _Backend:
-        config = type("C", (), {"model": _Cfg(), "generation": _Gen()})()
+        config = type("C", (), {"model": _Cfg(), "generation": _gen})()
 
     async def _gb(model=None):
         return _Backend()
@@ -519,7 +520,9 @@ def _vision_rig(monkeypatch, generate):
     monkeypatch.setattr(
         "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
     )
-    mcfg = SimpleNamespace(family="muse-glimmer", name="muse", vision_image_roots=[])
+    mcfg = ModelConfig.model_construct(
+        family="muse-glimmer", name="muse", vision_image_roots=[]
+    )
     msgs = [{"role": "user", "content": [
         {"type": "text", "text": "x"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},

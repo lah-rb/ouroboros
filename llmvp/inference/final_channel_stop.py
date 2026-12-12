@@ -19,33 +19,28 @@ to the token stream so generation ENDS at the answer instead of extraction
 merely discarding the ramble afterward. Analysis/commentary closes never stop; an
 empty final never stops (a truncated/empty final may precede the real one).
 
-Harmony-only. Other families keep their native ``gen_stop`` (``<|im_end|>``,
-``<end_of_turn>``, ``</s>``) which is a true response terminator with no
-history-form collision, so they need no dynamic stop.
+It runs for a family whose format sets ``traits.session_final_channel_stop``
+(Harmony; session_stop). Other families keep their native ``gen_stop``
+(``<|im_end|>``, ``<end_of_turn>``, ``</s>``), a true response terminator with
+no history-form collision, so they need no dynamic stop.
 """
 
 from __future__ import annotations
 
+from typing import Any, Optional
 
-# Byte markers (UTF-8). Matching on the cumulative byte accumulator's tail keeps
-# this whitespace-insensitive and split-token safe, exactly like the backend's
-# substring stop machinery.
-def _harmony_markers() -> tuple[bytes, bytes, bytes, bytes]:
-    """(channel, message, end, final) sourced from the harmony format
-    schema — the single declaration (formats/harmony.yaml) all structural
-    parsers share, so a template change cannot desync this detector."""
+
+def session_stop(family: str) -> Optional["FinalChannelStop"]:
+    """The detector a SESSION turn of `family` runs: one when its format's
+    traits set session_final_channel_stop, else None (no family: None)."""
+    if not family:
+        return None
     from formats.registry import get_renderer
 
-    s = get_renderer("harmony").s
+    schema = get_renderer(family).s
     return (
-        s.thinking.channel_token.encode("utf-8"),
-        s.tokens.msg_content.encode("utf-8"),
-        s.tokens.msg_close.encode("utf-8"),
-        s.thinking.content_channel.encode("utf-8"),
+        FinalChannelStop(schema) if schema.traits.session_final_channel_stop else None
     )
-
-
-_CHANNEL, _MESSAGE, _END, _FINAL = _harmony_markers()
 
 
 class FinalChannelStop:
@@ -57,7 +52,16 @@ class FinalChannelStop:
     cost is amortized O(bytes) across the turn — no re-scan of the whole buffer.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, schema: Any) -> None:
+        # Byte markers (UTF-8) from the format schema it guards -- the single
+        # declaration all structural parsers share, so a template change cannot
+        # desync this detector. Matching on the cumulative byte accumulator's
+        # tail keeps this whitespace-insensitive and split-token safe, exactly
+        # like the backend's substring stop machinery.
+        self._channel = schema.thinking.channel_token.encode("utf-8")
+        self._message = schema.tokens.msg_content.encode("utf-8")
+        self._end = schema.tokens.msg_close.encode("utf-8")
+        self._final = schema.thinking.content_channel.encode("utf-8")
         self._cursor = 0  # bytes consumed into channel-state tracking
         self._in_final = False  # inside a final-channel message body
         self._final_body_start = -1  # acc index where the final body began
@@ -76,27 +80,27 @@ class FinalChannelStop:
                 # can carry a `<|constrain|>` between the name and <|message|>,
                 # so we locate <|message|> and check the channel name lies
                 # between this <|channel|> and it, == "final".
-                ch = acc.find(_CHANNEL, self._cursor)
+                ch = acc.find(self._channel, self._cursor)
                 if ch < 0:
-                    self._cursor = max(self._cursor, n - len(_CHANNEL) + 1)
+                    self._cursor = max(self._cursor, n - len(self._channel) + 1)
                     break
-                msg = acc.find(_MESSAGE, ch + len(_CHANNEL))
+                msg = acc.find(self._message, ch + len(self._channel))
                 if msg < 0:
                     self._cursor = ch  # header incomplete — resume here later
                     break
-                header = acc[ch + len(_CHANNEL) : msg]
+                header = acc[ch + len(self._channel) : msg]
                 # The channel name is the leading token of the header; `final`
                 # must be present and no other channel name precede it.
-                if header.strip().split(b"<|")[0].strip() == _FINAL:
+                if header.strip().split(b"<|")[0].strip() == self._final:
                     self._in_final = True
-                    self._final_body_start = msg + len(_MESSAGE)
+                    self._final_body_start = msg + len(self._message)
                     self._cursor = self._final_body_start
                 else:
-                    self._cursor = msg + len(_MESSAGE)
+                    self._cursor = msg + len(self._message)
             else:
-                end = acc.find(_END, self._cursor)
+                end = acc.find(self._end, self._cursor)
                 if end < 0:
-                    self._cursor = max(self._cursor, n - len(_END) + 1)
+                    self._cursor = max(self._cursor, n - len(self._end) + 1)
                     break
                 body = acc[self._final_body_start : end]
                 if body.strip():  # non-empty final closed → terminate
@@ -104,5 +108,5 @@ class FinalChannelStop:
                     return True
                 # Empty final (e75): reopen search past this close.
                 self._in_final = False
-                self._cursor = end + len(_END)
+                self._cursor = end + len(self._end)
         return False

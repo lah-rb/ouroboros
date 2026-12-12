@@ -18,6 +18,7 @@ import pytest
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 from inference.repetition import DegenerateGenerationError
+from conftest import schema_config  # noqa: E402
 
 
 def make_backend(ready_timeout: float = 0.5) -> LlamaCppBackend:
@@ -25,8 +26,9 @@ def make_backend(ready_timeout: float = 0.5) -> LlamaCppBackend:
     config = SimpleNamespace(
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
+        model=SimpleNamespace(family=""),
     )
-    backend = LlamaCppBackend(config)
+    backend = LlamaCppBackend(schema_config(config))
     backend._ready_timeout_s = ready_timeout
     backend._ready_event.set()
     return backend

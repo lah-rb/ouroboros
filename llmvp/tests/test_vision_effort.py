@@ -23,6 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.config import GenerationConfig
+
 MUSE_BARE = (
     "<|start|>user<|message|>see <m><|eot|><|start|>assistant to=user<|message|>"
 )
@@ -126,14 +128,12 @@ def test_the_prompt_reads_the_one_resolution_it_is_handed():
 
 
 def _backend(mcfg, *, inst=None):
-    class _Gen:
-        max_tokens_default = 64
-        temperature_default = 0.0
-
     class _Backend:
         config = SimpleNamespace(
             model=mcfg,
-            generation=_Gen(),
+            generation=GenerationConfig.model_construct(
+                max_tokens_default=64, temperature_default=0.0
+            ),
             prompt=SimpleNamespace(persona_file="", tools_file=""),
         )
 

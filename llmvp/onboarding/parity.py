@@ -63,9 +63,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
     sys.path.insert(0, str(HERE.parent))
-from onboarding._gate import LLMVP, REPO, run_worker, vram, worker_env  # noqa: E402
+from onboarding._gate import (  # noqa: E402
+    LLMVP,
+    PYTHON,
+    REPO,
+    run_worker,
+    vram,
+    worker_env,
+)
 
-PYTHON = LLMVP / ".venv" / "bin" / "python"
 # a copy of dev/extraction_gate_calibration/evidence/ptal_probe.png (the record keeps its own)
 IMAGE = HERE / "assets" / "ptal_probe.png"
 
@@ -359,9 +365,7 @@ def worker(a) -> None:
             "gold": gold,
             "hit": isinstance(text, str) and gold in text,
         }
-        if getattr(
-            config.model, "mmproj_path", None
-        ):  # batched vision, or the dedicated private path
+        if config.model.mmproj_path:  # batched vision, or the dedicated private path
             img = Path(a.image) if a.image else IMAGE
             uri = "data:image/png;base64," + base64.b64encode(img.read_bytes()).decode()
             msgs = [
@@ -674,7 +678,7 @@ def main() -> None:
     for label, path in arms:
         rec = out / f"{label}.json"
         cmd = [
-            str(PYTHON),
+            PYTHON,
             "-u",
             __file__,
             "--worker",

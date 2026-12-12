@@ -21,10 +21,8 @@ import anyio
 
 from starlette.concurrency import run_in_threadpool
 
-from .base import BaseBackend, BackendCapabilities
 from inference import chaos
 from inference.head_graft import (
-    DEFAULT_WINDOW as GRAFT_DEFAULT_WINDOW,
     GraftPlan,
     build_grafted_head,
     plan_graft,
@@ -37,6 +35,8 @@ from inference.llama_compat import (
     soft_reset,
 )
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
+from inference.load_options import ROPE_FIELDS, context_options, model_options
+from inference.batched_engine import CacheProfile, EngineOptions
 from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import TokenPipeline, build_capture_meta
@@ -170,10 +170,9 @@ def _pool_cells(allocation: int, seq_window: int) -> int:
     return int(seq_window or allocation or 0)
 
 
-class LlamaCppBackend(BaseBackend):
+class LlamaCppBackend:
     """
-    Llama.cpp backend implementation, on the ouro_llama bindings (the
-    llama-cpp-python fork it also ran on went on 2026-12-11).
+    LLMVP's backend, on the ouro_llama bindings.
 
     One primary ``Llama`` instance loads the model weights and owns the
     ONE context the batched decode engine runs every seat on (ONE
@@ -182,6 +181,9 @@ class LlamaCppBackend(BaseBackend):
     vision contexts share the same weights. Hybrid/recurrent models run
     the restricted profile (model.hybrid_batched).
     """
+
+    #: The name the boot and shutdown logs give this backend.
+    backend_name = "llama_cpp"
 
     def __init__(self, config: Any):
         self._primary_instance: Any = None  # Owns the model weights
@@ -204,6 +206,11 @@ class LlamaCppBackend(BaseBackend):
         # closes every one explicitly.
         self._vision_instances: list = []
         self._vision_pool: Optional[asyncio.Queue] = None
+        # Set by core/inference.py run_vision_completion once this model has
+        # served a vision request: its lazy vision buffers (projector, encoder,
+        # vision contexts) exist from then on, and the memory governor stops
+        # holding memory free for them (core/resident_models.py).
+        self.vision_served = False
         self._tokenizer = None
         # Hybrid/recurrent model support
         self._is_hybrid = False
@@ -215,9 +222,7 @@ class LlamaCppBackend(BaseBackend):
         # (memory_seq_cp) onto SEQ_WORKING=0 per request instead of load_state'd from a
         # blob. _resident_active is set in initialize() after the can_shift gate (forced
         # off for pure-recurrent models, which lack memory_can_shift()).
-        self._resident_requested = bool(
-            getattr(getattr(config, "model", None), "resident_seq_cache", False)
-        )
+        self._resident_requested = config.model.resident_seq_cache
         self._resident_active = False
         # Whether the ARCH can host the resident cache, asked at load whether or
         # not we requested it. None = not yet asked / unaskable.
@@ -232,9 +237,7 @@ class LlamaCppBackend(BaseBackend):
         self._resident_static_len = 0
         # The stateless flow band's size (flow_kv_cache_max): each flow's
         # [static + flow head] pinned on a band seq of the batched seq map.
-        self._flow_hot_set = int(
-            getattr(getattr(config, "model", None), "flow_kv_cache_max", 8) or 8
-        )
+        self._flow_hot_set = config.model.flow_kv_cache_max or 8  # 0 reads as 8
         # Health/degradation counters (cumulative for the server's lifetime),
         # surfaced via get_health_status for long-run monitoring (the flow
         # cache's are the engine's). Runaway captures indicate generation
@@ -264,9 +267,7 @@ class LlamaCppBackend(BaseBackend):
         # Registry is backend-level (survives session end; refresh demotes hot →
         # cold in ONE place): key -> {dyn_tokens, static_len, turn_count,
         # created_at, resident}. Hot presence is per-instance (inst._snap_seqs).
-        self._snapshot_max = int(
-            getattr(getattr(config, "model", None), "session_snapshot_max", 2) or 0
-        )
+        self._snapshot_max = config.model.session_snapshot_max
         self._snap_registry: "OrderedDict[str, dict]" = OrderedDict()
         # Batched snapshot band: key -> snapshot seq id on the single context.
         self._batched_snap_seqs: Dict[str, int] = {}
@@ -289,8 +290,8 @@ class LlamaCppBackend(BaseBackend):
         # one extra head); keying by the text too retires the name lookups
         # whose mismatch was the 2026-08-03 gemma silent-off bug (see
         # _reasoning_head_source).
-        _model_cfg = getattr(config, "model", None)
-        _fam = getattr(_model_cfg, "family", "") or ""
+        _model_cfg = config.model
+        _fam = _model_cfg.family
         self._effort_schema = None
         try:
             from formats.registry import get_renderer as _get_renderer
@@ -352,7 +353,7 @@ class LlamaCppBackend(BaseBackend):
         # degrades to "no swap".
         self._reasoning_head_swap = (
             self._resident_requested
-            and bool(getattr(_model_cfg, "reasoning_head_swap", False))
+            and _model_cfg.reasoning_head_swap
             and _slot
             and len(_distinct_lines) > 1
         )
@@ -417,30 +418,21 @@ class LlamaCppBackend(BaseBackend):
         # stream submit). Mutated only on the event loop (core/inference);
         # read by the reaper sweep on the same loop.
         self._vision_installing: set = set()
-        self._refresh_interval = int(
-            getattr(getattr(config, "model", None), "context_refresh_interval", 75)
-            or 75
-        )
+        self._refresh_interval = config.model.context_refresh_interval or 75
         # Time-based backstop for the refresh loop. The request-count + idle gate alone
         # can starve under CONTINUOUS load: a long mission never goes idle, so the
         # opportunistic refresh waited ~665 requests / 1h40m for a gap and a run soured
         # in the meantime. This wall-clock cap fires the refresh even while busy (the
         # graceful drain just lets the in-flight generation finish — real work, not
         # overhead). Default 30 min.
-        self._refresh_seconds = int(
-            getattr(getattr(config, "model", None), "context_refresh_seconds", 1800)
-            or 1800
-        )
+        self._refresh_seconds = config.model.context_refresh_seconds or 1800
         # Drain window for refreshing under load (0 = legacy defer-while-busy,
         # which starves forever under continuous multi-mission load). When set,
         # the admission gate below closes, in-flight work gets drain_s to
         # finish, stragglers are force-cleared (sessions expire via their
         # normal listener path; streams retire retriable), then the context
         # rebuilds. See core/config.ModelConfig.context_refresh_drain_s.
-        self._refresh_drain_s = float(
-            getattr(getattr(config, "model", None), "context_refresh_drain_s", 0.0)
-            or 0.0
-        )
+        self._refresh_drain_s = float(config.model.context_refresh_drain_s)
         # Admission gate — cleared while a drain-refresh is in progress so
         # acquire_instance() waiters queue instead of keeping the pool busy.
         self._refresh_admission_gate: asyncio.Event = asyncio.Event()
@@ -455,10 +447,7 @@ class LlamaCppBackend(BaseBackend):
         # core/config.ModelConfig.context_refresh_quiet_s. The last request's
         # arrival and the last time the refresh loop saw the pool busy are
         # what "quiet" is measured from.
-        self._refresh_quiet_s = float(
-            getattr(getattr(config, "model", None), "context_refresh_quiet_s", 0.0)
-            or 0.0
-        )
+        self._refresh_quiet_s = float(config.model.context_refresh_quiet_s)
         self._last_request_monotonic: Optional[float] = None
         self._last_busy_monotonic: Optional[float] = None
         # Readiness gate — blocks acquire_instance() until initialize() completes
@@ -479,11 +468,8 @@ class LlamaCppBackend(BaseBackend):
         self._checked_out: int = 0
         self._drain_event: asyncio.Event = asyncio.Event()
         self._drain_event.set()  # Initially "drained" (no generations)
-        super().__init__(config)
-
-    @property
-    def backend_name(self) -> str:
-        return "llama_cpp"
+        self.config = config
+        log.info(f"🔧 Initializing {self.backend_name} backend")
 
     # ── Full-replay session KV: base, invariant, restore ───────────────
     #
@@ -530,63 +516,12 @@ class LlamaCppBackend(BaseBackend):
             lambda: self._engine.prepare_seat(instance, persona)
         ).result(timeout=30)
 
-    def _detect_capabilities(self) -> BackendCapabilities:
-        return BackendCapabilities(
-            streaming=True,
-            batching=False,
-            async_api=False,  # llama.cpp is sync-only
-            chat_template=True,
-            quantization=True,
-            gpu_acceleration=True,
-            manual_pooling=True,
-        )
-
-    # Map the human-readable flash_attn_type config to the llama.cpp enum.
-    # llama.cpp LLAMA_SPLIT_MODE_*: 0 NONE, 1 LAYER, 3 TENSOR. Mapped by NAME
-    # in config because a bare integer in YAML is unreviewable.
-    #
-    # ROW (2) is deliberately absent: the CUDA backend no longer provides split
-    # buffers, so a row-split load fails outright ("device CUDA0 does not support
-    # split buffers", measured 2026-09-28). TENSOR is llama.cpp's tensor
-    # parallelism, which replaces it. On 2x RTX 3090 with NVLink it decoded
-    # +48 % (qwen3.8-27B IQ4_XS) and +60 % (muse 30B) against one card, while
-    # LAYER only matched one card. LAYER's pipelined prefill won in
-    # llama-batched-bench, yet through this backend's unified pool TENSOR was
-    # 20-25 % faster on every muse shape (2026-09-29).
-    # ModelConfig validates the name, so an unknown mode never reaches here.
-    _SPLIT_MODES = {"none": 0, "layer": 1, "tensor": 3}
-
-    _FLASH_ATTN = {"auto": -1, "off": 0, "on": 1}
-
-    def _placement_kwargs(self) -> dict:
-        """DEVICE PLACEMENT kwargs for Llama(...). Passed only when the config
-        asks for them, so a single-GPU host and every existing config keep
-        llama.cpp's defaults byte for byte. `main_gpu` names the device; to pin
-        a model to it, `split_mode` must ALSO be "none", or a LAYER / TENSOR
-        split still spreads the model over every visible card and the pin
-        does nothing."""
-        placement: dict = {}
-        _main_gpu = getattr(self.config.model, "main_gpu", None)
-        if _main_gpu is not None:
-            placement["main_gpu"] = int(_main_gpu)
-        _split = getattr(self.config.model, "split_mode", None)
-        if _split is not None:
-            placement["split_mode"] = self._SPLIT_MODES[str(_split).lower()]
-        _tsplit = getattr(self.config.model, "tensor_split", None)
-        if _tsplit:
-            # Deterministic per-device proportions (see config.py): the
-            # free-VRAM-proportional default moves with whatever else is
-            # resident at load, which makes an OOM ladder unrepeatable.
-            placement["tensor_split"] = [float(x) for x in _tsplit]
-        return placement
-
-    def _stream_kwargs(self) -> dict:
-        """MoE expert streaming kwargs (ouro + a streaming bundle only; the config
-        refuses them otherwise), and the bundle loader's environment, which must be
-        in place before the model loads."""
+    def _apply_bundle_env(self) -> None:
+        """The bundle loader's environment (model.ouro_env, model.moe_stream_lean),
+        which must be in place before the model loads."""
         m = self.config.model
-        env = dict(getattr(m, "ouro_env", None) or {})
-        lean = getattr(m, "moe_stream_lean", None)
+        env = dict(m.ouro_env or {})
+        lean = m.moe_stream_lean
         if lean is not None:  # NOT exact: see core/config.py moe_stream_lean
             env["LLAMA_MOE_STREAM_ROUTE_LEAN"] = env[
                 "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN"
@@ -597,32 +532,33 @@ class LlamaCppBackend(BaseBackend):
                 "🌊 bundle environment: %s",
                 " ".join(f"{k}={v}" for k, v in env.items()),
             )
-        if not getattr(m, "moe_stream", False):
-            return {}
-        out: dict = {"moe_stream": True}
-        if getattr(m, "moe_stream_slots", None):
-            out["moe_stream_slots"] = int(m.moe_stream_slots)
-        if getattr(m, "moe_stream_io_threads", None):
-            out["moe_stream_io_threads"] = int(m.moe_stream_io_threads)
-        if getattr(m, "moe_stream_direct", False):
-            out["moe_stream_direct"] = True
-        return out
+
+    def _load_options(self) -> Tuple[dict, dict]:
+        """(model options, context options) the primary loads with: the
+        config's model section through inference/load_options.py, with the
+        batched layout's n_seq_max (W working seats + persona heads +
+        reasoning heads, inference/batched_engine.plan_seq_map), the decode
+        threads and the recurrent rollback ring (_rs_ring)."""
+        m = self.config.model
+        self._log_rope_settings()
+        return model_options(m), context_options(
+            m,
+            n_seq_max=self._batched_seq_map().n_seq_max,
+            n_threads=self.config.resources.cpu_threads,
+            n_rs_seq=self._rs_ring(),
+        )
 
     def _create_primary_instance(self) -> Any:
         """Create the primary Llama instance that owns the model weights."""
         from inference.llama_compat import llama_class
 
         Llama = llama_class()
-
-        placement = self._placement_kwargs()
-        placement.update(self._stream_kwargs())
+        self._apply_bundle_env()
 
         # model.kv_rows: llama.cpp reads the switch from the environment when
         # it makes a context, so it is set here, before the first one.
-        asked = getattr(self.config.model, "kv_rows", None)
-        if not apply_kv_rows(asked) and bool(
-            getattr(self.config.model, "kv_unified", False)
-        ):
+        asked = self.config.model.kv_rows
+        if not apply_kv_rows(asked) and self.config.model.kv_unified:
             source = (
                 "model.kv_rows"
                 if asked is False
@@ -644,50 +580,18 @@ class LlamaCppBackend(BaseBackend):
                 )
 
         # model.kv_overrides: GGUF metadata over the file's own (config.py).
-        overrides = getattr(self.config.model, "kv_overrides", None)
+        overrides = self.config.model.kv_overrides
         if overrides:
-            placement["kv_overrides"] = dict(overrides)
             log.info("🔧 GGUF metadata overridden: %s", dict(overrides))
 
+        model_opts, context_opts = self._load_options()
         return Llama(
-            model_path=str(self.config.model.path),
-            n_ctx=self.config.model.n_ctx,
-            n_gpu_layers=self.config.model.n_gpu_layers,
-            **placement,
-            # flash_attn (bool) was a silent no-op; flash_attn_type is the real param
-            # (-1 AUTO / 0 OFF / 1 ON). Default "auto" == the prior effective behavior.
-            flash_attn_type=self._FLASH_ATTN.get(
-                str(getattr(self.config.model, "flash_attn_type", "auto")).lower(), -1
-            ),
-            # Retain full KV for SWA layers so save_state/flow_kv_cache is sound on
-            # sliding-window models (gpt-oss); kv_unified bounds the memory cost.
-            swa_full=bool(getattr(self.config.model, "swa_full", False)),
-            kv_unified=bool(getattr(self.config.model, "kv_unified", False)),
-            # The batched layout: W working seats + persona heads + reasoning
-            # heads (see inference/batched_engine.plan_seq_map).
-            n_seq_max=self._batched_seq_map().n_seq_max,
+            str(self.config.model.path),
+            model_opts,
+            context_opts,
             seed=self.config.model.seed,
             verbose=self.config.model.verbose,
-            n_threads=self.config.resources.cpu_threads,
-            # batch_size was a silent no-op; n_batch is the real param (the prior
-            # effective value was the 2048 default).
-            n_batch=int(getattr(self.config.model, "n_batch", 2048) or 2048),
-            # n_ubatch only when a config sets it (model.n_ubatch: the non-causal
-            # vision lever); unset keeps the binding's default, byte for byte.
-            **(
-                {"n_ubatch": int(self.config.model.n_ubatch)}
-                if getattr(self.config.model, "n_ubatch", None)
-                else {}
-            ),
-            # (No draft_model: the n-gram draft went with pool mode, 2026-12-11.
-            # No ctx_checkpoints: the fork's hybrid checkpoint FIFO, always 0
-            # here, went with the fork on 2026-12-11.)
-            # RoPE/YaRN overrides — omitted entirely unless a config sets them,
-            # so the default path is byte-identical to before this existed.
-            **self._rope_kwargs(),
-            # The recurrent rollback ring: only for a hybrid model with a
-            # drafter (see _rs_ring), omitted otherwise.
-            **self._ring_kwargs(),
+            kv_overrides=dict(overrides) if overrides else None,
         )
 
     def _rs_ring(self) -> int:
@@ -702,51 +606,29 @@ class LlamaCppBackend(BaseBackend):
         (dev/rs_rollback_probe.py). One more than n_max, so that the whole
         block can go back when the step's decode has to be undone."""
         m = self.config.model
-        if not getattr(m, "hybrid_batched", False):
+        if not m.hybrid_batched:
             return 0
-        if getattr(m, "speculative_type", None) != "dflash":
+        if m.speculative_type != "dflash":
             return 0
-        return int(getattr(m, "speculative_n_max", 3) or 3) + 1
+        return int(m.speculative_n_max) + 1
 
-    def _ring_kwargs(self) -> dict:
-        n = self._rs_ring()
-        return {"n_rs_seq": n} if n > 0 else {}
-
-    # RoPE/YaRN params llama.cpp accepts. Each maps a config field of the same
-    # name to the Llama() kwarg; unset (None) means "don't pass it", which
-    # leaves llama.cpp's own resolution — GGUF metadata plus its defaults —
-    # exactly as it was.
-    _ROPE_FIELDS = (
-        "rope_scaling_type",
-        "rope_freq_base",
-        "rope_freq_scale",
-        "yarn_ext_factor",
-        "yarn_attn_factor",
-        "yarn_beta_fast",
-        "yarn_beta_slow",
-        "yarn_orig_ctx",
-    )
-
-    def _rope_kwargs(self) -> dict:
-        """Explicit RoPE/YaRN overrides, and a record of what is in force.
+    def _log_rope_settings(self) -> None:
+        """Say which RoPE/YaRN settings the config overrides.
 
         WHY THIS EXISTS. Laguna's GGUF declares
         ``rope.scaling.yarn_attn_factor = 1.4852`` while poolside's own guidance
-        is 1.0, and llama-cpp-python's default is also 1.0 — so which value the
-        model actually ran under was not merely unset, it was UNOBSERVABLE: we
-        never passed the parameter and nothing logged the resolved value. The
-        same GGUF asks for a 128x YaRN stretch (8192 -> 1M) that we never use at
-        our working contexts.
-
-        Both halves are fixed here: the params become settable, and the ones the
-        GGUF declares are logged at load whether or not we override them, so the
-        question "what is attn_factor right now" always has an answer.
+        is 1.0 -- which value the model actually ran under was UNOBSERVABLE: the
+        parameter was never set and nothing logged the resolved value. The same
+        GGUF asks for a 128x YaRN stretch (8192 -> 1M) that we never use at our
+        working contexts. The settings are config fields
+        (inference/load_options.ROPE_FIELDS; unset, each loads with the
+        binding's fixed default), and every load says which ones are set.
         """
-        out: dict = {}
-        for field in self._ROPE_FIELDS:
-            val = getattr(self.config.model, field, None)
-            if val is not None:
-                out[field] = val
+        out = {
+            field: getattr(self.config.model, field)
+            for field in ROPE_FIELDS
+            if getattr(self.config.model, field) is not None
+        }
         if out:
             log.info(
                 "🧭 RoPE/YaRN overrides: %s",
@@ -757,7 +639,6 @@ class LlamaCppBackend(BaseBackend):
                 "🧭 RoPE/YaRN: no overrides — llama.cpp resolves from GGUF "
                 "metadata and its own defaults"
             )
-        return out
 
     def _refuse_second_context_on_tensor_split(self, what: str) -> None:
         """Raise before llama.cpp aborts the whole process.
@@ -771,8 +652,7 @@ class LlamaCppBackend(BaseBackend):
         failed request. Rebuilds are unaffected: they close the old context
         before creating the new one.
         """
-        mode = str(getattr(self.config.model, "split_mode", "none") or "none")
-        if mode.lower() == "tensor":
+        if self.config.model.split_mode == "tensor":
             raise RuntimeError(
                 f"{self.config.model.name}: cannot build {what} — split_mode "
                 f"'tensor' holds one llama context per model (llama.cpp aborts "
@@ -803,7 +683,7 @@ class LlamaCppBackend(BaseBackend):
         self._refuse_second_context_on_tensor_split("a vision context")
 
         mcfg = self.config.model
-        n_ctx = int(getattr(mcfg, "vision_n_ctx", 8192) or 8192)
+        n_ctx = mcfg.vision_n_ctx or 8192
         return self._create_vision_instance_ouro(primary, n_ctx)
 
     def _create_vision_instance_ouro(self, primary: Any, n_ctx: int) -> Any:
@@ -820,9 +700,9 @@ class LlamaCppBackend(BaseBackend):
         inst._persona_n_ctx = None
         enc = MtmdEncoder(
             str(mcfg.mmproj_path),
-            projector_device=getattr(mcfg, "vision_projector_device", None),
-            use_gpu=bool(getattr(mcfg, "vision_projector_gpu", True)),
-            image_max_tokens=getattr(mcfg, "vision_image_max_tokens", None),
+            projector_device=mcfg.vision_projector_device,
+            use_gpu=bool(mcfg.vision_projector_gpu),
+            image_max_tokens=mcfg.vision_image_max_tokens,
         )
         enc.ensure(inst._model)
         inst._private_mtmd = enc
@@ -843,7 +723,7 @@ class LlamaCppBackend(BaseBackend):
         """
         if self._vision_pool is not None:
             return
-        if not getattr(self.config.model, "mmproj_path", None):
+        if not self.config.model.mmproj_path:
             raise RuntimeError(
                 "vision is not configured: set model.mmproj_path for "
                 f"{self.config.model.name!r}"
@@ -852,7 +732,7 @@ class LlamaCppBackend(BaseBackend):
         async with self._spawn_lock:
             if self._vision_pool is not None:  # re-check under the lock
                 return
-            width = max(1, int(getattr(self.config.model, "vision_pool_size", 1) or 1))
+            width = max(1, self.config.model.vision_pool_size or 1)
             pool: asyncio.Queue = asyncio.Queue()
             built: list = []
             async with self.generation_guard():
@@ -865,7 +745,7 @@ class LlamaCppBackend(BaseBackend):
             log.info(
                 "👁️  vision pool ready: %d context(s) @ n_ctx %d",
                 width,
-                int(getattr(self.config.model, "vision_n_ctx", 8192) or 8192),
+                self.config.model.vision_n_ctx or 8192,
             )
 
     @contextlib.asynccontextmanager
@@ -928,11 +808,11 @@ class LlamaCppBackend(BaseBackend):
         if self._batched_map is None:
             from inference.batched_engine import plan_seq_map
 
-            persona_names = sorted(getattr(self.config, "personas", {}) or {})
+            persona_names = sorted(self.config.personas)
             # HYBRID BATCHED: no snapshot, flow or reasoning band. Their features
             # are resident-only (forced off for this profile) and every reserved
             # seq costs a whole recurrent state (50-80 MB) in the context.
-            hybrid = bool(getattr(self.config.model, "hybrid_batched", False))
+            hybrid = self.config.model.hybrid_batched
             reserve = self._swa_reserve_ids(persona_names) if hybrid else 0
             self._batched_map = plan_seq_map(
                 self._pool_size,
@@ -948,7 +828,7 @@ class LlamaCppBackend(BaseBackend):
                 # kv_unified (a batched requirement) the band divides nothing.
                 flow_slots=(
                     self._flow_hot_set
-                    if getattr(self.config.model, "flow_kv_cache", False) and not hybrid
+                    if self.config.model.flow_kv_cache and not hybrid
                     else 0
                 ),
                 swa_reserve=reserve,
@@ -1003,7 +883,7 @@ class LlamaCppBackend(BaseBackend):
         """Window-reserve ids (SeqMap.swa_reserve) for a windowed sliding-window
         model on the restricted profile; 0 otherwise. Sized from the pinned
         heads' lengths, checked again when they are pinned."""
-        if bool(getattr(self.config.model, "swa_full", False)):
+        if self.config.model.swa_full:
             return 0
         n_swa = self._header_n_swa()
         if n_swa <= 0:
@@ -1047,7 +927,7 @@ class LlamaCppBackend(BaseBackend):
         seq_map = self._batched_seq_map()
 
         heads: Dict[str, PersonaHead] = {}
-        if bool(getattr(self.config.model, "vision_batched", False)):
+        if self.config.model.vision_batched:
             # BATCHED VISION: a synthetic persona with an EMPTY head.
             # prepare_seat skips the memory_seq_cp entirely when a head
             # holds zero tokens, so no band seq is consumed (seq=-1 is
@@ -1222,8 +1102,8 @@ class LlamaCppBackend(BaseBackend):
             mcfg = self.config.model
             enc = MtmdEncoder(
                 str(mcfg.mmproj_path),
-                projector_device=getattr(mcfg, "vision_projector_device", None),
-                use_gpu=bool(getattr(mcfg, "vision_projector_gpu", True)),
+                projector_device=mcfg.vision_projector_device,
+                use_gpu=bool(mcfg.vision_projector_gpu),
                 image_max_tokens=self.config.knowledge.image_max_tokens,
             )
             self._head_encoder = enc
@@ -1233,7 +1113,7 @@ class LlamaCppBackend(BaseBackend):
         """The DFlash drafter, or None (plain decoding). A drafter that fails
         to load never takes the server down with it: the engine serves plain."""
         mcfg = self.config.model
-        if getattr(mcfg, "speculative_type", None) != "dflash":
+        if mcfg.speculative_type != "dflash":
             return None
         try:
             from inference.speculative_dflash import DFlashDrafter
@@ -1241,11 +1121,9 @@ class LlamaCppBackend(BaseBackend):
             return DFlashDrafter(
                 primary,
                 str(mcfg.speculative_draft_model),
-                n_max=int(getattr(mcfg, "speculative_n_max", 3) or 3),
-                cache_type=str(
-                    getattr(mcfg, "speculative_draft_cache_type", "q8_0") or "q8_0"
-                ),
-                kv_overrides=getattr(mcfg, "speculative_draft_kv_overrides", None),
+                n_max=mcfg.speculative_n_max,
+                cache_type=mcfg.speculative_draft_cache_type or "q8_0",
+                kv_overrides=mcfg.speculative_draft_kv_overrides,
             )
         except Exception:  # noqa: BLE001
             log.exception(
@@ -1362,6 +1240,50 @@ class LlamaCppBackend(BaseBackend):
             space_tokens=space,
         )
 
+    def _cache_profile(self, primary: Any) -> CacheProfile:
+        """What the engine may do to the cache (CacheProfile), from the config's
+        strategy (model.hybrid_batched: the restricted profile) and what the
+        loaded model said (_is_hybrid, _swa_window), with the rollback ring the
+        context granted."""
+        ring = 0
+        asked = self._rs_ring()
+        if asked and not self._is_hybrid:
+            # The restricted profile without recurrent state (a sliding-window
+            # model on windowed caches): rejected draft rows are plain
+            # attention cells, cut inside the window and checked there
+            # (BatchedEngine._rewind_seq).
+            log.info(
+                "🪟 drafter on windowed caches: no recurrent state, so no rollback "
+                "ring -- each cut of rejected rows is checked against the window "
+                "(%d) the sequence still holds",
+                self._swa_window,
+            )
+        elif asked:
+            # The ring the context actually has: llama.cpp clamps it to 0 on an
+            # architecture whose recurrent state cannot be rolled back (and an
+            # unaskable ring reads as none).
+            ring = primary._ctx.n_rs_seq()
+            if ring >= asked:
+                log.info(
+                    "🪢 recurrent rollback ring: %d snapshots a sequence "
+                    "(n_rs_seq), for the drafter's rejected rows",
+                    ring,
+                )
+            else:
+                log.warning(
+                    "🪢 recurrent rollback ring: asked for %d, the context has %d "
+                    "-- this architecture's recurrent state cannot be rolled "
+                    "back, so the drafter will not draft",
+                    asked,
+                    ring,
+                )
+        return CacheProfile(
+            restricted=self.config.model.hybrid_batched,
+            recurrent=bool(self._is_hybrid),
+            swa_window=self._swa_window,
+            rs_ring=ring,
+        )
+
     def _warm_batched(self) -> None:
         """Warm the batched context: pin every persona's static head on its
         band seq, create the working seats, and start the decode engine.
@@ -1381,7 +1303,7 @@ class LlamaCppBackend(BaseBackend):
         _flow_slots = len(seq_map.flow_seqs)
         if _flow_slots:
             log.info("flow band ACTIVE in batched mode (%d slots)", _flow_slots)
-        elif getattr(self.config.model, "flow_kv_cache", False):
+        elif self.config.model.flow_kv_cache:
             log.warning(
                 "⚠️ flow_kv_cache is ON but the batched seq map allocated NO "
                 "flow slots — the stateless flow cache is inert this boot"
@@ -1397,47 +1319,50 @@ class LlamaCppBackend(BaseBackend):
         ]
 
         gen_cfg = self.config.generation
-        capture_dir = getattr(getattr(self.config, "logging", None), "directory", None)
+        resources = self.config.resources
+        scheme = self.config.model.speculative_scheme
+        if scheme is not None and self._spec is not None:
+            # Clamped to the drafter's own n_max (a DFlash block holds at most
+            # block_size - 1 drafts), which may be below the config's.
+            scheme = [min(int(k), int(self._spec.n_max)) for k in scheme]
+        else:
+            scheme = None
         engine = BatchedEngine(
             primary,
             seq_map,
-            n_batch=int(getattr(self.config.model, "n_batch", 2048) or 2048),
-            prefill_chunk=getattr(self.config.resources, "batched_prefill_chunk", None),
+            n_batch=self.config.model.n_batch,
+            prefill_chunk=resources.batched_prefill_chunk,
             persona_heads=heads,
-            capture_dir=str(capture_dir or "./logs"),
+            reasoning_heads=reasoning_heads,
+            capture_dir=str(self.config.logging.directory),
             seats=self._engine_seats,
             rebuild_fn=self._rebuild_batched_context,
-            memory_profile=(
-                "hybrid"
-                if getattr(self.config.model, "hybrid_batched", False)
-                else "full"
+            profile=self._cache_profile(primary),
+            drafter=self._spec,
+            options=EngineOptions(
+                family=self.config.model.family,
+                count_shared_head_once=resources.count_shared_head_once,
+                long_cycle_guard=gen_cfg.long_cycle_guard_enabled is not False,
+                repetition_guard=self._repetition_guard,
+                spec_max_streams=self.config.model.speculative_max_streams,
+                draft_scheme=scheme,
+                on_unservable=self._declare_unservable,
+                # Cells the engine cannot see: the snapshot band lives in the
+                # backend's registry, and under kv_unified those pins are free
+                # until their source seat is cleared -- then they are not.
+                # Admission over-reported free cells by exactly this amount
+                # before 2026-08-25. Per pin, so cells a seat shares with a pin
+                # count once (2026-12-01).
+                extra_occupancy=self._batched_band_occupancy,
+                extra_occupancy_by_key=self._batched_band_by_key,
             ),
         )
-        engine.family = self.config.model.family
-        engine.count_shared_head_once = bool(
-            getattr(self.config.resources, "count_shared_head_once", False)
-        )
-        if engine.count_shared_head_once:
+        if engine.options.count_shared_head_once:
             log.info(
                 "🧮 pool accounting: a seat's fork of a pinned head is counted "
                 "ONCE, with the head (resources.count_shared_head_once)"
             )
-        engine._long_cycle_enabled = gen_cfg.long_cycle_guard_enabled is not False
-        engine._repetition_guard_factory = self._repetition_guard
-        engine.on_unservable = self._declare_unservable
-        engine._reasoning_heads = reasoning_heads
-        engine._spec = self._spec
-        # windowed sliding-window caches (0 = none): the rewind checks the window
-        engine._swa_window = int(getattr(self, "_swa_window", 0) or 0)
-        engine._spec_max_streams = getattr(
-            self.config.model, "speculative_max_streams", None
-        )
-        scheme = getattr(self.config.model, "speculative_scheme", None)
-        if scheme is not None and self._spec is not None:
-            # Clamped to the drafter's own n_max (a DFlash block holds at most
-            # block_size - 1 drafts), which may be below the config's.
-            n = int(self._spec.n_max)
-            engine.set_draft_scheme([min(int(k), n) for k in scheme])
+        if scheme is not None:
             log.info(
                 "🚀 drafting by load: %s drafts a stream for 1 .. %d streams "
                 "writing, plainly from %d",
@@ -1445,46 +1370,6 @@ class LlamaCppBackend(BaseBackend):
                 len(scheme),
                 len(scheme) + 1,
             )
-        # The restricted profile without recurrent state (a sliding-window model
-        # on windowed caches): rejected draft rows are plain attention cells, cut
-        # inside the window and checked there (BatchedEngine._rewind_seq).
-        engine._recurrent = bool(self._is_hybrid)
-        asked = self._rs_ring()
-        if asked and not self._is_hybrid:
-            log.info(
-                "🪟 drafter on windowed caches: no recurrent state, so no rollback "
-                "ring -- each cut of rejected rows is checked against the window "
-                "(%d) the sequence still holds",
-                int(getattr(self, "_swa_window", 0) or 0),
-            )
-        elif asked:
-            # The ring the context actually has: llama.cpp clamps it to 0 on an
-            # architecture whose recurrent state cannot be rolled back (and an
-            # unaskable ring reads as none).
-            engine._rs_ring = primary._ctx.n_rs_seq()
-            if engine._rs_ring >= asked:
-                log.info(
-                    "🪢 recurrent rollback ring: %d snapshots a sequence "
-                    "(n_rs_seq), for the drafter's rejected rows",
-                    engine._rs_ring,
-                )
-            else:
-                log.warning(
-                    "🪢 recurrent rollback ring: asked for %d, the context has %d "
-                    "-- this architecture's recurrent state cannot be rolled "
-                    "back, so the drafter will not draft",
-                    asked,
-                    engine._rs_ring,
-                )
-        # Cells the engine cannot see: the snapshot band lives in the backend's
-        # registry, and under kv_unified those pins are free until their source
-        # seat is cleared — then they are not. Admission over-reported free
-        # cells by exactly this amount before 2026-08-25.
-        engine.extra_occupancy_fn = self._batched_band_occupancy
-        # per pin, so cells a seat shares with a pin count once (2026-12-01)
-        engine.extra_occupancy_by_key_fn = self._batched_band_by_key
-        for seat in self._engine_seats:
-            seat._engine_ref = engine
         engine.start()
         self._engine = engine
 
@@ -1982,7 +1867,7 @@ class LlamaCppBackend(BaseBackend):
 
     def _declare_unservable(self, unhealed: int) -> None:
         """Stop serving when rebuilding the context stops helping: the engine's
-        hook (BatchedEngine.on_unservable), called once its heal-then-fail-again
+        hook (EngineOptions.on_unservable), called once its heal-then-fail-again
         count reaches inference.batched_engine.UNHEALED_LIMIT. The engine has
         parked itself; this stops the process.
 
@@ -2010,9 +1895,7 @@ class LlamaCppBackend(BaseBackend):
             "model; raising kv_preflight_gb is how the guard gets bypassed, "
             "not how the load is made to fit.",
             unhealed,
-            getattr(getattr(self, "config", None), "model", None)
-            and getattr(self.config.model, "name", "the model")
-            or "the model",
+            self.config.model.name,
         )
         try:
             import signal as _signal
@@ -2024,12 +1907,9 @@ class LlamaCppBackend(BaseBackend):
     @staticmethod
     def _context_kv_unified(inst: Any) -> Optional[bool]:
         """Whether ``inst``'s context was BUILT with kv_unified, when it can
-        say: ouro's compat keeps the options dict. None when it cannot tell
+        say: OuroLlama keeps its context options. None when it cannot tell
         (test doubles)."""
-        params = getattr(inst, "context_params", None)
-        if params is None:
-            return None
-        opts = getattr(params, "options", None)
+        opts = getattr(inst, "context_options", None)
         if isinstance(opts, dict):
             return bool(opts["kv_unified"]) if "kv_unified" in opts else None
         return None
@@ -2051,12 +1931,12 @@ class LlamaCppBackend(BaseBackend):
           streams (the dsv4 caches keep no shared cells).
         The effort spec's two or more lines are _reasoning_head_swap's own
         condition (no pins otherwise)."""
-        mcfg = getattr(self.config, "model", None)
-        if not bool(getattr(mcfg, "reasoning_head_graft", True)):
+        mcfg = self.config.model
+        if not mcfg.reasoning_head_graft:
             return "model.reasoning_head_graft is false"
         if self._is_hybrid:
             return "hybrid/recurrent model: a recurrent state cannot be grafted"
-        if not bool(getattr(mcfg, "kv_unified", False)):
+        if not mcfg.kv_unified:
             return "kv_unified is false: a partial cross-seq copy needs one cell pool"
         if inst is not None and self._context_kv_unified(inst) is False:
             return "the context was built without kv_unified"
@@ -2069,15 +1949,7 @@ class LlamaCppBackend(BaseBackend):
     def _reasoning_graft_window(self) -> int:
         """model.reasoning_head_graft_window: tokens recomputed after the last
         changed one (>= 1; the one-token graft fails, see head_graft)."""
-        raw = getattr(
-            getattr(self.config, "model", None),
-            "reasoning_head_graft_window",
-            GRAFT_DEFAULT_WINDOW,
-        )
-        try:
-            return max(1, int(raw))
-        except (TypeError, ValueError):
-            return GRAFT_DEFAULT_WINDOW
+        return self.config.model.reasoning_head_graft_window
 
     def _log_reasoning_pins(
         self, built: list, window: int, where: str, started: float
@@ -2137,9 +2009,7 @@ class LlamaCppBackend(BaseBackend):
             return None
         from formats.effort import resolve_effort
 
-        return resolve_effort(
-            self._effort_schema, effort, model_cfg=getattr(self.config, "model", None)
-        )
+        return resolve_effort(self._effort_schema, effort, model_cfg=self.config.model)
 
     def _current_reasoning_line(self, inst: Any) -> str:
         """The line of the head the instance holds now. None on the tracker
@@ -2711,9 +2581,7 @@ class LlamaCppBackend(BaseBackend):
         # engine is built on resident seq forking + per-seq positions, which
         # recurrent/hybrid state does not support (per-turn state surgery
         # corrupts it — see dev/archive/docs/CACHE_STATE.md architecture matrix).
-        hybrid_batched = bool(
-            getattr(getattr(self.config, "model", None), "hybrid_batched", False)
-        )
+        hybrid_batched = self.config.model.hybrid_batched
         # HYBRID BATCHED (dev/caching/HYBRID.md §4): a hybrid hosts N working
         # sequences in the restricted memory profile only (see
         # core/config.py hybrid_batched) -- and only when asked for.
@@ -3077,11 +2945,11 @@ class LlamaCppBackend(BaseBackend):
         runs at ~100 GB of host memory on the box."""
         import sys as _sys
 
-        env = dict(getattr(m, "ouro_env", None) or {})
+        env = dict(m.ouro_env)
         ram_cache = int(
             float(env.get("LLAMA_MOE_STREAM_RAM_CACHE_GB", 0) or 0) * 1024**3
         )
-        ngl = int(getattr(m, "n_gpu_layers", 0) or 0)
+        ngl = m.n_gpu_layers
         on_host = _sys.platform == "darwin" or not (ngl < 0 or ngl >= 99)
         resident = 0
         if on_host:
@@ -3134,7 +3002,7 @@ class LlamaCppBackend(BaseBackend):
         allocations are small by construction)."""
         import os
 
-        m = getattr(self.config, "model", None)
+        m = self.config.model
         # RUNS FOR EVERY CONFIG as of 2026-07-29. It used to return here unless
         # swa_full was set, on the premise that "windowed-SWA allocations are
         # small by construction" — true for a real sliding-window model, and
@@ -3149,7 +3017,7 @@ class LlamaCppBackend(BaseBackend):
         # physical ceiling. That catches the catastrophic case everywhere
         # without re-introducing the false refusals a tight formula produces on
         # genuinely windowed models.
-        swa_full = bool(getattr(m, "swa_full", False))
+        swa_full = m.swa_full
         try:
             from gguf import GGUFReader
 
@@ -3192,7 +3060,7 @@ class LlamaCppBackend(BaseBackend):
             # over-prediction. Raising kv_preflight_gb past physical memory
             # would silence the guard instead, and it exists because three
             # hard reboots were precomputable.
-            measured = getattr(m, "kv_bytes_per_token_measured", None)
+            measured = m.kv_bytes_per_token_measured
             if measured:
                 kv_bytes = int(measured) * int(m.n_ctx)
                 log.info(
@@ -3207,7 +3075,7 @@ class LlamaCppBackend(BaseBackend):
                 )
             split_count = _field("split.count")
             weights_bytes = self.weights_bytes_total(path, split_count)
-            if getattr(m, "moe_stream", False):
+            if m.moe_stream:
                 kv_bytes, weights_bytes = self._stream_host_bytes(
                     m, path, split_count, kv_bytes, weights_bytes
                 )
@@ -3229,7 +3097,7 @@ class LlamaCppBackend(BaseBackend):
         hard_ceiling_gb = physical_gb * _PHYSICAL_SAFETY_FRACTION
 
         env_budget = os.environ.get("OURO_KV_PREFLIGHT_GB")
-        cfg_budget = getattr(m, "kv_preflight_gb", None)
+        cfg_budget = m.kv_preflight_gb
         if swa_full:
             asked_gb = float(env_budget or cfg_budget or hard_ceiling_gb)
         else:
@@ -3250,7 +3118,7 @@ class LlamaCppBackend(BaseBackend):
         # Step-3.7's projector is 7.92GB, so under-counting is not academic.
         # The vision context's own KV rides along at n_seq_max=1.
         vision_bytes = 0
-        mmproj = getattr(self.config.model, "mmproj_path", None)
+        mmproj = self.config.model.mmproj_path
         if mmproj:
             # TIMES THE ENCODER POOL. Each batched-vision encoder is its own
             # mtmd context with its own projector upload
@@ -3259,26 +3127,21 @@ class LlamaCppBackend(BaseBackend):
             # under-count below: a preflight that prices one copy approves a
             # pool it cannot afford.
             enc_copies = 1
-            if bool(getattr(self.config.model, "vision_batched", False)):
-                enc_copies = max(
-                    1,
-                    int(getattr(self.config.model, "vision_batched_encoders", 1) or 1),
-                )
+            if self.config.model.vision_batched:
+                enc_copies = max(1, self.config.model.vision_batched_encoders or 1)
             try:
                 vision_bytes += os.path.getsize(str(mmproj)) * enc_copies
             except OSError as exc:
                 log.warning("mmproj not readable for preflight (%s): %s", mmproj, exc)
-            v_ctx = int(getattr(self.config.model, "vision_n_ctx", 8192) or 8192)
-            text_ctx = int(getattr(self.config.model, "n_ctx", 0) or 0)
+            v_ctx = self.config.model.vision_n_ctx or 8192
+            text_ctx = self.config.model.n_ctx
             # TIMES THE POOL WIDTH. _build_vision_pool builds vision_pool_size
             # private contexts, not one, and this counted a single context —
             # so a config asking for 4 was preflighted at a quarter of its
             # cost. Live: paddle at vision_pool_size 4 x vision_n_ctx 32768
             # preflighted "1.49GB OK" and then OOMed the process while
             # building the pool it had just approved.
-            v_width = max(
-                1, int(getattr(self.config.model, "vision_pool_size", 1) or 1)
-            )
+            v_width = max(1, self.config.model.vision_pool_size or 1)
             if kv_bytes and text_ctx:
                 vision_bytes += int(kv_bytes * (v_ctx / float(text_ctx))) * v_width
 
@@ -3288,8 +3151,8 @@ class LlamaCppBackend(BaseBackend):
                 "👁  Vision adds %.2fGB to the preflight "
                 "(projector + %d x %d-token ctx)",
                 vision_bytes / 1e9,
-                max(1, int(getattr(self.config.model, "vision_pool_size", 1) or 1)),
-                int(getattr(self.config.model, "vision_n_ctx", 8192) or 8192),
+                v_width,
+                v_ctx,
             )
 
         # ── A PROBE-VERIFIED CEILING OUTRANKS THE ARITHMETIC ─────────
@@ -3297,8 +3160,8 @@ class LlamaCppBackend(BaseBackend):
         # formula that says otherwise is wrong about the formula, not about the
         # machine. Bound to the weights it was measured against: a requant
         # invalidates the measurement and drops us back to the estimate.
-        verified = getattr(m, "probe_verified_n_ctx", None)
-        verified_w = getattr(m, "probe_verified_weights_bytes", None)
+        verified = m.probe_verified_n_ctx
+        verified_w = m.probe_verified_weights_bytes
         if verified and m.n_ctx <= int(verified):
             if verified_w and abs(int(verified_w) - weights_bytes) > 1_000_000:
                 log.warning(
@@ -3308,7 +3171,7 @@ class LlamaCppBackend(BaseBackend):
                     int(verified),
                     weights_bytes / 1e9,
                     int(verified_w) / 1e9,
-                    getattr(m, "name", "this model"),
+                    m.name,
                 )
             else:
                 log.info(
@@ -3322,7 +3185,7 @@ class LlamaCppBackend(BaseBackend):
                 return
 
         if total_gb > budget_gb:
-            measured = getattr(m, "kv_bytes_per_token_measured", None)
+            measured = m.kv_bytes_per_token_measured
             basis = "MEASURED bytes/token" if measured else "the header FORMULA"
             hint = (
                 ""
@@ -3360,13 +3223,8 @@ class LlamaCppBackend(BaseBackend):
 
     def _stream_ctx_limit(self) -> int:
         """The per-STREAM token ceiling (the swarm/model context split):
-        min(pool allocation n_ctx, trained range model_max_context). 0 when
-        the config doesn't carry either (bare test doubles)."""
-        m = getattr(self.config, "model", None)
-        lim = getattr(m, "stream_context_limit", None)
-        if lim:
-            return int(lim)
-        return int(getattr(m, "n_ctx", 0) or 0)
+        min(pool allocation n_ctx, trained range model_max_context)."""
+        return self.config.model.stream_context_limit
 
     @staticmethod
     def _seq_ctx_limit(ctx_obj: Any, params: Any) -> int:
@@ -3836,20 +3694,19 @@ class LlamaCppBackend(BaseBackend):
         if stop_texts is None:
             stop_texts = get_renderer(self.config.model.family).stop_tokens()
 
-        # Final-channel completion detector (Harmony session mode only). Harmony
-        # converts the <|return|> terminator to the history-form <|end|> once a
-        # turn ages into the KV, so a deep session never sees <|return|> and the
-        # model closes its answer with <|end|> and keeps generating (the
-        # astropy-2 runaway). A stateless stop can't distinguish that close from
-        # the legal analysis→final reopen; this stateful detector terminates the
+        # Final-channel completion detector (session mode, for a format whose
+        # traits set session_final_channel_stop: Harmony). Harmony converts the
+        # <|return|> terminator to the history-form <|end|> once a turn ages
+        # into the KV, so a deep session never sees <|return|> and the model
+        # closes its answer with <|end|> and keeps generating (the astropy-2
+        # runaway). A stateless stop can't distinguish that close from the
+        # legal analysis→final reopen; this stateful detector terminates the
         # turn when a NON-EMPTY final message closes. Off for completions (a
         # single final is the whole answer, and <|return|> fires normally) and
-        # for non-Harmony families (their gen_stop has no history-form collision).
-        final_stop = None
-        if session_mode and self.config.model.family == "harmony":
-            from inference.final_channel_stop import FinalChannelStop
+        # for the other families (their gen_stop has no history-form collision).
+        from inference.final_channel_stop import session_stop
 
-            final_stop = FinalChannelStop()
+        final_stop = session_stop(self.config.model.family) if session_mode else None
         completion_tokens: List[int] = []
         is_first_token = True
 
@@ -3862,7 +3719,6 @@ class LlamaCppBackend(BaseBackend):
         from inference import runaway_capture
 
         long_cycle_on = gen_cfg.long_cycle_guard_enabled is not False
-        capture_dir = getattr(getattr(self.config, "logging", None), "directory", None)
 
         # Shared per-token state machine (inference/token_pipeline.py) — the
         # same class the batched engine binds per stream. This loop keeps
@@ -3875,7 +3731,7 @@ class LlamaCppBackend(BaseBackend):
             final_stop=final_stop,
             long_cycle_on=long_cycle_on,
             buffer_mode=buffer_mode,
-            capture_dir=capture_dir or "./logs",
+            capture_dir=self.config.logging.directory,
             capture_meta=lambda: build_capture_meta(
                 instance, kwargs.get("request_id", ""), temperature, prompt_tokens
             ),
@@ -4369,13 +4225,6 @@ class LlamaCppBackend(BaseBackend):
             ),
         }
         info["decode_mode"] = "batched"
-        # Real KV token budget for client-side admission gates (the swarm
-        # pool-fit gate): the SHARED pool. pool_size is the SEAT count;
-        # without this field clients had to hardcode the geometry (the 48k
-        # gemma pool was gated against gpt-oss's 131k).
-        n_ctx = getattr(getattr(self.config, "model", None), "n_ctx", None)
-        if n_ctx:
-            info["kv_pool_tokens"] = int(n_ctx)
         # The OTHER context limit (the swarm/model split): the per-stream
         # trained ceiling every single stream is bounded by.
         stream_lim = self._stream_ctx_limit()
@@ -4386,6 +4235,11 @@ class LlamaCppBackend(BaseBackend):
             # so dashboards/soaks see the outage without new fields.
             engine_health = self._engine.health()
             info["batched_engine"] = engine_health
+            # The KV token budget client-side admission gates size against
+            # (the swarm pool-fit gate): the SHARED pool the engine admits
+            # streams against, as the engine reports it. pool_size is the SEAT
+            # count. Absent until the engine exists.
+            info["kv_pool_tokens"] = engine_health.get("kv_pool_tokens")
             if engine_health.get("engine_fatal"):
                 info["status"] = "error"
             # SEAT INTEGRITY (2026-10-10): a doubly-issued seat ran 5.5 h

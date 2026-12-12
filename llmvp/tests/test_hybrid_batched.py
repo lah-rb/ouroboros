@@ -11,12 +11,14 @@ the test if one of those ever reaches it.
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from core.config import Config
 from inference.batched_engine import (
+    CacheProfile,
     PersonaHead,
     RetriableEngineError,
     SeqSlot,
@@ -24,13 +26,13 @@ from inference.batched_engine import (
 )
 from tests.test_batched_engine import (
     EOG,
-    FakeBatch,
     FakeSampler,
     _cfg,
     _engine_with,
     _req,
     _slot,
 )
+from conftest import schema_config  # noqa: E402
 
 # ── config ────────────────────────────────────────────────────────────
 
@@ -69,14 +71,14 @@ def test_only_a_hybrid_model_with_a_drafter_asks_for_the_ring():
     def ring(model):
         b = LlamaCppBackend.__new__(LlamaCppBackend)
         b.config = SimpleNamespace(model=SimpleNamespace(**model))
-        return b._rs_ring(), b._ring_kwargs()
+        return b._rs_ring()
 
     drafter = {"speculative_type": "dflash", "speculative_n_max": 3}
-    assert ring({"hybrid_batched": True, **drafter}) == (4, {"n_rs_seq": 4})
-    assert ring({"hybrid_batched": True, **drafter, "speculative_n_max": 7})[0] == 8
+    assert ring({"hybrid_batched": True, **drafter}) == 4
+    assert ring({"hybrid_batched": True, **drafter, "speculative_n_max": 7}) == 8
     # no drafter, or not hybrid: the context is built exactly as before
-    assert ring({"hybrid_batched": True, "speculative_type": None}) == (0, {})
-    assert ring({"hybrid_batched": False, **drafter}) == (0, {})
+    assert ring({"hybrid_batched": True, "speculative_type": None}) == 0
+    assert ring({"hybrid_batched": False, **drafter}) == 0
 
 
 # ── the engine ────────────────────────────────────────────────────────
@@ -134,7 +136,7 @@ class HybridCtx:
 
 def _hybrid_engine(ctx, samplers=None, seats=2):
     eng = _engine_with(ctx, samplers=samplers or {}, seats=seats)
-    eng._hybrid = True
+    eng.profile = CacheProfile(restricted=True, recurrent=True)
     return eng
 
 
@@ -188,6 +190,32 @@ def test_purge_to_reforks_the_head_or_scrubs_never_cuts_the_tail():
         eng.shutdown()
 
 
+def test_a_purge_back_to_the_head_leaves_the_state_a_fresh_install_leaves():
+    """A purge to the persona head re-installs that head: the media above it,
+    their cell debt and the reasoning line it carried go with what was purged,
+    as on a seat prepared for a new session (_install_head)."""
+    ctx = HybridCtx()
+    eng = _hybrid_engine(ctx)
+    eng._persona_heads["default"] = replace(eng._persona_heads["default"], cell_debt=7)
+    fresh = SeqSlot(seq=0, _n_ctx=4096)
+    eng.prepare_seat(fresh, "default")
+    eng.start()
+    try:
+        slot = SeqSlot(seq=1, _n_ctx=4096)
+        slot._engine_ref = eng
+        slot.persona, slot.static_len, slot.n_tokens = "default", 2, 9
+        slot.input_ids = list(range(9))
+        slot.has_media, slot.cell_debt = True, 40
+        slot._reasoning_current = "Reasoning: high"
+        ctx.end[1] = 8
+        slot.purge_to(2)  # back to the persona head
+        state = ("n_tokens", "static_len", "input_ids", "has_media", "cell_debt")
+        assert [getattr(slot, k) for k in state] == [getattr(fresh, k) for k in state]
+        assert slot._reasoning_current is fresh._reasoning_current is None
+    finally:
+        eng.shutdown()
+
+
 def test_kv_pressure_rollback_is_verified_and_a_stream_that_cannot_rewind_fails_alone():
     # step 1: both streams prefill (decode OK). step 2: pressure.
     ctx = HybridCtx(decode_script=[0, 1, 0, 0, 0])
@@ -221,7 +249,7 @@ def test_drafts_are_never_requested_on_a_hybrid_without_a_ring():
     assert eng._draft_for([s]) == {}
     # ... nor with one too short to take a whole block back (last token and
     # every draft): a step undone under KV pressure cuts them all.
-    eng._rs_ring = 4
+    eng.profile = replace(eng.profile, rs_ring=4)
     assert eng._draft_for([s]) == {}
 
 
@@ -282,7 +310,7 @@ def _drafting(ctx, spec, script, ring, max_tokens=16):
     positions 2..4, first sampled token 10."""
     sampler = FakeSampler([10, *script])
     eng = _hybrid_engine(ctx, samplers={"a": sampler})
-    eng._spec, eng._rs_ring = spec, ring
+    eng._spec, eng.profile = spec, replace(eng.profile, rs_ring=ring)
     req = _req("a", [100, 101, 102], max_tokens=max_tokens)
     req._stream_id = "a"
     eng._admit(req)
@@ -347,7 +375,25 @@ def test_the_full_profile_is_unchanged():
     from tests.test_batched_engine import FakeCtx
 
     eng = _engine_with(FakeCtx(), samplers={})
-    assert eng.health()["memory_profile"] == "full" and eng._hybrid is False
+    assert eng.health()["memory_profile"] == "full" and eng.profile.restricted is False
+
+
+def test_the_profile_names_the_strategy_it_is():
+    """One description of the cache (CacheProfile): health names the strategy
+    a server runs, which a windowed model's memory_profile ("hybrid") cannot."""
+    assert CacheProfile().strategy == "batched"
+    assert CacheProfile(restricted=True, recurrent=True).strategy == "hybrid_batched"
+    windowed = CacheProfile(restricted=True, swa_window=1024)
+    assert windowed.strategy == "windowed_batched"
+    eng = _hybrid_engine(HybridCtx())
+    eng.profile = windowed
+    h = eng.health()
+    assert (h["memory_profile"], h["cache_strategy"], h["swa_window"]) == (
+        "hybrid",
+        "windowed_batched",
+        1024,
+    )
+    assert h["recurrent_state"] is False
 
 
 # ── the backend ───────────────────────────────────────────────────────
@@ -359,13 +405,13 @@ def _backend(hybrid: bool):
     config = SimpleNamespace(
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=4),
         app=SimpleNamespace(backend_timeout=0.2),
-        model=SimpleNamespace(resident_seq_cache=True, session_snapshot_max=2,
+        model=SimpleNamespace(family="", resident_seq_cache=True, session_snapshot_max=2,
                               session_full_replay=True, flow_kv_cache=True, flow_kv_cache_max=4,
                               reasoning_head_swap=False,
                               hybrid_batched=hybrid),
         personas={},
     )  # fmt: skip
-    b = LlamaCppBackend(config)
+    b = LlamaCppBackend(schema_config(config))
     b._pool_size = 4
     b._snap_registry = OrderedDict()
     return b
@@ -449,7 +495,7 @@ def _seated(ctx, spec, scripts, ring=4, seats=2, max_tokens=None):
         n: FakeSampler([10 * (i + 1), *scripts[i]]) for i, n in enumerate(names)
     }
     eng = _hybrid_engine(ctx, samplers=samplers, seats=seats)
-    eng._spec, eng._rs_ring = spec, ring
+    eng._spec, eng.profile = spec, replace(eng.profile, rs_ring=ring)
     reqs = {}
     for i, n in enumerate(names):
         cap = (max_tokens or {}).get(n, 16)
@@ -585,7 +631,8 @@ class WindowCtx(HybridCtx):
 def _windowed_drafting(ctx, spec, script, window):
     """_drafting on a windowed model without recurrent state: no ring at all."""
     eng = _hybrid_engine(ctx, samplers={"a": FakeSampler([10, *script])})
-    eng._spec, eng._recurrent, eng._swa_window = spec, False, window
+    eng._spec = spec
+    eng.profile = replace(eng.profile, recurrent=False, swa_window=window)
     req = _req("a", [100, 101, 102], max_tokens=16)
     req._stream_id = "a"
     eng._admit(req)
@@ -628,7 +675,8 @@ def test_a_recurrent_model_on_windowed_caches_still_needs_its_ring():
     ctx = WindowCtx()
     spec = _ring_spec([[11, 99, 98]])
     eng = _hybrid_engine(ctx, samplers={"a": FakeSampler([10, 11, 12, 15])})
-    eng._spec, eng._recurrent, eng._swa_window = spec, True, 4
+    eng._spec = spec
+    eng.profile = replace(eng.profile, recurrent=True, swa_window=4)
     req = _req("a", [100, 101, 102], max_tokens=16)
     req._stream_id = "a"
     eng._admit(req)

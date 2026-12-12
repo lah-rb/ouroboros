@@ -164,3 +164,21 @@ def test_the_drafter_counts_of_a_cell_are_the_difference_of_two_readings():
     assert got["3"] == {"verify_steps": 5, "accepted": 8, "accepted_hist": [0, 1, 2, 2]}
     assert got["1"]["verify_steps"] == 4
     assert ds._diff_blocks(was, was) == {}
+
+
+def test_the_ring_check_refuses_only_what_the_engine_would_not_draft():
+    """A model with recurrent state cuts a draft's rejected rows only inside
+    its rollback ring, so the ring must be longer than the block; a windowed
+    cache (restricted, no recurrent state) drafts without a ring, its cuts
+    checked against the window. One rule (CacheProfile.draft_refusal) for the
+    engine's _draft_for and this tool's drafter phase."""
+    import dataclasses
+
+    from inference.batched_engine import CacheProfile
+
+    windowed = CacheProfile(restricted=True, swa_window=1024)
+    assert windowed.draft_refusal(3) is None
+    hybrid = CacheProfile(restricted=True, recurrent=True, rs_ring=3)
+    assert "cannot hold a block of 3" in hybrid.draft_refusal(3)
+    assert dataclasses.replace(hybrid, rs_ring=4).draft_refusal(3) is None
+    assert CacheProfile().draft_refusal(3) is None

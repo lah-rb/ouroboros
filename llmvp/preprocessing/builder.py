@@ -165,9 +165,14 @@ def build_static_tokens(
     emit: Emit = _silent,
     effort: int | None = None,
     persona: str = "default",
+    bare: bool = False,
 ) -> list[int]:
     """Render the static prefix and tokenize it with the active model's
     tokenizer. Returns the token id list; writes nothing.
+
+    ``bare``: the format's system block alone, no persona and no tools (the
+    --skip-knowledge head, core/lifecycle.py); ``persona`` is not read and no
+    tools.txt is generated.
 
     ``effort`` picks the head's effort point (formats/effort.py). None = the
     normal build: ``config.model.default_effort``'s point (it was
@@ -200,7 +205,7 @@ def build_static_tokens(
     )
 
     persona_text = ""
-    persona_file, _ = _resolve_persona(config, persona)
+    persona_file = None if bare else _resolve_persona(config, persona)[0]
     if persona_file:
         persona_path = Path(persona_file).expanduser().resolve()
         if persona_path.is_file():
@@ -218,12 +223,12 @@ def build_static_tokens(
         else:
             emit(f"⚠️  Persona file not found: {persona_path}")
 
-    maybe_generate_tools_txt(Path("knowledge"), emit)
-
     tools = ""
-    if config.prompt.tools_file:
-        tools_path = Path(config.prompt.tools_file).expanduser().resolve()
-        if tools_path.is_file():
+    if not bare:
+        maybe_generate_tools_txt(Path("knowledge"), emit)
+        tools_file = config.prompt.tools_file
+        tools_path = Path(tools_file).expanduser().resolve() if tools_file else None
+        if tools_path is not None and tools_path.is_file():
             tools = tools_path.read_text(encoding="utf-8")
             emit(f"🔧 Tools: {tools_path.name} ({len(tools)} chars)")
 
@@ -237,7 +242,7 @@ def build_static_tokens(
         tools=tools,
         # Per-model BOS override (config.model.template_bos); None defers to
         # the family spec. Mistral builds disagree — see ModelConfig.
-        emit_bos=getattr(config.model, "template_bos", None),
+        emit_bos=config.model.template_bos,
     )
     emit(f"📝 Static prefix: {len(join_segments(static_segments))} chars")
 
@@ -251,7 +256,7 @@ def build_static_tokens(
     log_metadata_vs_config(metadata)
 
     spec_bos = getattr(renderer.s.tokens, "bos", "")
-    template_bos = getattr(config.model, "template_bos", None)
+    template_bos = config.model.template_bos
     needs_bos = tokenizer_adds_bos(metadata.add_bos, spec_bos, template_bos)
     emit(
         f"🧩 Tokenizing (add_bos={needs_bos}; GGUF add_bos={metadata.add_bos}, "

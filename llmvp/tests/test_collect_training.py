@@ -1,4 +1,4 @@
-"""`llmvp.py --collect-training` writes what `--log-training` writes: one
+"""`llmvp.py --collect-training` (training/collect.py) writes what `--log-training` writes: one
 JSON object a line in logs/captured_raw.jsonl, each tagged with the model's
 format family (config.model.family, the name the FSM and the annotated
 corpus use), built by the one entry builder (core/interaction_logger.py
@@ -7,14 +7,10 @@ capture_entry)."""
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 
 import pytest
 
 from conftest import make_config
-
-LLMVP = Path(__file__).resolve().parents[1]
 
 
 class _Response:
@@ -62,8 +58,7 @@ def test_collected_captures_are_jsonl_tagged_with_the_family(
     import core.config as C
     import training.prompts as tp
 
-    monkeypatch.syspath_prepend(str(LLMVP))
-    import llmvp as cli
+    from training import collect
 
     cfg = make_config(model_extra={"name": name, "family": "chatml"})
     cfg.logging.directory = tmp_path
@@ -71,7 +66,7 @@ def test_collected_captures_are_jsonl_tagged_with_the_family(
     monkeypatch.setattr(httpx, "AsyncClient", _Client)
     monkeypatch.setattr(tp, "TRAINING_PROMPTS", tp.TRAINING_PROMPTS[:2])
 
-    assert cli.run_collect_training() is True
+    assert collect.collect() is True
     lines = (tmp_path / "captured_raw.jsonl").read_text().splitlines()
     entries = [json.loads(line) for line in lines]
     assert len(entries) == 2
@@ -80,4 +75,3 @@ def test_collected_captures_are_jsonl_tagged_with_the_family(
     assert entries[0]["method"] == "collect-training"
     assert entries[0]["raw"] == "<think>t</think>answer"
     assert entries[0]["source"] == f"collect-{tp.TRAINING_PROMPTS[0].id}"
-    assert sys.modules["llmvp"] is cli

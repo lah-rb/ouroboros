@@ -1,17 +1,12 @@
 """
-LLMvp Backend System
-
-Provides llama.cpp backend for inference.
-Simplified to llama.cpp only for reliability.
+LLMVP's backend: the batched llama.cpp backend (llama_cpp_backend) and the
+process-wide instance with its teardown latch (factory).
 """
 
-from .base import BaseBackend, BackendCapabilities
 from .llama_cpp_backend import LlamaCppBackend
 from .factory import create_backend, get_backend
 
 __all__ = [
-    "BaseBackend",
-    "BackendCapabilities",
     "LlamaCppBackend",
     "create_backend",
     "get_backend",

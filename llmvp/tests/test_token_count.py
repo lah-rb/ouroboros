@@ -71,6 +71,21 @@ def test_the_primary_s_own_name_counts_with_the_primary(monkeypatch):
     assert gql._token_count(["abc"], model="other").error
 
 
+def test_a_count_naming_no_model_reports_the_primary_s_name(monkeypatch):
+    """With no model named the primary counts, and the answer says which model
+    that was: the config's model name (a Config has no top-level `name`)."""
+    import types
+
+    _patch(monkeypatch)
+    monkeypatch.setattr(
+        gql,
+        "get_config",
+        lambda: types.SimpleNamespace(model=types.SimpleNamespace(name="primary-x")),
+    )
+    out = gql._token_count(["abc"])
+    assert out.model == "primary-x" and out.source == "active"
+
+
 def test_an_absurd_payload_is_refused_rather_than_tokenized(monkeypatch):
     _patch(monkeypatch)
     out = gql._token_count(["x" * (gql._MAX_TOKENIZE_CHARS + 1)])

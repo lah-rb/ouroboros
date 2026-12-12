@@ -11,6 +11,7 @@ from inference.backends.llama_cpp_backend import (
     LlamaCppBackend,
     _install_ggml_log_forwarding,
 )
+from conftest import schema_config  # noqa: E402
 
 
 class FakeState:
@@ -40,8 +41,9 @@ def make_backend() -> LlamaCppBackend:
     config = SimpleNamespace(
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
+        model=SimpleNamespace(family=""),
     )
-    return LlamaCppBackend(config)
+    return LlamaCppBackend(schema_config(config))
 
 
 def test_mark_decode_failure_flags_and_counts():

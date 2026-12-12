@@ -325,7 +325,7 @@ def _engine_with(
     seats=2,
     capture_dir="/tmp/llmvp-test-captures",
 ):
-    from inference.batched_engine import BatchedEngine, PersonaHead
+    from inference.batched_engine import BatchedEngine, EngineOptions, PersonaHead
 
     heads = {"default": PersonaHead(name="default", seq=seats, tokens=[1, 2])}
     eng = BatchedEngine(
@@ -337,10 +337,10 @@ def _engine_with(
         capture_dir=capture_dir,
         sampler_factory=lambda req: samplers[req.request_id],
         is_eog=lambda tok: tok == EOG,
+        # guards tested separately
+        options=EngineOptions(repetition_guard=lambda: None, long_cycle_guard=False),
     )
     eng._batch = FakeBatch()
-    eng._repetition_guard_factory = lambda: None  # guards tested separately
-    eng._long_cycle_enabled = False
     return eng
 
 
@@ -512,7 +512,7 @@ def test_degenerate_detok_aborts_stream_cleanly(tmp_path):
             self.n += 1
             return "run" if self.n >= 3 else None
 
-    eng._repetition_guard_factory = TripGuard
+    eng.options.repetition_guard = TripGuard
     req = _req("a", [100])
     req._stream_id = "a"
     eng._admit(req)

@@ -24,6 +24,7 @@ import inspect
 from types import SimpleNamespace
 
 from inference.batched_engine import UNHEALED_LIMIT
+from conftest import schema_config
 from test_batched_engine import FakeCtx, FakeSampler, _engine_with, _req, _slot
 
 BOOM = "llama_decode failed (code -3): Graph computation failed internally"
@@ -36,7 +37,7 @@ def _engine(decodes):
     eng = _engine_with(FakeCtx(decode_script=script), samplers={})
     eng.rebuilds, eng.declared = 0, []
     eng._rebuild_fn = lambda: setattr(eng, "rebuilds", eng.rebuilds + 1)
-    eng.on_unservable = eng.declared.append
+    eng.options.on_unservable = eng.declared.append
     return eng
 
 
@@ -117,10 +118,10 @@ class TestTheBackendStopsTheProcess:
         from inference.backends.llama_cpp_backend import LlamaCppBackend
 
         b = LlamaCppBackend(
-            SimpleNamespace(
+            schema_config(
                 resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
                 app=SimpleNamespace(backend_timeout=0.2),
-                model=SimpleNamespace(name="m"),
+                model=SimpleNamespace(name="m", family="", n_ctx=4096),
             )
         )
         b.signalled = 0
@@ -142,7 +143,7 @@ class TestTheBackendStopsTheProcess:
         from inference.backends.llama_cpp_backend import LlamaCppBackend
 
         src = inspect.getsource(LlamaCppBackend._warm_batched)
-        assert "engine.on_unservable = self._declare_unservable" in src
+        assert "on_unservable=self._declare_unservable" in src
 
     def test_health_reports_the_engines_counts(self, monkeypatch):
         b = self._backend(monkeypatch)

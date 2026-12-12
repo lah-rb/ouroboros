@@ -1,5 +1,6 @@
 """What the onboarding gates share: where LLMVP is, which machine this is, the CUDA runtime a worker
-needs, the cards' memory, and running a worker process into a log."""
+needs, the cards' memory, running a worker process into a log, and a split mode as a llama.cpp tool's flags and
+as ouro model options."""
 
 from __future__ import annotations
 
@@ -7,10 +8,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Optional, Sequence
 
 LLMVP = Path(__file__).resolve().parents[1]
 REPO = LLMVP.parent
+#: The interpreter every gate's worker runs on: the one running the gate. A gate starts as
+#: `.venv/bin/python llmvp.py --<gate>` and has imported LLMVP's packages already, so its worker can too.
+PYTHON = sys.executable
 #: The Mac (Metal, one device, unified memory): no CUDA runtime to point a worker at.
 MAC = sys.platform == "darwin"
 #: The CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
@@ -49,3 +53,39 @@ def run_worker(cmd: Sequence[str], log: Path, cwd: Path, env: dict) -> int:
             list(cmd), env=env, stdout=fh, stderr=subprocess.STDOUT, cwd=str(cwd)
         )
     return r.returncode
+
+
+def split_flags(
+    split: Optional[str],
+    *,
+    tensor_split: Optional[Sequence[float]] = None,
+    main_gpu: Optional[int] = None,
+) -> list[str]:
+    """A llama.cpp tool's placement flags for a split mode as a config names it ("none" | "layer" | "tensor"; None
+    passes none): tensor proportions default to one share a card of two, and a pinned card goes with "none".
+    """
+    if split is None:
+        return []
+    flags = ["-sm", split]
+    if split == "tensor":
+        flags += ["-ts", ",".join(f"{float(x):g}" for x in (tensor_split or (1, 1)))]
+    elif split == "none" and main_gpu is not None:
+        flags += ["-mg", str(main_gpu)]
+    return flags
+
+
+def split_options(
+    split: Optional[str],
+    *,
+    tensor_split: Optional[Sequence[float]] = None,
+    main_gpu: Optional[int] = None,
+) -> dict:
+    """The same split as ouro model options."""
+    if split is None:
+        return {}
+    options: dict = {"split_mode": split}
+    if split == "tensor":
+        options["tensor_split"] = [float(x) for x in (tensor_split or (1, 1))]
+    elif split == "none" and main_gpu is not None:
+        options["main_gpu"] = int(main_gpu)
+    return options

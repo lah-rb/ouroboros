@@ -205,7 +205,7 @@ async def _phase(a) -> dict:
         "phase": a.phase,
         "boot_seconds": round(time.perf_counter() - t0, 1),
         "seats": seats,
-        "rollback_ring": int(engine._rs_ring),
+        "rollback_ring": int(engine.profile.rs_ring),
         "drafter_n_max": int(spec.n_max) if spec is not None else None,
         "prompts": len(prompts),
         "max_tokens": a.max_tokens,
@@ -215,10 +215,9 @@ async def _phase(a) -> dict:
     if a.phase == "drafter":
         if spec is None or not spec.enabled:
             raise SystemExit("the drafter did not load")
-        if engine._hybrid and engine._rs_ring <= max(blocks):
-            raise SystemExit(
-                f"rollback ring {engine._rs_ring} cannot hold a block of {max(blocks)}"
-            )
+        why = engine.profile.draft_refusal(max(blocks))
+        if why:
+            raise SystemExit(why)
         blocks = [k for k in blocks if k <= spec.n_max]
     say(f"   up: {json.dumps(facts)}")
     answers = open(Path(a.out) / "answers.jsonl", "a", encoding="utf-8")
@@ -538,8 +537,10 @@ def report(out: Path, plain: Optional[dict], drafter: dict, margin: float) -> di
 
 
 def _server_running() -> Optional[int]:
+    from api.main import PID_FILE
+
     try:
-        pid = int(open("/tmp/llmvp.pid").read().strip())
+        pid = int(open(PID_FILE).read().strip())
         os.kill(pid, 0)
     except (OSError, ValueError):
         return None

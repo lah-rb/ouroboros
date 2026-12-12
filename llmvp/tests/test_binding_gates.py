@@ -25,7 +25,7 @@ parity = importlib.import_module("onboarding.parity")
 ppl_gate = importlib.import_module("onboarding.ppl_gate")
 stream_gate = importlib.import_module("onboarding.stream_gate")
 gate_models = importlib.import_module("onboarding.gate_models")
-
+from core.config import load_named_config  # noqa: E402
 
 # ── --parity: bundle against bundle ──────────────────────────────────────
 
@@ -236,19 +236,61 @@ def test_ppl_gate_defaults_to_the_machines_bundle_and_the_shared_models():
     assert a.models == list(gate_models.MODELS)
 
 
-def test_the_gate_models_are_what_ouro_llama_takes():
-    """One table for the gates (moved out of neutrality.py); the fork's ctx_checkpoints is gone from it, and every
-    keyword is one OuroLlama accepts."""
-    from ouro_llama.compat import OuroLlama, _fork_kwargs_to_options
+def test_the_gate_models_are_config_settings():
+    """One table for the gates (moved out of neutrality.py): every entry's settings are a config's model fields,
+    translated to ouro options as the backend's are, on four sequences."""
+    from core.config import ModelConfig
 
     for table in (gate_models.BOX_MODELS, gate_models.MAC_MODELS):
         for name, spec in table.items():
-            assert set(spec["kw"]) <= OuroLlama._ACCEPTED, name
-            mo, co = _fork_kwargs_to_options(spec["kw"])
-            assert co["n_seq_max"] == 4 and mo["n_gpu_layers"] == -1, name
+            assert set(spec["model"]) <= set(ModelConfig.model_fields), name
+            o = gate_models.options(spec)
+            assert (
+                o["context"]["n_seq_max"] == 4 and o["model"]["n_gpu_layers"] == -1
+            ), name
+
+
+def test_the_gates_build_one_split_the_same_way():
+    """ppl_gate and stream_gate share onboarding/_gate.py's split flags and options."""
+    from onboarding._gate import split_flags, split_options
+
+    assert split_flags(None) == [] and split_options(None) == {}
+    assert split_flags("tensor") == ["-sm", "tensor", "-ts", "1,1"]
+    assert split_flags("none", main_gpu=1) == ["-sm", "none", "-mg", "1"]
+    assert split_options("tensor", tensor_split=[2, 1]) == {
+        "split_mode": "tensor",
+        "tensor_split": [2.0, 1.0],
+    }
+    muse = gate_models.BOX_MODELS["muse-30b"]
+    assert ppl_gate.tool_flags(muse) == [
+        "-ngl",
+        "99",
+        "-sm",
+        "tensor",
+        "-ts",
+        "1,1",
+        "--swa-full",
+        "-kvu",
+    ]
+    assert ppl_gate.model_options(muse) == {
+        "n_gpu_layers": 99,
+        "split_mode": "tensor",
+        "tensor_split": [1.0, 1.0],
+    }
+    one_card = gate_models.BOX_MODELS["qwen25-7b"]
+    assert ppl_gate.tool_flags(one_card) == ["-ngl", "99", "-sm", "none", "-mg", "0"]
+    assert ppl_gate.model_options(one_card) == {
+        "n_gpu_layers": 99,
+        "split_mode": "none",
+        "main_gpu": 0,
+    }
 
 
 # ── --stream-gate, generalised ───────────────────────────────────────────
+
+
+#: The box's production MiMo config: the set the gate measures by default.
+_MIMO = load_named_config("mimo-v2.6-pro").model
 
 
 def _resolved(*argv):
@@ -262,7 +304,7 @@ def test_the_mimo_set_runs_the_line_the_gate_always_ran():
     a = _resolved()
     assert a.bundle == "moe-stream-ds41" and a.bin_dir == stream_gate.TREE_BIN
     assert stream_gate.tool_cmd(a) == [
-        str(stream_gate.TREE_BIN / "llama-completion"), "-m", str(stream_gate.MODEL), "-ngl", "99",
+        str(stream_gate.TREE_BIN / "llama-completion"), "-m", str(_MIMO.path), "-ngl", "99",
         "-sm", "tensor", "-ts", "1,1", "-c", "8192", "-fa", "on", "-ub", "512", "-b", "512",
         "--moe-stream-cache", "16s", "--moe-stream-io-threads", "8", "--moe-stream-direct",
         "-no-cnv", "--temp", "0", "-n", "64", "--no-display-prompt", "-p", stream_gate.PROMPT,
@@ -272,7 +314,7 @@ def test_the_mimo_set_runs_the_line_the_gate_always_ran():
                   "split_mode": "tensor", "tensor_split": [1.0, 1.0], "moe_stream_direct": True}  # fmt: skip
     assert co == {"n_ctx": 8192, "n_batch": 512, "n_ubatch": 512, "flash_attn": "enabled", "n_seq_max": 1,
                   "swa_full": False}  # fmt: skip
-    assert a.env == stream_gate.ENV
+    assert a.env == _MIMO.ouro_env
 
 
 def test_any_gguf_runs_plain_on_the_default_bundles_tree(monkeypatch, tmp_path):

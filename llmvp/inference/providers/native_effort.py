@@ -75,8 +75,8 @@ def boss_default_effort(cfg: Any, name: str = "") -> Optional[int]:
     ignored, also with a warning. An unknown legacy name raises ValueError:
     the entry fails to load, rather than quietly serving the default.
     """
-    default = getattr(cfg, "default_effort", None)
-    legacy = getattr(cfg, "effort", None)
+    default = cfg.default_effort
+    legacy = cfg.effort
     if isinstance(legacy, str) and not legacy.strip():
         legacy = None
     if legacy is None:

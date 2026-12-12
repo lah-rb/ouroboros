@@ -166,7 +166,7 @@ def _global_temperature_floor(requested: float, gen_cfg: Any) -> float:
     under the floor are raised to it. Distinct from the session-depth
     floor below, which applies on top for deep turns.
     """
-    floor = getattr(gen_cfg, "temperature_floor", None)
+    floor = gen_cfg.temperature_floor
     if floor and requested < floor:
         return float(floor)
     return requested
@@ -186,10 +186,10 @@ def _effective_session_temperature(
     onward) sample at no less than the floor. Shallow turns and plain
     completions keep the requested temperature untouched.
     """
-    floor = getattr(gen_cfg, "session_temp_floor", None)
+    floor = gen_cfg.session_temp_floor
     if not floor:
         return requested
-    after = getattr(gen_cfg, "session_temp_floor_after_turn", None)
+    after = gen_cfg.session_temp_floor_after_turn
     after = 2 if after is None else after
     if turn_count >= after and requested < floor:
         return float(floor)
@@ -598,7 +598,7 @@ class SessionManager:
             # Global per-model floor first (any request kind), then the
             # session-depth floor on top — deep turns are repetition
             # attractors; see _effective_session_temperature.
-            gen_cfg = getattr(config, "generation", None)
+            gen_cfg = config.generation
             globally_floored = _global_temperature_floor(temperature, gen_cfg)
             if globally_floored != temperature:
                 log.info(
@@ -1061,7 +1061,7 @@ class SessionManager:
         # force-window ends the turn BELOW max_tokens); temperature the one the
         # turn ACTUALLY sampled at (global floor, session-depth floor and
         # degenerate-retry recipe all applied).
-        from core.inference import ENGINE_CUT, stash_telemetry
+        from core.inference import is_truncated, stash_telemetry
 
         _sess = self._sessions.get(session_id)
         _inst = getattr(_sess, "instance", None)
@@ -1086,8 +1086,8 @@ class SessionManager:
         # at the context ceiling stops far below max_tokens and only the
         # engine's end_reason can say so (2026-09-22: 78,120 of 262,144, logged
         # untruncated, and its unfinished thinking was mined for a file).
-        cache["truncated"] = (
-            generated_tokens >= max_tokens or cache["end_reason"] in ENGINE_CUT
+        cache["truncated"] = is_truncated(
+            generated_tokens, max_tokens, cache["end_reason"]
         )
 
         # Capture raw output for training before any post-processing
@@ -1448,14 +1448,7 @@ class SessionManager:
                 sweep = getattr(self._backend, "sweep_stale_snapshots", None)
                 if sweep is not None:
                     try:
-                        ttl = float(
-                            getattr(
-                                self._backend.config.model,
-                                "session_snapshot_ttl_s",
-                                7200,
-                            )
-                            or 0
-                        )
+                        ttl = float(self._backend.config.model.session_snapshot_ttl_s)
                         sweep(ttl)
                     except Exception:
                         log.exception("stale-snapshot sweep failed")

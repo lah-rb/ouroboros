@@ -26,7 +26,7 @@ a gate-closed effort point, or a family that never prefills (gemma) never holds.
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Optional, Sequence
 
 log = logging.getLogger("llm-mvp")
 
@@ -84,13 +84,36 @@ class ThinkHoldSampler(BanSampler):
         self._count = 0
 
 
+def think_tag_ids(tokenizer, tags: Sequence[str], purpose: str) -> Optional[list[int]]:
+    """Each think tag's one token id (tokenized as special text), or None,
+    logged as ``purpose`` refused, when the tokenizer fails or a tag is not
+    exactly one token: banning only a fragment of a longer tag would corrupt
+    legitimate text. The one resolver of think-hold's and think-shut's tags."""
+    try:
+        from inference.tokenizer import tokenize_text
+
+        found = [tokenize_text(tokenizer, tag, special=True) for tag in tags]
+    except Exception:  # noqa: BLE001 — a ban must never break a request
+        log.warning("%s: tag tokenization failed", purpose, exc_info=True)
+        return None
+    for tag, ids in zip(tags, found):
+        if len(ids) != 1:
+            log.warning(
+                "%s refused: %r is %d tokens (need exactly 1)",
+                purpose,
+                tag,
+                len(ids),
+            )
+            return None
+    return [int(ids[0]) for ids in found]
+
+
 def resolve_think_hold_kwargs(renderer, tokenizer, effort=None) -> Optional[dict]:
     """The request-level think_hold payload, or None.
 
     Asks the renderer whether THIS request's generation prompt prefills the
     think opener (``FormatRenderer.think_hold``), then resolves the close
-    tag to a single token id. Multi-token close tags are refused loudly —
-    banning only a fragment would corrupt legitimate text.
+    tag to a single token id (think_tag_ids).
     """
     hold = getattr(renderer, "think_hold", None)
     if hold is None:
@@ -99,18 +122,7 @@ def resolve_think_hold_kwargs(renderer, tokenizer, effort=None) -> Optional[dict
     if not resolved:
         return None
     close_tag, n = resolved
-    try:
-        from inference.tokenizer import tokenize_text
-
-        ids = tokenize_text(tokenizer, close_tag, special=True)
-    except Exception:  # noqa: BLE001 — a hold must never break a request
-        log.warning("think_hold: close-tag tokenization failed", exc_info=True)
+    ids = think_tag_ids(tokenizer, [close_tag], "think_hold")
+    if ids is None:
         return None
-    if len(ids) != 1:
-        log.warning(
-            "think_hold refused: close tag %r is %d tokens (need exactly 1)",
-            close_tag,
-            len(ids),
-        )
-        return None
-    return {"token_id": int(ids[0]), "n": int(n)}
+    return {"token_id": ids[0], "n": int(n)}

@@ -69,6 +69,7 @@ def _engine(flow_slots=2):
         h_flow_hits=0,
         h_flow_evicts=0,
         _seats=[],
+        profile=mod.CacheProfile(),
     )
     e._seat_rm = mod.BatchedEngine._seat_rm.__get__(e)
     e._capture_flow = mod.BatchedEngine._capture_flow.__get__(e)

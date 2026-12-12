@@ -18,6 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from conftest import schema_config  # noqa: E402
 from core import inference  # noqa: E402
 from tools.registry import ToolRegistry  # noqa: E402
 
@@ -42,9 +43,9 @@ def _config(monkeypatch, notes, lines=('card_match: ["Ash Wolf"]',)):
     tools = SimpleNamespace(enabled=True, max_iterations=3, call_format="markup")
     if notes is not None:
         tools.question_notes = notes
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         tools=tools,
-        model=SimpleNamespace(family="chatml", stream_context_limit=10**9),
+        model=SimpleNamespace(family="chatml", n_ctx=10**9),
     )
     monkeypatch.setattr(inference, "config", cfg)
     import tools.registry as registry
@@ -91,7 +92,11 @@ def test_the_model_reads_the_note_on_both_tool_paths(monkeypatch, whole):
     prompts, logged = [], []
 
     class _Backend:
-        capabilities = SimpleNamespace(manual_pooling=False)
+        async def acquire_instance(self, persona=None):
+            return self  # the double is its own seat
+
+        async def release_instance(self, instance):
+            pass
 
         def generate_stream_async(self, *, prompt_tokens, **kw):
             prompts.append(prompt_tokens)

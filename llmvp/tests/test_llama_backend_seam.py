@@ -166,25 +166,25 @@ def test_batched_grammar_accepts_the_gbnf_string():
     )
 
 
-def test_compat_options_follow_the_forks_defaults():
+def test_load_options_fill_the_bindings_defaults():
+    """The config's settings in ouro's names, and what an unset one loads
+    with: the values the binding has always built (inference/load_options.py)."""
     import multiprocessing
 
-    from ouro_llama.compat import _fork_kwargs_to_options
+    from inference.load_options import context_options, model_options
 
-    mo, co = _fork_kwargs_to_options(
-        {
-            "n_ctx": 32768,
-            "n_gpu_layers": -1,
-            "split_mode": 3,
-            "tensor_split": [1.0, 1.0],
-            "flash_attn_type": -1,
-            "swa_full": True,
-            "kv_unified": True,
-            "n_seq_max": 20,
-            "n_threads": 8,
-            "n_batch": 2048,
-        }
-    )
+    m = {
+        "n_ctx": 32768,
+        "n_gpu_layers": -1,
+        "split_mode": "tensor",
+        "tensor_split": [1, 1],
+        "flash_attn_type": "auto",
+        "swa_full": True,
+        "kv_unified": True,
+        "n_batch": 2048,
+    }
+    mo = model_options(m)
+    co = context_options(m, n_seq_max=20, n_threads=8)
     assert (
         mo["n_gpu_layers"] == -1
         and mo["split_mode"] == "tensor"
@@ -202,7 +202,7 @@ def test_compat_options_follow_the_forks_defaults():
         and co["swa_full"] is True
         and co["kv_unified"] is True
     )
-    # the fork's own YaRN defaults and per-seq outputs, not llama.cpp's
+    # the binding's own YaRN defaults and per-seq outputs, not llama.cpp's
     assert (
         co["yarn_ext_factor"],
         co["yarn_attn_factor"],
@@ -210,18 +210,22 @@ def test_compat_options_follow_the_forks_defaults():
         co["yarn_beta_slow"],
     ) == (-1.0, 1.0, 32.0, 1.0)
     assert co["n_outputs_max_per_seq"] == 1
-    # n_batch never exceeds n_ctx; op_offload left to llama.cpp when not given
-    assert (
-        _fork_kwargs_to_options({"n_ctx": 1024, "n_batch": 4096})[1]["n_batch"] == 1024
-    )
+    # n_batch never exceeds n_ctx; op_offload left to llama.cpp; swa_full /
+    # kv_unified only when configured; no split configured loads as "layer"
+    bare = {"n_ctx": 1024, "n_batch": 4096, "n_gpu_layers": -1}
+    assert context_options(bare)["n_batch"] == 1024
     assert "op_offload" not in co
+    assert not {"swa_full", "kv_unified"} & set(context_options(bare))
+    assert model_options(bare)["split_mode"] == "layer"
+    assert model_options(bare)["main_gpu"] == 0
+    assert context_options(dict(bare, flash_attn_type="on"))["flash_attn"] == "on"
 
 
-def test_compat_rejects_unknown_and_dropped_arguments():
+def test_compat_rejects_unknown_arguments():
     from ouro_llama.compat import OuroLlama
 
-    with pytest.raises(TypeError, match="unsupported keyword"):
-        OuroLlama("/nonexistent.gguf", n_ctxx=4096)
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        OuroLlama("/nonexistent.gguf", {}, n_ctxx=4096)
 
 
 def _bundle_ok() -> bool:
@@ -235,8 +239,9 @@ def _bundle_ok() -> bool:
 
 
 VOCAB = textwrap.dedent("""
+    from inference.load_options import model_options
     from ouro_llama.compat import OuroLlama
-    t = OuroLlama(PATH, bundle=BUNDLE, n_ctx=4096, n_gpu_layers=-1, vocab_only=True, verbose=False)
+    t = OuroLlama(PATH, model_options({"n_gpu_layers": -1}, vocab_only=True), bundle=BUNDLE)
     ids = t.tokenize(b"Hello, world", add_bos=True, special=False)
     assert ids and t.detokenize(ids[1:] if t._model.flag("add_bos") else ids) == b"Hello, world", ids
     assert t._model.n_vocab() == t.n_vocab() > 1000 and isinstance(t.metadata, dict) and t.metadata
@@ -314,7 +319,7 @@ def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
     # (dev/llama_bindings/window_draft_cut_probe.py, 2026-12-09)
     from types import SimpleNamespace
 
-    from inference.batched_engine import BatchedEngine
+    from inference.batched_engine import BatchedEngine, CacheProfile
 
     class Ctx:
         def __init__(self, pos_min, pos_max):
@@ -334,8 +339,7 @@ def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
     def rewind(ctx, pos, window=1024):
         e = SimpleNamespace(
             _llama=SimpleNamespace(_ctx=ctx),
-            _hybrid=True,
-            _swa_window=window,
+            profile=CacheProfile(restricted=True, swa_window=window),
             _seats=[],
         )
         e._seat_rm = BatchedEngine._seat_rm.__get__(e)
@@ -397,7 +401,7 @@ def test_no_window_reserve_for_per_sequence_window_streams(monkeypatch):
 
 
 def test_moe_streaming_reaches_the_model_options():
-    from ouro_llama.compat import _fork_kwargs_to_options
+    from inference.load_options import model_options
 
     c = _batched(ouro_bundle="moe-stream", moe_stream=True,
                  moe_stream_slots=16, moe_stream_io_threads=8, moe_stream_direct=True,
@@ -406,10 +410,7 @@ def test_moe_streaming_reaches_the_model_options():
         c.model.moe_stream_slots == 16
         and c.model.ouro_env["LLAMA_MOE_STREAM_PREFETCH"] == "2"
     )
-    mo, _co = _fork_kwargs_to_options(
-        {"n_ctx": 8192, "moe_stream": True, "moe_stream_slots": 16,
-         "moe_stream_io_threads": 8, "moe_stream_direct": True}  # fmt: skip
-    )
+    mo = model_options(c.model)
     assert (mo["moe_stream"], mo["moe_stream_slots"], mo["moe_stream_io_threads"], mo["moe_stream_direct"]) == (
         True, 16, 8, True)  # fmt: skip
-    assert "moe_stream" not in _fork_kwargs_to_options({"n_ctx": 8192})[0]
+    assert "moe_stream" not in model_options(_batched().model)

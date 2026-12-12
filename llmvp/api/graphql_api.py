@@ -31,6 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from core.config import ActiveConfigView, get_config
 from core.errors import RetryShortly
 from core.inference import (
+    is_truncated,
     requested_temperature,
     resolve_max_tokens,
     run_completion,
@@ -140,7 +141,8 @@ class HealthStatus:
     decode_tps_baseline: Optional[float] = None
     throughput_drift: Optional[float] = None
     # KV-budget + seat accounting. kv_pool_tokens is the real token budget
-    # (model n_ctx: the cell pool the seats share)
+    # (the batched engine's shared pool: the cells the seats share; None
+    # until the engine exists)
     # — the field the swarm pool-fit gate sizes admission against; pool_size
     # above is only the SEAT count. checked_out vs in_flight separates
     # "seats held" from "GPU busy" (a leaked seat shows here); default-safe
@@ -272,14 +274,12 @@ def _vision_phase_fields() -> dict:
         from inference.vision_phases import TRACKER
 
         mcfg = get_config().model
-        if not getattr(mcfg, "vision_batched", False):
+        if not mcfg.vision_batched:
             return {}
         snap = TRACKER.snapshot()
         live, secs = snap["live"], snap["seconds"]
         return {
-            "vision_streams_cap": int(
-                getattr(mcfg, "vision_batched_max_streams", 0) or 0
-            ),
+            "vision_streams_cap": mcfg.vision_batched_max_streams,
             "vision_requests": int(snap["requests"]),
             "vision_sem_waiting": live["sem_wait"],
             "vision_seat_waiting": live["seat_wait"],
@@ -351,7 +351,7 @@ def _vocab_only_config(name: str):
         cfg = load_named_config(name)
     except Exception:  # noqa: BLE001 -- unknown name or a broken config: no count
         return None, f"unknown model {name!r}"
-    path = str(getattr(getattr(cfg, "model", None), "path", "") or "")
+    path = str(cfg.model.path)
     if not path or not os.path.exists(path):
         return None, f"model {name!r}: its file is not on this host ({path})"
     _VOCAB_ONLY_CFGS[name] = cfg
@@ -379,7 +379,7 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
         # residents were looked up, so a client naming the model a server is
         # serving -- the remote translate lane's route names it -- got
         # "unknown model" and sized its output from an estimate.
-        if model and model != getattr(getattr(cfg, "model", None), "name", None):
+        if model and model != cfg.model.name:
             from core import resident_models
 
             entry = resident_models.get_resident(model)
@@ -403,7 +403,7 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
         return TokenCount(
             counts=counts,
             total=sum(counts),
-            model=model or str(getattr(cfg, "name", "") or ""),
+            model=model or cfg.model.name,
             n_vocab=n_vocab,
             source=source,
         )
@@ -559,11 +559,12 @@ class RunawayCaptureResponse:
 class CompletionResponse:
     """Non-streaming completion response.
 
-    ``truncated`` is a derived flag — set when ``tokens_generated`` meets
-    or exceeds the effective ``max_tokens`` for the request (the caller's
-    override if supplied, else the config default). It signals that the
-    model's output was cut off by the token budget rather than ending on
-    an EOS or stop sequence. A truncated response may contain a
+    ``truncated`` is a derived flag (core/inference.py is_truncated) — set
+    when ``tokens_generated`` meets or exceeds the effective ``max_tokens``
+    for the request (the caller's override if supplied, else the config
+    default), or when the engine cut the generation below it. It signals that
+    the model's output was cut off rather than ending on an EOS or stop
+    sequence. A truncated response may contain a
     partially-completed reasoning chain, an unclosed channel/delimiter
     sequence, or silently empty content after FSM stripping.
 
@@ -1037,13 +1038,19 @@ async def _serve_remote_if_routed(
 # --------------------------------------------------------------------
 
 
-def _completion_response(outcome, *, truncated: bool = False) -> CompletionResponse:
-    """A completion's GraphQL response from its CompletionOutcome."""
+def _completion_response(outcome, max_tokens: Optional[int]) -> CompletionResponse:
+    """A completion's GraphQL response from its CompletionOutcome. ``max_tokens``:
+    the request's own (None = the config default), resolved here to derive
+    ``truncated``."""
     return CompletionResponse(
         text=outcome.text,
         tokens_generated=outcome.tokens_generated,
         finished=True,
-        truncated=truncated,
+        truncated=is_truncated(
+            outcome.tokens_generated,
+            resolve_max_tokens(max_tokens),
+            outcome.end_reason,
+        ),
         prompt_tokens=outcome.prompt_tokens,
         cached_prefix_tokens=outcome.cached_prefix_tokens,
         fresh_prefill_tokens=outcome.fresh_prefill_tokens,
@@ -1330,19 +1337,14 @@ class Query:
             use_tools: Enable tool-augmented inference (model can call tools)
 
         Returns:
-            CompletionResponse with generated text.
-            ``truncated`` is set when ``tokens_generated`` meets or exceeds
-            the effective ``max_tokens`` the request resolved to (see
-            core/inference.py:run_completion for the fallback chain).
-            We recompute the effective value here to derive the flag —
-            ``run_completion`` itself stays free of API-shape concerns.
+            CompletionResponse with generated text; ``truncated`` as
+            _completion_response derives it.
         """
         effort = _request_effort(request)  # validated before any routing
         remote = await _serve_remote_if_routed(request)
         if remote is not None:
             return remote
         run_fn = run_tool_completion if use_tools else run_completion
-        effective_max = resolve_max_tokens(request.max_tokens)
         # Flow-cache fields (and the effort) only apply to the plain
         # completion path.
         extra = (
@@ -1365,15 +1367,7 @@ class Query:
                 **extra,
             ),
         )
-        # Budget-derived OR engine-cut. The derivation alone cannot see a
-        # KV-pressure force-window, which stops BELOW the budget — without
-        # the second term a severed response reads as complete.
-        return _completion_response(
-            outcome,
-            truncated=(
-                outcome.tokens_generated >= effective_max or outcome.truncated_by_engine
-            ),
-        )
+        return _completion_response(outcome, request.max_tokens)
 
     @strawberry.field
     async def raw_completion(
@@ -1580,8 +1574,7 @@ class Mutation:
             # ran through it and measured the default head at every "level".
             effort=effort,
         )
-        # (truncated is not derived here: createCompletion reports False.)
-        return _completion_response(outcome)
+        return _completion_response(outcome, request.max_tokens)
 
     @strawberry.mutation
     async def vision_completion(

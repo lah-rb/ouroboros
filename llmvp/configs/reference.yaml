@@ -569,7 +569,7 @@ app:
   # [O] Type: str — network interface to bind to. Default: "0.0.0.0"
   host: "0.0.0.0"
   # [O] Type: int — HTTP server port. Default: 8008
-  port: 8000
+  port: 8008
   # [O] Type: str — uvicorn log level (debug/info/warning/error). Default: "info"
   log_level: "info"
   # [O] Type: list[str] — CORS allowed origins. Default: ["*"]
@@ -1015,6 +1015,18 @@ model:
   # and the governor charges device 0 to match. Ignored when
   # vision_projector_gpu is false. Default: null
   vision_projector_device: null
+  # [O] Type: map[int, int]|null — device memory (bytes, by GPU index in
+  # main_gpu order) the model's FIRST vision request allocates and keeps: the
+  # projector, the image encoder's compute buffers, the private vision
+  # contexts. All lazy, so free memory does not show them until that request
+  # has run. MEASURE it: a device's free memory (nvidia-smi) before and after
+  # one vision request at the largest image the model reads, on every card.
+  # The memory governor (core/resident_models.py) holds it free for a loaded
+  # model until it has served a vision request, and adds it to what a model it
+  # admits needs. Unset: the governor prices the projector and vision contexts
+  # by formula and adds UNMEASURED_ENCODER_BYTES (1.5 GiB) for the encoder on
+  # the projector's device. Default: null
+  # vision_first_request_bytes: {0: 2883584000}
   # [O] Type: int — reject an image larger than this rather than letting mtmd
   # OOM. Default: 33554432 (32MB)
   vision_max_image_bytes: 33554432

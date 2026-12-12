@@ -75,7 +75,7 @@ def _channel_heads(sch) -> tuple[str, str]:
     what the model actually emits byte for byte — e.g. muse's
     ``<|start|>assistant to=user<|message|>``.
     """
-    th = getattr(sch, "thinking", None)
+    th = sch.thinking
     if not th or getattr(th, "style", "") != "channel" or not th.channel_token:
         return "", ""
     role = sch.roles.get("assistant", "assistant")  # roles is dict[str, str]
@@ -128,7 +128,7 @@ def clean(text: str, family: str) -> str:
     # every page it reads (OvisOCR2 / Qwen3.5 on the GGUF's own template,
     # 2026-10-16, the 3060 OCR fallback). Cut through the first closer; an
     # unclosed block (budget ran out mid-reasoning) is left for the caller to see.
-    th = getattr(sch, "thinking", None)
+    th = sch.thinking
     open_t = getattr(th, "open_tag", "") if th else ""
     close_t = getattr(th, "close_tag", "") if th else ""
     if open_t and close_t:

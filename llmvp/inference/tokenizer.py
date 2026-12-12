@@ -23,16 +23,14 @@ _tokenizer_lock = threading.Lock()
 def _create_llama_tokenizer(config):
     """Create a llama.cpp tokenizer for GGUF models (a vocab-only Llama on the process's binding)."""
     from inference.llama_compat import llama_class
+    from inference.load_options import model_options
 
     Llama = llama_class()
-    overrides = getattr(config.model, "kv_overrides", None)
+    overrides = config.model.kv_overrides
     return Llama(
-        model_path=str(config.model.path),
-        n_ctx=4096,
-        n_gpu_layers=-1,
-        vocab_only=True,
-        verbose=False,
-        **({"kv_overrides": dict(overrides)} if overrides else {}),
+        str(config.model.path),
+        model_options({"n_gpu_layers": -1}, vocab_only=True),
+        kv_overrides=dict(overrides) if overrides else None,
     )
 
 

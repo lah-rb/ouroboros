@@ -8,14 +8,19 @@ cumulative byte accumulator incrementally, exactly as the backend feeds it.
 
 from __future__ import annotations
 
-from inference.final_channel_stop import FinalChannelStop
+import pytest
+
+from formats.registry import available_families, get_renderer
+from inference.final_channel_stop import FinalChannelStop, session_stop
+
+_HARMONY = get_renderer("harmony").s
 
 
 def _feed_bytewise(text: str) -> tuple[bool, int]:
     """Feed `text` one byte at a time (worst case for split markers). Returns
     (triggered, first_trigger_len) — the acc length at which it first fired."""
     raw = text.encode("utf-8")
-    stop = FinalChannelStop()
+    stop = FinalChannelStop(_HARMONY)
     for i in range(1, len(raw) + 1):
         if stop.update(raw[:i]):
             return True, i
@@ -23,7 +28,7 @@ def _feed_bytewise(text: str) -> tuple[bool, int]:
 
 
 def _feed_whole(text: str) -> bool:
-    return FinalChannelStop().update(text.encode("utf-8"))
+    return FinalChannelStop(_HARMONY).update(text.encode("utf-8"))
 
 
 def test_stops_on_first_nonempty_final_close():
@@ -73,7 +78,7 @@ def test_stops_before_self_play_ramble():
 
 
 def test_latches_after_trigger():
-    stop = FinalChannelStop()
+    stop = FinalChannelStop(_HARMONY)
     raw = "<|channel|>final<|message|>a<|end|>".encode("utf-8")
     assert stop.update(raw)
     assert stop.update(raw + b"more") is True  # stays triggered
@@ -88,3 +93,12 @@ def test_commentary_channel_does_not_stop():
     # Only `final` terminates — a commentary/tool channel close must not.
     raw = "<|channel|>commentary<|message|>side note<|end|>"
     assert not _feed_whole(raw)
+
+
+@pytest.mark.parametrize("family", available_families())
+def test_a_session_turn_runs_the_detector_only_where_the_format_declares_it(family):
+    """traits.session_final_channel_stop replaced the engines' `family ==
+    "harmony"` test: the same families (Harmony alone) get the detector."""
+    stop = session_stop(family)
+    assert (stop is not None) == (family == "harmony")
+    assert session_stop("") is None

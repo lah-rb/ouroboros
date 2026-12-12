@@ -15,6 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import schema_config
+from core.config import ModelConfig
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 
 
@@ -25,8 +27,9 @@ def make_backend(max_concurrent=1) -> LlamaCppBackend:
             cpu_threads=1, max_concurrent_requests=max_concurrent
         ),
         app=SimpleNamespace(backend_timeout=0.2),
+        model=SimpleNamespace(family=""),
     )
-    return LlamaCppBackend(config)
+    return LlamaCppBackend(schema_config(config))
 
 
 # ── adaptive head-swap beyond harmony ─────────────────────────────────
@@ -45,13 +48,11 @@ def _backend_with_family(
     thinking="per_request",
     effort_points=None,
 ):
-    from types import SimpleNamespace
-
     from formats.registry import clear_cache
 
     clear_cache()
     backend = make_backend(max_concurrent=1)
-    backend.config.model = SimpleNamespace(
+    backend.config.model = ModelConfig.model_construct(
         family=family,
         reasoning_head_swap=head_swap,
         default_effort=default_effort,

@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from core.config import GenerationConfig
 from inference.vision_batched import MediaChunk, SplitPrompt, VisionInstallError
 
 RAW_MUSE = (
@@ -209,12 +210,17 @@ async def test_a_request_the_private_path_cannot_serve_fails_with_a_clear_error(
         vision_image_roots = []
         vision_max_image_bytes = 1024
 
-    class _Gen:
-        max_tokens_default = 32
-        temperature_default = 0.0
-
     class _Backend:
-        config = type("C", (), {"model": _Cfg(), "generation": _Gen()})()
+        config = type(
+            "C",
+            (),
+            {
+                "model": _Cfg(),
+                "generation": GenerationConfig.model_construct(
+                    max_tokens_default=32, temperature_default=0.0
+                ),
+            },
+        )()
 
         def acquire_vision_instance(self):
             raise AssertionError("no vision context outside the private path")
@@ -330,7 +336,9 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
     r.mcfg.vision_batched = False
     r.backend.config = SimpleNamespace(
         model=r.mcfg,
-        generation=SimpleNamespace(max_tokens_default=321, temperature_default=0.0),
+        generation=GenerationConfig.model_construct(
+            max_tokens_default=321, temperature_default=0.0
+        ),
     )
 
     class _Primary:
@@ -366,3 +374,29 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
         "fallbacks": 0,
         "install_ms_last": r.backend._vision_private_stats["install_ms_last"],
     }
+
+
+@pytest.mark.asyncio
+async def test_a_served_request_marks_its_model_vision_served(monkeypatch):
+    """The memory governor holds a loaded model's first-vision memory free
+    until its backend says it has served a vision request
+    (core/resident_models.py _owed_first_vision)."""
+    r = _rig(monkeypatch)
+    ci = r.ci
+    r.mcfg.name = "ovis-ocr2"
+    r.mcfg.vision_path = "auto"
+    r.mcfg.vision_batched = False
+    r.backend.config = SimpleNamespace(
+        model=r.mcfg,
+        generation=GenerationConfig.model_construct(
+            max_tokens_default=321, temperature_default=0.0
+        ),
+    )
+    r.backend.vision_served = False
+
+    async def _gb(model=None):
+        return r.backend if model == "ovis-ocr2" else object()
+
+    monkeypatch.setattr(ci, "_get_backend", _gb)
+    await ci.run_vision_completion(messages=r.msgs, model="ovis-ocr2")
+    assert r.backend.vision_served is True

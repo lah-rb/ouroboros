@@ -41,7 +41,7 @@ def test_the_backend_passes_the_drafter_its_overrides():
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
     src = inspect.getsource(LlamaCppBackend._make_drafter)
-    assert 'kv_overrides=getattr(mcfg, "speculative_draft_kv_overrides", None)' in src
+    assert "kv_overrides=mcfg.speculative_draft_kv_overrides" in src
 
 
 def test_the_config_takes_them():

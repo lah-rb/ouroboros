@@ -198,7 +198,7 @@ class TestTheEngineCountsAHeadsImageCells:
             )
         }
         eng._seats = [_slot(0), _slot(1)]
-        eng.count_shared_head_once = shared
+        eng.options.count_shared_head_once = shared
         return eng
 
     def test_counted_once_the_debt_is_the_heads(self):

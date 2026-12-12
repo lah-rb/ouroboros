@@ -41,10 +41,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
     sys.path.insert(0, str(HERE.parent))
-from onboarding._gate import LLMVP, REPO, run_worker, worker_env  # noqa: E402
+from onboarding._gate import (  # noqa: E402
+    PYTHON,
+    REPO,
+    run_worker,
+    split_flags,
+    split_options,
+    worker_env,
+)
 from onboarding.gate_models import MODELS  # noqa: E402  (one model table for the gates)
 
-PYTHON = LLMVP / ".venv" / "bin" / "python"
 TEXT_REF = ("7e84c0c2", "dev/moe_stream/README.md")
 N_CTX = 512
 
@@ -54,36 +60,28 @@ CTX_KEYS = ["n_seq_max", "n_ctx", "n_ctx_seq", "n_batch", "n_ubatch", "causal_at
 CTX_RE = re.compile(r"llama_context:\s+(\w+)\s+=\s+(\S+)")
 
 
-def tool_flags(kw: dict) -> list[str]:
-    f = ["-ngl", "99"]
-    if kw.get("split_mode", 1) == 3:
-        f += [
-            "-sm",
-            "tensor",
-            "-ts",
-            ",".join(str(int(x)) for x in kw.get("tensor_split", [1, 1])),
-        ]
-    elif kw.get("split_mode", 1) == 0:
-        f += ["-sm", "none", "-mg", str(kw.get("main_gpu", 0))]
-    if kw.get("swa_full"):
+def _split(spec: dict) -> tuple:
+    """A gate model's split mode and its keywords for split_flags / split_options."""
+    m = spec["model"]
+    return m.get("split_mode"), {
+        "tensor_split": m.get("tensor_split"),
+        "main_gpu": m.get("main_gpu") or 0,
+    }
+
+
+def tool_flags(spec: dict) -> list[str]:
+    split, kw = _split(spec)
+    f = ["-ngl", "99", *split_flags(split, **kw)]
+    if spec["model"].get("swa_full"):
         f += ["--swa-full"]
-    if kw.get("kv_unified"):
+    if spec["model"].get("kv_unified"):
         f += ["-kvu"]
     return f
 
 
-def model_options(kw: dict) -> dict:
-    o = {"n_gpu_layers": 99}
-    if kw.get("split_mode", 1) == 3:
-        o.update(
-            {
-                "split_mode": "tensor",
-                "tensor_split": [float(x) for x in kw.get("tensor_split", [1, 1])],
-            }
-        )
-    elif kw.get("split_mode", 1) == 0:
-        o.update({"split_mode": "none", "main_gpu": int(kw.get("main_gpu", 0))})
-    return o
+def model_options(spec: dict) -> dict:
+    split, kw = _split(spec)
+    return {"n_gpu_layers": 99, **split_options(split, **kw)}
 
 
 def parse_ctx_lines(text: str) -> dict:
@@ -238,7 +236,7 @@ def run_tool(
             f"(cmake --build {bin_dir.parent} --target llama-perplexity), or name --bin-dir"
         )
     cmd = [str(exe), "-m", str(Path(spec["path"]).expanduser()), "-f", str(text), "-c", str(N_CTX), "-b", str(N_CTX),
-           "--chunks", str(chunks), "-lv", "4", *tool_flags(spec["kw"])]  # fmt: skip
+           "--chunks", str(chunks), "-lv", "4", *tool_flags(spec)]  # fmt: skip
     r = subprocess.run(cmd, env=worker_env(), capture_output=True, text=True)
     log = r.stdout + r.stderr
     out.mkdir(parents=True, exist_ok=True)
@@ -252,13 +250,13 @@ def run_tool(
     return parse_ctx_lines(log), parse_chunks(log), threads
 
 
-def ctx_options(lines: dict, kw: dict, threads) -> dict:
+def ctx_options(lines: dict, spec: dict, threads) -> dict:
     o = {
         "n_ctx": int(lines["n_ctx"]), "n_batch": int(lines["n_batch"]), "n_ubatch": int(lines["n_ubatch"]),
         "n_seq_max": int(lines["n_seq_max"]), "flash_attn": lines["flash_attn"],
         "kv_unified": lines["kv_unified"] == "true", "n_rs_seq": int(lines.get("n_rs_seq", 0)),
         "n_outputs_max": int(lines["n_outputs_max"]), "n_outputs_max_per_seq": int(lines["n_outputs_max_per_seq"]),
-        "swa_full": bool(kw.get("swa_full", False)),
+        "swa_full": bool(spec["model"].get("swa_full", False)),
     }  # fmt: skip
     if threads:
         o["n_threads"], o["n_threads_batch"] = threads
@@ -275,7 +273,7 @@ def launch(
     bench: bool,
     out: Path,
 ) -> dict:
-    cmd = [str(PYTHON), "-u", __file__, "--worker", "--model", str(Path(spec["path"]).expanduser()),
+    cmd = [PYTHON, "-u", __file__, "--worker", "--model", str(Path(spec["path"]).expanduser()),
            "--model-opts", json.dumps(mopts), "--ctx-opts", json.dumps(copts), "--text", str(text),
            "--chunks", str(chunks), "--n-ctx", str(N_CTX), "--out", str(out)] + (["--bench"] if bench else [])  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)
@@ -365,9 +363,7 @@ def main() -> None:
         lines, tool_chunks, threads = run_tool(
             bin_dir, spec, text, a.chunks, out / name
         )
-        mopts, copts = model_options(spec["kw"]), ctx_options(
-            lines, spec["kw"], threads
-        )
+        mopts, copts = model_options(spec), ctx_options(lines, spec, threads)
         rec = launch(
             bundle, spec, mopts, copts, text, a.chunks, a.bench, out / name / "ouro"
         )

@@ -92,6 +92,7 @@ single token, which is why every rung generates.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -108,9 +109,8 @@ from typing import Optional
 LLMVP = Path(__file__).resolve().parents[1]
 # the flight recorder run() launches beside the probe (dev/wired_mem_recorder.py until 2026-12-10)
 WIRED_RECORDER = LLMVP / "core" / "wired_mem_recorder.py"
-RUNS = Path.home() / "ouroboros-runs"
-ENDPOINT = "http://localhost:8008/graphql"
-PRODUCTION = "gpt-oss-120b-a5-swarm-524k"
+#: The pointer a fresh checkout ships: what a probe restores when it found none.
+SHIPPED_POINTER = LLMVP / "active_config.txt.example"
 
 # How far under the guard ceiling to open. The ceiling is calibrated to the
 # LOWEST usable fraction observed (0.871 of physical), so a rung computed at
@@ -136,7 +136,7 @@ _PROBE_START_MARGIN = 0.97
 # margin between measuring and rebooting is thin, so this moves one point at a
 # time, not five.
 #
-# 0.89 -> 0.90 on 2026-07-30, one point, for a measured reason: PRODUCTION runs
+# 0.89 -> 0.90 on 2026-07-30, one point, for a measured reason: production runs
 # hy3 at n_ctx 32768, whose real footprint (108.3GB weights + 10.9 KV + 3.2
 # measured overhead = 122.4GB) is 0.891 of physical. A probe that refuses a
 # configuration this machine serves every day is measuring its own constant.
@@ -210,9 +210,23 @@ class ModelResult:
     note: str = ""
 
 
+@functools.lru_cache(maxsize=None)
+def _port(config_name: str) -> int:
+    from core.config import load_named_config
+
+    return int(load_named_config(config_name).app.port)
+
+
+def endpoint() -> str:
+    """The GraphQL URL of the server the probe booted: localhost at the port
+    the active config (the rung's, active_config.txt) serves on."""
+    name = (LLMVP / "active_config.txt").read_text().strip()
+    return f"http://localhost:{_port(name)}/graphql"
+
+
 def q(query: str, timeout: int = 10) -> dict:
     req = urllib.request.Request(
-        ENDPOINT,
+        endpoint(),
         data=json.dumps({"query": query}).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -230,11 +244,30 @@ def healthy() -> bool:
 
 
 def health_flags() -> dict:
+    """Health's decode counters; {} when the server does not answer."""
     try:
         d = q("{ health { decodeFailures unhealedDecodeFailures unservable } }", 5)
         return (d.get("data") or {}).get("health") or {}
     except Exception:  # noqa: BLE001
         return {}
+
+
+_DECODE_CODE = re.compile(r"code -[123]\b")
+
+
+def guard_facts(flags: dict, server_log: str) -> tuple[bool, bool]:
+    """(saw_code, acted): did the guard see a fatal llama.cpp decode, and did
+    it act on it (declare the configuration unservable and stop the server).
+
+    Health's typed counters answer while the server is up. A server that never
+    came up, or that is gone, cannot be asked, and LLMVP keeps no other record
+    of why: then its log is the only witness."""
+    if flags:
+        return (
+            int(flags.get("decodeFailures") or 0) > 0,
+            bool(flags.get("unservable")),
+        )
+    return bool(_DECODE_CODE.search(server_log)), "UNSERVABLE" in server_log
 
 
 def server_pids() -> list[int]:
@@ -416,6 +449,8 @@ def set_n_ctx(path: Path, n: int) -> None:
 class Probe:
     def __init__(self, args):
         self.args = args
+        from core.wired_mem_recorder import RUNS
+
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.base = RUNS / f"ctx_probe_{stamp}"
         self.base.mkdir(parents=True, exist_ok=True)
@@ -425,17 +460,17 @@ class Probe:
         # to boot the model under test, so the finally-block has to put
         # something back — and putting back a hardcoded constant silently
         # repoints the seat at a model the operator never chose. Observed
-        # 2026-09-20: a probe run left the pointer on PRODUCTION while the
+        # 2026-09-20: a probe run left the pointer on the shipped default while the
         # operator's server had been on qwen3-next, which the next bounce
         # would have booted as the wrong model with no error anywhere.
         try:
-            self.prev_pointer = (
-                LLMVP / "active_config.txt"
-            ).read_text().strip() or PRODUCTION
+            self.prev_pointer = (LLMVP / "active_config.txt").read_text().strip()
         except OSError:
             # No pointer file (fresh checkout) — the shipped default is the
             # only honest thing to restore to.
-            self.prev_pointer = PRODUCTION
+            self.prev_pointer = ""
+        if not self.prev_pointer:
+            self.prev_pointer = SHIPPED_POINTER.read_text().strip()
         # Same ceiling the guard enforces, read from the guard itself so the
         # probe and the thing it is refining can never drift apart.
         from inference.backends.llama_cpp_backend import _physical_memory_gb
@@ -465,11 +500,13 @@ class Probe:
     def _wired_rows(self) -> list:
         """Sample rows from the recorder's CSV.
 
-        NOTE the recorder writes to ~/ouroboros-runs/ regardless of cwd (it says
-        so, deliberately: /tmp does not survive the reboot this probe might
+        NOTE the recorder writes to its RUNS (~/ouroboros-runs/) regardless of
+        cwd (deliberately: /tmp does not survive the reboot this probe might
         cause). Globbing the probe's own directory finds nothing and reports a
         silent 0.0 on every rung — which looks like a measurement rather than a
         missing one."""
+        from core.wired_mem_recorder import RUNS
+
         csvs = sorted(RUNS.glob("wired_ctxprobe_*.csv"))
         if not csvs:
             return []
@@ -518,7 +555,7 @@ class Probe:
             "OURO_PHYSICAL_SAFETY": str(_PROBE_PHYSICAL_SAFETY),
         }
         with open(slog, "w") as fh:
-            subprocess.Popen(
+            server = subprocess.Popen(
                 [sys.executable, "api/main.py"],
                 cwd=LLMVP,
                 stdout=fh,
@@ -527,25 +564,25 @@ class Probe:
                 start_new_session=True,
             )
 
+        # Up = health reports "ok" (what the --backend launcher waits on); a
+        # startup that fails ends the server process (startup is awaited
+        # before the server accepts a connection).
         deadline = time.time() + self.args.boot_timeout
         up = False
         while time.time() < deadline:
             if healthy():
                 up = True
                 break
-            if not server_pids():
+            if server.poll() is not None:
                 break  # died during load
-            txt = slog.read_text(errors="ignore") if slog.exists() else ""
-            if "Startup failed" in txt or "KV preflight REFUSED" in txt:
-                break
             time.sleep(5)
 
         txt = slog.read_text(errors="ignore") if slog.exists() else ""
-        saw_code = bool(re.search(r"code -[123]\b", txt))
-        acted = "UNSERVABLE" in txt
+        saw_code, acted = guard_facts(health_flags() if up else {}, txt)
         kv = live_kv_mib(txt)
 
         if not up:
+            # The server is gone or never answered: only its log says why.
             why = (
                 "preflight_refused"
                 if "KV preflight REFUSED" in txt
@@ -581,10 +618,9 @@ class Probe:
         # by a whole KV against a machine already near physical. That is what
         # ran the box out of RAM, not the rung's steady-state size.
         #
-        # So: a boot that already produced a decode code is a FAILING rung,
-        # full stop. The batched warm-up's fatal decode logs its code
-        # ("llama_decode failed (code N)"), which saw_code catches. Report it
-        # and stop the server without ever asking it to generate.
+        # So: a boot that already produced a fatal decode is a FAILING rung,
+        # full stop: health's decodeFailures says so. Report it and stop the
+        # server without ever asking it to generate.
         if saw_code:
             r = Rung(
                 n,
@@ -608,7 +644,7 @@ class Probe:
 
         ok = bad = 0
         for i in range(self.args.gens):
-            if not server_pids():
+            if server.poll() is not None:
                 bad += 1
                 self.log(f"     gen{i+1}: SERVER GONE — the guard SIGTERMed it")
                 break
@@ -632,10 +668,9 @@ class Probe:
                 self.log(f"     gen{i+1}: {type(exc).__name__} {str(exc)[:70]}")
 
         txt = slog.read_text(errors="ignore") if slog.exists() else ""
-        saw_code = bool(re.search(r"code -[123]\b", txt))
-        acted = "UNSERVABLE" in txt
         flags = health_flags()
-        gone = not server_pids()
+        saw_code, acted = guard_facts(flags, txt)
+        gone = server.poll() is not None
         verdict = (
             "pass"
             if ok > 0 and not saw_code and not gone

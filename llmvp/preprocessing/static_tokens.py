@@ -143,6 +143,14 @@ class StaticTokensManager:
         except Exception as exc:
             raise RuntimeError(f"❌ Failed to load static tokens [{persona}]: {exc}")
 
+    def set_built(self, persona: str, tokens: List[int], config=None) -> None:
+        """Hold a head built in memory, with no tokens.bin behind it (the
+        --skip-knowledge bare head), as ``persona``'s under ``config`` (the
+        ACTIVE config when None): what get_static_tokens returns for it."""
+        key = self._key(persona, config)
+        self._tokens[key] = list(tokens)
+        self._expanded.pop(key, None)
+
     def set_expanded(self, persona: str, config, tokens: List[int]) -> None:
         """Record a head as pinned with its images (see _expanded)."""
         self._expanded[self._key(persona, config)] = list(tokens)
@@ -158,10 +166,10 @@ class StaticTokensManager:
         A head pinned with images is returned as pinned (image slots
         replaced) unless ``raw``, which gives the bin's own ids.
 
-        Returns an empty list if tokens were not loaded (e.g. when
-        --skip-knowledge is active). Callers should handle the
-        empty case gracefully — the model will operate without a
-        system prompt prefix.
+        Returns an empty list if tokens were not loaded (under
+        --skip-knowledge only the active "default" persona has a head, the
+        bare one). Callers should handle the empty case gracefully — the
+        model will operate without a system prompt prefix.
         """
         try:
             key = self._key(persona, config)
@@ -171,7 +179,7 @@ class StaticTokensManager:
             # Named personas (and non-active configs) lazy-load; the active
             # "default" keeps its legacy lifecycle (loaded explicitly at
             # startup). Under --skip-knowledge nothing lazy-loads: the
-            # server runs bare-template by construction.
+            # server runs on the bare head lifecycle built, or none.
             try:
                 from core import lifecycle
 

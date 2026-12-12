@@ -8,7 +8,8 @@
 # measured with paddle on a local 3090, where a request is ~80 % fixed serving
 # cost. Here every crop also crosses the LAN, and the box sat idle about a third
 # of the time with two contexts while one OCR tool run fed it. Four contexts let
-# two OCR lanes (OUROBOROS_OCR_LANES=2) keep crops in flight. Memory: ~1 GB of
+# two OCR lanes (the mission's fleet block sets the ocr lane count) keep crops in
+# flight. Memory: ~1 GB of
 # vision KV per 32,768-token context; about 7-8 GB with the layout server,
 # of 12 GB.
 #

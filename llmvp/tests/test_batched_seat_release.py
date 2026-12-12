@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
 from inference.batched_engine import SeqSlot, StreamPhase  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 def _backend() -> LlamaCppBackend:
@@ -40,6 +41,7 @@ def _backend() -> LlamaCppBackend:
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             family="harmony",
+            n_ctx=4096,
             context_refresh_interval=75,
             context_refresh_seconds=1800,
             context_refresh_drain_s=0.0,
@@ -59,7 +61,7 @@ def _backend() -> LlamaCppBackend:
             logit_bias=None,
         ),
     )
-    be = LlamaCppBackend(config)
+    be = LlamaCppBackend(schema_config(config))
     be._ready_event.set()
     return be
 
@@ -314,18 +316,25 @@ def test_seat_reaper_strike_resets_when_stream_appears():
 
 
 def test_health_reports_kv_pool_tokens_and_seat_accounting():
+    """kv_pool_tokens is the engine's own pool, not the configured n_ctx: the
+    two differ when a seq's window is not the whole cache."""
     be = _backend()
     be.config.model.n_ctx = 131072
 
     class HealthyEngine(FakeEngine):
         def health(self):
-            return {"decode_mode": "batched", "active_streams": 3}
+            return {
+                "decode_mode": "batched",
+                "active_streams": 3,
+                "kv_pool_tokens": 65536,
+            }
 
     async def scenario():
         _wire(be, HealthyEngine())
         be._checked_out = 2
         info = be.get_health_status()
-        assert info["kv_pool_tokens"] == 131072
+        assert info["kv_pool_tokens"] == 65536
+        assert info["kv_pool_tokens"] == info["batched_engine"]["kv_pool_tokens"]
         assert info["decode_mode"] == "batched"
         assert info["checked_out"] == 2
         assert info["batched_engine"]["active_streams"] == 3

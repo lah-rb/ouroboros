@@ -109,8 +109,9 @@ class MtmdEncoder:
         self._init_lock = threading.Lock()
 
     def ensure(self, llama_model: Any) -> None:
-        """Idempotent lazy init. `llama_model` is the compat Llama's model
-        (weights owner). MTMD_BACKEND_DEVICE is consulted by clip.cpp at
+        """Idempotent lazy init: the projector context (ouro_llama's Mtmd,
+        through inference/llama_compat). `llama_model` is the compat Llama's
+        model (weights owner). MTMD_BACKEND_DEVICE is consulted by clip.cpp at
         init via getenv, so the env dance here is per-init placement —
         the same convention the dedicated path uses."""
         if self._ctx is not None:
@@ -118,48 +119,43 @@ class MtmdEncoder:
         with self._init_lock:
             if self._ctx is not None:
                 return
-            self._ensure_ouro(llama_model)
-            return
+            from inference.llama_compat import mtmd_class
 
-    def _ensure_ouro(self, llama_model: Any) -> None:
-        """ensure() on ouro_llama: the same projector context through ouro_llama.Mtmd."""
-        import ouro_llama
-
-        prev = os.environ.get("MTMD_BACKEND_DEVICE")
-        try:
-            if self.projector_device and self.use_gpu:
-                os.environ["MTMD_BACKEND_DEVICE"] = str(self.projector_device)
-            ctx = ouro_llama.Mtmd(
-                self.mmproj_path,
-                llama_model,
-                {
-                    "use_gpu": bool(self.use_gpu),
-                    "print_timings": False,
-                    "n_threads": int(self.n_threads),
-                    "warmup": True,
-                    **(
-                        {"image_max_tokens": self.image_max_tokens}
-                        if self.image_max_tokens
-                        else {}
-                    ),
-                },
+            prev = os.environ.get("MTMD_BACKEND_DEVICE")
+            try:
+                if self.projector_device and self.use_gpu:
+                    os.environ["MTMD_BACKEND_DEVICE"] = str(self.projector_device)
+                ctx = mtmd_class()(
+                    self.mmproj_path,
+                    llama_model,
+                    {
+                        "use_gpu": bool(self.use_gpu),
+                        "print_timings": False,
+                        "n_threads": int(self.n_threads),
+                        "warmup": True,
+                        **(
+                            {"image_max_tokens": self.image_max_tokens}
+                            if self.image_max_tokens
+                            else {}
+                        ),
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise VisionInstallError(
+                    f"mtmd_init_from_file failed for {self.mmproj_path}: {exc}"
+                ) from exc
+            finally:
+                if self.projector_device and self.use_gpu:
+                    if prev is None:
+                        os.environ.pop("MTMD_BACKEND_DEVICE", None)
+                    else:
+                        os.environ["MTMD_BACKEND_DEVICE"] = prev
+            self._ctx = ctx
+            self._marker = ctx.marker
+            log.info(
+                "👁  batched-vision mtmd context ready (projector=%s, ouro_llama)",
+                self.projector_device or "default",
             )
-        except Exception as exc:  # noqa: BLE001
-            raise VisionInstallError(
-                f"mtmd_init_from_file failed for {self.mmproj_path}: {exc}"
-            ) from exc
-        finally:
-            if self.projector_device and self.use_gpu:
-                if prev is None:
-                    os.environ.pop("MTMD_BACKEND_DEVICE", None)
-                else:
-                    os.environ["MTMD_BACKEND_DEVICE"] = prev
-        self._ctx = ctx
-        self._marker = ctx.marker
-        log.info(
-            "👁  batched-vision mtmd context ready (projector=%s, ouro_llama)",
-            self.projector_device or "default",
-        )
 
     @property
     def marker(self) -> str:
@@ -180,49 +176,6 @@ class MtmdEncoder:
         """mtmd_tokenize the marker-bearing text against the images: text
         token lists and MediaChunks in order (the caller frees the chunks)."""
         assert self._ctx is not None, "ensure() first"
-        return self._tokenize_chunks_ouro(prompt_text, images, add_special)
-
-    @staticmethod
-    def _three_way(segments: List[Any]) -> "SplitPrompt":
-        """The install-prefix / generation-tail split of tokenized segments."""
-        if not segments:
-            raise VisionInstallError("tokenize produced no chunks")
-        # Split: everything through the LAST media chunk is the install
-        # prefix; the trailing text segment is the stream's prompt.
-        last_media = max(
-            (i for i, s in enumerate(segments) if isinstance(s, MediaChunk)),
-            default=-1,
-        )
-        if last_media < 0:
-            raise VisionInstallError("no media chunk in prompt")
-        pre = segments[: last_media + 1]
-        tail_segs = segments[last_media + 1 :]
-        text2: List[int] = []
-        for seg in tail_segs:
-            if isinstance(seg, MediaChunk):  # unreachable by construction
-                seg.free()
-                raise VisionInstallError("media after last media chunk")
-            text2.extend(seg)
-        if not text2:
-            for seg in pre:
-                if isinstance(seg, MediaChunk):
-                    seg.free()
-            raise VisionInstallError(
-                "prompt has no text after the final image — the generation "
-                "head must follow the media marker"
-            )
-        return SplitPrompt(pre=pre, text2=text2)
-
-    def non_causal(self, chunk: MediaChunk) -> bool:
-        """Does this image decode with non-causal attention (Gemma's)? Then
-        it must fit one micro-batch. Recorded on the chunk when it was
-        tokenized."""
-        return bool(chunk.non_causal)
-
-    def _tokenize_chunks_ouro(
-        self, prompt_text: str, images: List[bytes], add_special: bool
-    ) -> List[Any]:
-        """tokenize_chunks() on ouro_llama: the same chunks, through ouro_llama.Mtmd."""
         from ouro_llama.mtmd import CHUNK_IMAGE, CHUNK_TEXT
 
         mt = self._ctx
@@ -271,6 +224,43 @@ class MtmdEncoder:
         if not segments:
             raise VisionInstallError("tokenize produced no chunks")
         return segments
+
+    @staticmethod
+    def _three_way(segments: List[Any]) -> "SplitPrompt":
+        """The install-prefix / generation-tail split of tokenized segments."""
+        if not segments:
+            raise VisionInstallError("tokenize produced no chunks")
+        # Split: everything through the LAST media chunk is the install
+        # prefix; the trailing text segment is the stream's prompt.
+        last_media = max(
+            (i for i, s in enumerate(segments) if isinstance(s, MediaChunk)),
+            default=-1,
+        )
+        if last_media < 0:
+            raise VisionInstallError("no media chunk in prompt")
+        pre = segments[: last_media + 1]
+        tail_segs = segments[last_media + 1 :]
+        text2: List[int] = []
+        for seg in tail_segs:
+            if isinstance(seg, MediaChunk):  # unreachable by construction
+                seg.free()
+                raise VisionInstallError("media after last media chunk")
+            text2.extend(seg)
+        if not text2:
+            for seg in pre:
+                if isinstance(seg, MediaChunk):
+                    seg.free()
+            raise VisionInstallError(
+                "prompt has no text after the final image — the generation "
+                "head must follow the media marker"
+            )
+        return SplitPrompt(pre=pre, text2=text2)
+
+    def non_causal(self, chunk: MediaChunk) -> bool:
+        """Does this image decode with non-causal attention (Gemma's)? Then
+        it must fit one micro-batch. Recorded on the chunk when it was
+        tokenized."""
+        return bool(chunk.non_causal)
 
     def encode(self, chunk: MediaChunk, n_embd_inp: int) -> Any:
         """CLIP forward for one media chunk; returns a float32 numpy COPY
@@ -506,7 +496,7 @@ def resolve_vision_effort(family: Any, effort: Any = None, model_cfg: Any = None
     else:
         resolved = resolve_effort(schema, effort)  # the active config's
     off = (not resolved.think) or resolved.effort == 0
-    th = getattr(schema, "thinking", None)
+    th = schema.thinking
     channel = bool(
         th is not None
         and getattr(th, "style", "") == "channel"

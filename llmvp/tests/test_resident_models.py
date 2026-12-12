@@ -18,13 +18,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from conftest import schema_config  # noqa: E402
 from core import resident_models as rm  # noqa: E402
 
 # ── fixtures ──────────────────────────────────────────────────────────
 
 
 def _cfg(name: str, *, n_ctx: int = 8192, path: str = "/nonexistent.gguf"):
-    """A duck-typed Config good enough for the governor and the registry."""
+    """A Config double built from the schema (conftest.schema_config), good
+    enough for the governor and the registry."""
     model = types.SimpleNamespace(
         name=name,
         path=path,
@@ -37,7 +39,7 @@ def _cfg(name: str, *, n_ctx: int = 8192, path: str = "/nonexistent.gguf"):
         vision_projector_device=None,
     )
     generation = types.SimpleNamespace(max_tokens_default=512, temperature_default=0.7)
-    return types.SimpleNamespace(model=model, generation=generation)
+    return schema_config(model=model, generation=generation)
 
 
 def _one_device(monkeypatch, total_gb: float, headroom_gb: float = 8.0):
@@ -87,6 +89,8 @@ def _two_devices(monkeypatch, gb_a: float, gb_b: float, headroom_gb: float = 1.0
 
 
 class FakeBackend:
+    vision_served = False  # LlamaCppBackend's: no vision request served yet
+
     def __init__(self, config, *, fail_shutdown: bool = False):
         self.config = config
         self.fail_shutdown = fail_shutdown
@@ -826,14 +830,13 @@ def test_an_unknown_projector_device_name_falls_back_to_device_zero(monkeypatch)
 
 def test_split_mode_accepts_tensor_and_refuses_row():
     """ROW was dropped from llama.cpp's CUDA backend (no split buffers); TENSOR
-    replaces it. The config names the mode; the backend maps names to the enum."""
-    from types import SimpleNamespace
-
+    replaces it. The config names the mode, as ouro_llama does
+    (inference/load_options.py)."""
     import pytest
     from pydantic import ValidationError
 
     from core.config import ModelConfig
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
+    from inference.load_options import model_options
 
     assert ModelConfig._validate_split_mode("Tensor") == "tensor"
     assert ModelConfig._validate_split_mode(" layer ") == "layer"
@@ -847,15 +850,161 @@ def test_split_mode_accepts_tensor_and_refuses_row():
     )  # pydantic surfaces the message at load
 
     def placement(**model):
-        b = LlamaCppBackend.__new__(LlamaCppBackend)
-        b.config = SimpleNamespace(model=SimpleNamespace(**model))
-        return b._placement_kwargs()
+        mo = model_options({"n_gpu_layers": -1, **model})
+        return {k: mo[k] for k in ("split_mode", "main_gpu", "tensor_split") if k in mo}
 
     assert placement(split_mode="tensor", tensor_split=[1, 1]) == {
-        "split_mode": 3,
+        "split_mode": "tensor",
+        "main_gpu": 0,
         "tensor_split": [1.0, 1.0],
     }
-    assert placement(split_mode="layer") == {"split_mode": 1}
-    assert placement(main_gpu=1, split_mode="none") == {"main_gpu": 1, "split_mode": 0}
-    assert placement() == {}  # nothing asked for: llama.cpp defaults, byte for byte
-    assert "row" not in LlamaCppBackend._SPLIT_MODES
+    assert placement(split_mode="layer") == {"split_mode": "layer", "main_gpu": 0}
+    assert placement(main_gpu=1, split_mode="none") == {
+        "main_gpu": 1,
+        "split_mode": "none",
+    }
+    # nothing asked for: llama.cpp's own placement (layer split, device 0)
+    assert placement() == {"split_mode": "layer", "main_gpu": 0}
+
+
+# ── the measured check: free memory and first vision requests (2026-12-12) ──
+#
+# Measured on the 2x3090 box (~/tmp/editing_pass/gpu/layer/order*.log): muse
+# (12 seats, a drafter, a projector) left CUDA0 3,370 MiB free at boot, where
+# the price saw 4.7 GB ("dev0 2.3GB/4.7GB free"). Order A: muse served a vision
+# request first (CUDA0 620 MiB free after it), then loadModel(ovis-ocr2) passed
+# admission and died in the loader with a CUDA OOM. Order B: ovis loaded first,
+# then both models' first vision requests failed out of memory.
+
+MiB = 1024**2
+
+
+def _the_box(monkeypatch, cuda0_free_mib: int, *, muse_served: bool):
+    """The box as admission sees it: device memory from a fake ggml table, the
+    two models priced as the governor priced them live. Returns ovis' config."""
+    gb = 1024**3
+    total = 24123 * MiB
+    monkeypatch.setattr(rm, "is_unified_memory", lambda: False)
+    monkeypatch.setattr(
+        rm,
+        "gpu_devices",
+        lambda: [
+            {"index": 0, "name": "CUDA0", "free_bytes": cuda0_free_mib * MiB,
+             "total_bytes": total},
+            {"index": 1, "name": "CUDA1", "free_bytes": 4262 * MiB,
+             "total_bytes": total},
+        ],
+    )  # fmt: skip
+    monkeypatch.setattr(rm, "headroom_bytes", lambda d=0: 1 * gb)
+    muse = _cfg("muse-glimmer-30b-cuda")
+    muse.model.mmproj_path = "/muse-mmproj.gguf"
+    muse.model.vision_first_request_bytes = {0: 2750 * MiB}
+    ovis = _cfg("ovis-ocr2")
+    ovis.model.mmproj_path = "/ovis-mmproj.gguf"
+    ovis.model.main_gpu = 0
+    ovis.model.vision_projector_device = "CUDA0"
+    priced = {  # (load, vision)
+        "muse-glimmer-30b-cuda": (
+            {0: 17 * gb, 1: 17 * gb},
+            {0: int(0.86 * gb), 1: int(1.5 * gb)},
+        ),
+        "ovis-ocr2": ({0: int(0.85 * gb)}, {0: int(1.45 * gb)}),
+    }
+    monkeypatch.setattr(
+        rm,
+        "_priced_by_device",
+        lambda c: tuple(dict(part) for part in priced[c.model.name]),
+    )
+    primary = FakeBackend(muse)
+    primary.vision_served = muse_served
+    monkeypatch.setitem(
+        sys.modules,
+        "inference.backends",
+        types.SimpleNamespace(
+            factory=types.SimpleNamespace(get_backend=lambda: primary)
+        ),
+    )
+    return ovis
+
+
+def test_order_a_a_load_into_memory_vision_already_took_is_refused(monkeypatch):
+    """Muse served its first vision request; CUDA0 has 620 MiB free. The price
+    still sees 4.7 GB there, so only the measured check can refuse, and it
+    names the device and the numbers instead of the loader's OOM."""
+    ovis = _the_box(monkeypatch, cuda0_free_mib=620, muse_served=True)
+    ok, why, facts = rm.admission_check(ovis)
+    assert ok is False
+    assert "ovis-ocr2 needs 3.8 GB on CUDA0" in why
+    assert "0.6 GB free now" in why and "1.0 GB of headroom" in why
+    assert "held for" not in why  # muse's vision buffers exist: nothing owed
+    dev0 = facts["perDevice"]["0"]
+    assert dev0["usedBytes"] + dev0["requestedBytes"] <= dev0["budgetBytes"]
+    assert (dev0["freeBytes"], dev0["owedBytes"]) == (620 * MiB, 0)
+
+
+def test_order_b_a_load_into_memory_a_first_vision_request_needs_is_refused(
+    monkeypatch,
+):
+    """Muse has served no vision request; CUDA0 has 3,370 MiB free, 2,750 MiB
+    of which muse's first vision request will take (its measured figure)."""
+    ovis = _the_box(monkeypatch, cuda0_free_mib=3370, muse_served=False)
+    ok, why, facts = rm.admission_check(ovis)
+    assert ok is False
+    assert "3.3 GB free now, 2.7 GB of which is held for the first vision" in why
+    assert "muse-glimmer-30b-cuda 2.7 GB" in why
+    assert facts["perDevice"]["0"]["owedBytes"] == 2750 * MiB
+
+
+def test_the_measured_check_admits_what_fits(monkeypatch):
+    """Muse served; CUDA0 has room for ovis, its first vision request and the
+    headroom: admitted."""
+    ovis = _the_box(monkeypatch, cuda0_free_mib=8000, muse_served=True)
+    ok, why, facts = rm.admission_check(ovis)
+    assert ok, why
+    # ovis declares no measured figure: its priced vision plus the encoder
+    gb = 1024**3
+    want = int(0.85 * gb) + int(1.45 * gb)
+    assert facts["perDevice"]["0"]["needBytes"] == want + rm.UNMEASURED_ENCODER_BYTES
+
+
+def test_a_measured_figure_replaces_the_priced_vision(monkeypatch):
+    ovis = _the_box(monkeypatch, cuda0_free_mib=8000, muse_served=True)
+    ovis.model.vision_first_request_bytes = {0: 900 * MiB}
+    gb = 1024**3
+    assert rm.first_vision_by_device(ovis) == {0: 900 * MiB}
+    assert rm.need_by_device(ovis) == {0: int(0.85 * gb) + 900 * MiB}
+
+
+def test_an_unmeasured_first_vision_request_is_priced_plus_the_encoder(monkeypatch):
+    """No measured figure: the projector and vision contexts as priced, and
+    the encoder's buffer on the projector's device; a CPU projector's encoder
+    runs in host RAM and charges no card."""
+    _two_devices(monkeypatch, gb_a=24, gb_b=24)
+    _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
+    muse = _split_primary()
+    first = rm.first_vision_by_device(muse)
+    assert first == {0: 200, 1: 200 + 840 + rm.UNMEASURED_ENCODER_BYTES}
+    muse.model.vision_projector_gpu = False
+    assert rm.first_vision_by_device(muse) == {0: 200, 1: 200, -1: 840}
+    muse.model.mmproj_path = None
+    assert rm.first_vision_by_device(muse) == {}
+
+
+def test_a_hot_secondary_that_has_served_no_vision_request_is_owed_too(
+    monkeypatch,
+):
+    """Every loaded model, not only the primary: a secondary's first vision
+    request is as lazy as the primary's."""
+    ovis = _the_box(monkeypatch, cuda0_free_mib=8000, muse_served=True)
+    gb = 1024**3
+    paddle = _cfg("paddle")
+    paddle.model.mmproj_path = "/paddle-mmproj.gguf"
+    paddle.model.vision_first_request_bytes = {0: 4 * gb}
+    rm._registry.entries["paddle"] = rm.ResidentEntry(
+        name="paddle", backend=FakeBackend(paddle), config=paddle, footprint_bytes=0
+    )
+    ok, why, _ = rm.admission_check(ovis)
+    assert ok is False and "paddle 4.0 GB" in why
+    rm._registry.entries["paddle"].backend.vision_served = True
+    ok, why, _ = rm.admission_check(ovis)
+    assert ok, why

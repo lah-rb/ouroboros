@@ -349,7 +349,8 @@ def test_drafting_stands_down_past_the_stream_limit_and_takes_up_again():
     a, b = FakeSampler([10, 11, 12, 13, 14, 15]), FakeSampler([20, EOG])
     eng = _engine_with(ctx, samplers={"a": a, "b": b})
     spec = FakeSpec(drafts=[[12, 13, 14]])
-    eng._spec, eng._spec_max_streams = spec, 1
+    eng._spec = spec
+    eng.options.spec_max_streams = 1
     ra = _req("a", [100, 101], max_tokens=16, slot=_slot(0))
     ra._stream_id = "a"
     rb = _req("b", [200, 201], max_tokens=16, slot=_slot(1))

@@ -365,6 +365,12 @@ class TraitsSpec(_StrictSpec):
     # persona) follows as a SECOND system turn. True renders the persona,
     # and tools after it, in a system turn of their own.
     persona_own_system_turn: bool = False
+    # Harmony: the response terminator is rewritten to the history-form close
+    # once a turn ages into the KV, so a deep session's answer ends on the
+    # same close as an analysis message. True makes a SESSION turn stop when a
+    # non-empty final-channel message closes (inference/final_channel_stop.py),
+    # on both engine paths.
+    session_final_channel_stop: bool = False
 
 
 class TurnTransitionSpec(_StrictSpec):

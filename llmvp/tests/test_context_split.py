@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core.config import ModelConfig  # noqa: E402
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 def _model_cfg(n_ctx, model_max_context=None):
@@ -51,22 +52,25 @@ def _backend(model_ns) -> LlamaCppBackend:
         app=SimpleNamespace(backend_timeout=0.2),
         model=model_ns,
     )
-    return LlamaCppBackend(config)
+    return LlamaCppBackend(schema_config(config))
 
 
-def test_backend_stream_limit_reads_property_with_fallback():
+def test_backend_stream_limit_reads_the_property():
     be = _backend(_model_cfg(393216, 131072))
     assert be._stream_ctx_limit() == 131072
-    # bare test doubles without the property fall back to n_ctx
-    be2 = _backend(SimpleNamespace(n_ctx=8192))
+    # a double built from the schema (schema_config) has the property too
+    be2 = _backend(SimpleNamespace(family="harmony", n_ctx=8192))
     assert be2._stream_ctx_limit() == 8192
 
 
 def test_health_reports_both_context_limits():
     be = _backend(_model_cfg(393216, 131072))
     info = be.get_health_status()
-    assert info["kv_pool_tokens"] == 393216  # the swarm max context (pool)
+    # the swarm max context (pool) is the engine's: none before it exists
+    assert "kv_pool_tokens" not in info
     assert info["model_max_context"] == 131072  # the model max context
+    be._engine = SimpleNamespace(health=lambda: {"kv_pool_tokens": 393216})
+    assert be.get_health_status()["kv_pool_tokens"] == 393216
 
 
 # ── KV preflight (reboot #3's guard) ──────────────────────────────────

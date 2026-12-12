@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import core.inference as inference  # noqa: E402
 from core.pair_times import PairTimes  # noqa: E402
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 def _backend(seats=2) -> LlamaCppBackend:
@@ -25,13 +26,14 @@ def _backend(seats=2) -> LlamaCppBackend:
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=seats),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
+            family="",
             context_refresh_interval=0,
             context_refresh_seconds=0,
             context_refresh_drain_s=0.0,
             context_refresh_quiet_s=0.0,
         ),
     )
-    be = LlamaCppBackend(config)
+    be = LlamaCppBackend(schema_config(config))
     be._pool_queue = asyncio.Queue()
     be._ready_event.set()
     return be

@@ -12,9 +12,9 @@ that mismatch matters is an experiment, and the experiment was impossible to
 run because the knob did not exist.
 
 THE CONTRACT THAT MATTERS MOST is the negative one: with nothing configured,
-NOTHING is passed to llama.cpp, so its own resolution from GGUF metadata is
-untouched and the default path is byte-identical to before this existed. That
-is what makes it safe to land while runs are in flight.
+each setting loads with the binding's fixed default (inference/load_options.py),
+the values every load had before these fields existed, so a model that never
+asked keeps its load byte for byte.
 """
 
 from __future__ import annotations
@@ -24,81 +24,85 @@ import logging
 import pytest
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from inference.load_options import ROPE_FIELDS, ROPE_SCALING, context_options
+
+#: what each setting loads with when the config leaves it unset
+DEFAULTS = {
+    "rope_scaling_type": "unspecified",
+    "rope_freq_base": 0.0,
+    "rope_freq_scale": 0.0,
+    "yarn_ext_factor": -1.0,
+    "yarn_attn_factor": 1.0,
+    "yarn_beta_fast": 32.0,
+    "yarn_beta_slow": 1.0,
+    "yarn_orig_ctx": 0,
+}
 
 
-class _Model:
-    """Only the fields _rope_kwargs reads."""
-
-    def __init__(self, **over):
-        for f in LlamaCppBackend._ROPE_FIELDS:
-            setattr(self, f, None)
-        for k, v in over.items():
-            setattr(self, k, v)
+def _model(**over) -> dict:
+    return {"n_ctx": 4096, "n_gpu_layers": -1, **over}
 
 
-class _Cfg:
-    def __init__(self, **over):
-        self.model = _Model(**over)
+def _rope(**over) -> dict:
+    co = context_options(_model(**over))
+    return {f: co[f] for f in ROPE_FIELDS}
 
 
 def _backend(**over) -> LlamaCppBackend:
+    from types import SimpleNamespace
+
     b = LlamaCppBackend.__new__(LlamaCppBackend)  # no __init__: no model load
-    b.config = _Cfg(**over)
+    b.config = SimpleNamespace(model=SimpleNamespace(**{f: None for f in ROPE_FIELDS}))
+    for k, v in over.items():
+        setattr(b.config.model, k, v)
     return b
 
 
 class TestTheDefaultPathIsUnchanged:
-    def test_nothing_configured_passes_nothing(self):
-        """The safety property. Any kwarg leaking through here would change
-        llama.cpp's resolution for every model that never asked for it."""
-        assert _backend()._rope_kwargs() == {}
+    def test_nothing_configured_loads_the_defaults(self):
+        """The safety property. A changed default would change llama.cpp's
+        resolution for every model that never asked for it."""
+        assert _rope() == DEFAULTS
 
     def test_it_says_so_in_the_log(self, caplog):
         with caplog.at_level(logging.INFO):
-            _backend()._rope_kwargs()
+            _backend()._log_rope_settings()
         assert "no overrides" in caplog.text
-
-    def test_a_missing_attribute_is_treated_as_unset(self):
-        """Older config objects (or a partial stand-in) must not explode."""
-        b = _backend()
-        delattr(b.config.model, "yarn_attn_factor")
-        assert "yarn_attn_factor" not in b._rope_kwargs()
 
 
 class TestOverridesArePassedThrough:
     def test_poolsides_recommended_attn_factor(self):
         """The value this whole exercise is about: 1.0, against the GGUF's
         declared 1.4852."""
-        assert _backend(yarn_attn_factor=1.0)._rope_kwargs() == {
-            "yarn_attn_factor": 1.0
-        }
+        assert _rope(yarn_attn_factor=1.0)["yarn_attn_factor"] == 1.0
 
-    def test_only_what_is_set_is_passed(self):
-        got = _backend(yarn_attn_factor=1.0, rope_freq_scale=0.125)._rope_kwargs()
-        assert got == {"yarn_attn_factor": 1.0, "rope_freq_scale": 0.125}
+    def test_only_what_is_set_changes(self):
+        got = _rope(yarn_attn_factor=1.5, rope_freq_scale=0.125)
+        assert got == dict(DEFAULTS, yarn_attn_factor=1.5, rope_freq_scale=0.125)
 
     def test_zero_survives(self):
         """None-checked, not truthiness-checked. rope_scaling_type=0 means
         'none' and is a real instruction; `if val:` would silently drop it —
         the same bug resolve_temperature had with an explicit 0.0."""
-        assert _backend(rope_scaling_type=0)._rope_kwargs() == {"rope_scaling_type": 0}
-        assert _backend(yarn_ext_factor=0.0)._rope_kwargs() == {"yarn_ext_factor": 0.0}
+        assert _rope(rope_scaling_type=0)["rope_scaling_type"] == "none"
+        assert _rope(yarn_ext_factor=0.0)["yarn_ext_factor"] == 0.0
 
-    @pytest.mark.parametrize("field", LlamaCppBackend._ROPE_FIELDS)
+    @pytest.mark.parametrize("field", ROPE_FIELDS)
     def test_every_declared_field_is_wired(self, field):
-        """A field added to _ROPE_FIELDS but not to the config (or vice versa)
-        would be silently inert — exactly how flash_attn and batch_size were
-        no-ops for weeks."""
-        assert _backend(**{field: 1})._rope_kwargs() == {field: 1}
+        """A field added to ROPE_FIELDS but not to the translation (or vice
+        versa) would be silently inert — exactly how flash_attn and batch_size
+        were no-ops for weeks."""
+        want = ROPE_SCALING[1] if field == "rope_scaling_type" else 1
+        assert _rope(**{field: 1})[field] == want
 
     def test_the_effective_values_are_logged(self, caplog):
         with caplog.at_level(logging.INFO):
-            _backend(yarn_attn_factor=1.0)._rope_kwargs()
+            _backend(yarn_attn_factor=1.0)._log_rope_settings()
         assert "yarn_attn_factor=1.0" in caplog.text
 
 
 class TestTheConfigSurfaceMatches:
-    @pytest.mark.parametrize("field", LlamaCppBackend._ROPE_FIELDS)
+    @pytest.mark.parametrize("field", ROPE_FIELDS)
     def test_the_config_declares_every_wired_field(self, field):
         """Guards the other direction of the same drift: the backend reads
         these off config.model, so the model config must actually declare
@@ -110,7 +114,7 @@ class TestTheConfigSurfaceMatches:
             f"it could never be set from a config file"
         )
 
-    @pytest.mark.parametrize("field", LlamaCppBackend._ROPE_FIELDS)
+    @pytest.mark.parametrize("field", ROPE_FIELDS)
     def test_each_defaults_to_unset(self, field):
         from core.config import ModelConfig
 

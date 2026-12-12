@@ -183,6 +183,17 @@ model:
   # graph-realloc crash of 2026-09-09/10 came from a 12 GiB card run to its edge.
   vision_projector_gpu: true
   vision_projector_device: "CUDA1"
+  # WHAT THE FIRST VISION REQUEST TAKES (2026-12-12, fork-b11372 bundle,
+  # ~/tmp/editing_pass/gpu/layer/order.log): CUDA0 free 3,370 -> 620 MiB across
+  # one batched vision request (a 3,185-token figure): the projector, the
+  # encoder's warmup buffer and its 1,256 MiB compute buffer. All of it on
+  # CUDA0: this bundle's clip.cpp places the projector by
+  # mtmd_context_params.device, which the ouro shim does not set, and no longer
+  # reads MTMD_BACKEND_DEVICE, so the "CUDA1" above does not take effect
+  # ("clip_ctx: CLIP using CUDA0 backend"). CUDA1 was not measured. The memory
+  # governor holds this free on CUDA0 until muse has served a vision request.
+  # A larger image grows the encoder's buffer: re-measure at the largest.
+  vision_first_request_bytes: {0: 2883584000}
 
   # ── REASONING FLAGS: PINNED TO MATCH THE BASE, NOT INHERITED ────────
   # The shared base turned both on (2026-08-16 port, bringing muse in

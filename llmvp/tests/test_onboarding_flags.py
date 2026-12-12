@@ -25,7 +25,7 @@ sys.path.insert(0, str(LLMVP))
 import llmvp  # noqa: E402
 
 
-@pytest.mark.parametrize("flag, module", sorted(llmvp.ONBOARDING_FLAGS.items()))
+@pytest.mark.parametrize("flag, module", sorted(llmvp.TOOL_FLAGS.items()))
 def test_every_flag_names_an_importable_tool(flag, module):
     mod = importlib.import_module(module)
     assert callable(mod.main)
@@ -61,7 +61,7 @@ def test_two_tools_at_once_are_refused_without_a_server(monkeypatch, capsys):
     assert "one onboarding tool at a time" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("flag", sorted(llmvp.ONBOARDING_FLAGS))
+@pytest.mark.parametrize("flag", sorted(llmvp.TOOL_FLAGS))
 def test_help_runs_through_the_launcher(flag):
     r = subprocess.run(
         [sys.executable, str(LLMVP / "llmvp.py"), flag, "--help"],
@@ -76,7 +76,7 @@ def test_help_runs_through_the_launcher(flag):
 
 def test_help_lists_every_tool_flag(monkeypatch, capsys):
     """`llmvp.py --help` prints the server's options (api/main.py's parser),
-    then the tool flags, from ONBOARDING_FLAGS itself."""
+    then the tool flags, from TOOL_FLAGS itself."""
 
     def fake_api_help():
         print("usage: main.py [-h]")
@@ -88,7 +88,7 @@ def test_help_lists_every_tool_flag(monkeypatch, capsys):
         llmvp.main()
     out = capsys.readouterr().out
     assert out.index("usage: main.py") < out.index("tools (")
-    for flag, module in llmvp.ONBOARDING_FLAGS.items():
+    for flag, module in llmvp.TOOL_FLAGS.items():
         assert flag in out and module in out
 
 

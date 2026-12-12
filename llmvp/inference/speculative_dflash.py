@@ -198,11 +198,13 @@ class DFlashDrafter:
         # SAME placement as the target (see the module docstring's trap).
         t0 = time.perf_counter()
         block = 16
-        from ouro_llama.compat import CompatModel
+        from inference.llama_compat import compat_classes
+
+        CompatModel = compat_classes().Model
 
         placement = {
             k: v
-            for k, v in primary.model_params.options.items()
+            for k, v in primary.model_options.items()
             if k in ("n_gpu_layers", "split_mode", "main_gpu", "tensor_split")
         }
         # model.speculative_draft_kv_overrides (core/config.py)
@@ -300,9 +302,12 @@ class DFlashDrafter:
     def create_ctx(self, target_ctx: Any) -> None:
         """Build the drafter context linked to ``target_ctx`` (from the target's
         options) and attach."""
-        from ouro_llama.compat import CompatBatch, CompatContext
+        from inference.llama_compat import compat_classes
 
-        co = dict(self.primary.context_params.options)
+        compat = compat_classes()
+        CompatBatch, CompatContext = compat.Batch, compat.Context
+
+        co = dict(self.primary.context_options)
         co["n_rs_seq"] = 0
         co["type_k"] = co["type_v"] = self.cache_type
         co["embeddings"] = False

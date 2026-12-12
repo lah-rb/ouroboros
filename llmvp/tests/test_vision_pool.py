@@ -25,6 +25,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 class FakeVision:
@@ -44,13 +45,14 @@ def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
         ),
         app=SimpleNamespace(backend_timeout=0.5),
         model=SimpleNamespace(
+            family="",
             name="fake",
             mmproj_path=mmproj,
             vision_pool_size=pool_size,
             vision_n_ctx=vision_n_ctx,
         ),
     )
-    backend = LlamaCppBackend(config)
+    backend = LlamaCppBackend(schema_config(config))
     backend._primary_instance = object()
     made = []
 

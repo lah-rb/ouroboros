@@ -1,7 +1,9 @@
 """Shared builders for the llmvp suite (TESTING.md roadmap, 2026-07-21).
 
 ``make_config`` is the canonical minimal-valid Config builder (promoted
-from test_batched_engine's local ``_cfg``); ``installed_config`` installs
+from test_batched_engine's local ``_cfg``); ``schema_config`` builds an
+unvalidated double from the real schema (every unset field the schema's
+default) for backend doubles that set only a few fields; ``installed_config`` installs
 it as the process config and restores the prior one afterwards — the
 pattern for API-layer tests that exercise module-level config views.
 New shared fakes/fixtures go here, not in individual files.
@@ -19,6 +21,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -65,6 +68,42 @@ def make_config(
             "logging": {"enabled": False},
         }
     )
+
+
+def schema_config(sections: Any = None, **given: Any) -> Config:
+    """A Config double built from the real schema without validation (pydantic
+    ``model_construct``): every field a test does not set carries the schema's
+    default, as on a loaded Config, so code that reads a field directly reads
+    what production would. ``sections`` is an object or a dict whose
+    attributes / keys are section names ("model", "resources", ...), each a
+    SimpleNamespace or dict of the fields the test sets; ``given`` the same as
+    keywords. A section left out is absent, as is a required field left unset
+    (reading either raises AttributeError); a key that is no schema field is
+    dropped. A value that is neither a SimpleNamespace nor a dict (None, a
+    test's own object) is kept as it is."""
+    from pydantic import BaseModel
+
+    if sections is None:
+        values: dict = {}
+    elif isinstance(sections, dict):
+        values = dict(sections)
+    else:
+        values = dict(vars(sections))
+    values.update(given)
+    built: dict = {}
+    for name, value in values.items():
+        info = Config.model_fields.get(name)
+        cls = info.annotation if info is not None else None
+        if isinstance(value, SimpleNamespace):
+            value = dict(vars(value))
+        if (
+            isinstance(value, dict)
+            and isinstance(cls, type)
+            and issubclass(cls, BaseModel)
+        ):
+            value = cls.model_construct(**value)
+        built[name] = value
+    return Config.model_construct(**built)
 
 
 class FakeTok:

@@ -619,6 +619,17 @@ class ModelConfig(_StrictSection):
     # None = mtmd's default (first GPU device). Ignored when
     # vision_projector_gpu is false.
     vision_projector_device: Optional[str] = None
+    # Device memory a model's FIRST vision request allocates and keeps, in
+    # bytes, keyed by GPU index (main_gpu order): the projector, the image
+    # encoder's compute buffers, the private vision contexts. Lazy, so a
+    # device's free memory does not show it until that request has run. A
+    # MEASURED figure: a device's free memory before and after one vision
+    # request at the largest image the model reads. The memory governor
+    # (core/resident_models.py) holds it free for a loaded model until the
+    # model has served one, and charges it to a model it admits. None: the
+    # governor prices the projector and vision contexts by formula and adds
+    # UNMEASURED_ENCODER_BYTES for the encoder on the projector's device.
+    vision_first_request_bytes: Optional[Dict[int, int]] = None
     # Reject an image larger than this rather than letting mtmd OOM. 32MB.
     vision_max_image_bytes: int = 33_554_432
     # Directories a vision request may read image PATHS from. Empty = paths are
@@ -645,6 +656,18 @@ class ModelConfig(_StrictSection):
                 f"split_mode must be one of {sorted(allowed)} or null, got {v!r}"
             )
         return normalized
+
+    @field_validator("vision_first_request_bytes")
+    @classmethod
+    def _validate_vision_first_request_bytes(
+        cls, v: Optional[Dict[int, int]]
+    ) -> Optional[Dict[int, int]]:
+        if v is not None and any(d < 0 or n < 0 for d, n in v.items()):
+            raise ValueError(
+                "vision_first_request_bytes maps a GPU index (0, 1, ...) to the "
+                f"bytes measured there; got {v!r}"
+            )
+        return v
 
     # ── DEPRECATED ALIAS: thinking_mode -> default_effort (transition) ──
     @field_validator("thinking_mode")
@@ -996,11 +1019,9 @@ DEFAULT_BATCHED_SEATS = 128
 def resolve_working_seats(resources) -> int:
     """Effective concurrent-request width from a resources object.
 
-    Takes the resources object rather than the Config so it works with the
-    lightweight namespace doubles the backend tests build — they set
-    ``max_concurrent_requests`` explicitly, which is all this needs.
+    Takes the resources section, not the whole Config.
     """
-    n = getattr(resources, "max_concurrent_requests", None)
+    n = resources.max_concurrent_requests
     if n is not None:
         return n
     return DEFAULT_BATCHED_SEATS

@@ -225,10 +225,11 @@ def test_session_follows_the_backends_effort_points(active, monkeypatch):
 
 
 class _RecordingBackend:
-    class _Caps:
-        manual_pooling = False
+    async def acquire_instance(self, persona=None):
+        return self  # the double is its own seat
 
-    capabilities = _Caps()
+    async def release_instance(self, instance):
+        pass
 
     def __init__(self, config):
         self.config = config
