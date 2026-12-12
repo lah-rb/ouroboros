@@ -20,6 +20,7 @@ from agent.databank import read_databank
 from agent.language import foreign_label_problem
 from agent.effects.mock import MockEffects
 from tests.test_curate_drain import _bank_files, _clear_state, _rec, _si
+from agent.actions import curate_doc as cd
 
 GERMAN_TABLE = (
     "<table><tr><td>Mineral</td><td>Formel</td><td>Raumgruppe</td><td>Elementarzelle</td></tr>"
@@ -77,7 +78,7 @@ async def test_a_pack_only_paper_with_foreign_labels_goes_to_translation(monkeyp
     )
 
     async def fake_select(effects, databank, budget):
-        ca._CURATE_CLAIMS.add("binder")
+        cd.CURATE_CLAIMS.add("binder")
         return "binder", ""  # the pack-only signal
 
     async def never_pack(*a, **k):
@@ -91,7 +92,7 @@ async def test_a_pack_only_paper_with_foreign_labels_goes_to_translation(monkeyp
     assert out.result["outcomes"][0]["outcome"] == "awaiting_translation"
     rec = (await read_databank(fx))["binder"]
     assert rec["extraction_status"] == "extract_lingual" and rec["translated"] is False
-    assert "binder" not in ca._CURATE_CLAIMS, "the claim is released"
+    assert "binder" not in cd.CURATE_CLAIMS, "the claim is released"
 
 
 @pytest.mark.asyncio
@@ -182,12 +183,12 @@ async def test_an_accepted_thesis_over_the_lane_seat_is_packed_not_left_waiting(
     )
     fx._fleet_view = {"assigned_curate_seats": {"local": 131072},
                       "catalog_curate_max": 262144, "local_seat": 131072}  # fmt: skip
-    big = ca._largest_seat_budget_chars(200_000)
+    big = cd.largest_seat_budget_chars(200_000)
 
     async def sizes(effects, key, rec):
         return big, big
 
-    monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
+    monkeypatch.setattr(cd, "cached_doc_sizes", sizes)
     db = await read_databank(fx)
     assert await ca.select_curate_paper(fx, db, 100_000) == ("t", "")
 
@@ -196,7 +197,7 @@ async def test_an_accepted_thesis_over_the_lane_seat_is_packed_not_left_waiting(
 async def test_a_doc_that_grew_since_its_size_was_cached_releases_its_claim(
     monkeypatch,
 ):
-    """`_CURATE_CLAIMS.release` raised on the plain set and pinned the paper
+    """`CURATE_CLAIMS.release` raised on the plain set and pinned the paper
     for the process (a crashed round, 2026-10-08)."""
     _clear_state()
     rec = _rec("u")
@@ -209,8 +210,8 @@ async def test_a_doc_that_grew_since_its_size_was_cached_releases_its_claim(
     async def grown(effects, key, budget=None):
         return "x" * 50_000
 
-    monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
-    monkeypatch.setattr(ca, "_build_doc_for", grown)
+    monkeypatch.setattr(cd, "cached_doc_sizes", sizes)
+    monkeypatch.setattr(cd, "build_doc_for", grown)
     db = await read_databank(fx)
     assert await ca.select_curate_paper(fx, db, 10_000) == ("", "")
-    assert "u" not in ca._CURATE_CLAIMS
+    assert "u" not in cd.CURATE_CLAIMS

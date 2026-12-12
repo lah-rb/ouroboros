@@ -1,0 +1,22 @@
+# Prompt text: scraper/landing_nav
+#
+# Landing-page navigation: pick the link that leads to the PDF.
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: scraper/landing_nav
+content: |2-
+  You are given the links found on a scientific paper's landing page.
+
+  Return the URL that downloads the FULL-TEXT PDF of the paper itself.
+
+  Rules:
+  - Reply with the URL ONLY. No prose, no markdown, no quotes.
+  - If no link downloads the paper's full text, reply exactly: NONE
+  - Do NOT pick supplementary material, a figure, a cited reference, a different
+    article, a citation-export file, or a "related articles" link.
+
+  Paper: {title}
+  Landing page: {page_url}
+
+  Links:
+  {links}

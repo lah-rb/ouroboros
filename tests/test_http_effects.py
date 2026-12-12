@@ -17,7 +17,7 @@ import pytest
 
 from agent.effects.local import LocalEffects
 from agent.effects.mock import MockEffects
-from agent.effects.protocol import DownloadResult, HttpResult
+from agent.effects.protocol import DownloadRefusal, DownloadResult, HttpResult
 
 
 def _local(tmp_path, handler) -> LocalEffects:
@@ -185,6 +185,50 @@ def test_download_non_200_fails(tmp_path):
     r = asyncio.run(fx.http_download("https://x.org/p.pdf", "pdfs/p.pdf"))
     assert r.success is False
     assert r.status == 403
+    assert r.refused is None  # the server refused; no body was judged
+
+
+@pytest.mark.parametrize(
+    "body,ctype,max_bytes,refused",
+    [
+        (b"<html>login</html>", "text/html", 50_000_000, DownloadRefusal.HTML),
+        (b"\xff\xd8\xff\xe0 jpeg", "image/jpeg", 50_000_000, DownloadRefusal.NOT_PDF),
+        (
+            b"%PDF-1.4 cut short",
+            "application/pdf",
+            50_000_000,
+            DownloadRefusal.TRUNCATED,
+        ),
+        (_WHOLE_PDF * 100, "application/pdf", 1024, DownloadRefusal.OVERSIZE),
+    ],
+)
+def test_each_refused_200_names_its_refusal(
+    tmp_path, monkeypatch, body, ctype, max_bytes, refused
+):
+    """Which body check refused a 200 is typed on the result: a cut transfer
+    and an oversize body are not "not the paper"."""
+    monkeypatch.setenv("OUROBOROS_DOWNLOAD_FALLBACK", "0")  # no stdlib re-ask
+
+    def handler(request):
+        return httpx.Response(200, content=body, headers={"content-type": ctype})
+
+    fx = _local(tmp_path, handler)
+    r = asyncio.run(
+        fx.http_download("https://x.org/p.pdf", "pdfs/p.pdf", max_bytes=max_bytes)
+    )
+    assert (r.success, r.status, r.refused) == (False, 200, refused)
+
+
+def test_a_download_that_lands_carries_no_refusal(tmp_path):
+    def handler(request):
+        return httpx.Response(
+            200, content=_WHOLE_PDF, headers={"content-type": "application/pdf"}
+        )
+
+    r = asyncio.run(
+        _local(tmp_path, handler).http_download("https://x.org/p.pdf", "pdfs/p.pdf")
+    )
+    assert r.success is True and r.refused is None
 
 
 # ── MockEffects canning ───────────────────────────────────────────────

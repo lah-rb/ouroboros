@@ -93,6 +93,10 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import llmvp_wire  # noqa: E402  (LLMVP's GraphQL, shared with the other host tools)
 
+# the knob registry and the roles: the repository root is on sys.path (llmvp_wire)
+from agent.knobs import knob  # noqa: E402
+from agent.roles import ROLE_DEFAULTS  # noqa: E402
+
 # The verdict's measures, shared with reverify.py and fig_review (stdlib only).
 from extraction_lib import (  # noqa: E402
     MAX_REPEAT_WORDS,
@@ -189,7 +193,7 @@ _FURNITURE = re.compile(
 # ~+14 h of OCR. A paper that parks at curate is not lost — the markdown is in
 # the corpus and the park is a review queue, so a later, larger curate seat
 # re-admits it.
-_MAX_EXTRACT_PAGES = int(os.environ.get("OUROBOROS_MAX_EXTRACT_PAGES", "300"))
+_MAX_EXTRACT_PAGES = knob("OUROBOROS_MAX_EXTRACT_PAGES")
 
 # PaddleOCR's internal table-cell tokens. They mark cell boundaries inside the
 # model's table representation and must never reach output; when they do, a
@@ -249,9 +253,9 @@ _DHASH_SIZE = 8
 # Now a two-stage test: a candidate must collide at 8x8 within _DHASH_MAX_DIST
 # AND at 16x16 (256-bit) within _DHASH_CONFIRM_DIST. The second stage carries
 # the detail that distinguishes near-identical panels; the first keeps it cheap.
-_DHASH_MAX_DIST = int(os.environ.get("OUROBOROS_DHASH_MAX_DIST", "2"))
+_DHASH_MAX_DIST = knob("OUROBOROS_DHASH_MAX_DIST")
 _DHASH_CONFIRM_SIZE = 16
-_DHASH_CONFIRM_DIST = int(os.environ.get("OUROBOROS_DHASH_CONFIRM_DIST", "8"))
+_DHASH_CONFIRM_DIST = knob("OUROBOROS_DHASH_CONFIRM_DIST")
 
 
 # ── VL backend: llmvp (default), or a private llama.cpp / MLX server ──
@@ -279,18 +283,20 @@ _DHASH_CONFIRM_DIST = int(os.environ.get("OUROBOROS_DHASH_CONFIRM_DIST", "8"))
 # is only as good as the binary under it — cf. DeepSeek-V4, where a stale
 # build cost 4.2x decode.
 _VL_BACKENDS = ("llmvp", "llamacpp", "mlx")
-_DEFAULT_VL_BACKEND = os.environ.get("OUROBOROS_VL_BACKEND", "llmvp")
-_LLAMA_SERVER = os.environ.get("OUROBOROS_LLAMA_SERVER", "llama-server")
+#: The agent passes the mission's vl_ocr role (agent/roles.py); a hand run takes its default.
+_DEFAULT_VL_BACKEND = ROLE_DEFAULTS["vl_ocr"]["backend"]
+_LLAMA_SERVER = knob("OUROBOROS_LLAMA_SERVER")
 
 # The fleet server: paddle held hot as a Phase 2b secondary rather than
 # spawned per batch. No weights load, no teardown, and the OCR stage becomes
 # visible to LLMVP's model management instead of being a private subprocess.
 # The port is the SERVER's, so nothing here picks a free one. The URL is a
-# BASE (scheme://host:port); the tool appends /graphql itself. --llmvp-url
-# overrides the env, and the agent passes it explicitly when the ocr lane is
-# routed to another host (mission config llmvp_domains["ocr"]).
-_LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008")
-_LLMVP_MODEL = os.environ.get("OUROBOROS_LLMVP_VL_MODEL", "paddle-ocr-vl")
+# BASE (scheme://host:port; the knob OUROBOROS_LLMVP_URL); the tool appends
+# /graphql itself. --llmvp-url overrides it, and the agent passes it
+# explicitly when the ocr lane is routed to another host (the fleet's route).
+# The model is the vl_ocr role's (--model, from the agent when it differs).
+_LLMVP_URL = llmvp_wire.llmvp_base()
+_LLMVP_MODEL = ROLE_DEFAULTS["vl_ocr"]["model"]
 
 # paddlex insists on constructing ITS OWN OpenAI-shaped client for the VL
 # recognition step (GenAIConfig.backend is a closed set of server kinds, none
@@ -319,14 +325,14 @@ _LOAD_MUTATION = (
 # always has been). Env overrides let a station point elsewhere without a
 # code change; the GGUF entries here are symlinks into the LM Studio tree.
 _MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
-_DEFAULT_MLX_MODEL = os.environ.get(
-    "OUROBOROS_PADDLE_MLX", os.path.join(_MODELS_DIR, "PaddleOCR-VL-1.6-MLX-8bit")
+_DEFAULT_MLX_MODEL = knob("OUROBOROS_PADDLE_MLX") or os.path.join(
+    _MODELS_DIR, "PaddleOCR-VL-1.6-MLX-8bit"
 )
-_DEFAULT_GGUF = os.environ.get(
-    "OUROBOROS_PADDLE_GGUF", os.path.join(_MODELS_DIR, "PaddleOCR-VL-1.6-Q8_0.gguf")
+_DEFAULT_GGUF = knob("OUROBOROS_PADDLE_GGUF") or os.path.join(
+    _MODELS_DIR, "PaddleOCR-VL-1.6-Q8_0.gguf"
 )
-_DEFAULT_MMPROJ = os.environ.get(
-    "OUROBOROS_PADDLE_MMPROJ", os.path.join(_MODELS_DIR, "PaddleOCR-VL-1.6-mmproj.gguf")
+_DEFAULT_MMPROJ = knob("OUROBOROS_PADDLE_MMPROJ") or os.path.join(
+    _MODELS_DIR, "PaddleOCR-VL-1.6-mmproj.gguf"
 )
 
 
@@ -1223,12 +1229,12 @@ def _prose_text(page, exclude: list | None = None) -> str:
 # and filters them identically (measured: 96 kept vs region's 87 on the
 # validation sample — the harvest itself is sound).
 
-_PAGE_MODE_MAX_TOKENS = int(os.environ.get("OUROBOROS_PAGE_MODE_MAX_TOKENS", "3584"))
+_PAGE_MODE_MAX_TOKENS = knob("OUROBOROS_PAGE_MODE_MAX_TOKENS")
 # Fraction of classified letters in the pymupdf truth above which a page
 # routes to the region pipeline. The measured failure was CJK; the other
 # scripts listed are unproven one-shot and cheap to keep on the safe path.
 _PAGE_MODE_NONPAGE_SCRIPTS = ("cjk", "hangul", "arabic", "thai", "hebrew")
-_PAGE_MODE_SCRIPT_MAX = float(os.environ.get("OUROBOROS_PAGE_MODE_SCRIPT_MAX", "0.10"))
+_PAGE_MODE_SCRIPT_MAX = knob("OUROBOROS_PAGE_MODE_SCRIPT_MAX")
 
 _PAGE_PROMPT = (
     "Transcribe ALL text on this page as plain markdown, in reading order. "
@@ -1890,7 +1896,7 @@ def main() -> int:
     ap.add_argument(
         "--text-mode",
         choices=("auto", "page", "region"),
-        default=os.environ.get("OUROBOROS_OCR_TEXT_MODE", "region"),
+        default=knob("OUROBOROS_OCR_TEXT_MODE"),
         help="Text extraction shape. 'region' (CANONICAL — the paddlex "
         "layout+crop pipeline) held numeric 0.893 vs 'auto' page-shape's "
         "0.741 on the 15-paper/90-page pre-registered validation "
@@ -1905,12 +1911,12 @@ def main() -> int:
     # CPU (~2 s/page). The two are alternatives.
     ap.add_argument(
         "--layout-url",
-        default=os.environ.get("OUROBOROS_OCR_LAYOUT_URL", ""),
+        default=knob("OUROBOROS_OCR_LAYOUT_URL"),
         help="layout_server.py base URL (another box's GPU)",
     )
     ap.add_argument(
         "--layout-device",
-        default=os.environ.get("OUROBOROS_OCR_LAYOUT_DEVICE", ""),
+        default=knob("OUROBOROS_OCR_LAYOUT_DEVICE"),
         help="paddle device for the in-process layout model, e.g. gpu:0 "
         "(needs paddlepaddle-gpu in this venv)",
     )

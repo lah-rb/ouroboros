@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from agent.effects.inference import InferenceEffect
 from agent.scheduler import fleet as F
 from agent.scheduler.fleet_supervisor import FleetSupervisor
 from agent.scheduler.worker_pool import WorkerPool
@@ -130,13 +131,18 @@ def test_an_unreadable_event_never_hides_the_queue(tmp_path):
 
 
 class _Client:
+    """A host's GraphQL endpoint; the admin calls are the effect's own."""
+
+    active_model = InferenceEffect.active_model
+    swap_model = InferenceEffect.swap_model
+
     def __init__(self, host):
         self.host, self.calls = host, []
 
-    async def raw_graphql(self, query, timeout=10.0):
+    async def raw_graphql(self, query, timeout=10.0, variables=None):
         self.calls.append(query)
         if "swapModel" in query:
-            want = query.split('name: "')[1].split('"')[0]
+            want = variables["name"]
             if self.host.fail_swap:
                 return {"data": {"swapModel": {"ok": False, "error": "refused"}}}
             self.host.model = want
@@ -246,10 +252,10 @@ async def test_a_swapping_hosts_routes_name_the_model_it_serves_until_the_swap()
     seen = []
     real = eff.client.raw_graphql
 
-    async def spy(query, timeout=10.0):
+    async def spy(query, timeout=10.0, variables=None):
         if "swapModel" in query:
             seen.append(mac_models())
-        return await real(query, timeout)
+        return await real(query, timeout, variables)
 
     eff.client.raw_graphql = spy
     await sup.tick()
@@ -371,13 +377,13 @@ def test_a_transition_in_fleet_mode_is_queued_live_never_a_restart(monkeypatch):
 
 
 def test_provenance_names_the_fleets_local_model():
-    from agent.actions.curation_actions import _provenance_model
+    from agent.actions.curate_doc import provenance_model
 
     class _E:
         _fleet = {"hosts": {"local": {"model": "muse-glimmer-30b-cuda"}}}
         _llmvp_domains = {}
 
-    assert _provenance_model(_E()) == "muse-glimmer-30b-cuda"
+    assert provenance_model(_E()) == "muse-glimmer-30b-cuda"
 
 
 def test_a_fleet_mode_start_injects_no_lane_disables(monkeypatch, tmp_path):

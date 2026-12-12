@@ -29,6 +29,16 @@ milestones:
 
 order: discovery_first_then_listed
 
+# CURATION ORDER (agent/actions/curation_actions._aspect_priority): a paper found under a `priority: true`
+# charter's aspect (or one of its `aliases`, the older snake_case names on records), or whose pre-OCR content bin
+# is one of `priority_techniques`, is curated first. THE THIN BINS, measured over the 995 packed papers
+# (2026-08-23): LIBS appears in 6% of the accepted corpus and Raman/FTIR-on-heritage in 31%, against XRD 50% and
+# microscopy 58%; both thin bins were the best-represented aspects in the PENDING pool (172 LIBS, 112 heritage of
+# 546), so the marginal pending paper closes a real gap. The foundations charters (2026-08-29) are worked early
+# too: the OLMo probe found polymorphs unsolved for want of INPUT, not capacity. Deliberately not
+# starvation-free: the priority pool drains. Retune by re-measuring bin coverage, not by taste.
+priority_techniques: [libs, raman, ftir]
+
 corpus: |
   This corpus continues the pretraining of small language models so that they can read and interpret measured
   spectra and diffraction data of minerals, rocks, regolith, pigments and related materials: which bands, lines
@@ -93,6 +103,8 @@ charters:
 
   - id: libs
     aspect: LIBS mineral spectra
+    priority: true
+    aliases: [emission_spectroscopy]
     title: Laser- and spark-induced emission spectra
     data_bar: measured
     scope: |
@@ -112,6 +124,8 @@ charters:
 
   - id: vibrational
     aspect: Raman FTIR cultural heritage
+    priority: true
+    aliases: [vibrational_spectroscopy]
     title: Raman and infrared spectra
     data_bar: measured
     scope: |
@@ -199,6 +213,7 @@ charters:
 
   - id: physics
     aspect: Spectroscopy technique physics
+    priority: true
     title: Physics and methods of the corpus's techniques
     data_bar: foundations
     scope: |
@@ -220,6 +235,7 @@ charters:
 
   - id: mineralogy
     aspect: Mineral formation and chemistry
+    priority: true
     title: Mineral formation and crystal chemistry
     data_bar: foundations
     scope: |

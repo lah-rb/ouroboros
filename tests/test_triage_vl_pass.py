@@ -63,7 +63,9 @@ def test_parse_fit_ignores_the_echoed_template_and_markdown():
     ],
 )
 def test_fit_verdict_mapping(parsed, verdict, bin_, prio):
-    v = pt.fit_verdict(parsed, "gemma-4-12b-3060-vl")
+    v = pt.fit_verdict(
+        parsed, "gemma-4-12b-3060-vl", frozenset({"libs", "raman", "ftir"})
+    )
     assert (v["verdict"], v["bin"], v["priority"]) == (verdict, bin_, prio)
 
 
@@ -113,7 +115,7 @@ async def test_the_pass_judges_only_unjudged_papers_waiting_for_ocr(monkeypatch)
     ]
     seen: list[str] = []
 
-    async def fake_vl(effects, key, pdf, *, model, charter):
+    async def fake_vl(effects, key, pdf, *, model, charter, thin_bins=frozenset()):
         seen.append(key)
         assert model == "gemma-4-12b-3060-vl" and charter == "minerals"
         if key == "a":
@@ -139,7 +141,7 @@ async def test_the_pass_judges_only_unjudged_papers_waiting_for_ocr(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_a_dry_run_books_nothing(monkeypatch):
-    async def fake_vl(effects, key, pdf, *, model, charter):
+    async def fake_vl(effects, key, pdf, *, model, charter, thin_bins=frozenset()):
         return {"verdict": "ok", "bin": "xrd", "priority": 1, "judge": model}
 
     monkeypatch.setattr(pt, "triage_page_vl", fake_vl)
@@ -169,7 +171,7 @@ async def test_the_pass_rescreens_the_old_lanes_off_topic_removals(monkeypatch):
         {**base, **old, "paper_key": "rejudged", "content_judge": "gemma"},
     ]
 
-    async def fake_vl(effects, key, pdf, *, model, charter):
+    async def fake_vl(effects, key, pdf, *, model, charter, thin_bins=frozenset()):
         if key == "cows":
             return {"verdict": "off_topic", "bin": "off_topic", "priority": 2,
                     "reason": "page-one fit judge (m): no -- cattle", "judge": model}  # fmt: skip

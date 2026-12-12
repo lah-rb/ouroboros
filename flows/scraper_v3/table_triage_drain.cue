@@ -29,8 +29,9 @@ table_triage_drain: #FlowDefinition & _drain_flow & {
 		"""
 
 	lane: {
-		drain: "table_triage"
-		pool:  "vision"
+		drain:    "table_triage"
+		pool:     "vision"
+		balanced: true
 	}
 
 	_action:  "table_triage_drain_batch"

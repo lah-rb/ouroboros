@@ -28,6 +28,7 @@ ocr_drain: #FlowDefinition & _drain_flow & {
 		pool:             "ocr"
 		local_backoff_s:  20
 		remote_backoff_s: 20
+		balanced:         true
 	}
 
 	_action:  "ocr_drain_batch"

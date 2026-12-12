@@ -24,7 +24,7 @@ from agent.loader import (
     assemble_returns,
     load_compiled,
 )
-from agent.errors import FlowRuntimeError
+from agent.errors import FlowRuntimeError, MissionParked
 from agent.models import FlowDefinition, FlowResult
 from agent.runtime import execute_flow, init_renderers
 from agent.turn_renderer import EmptyMenuError
@@ -462,7 +462,7 @@ async def run_agent(
                 mission_id,
                 exc,
             )
-            raise RuntimeError(
+            raise MissionParked(
                 f"Menu turn could not be rendered (no options) in flow "
                 f"{current_flow!r}. Mission parked as paused — resume with "
                 f"`mission resume` or `start`."
@@ -663,34 +663,19 @@ async def run_agent(
                     # cross-arm grep after judging).
                     try:
                         from agent.actions.mission_actions import (
-                            _SEAM_GATE_MEMO,
+                            seam_gate_park_warning,
                         )
 
-                        _runs = _SEAM_GATE_MEMO.get(str(getattr(_m, "id", "")), {}).get(
-                            "runs", 0
-                        )
-                        _py = {
-                            f
-                            for g in (getattr(_m, "goals", []) or [])
-                            if getattr(g, "type", "") == "structural"
-                            for f in (g.associated_files or [])
-                            if str(f).endswith(".py")
-                        }
-                        if _runs == 0 and len(_py) >= 2:
-                            logger.warning(
-                                "Seam gate NEVER RAN this mission (%d "
-                                "structural .py files) — the parked artifact "
-                                "ships with zero cross-module checks "
-                                "(OPEN_TASKS §19)",
-                                len(_py),
-                            )
+                        _warning = seam_gate_park_warning(_m)
+                        if _warning:
+                            logger.warning(_warning)
                     except Exception:  # noqa: BLE001 — advisory only
                         pass
             except Exception:
                 logger.exception(
                     "Failed to park mission as paused on budget exhaustion"
                 )
-            raise RuntimeError(
+            raise MissionParked(
                 f"Agent completed {cycle} work cycle(s). {budget_msg} "
                 f"Mission parked as paused — resume with `mission resume` or `start`."
             )

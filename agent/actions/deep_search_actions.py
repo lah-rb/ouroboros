@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 
 from agent.actions.web_search import bounded, exa_search, web_research_enabled
+from agent.effects.protocol import FailureKind
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
 from agent.session_injections import queue as queue_injection
@@ -252,7 +253,7 @@ async def action_condense_results(step_input: StepInput) -> StepOutput:
         except (
             Exception
         ) as e:  # noqa: BLE001 - fold a degraded note, keep the loop alive
-            if "busy" in str(e).lower():
+            if getattr(e, "failure", None) is FailureKind.BUSY:
                 extra["condense_unavailable"] = True
                 logger.info(
                     "condense: no free seat for a second session (%s) — "

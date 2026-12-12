@@ -78,7 +78,7 @@ from typing import Any, Optional
 from agent.effects.inference import DEGENERATE_ABORT_LOG
 from agent.fsio import atomic_write_json
 from agent.mission_config import parse_duration
-from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
+from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root, runs_root
 from agent.persistence.manager import mission_path
 
 ROOT = Path(repo_root())
@@ -108,7 +108,7 @@ CONTEMPLATOR_SAFETY_WALL = "4h"
 # runs past midnight. The resume path below still carries its "/tmp was
 # cleared" message because arms created before 2026-09-22 live under the
 # legacy root and are still resumable from it.
-TIER_WORK_ROOT = Path.home() / "ouroboros-runs" / "tier_work"
+TIER_WORK_ROOT = runs_root() / "tier_work"
 _LEGACY_TIER_WORK_ROOT = Path("/tmp/tier")
 
 
@@ -388,11 +388,8 @@ VERDICT_HELP = {
 }
 
 
-RUNS = Path.home() / "ouroboros-runs"
+RUNS = runs_root()
 ENDPOINT = DEFAULT_LLMVP_ENDPOINT
-PRODUCTION_CONFIG = (
-    "gpt-oss-120b-a5-swarm-524k"  # fallback only: see _production_config
-)
 
 
 def _production_config(base: Path) -> str:
@@ -400,15 +397,16 @@ def _production_config(base: Path) -> str:
 
     Recorded from llmvp/active_config.txt when the batch first starts (a resumed
     batch reads the same record), so the restore lands on what this machine
-    served, not on one machine's production name (the constant above is the
-    Mac's: on the box it would leave the pointer naming a Mac config).
+    served, not on one machine's production name. With no pointer, the
+    shipped default pointer (llmvp/active_config.txt.example) names it.
     """
     rec = base / "production_config.txt"
     if rec.is_file() and rec.read_text().strip():
         return rec.read_text().strip()
     ptr = ROOT / "llmvp" / "active_config.txt"
     cur = ptr.read_text().strip() if ptr.is_file() else ""
-    name = cur or PRODUCTION_CONFIG
+    example = ROOT / "llmvp" / "active_config.txt.example"
+    name = cur or example.read_text().strip()
     try:
         rec.write_text(name + "\n")
     except OSError:
@@ -727,10 +725,14 @@ class TierRun:
         time.sleep(3)
         return not self._server_pids()
 
-    def _boot_server(self, config: str, slog: Path) -> bool:
+    def _boot_server(self, config: str, slog: Path) -> str:
+        """Boot LLMVP on `config`; "" once health reports "ok" (what the
+        --backend launcher waits on), else why not. A startup that fails ends
+        the server process (startup is awaited before it accepts a
+        connection), so the process's exit is the failure."""
         (ROOT / "llmvp" / "active_config.txt").write_text(config)
         with open(slog, "w") as fh:
-            subprocess.Popen(
+            server = subprocess.Popen(
                 [str(ROOT / "llmvp" / ".venv" / "bin" / "python"), "api/main.py"],
                 cwd=ROOT / "llmvp",
                 stdout=fh,
@@ -740,11 +742,11 @@ class TierRun:
         deadline = time.time() + BOOT_TIMEOUT_S
         while time.time() < deadline:
             if self._healthy():
-                return True
-            if slog.exists() and "Startup failed" in slog.read_text(errors="ignore"):
-                return False
+                return ""
+            if server.poll() is not None:
+                return f"server exited during boot (exit {server.returncode})"
             time.sleep(10)
-        return False
+        return f"no healthy server within {BOOT_TIMEOUT_S}s"
 
     # ── artifact accounting ───────────────────────────────────────
     @staticmethod
@@ -777,6 +779,9 @@ class TierRun:
         dest = self.base / "staged" / f"arm{slot:02d}"
         replacing = dest.is_dir()
         slog = self.base / f"stage_{config}.log"
+        # The scan's verdict (counts only), outside the staged tree.
+        verdict_path = self.base / f"stage_{config}.json"
+        verdict_path.unlink(missing_ok=True)
         with open(slog, "w") as fh:
             rc = subprocess.run(
                 [
@@ -793,6 +798,8 @@ class TierRun:
                     config,
                     "--out",
                     str(dest),
+                    "--verdict",
+                    str(verdict_path),
                     str(work),
                 ],
                 stdout=fh,
@@ -808,18 +815,18 @@ class TierRun:
         # MODEL-name leaks block a judgement; framework names do not. hy3's arm
         # was manifested `staged_with_leaks` on one hit — `main.py:16` containing
         # 'Ouroboros', the game's own title screen byline — which is present in
-        # every arm and identifies none of them. Matching stage.py's own heading
-        # keeps one taxonomy: if that heading changes, this must too, so it is
-        # asserted rather than assumed.
-        stage_out = slog.read_text(errors="ignore")
-        leaked = "MODEL-NAME LEAKS" in stage_out
-        advisory = "advisory (framework/judge names" in stage_out
-        if not (leaked or advisory or "identifier scan" in stage_out):
+        # every arm and identifies none of them. stage.py writes the two counts
+        # to --verdict; no verdict is read as a leak (fail closed).
+        try:
+            verdict = json.loads(verdict_path.read_text())
+            leaked = int(verdict["leaks"]) > 0
+            advisory = int(verdict["advisory"]) > 0
+        except (OSError, ValueError, TypeError, KeyError):
             self.log(
                 "  !! stage.py produced no identifier-scan verdict — "
-                "treating as UNBLINDED (its output format changed?)"
+                "treating as UNBLINDED"
             )
-            leaked = True
+            leaked, advisory = True, False
         note = (
             "  !! MODEL-NAME LEAK — DO NOT JUDGE"
             if leaked
@@ -954,16 +961,9 @@ class TierRun:
 
         if not self._stop_server():
             return ArmResult(config, "skipped", detail="server would not stop"), None
-        if not self._boot_server(cfg, slog):
-            txt = slog.read_text(errors="ignore") if slog.exists() else ""
-            why = next(
-                (
-                    ln
-                    for ln in txt.splitlines()
-                    if "REFUSED" in ln or "Startup failed" in ln
-                ),
-                "boot timeout",
-            )
+        failed = self._boot_server(cfg, slog)
+        if failed:
+            why = f"{failed}; see {slog.name}"
             self.log(f"  UNSUPPORTED — {why[:120]}")
             self._manifest("-", config, "UNSUPPORTED")
             return ArmResult(config, "unsupported", detail=why[:200]), None
@@ -1357,10 +1357,11 @@ class TierRun:
         # down regardless of --leave-server-up.
         if self.leave_server_up and not paused:
             slog = self.base / "restore_server.log"
-            if self._boot_server(prod, slog):
+            failed = self._boot_server(prod, slog)
+            if not failed:
                 self.log(f"restored {prod} (server UP, --leave-server-up)")
             else:
-                self.log(f"WARN {prod} did not come back up")
+                self.log(f"WARN {prod} did not come back up ({failed})")
         else:
             self.log(f"server DOWN; active_config restored to {prod}")
 

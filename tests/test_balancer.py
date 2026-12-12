@@ -10,12 +10,38 @@ import math
 
 import pytest
 
+from agent import flow_facts
 from agent.scheduler import balancer as B
 from agent.scheduler import fleet as F
-from agent.scheduler.worker_pool import _work_units
+from agent.actions import curate_doc as cd
 
 MUSE, MAC, QWEN = "muse-glimmer-30b-cuda", "muse-glimmer-30b-mac", "qwen3-next-80b-a3"
 GEMMA, PADDLE, Q35 = "gemma-4-12b-3060", "paddle-ocr-vl-3060", "qwen3.5-9b-3060"
+
+#: The throughput priors the live mission's fleet catalog carries
+#: (config.fleet.hosts.<host>.models.<model>.rates; B.fleet_priors reads them).
+PRIORS: dict[tuple[str, str], float] = {
+    ("figtext", MUSE): 68.0, ("figtext", MAC): 25.0,
+    ("table_triage", MUSE): 16.0, ("table_triage", MAC): 12.0,
+    ("translate", MUSE): 120_000.0, ("translate", MAC): 70_000.0, ("translate", Q35): 70_000.0,
+    ("curate", MUSE): 3.6, ("curate", QWEN): 0.5,
+    ("translate", "qwen3.5-9b-3060-batched"): 34_000.0,
+    ("translate", "qwen3-next-80b-a3-batched"): 38_000.0,
+    ("curate", "qwen3-next-80b-a3-batched"): 0.5,
+    ("repack", GEMMA): 3.8, ("repack", MUSE): 3.8, ("repack", MAC): 1.5,
+    ("repack", "qwen3-next-80b-a3-batched"): 1.5,
+    ("ocr", PADDLE): 300.0,
+}  # fmt: skip
+
+
+def _with_rates(models: dict) -> dict:
+    """A catalog with each model's priors as its `rates`."""
+    for m, spec in models.items():
+        rates = {d: r for (d, mm), r in PRIORS.items() if mm == m}
+        if rates:
+            spec["rates"] = rates
+    return models
+
 
 LIMITS = {
     "total": 15,
@@ -32,11 +58,11 @@ LIMITS = {
 def _fleet(mac=MAC, box=GEMMA, lanes=None, **bal):
     hosts = {
         "local": {"admission": "full", "model": MUSE,
-                  "models": copy.deepcopy(F.CATALOG["local"])},
+                  "models": _with_rates(copy.deepcopy(F.CATALOG["local"]))},
         "mac": {"endpoint": "http://mac/graphql", "admission": "none", "model": mac,
-                "models": copy.deepcopy(F.CATALOG["mac"])},
+                "models": _with_rates(copy.deepcopy(F.CATALOG["mac"]))},
         "box": {"endpoint": "http://box/graphql", "admission": "none", "model": box,
-                "models": copy.deepcopy(F.CATALOG["box"])},
+                "models": _with_rates(copy.deepcopy(F.CATALOG["box"]))},
         "network": {"kind": "network"},
     }  # fmt: skip
     f = {
@@ -65,16 +91,16 @@ def _decide(fleet, raw, **kw):
     args = dict(disabled=set(), last_change={}, last_swap={},
                 swappable={"mac", "box"}, now=1e9)  # fmt: skip
     args.update(kw)
-    return B.decide(fleet, raw, B.RateBook(), **args)
+    return B.decide(fleet, raw, B.RateBook(priors=PRIORS), **args)
 
 
 # ── rates ────────────────────────────────────────────────────────────
 
 
 def test_rates_start_at_the_prior_and_learn_from_rounds():
-    rb = B.RateBook()
+    rb = B.RateBook(priors=PRIORS)
     r, src, _ = rb.rate("figtext", MUSE, now=0)
-    assert r == B.PRIORS[("figtext", MUSE)] and src == "prior"
+    assert r == PRIORS[("figtext", MUSE)] and src == "prior"
     for i in range(20):  # 20 rounds of 12 figures in 6 min: 120 figs per lane-hour
         rb.add("figtext", MUSE, 12, 360, now=i)
     r, src, h = rb.rate("figtext", MUSE, now=20)
@@ -86,15 +112,24 @@ def test_rates_start_at_the_prior_and_learn_from_rounds():
     )
     # observations decay: a day later the prior has its say again
     assert rb.rate("figtext", MUSE, now=20 + 86400)[0] < r
-    assert B.RateBook(rb.state()).rate("figtext", MUSE, now=20)[0] == pytest.approx(
-        r, rel=1e-3
-    )
+    assert B.RateBook(rb.state(), PRIORS).rate("figtext", MUSE, now=20)[
+        0
+    ] == pytest.approx(r, rel=1e-3)
+
+
+def test_the_priors_are_the_fleet_catalogs_rates():
+    f = _fleet()
+    assert B.fleet_priors(f) == PRIORS
+    f["hosts"]["box"]["models"][GEMMA]["rates"] = {"repack": "fast"}
+    assert any("rates must map known drains" in e for e in F.validate(f))
+    assert B.fleet_priors({"hosts": {}}) == {}
+    assert B.RateBook().prior("figtext", MUSE) == 0.0, "no catalog rates: no prior"
 
 
 def test_an_unknown_pair_is_half_the_slowest_known_model():
-    assert B.RateBook().prior("figtext", "some-new-model") == pytest.approx(
-        0.5 * B.PRIORS[("figtext", MAC)]
-    )
+    assert B.RateBook(priors=PRIORS).prior(
+        "figtext", "some-new-model"
+    ) == pytest.approx(0.5 * PRIORS[("figtext", MAC)])
 
 
 # ── the solver ───────────────────────────────────────────────────────
@@ -102,7 +137,7 @@ def test_an_unknown_pair_is_half_the_slowest_known_model():
 
 def test_every_limit_holds_and_the_last_queue_gets_the_lanes():
     f = _fleet()
-    rb = B.RateBook()
+    rb = B.RateBook(priors=PRIORS)
     raw = _raw(translate_chars=5_000_000, figures_all=2000, tables=300, packs=20)
     best, _ = B.best_plan(f, LIMITS, rb, B.profile_queues(raw, "finish_all"),
                           set(), {}, set(), 0.25)  # fmt: skip
@@ -130,7 +165,7 @@ def test_a_drain_the_limits_do_not_name_gets_no_lane():
     del lim["hosts"]["local"]["drains"]["translate"]
     f = _fleet()
     f["balancer"]["limits"] = lim
-    best, _ = B.best_plan(f, lim, B.RateBook(),
+    best, _ = B.best_plan(f, lim, B.RateBook(priors=PRIORS),
                           B.profile_queues(_raw(translate_chars=10**6), "finish_all"),
                           set(), {}, set(), 0.25)  # fmt: skip
     assert ("translate", "local") not in best.lanes
@@ -138,7 +173,7 @@ def test_a_drain_the_limits_do_not_name_gets_no_lane():
 
 def test_disabled_lane_names_cap_their_family():
     opts, _ = B.options_for(_fleet(), {"local": MUSE, "mac": MAC, "box": GEMMA},
-                            LIMITS, B.RateBook(), {"translate3"})  # fmt: skip
+                            LIMITS, B.RateBook(priors=PRIORS), {"translate3"})  # fmt: skip
     cap = {(o.drain, o.host): o.cap for o in opts}
     assert (
         cap[("translate", "local")] == 2
@@ -177,7 +212,7 @@ def test_a_small_gain_holds_and_dwell_fixes_recent_changes():
     raw = _raw(figures_all=1000)
     row = _decide(f, raw)
     assert row["decision"].startswith("hold"), row["decision"]
-    assert row["actions"] == []
+    assert row["act"] is False and row["actions"] == []
     # a pair changed 10 min ago is held fixed even when the plan would move it
     f2 = _fleet(lanes={"figtext": {"local": 1}, "curate": {"local": 6}})
     raw2 = _raw(figures_all=5000, packs=1)
@@ -190,7 +225,7 @@ def test_a_small_gain_holds_and_dwell_fixes_recent_changes():
 def test_owed_work_with_no_lane_acts():
     row = _decide(_fleet(lanes={"figtext": {"local": 2}}),
                   _raw(figures_all=100, translate_chars=500_000))  # fmt: skip
-    assert row["decision"].startswith("act")
+    assert row["decision"].startswith("act") and row["act"] is True
     assert any(a.get("drain") == "translate" and a["n"] > 0 for a in row["actions"])
 
 
@@ -274,24 +309,153 @@ def test_the_balancer_patch_merges_and_must_validate():
             F.apply_patch(f, {"op": "balancer", "set": bad})
 
 
-# ── work units off the drains' own round summaries ───────────────────
+# ── work units: the balanced drains' declared return ─────────────────
+
+#: A productive round's summary with every counter a drain books -- the work
+#: verbs _did_work reads, outcomes with tables read -- and no work_units.
+_COUNTERS = {
+    "attempted": 4, "attempted_papers": 2, "figures": 12, "mined": 9,
+    "promoted": 3, "recovered": 2, "chunks": 40,
+    "outcomes": [{"paper_key": "a", "outcome": "done", "read": 3}],
+}  # fmt: skip
 
 
-def test_work_units_come_from_each_drains_summary():
-    assert _work_units("figtext_drain", {}, {"figtext_summary": {"figures": 12}}) == 12
-    # the round's BUDGET is `figures`; what it described wins (it read 4x high)
-    real = {"figures": 12, "work_units": 3}
-    assert _work_units("figtext_drain", {}, {"figtext_summary": real}) == 3
-    tt = {"outcomes": [{"paper_key": "a", "outcome": "progress", "read": 3},
-                       {"paper_key": "b", "outcome": "done", "read": 1}]}  # fmt: skip
-    assert _work_units("table_triage_drain", {}, {"table_triage_summary": tt}) == 4
-    tr = {"paper": "p", "chunks": 40, "status": "progress", "work_units": 22_000}
-    assert _work_units("translate_drain", {}, {"translate_summary": tr}) == 22_000
-    cur = {"outcomes": [{"paper_key": "a", "outcome": "accepted"},
-                        {"paper_key": "b", "outcome": "declined: oversize"}]}  # fmt: skip
-    assert _work_units("curate_drain", {}, {"curate_drain_summary": cur}) == 1
-    assert _work_units("ocr_drain", {}, {"ocr_summary": {"attempted": 2}}) == 2
-    assert _work_units("biblio_drain", {"mined": 9}, {}) == 0
+def _drain_flows():
+    from agent.loader import load_compiled
+    from agent.paths import flows_dir
+
+    flows = load_compiled(flows_dir())
+    return {d: flows[f] for d, (f, _) in flow_facts.drain_lanes().items()}
+
+
+async def _recorded_units(monkeypatch, drain: str, flow_def, summary: dict) -> float:
+    """The units WorkerPool._run_flow records for one round of `drain` whose
+    action published `summary` under each of its flow's declared returns,
+    with the flow result built as the runtime builds it: every drain flow
+    ends at a noop terminal, so the result is the assembled returns alone."""
+    from agent.loader import assemble_returns
+    from agent.models import FlowResult
+    from agent.scheduler.worker_pool import Lane, WorkerPool
+
+    assert all(s.action == "noop" for s in flow_def.steps.values() if s.terminal)
+    keys = [k for k in flow_def.returns if k != flow_facts.WORK_UNITS]
+    context = {k: dict(summary) for k in keys}
+
+    async def runtime(**kw):
+        returns = assemble_returns(kw["flow_def"], context, kw["inputs"])
+        return FlowResult(
+            status="success", result={"_returns": returns}, context=context
+        )
+
+    monkeypatch.setattr("agent.runtime.execute_flow", runtime)
+    lane = Lane(name=drain, flow=flow_def.flow, resource="r")
+    pool = WorkerPool(
+        effects=object(), lanes=[lane], flow_registry={flow_def.flow: flow_def}
+    )
+    await pool._run_flow(lane)
+    return pool._last_units[drain]
+
+
+def test_the_balancers_drains_are_the_balanced_lanes():
+    assert set(flow_facts.balanced_drains()) == set(B.QUEUES_OF) == set(B.BALANCED)
+    assert len(B.BALANCED) == 6
+
+
+@pytest.mark.parametrize("drain", sorted(B.QUEUES_OF))
+def test_a_balanced_drain_returns_its_summarys_work_units(drain):
+    flow_def = _drain_flows()[drain]
+    (summary_key,) = [k for k in flow_def.returns if k != flow_facts.WORK_UNITS]
+    assert flow_def.returns[flow_facts.WORK_UNITS] == {
+        "type": "int", "from": f"context.{summary_key}.work_units", "optional": True,
+    }  # fmt: skip
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drain", sorted(B.QUEUES_OF))
+async def test_a_balanced_round_records_the_work_units_it_booked(monkeypatch, drain):
+    flow_def = _drain_flows()[drain]
+    booked = {**_COUNTERS, "work_units": 7}
+    assert await _recorded_units(monkeypatch, drain, flow_def, booked) == 7
+    # a decline books none: no counter stands in for it
+    declined = {**_COUNTERS, "reason": "nothing unclaimed pending"}
+    assert await _recorded_units(monkeypatch, drain, flow_def, declined) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "drain", sorted(set(flow_facts.drain_lanes()) - set(B.QUEUES_OF))
+)
+async def test_a_network_drain_records_no_work_units(monkeypatch, drain):
+    """The drains the balancer does not staff (biblio, recover, discover,
+    catalog, ocr_loops, oversize) recorded 0 for every round before their units
+    were read from the flows' declarations, and still do -- whatever their
+    summaries count, a work_units field included."""
+    flow_def = _drain_flows()[drain]
+    assert flow_def.lane.pool == "network" and not flow_def.lane.balanced
+    for summary in (_COUNTERS, {**_COUNTERS, "work_units": 5}):
+        assert await _recorded_units(monkeypatch, drain, flow_def, summary) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_round_through_the_runtime_records_the_flows_work_units():
+    """The real runtime resolves the declared return from the summary."""
+    from agent.actions.registry import ActionRegistry
+    from agent.effects.mock import MockEffects
+    from agent.models import StepOutput
+    from agent.scheduler.worker_pool import Lane, WorkerPool
+
+    flows = _drain_flows()
+
+    def publishes(key: str, summary: dict):
+        async def action(step_input):
+            return StepOutput(result=summary, context_updates={key: summary})
+
+        return action
+
+    reg = ActionRegistry()
+    reg.register("noop", publishes("_", {}))
+    reg.register(
+        "figtext_drain_batch",
+        publishes("figtext_summary", {**_COUNTERS, "work_units": 3}),
+    )
+    reg.register(
+        "ocr_loop_batch", publishes("ocr_loop_summary", {**_COUNTERS, "work_units": 5})
+    )
+    for drain, units in (("figtext", 3.0), ("ocr_loops", 0.0)):
+        flow = flows[drain]
+        lane = Lane(name=drain, flow=flow.flow, resource="r")
+        pool = WorkerPool(
+            effects=MockEffects(), lanes=[lane], flow_registry={flow.flow: flow},
+            action_registry=reg, inputs={"working_directory": "/tmp/x"},
+        )  # fmt: skip
+        assert await pool._run_flow(lane) is True
+        assert pool._last_units[drain] == units
+
+
+def test_a_balanced_lane_without_the_work_units_return_does_not_load():
+    from agent.models import FlowDefinition
+
+    base = _drain_flows()["figtext"].model_dump()
+    no_return = copy.deepcopy(base)
+    del no_return["returns"][flow_facts.WORK_UNITS]
+    with pytest.raises(ValueError, match="balanced but it declares no 'work_units'"):
+        FlowDefinition.model_validate(no_return)
+    not_balanced = copy.deepcopy(base)
+    not_balanced["lane"]["balanced"] = False
+    with pytest.raises(ValueError, match="declares no balanced lane"):
+        FlowDefinition.model_validate(not_balanced)
+    FlowDefinition.model_validate(base)
+
+
+def test_the_balancer_refuses_queues_that_differ_from_the_balanced_lanes(monkeypatch):
+    B._check_balanced(B.QUEUES_OF)
+    with pytest.raises(
+        flow_facts.FlowFactsError, match=r"no balanced lane \['biblio'\]"
+    ):
+        B._check_balanced({**B.QUEUES_OF, "biblio": ("papers",)})
+    fewer = {d: q for d, q in B.QUEUES_OF.items() if d != "ocr"}
+    with pytest.raises(flow_facts.FlowFactsError, match=r"with no queues \['ocr'\]"):
+        B._check_balanced(fewer)
 
 
 # ── the in-mission cycle ─────────────────────────────────────────────
@@ -488,7 +652,7 @@ def test_a_batch_staffs_the_follow_on_work_before_it_arrives():
     raw = _raw(ocr_papers=500, figures_all=1500, **ratios)
     raw.update(unreviewed=0, reviews_waiting=0)
     new = _decide(f, raw)
-    old = B.decide(f, raw, B.RateBook(), disabled=set(), last_change={}, last_swap={},
+    old = B.decide(f, raw, B.RateBook(priors=PRIORS), disabled=set(), last_change={}, last_swap={},
                    swappable={"mac", "box"}, now=1e9, intake=False)  # fmt: skip
     assert new["best"]["lanes"].get("curate@local", 0) > old["best"]["lanes"].get(
         "curate@local", 0
@@ -894,12 +1058,12 @@ def test_rates_booked_in_papers_are_dropped_when_ocr_moves_to_pages():
     old = {
         "obs": {"ocr|" + PADDLE: [40.0, 4.0, 1e9], "figtext|" + MUSE: [200.0, 2.0, 1e9]}
     }
-    book = B.RateBook(old)
+    book = B.RateBook(old, PRIORS)
     assert ("ocr|" + PADDLE) not in book.obs, "papers/h never mixes into pages/h"
     assert ("figtext|" + MUSE) in book.obs
-    assert book.rate("ocr", PADDLE, now=1e9)[0] == B.PRIORS[("ocr", PADDLE)]
+    assert book.rate("ocr", PADDLE, now=1e9)[0] == PRIORS[("ocr", PADDLE)]
     book.add("ocr", PADDLE, 300.0, 3600.0, now=1e9)
-    again = B.RateBook(book.state())
+    again = B.RateBook(book.state(), PRIORS)
     assert ("ocr|" + PADDLE) in again.obs and book.state()["units"] == {"ocr": "pages"}
 
 
@@ -1141,7 +1305,11 @@ LANES_10_15 = {"figtext": {"local": 1}, "table_triage": {"local": 3, "mac": 1},
 def test_only_a_larger_seat_serves_the_big_reviews():
     f = _fleet(mac=QWEN)
     opts, _ = B.options_for(
-        f, {"local": MUSE, "mac": QWEN, "box": GEMMA}, LIMITS, B.RateBook(), set()
+        f,
+        {"local": MUSE, "mac": QWEN, "box": GEMMA},
+        LIMITS,
+        B.RateBook(priors=PRIORS),
+        set(),
     )
     q = {(o.drain, o.host): o.queues for o in opts}
     assert "reviews_big" not in q[("curate", "local")], "the 131k seat cannot hold them"
@@ -1180,7 +1348,6 @@ def test_a_local_curate_lane_is_not_stalled_on_reviews_it_cannot_seat():
 async def test_measure_queues_splits_reviews_by_the_seat_they_need(
     tmp_path, monkeypatch
 ):
-    from agent.actions import curation_actions as ca
     from agent.effects.mock import MockEffects
 
     def rec(key, **kw):
@@ -1201,7 +1368,7 @@ async def test_measure_queues_splits_reviews_by_the_seat_they_need(
     md.mkdir(parents=True)
     (md / "small.md").write_text("short text")
     big = "x" * int(
-        ca._largest_seat_budget_chars(131_072) * 0.6
+        cd.largest_seat_budget_chars(131_072) * 0.6
     )  # past the cheap "surely fits"
     (md / "sized.md").write_text(big)
     (md / "fits.md").write_text(big)
@@ -1209,7 +1376,7 @@ async def test_measure_queues_splits_reviews_by_the_seat_they_need(
     async def need(effects, key, r):
         return {"sized": 150_000, "fits": 120_000}[key]  # the selector's own sizing
 
-    monkeypatch.setattr(ca, "curate_seat_need", need)
+    monkeypatch.setattr(cd, "curate_seat_need", need)
     q = await B.measure_queues(fx, _fleet())
     assert q["reviews_big"] == 2, "the engine-refusal mark and the engine-sized floor"
     assert q["reviews"] == 2

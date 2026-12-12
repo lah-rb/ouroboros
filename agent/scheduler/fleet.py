@@ -11,8 +11,14 @@ make can be assigned the same way in either direction".
 THE MODEL. `mission.config.fleet` is the single source of truth:
 
     hosts:  {name: {endpoint, admission, model, layout_endpoint, models: {
-               model_name: {seat_tokens, seats, pools | streams, drains, secondary}}}}
+               model_name: {seat_tokens, seats, pools | streams, drains, secondary,
+                            rates: {drain: units per busy lane-hour}}}}}
     lanes:  {drain: {host: count}}
+    roles:  {role: {model, host, ...}}   (agent/roles.py: the non-lane work)
+    balancer: {...}                     (agent/scheduler/balancer.py)
+
+A model's `rates` are the balancer's starting estimate for each drain it
+serves (its prior, before the pool has measured the pair).
 
 A lane exists when it is ASSIGNED and the host's current model lists the drain
 (`drains` is operator policy as well as capability -- it replaces
@@ -26,7 +32,7 @@ the cap is the lane count, never a shared single seat.
 
 A mission without a `fleet` block runs no lanes: lanes_for_mission refuses it
 and names what to add (`tools/fleet.py write`, which derives a block from the
-mission's llmvp_domains and the lane env knobs with derive_fleet). Older pairs
+mission's llmvp_domains with derive_fleet). Older pairs
 keep their lane names and route keys (LEGACY), so logs,
 OUROBOROS_DISABLE_LANES and every domain-keyed reader (ocr_route requires the
 literal "ocr") see the same lanes; other pairs are named `{drain}_{host}{i}` on
@@ -37,18 +43,18 @@ A drain's lane SHAPE (its pool, backoffs, KV estimate, seats, whether it is
 intake) is a property of its flow, declared in the drain flow's CUE `lane`
 block; DRAIN_SPECS is built from the compiled flows.
 
-Standard library, the Lane type and agent.flow_facts (the stdlib reader of
-the compiled flows) only.
+Standard library, the Lane type, agent.flow_facts (the stdlib reader of the
+compiled flows) and agent.roles only.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
-from agent import flow_facts
+from agent import flow_facts, roles
+from agent.knobs import knob
 from agent.scheduler.worker_pool import Lane
 
 logger = logging.getLogger(__name__)
@@ -146,12 +152,12 @@ def local_default_caps() -> dict[str, int]:
 
 
 def disabled_lanes(env: Optional[Mapping[str, str]] = None) -> set[str]:
-    """Lane names switched off for THIS run: OUROBOROS_DISABLE_LANES, a
+    """Lane names switched off on this station: OUROBOROS_DISABLE_LANES (a
+    machine knob, agent/knobs.py; `env` stands in for os.environ), a
     comma-separated list (e.g. "ocr"). Empty means every lane runs. It is the
     operator's emergency switch, honoured in fleet mode too (e.g. keep paddle
     off a GPU a layer-split model needs)."""
-    env = os.environ if env is None else env
-    raw = str(env.get("OUROBOROS_DISABLE_LANES", "") or "")
+    raw = knob("OUROBOROS_DISABLE_LANES", env=env)
     return {s.strip() for s in raw.split(",") if s.strip()}
 
 
@@ -228,6 +234,21 @@ def validate(fleet: dict) -> list[str]:
             bad = [d for d in spec.get("drains") or [] if d not in DRAIN_SPECS]
             if bad:
                 errs.append(f"host {name!r} model {m!r}: unknown drains {bad}")
+            rates = spec.get("rates")
+            if rates is not None and not (
+                isinstance(rates, dict)
+                and all(
+                    d in DRAIN_SPECS
+                    and isinstance(r, (int, float))
+                    and not isinstance(r, bool)
+                    and r >= 0
+                    for d, r in rates.items()
+                )
+            ):
+                errs.append(
+                    f"host {name!r} model {m!r}: rates must map known drains to "
+                    "numbers >= 0"
+                )
     for drain, per_host in lanes.items():
         if drain not in DRAIN_SPECS:
             errs.append(f"lanes: unknown drain {drain!r}")
@@ -248,6 +269,8 @@ def validate(fleet: dict) -> list[str]:
                 errs.append(f"lanes.{drain}: a network drain runs on the network host")
             if host == LOCAL and not DRAIN_SPECS[drain].local_resource:
                 errs.append(f"lanes.{drain}: has no local lane shape")
+    if "roles" in fleet:
+        errs += roles.validate(fleet.get("roles"), hosts)
     if "balancer" in fleet:
         from agent.scheduler.balancer import validate_balancer
 
@@ -370,11 +393,11 @@ def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
     return FleetPlan(lanes, caps, routes, warnings)
 
 
-# ── deriving a fleet from today's env + llmvp_domains ─────────────────
+# ── deriving a fleet from llmvp_domains ───────────────────────────────
 
 #: The hardware catalog: used only to BOOTSTRAP a fleet block from a mission's
-#: llmvp_domains and the lane env knobs; after `tools/fleet.py write` the
-#: mission's own block is the source of truth.
+#: llmvp_domains; after `tools/fleet.py write` the mission's own block is the
+#: source of truth.
 CATALOG: dict[str, dict] = {
     "local": {
         "muse-glimmer-30b-cuda": {"seat_tokens": 131072, "pools": {"text": 9, "vision": 8},
@@ -408,20 +431,13 @@ for (_d, _h), (_p, _k) in LEGACY.items():
     _LEGACY_BY_DOMAIN.setdefault(_k, []).append((_d, _h))
 
 
-def _int_env(env: dict, name: str, default: int, hi: int) -> int:
-    raw = str(env.get(name, "") or "").strip()
-    try:
-        return max(0, min(hi, int(raw))) if raw else default
-    except ValueError:
-        return default
-
-
 def derive_fleet(
     env: dict, llmvp_domains: dict, *, local_model: str = "muse-glimmer-30b-cuda"
 ) -> dict:
-    """A fleet block for this environment's lane-count knobs and these routes
-    (tools/fleet.py derive / write): the local drains, the network lanes, and
-    each remote family whose route llmvp_domains carries."""
+    """A starting fleet block for these routes (tools/fleet.py derive / write):
+    the local drains, the network lanes, and each remote family whose route
+    llmvp_domains carries, at fixed counts (`mission fleet assign` changes
+    them); lanes `env`'s OUROBOROS_DISABLE_LANES names are left out."""
     domains = llmvp_domains or {}
     disabled = disabled_lanes(env)
     lanes: dict[str, dict[str, int]] = {d: {} for d in DRAIN_SPECS}
@@ -434,36 +450,17 @@ def derive_fleet(
     remote_ocr = "ocr" in domains
     if not remote_ocr and "ocr" not in disabled:
         put("ocr", LOCAL, 1)
-    put("figtext", LOCAL, _int_env(env, "OUROBOROS_FIGTEXT_LANES", 4, MAX_LANES))
-    put(
-        "table_triage",
-        LOCAL,
-        _int_env(env, "OUROBOROS_TABLE_TRIAGE_LANES", 3, MAX_LANES),
-    )
+    put("figtext", LOCAL, 4)
+    put("table_triage", LOCAL, 3)
     put("translate", LOCAL, 4)
     put("curate", LOCAL, 5)
     put("recover", NETWORK, 1)
     put("biblio", NETWORK, 1)
     # remote families, as their builders gate them
     if "curate_remote" in domains:
-        put(
-            "curate",
-            "mac",
-            _int_env(env, "OUROBOROS_REMOTE_CURATE_LANES", 4, MAX_LANES),
-        )
-        put("translate", "mac", _int_env(env, "OUROBOROS_REMOTE_TRANSLATE_LANES", 0, 4))
-    if "table_triage_remote" in domains:
-        put(
-            "table_triage",
-            "mac",
-            _int_env(env, "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES", 0, 4),
-        )
-    if "repack_remote" in domains:
-        put("repack", "box", _int_env(env, "OUROBOROS_REMOTE_REPACK_LANES", 0, 4))
-    if "translate_3060" in domains:
-        put("translate", "box", _int_env(env, "OUROBOROS_BOX_TRANSLATE_LANES", 0, 2))
+        put("curate", "mac", 4)
     if remote_ocr and "ocr" not in disabled:
-        put("ocr", "box", _int_env(env, "OUROBOROS_OCR_LANES", 1, 4))
+        put("ocr", "box", 1)
     # disabled lanes: drop them by name
     for drain, per_host in lanes.items():
         for host in list(per_host):
@@ -521,22 +518,12 @@ def derive_fleet(
     return {"hosts": hosts, "lanes": lanes}
 
 
-def fleet_env_knobs(env: Optional[dict] = None) -> list[str]:
-    """Lane-count env knobs that fleet mode ignores (one WARNING lists them)."""
-    env = os.environ if env is None else env
-    knobs = ("OUROBOROS_FIGTEXT_LANES", "OUROBOROS_TABLE_TRIAGE_LANES", "OUROBOROS_OCR_LANES",
-             "OUROBOROS_REMOTE_CURATE_LANES", "OUROBOROS_REMOTE_TRANSLATE_LANES",
-             "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES", "OUROBOROS_REMOTE_REPACK_LANES",
-             "OUROBOROS_BOX_TRANSLATE_LANES")  # fmt: skip
-    return [k for k in knobs if str(env.get(k, "")).strip()]
-
-
 #: Why a mission without a fleet block runs no lanes, and what to add.
 NO_FLEET_MESSAGE = (
     "This mission has no fleet block (mission.json config.fleet), so it has no "
     "lanes. Add one while the mission is stopped: `python tools/fleet.py "
-    "--workdir <dir> write --union` derives it from the mission's llmvp_domains, "
-    "the lane env knobs and the hosts' loaded models; `write --file F.json` "
+    "--workdir <dir> write --union` derives it from the mission's llmvp_domains "
+    "and the hosts' loaded models; `write --file F.json` "
     "writes a block you wrote (format: agent/scheduler/fleet.py)."
 )
 
@@ -547,9 +534,8 @@ def lanes_for_mission(
     """(lanes, caps) the worker pool starts with: the mission's fleet plan.
 
     Routes are merged into the effects' llmvp_domains (the one table every
-    reader resolves a lane's domain against), lane-count env knobs are
-    ignored with one WARNING, OUROBOROS_DISABLE_LANES is still honoured as
-    the emergency switch. No fleet block raises FleetError(NO_FLEET_MESSAGE).
+    reader resolves a lane's domain against); OUROBOROS_DISABLE_LANES is
+    honoured as the emergency switch. No fleet block raises FleetError(NO_FLEET_MESSAGE).
     An INVALID fleet runs no lanes (controller only) and says why -- never a
     silent fall back to another lane set.
 
@@ -583,9 +569,6 @@ def lanes_for_mission(
         effects._fleet_view = curate_view(fleet)
     except Exception:  # noqa: BLE001 -- never fail a start on a view
         log.exception("fleet: curate view failed")
-    ignored = fleet_env_knobs()
-    if ignored:
-        log.warning("fleet mode: lane-count env knobs ignored: %s", ", ".join(ignored))
     for w in plan.warnings:
         log.warning("fleet: %s", w)
     off = disabled_lanes()
@@ -699,6 +682,7 @@ PATCH_OPS = (
     "set_admission",
     "replace",
     "balancer",
+    "set_role",
 )
 
 
@@ -745,6 +729,8 @@ def apply_patch(fleet: dict, patch: dict) -> tuple[dict, str]:
       replace       {fleet}                a whole new block
       balancer      {set}                  merge `set` into the balancer block
                                            (enabled, profile, limits, timings)
+      set_role      {role, set}            merge `set` into roles.<role>
+                                           (agent/roles.py)
 
     The RESULT must validate; an invalid patch raises FleetError and the
     current fleet stands -- a live mission never runs a half-applied change.
@@ -778,6 +764,13 @@ def apply_patch(fleet: dict, patch: dict) -> tuple[dict, str]:
         if not isinstance(change, dict):
             raise FleetError("balancer: `set` must be a mapping")
         new["balancer"] = _merge(dict(new.get("balancer") or {}), copy.deepcopy(change))
+    elif op == "set_role":
+        change = patch.get("set")
+        if not isinstance(change, dict):
+            raise FleetError("set_role: `set` must be a mapping")
+        name = str(patch.get("role") or "")
+        role_block = new.setdefault("roles", {})
+        role_block[name] = {**dict(role_block.get(name) or {}), **copy.deepcopy(change)}
     elif op == "set_admission":
         host = str(patch.get("host") or "")
         h = (new.get("hosts") or {}).get(host)

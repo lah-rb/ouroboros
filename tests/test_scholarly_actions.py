@@ -26,7 +26,7 @@ from agent.actions.scholarly_actions import (
 )
 from agent.databank import paper_key, read_databank
 from agent.effects.mock import MockEffects
-from agent.effects.protocol import DownloadResult, HttpResult
+from agent.effects.protocol import DownloadRefusal, DownloadResult, HttpResult
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
     AspectSpec,
@@ -238,7 +238,12 @@ async def test_download_failure_downgrades_to_unresolved():
     fx = MockEffects(
         http_downloads={
             "https://x.org/bad.pdf": DownloadResult(
-                success=False, url="https://x.org/bad.pdf", path="p", error="403"
+                success=False,
+                url="https://x.org/bad.pdf",
+                path="p",
+                status=403,
+                content_type="text/html",
+                error="HTTP 403",
             )
         }
     )
@@ -267,6 +272,42 @@ async def test_download_failure_downgrades_to_unresolved():
     assert batch[0]["status"] == "acquired" and batch[0]["pdf_path"] == "pdfs/good.pdf"
     assert batch[1]["access_status"] == "oa_unresolved"
     assert batch[2]["access_status"] == "closed"  # untouched, proceeds
+    # the failed fetch's facts are booked typed beside the prose; a success clears them
+    assert (batch[1]["http_status"], batch[1]["http_content_type"]) == (
+        403,
+        "text/html",
+    )
+    assert batch[1]["failure_reason"] == "HTTP 403 (tried 1 location(s))"
+    assert batch[1]["http_refused"] == ""  # a 403 refuses no body
+    assert batch[0]["http_status"] is None and batch[0]["http_content_type"] == ""
+    assert batch[0]["http_refused"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_cut_transfer_is_booked_as_truncated_not_wrong_asset():
+    """The download's refusal kind is booked: a 200 whose PDF arrived without
+    its trailer reads "truncated", not "the server sent something else"."""
+    from agent.actions.scholarly_actions import classify_failure
+
+    url = "https://x.org/cut.pdf"
+    fx = MockEffects(
+        http_downloads={
+            url: DownloadResult(
+                success=False,
+                url=url,
+                path="p",
+                status=200,
+                content_type="application/pdf",
+                error="PDF is truncated (no %%EOF trailer in 1048576 bytes)",
+                refused=DownloadRefusal.TRUNCATED,
+            )
+        }
+    )
+    batch = [{"paper_key": "cut", "access_status": "oa_pdf", "oa_pdf_url": url}]
+    await action_download_papers(_si(fx, context={"catalog_batch": batch}))
+    rec = batch[0]
+    assert (rec["http_status"], rec["http_refused"]) == (200, "truncated")
+    assert classify_failure(rec) == "truncated"
 
 
 @pytest.mark.asyncio

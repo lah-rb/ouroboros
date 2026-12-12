@@ -16,12 +16,11 @@ import pytest
 from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import (
     _CURATE_BOOKED,
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
     _REPACK_DECLINED,
     _select_repack_paper,
     action_repack_drain_batch,
 )
+from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE
 from agent.databank import read_databank
 from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
@@ -90,8 +89,8 @@ def _si(fx) -> StepInput:
 @pytest.fixture(autouse=True)
 def _clean():
     for s in (
-        _CURATE_CLAIMS,
-        _CURATE_DOC_CACHE,
+        CURATE_CLAIMS,
+        DOC_SIZE_CACHE,
         _CURATE_BOOKED,
         _REPACK_DECLINED,
         ca._REPACK_DECLINES_PENDING,
@@ -99,8 +98,8 @@ def _clean():
         s.clear()
     yield
     for s in (
-        _CURATE_CLAIMS,
-        _CURATE_DOC_CACHE,
+        CURATE_CLAIMS,
+        DOC_SIZE_CACHE,
         _CURATE_BOOKED,
         _REPACK_DECLINED,
         ca._REPACK_DECLINES_PENDING,
@@ -143,7 +142,7 @@ async def test_a_passing_pack_books_on_the_production_path_with_one_turn():
     assert rec["review_summary"] == "quartz and calcite Raman"
     assert rec["pack_doc_form"] == "raw"
     assert rec["curation_method"].startswith("gemma-4-12b-3060+")
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 @pytest.mark.asyncio
@@ -156,9 +155,11 @@ async def test_a_failed_pack_books_nothing_and_leaves_the_paper_for_muse():
     )
     out = await action_repack_drain_batch(_si(fx))
     assert out.result["outcomes"][0]["outcome"].startswith("declined: gates")
+    # a decline is no work for the balancer: booked typed, not read off the prose
+    assert out.result["work_units"] == 0
     rec = (await read_databank(fx))["p"]
     assert rec["pack_status"] == "needs_repack", "nothing booked: still owed"
-    assert "p" in _REPACK_DECLINED and not _CURATE_CLAIMS
+    assert "p" in _REPACK_DECLINED and not CURATE_CLAIMS
     again = await action_repack_drain_batch(_si(fx))
     assert again.result["attempted"] == 0 and again.result["reason"]
 
@@ -209,6 +210,7 @@ async def test_a_curate_trusted_model_books_its_partial_pack(monkeypatch):
     }
     out = await action_repack_drain_batch(_si(fx))
     assert not out.result["outcomes"][0]["outcome"].startswith("declined")
+    assert out.result["work_units"] == 1
     assert "p" not in _REPACK_DECLINED
     assert (await read_databank(fx))["p"]["pack_status"] == "packed"
 
@@ -257,7 +259,7 @@ async def test_a_transport_fault_ends_the_round_and_the_paper_stays_eligible(
     _, fx = _lane([_accepted("p", pack_status="needs_repack")], {"p": MD})
     out = await action_repack_drain_batch(_si(fx))
     assert out.result["attempted"] == 0 and "transport fault" in out.result["reason"]
-    assert "p" not in _REPACK_DECLINED and not _CURATE_CLAIMS
+    assert "p" not in _REPACK_DECLINED and not CURATE_CLAIMS
     assert (await read_databank(fx))["p"]["pack_status"] == "needs_repack"
 
 

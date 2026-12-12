@@ -39,7 +39,8 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent.databank import MARKDOWN_DIR, USABLE_EXTRACTION
+from agent import duplicates
+from agent.databank import MARKDOWN_DIR, NO_FETCH_FAILURE, USABLE_EXTRACTION
 
 EN_WORDS = frozenset(
     "the of and in for on with by from to an using study analysis its at as into via between based "
@@ -104,7 +105,12 @@ def tokens(s: str) -> set[str]:
 
 
 def dois_in(text: str) -> set[str]:
-    return {d.lower().rstrip(".,;:)]}") for d in DOI_RE.findall(text or "")}
+    """The DOIs written in `text`, normalized (duplicates.normalized_doi) after
+    the closing punctuation a sentence or a bracket leaves on them."""
+    return {
+        duplicates.normalized_doi(d.rstrip(".,;:)]}"))
+        for d in DOI_RE.findall(text or "")
+    }
 
 
 def latin_ratio(text: str) -> float:
@@ -114,14 +120,6 @@ def latin_ratio(text: str) -> float:
     return sum(1 for c in letters if ord(c) < 0x250) / len(letters)
 
 
-def norm_doi(d) -> str:
-    d = str(d or "").strip().lower()
-    for p in ("https://doi.org/", "http://doi.org/", "doi:"):
-        if d.startswith(p):
-            d = d[len(p) :]
-    return d
-
-
 class TitleIndex:
     """Every databank record by DOI and by compacted title."""
 
@@ -129,7 +127,7 @@ class TitleIndex:
         self.by_doi: dict[str, list[str]] = collections.defaultdict(list)
         self.titles: list[tuple[str, str, set[str]]] = []
         for k, r in papers.items():
-            d = str(r.get("doi") or "").lower().strip()
+            d = duplicates.normalized_doi(r.get("doi"))
             if d:
                 self.by_doi[d].append(k)
             t = clean_title(r.get("title") or "")
@@ -235,7 +233,7 @@ def check(
     ct = compact(title)
     ct_bare = re.sub(r"\d+", "", ct)
     tt = tokens(title)
-    doi = norm_doi(rec.get("doi"))
+    doi = duplicates.normalized_doi(rec.get("doi"))
     found = dois_in(head)
     doi_sig = "own" if doi and doi in found else ("other" if found - {doi} else "none")
     verbatim = len(ct) >= 12 and (ct in c or (len(ct_bare) >= 12 and ct_bare in c_bare))
@@ -354,7 +352,8 @@ def derived_paths(root: str | Path, key: str, rec: dict) -> list[Path]:
 
 def extraction_reset_row(key: str) -> dict:
     return {
-        "paper_key": key, "extraction_status": "", "failure_reason": "", "md_path": "", "md_en_path": "",
+        "paper_key": key, "extraction_status": "", "failure_reason": "", "failure_gate": "",
+        "md_path": "", "md_en_path": "",
         "figure_count": 0, "extraction_method": "", "extraction_quality": {}, "extract_progress": {},
         "translated": False, "translate_attempts": 0, "translate_epoch": 0,
     }  # fmt: skip
@@ -419,7 +418,7 @@ def wrong_document_rows(
     )
     papers = {**{k: v for k, v in rec.items() if k not in DOC_DERIVED_FIELDS},
               "access_status": "oa_unresolved", "pdf_path": "", "identity_bad_sources": bad,
-              "oa_attempted": tried,
+              "oa_attempted": tried, **NO_FETCH_FAILURE,
               "failure_reason": f"identity: {result.get('verdict')} from {source or 'an unknown source'}",
               "identity": {"verdict": result.get("verdict"), "signals": result.get("signals") or {},
                            "observed_title": result.get("observed_title", ""),

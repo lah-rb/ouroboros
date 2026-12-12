@@ -851,11 +851,11 @@ async def test_translate_budget_degrades_to_the_char_heuristic(monkeypatch):
             effects=fx,
         )
     )
-    from agent.actions.curation_actions import _estimate_doc_tokens
+    from agent.actions.curate_doc import estimate_doc_tokens
     from agent.actions.translation_actions import _TRANSLATE_OUT_MARGIN
 
     want = [
-        max(1024, int(_estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
+        max(1024, int(estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
     ]
     assert _budgets_sent(fx) == want
 
@@ -880,11 +880,11 @@ async def test_a_short_count_answer_falls_back_whole_not_half(monkeypatch):
             effects=fx,
         )
     )
-    from agent.actions.curation_actions import _estimate_doc_tokens
+    from agent.actions.curate_doc import estimate_doc_tokens
     from agent.actions.translation_actions import _TRANSLATE_OUT_MARGIN
 
     want = [
-        max(1024, int(_estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
+        max(1024, int(estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
     ]
     assert _budgets_sent(fx) == want
 

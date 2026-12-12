@@ -3,12 +3,12 @@
 The OCR tool (this directory, its own venv), the figure reader (tools/fig_review, its own
 venv), the caption pass (tools/figtext_caption_vision.py) and the figure digitizer's axis
 read (tools/figure_digitizer/graphmeta.py) post to LLMVP through this module, so the vision
-request is written once. Each tool puts this directory on sys.path
+request and the server's base URL (``llmvp_base``) are written once. Each tool puts this directory on sys.path
 and imports it as ``llmvp_wire``.
 
-``VISION_MUTATION`` is the agent's own (agent/effects/inference.py VISION_MUTATION): the
-selected fields are what LLMVP's VisionCompletionResponse offers, and ``visionModel`` names
-the model that answered. A caller declares the effort it expects (0-100, the effort line).
+``VISION_MUTATION`` is also the agent's (agent/effects/inference.py loads this file by path
+for it): the selected fields are what LLMVP's VisionCompletionResponse offers, and
+``visionModel`` names the model that answered. A caller declares the effort it expects (0-100, the effort line).
 
 A GraphQL error is raised as ``LLMVPError``: the server's message, and the ``code`` (with
 its numbers) LLMVP sends in the error's ``extensions`` (llmvp/core/errors.py). A tool
@@ -20,10 +20,26 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import socket
+import sys
 import time
 import urllib.error
 import urllib.request
+
+#: The repository root, so a tool in its own venv reads its knobs from the one
+#: registry (agent/knobs.py, standard library only).
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO not in sys.path:
+    sys.path.append(_REPO)
+from agent.knobs import knob  # noqa: E402
+
+
+def llmvp_base() -> str:
+    """The base URL (scheme://host:port) of the LLMVP server the host tools call:
+    the machine knob OUROBOROS_LLMVP_URL."""
+    return str(knob("OUROBOROS_LLMVP_URL")).rstrip("/")
+
 
 #: LLMVP's codes for a refusal that names the server's state, not the request: no free
 #: seat, a fault a retry may cure (an engine stall or rebuild, a model swap), a model it

@@ -12,9 +12,10 @@ and a mission runs only the lanes its fleet block (config.fleet) assigns:
                                                # what the makespan balancer would do now
                                                # (queues, rates, lanes now vs best plan)
 
-`derive` builds the block from the mission's llmvp_domains, the lane-count env
-knobs in this shell (agent/scheduler/fleet.py derive_fleet) and the hosts'
-models as loaded now. A transition only records the loaded models
+`derive` builds the block from the mission's llmvp_domains (agent/scheduler/
+fleet.py derive_fleet, at fixed lane counts; lanes this shell's
+OUROBOROS_DISABLE_LANES names are left out) and the hosts' models as loaded
+now. A transition only records the loaded models
 (transition_3060.sync_fleet_models).
 """
 
@@ -64,9 +65,9 @@ def live_models(workdir: str) -> dict:
 
 
 def derived_fleet(domains: dict, models: dict) -> dict:
-    """A fleet block for a mission that has none: derive_fleet over this
-    shell's lane-count knobs and the mission's llmvp_domains, with each host's
-    model as loaded now."""
+    """A fleet block for a mission that has none: derive_fleet over the
+    mission's llmvp_domains (this shell's disabled lanes left out), with each
+    host's model as loaded now."""
     fleet = F.derive_fleet(dict(os.environ), domains)
     for host, model in models.items():
         if model and host in fleet["hosts"]:
@@ -129,6 +130,7 @@ def balance(
         UNITS,
         RateBook,
         explain,
+        fleet_priors,
         measure_queues,
     )
 
@@ -138,9 +140,9 @@ def balance(
     try:
         with open(os.path.join(workdir, BALANCER_STATE)) as fh:
             state = json.load(fh)
-        rates = RateBook(state.get("rates"))
+        rates = RateBook(state.get("rates"), fleet_priors(fleet))
     except (OSError, ValueError):
-        state, rates = {}, RateBook()
+        state, rates = {}, RateBook(priors=fleet_priors(fleet))
     raw = asyncio.run(measure_queues(LocalEffects(workdir), fleet))
     row = explain(
         fleet,

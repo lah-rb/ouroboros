@@ -14,6 +14,8 @@ import json
 import os
 import sys
 
+import pytest
+
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -76,16 +78,13 @@ def test_the_ovis_reread_sends_effort_zero(monkeypatch):
 
     sent: list[dict] = []
 
-    def fake_urlopen(req, timeout=0):
-        sent.append(dict(json.loads(req.data.decode())["variables"]["r"]))
-        return _Resp(
-            {"data": {"visionCompletion": {"text": "page text", "visionModel": "m"}}}
-        )
+    def fake_graphql_sync(endpoint, query, variables=None, timeout=None):
+        sent.append(dict(variables["request"]))
+        return {"data": {"visionCompletion": {"text": "page text", "visionModel": "m"}}}
 
-    monkeypatch.setattr(M.urllib.request, "urlopen", fake_urlopen)
-    monkeypatch.setattr(M, "MODEL", "m")
+    monkeypatch.setattr(M, "graphql_sync", fake_graphql_sync)
     for _ in range(2):
-        assert M.read_page("http://box:8008/graphql", b"png") == "page text"
+        assert M.read_page("http://box:8008/graphql", b"png", "m") == "page text"
     assert [r.get("effort") for r in sent] == [0, 0]
     assert all("reasoning" not in r for r in sent)
 
@@ -118,3 +117,19 @@ def test_table_triage_keeps_its_judging_effort():
     from agent.table_triage import TRIAGE_EFFORT
 
     assert TRIAGE_EFFORT == 50
+
+
+def test_the_ovis_reread_cuts_the_echoed_page_from_an_error(monkeypatch):
+    """graphql-core echoes the whole request value (the page's base64) in a
+    refusal; the reader's error keeps only its head."""
+    from agent.actions import ocr_loop_actions as M
+
+    echo = "Variable '$r' got invalid value " + "A" * 50_000
+
+    def fake_graphql_sync(endpoint, query, variables=None, timeout=None):
+        return {"errors": [{"message": echo}]}
+
+    monkeypatch.setattr(M, "graphql_sync", fake_graphql_sync)
+    with pytest.raises(RuntimeError) as err:
+        M.read_page("http://box:8008/graphql", b"png", "m")
+    assert len(str(err.value)) <= 300 and "invalid value" in str(err.value)

@@ -35,8 +35,11 @@ from typing import Any
 from agent import ocr_loops as O
 from agent.actions import ocr_loop_actions as M
 from agent.actions.drain_lane import workspace_root
+from agent.knobs import knob
+from agent.roles import role
 from agent.llm_json import decode_braced
 from agent.databank import append_extraction_records, md_en_rel, source_md_rel
+from agent.loader import load_prompt_text
 
 RESULTS = "results.jsonl"
 
@@ -50,32 +53,11 @@ def _log(path: Path, rows: list[dict]) -> None:
 
 # ── restore: Opus writes what the loops lost (dev/ocr_loop_arbiter/restore.py) ──────────
 
-RESTORE_BOSS, RESTORE_PURPOSE, RESTORE_CAP = "boss-opus", "ocr_loop_restore", 150
+#: The restorer's model and daily cap are the mission's ocr_restore role (agent/roles.py).
+RESTORE_PURPOSE = "ocr_loop_restore"
 RESTORE_DIR = Path(".agent") / "ocr_loop_restore"
 
-RESTORE_BRIEF = """You are restoring text an OCR model lost in a scientific document. Read `places.md` here; each
-place's heading names its page image (`page_<N>.png`), which you must read.
-
-At each place the OCR looped and its text was lost (the `*[degenerate OCR run collapsed ...]*` marker).
-BEFORE and AFTER are the document's own text around the place. HINT is a second OCR model's read of the
-whole page: use it to help you read, never trust it (it may loop, garble or include page furniture).
-
-For EACH place write exactly what the page shows between BEFORE and AFTER, as markdown:
-  - "prose": the lost passage only (no text from BEFORE or AFTER, no running heads, footers or page numbers);
-  - "table": when the marker sits inside a table (CURRENT TABLE is shown), the whole table as the page
-    shows it, as HTML (<table><tr><td>...);
-  - "nothing": the page shows nothing lost there (the loop was junk after a correct read): text "".
-  - "page": BEFORE and AFTER are themselves not on the page (the OCR invented the page around the place):
-    the WHOLE page as the page shows it (no running heads, footers or page numbers). It replaces all of
-    that page's text, so give it at ONE place of the page and "nothing" at that page's other places.
-The OCR kept the loop's FIRST repeat just before the marker, and may have invented text around it: if the
-end of BEFORE or the start of AFTER is not on the page, give it exactly in "trim_before" / "trim_after"
-(copied character for character from BEFORE's end / AFTER's start; "" when there is none) and it is removed.
-If you cannot read the place confidently from the image, set "confident": false and leave text "".
-
-Answer with ONLY this JSON:
-{"places": [{"place": 1, "kind": "prose|table|nothing|page", "text": "...", "trim_before": "", "trim_after": "", "confident": true, "note": "<= 25 words"}]}
-"""
+RESTORE_BRIEF = load_prompt_text("curator/ocr_restore")
 
 
 #: A figure tag with its centring wrapper, as the extraction writes it.
@@ -178,6 +160,7 @@ async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
     from agent.actions.cloud_escalation import escalate_agent, reader_cli
 
     root = workspace_root(effects)
+    restorer = role("ocr_restore", effects)
     log = root / RESTORE_DIR / RESULTS
     st = dict(rec.get("ocr_loops") or {})
     md = (root / source_md_rel(rec, key)).read_text(encoding="utf-8")
@@ -210,12 +193,12 @@ async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
         effects,
         "Follow BRIEF.md in this directory.",
         purpose=RESTORE_PURPOSE,
-        daily_cap=RESTORE_CAP,
+        daily_cap=restorer["daily_cap"],
         working_dir=str(stage),
         # every page image is a read: a 17-page, 58-place thesis ran out of 25 turns (2026-10-16)
         max_turns=15 + 3 * len(marked),
         timeout_s=900 + 150 * len(marked),
-        boss=RESTORE_BOSS,
+        boss=restorer["model"],
     )
     if not esc.ok:
         return {
@@ -317,7 +300,7 @@ async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
         effects,
         "Follow JUDGE.md in this directory.",
         purpose=M.JUDGE_PURPOSE,
-        daily_cap=M.JUDGE_DAILY_CAP,
+        daily_cap=knob("OUROBOROS_OCR_LOOP_JUDGE_DAILY_CAP"),
         working_dir=str(stage),
         max_turns=12,
         timeout_s=900,
@@ -334,8 +317,8 @@ async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
         for s, v in zip(splices, verdicts or [None] * len(splices))
     ]
     restoration = {
-        "by": reader_cli(RESTORE_BOSS)[1],
-        "judged_by": reader_cli()[1],
+        "by": reader_cli(restorer["model"])[1],
+        "judged_by": reader_cli(role("reader", effects)["model"])[1],
         "at": datetime.now(timezone.utc).isoformat(),
         "places": [
             {
@@ -385,32 +368,11 @@ async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
 
 # ── arbitrate: Opus fixes the judge's near-miss rejections (dev/ocr_loop_arbiter/arbitrate.py) ──
 
-ARBITER_BOSS = "boss-opus"  # llmvp/configs/boss/boss-opus.yaml owns the model id
-ARBITER_PURPOSE, ARBITER_CAP = "ocr_loop_arbiter", 60
+#: The arbiter's model and daily cap are the mission's ocr_arbiter role (agent/roles.py).
+ARBITER_PURPOSE = "ocr_loop_arbiter"
 ARBITER_DIR = Path(".agent") / "ocr_loop_arbiter"
 
-ARBITER_BRIEF = """You are arbitrating OCR repairs in a scientific document. Read `places.md` in this directory; each
-place's heading names its page image (`page_<N>.png`), which you must also read yourself.
-
-An OCR pass looped at each place and lost the text there. A second OCR model wrote the INSERTED text to
-fill the gap; BEFORE and AFTER are the document's own text around it, correct and not yours to change. A
-reviewer then compared INSERTED with the page and rejected it: its VERDICT and NOTE are shown.
-
-For EACH place, look at the page image at that spot and decide:
-  1. "reviewer": "correct" if the reviewer's note accurately says how INSERTED differs from the page,
-     "partly" if it is right about some of it but misses or misstates something, "wrong" if INSERTED was
-     actually fine or the note describes a fault that is not there.
-  2. "edits": the SMALLEST edits that make INSERTED read exactly as the page does at this place, as a list
-     of {"old": "...", "new": "..."}: each "old" must occur EXACTLY ONCE in INSERTED; keep each one short
-     (a word or a few words; "new" may be "" to delete). Remove page furniture (running heads and feet,
-     page numbers, download banners) that is not the page's body text. [] if INSERTED is already exact.
-  3. "fixable": true when INSERTED with your edits reads as the page does; false when the place needs
-     more than small edits (then say what in "note").
-Do not transcribe the page or rewrite whole passages: only small edits.
-
-Answer with ONLY this JSON:
-{"places": [{"place": 1, "reviewer": "correct|partly|wrong", "edits": [{"old": "...", "new": "..."}], "fixable": true, "note": "<= 30 words"}]}
-"""
+ARBITER_BRIEF = load_prompt_text("curator/ocr_arbiter")
 
 
 def _arbiter_places_md(places: list[dict]) -> str:
@@ -473,6 +435,7 @@ async def arbitrate_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
     from agent.actions.cloud_escalation import escalate_agent, reader_cli
 
     root = workspace_root(effects)
+    arbiter = role("ocr_arbiter", effects)
     st = rec.get("ocr_loops") or {}
     md = (root / source_md_rel(rec, key)).read_text(encoding="utf-8")
     pages, marked = md.split(O.PAGE_SEP), O.marker_pages(md)
@@ -511,11 +474,11 @@ async def arbitrate_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
         effects,
         "Follow BRIEF.md in this directory.",
         purpose=ARBITER_PURPOSE,
-        daily_cap=ARBITER_CAP,
+        daily_cap=arbiter["daily_cap"],
         working_dir=str(stage),
         max_turns=20,
         timeout_s=1500,
-        boss=ARBITER_BOSS,
+        boss=arbiter["model"],
     )
     if not esc.ok:
         return {
@@ -559,7 +522,7 @@ async def arbitrate_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
     _log(root / ARBITER_DIR / RESULTS, rows)
     out = {"key": key, "places": len(places), "fixed": len(fixes), "rows": rows}
     arbitration = {
-        "by": reader_cli(ARBITER_BOSS)[1],
+        "by": reader_cli(arbiter["model"])[1],
         "at": datetime.now(timezone.utc).isoformat(),
         "places": [
             {
@@ -614,28 +577,7 @@ async def arbitrate_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
 DENIAL_PURPOSE, DENIAL_CAP = "denial_check", 120
 DENIAL_DIR = Path(".agent") / "denial_check"
 
-DENIAL_BRIEF = """You are auditing one curation DENIAL in a scientific-literature corpus. The files here:
-  - OBJECTIVE.md: what the corpus collects; CHARTERS.yaml: the curation charters the reviewer applied.
-  - review.json: the denial -- its category, summary and issues.
-  - damage.json: OCR damage the paper is known to carry: some passages where the OCR looped were lost
-    (marked `*[degenerate OCR run collapsed: ...]*` in the text), on the pages listed.
-  - doc.md: the paper as the reviewer read it. It can be long: use Grep and Read on parts of it; do not read
-    it whole unless it is short.
-
-Decide whether the denial is STRONG: its stated reasons hold when you check them against doc.md, and the
-paper would be denied even if the damaged passages were intact (the damage neither caused nor tipped the
-denial). For a denial whose category is extraction_damage, STRONG means the paper as a whole is unusable --
-not just a few localized lost passages in an otherwise readable paper.
-
-Verdicts:
-  - "strong": the reasons hold and do not rest on the damaged passages.
-  - "weak": a stated reason does not hold, or the denial rests on the damage, or the paper plainly fits the
-    objective and a charter -- it deserves another review.
-  - "unclear": you cannot tell from the document.
-
-Answer with ONLY this JSON:
-{"verdict": "strong|weak|unclear", "damage_relevant": true|false, "reasons_checked": ["<= 15 words each"], "note": "<= 40 words"}
-"""
+DENIAL_BRIEF = load_prompt_text("curator/denial_audit")
 
 
 def _parse_denial_check(text: str) -> dict | None:
@@ -728,7 +670,7 @@ async def denial_check_one(
         "key": key,
         "deny_category": rec.get("deny_category"),
         **v,
-        "by": reader_cli()[1],
+        "by": reader_cli(role("reader", effects)["model"])[1],
         "at": datetime.now(timezone.utc).isoformat(),
     }
     _log(root / DENIAL_DIR / RESULTS, [row])

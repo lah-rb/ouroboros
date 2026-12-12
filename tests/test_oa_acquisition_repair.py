@@ -17,6 +17,9 @@ import pytest
 
 from agent.actions import scholarly_actions as SA
 from agent.actions.research_plan_actions import _oa_first, _stale_retry_keys
+from agent.databank import NO_FETCH_FAILURE
+from agent.effects.protocol import DownloadRefusal
+from agent.knobs import KNOBS
 
 
 def _iso(days_ago: float) -> str:
@@ -29,36 +32,87 @@ def _unresolved(**kw) -> dict:
         "access_status": "oa_unresolved",
         "oa_attempted": ["https://pub.example/a.pdf"],
         "failure_reason": "response is text/html, not a document",
+        **SA.fetch_failure_fields(
+            200, "text/html; charset=utf-8", DownloadRefusal.HTML
+        ),
         "updated_at": _iso(30),
     }
     rec.update(kw)
     return rec
 
 
+def _http(status: int) -> dict:
+    """A failed fetch answered `status` (as download_papers books it)."""
+    return {
+        "failure_reason": f"HTTP {status}",
+        **SA.fetch_failure_fields(status, "", None),
+    }
+
+
+def _refused(refusal: DownloadRefusal, ctype: str = "application/pdf") -> dict:
+    """A 200 whose body http_download refused (as download_papers books it)."""
+    return SA.fetch_failure_fields(200, ctype, refusal)
+
+
 # ── classify_failure: the vocabulary everything else keys off ─────────
 
 
 @pytest.mark.parametrize(
-    "reason,expected",
+    "status,ctype,refused,expected",
     [
-        ("HTTP 403", "hard_wall"),
-        ("HTTP 403 (tried 1 location(s))", "hard_wall"),
-        ("response is text/html, not a document", "landing_page"),
-        ("response is not a PDF (magic b'\\xff\\xd8')", "wrong_asset"),
-        ("HTTP 202", "async_pending"),
-        ("HTTP 404", "gone"),
-        ("", "other"),
+        (403, "", None, "hard_wall"),
+        (200, "text/html; charset=utf-8", DownloadRefusal.HTML, "landing_page"),
+        (200, "image/jpeg", DownloadRefusal.NOT_PDF, "wrong_asset"),
+        (200, "application/pdf", DownloadRefusal.TRUNCATED, "truncated"),
+        (200, "application/pdf", DownloadRefusal.OVERSIZE, "oversize"),
+        (200, "text/html", None, "other"),  # a 200 nothing refused (nav page GET)
+        (202, "", None, "async_pending"),
+        (404, "", None, "gone"),
+        (500, "", None, "other"),
+        (0, "", None, "other"),
     ],
 )
-def test_classify_failure(reason, expected):
-    assert SA.classify_failure(reason) == expected
+def test_classify_failure(status, ctype, refused, expected):
+    rec = SA.fetch_failure_fields(status, ctype, refused)
+    assert SA.classify_failure(rec) == expected
+
+
+def test_a_cut_or_oversize_transfer_is_not_a_wrong_asset():
+    """The server sent the paper and the transfer was cut, or the file is over
+    our size cap: neither is "the server sent something that is not the
+    paper", whatever the content type says."""
+    assert SA.classify_failure(_refused(DownloadRefusal.TRUNCATED)) == "truncated"
+    assert SA.classify_failure(_refused(DownloadRefusal.OVERSIZE)) == "oversize"
+    assert SA.classify_failure(_refused(DownloadRefusal.NOT_PDF)) == "wrong_asset"
+
+
+def test_a_stored_refusal_outside_the_vocabulary_raises():
+    with pytest.raises(ValueError):
+        SA.classify_failure({"http_status": 200, "http_refused": "too_big"})
+
+
+def test_every_refusal_has_a_bucket():
+    for refusal in DownloadRefusal:
+        assert SA.classify_failure(_refused(refusal)) != "other"
+
+
+def test_no_failed_fetch_is_other():
+    assert SA.classify_failure({}) == "other"
+    assert SA.classify_failure(dict(NO_FETCH_FAILURE)) == "other"
 
 
 def test_403_wins_over_html():
     """A walled response is ALSO served as text/html. If html were checked
     first, half the hard_wall pile would be misfiled as tractable and the
     nav lane would burn inference on 403s."""
-    assert SA.classify_failure("HTTP 403 text/html") == "hard_wall"
+    rec = SA.fetch_failure_fields(403, "text/html", None)
+    assert SA.classify_failure(rec) == "hard_wall"
+
+
+def test_the_bucket_is_read_from_the_typed_facts_not_the_prose():
+    """A status inside other prose (a lead count, a URL) files nothing."""
+    rec = {"failure_reason": "identity: wrong_document from https://x.org/403.pdf"}
+    assert SA.classify_failure(rec) == "other"
 
 
 # ── item 1: stale re-arm ──────────────────────────────────────────────
@@ -86,7 +140,17 @@ def test_recent_rearm_blocks_another(monkeypatch):
 def test_hard_wall_is_never_re_armed(monkeypatch):
     """5% yield does not deserve a slot the 35% bucket could use."""
     monkeypatch.delenv("OUROBOROS_OA_RETRY_AFTER_DAYS", raising=False)
-    assert SA.is_stale_retry_candidate(_unresolved(failure_reason="HTTP 403")) is False
+    assert SA.is_stale_retry_candidate(_unresolved(**_http(403))) is False
+
+
+def test_a_cut_transfer_is_re_armed_and_an_oversize_body_is_not(monkeypatch):
+    """A re-fetch can complete a cut transfer; the size cap is fixed, so a
+    re-fetch of an oversize body is refused again."""
+    monkeypatch.delenv("OUROBOROS_OA_RETRY_AFTER_DAYS", raising=False)
+    cut = _unresolved(**_refused(DownloadRefusal.TRUNCATED))
+    big = _unresolved(**_refused(DownloadRefusal.OVERSIZE))
+    assert SA.is_stale_retry_candidate(cut) is True
+    assert SA.is_stale_retry_candidate(big) is False
 
 
 def test_zero_days_disables_the_lane(monkeypatch):
@@ -109,7 +173,7 @@ def test_horizon_accepts_fractions(monkeypatch):
 
 def test_garbled_horizon_falls_back(monkeypatch):
     monkeypatch.setenv("OUROBOROS_OA_RETRY_AFTER_DAYS", "soon")
-    assert SA.retry_after_days() == SA._RETRY_AFTER_DAYS_DEFAULT
+    assert SA.retry_after_days() == KNOBS["OUROBOROS_OA_RETRY_AFTER_DAYS"].default
 
 
 # ── backoff: a flat cadence never gives up ────────────────────────────
@@ -184,9 +248,9 @@ def test_never_re_armed_record_IS_eligible(monkeypatch):
 def test_stale_keys_sort_best_yield_first(monkeypatch):
     monkeypatch.delenv("OUROBOROS_OA_RETRY_AFTER_DAYS", raising=False)
     db = {
-        "async": _unresolved(key="async", failure_reason="HTTP 202"),
+        "async": _unresolved(key="async", **_http(202)),
         "land": _unresolved(key="land"),
-        "walled": _unresolved(key="walled", failure_reason="HTTP 403"),
+        "walled": _unresolved(key="walled", **_http(403)),
     }
     keys = _stale_retry_keys(db)
     assert keys[0] == "land", "landing_page (35%) must precede async (unmeasured)"
@@ -320,7 +384,9 @@ class _FakeEffects:
         self.downloads: list = []
 
     async def http_request(self, method, url, **kw):
-        return SimpleNamespace(status=200, url=url, text=self.page_text, json_data=None)
+        return SimpleNamespace(
+            status=200, url=url, text=self.page_text, json_data=None, headers={}
+        )
 
     async def run_inference(self, prompt, cfg=None):
         self.inference_calls += 1
@@ -329,7 +395,12 @@ class _FakeEffects:
     async def http_download(self, url, path, **kw):
         self.downloads.append(url)
         return SimpleNamespace(
-            success=self.download_ok, url=url, path=path, status=200, error=None
+            success=self.download_ok,
+            url=url,
+            path=path,
+            status=200,
+            content_type="application/pdf",
+            error=None,
         )
 
     async def read_state(self, *a, **k):
@@ -369,7 +440,7 @@ def test_nav_skips_hard_walled_records(monkeypatch):
     """No content came back for these — there is nothing to reason about, and
     spending inference on them is the failure this whole design avoids."""
     fx = _FakeEffects(PAGE, "https://pub.example/doi/pdf/10.1/x", True)
-    recs = [_unresolved(failure_reason="HTTP 403", oa_pdf_url="https://pub.example/a")]
+    recs = [_unresolved(**_http(403), oa_pdf_url="https://pub.example/a")]
     out = _run_nav(recs, fx, monkeypatch)
     assert out.result["attempted"] == 0
     assert fx.inference_calls == 0

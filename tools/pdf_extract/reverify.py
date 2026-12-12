@@ -107,36 +107,27 @@ def _rates(
     return num_rate, span_rate, verified, unverified
 
 
-def _extraction_owned_fields() -> frozenset[str]:
-    """agent/databank.py's EXTRACTION_OWNED_FIELDS, the one definition of what
-    the sidecar holds, loaded by path (stdlib-only at import)."""
-    path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-        "agent",
-        "databank.py",
-    )
-    spec = importlib.util.spec_from_file_location("_ouroboros_databank", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.EXTRACTION_OWNED_FIELDS
+_DATABANK = None
 
 
-def _read_jsonl(path: str) -> dict:
-    records: dict[str, dict] = {}
-    if not os.path.isfile(path):
-        return records
-    with open(path, errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if rec.get("paper_key"):
-                records[rec["paper_key"]] = rec
-    return records
+def _databank():
+    """agent/databank.py loaded by path (this venv cannot import the agent
+    package; the module is stdlib-only at import): the one reader of the
+    databank (databank_rows) and the one definition of what the sidecar holds
+    (EXTRACTION_OWNED_FIELDS)."""
+    global _DATABANK
+    if _DATABANK is None:
+        path = os.path.join(
+            os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            ),
+            "agent",
+            "databank.py",
+        )
+        spec = importlib.util.spec_from_file_location("_ouroboros_databank", path)
+        _DATABANK = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_DATABANK)
+    return _DATABANK
 
 
 def _mission_is_running(working_dir: str) -> bool:
@@ -163,10 +154,7 @@ def main() -> None:
     # of papers.jsonl. This script used to read and append papers.jsonl, which
     # predates that split — every verdict it wrote was masked by the sidecar
     # and no downstream stage ever saw it. Read merged, write the sidecar.
-    records = _read_jsonl(os.path.join(databank, "papers.jsonl"))
-    for key, ext in _read_jsonl(os.path.join(databank, "extraction.jsonl")).items():
-        base = records.get(key)
-        records[key] = {**base, **ext} if base else ext
+    records = _databank().databank_rows(working_dir)
 
     if not dry_run and _mission_is_running(working_dir):
         sys.exit(
@@ -177,13 +165,18 @@ def main() -> None:
         )
 
     updates = []
-    promotions_kept = 0
+    promotions_kept = rejections_kept = 0
     for key, rec in records.items():
         if rec.get("extraction_status") not in (
             "extracted",
             "extract_failed",
             "extract_unverified",
         ):
+            continue
+        # A person's rejection (tools/extract_triage.py --reject) outranks the
+        # machine as a promotion does: it is not rescored.
+        if rec.get("failure_gate") == "operator":
+            rejections_kept += 1
             continue
         md_path = os.path.join(working_dir, "databank", "markdown", f"{key}.md")
         pdf_path = os.path.join(working_dir, rec.get("pdf_path") or "")
@@ -244,7 +237,9 @@ def main() -> None:
                 len(os.listdir(fig_dir)) if os.path.isdir(fig_dir) else 0
             )
             rec["failure_reason"] = ""
+            rec["failure_gate"] = ""
         elif truncated:
+            rec["failure_gate"] = "truncated"
             rec["failure_reason"] = (
                 f"extraction: truncated acquisition — the PDF holds "
                 f"{verified + unverified} page(s) of an article published "
@@ -253,17 +248,20 @@ def main() -> None:
                 f"the extraction is faithful to a fragment"
             )
         elif verified <= 0:
+            rec["failure_gate"] = "no_text_layer"
             rec["failure_reason"] = (
                 f"extraction: no verifiable text layer "
                 f"({verified + unverified} page(s), 0 verified) — "
                 f"rates are vacuous, not earned"
             )
         elif repeat > MAX_REPEAT_WORDS:
+            rec["failure_gate"] = "degenerate"
             rec["failure_reason"] = (
                 f"extraction: degenerate decode — {repeat} words of "
                 f"back-to-back repetition (limit {MAX_REPEAT_WORDS})"
             )
         else:
+            rec["failure_gate"] = "rates"
             rec["failure_reason"] = (
                 f"extraction: below quality threshold "
                 f"(numeric={num:.2f}, span={span:.2f})"
@@ -280,13 +278,15 @@ def main() -> None:
     if dry_run:
         print("\n--dry-run: nothing written")
     else:
-        owned = _extraction_owned_fields()
+        owned = _databank().EXTRACTION_OWNED_FIELDS
         with open(os.path.join(databank, "extraction.jsonl"), "a") as f:
             for rec in updates:
                 row = {k: v for k, v in rec.items() if k in owned}
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
     if promotions_kept:
         print(f"{promotions_kept} manual promotion(s) preserved, scores refreshed")
+    if rejections_kept:
+        print(f"{rejections_kept} operator rejection(s) kept, not rescored")
     n_ok = sum(1 for r in updates if r["extraction_status"] == "extracted")
     print(
         f"\nreverified {len(updates)}: {n_ok} extracted, {len(updates) - n_ok} failed"

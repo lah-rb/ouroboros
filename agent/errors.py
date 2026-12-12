@@ -40,3 +40,10 @@ class MissingInputError(FlowRuntimeError):
     """Raised when a flow's required inputs are not provided at invocation time."""
 
     pass
+
+
+class MissionParked(RuntimeError):
+    """The mission loop stopped on purpose and booked the mission paused
+    (resumable): a cycle or wall-clock budget ran out, or a menu turn had no
+    options to render. Raised by agent/loop.py; agent/mission_runner.py turns
+    it into a parked outcome, never a crash."""

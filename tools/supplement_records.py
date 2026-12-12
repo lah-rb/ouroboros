@@ -63,7 +63,6 @@ import argparse
 import asyncio
 import collections
 import hashlib
-import json
 import os
 import re
 import shlex
@@ -76,7 +75,9 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agent.databank import DATABANK_PATH, EXTRACTION_PATH, jsonl_rows  # noqa: E402
 from agent.identity import latin_ratio  # noqa: E402
+from agent.knobs import knob  # noqa: E402
 from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 from tools.publisher_supplements import (  # noqa: E402
@@ -171,12 +172,7 @@ VECTOR_EXT = (".emf", ".wmf")
 # OUROBOROS_SOFFICE (e.g. "soffice") where a native binary exists. Every call
 # gets a FRESH user profile under the corpus root — a stale profile lock is
 # what made LibreOffice fussy here in the past.
-SOFFICE_CMD = shlex.split(
-    os.environ.get(
-        "OUROBOROS_SOFFICE",
-        "flatpak run --filesystem=/tmp org.libreoffice.LibreOffice",
-    )
-)
+SOFFICE_CMD = shlex.split(knob("OUROBOROS_SOFFICE"))
 LEGACY_FORMS = ("si_legacy_doc",)
 
 
@@ -539,25 +535,6 @@ def extraction_row(child_key: str, rep: dict) -> dict:
 # ── databank I/O ───────────────────────────────────────────────────────
 
 
-def last_rows(path: Path) -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    if not path.exists():
-        return out
-    with open(path, "rb") as fh:
-        for raw in fh:
-            raw = raw.strip(b"\x00\r\n ")
-            if not raw:
-                continue
-            try:
-                r = json.loads(raw)
-            except Exception:  # noqa: BLE001
-                continue
-            k = r.get("paper_key")
-            if k:
-                out[k] = r
-    return out
-
-
 async def write_rows(root: str, papers: list[dict], extraction: list[dict]) -> None:
     from agent.databank import append_extraction_records, append_records
     from agent.effects.local import LocalEffects
@@ -573,7 +550,7 @@ async def write_rows(root: str, papers: list[dict], extraction: list[dict]) -> N
 
 
 def cmd_mark(root: str, apply: bool, refresh: bool) -> None:
-    papers = last_rows(Path(root) / "databank" / "papers.jsonl")
+    papers = jsonl_rows(Path(root) / DATABANK_PATH)
     rows: list[dict] = []
     forms: collections.Counter = collections.Counter()
     routes: collections.Counter = collections.Counter()
@@ -629,7 +606,7 @@ def cmd_mark(root: str, apply: bool, refresh: bool) -> None:
 
 
 def cmd_purge(root: str, apply: bool) -> None:
-    papers = last_rows(Path(root) / "databank" / "papers.jsonl")
+    papers = jsonl_rows(Path(root) / DATABANK_PATH)
     rows: list[dict] = []
     n_files = 0
     n_bytes = 0
@@ -661,7 +638,7 @@ def cmd_purge(root: str, apply: bool) -> None:
 
 
 def cmd_spawn(root: str, apply: bool, forms: tuple[str, ...], limit: int) -> None:
-    papers = last_rows(Path(root) / "databank" / "papers.jsonl")
+    papers = jsonl_rows(Path(root) / DATABANK_PATH)
     existing = {k for k in papers if CHILD_RE.search(k)}
     parent_rows: list[dict] = []
     child_rows: list[dict] = []
@@ -765,7 +742,7 @@ def cmd_convert_legacy(root: str, apply: bool) -> None:
     the proven OCR + figtext route — one dialect, and embedded vector figures
     are rendered by the same engine that drew them); the original entry is
     routed `converted` and points at it."""
-    papers = last_rows(Path(root) / "databank" / "papers.jsonl")
+    papers = jsonl_rows(Path(root) / DATABANK_PATH)
     rows: list[dict] = []
     planned = made = 0
     for key, rec in sorted(papers.items()):
@@ -840,8 +817,8 @@ def cmd_reconvert(root: str, apply: bool, include_done: bool) -> None:
     figtext sidecar banked so far stays valid; new figures take new numbers.
     A child already figtext_done gets its status cleared (--include-done) so
     the resumable fig_review pass describes only the new figures."""
-    papers = last_rows(Path(root) / "databank" / "papers.jsonl")
-    ext = last_rows(Path(root) / "databank" / "extraction.jsonl")
+    papers = jsonl_rows(Path(root) / DATABANK_PATH)
+    ext = jsonl_rows(Path(root) / EXTRACTION_PATH)
     ext_rows: list[dict] = []
     paper_rows: list[dict] = []
     planned = 0

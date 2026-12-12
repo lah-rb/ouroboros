@@ -48,6 +48,9 @@ from urllib.parse import urljoin
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+from tools.fetch_list import parse_list  # noqa: E402
+from agent.databank import DATABANK_PATH, jsonl_rows  # noqa: E402
+from agent.knobs import knob  # noqa: E402
 from agent.acquisition_routes import (  # noqa: E402
     BROWSER_FETCH_LOG,
     REPOSITORIES,
@@ -61,7 +64,7 @@ CORPUS = DEFAULT_CORPUS
 LOG = CORPUS / BROWSER_FETCH_LOG
 FAIL_DIR = CORPUS / "manual_intake" / "browser_fetch_failures"
 PROFILE = Path(os.path.expanduser("~/.cache/ouroboros/browser_fetch_profile"))
-CHROMIUM = os.environ.get("OUROBOROS_CHROMIUM", "/usr/lib/chromium/chromium")
+CHROMIUM = knob("OUROBOROS_CHROMIUM")
 BUNDLE = Path(os.path.expanduser("~/Downloads/paper_bundle_mdpi"))
 
 
@@ -86,34 +89,6 @@ READ_PAUSE_S = (2.0, 5.0)  # on the article page before the click, like a reader
 
 
 # ── list + records ────────────────────────────────────────────────────
-
-
-def parse_list(path: Path) -> list[tuple[int, str]]:
-    """(position, paper_key) in list order, from an intake fetch list."""
-    items, pos = [], None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^(\d+)\. ", line)
-        if m:
-            pos = int(m.group(1))
-            continue
-        k = re.search(r"`([^`]+)`\s*$", line)
-        if pos is not None and k:
-            items.append((pos, k.group(1)))
-            pos = None
-    return items
-
-
-def last_rows(path: Path) -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if r.get("paper_key"):
-                out[r["paper_key"]] = r
-    return out
 
 
 def landing_url(rec: dict, strategy: str = "mdpi") -> tuple[str, str]:
@@ -146,6 +121,16 @@ def landing_url(rec: dict, strategy: str = "mdpi") -> tuple[str, str]:
 
 
 # ── log + caps ────────────────────────────────────────────────────────
+
+
+def list_ref(list_path: Path) -> str:
+    """How a log entry cites its fetch list: corpus-relative, as the intake
+    ledger's export rows do (manual_intake/lists/<name>). A list outside the
+    corpus is refused: the lists live beside the ledger."""
+    try:
+        return str(list_path.resolve().relative_to(CORPUS.resolve()))
+    except ValueError:
+        sys.exit(f"{list_path} is not a fetch list of {CORPUS} (manual_intake/lists/)")
 
 
 def append_log(entry: dict) -> None:
@@ -299,8 +284,9 @@ async def run(args) -> int:
     from playwright.async_api import async_playwright
 
     list_path = Path(args.list)
+    cited = list_ref(list_path)
     items = [(p, k) for p, k in parse_list(list_path) if p >= args.start]
-    papers = last_rows(CORPUS / "databank" / "papers.jsonl")
+    papers = jsonl_rows(CORPUS / DATABANK_PATH, required=True)
     log = read_browser_log(CORPUS)
     done = {e["key"] for e in log if e.get("outcome") == "ok"}
     exhausted = browser_exhausted(log)
@@ -362,7 +348,7 @@ async def run(args) -> int:
                     res = await fetch_one(page, key, url, bundle, strategy, pdf_href)
                 except Exception as e:  # noqa: BLE001 -- the browser itself went away
                     append_log({"at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                                "local_date": dt.date.today().isoformat(), "list": str(list_path),
+                                "local_date": dt.date.today().isoformat(), "list": cited,
                                 "position": pos, "key": key, "url": url,
                                 "outcome": "browser_error", "why": str(e)[:200]})  # fmt: skip
                     print(
@@ -373,7 +359,7 @@ async def run(args) -> int:
                     break
                 last_pos = pos
                 entry = {"at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                         "local_date": dt.date.today().isoformat(), "list": str(list_path),
+                         "local_date": dt.date.today().isoformat(), "list": cited,
                          "position": pos, **res,
                          **({"ruling": args.ruling} if args.ruling else {})}  # fmt: skip
                 append_log(entry)
@@ -396,13 +382,8 @@ async def run(args) -> int:
                 await ctx.close()
             except Exception:  # noqa: BLE001 -- already gone
                 pass
-    rel = (
-        list_path.relative_to(REPO)
-        if list_path.is_absolute() and REPO in list_path.parents
-        else list_path
-    )
     print(f"\nfetched {ok}, failed {fails}; last list position tried #{last_pos}")
-    print(f"ingest: .venv/bin/python tools/manual_intake.py ingest --list {rel} "
+    print(f"ingest: .venv/bin/python tools/manual_intake.py ingest --list {list_path.resolve()} "
           f"--bundle {bundle} --through {last_pos}")  # fmt: skip
     return 0
 

@@ -65,6 +65,7 @@ from agent import ocr_loops as O  # noqa: E402
 from agent.actions import ocr_loop_actions as M  # noqa: E402
 from agent.databank import USABLE_EXTRACTION  # noqa: E402
 from agent.persistence.manager import mission_path  # noqa: E402
+from agent.roles import role  # noqa: E402
 from tools.spend import add_spend_flag, spend_refused  # noqa: E402
 
 CORPUS = str(DEFAULT_CORPUS)
@@ -196,8 +197,8 @@ async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: 
                                  "requeued_from": str(r["ocr_loops"].get("reason") or "")[:300]}})
             for k, r in todo]  # fmt: skip
     todo = todo[: limit or None]
-    endpoint = M.reader_endpoint(fx)
-    print(f"{len(todo)} held document(s) [{group}] -> {M.MODEL} at {endpoint}; judge {'on' if judge else 'OFF'}"
+    endpoint, model = M.reader_endpoint(fx), M.reader_model(fx)
+    print(f"{len(todo)} held document(s) [{group}] -> {model} at {endpoint}; judge {'on' if judge else 'OFF'}"
           f"{'' if apply else ' (dry run: nothing booked)'}", flush=True)  # fmt: skip
     if not todo:
         return 0
@@ -205,7 +206,7 @@ async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: 
         spend, f"the Sonnet judge ({M.JUDGE_PURPOSE})", len(todo), "document"
     ):
         return 0
-    M.ensure_reader(endpoint)
+    M.ensure_reader(endpoint, model)
     tally = collections.Counter()
     for k, r in todo:
         res = await M.repair_one(fx, k, r, apply=apply, judge=judge, endpoint=endpoint)
@@ -234,7 +235,7 @@ async def cmd_restore(
     )
     if n and spend_refused(
         spend,
-        f"{Q.RESTORE_BOSS} ({Q.RESTORE_PURPOSE}) and the Sonnet judge",
+        f"{role('ocr_restore', fx)['model']} ({Q.RESTORE_PURPOSE}) and the Sonnet judge",
         2 * n,
         "model per quarantined document",
     ):
@@ -261,7 +262,10 @@ async def cmd_arbitrate(root: str, spots: str, apply: bool, spend: bool = True) 
         if ((db.get(k) or {}).get("ocr_loops") or {}).get("status") == "quarantined"
     )
     if n and spend_refused(
-        spend, f"{Q.ARBITER_BOSS} ({Q.ARBITER_PURPOSE})", n, "quarantined document"
+        spend,
+        f"{role('ocr_arbiter', fx)['model']} ({Q.ARBITER_PURPOSE})",
+        n,
+        "quarantined document",
     ):
         return 0
     for key in keys:

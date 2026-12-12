@@ -1,4 +1,4 @@
-"""tools/chapter_cut.py: oversize documents cut to the chapters worth keeping,
+"""agent/chapter_cut.py: oversize documents cut to the chapters worth keeping,
 one document with provenance (operator design 2026-09-18, built 2026-10-07)."""
 
 from __future__ import annotations
@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-import tools.chapter_cut as cc
+from agent import chapter_cut as cc
 
 
 def _doc(repeat: int = 60) -> str:
@@ -605,3 +605,19 @@ def test_recut_never_undoes_an_ocr_loop_repair_of_the_live_copy(tmp_path):
     res = asyncio.run(cc.recut(tmp_path, "k", apply=True))
     assert "OCR-loop repairs" in res.get("refused", "")
     assert live.read_text().endswith("re-read text the original lacks")
+
+
+def test_a_plan_that_moves_data_needs_the_missions_staging(tmp_path):
+    """No plan staging_root and a workspace whose mission names no
+    dataset_staging_dir: the cut is refused, never applied with the data
+    dropped or sent to a corpus the mission does not name."""
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "units": [{"unit": u["unit"], "keep": "dataset" if i == 1 else i == 0}
+                      for i, u in enumerate(units)]}  # fmt: skip
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert "dataset_staging_dir" in res["refused"]
+    assert (db / "markdown" / "k.md").read_text() == md
+    assert not (tmp_path.parent / "mineral-refs").exists()

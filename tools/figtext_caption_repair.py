@@ -35,7 +35,11 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agent.ocr_loops import (
+    L as _loops,
+)  # noqa: E402  (tools/pdf_extract/ocr_loop_lib.py)
 from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+from agent.databank import databank_rows  # noqa: E402
 
 IMG_RE = re.compile(r'<img[^>]*?src="[^"]*?(fig_\d+\.png)"[^>]*>')
 CAPTION_RE = re.compile(
@@ -43,7 +47,8 @@ CAPTION_RE = re.compile(
     re.IGNORECASE,
 )
 DIV_TEXT_RE = re.compile(r"<div[^>]*>(.*?)</div>", re.DOTALL)
-NOT_CAPTION = ("[figure removed by extraction filter]",)
+#: The extraction filter's figure placeholder, bare (the markdown italicises it).
+FIG_REMOVED = _loops.FIG_REMOVED.strip("*")
 
 
 def tokens_of(md: str):
@@ -59,7 +64,7 @@ def tokens_of(md: str):
             continue
         text = re.sub(r"<[^>]+>", "", inner)
         text = re.sub(r"\s+", " ", text).strip()
-        if any(n in text for n in NOT_CAPTION):
+        if FIG_REMOVED in text:
             continue
         if CAPTION_RE.match(text) and len(text) >= 15:
             toks.append((m.start(), "cap", text))
@@ -140,11 +145,7 @@ def main() -> int:
     args = ap.parse_args()
     root = args.root
     ftdir = os.path.join(root, "databank", "figtext")
-    papers = {}
-    for fn in ("databank/papers.jsonl", "databank/extraction.jsonl"):
-        for line in open(os.path.join(root, fn), encoding="utf-8"):
-            d = json.loads(line)
-            papers.setdefault(d["paper_key"], {}).update(d)
+    papers = databank_rows(root)
     scanned = repaired_figs = repaired_files = still_empty = no_md = 0
     for f in sorted(os.listdir(ftdir)):
         if not f.endswith(".json"):
@@ -154,7 +155,7 @@ def main() -> int:
         figs = art.get("figs") or []
         needs_repair = any(len(fig.get("caption") or "") < 5 for fig in figs)
         needs_sanitize = any(
-            any(n in (fig.get("caption") or "") for n in NOT_CAPTION)
+            FIG_REMOVED in (fig.get("caption") or "")
             or (fig.get("caption") or "").startswith(("---", "—"))
             for fig in figs
         )
@@ -174,8 +175,7 @@ def main() -> int:
         for fig in figs:
             cap = fig.get("caption") or ""
             clean = cap
-            for n in NOT_CAPTION:
-                clean = clean.replace(f"*{n}*", " ").replace(n, " ")
+            clean = clean.replace(_loops.FIG_REMOVED, " ").replace(FIG_REMOVED, " ")
             clean = re.sub(r"^[\s*\-—]+", "", re.sub(r"\s+", " ", clean)).strip()
             if clean != cap:
                 fig["caption"] = clean

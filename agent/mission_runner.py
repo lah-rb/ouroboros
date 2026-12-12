@@ -29,9 +29,8 @@ from typing import Any, Optional
 
 from agent import paths
 from agent.effects.teardown import drain_effects
+from agent.errors import MissionParked
 from agent.flow_sets import DEFAULT_FLOW_SET
-
-PARK_MARKER = "parked as paused"
 
 
 def build_and_save_mission(
@@ -162,7 +161,7 @@ def run_mission_isolated(
         return MissionRunOutcome(result=box.get("result"))
     if isinstance(exc, KeyboardInterrupt):
         raise KeyboardInterrupt
-    if isinstance(exc, RuntimeError) and PARK_MARKER in str(exc):
+    if isinstance(exc, MissionParked):
         return MissionRunOutcome(parked=True, park_message=str(exc))
     return MissionRunOutcome(error=exc)
 

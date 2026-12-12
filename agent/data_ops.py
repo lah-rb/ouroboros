@@ -71,7 +71,9 @@ _EXT_FMT = {
 def detect_fmt(path: str, content: str | None = None) -> Fmt:
     """Format from extension first; content sniff (``{``/``[`` → JSON) as tiebreak;
     default YAML."""
-    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+    from agent.languages import ext_of
+
+    ext = ext_of(path)
     if ext in _EXT_FMT:
         return _EXT_FMT[ext]
     if content and content.lstrip()[:1] in "{[":

@@ -101,6 +101,10 @@ class MissionConfig(BaseModel):
     # lane set. Empty = no lanes (a pooled mission does not start without it).
     # Written by tools/fleet.py.
     fleet: dict = Field(default_factory=dict)
+    # The run's KNOBS (agent/knobs.py): {name: value} for run-scoped knobs,
+    # over the environment and the registry defaults. Set from the mission
+    # YAML's `knobs:` and live with `mission knobs set` (a `knobs` event).
+    knobs: dict = Field(default_factory=dict)
     # `synth` flow-set knobs (see MissionYAMLConfig.synth); {} = defaults.
     synth: dict = Field(default_factory=dict)
     # Which flow set runs this mission (agent/flow_sets.py registry).
@@ -234,6 +238,19 @@ class MissionConfig(BaseModel):
     # instead of with a model reading an example number in a prompt.
     # 0 leaves the planner's absolute targets untouched.
     corpus_target: int = 0
+    # Where a POTENTIAL DATASET leaves the corpus text for: the dataset pages
+    # of a pre-OCR slice (agent/actions/pdf_slice.py) and the dataset units
+    # and tables of a chapter cut (agent/chapter_cut.py). Relative = to the
+    # working directory. "" = no staging: a slice keeps its dataset pages in
+    # the text, and a cut that would move data is refused.
+    dataset_staging_dir: str = ""
+
+    @field_validator("knobs")
+    @classmethod
+    def _valid_knobs(cls, v: dict) -> dict:
+        from agent.knobs import normalized
+
+        return normalized(v)
 
 
 # ── Directive Reports ─────────────────────────────────────────────────
@@ -1588,6 +1605,9 @@ class Event(BaseModel):
         # a live fleet change (agent/scheduler/fleet.apply_patch): payload is
         # the patch; handle_events applies it, the worker pool reconciles
         "fleet",
+        # a live knob change (agent/knobs.py): payload {"set": {name: value}}
+        # or {"unset": [name, ...]}; handle_events applies it
+        "knobs",
     ] = "user_message"
     timestamp: str = Field(default_factory=_now_iso)
     payload: dict[str, Any] = Field(default_factory=dict)

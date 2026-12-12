@@ -12,6 +12,9 @@ the model from ``params.tool_budget``, the same value the gate reads.
 
 from __future__ import annotations
 
+from typing import Any
+
+from agent.effects.protocol import command_output
 from agent.models import StepInput, StepOutput
 from agent.session_injections import queue as queue_injection
 
@@ -22,6 +25,41 @@ def tool_budget(step_input: StepInput) -> int:
         return int(step_input.params.get("tool_budget") or 0)
     except (TypeError, ValueError):
         return 0
+
+
+async def used(step_input: StepInput, session_key: str) -> int:
+    """What the loop's session (its id at `session_key`) holds -- the "used"
+    side of the whole-if-it-fits rule (agent/context_fit.py) for everything
+    the loop shows it."""
+    from agent.context_fit import session_used
+
+    return await session_used(
+        step_input.effects, str(step_input.context.get(session_key, ""))
+    )
+
+
+async def run_tool(
+    effects: Any, cmd: str, *, used: int, save_path: str, timeout: int = 30
+) -> tuple[str, int | None, str]:
+    """The run_command tool: ``/bin/sh -c cmd`` -> (observation, exit code,
+    error). `error` is set, and the rest empty, when the command could not
+    run. The output is shown WHOLE when it fits the session (`used`), else
+    saved at `save_path` and shown as a line index to read from."""
+    from agent.context_fit import output_view
+
+    try:
+        res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        return "", None, f"command failed to run: {e}"
+    rc = getattr(res, "return_code", None)
+    shown = await output_view(
+        effects,
+        command_output(res).strip(),
+        used=used,
+        save_path=save_path,
+        label="the command output",
+    )
+    return f"Observation:\n$ {cmd}\n[exit {rc}]\n{shown}", rc, ""
 
 
 def correction(

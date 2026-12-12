@@ -41,3 +41,23 @@ def test_an_unreachable_server_is_not_healthy(monkeypatch):
 
     monkeypatch.setattr(cp, "q", down)
     assert cp.healthy() is False
+
+
+def test_guard_facts_come_from_health_while_the_server_answers():
+    """A log line quoting a code (or the word UNSERVABLE in some other message)
+    decides nothing while health can be asked."""
+    noisy = "llama_decode failed (code -3): ...\\nUNSERVABLE quoted in a hint"
+    assert cp.guard_facts({"decodeFailures": 0, "unservable": False}, noisy) == (
+        False,
+        False,
+    )
+    assert cp.guard_facts({"decodeFailures": 2, "unservable": True}, "") == (
+        True,
+        True,
+    )
+
+
+def test_a_server_that_cannot_be_asked_is_read_from_its_log():
+    log = "llama_decode failed (code -3): out of memory\n🛑 UNSERVABLE: 2 fatal decodes"
+    assert cp.guard_facts({}, log) == (True, True)
+    assert cp.guard_facts({}, "") == (False, False)

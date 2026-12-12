@@ -40,30 +40,14 @@ from __future__ import annotations
 import collections
 import html as htmlmod
 import re
+from agent.loader import load_prompt_text
 
 #: Reasoning effort (0-100, the effort line) for the triage read. It was the
 #: level "medium" in muse's own vocabulary, measured as v2 above; 50 is that
 #: level by LLMVP's fixed table (agent/effort.py).
 TRIAGE_EFFORT = 50
 
-TRIAGE_PROMPT = """The image is one page of a scientific paper. Below is an HTML transcription of ONE table on this page, made by an OCR model.
-
-Check the transcription against the printed table. For each column, read its printed header and confirm that the values under it in the transcription are the values the page prints in that column. For each row, confirm that the row label and its values belong together. Many transcriptions are entirely correct. Report only discrepancies you can point to in the image: a value under the wrong header or on the wrong row, values shifted along a row, cells merged or split, a missing row or column, a wrong digit.
-
-Answer in exactly this format:
-VERDICT: ok | fixed | unfixable
-PROBLEMS:
-- one line per discrepancy: the cell, what the transcription has, what the page prints
-TABLE:
-<table>...</table>
-
-- ok: every value already sits under its printed header, on its printed row, with the printed digits. Write no PROBLEMS lines and no TABLE.
-- fixed: write the corrected table after TABLE. Keep every value of the transcription; move cells, insert empty cells, fix header text and spans, split values the page prints in separate cells. Change or add a number only where the page clearly prints it and the transcription lost or misread it.
-- unfixable: the table cannot be repaired from this page (for example it is not on this page); say why under PROBLEMS.
-
-<transcription>
-{table}
-</transcription>"""
+TRIAGE_PROMPT = load_prompt_text("curator/table_triage")
 
 _NUM = re.compile(r"(?<![\d.,])\d+(?:[.,]\d+)?(?![\d])")
 _STYLE = re.compile(r"""\s+style=(['"]).*?\1""")

@@ -29,6 +29,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
+from agent.knobs import knob
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
 from agent.persistence.models import (
     HISTORY_MODES,
@@ -105,6 +106,9 @@ class MissionYAMLConfig(BaseModel):
     llmvp_domains: dict = Field(default_factory=dict)
     # Lane assignment per host (persistence/models.py, agent/scheduler/fleet.py).
     fleet: dict = Field(default_factory=dict)
+    # The run's knobs (agent/knobs.py, `ouroboros.py knobs` lists them):
+    # {name: value} for run-scoped knobs; an unknown or machine knob is an error.
+    knobs: dict = Field(default_factory=dict)
     flow_set: str = DEFAULT_FLOW_SET
     # Knobs for the `synth` flow set (flows/synth/synth_control.cue): round
     # size, local/cloud concurrency, the cloud share and its daily cap, the
@@ -147,6 +151,9 @@ class MissionYAMLConfig(BaseModel):
     # validates and activates as <working_dir>/.agent/charters.yaml. Empty =
     # the single-charter review and the candidate-coverage gate.
     charters: str = ""
+    # Where potential datasets leave the corpus text for (see
+    # MissionConfig.dataset_staging_dir); "" = no staging.
+    dataset_staging_dir: str = ""
 
     # Run-termination policy. "completed" runs until the mission reaches
     # a terminal status (cycle budget becomes an opt-in backstop);
@@ -160,6 +167,13 @@ class MissionYAMLConfig(BaseModel):
     @classmethod
     def normalize_wall_clock(cls, v):
         return None if v is None else parse_duration(v)
+
+    @field_validator("knobs")
+    @classmethod
+    def validate_knobs(cls, v: dict) -> dict:
+        from agent.knobs import normalized
+
+        return normalized(v)
 
     @field_validator("top_phase")
     @classmethod
@@ -209,8 +223,9 @@ def merge_create_flags(
     update = {
         k: v for k, v in flags.items() if v and k in MissionYAMLConfig.model_fields
     }
-    if os.environ.get("OURO_FLOW_SET"):
-        update["flow_set"] = os.environ["OURO_FLOW_SET"]
+    forced = knob("OURO_FLOW_SET")
+    if forced:
+        update["flow_set"] = forced
     return base.model_copy(update=update)
 
 
@@ -234,6 +249,8 @@ def mission_config_for(merged: MissionYAMLConfig, working_dir: str) -> MissionCo
         polish_max_entries=merged.polish_max_entries,
         llmvp_domains=dict(merged.llmvp_domains),
         fleet=dict(merged.fleet),
+        knobs=dict(merged.knobs),
+        dataset_staging_dir=merged.dataset_staging_dir,
         synth=dict(merged.synth),
         history=merged.history,
         history_snapshot_excludes=list(merged.history_snapshot_excludes),
@@ -418,10 +435,7 @@ def resolve_history_mode(
 ) -> str:
     """The recording mode a run uses: ``OURO_HISTORY`` env (hard override,
     the OURO_FLOW_SET shape) > CLI flag > mission config > "full"."""
-    import os as _os
-
-    env = _os.environ if env is None else env
-    for candidate in (env.get("OURO_HISTORY"), cli_value, config_value, "full"):
+    for candidate in (knob("OURO_HISTORY", env=env), cli_value, config_value, "full"):
         if candidate:
             if candidate not in HISTORY_MODES:
                 raise ValueError(

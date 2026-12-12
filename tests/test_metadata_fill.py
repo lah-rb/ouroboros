@@ -45,6 +45,7 @@ def _book(**kw) -> dict:
         "title": "Principals Of Instrumental Analysis Fifth Edition Skoog Holler Nieman",
         "authors": [],
         "year": 0,
+        "title_source": "filename",
         "metadata_note": "title from the filename; verify against the title page",
         **kw,
     }
@@ -55,6 +56,31 @@ def test_only_empty_or_provisional_fields_are_fillable():
     paper = {"paper_key": "p", "title": "T", "authors": ["A B"], "year": 2020}
     assert mf.fillable_fields(paper) == ["venue"]
     assert mf.fillable_fields({**paper, "venue": "J"}) == []
+
+
+def test_a_title_is_provisional_by_its_typed_source_not_a_note():
+    """title_source decides; a note's wording does not."""
+    filled = _book(title_source=mf.TITLE_FILLED, authors=["A"], year=1998,
+                   edition="5", publisher="P", isbn="0030020786")  # fmt: skip
+    assert mf.fillable_fields(filled) == [], "the note still says 'filename'"
+    noted = {"paper_key": "p", "title": "T", "authors": ["A B"], "year": 2020,
+             "venue": "J", "metadata_note": "title from the filename"}  # fmt: skip
+    assert mf.fillable_fields(noted) == []
+    assert "title" in mf.fillable_fields(
+        {**noted, "title_source": mf.TITLE_FROM_FILENAME}
+    )
+
+
+def test_a_closed_shelf_book_record_names_its_title_source(tmp_path, monkeypatch):
+    import tools.closed_shelf as cs
+
+    pdf = tmp_path / "principalsOfInstrumentalAnalysisSkoog.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    monkeypatch.setattr(cs, "_pdf_pages", lambda p: 1)
+    rec = cs.book_record(pdf, tmp_path)
+    assert rec["title"] == "Principals Of Instrumental Analysis Skoog"
+    assert rec["title_source"] == mf.TITLE_FROM_FILENAME
+    assert "title" in mf.fillable_fields(rec)
 
 
 def test_isbns_are_found_by_label_and_checksum():
@@ -175,4 +201,5 @@ async def test_apply_books_the_plan_onto_a_fresh_row(tmp_path, monkeypatch):
     ), "the row was re-read, not the plan's"
     assert last["metadata_sources"] == {"title": "front_matter", "year": "front_matter"}
     assert "title from the filename" not in last["metadata_note"]
+    assert last["title_source"] == mf.TITLE_FILLED
     assert "title" not in mf.fillable_fields(last), "no longer provisional"

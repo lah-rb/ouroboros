@@ -28,9 +28,12 @@ CLOUD ROUTE. A unit goes to the cloud by passing ``domain=<cloud_domain>``
 in config_overrides; LocalEffects resolves it through the mission's
 ``llmvp_domains`` (a domain is remote iff its key exists) and the LLMVP
 server routes the request's `model` to the claude_cli provider. The
-subscription is protected twice: a LATCH on limit text (cloud_limits) and a
-per-day call cap, both persisted in synth/state.json so a restart does not
-forget them.
+subscription is protected by cloud_escalation's guards under the purpose
+"synth", the same ones every boss caller shares: a unit is admitted (latch
+and daily cap checked, the call counted) before it is routed to the cloud,
+and its outcome is booked after (a limit, in the error or in the reply's
+text, latches the route for the cooldown; otherwise its tokens are counted).
+They persist in .agent/cloud_escalation.json, so a restart forgets nothing.
 
 FILES (relative to the mission's working directory): spec/spec.json,
 bank/templates.jsonl (append-only; template_id unique), bank/rejects.jsonl,
@@ -47,6 +50,7 @@ import json
 import logging
 from typing import Any
 
+from agent.actions import cloud_escalation
 from agent.actions.cloud_limits import is_provider_limit
 from agent.actions.drain_lane import server_alive
 from agent.actions.synth_gate import bank_row, validate_template
@@ -61,6 +65,8 @@ REJECTS_PATH = "bank/rejects.jsonl"
 STATE_PATH = "synth/state.json"
 PROMPT_ID = "synth/templates_round"
 FLOW_KEY = "synth_round"
+#: cloud_escalation's purpose for synth's cloud units (latch, daily cap, accounting).
+CLOUD_PURPOSE = "synth"
 
 DEFAULTS: dict[str, Any] = {
     "units_per_round": 6,
@@ -105,19 +111,15 @@ def _cloud_model(mission: Any, cfg: dict[str, Any]) -> str:
 
 def _local_model(effects: Any) -> str:
     try:
-        from agent.actions.curation_actions import _provenance_model
+        from agent.actions.curate_doc import provenance_model
 
-        return _provenance_model(effects) or "local"
+        return provenance_model(effects) or "local"
     except Exception:  # noqa: BLE001 -- a label, never a failure
         return "local"
 
 
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _today() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
 
 
 async def _read_json(effects: Any, path: str) -> Any:
@@ -149,14 +151,39 @@ async def _read_jsonl(effects: Any, path: str) -> list[dict]:
     return rows
 
 
+#: The cloud guard synth/state.json kept before the cloud units moved onto
+#: cloud_escalation's (purpose CLOUD_PURPOSE).
+_FORMER_CLOUD_KEYS = ("cloud_latched", "latch_reason", "latched_at", "cloud_calls")
+
+
 async def _read_state(effects: Any) -> dict[str, Any]:
     st = await _read_json(effects, STATE_PATH)
     st = st if isinstance(st, dict) else {}
     st.setdefault("rounds", 0)
-    st.setdefault("cloud_latched", False)
-    st.setdefault("latch_reason", "")
-    st.setdefault("cloud_calls", {})
+    if any(k in st for k in _FORMER_CLOUD_KEYS):
+        await _carry_former_latch(effects, st)
     return st
+
+
+async def _carry_former_latch(effects: Any, st: dict[str, Any]) -> None:
+    """Read a state file written while synth kept its own cloud guard, once.
+
+    That latch never expired (it was cleared by hand); cloud_escalation's
+    clears after its cooldown. Decision (owner, 2026-12-12): an active latch
+    is carried over as a fresh cloud_escalation latch, so it holds for one
+    cooldown from now and then clears like every other purpose's. The old
+    per-day call counts are not carried. The keys are then dropped from
+    synth/state.json, so this runs once per workspace."""
+    if st.get("cloud_latched"):
+        await cloud_escalation.note_call(
+            effects,
+            CLOUD_PURPOSE,
+            limited=True,
+            reason=str(st.get("latch_reason") or "provider limit"),
+        )
+    for k in _FORMER_CLOUD_KEYS:
+        st.pop(k, None)
+    await _write_state(effects, st)
 
 
 async def _write_state(effects: Any, state: dict[str, Any]) -> None:
@@ -326,13 +353,12 @@ def parse_templates(text: str, cell: dict) -> list[dict]:
 # ── the unit ─────────────────────────────────────────────────────────
 
 
-def _use_cloud(
-    cfg: dict, state: dict, cell: dict, round_no: int, cloud_model: str
-) -> bool:
+def _wants_cloud(cfg: dict, cell: dict, round_no: int, cloud_model: str) -> bool:
+    """Does `cloud_share` send this cell to the cloud this round (a stable
+    per-cell hash)? The latch and the daily cap are cloud_escalation's, asked
+    when the unit is admitted."""
     share = float(cfg.get("cloud_share") or 0.0)
-    if share <= 0 or not cloud_model or state.get("cloud_latched"):
-        return False
-    if state["cloud_calls"].get(_today(), 0) >= int(cfg.get("cloud_daily_cap") or 0):
+    if share <= 0 or not cloud_model:
         return False
     h = int(hashlib.sha256(f"{cell_key(cell)}|{round_no}".encode()).hexdigest()[:8], 16)
     return (h % 100) < int(round(share * 100))
@@ -367,6 +393,7 @@ async def _one_unit(
         "rejected": [],
         "error": "",
         "tokens": 0,
+        "prompt_tokens": 0,
         "raw_templates": 0,
     }
     templates: list[dict] = []
@@ -395,6 +422,7 @@ async def _one_unit(
             result["error"] = str(res.error)[:300]
             return result
         result["tokens"] += int(getattr(res, "tokens_generated", 0) or 0)
+        result["prompt_tokens"] += int(getattr(res, "prompt_tokens", 0) or 0)
         text = getattr(res, "text", "") or ""
         templates = parse_templates(text, cell)
         if templates:
@@ -547,9 +575,15 @@ async def action_synth_generate_round(step_input: StepInput) -> StepOutput:
     round_no = int(state.get("rounds") or 0)
     tasks = []
     for cell in units:
-        use_cloud = _use_cloud(cfg, state, cell, round_no, cloud_model)
+        # admit() counts the call when it lets it go (refused: latched or the
+        # day's cap), so the cap holds per unit inside a round too.
+        use_cloud = _wants_cloud(cfg, cell, round_no, cloud_model) and (
+            await cloud_escalation.admit(
+                effects, CLOUD_PURPOSE, int(cfg.get("cloud_daily_cap") or 0)
+            )
+            is None
+        )
         if use_cloud:
-            state["cloud_calls"][_today()] = state["cloud_calls"].get(_today(), 0) + 1
             summary["cloud_units"] += 1
         tasks.append(
             _one_unit(
@@ -580,10 +614,16 @@ async def action_synth_generate_round(step_input: StepInput) -> StepOutput:
         }
         if res["error"]:
             summary["errors"] += 1
-            if res["cloud"] and is_provider_limit(res["error"]):
-                state["cloud_latched"] = True
-                state["latch_reason"] = res["error"][:200]
-                state["latched_at"] = _now()
+        if res["cloud"]:
+            limited = bool(res["error"]) and is_provider_limit(res["error"])
+            await cloud_escalation.note_call(
+                effects,
+                CLOUD_PURPOSE,
+                limited=limited,
+                reason=res["error"],
+                tokens_in=res["prompt_tokens"],
+                tokens_out=res["tokens"],
+            )
         # A second unit in the same round cannot see the first one's rows, so
         # cross-unit duplicates are caught here before anything is appended.
         held = seen_sigs.setdefault(key, set())
@@ -616,7 +656,9 @@ async def action_synth_generate_round(step_input: StepInput) -> StepOutput:
     summary["templates"] = len(accepted_rows)
     summary["rejected"] = len(rejected_rows)
     summary["reject_reasons"] = dict(reasons.most_common(8))
-    summary["cloud_latched"] = bool(state.get("cloud_latched"))
+    summary["cloud_latched"] = bool(
+        await cloud_escalation.latch_reason(effects, CLOUD_PURPOSE)
+    )
     await _write_state(effects, state)
     obs = (
         f"synth round {round_no + 1}: {len(accepted_rows)} templates banked, "

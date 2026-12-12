@@ -1,4 +1,4 @@
-# Isolated OCR toolchain for the extractor flow set (scraper v2).
+# Isolated OCR toolchain for the extractor flow set.
 #
 # Heavyweight, GPU-adjacent dependencies (PaddlePaddle, MLX) that must
 # NEVER enter the main ouroboros venv. The agent invokes extract_batch.py
@@ -6,10 +6,12 @@
 # run_command — see tools/setup_pdf_tools.sh for provisioning and
 # agent/actions/extraction_actions.py for the caller.
 #
-# Engine choice (live bake-off, June 2026): PaddleOCR-VL-1.6 with the
-# VLM component served by MLX (8-bit) — ~6s/page on Apple Silicon,
-# best structure ratio on every test page, best Chinese. The official
-# Apple Silicon path: paddle layout pipeline + mlx-vlm server backend.
+# Engine: PaddleOCR-VL-1.6, the paddle layout pipeline with its VLM
+# component on a server. llmvp (the fleet's GraphQL) is the default and the
+# one the agent passes; llamacpp / mlx spawn a private server (mlx-vlm is
+# for that, extract_batch.py --vl-backend). The live bake-off (June 2026)
+# chose this engine with the VLM on MLX (8-bit): ~6s/page on Apple Silicon,
+# best structure ratio on every test page, best Chinese.
 
 [project]
 name = "ouroboros-pdf-extract"

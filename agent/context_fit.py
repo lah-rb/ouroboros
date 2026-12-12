@@ -361,8 +361,7 @@ def index_for(path: str, content: str) -> str:
     outline for code, else line ranges."""
     from agent import languages
 
-    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-    if languages.is_data(ext):
+    if languages.is_data_path(path):
         return data_index(path, content, "")
     outline = code_index(path, content)
     return outline or text_index(content)
@@ -391,8 +390,7 @@ def read_part(path: str, content: str, target: str) -> tuple[str, bool]:
             f"(no lines {t} in {path}: it has {n} lines)\n" + text_index(content),
             False,
         )
-    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-    if t.startswith("/") or languages.is_data(ext):
+    if t.startswith("/") or languages.is_data_path(path):
         return read_data(path, content, t if t.startswith("/") else "/" + t)
     try:
         from agent.actions.ast_actions import _build_symbol_table

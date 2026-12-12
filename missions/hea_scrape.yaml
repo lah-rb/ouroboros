@@ -9,7 +9,8 @@
 # into aspects, discovery queries Semantic Scholar + OpenAlex, and the
 # catalog lane downloads OA PDFs and tags every paper against the
 # aspects (exact/close/adjacent). Edit the objective to steer the
-# corpus; set OUROBOROS_CONTACT_EMAIL for the polite API pools.
+# corpus. The polite API pools see the contact address in
+# ~/.ouroboros_contact (or OUROBOROS_CONTACT_EMAIL).
 #
 # Run:
 #   uv run ouroboros.py mission create --mission_config hea_scrape

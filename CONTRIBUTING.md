@@ -112,6 +112,9 @@ Key rules:
   focused edits, `t*1` for balanced generation.
 - Test prompt changes with live inference (`--mission_config ops_demo` — mission
   configs live in `missions/`), not just unit tests.
+- A whole prompt lives in `prompts/<set>/<name>.yaml`, never as a Python string:
+  a flat file (`id:` + `content:`) is read verbatim with
+  `agent.loader.load_prompt_text("<set>/<name>")`.
 
 ---
 
@@ -179,6 +182,11 @@ If you encounter existing truncation in a code path that parses the result, **re
   `dev/README.md`). One-shot experiment scripts get deleted once their conclusions are
   banked (memories / `dev/archive/docs/`); do not let it re-rot.
 - `dev/archive/docs/` — finalized design docs, each stamped with closing status.
+- Settings: a new `OUROBOROS_*` / `OURO_*` setting is an entry in `agent/knobs.py`
+  (type, default, scope run|machine, one-line doc) read with `knob(NAME)`, never
+  `os.environ` (tests/test_knobs.py scans for it); which model serves a non-lane role
+  is `agent/roles.py`; a fact about a model belongs in its LLMVP config (AGENT.md,
+  "Where a setting lives").
 
 ---
 

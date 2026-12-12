@@ -17,8 +17,8 @@
 #     are deliberately inside the net, not outside it.
 #
 # Run:
-#   export OUROBOROS_CONTACT_EMAIL=<a real address — the polite API pools
-#     throttle the default, which is detectable as a placeholder>
+#   ~/.ouroboros_contact holds a real address (one line; or export
+#     OUROBOROS_CONTACT_EMAIL): the polite API pools throttle the placeholder
 #   uv run ouroboros.py mission create --mission_config spectra_scrape
 #   uv run ouroboros.py start --working-dir ~/corpora/ouroboros-spectra
 # version: 1
@@ -98,6 +98,24 @@ corpus_target: 5000
 # queue finishes; the research gate then completes the mission. corpus_target
 # above still scales discovery's candidate rounds.
 charters: missions/charters/spectra.yaml
+
+# Potential datasets (a slice's dataset pages, a chapter cut's dataset units and
+# tables) leave the corpus text for the sibling mineral-refs corpus's staging:
+# potential reference data, in no training build. Relative to working_dir.
+dataset_staging_dir: "../mineral-refs/_dataset_staging"
+
+# The run's knobs (agent/knobs.py; `uv run ouroboros.py knobs` lists every one
+# with its default). tools/transition_3060.py exports these on every start it
+# makes, so a mission created before this block existed runs them too.
+knobs:
+  OUROBOROS_FIGTEXT_FIGS: 12
+  OUROBOROS_CURATE_PAPERS: 1
+  OUROBOROS_SCRAPER_OVERLAP_PDFS: 4
+  OUROBOROS_CURATE_SEAT_TOKENS: 131072
+  # Recovery tier 0 tries 12 records' new leads per round, not 6 (operator,
+  # 2026-10-09): 428 BenchChem leads at 6/round (and a 300 s pause after a
+  # round that recovers nothing) ran ~24 records/h, ~18 h for the batch.
+  OUROBOROS_OA_NEW_LOCATIONS: 12
 
 # Durable home — /tmp is wiped on reboot and took a corpus with it once.
 working_dir: "~/corpora/ouroboros-spectra"

@@ -101,9 +101,22 @@ class HttpResult:
     elapsed_ms: float = 0.0
 
 
+class DownloadRefusal(str, Enum):
+    """Why ``http_download`` refused a body the server sent with a 200
+    (``DownloadResult.refused``). The values are also what a paper record
+    stores as ``http_refused`` (agent/actions/scholarly_actions.py)."""
+
+    HTML = "html"  # served as text/html: a landing, login or interstitial page
+    NOT_PDF = "not_pdf"  # a .pdf destination whose body does not open with %PDF
+    TRUNCATED = "truncated"  # a .pdf body with no %%EOF trailer: the transfer was cut
+    OVERSIZE = "oversize"  # the body ran past ``max_bytes``
+
+
 @dataclass
 class DownloadResult:
-    """Result of streaming a URL to a workspace file."""
+    """Result of streaming a URL to a workspace file. ``refused`` is set when
+    the server answered 200 and the body was refused; None for a success, a
+    non-200 answer or no answer at all."""
 
     success: bool
     url: str
@@ -112,6 +125,7 @@ class DownloadResult:
     status: int = 0
     content_type: str = ""
     error: str | None = None
+    refused: DownloadRefusal | None = None
 
 
 class FailureKind(str, Enum):
@@ -471,8 +485,10 @@ class Effects(Protocol):
     ) -> DownloadResult:
         """Stream a URL to a file under the working directory (binary-
         safe — write_file is str-only). Rejects text/html responses
-        (paywall redirect pages masquerading as PDFs) and bodies over
-        ``max_bytes``. Never raises.
+        (paywall redirect pages masquerading as PDFs), bodies over
+        ``max_bytes`` and, for a .pdf destination, a body that is not a PDF
+        or has no %%EOF trailer; each refusal of a 200 names its
+        ``DownloadRefusal``. Never raises.
         """
         ...
 
@@ -517,7 +533,7 @@ class Effects(Protocol):
 
     async def inference_pool_health(self, domain: str = "") -> dict:
         """Pool-sizing facts from the inference server's health endpoint
-        (kvPoolTokens, poolSize) -- `domain`'s server, default the mission's.
+        (status, kvPoolTokens) -- `domain`'s server, default the mission's.
 
         Returns {} when the server is unreachable or will not say — callers
         (the swarm pool-fit gate) fall back to their static budget.

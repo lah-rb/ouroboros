@@ -318,11 +318,12 @@ async def test_a_failed_new_lead_records_why():
     lead = "https://repo.example/handle/9"
     rec = _rec(oa_new_leads=[lead], failure_reason="benchchem lead: not yet tried",
                oa_recover_attempted_at="2026-10-01T00:00:00+00:00")  # fmt: skip
-    fx = _fx([rec], downloads={lead: DownloadResult(success=False, url=lead, path="",
+    fx = _fx([rec], downloads={lead: DownloadResult(success=False, url=lead, path="", status=404,
                                                     error="HTTP 404")})  # fmt: skip
     await action_recover_oa_locations(_si(fx))
     bank = await read_databank(fx)
     assert bank["p1"]["failure_reason"] == "HTTP 404 (tried 1 new lead(s))"
+    assert bank["p1"]["http_status"] == 404
     assert (
         bank["p1"]["access_status"] == "oa_unresolved"
         and lead in bank["p1"]["oa_attempted"]

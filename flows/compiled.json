@@ -25737,7 +25737,8 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": true
+      "intake": true,
+      "balanced": false
     },
     "context_tier": "session_task",
     "returns": {
@@ -25840,7 +25841,8 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": true
+      "intake": true,
+      "balanced": false
     },
     "context_tier": "session_task",
     "returns": {
@@ -26124,10 +26126,16 @@
       "est_kv": 18000,
       "seats": 1,
       "dynamic_kv": true,
-      "intake": false
+      "intake": false,
+      "balanced": true
     },
     "context_tier": "session_task",
     "returns": {
+      "work_units": {
+        "type": "int",
+        "from": "context.curate_drain_summary.work_units",
+        "optional": true
+      },
       "curate_drain_summary": {
         "type": "dict",
         "from": "context.curate_drain_summary",
@@ -26199,7 +26207,8 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": true
+      "intake": true,
+      "balanced": false
     },
     "context_tier": "session_task",
     "returns": {
@@ -26648,10 +26657,16 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": false
+      "intake": false,
+      "balanced": true
     },
     "context_tier": "session_task",
     "returns": {
+      "work_units": {
+        "type": "int",
+        "from": "context.figtext_summary.work_units",
+        "optional": true
+      },
       "figtext_summary": {
         "type": "dict",
         "from": "context.figtext_summary",
@@ -26723,7 +26738,8 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": true
+      "intake": true,
+      "balanced": false
     },
     "context_tier": "session_task",
     "returns": {
@@ -26798,10 +26814,16 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": false
+      "intake": false,
+      "balanced": true
     },
     "context_tier": "session_task",
     "returns": {
+      "work_units": {
+        "type": "int",
+        "from": "context.ocr_summary.work_units",
+        "optional": true
+      },
       "ocr_summary": {
         "type": "dict",
         "from": "context.ocr_summary",
@@ -26873,7 +26895,8 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": false
+      "intake": false,
+      "balanced": false
     },
     "context_tier": "session_task",
     "returns": {
@@ -26948,7 +26971,8 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": false
+      "intake": false,
+      "balanced": false
     },
     "context_tier": "session_task",
     "returns": {
@@ -27221,10 +27245,16 @@
       "est_kv": 25000,
       "seats": 1,
       "dynamic_kv": true,
-      "intake": false
+      "intake": false,
+      "balanced": true
     },
     "context_tier": "session_task",
     "returns": {
+      "work_units": {
+        "type": "int",
+        "from": "context.repack_drain_summary.work_units",
+        "optional": true
+      },
       "repack_drain_summary": {
         "type": "dict",
         "from": "context.repack_drain_summary",
@@ -27944,10 +27974,16 @@
       "est_kv": 0,
       "seats": 0,
       "dynamic_kv": false,
-      "intake": false
+      "intake": false,
+      "balanced": true
     },
     "context_tier": "session_task",
     "returns": {
+      "work_units": {
+        "type": "int",
+        "from": "context.table_triage_summary.work_units",
+        "optional": true
+      },
       "table_triage_summary": {
         "type": "dict",
         "from": "context.table_triage_summary",
@@ -28019,10 +28055,16 @@
       "est_kv": 12000,
       "seats": 1,
       "dynamic_kv": false,
-      "intake": false
+      "intake": false,
+      "balanced": true
     },
     "context_tier": "session_task",
     "returns": {
+      "work_units": {
+        "type": "int",
+        "from": "context.translate_summary.work_units",
+        "optional": true
+      },
       "translate_summary": {
         "type": "dict",
         "from": "context.translate_summary",

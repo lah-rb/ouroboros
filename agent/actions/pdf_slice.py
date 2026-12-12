@@ -21,7 +21,8 @@ read the opening).
 WHAT A SLICE CHANGES. The extraction drain OCRs only the plan's page ranges (keep and dataset), skipping the
 rest at the cursor. On assembly, every omitted span becomes one marker at the head of the next kept page
 (no page separator added), and every dataset page becomes a one-line marker page whose text goes to the
-dataset staging, so markdown page N is always the Nth OCR'd PDF page (`md_pages`, which table triage reads).
+mission's dataset staging (config.dataset_staging_dir; with none, the page stays in the text), so markdown
+page N is always the Nth OCR'd PDF page (`md_pages`, which table triage reads).
 Provenance: databank/pdf_slices/<key>.json.
 """
 
@@ -36,19 +37,20 @@ from typing import Any
 
 from agent.actions.long_doc_screen import TOC_RE
 from agent.databank import MARKDOWN_DIR
+from agent.knobs import knob
 from agent.llm_json import decode_braced
 from agent.ocr_loops import PAGE_SEP
+from agent.roles import role
+from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
-SLICE_ON = os.environ.get("OUROBOROS_PDF_SLICE", "1") != "0"
-PAD = int(os.environ.get("OUROBOROS_PDF_SLICE_PAD", "4"))
+# The knobs (agent/knobs.py): OUROBOROS_PDF_SLICE (the switch), OUROBOROS_PDF_SLICE_PAD (the PAD below),
+# OUROBOROS_PDF_SLICE_DAILY_CAP (plans a day).
 FRONT_PAGES = 3  # a single work's title page and abstract, always kept (the identity layers read them)
 ARTICLE_PAD_BEFORE = 1
-DAILY_CAP = int(os.environ.get("OUROBOROS_PDF_SLICE_DAILY_CAP", "100"))
 MAX_KEEP_SHARE = 0.85
 PURPOSE = "pdf_slice"
-JUDGE = "boss-sonnet (pre-OCR slice)"
 PROVENANCE_DIR = "databank/pdf_slices"
 
 _HEAD = re.compile(
@@ -120,34 +122,7 @@ def page_map(pdf: str) -> tuple[str, int]:
     return "\n\n".join(parts), n
 
 
-SLICE_PROMPT = """You are planning which PAGES of a long document get OCR'd for a training corpus. OCR is expensive (about 10 seconds a page), so pages the corpus will not use should not be OCR'd at all.
-
-The corpus trains small language models to read and interpret measured spectra and diffraction data of minerals, rocks, regolith, pigments and related materials. These are its charters:
-
-<charters>
-{charters}
-</charters>
-
-It is used in two stages:
-- Stage 1, continued pre-training on TEXT: the document's own methods, measurements and their interpretation; concise technique theory; context tied directly to the measured materials. Transfer material (the corpus's techniques on other materials, as the charters define) belongs here.
-- Stage 2, recall of facts: DATASET-quality material only -- measured values on named samples, each labelled with quantity and unit -- such as appendices of analyses and tables of measurements.
-
-Cut (do not OCR): front matter (title pages, acknowledgements, lists of figures/tables/abbreviations, the table of contents itself, a second-language abstract when the main one is kept); reference lists; generic introductions and literature reviews that are not technique exposition; history, policy, economics; chapters on subjects outside every charter; another author's work bound into a collection.
-{mode_note}
-The document is "{title}", {pages} pages. You get its opening pages, its table of contents when one was found, and a PAGE MAP: one line per PDF page with its size in characters, how many table and figure references it holds, its first 160 characters and any heading-like lines. Page numbers are PDF page numbers (1 = the first page of the file), which can differ from the printed page numbers in the table of contents: use the page map's headings to place each chapter.
-
-Decide:
-- "verdict": "cut" (some pages are corpus material: keep only those), "deny" (nothing is), "unsure" (cannot tell; then keep generously).
-- "keep_pages": the PDF page ranges to OCR for stage 1, as [first, last] pairs, inclusive.
-- "dataset_pages": the PDF page ranges to OCR for stage 2 (appendices of measurements, large data tables).
-- "notes": one or two sentences on what you kept and why.
-
-A range that starts or ends inside a chapter is fine; when a chapter boundary is uncertain, keep the page on either side. Answer with ONE JSON object and nothing else:
-{{"verdict": "...", "keep_pages": [[a, b], ...], "dataset_pages": [[a, b], ...], "notes": "..."}}
-
-<document>
-{packet}
-</document>"""
+SLICE_PROMPT = load_prompt_text("scraper/pdf_slice")
 
 _ARTICLE_NOTE = """
 THIS DOCUMENT IS A COLLECTION (a journal issue, proceedings or abstract book) and the corpus record names ONE work inside it: "{title}". Keep only that work's pages (its own reference list excepted); every other work in the collection is cut.
@@ -200,7 +175,7 @@ def from_ranges(ranges) -> set[int]:
 
 def slice_mode(rec: dict, screen: dict | None) -> str:
     """'slice', 'article' or '' (OCR whole) for a stage-A-screened paper."""
-    if not SLICE_ON or not screen or rec.get("pdf_slice"):
+    if not knob("OUROBOROS_PDF_SLICE") or not screen or rec.get("pdf_slice"):
         return ""
     if (rec.get("extract_progress") or {}).get("parts"):
         return ""  # extraction already under way: a slice now would leave the banked parts inconsistent
@@ -227,7 +202,11 @@ async def plan(
         mode_note=_ARTICLE_NOTE.format(title=title or "(untitled)") if mode == "article" else "",
     )  # fmt: skip
     r = await escalate(
-        effects, prompt, purpose=PURPOSE, daily_cap=DAILY_CAP, max_tokens=4000
+        effects,
+        prompt,
+        purpose=PURPOSE,
+        daily_cap=knob("OUROBOROS_PDF_SLICE_DAILY_CAP"),
+        max_tokens=4000,
     )
     p = parse_slice(r.text) if r.ok else None
     if not p:
@@ -239,12 +218,13 @@ async def plan(
     # THE HEAD IS THE RECORD'S OWN. Both identity layers read the copy's opening (agent/identity.py; the
     # curator's review), so a slice must not open mid-thesis or on another article: a single work keeps its
     # title pages, and the article of a collection is padded ONE page ahead, not PAD pages into the last.
+    pad = knob("OUROBOROS_PDF_SLICE_PAD")
     keep = padded(
-        p["keep"], PAD, n, before=ARTICLE_PAD_BEFORE if mode == "article" else None
+        p["keep"], pad, n, before=ARTICLE_PAD_BEFORE if mode == "article" else None
     )
     if mode == "slice" and keep:
         keep |= set(range(1, min(FRONT_PAGES, n) + 1))
-    data = padded(p["dataset"], PAD, n) - keep
+    data = padded(p["dataset"], pad, n) - keep
     share = len(keep | data) / n if n else 1.0
     why_not = ""
     if p["verdict"] != "cut":
@@ -256,7 +236,8 @@ async def plan(
     return {
         "ok": True, "limited": False, "applied": not why_not, "why_not": why_not, "mode": mode,
         "verdict": p["verdict"], "keep": to_ranges(keep), "dataset": to_ranges(data), "pages": n,
-        "pages_ocr": len(keep | data), "pad": PAD, "notes": p["notes"], "judge": JUDGE,
+        "pages_ocr": len(keep | data), "pad": pad, "notes": p["notes"],
+        "judge": f"{role('corpus_judge', effects)['model']} (pre-OCR slice)",
         "at": datetime.now(timezone.utc).isoformat(), "seconds": r.seconds,
     }  # fmt: skip
 
@@ -299,14 +280,20 @@ def pages_left(rec: dict, cursor: int) -> int | None:
 
 
 def assemble(
-    working_dir: str, key: str, parts: list[dict], rec: dict, title: str = ""
+    working_dir: str,
+    key: str,
+    parts: list[dict],
+    rec: dict,
+    title: str = "",
+    staging_dir: str | None = None,
 ) -> str:
     """Write the sliced paper's markdown: kept pages in order, one omission marker at the head of the page
-    after each cut span, dataset pages staged as one-line marker pages. Returns the markdown.
+    after each cut span, dataset pages staged under `staging_dir` (the mission's dataset staging) as one-line
+    marker pages -- or, with no staging dir, kept in the text as ordinary pages. Returns the markdown.
     """
     s = applied(rec) or {}
     n = int(s.get("pages") or 0)
-    data_pages = from_ranges(s.get("dataset"))
+    data_pages = from_ranges(s.get("dataset")) if staging_dir else set()
     pages_out: list[tuple[int, str]] = []  # (1-based PDF page, text)
     for p in sorted(parts, key=lambda q: int((q.get("range") or [0])[0])):
         a, b = (list(p.get("range") or [0, 0]) + [0, 0])[:2]
@@ -352,7 +339,7 @@ def assemble(
     with open(os.path.join(md_dir, f"{key}.md"), "w", encoding="utf-8") as fh:
         fh.write(md)
     if staged:
-        _stage(working_dir, key, title, staged, s)
+        _stage(staging_dir, key, title, staged, s)
     prov = {**s, "paper_key": key, "md_pages": to_ranges(md_pages), "dataset_pages_staged": len(staged),
             "assembled_at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
     os.makedirs(os.path.join(working_dir, PROVENANCE_DIR), exist_ok=True)
@@ -365,16 +352,11 @@ def assemble(
 
 
 def _stage(
-    working_dir: str, key: str, title: str, staged: list[tuple[int, str]], s: dict
+    staging_dir: str, key: str, title: str, staged: list[tuple[int, str]], s: dict
 ) -> None:
-    """Dataset pages to mineral-refs/_dataset_staging/<key>/ (the chapter_cut layout: a potential dataset,
-    in no training build)."""
-    root = os.path.join(
-        os.path.dirname(os.path.abspath(working_dir)),
-        "mineral-refs",
-        "_dataset_staging",
-        key[:120],
-    )
+    """Dataset pages to <staging_dir>/<key>/ (the chapter_cut layout: a potential dataset, in no training
+    build)."""
+    root = os.path.join(staging_dir, key[:120])
     os.makedirs(root, exist_ok=True)
     for a, b in to_ranges([p for p, _ in staged]):
         text = PAGE_SEP.join(t for p, t in staged if a <= p <= b)

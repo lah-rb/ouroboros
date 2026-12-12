@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 
+from agent.errors import MissionParked
 from agent.mission_runner import MissionRunOutcome, run_mission_isolated
 
 
@@ -39,7 +40,7 @@ def test_normal_return_carries_result_and_drains():
 
 def test_park_runtimeerror_classified_clean():
     def boom():
-        raise RuntimeError(
+        raise MissionParked(
             "Agent completed 3 cycles. Mission parked as paused — resume later"
         )
 
@@ -47,6 +48,16 @@ def test_park_runtimeerror_classified_clean():
     assert out.parked is True and out.error is None
     assert "parked as paused" in out.park_message
     assert fx.drained == ["sessions", "mcp"]  # drain ran on the park path too
+
+
+def test_a_runtimeerror_that_mentions_a_park_is_still_an_error():
+    """Only the park's own exception is a park; its wording decides nothing."""
+
+    def boom():
+        raise RuntimeError("Mission parked as paused — but this is a crash")
+
+    out, _fx = _run(boom)
+    assert out.parked is False and isinstance(out.error, RuntimeError)
 
 
 def test_real_error_captured_not_raised():

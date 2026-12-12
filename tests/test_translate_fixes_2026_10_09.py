@@ -13,8 +13,8 @@ from agent.actions.translation_actions import (
     action_translate_drain_batch,
     chunk_markdown,
     reference_chunk_indices,
-    unfence,
 )
+from agent.markdown_fence import unwrap_fence
 from agent.translation_rebank import PAGE_SEP, gap_spans, units_from_translation
 from tests.test_translation_bank_and_repair import (
     _Scripted,
@@ -34,11 +34,17 @@ REFS = "## References\n\n" + "\n\n".join(
 
 
 def test_unfence_strips_only_a_fence_the_source_lacks():
-    assert unfence("Hola mundo", "```markdown\nHello world\n```") == "Hello world"
-    assert unfence("Hola", "```\nHello\n```\n") == "Hello"
+    assert (
+        unwrap_fence("```markdown\nHello world\n```", source="Hola mundo")
+        == "Hello world"
+    )
+    assert unwrap_fence("```\nHello\n```\n", source="Hola") == "Hello"
     src = "```python\nprint(1)\n```"
-    assert unfence(src, "```python\nprint(1)\n```") == "```python\nprint(1)\n```"
-    assert unfence("Hola", "Hello ``` world") == "Hello ``` world"
+    assert (
+        unwrap_fence("```python\nprint(1)\n```", source=src)
+        == "```python\nprint(1)\n```"
+    )
+    assert unwrap_fence("Hello ``` world", source="Hola") == "Hello ``` world"
 
 
 def test_reference_chunks_are_found_in_the_reference_section_only():

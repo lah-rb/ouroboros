@@ -407,8 +407,9 @@ async def test_discover_record_books_a_round_and_releases_a_failed_one(
 
 @pytest.mark.asyncio
 async def test_catalog_lanes_never_share_a_paper(tmp_path, clean_index):
-    from agent.actions.scholarly_actions import CATALOG_BATCH_SIZE
+    from agent.knobs import knob
 
+    CATALOG_BATCH_SIZE = knob("OUROBOROS_CATALOG_BATCH")
     cs, text = _cs()
     n = CATALOG_BATCH_SIZE + 3
     _workspace(

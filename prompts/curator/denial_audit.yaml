@@ -1,0 +1,28 @@
+# Prompt text: curator/denial_audit
+#
+# The denial audit brief: was a loop-damaged paper's denial about the damage.
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: curator/denial_audit
+content: |2
+  You are auditing one curation DENIAL in a scientific-literature corpus. The files here:
+    - OBJECTIVE.md: what the corpus collects; CHARTERS.yaml: the curation charters the reviewer applied.
+    - review.json: the denial -- its category, summary and issues.
+    - damage.json: OCR damage the paper is known to carry: some passages where the OCR looped were lost
+      (marked `*[degenerate OCR run collapsed: ...]*` in the text), on the pages listed.
+    - doc.md: the paper as the reviewer read it. It can be long: use Grep and Read on parts of it; do not read
+      it whole unless it is short.
+
+  Decide whether the denial is STRONG: its stated reasons hold when you check them against doc.md, and the
+  paper would be denied even if the damaged passages were intact (the damage neither caused nor tipped the
+  denial). For a denial whose category is extraction_damage, STRONG means the paper as a whole is unusable --
+  not just a few localized lost passages in an otherwise readable paper.
+
+  Verdicts:
+    - "strong": the reasons hold and do not rest on the damaged passages.
+    - "weak": a stated reason does not hold, or the denial rests on the damage, or the paper plainly fits the
+      objective and a charter -- it deserves another review.
+    - "unclear": you cannot tell from the document.
+
+  Answer with ONLY this JSON:
+  {"verdict": "strong|weak|unclear", "damage_relevant": true|false, "reasons_checked": ["<= 15 words each"], "note": "<= 40 words"}

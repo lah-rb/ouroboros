@@ -33,7 +33,14 @@ import json
 import random
 import re
 import shutil
+import sys
 from pathlib import Path
+
+# Run as a script (the tier runner's subprocess): the repository root on the path for the agent package.
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from agent.paths import runs_root  # noqa: E402
 
 LABELS = ["alpha", "beta", "gamma", "delta", "epsilon"]
 
@@ -279,7 +286,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+", help="artifact directories to judge")
     ap.add_argument("--judges", type=int, default=3)
-    ap.add_argument("--out", default="/tmp/blind_panel")
+    ap.add_argument("--out", default=str(runs_root() / "blind_panel"))
     ap.add_argument("--seed", type=int, default=None, help="omit for a real coin flip")
     ap.add_argument(
         "--arm-identifier",
@@ -288,6 +295,13 @@ def main() -> None:
         help="config name of the model that produced an artifact. Its stems "
         "are treated as BLOCKING regardless of the denylist — the roster "
         "cannot know a model nobody has tiered yet. Repeatable.",
+    )
+    ap.add_argument(
+        "--verdict",
+        default=None,
+        help='write the identifier scan\'s verdict here as JSON, {"leaks": N, '
+        '"advisory": N} (counts only: the entries name models). Keep it '
+        "outside --out, where no judge looks.",
     )
     args = ap.parse_args()
     # Before any scanning: the arms' own names outrank the denylist.
@@ -339,6 +353,10 @@ def main() -> None:
         print("identifier scan: clean")
     else:
         print("   identifier scan: no model names — judgeable")
+    if args.verdict:
+        Path(args.verdict).write_text(
+            json.dumps({"leaks": len(leaks), "advisory": len(advisory)})
+        )
 
     for j in range(1, args.judges + 1):
         jd = out / f"judge{j}"

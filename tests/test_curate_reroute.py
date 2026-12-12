@@ -12,15 +12,13 @@ import json
 import pytest
 
 from agent.actions.curation_actions import (
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
     _CURATE_STARVED,
     _CurateTransportFault,
-    _larger_seat_for,
     action_curate_drain_batch,
     release_curate_keys,
     select_curate_paper,
 )
+from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE, larger_seat_for
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import FailureKind, InferenceResult, Oversize
@@ -133,15 +131,15 @@ class _LocalRefusing(MockEffects):
 
 
 def _clear():
-    _CURATE_CLAIMS.clear()
-    _CURATE_DOC_CACHE.clear()
+    CURATE_CLAIMS.clear()
+    DOC_SIZE_CACHE.clear()
     _CURATE_STARVED.clear()
 
 
 def test_every_oversize_scope_is_a_seat_verdict_with_its_measured_prompt():
     """LLMVP refuses an oversize prompt four ways; each arrives as OVERSIZE
     with the prompt size it measured, whatever its message says."""
-    from agent.actions.curation_actions import _is_oversize_fault
+    from agent.actions.curate_doc import is_oversize_fault
 
     for scope, prompt, limit in (
         ("stream", 70868, 65536),
@@ -152,26 +150,26 @@ def test_every_oversize_scope_is_a_seat_verdict_with_its_measured_prompt():
         fault = _fault(
             _refused("refused", scope=scope, prompt_tokens=prompt, limit=limit)
         )
-        assert _is_oversize_fault(fault), scope
+        assert is_oversize_fault(fault), scope
         assert fault.oversize.prompt_tokens == prompt
     plain = _CurateTransportFault(
         "GraphQL errors: No room to generate: prompt occupies 9"
     )
-    assert not _is_oversize_fault(plain), "the wording decides nothing"
+    assert not is_oversize_fault(plain), "the wording decides nothing"
 
 
 def test_larger_seat_only_when_another_lane_has_one():
     local = _LocalRefusing(files={})
-    assert _larger_seat_for(local, 61322) == 262144
-    assert _larger_seat_for(local, 300_000) == 0  # too big for every seat
-    assert _larger_seat_for(local, 0) == 0
+    assert larger_seat_for(local, 61322) == 262144
+    assert larger_seat_for(local, 300_000) == 0  # too big for every seat
+    assert larger_seat_for(local, 0) == 0
     # The remote lane's own refusal: its seat IS the largest → park path.
     remote = _LocalRefusing(files={})
     remote._inference_domain = "curate_remote"
-    assert _larger_seat_for(remote, 281_318) == 0
+    assert larger_seat_for(remote, 281_318) == 0
     # A local-only fleet: nothing larger exists.
     plain = MockEffects(files={})
-    assert _larger_seat_for(plain, 61322) == 0
+    assert larger_seat_for(plain, 61322) == 0
 
 
 @pytest.mark.asyncio
@@ -189,7 +187,7 @@ async def test_local_refusal_marks_the_seat_needed_instead_of_parking():
     # 65,536 but not under it less the static reserve, so the mark clears
     # the refusing lane.
     assert bank["p1"]["curate_min_seat_tokens"] == 65536 + 1
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
     # The local lane now passes it; the remote lane takes it, remote-first.
     try:
         assert await select_curate_paper(fx, bank, 200_000) == ("", "")
@@ -203,14 +201,14 @@ async def test_local_refusal_marks_the_seat_needed_instead_of_parking():
 
 
 def test_a_busy_pool_is_not_a_seat_verdict():
-    from agent.actions.curation_actions import _is_oversize_fault, _is_pool_busy_refusal
+    from agent.actions.curate_doc import is_oversize_fault, is_pool_busy_refusal
 
     busy, refusal = _fault(BUSY), _fault(REFUSAL)
-    assert _is_pool_busy_refusal(busy) and not _is_oversize_fault(busy)
-    assert not _is_pool_busy_refusal(refusal) and _is_oversize_fault(refusal)
+    assert is_pool_busy_refusal(busy) and not is_oversize_fault(busy)
+    assert not is_pool_busy_refusal(refusal) and is_oversize_fault(refusal)
     # no pool size reported: the seat verdict stands
     unmeasured = _fault(_refused("refused", scope="pool", prompt_tokens=50286, limit=0))
-    assert _is_oversize_fault(unmeasured)
+    assert is_oversize_fault(unmeasured)
 
 
 @pytest.mark.asyncio
@@ -229,7 +227,7 @@ async def test_a_busy_pool_refusal_backs_off_without_marking_the_paper():
         bank = await read_databank(fx)
         assert not bank["p1"].get("curate_min_seat_tokens")  # left for THIS seat, later
         assert bank["p1"]["extraction_status"] == "extracted"
-        assert ca._in_fault_backoff("p1") and not _CURATE_CLAIMS
+        assert ca._in_fault_backoff("p1") and not CURATE_CLAIMS
     finally:
         ca._CURATE_FAULT_BACKOFF.pop("p1", None)
         _clear()
@@ -239,7 +237,7 @@ def test_the_per_stream_refusal_is_a_seat_verdict():
     """2026-10-13: "Prompt (N tokens) exceeds context window (131072)" -- the prompt plus the seat's persona
     head over one stream's ceiling -- retried as transient, re-paying a 130k-token prefill every 20+ min.
     """
-    from agent.actions.curation_actions import _is_oversize_fault
+    from agent.actions.curate_doc import is_oversize_fault
 
     fault = _fault(
         _refused(
@@ -249,9 +247,9 @@ def test_the_per_stream_refusal_is_a_seat_verdict():
             limit=131072,
         )
     )
-    assert _is_oversize_fault(fault)
+    assert is_oversize_fault(fault)
     assert fault.oversize.prompt_tokens == 132297
     local = _LocalRefusing(files={})
     assert (
-        _larger_seat_for(local, 132297) == 262144
+        larger_seat_for(local, 132297) == 262144
     )  # the 262k seat takes it; never parked

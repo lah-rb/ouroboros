@@ -40,6 +40,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from agent.flow_facts import WORK_UNITS, flow_max_steps
 from agent.scheduler.capacity_claim import Claim, claim_scope
 
 logger = logging.getLogger(__name__)
@@ -662,7 +663,7 @@ class WorkerPool:
 
     def _sample(self, lane: Lane, seconds: float, model: str = "") -> None:
         """Book a round that did work for the balancer's rates: units from the
-        drain's own summary (_work_units), the model the round STARTED on (a
+        flow's work-units return (_work_units), the model the round STARTED on (a
         repack round finishing after its host swapped to paddle was booked
         as paddle's, 2026-10-08)."""
         self._work_samples.append(
@@ -734,7 +735,6 @@ class WorkerPool:
         step — and the drains stay inspectable as flows.
         """
         from agent.effects.child import ChildEffects
-        from agent.flow_facts import flow_max_steps
         from agent.runtime import execute_flow
 
         flow_def = self.flow_registry.get(lane.flow)
@@ -755,54 +755,19 @@ class WorkerPool:
             max_steps=flow_max_steps(lane.flow),
         )
         result, context = dict(out.result or {}), dict(out.context or {})
-        self._last_units[lane.name] = _work_units(lane.flow, result, context)
+        self._last_units[lane.name] = _work_units(result)
         self._last_decline[lane.name] = _decline_reason(result, context)
         return _did_work(result, context)
 
 
-#: Where each balanced drain's round summary lives in its flow's context.
-_WORK_SUMMARY = {
-    "figtext_drain": "figtext_summary",
-    "table_triage_drain": "table_triage_summary",
-    "translate_drain": "translate_summary",
-    "curate_drain": "curate_drain_summary",
-    "repack_drain": "repack_drain_summary",
-    "ocr_drain": "ocr_summary",
-}
-
-
-def _work_units(flow: str, result: dict, context: dict) -> float:
+def _work_units(result: dict) -> float:
     """What one round moved, in its drain's balancer unit (balancer.UNITS):
-    figures read, tables read, source characters translated, papers reviewed
-    or packed (a decline is not work), OCR pages cleared (the drain books
-    `work_units`; `attempted` papers is the pre-2026-10-11 fallback). 0 when
-    unknown."""
-    blob = context.get(_WORK_SUMMARY.get(flow, ""))
-    if not isinstance(blob, dict):
-        blob = result
-    try:
-        if "work_units" in blob:
-            return float(blob.get("work_units") or 0)
-        if flow == "figtext_drain":
-            return float(blob.get("figures") or 0)
-        if flow == "ocr_drain":
-            return float(blob.get("attempted") or 0)
-        outcomes = [o for o in blob.get("outcomes") or [] if isinstance(o, dict)]
-        if flow == "table_triage_drain":
-            return float(sum(int(o.get("read") or 0) for o in outcomes))
-        if flow in ("curate_drain", "repack_drain"):
-            return float(
-                sum(
-                    1
-                    for o in outcomes
-                    if not str(o.get("outcome") or "").startswith(
-                        ("declined", "deferred")
-                    )
-                )
-            )
-    except (TypeError, ValueError):
-        return 0.0
-    return 0.0
+    the flow's WORK_UNITS return, which a flow declares exactly when its lane
+    is balanced (flows/shared/flow.cue #Lane.balanced) -- figures described,
+    tables read, source characters translated, papers reviewed or packed, OCR
+    pages cleared. 0 for a round that booked none (a decline) and for every
+    flow that is not a balanced drain."""
+    return float((result.get("_returns") or {}).get(WORK_UNITS) or 0)
 
 
 def _decline_reason(result: dict, context: dict) -> str:

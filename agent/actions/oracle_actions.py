@@ -29,6 +29,7 @@ import json
 import logging
 import re
 
+from agent import pytest_output
 from agent.actions.check_result import check_result
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
@@ -742,29 +743,26 @@ async def _check_regression(effects, criteria, objective) -> str | None:
     collect-only (cheap, universal) — a fix that broke an import/syntax fails
     COLLECTION, which is unambiguous collateral damage. A pre-existing assertion
     failure does NOT fail collection, so it is never flagged (no baseline needed,
-    no false-positive on unrelated pre-existing failures). Skips when pytest is
-    unavailable / there are no tests."""
-    res = await _run(effects, "python -m pytest --co -q 2>&1 | tail -40", timeout=60)
+    no false-positive on unrelated pre-existing failures). Flags exit 2
+    (collection errors), 3 (pytest crashed) and a conftest.py that does not
+    import (exit 4); skips when pytest is absent (the interpreter's exit 1),
+    there are no tests (5), the command did not finish, or the status is
+    anything else. The command is pytest alone, so its status is pytest's."""
+    res = await _run(effects, "python -m pytest --co -q", timeout=60)
     if res is None:
         return None
-    out = command_output(res).lower()
-    if "no module named pytest" in out or "no tests ran" in out or not out.strip():
-        return None  # pytest absent / no suite — not a fix-induced break
-    if re.search(
-        r"errors during collection|error collecting|cannot import|"
-        r"importerror|modulenotfounderror|syntaxerror|indentationerror",
-        out,
-    ):
-        m = re.search(
-            r"(importerror|modulenotfounderror|syntaxerror|indentationerror"
-            r"|errors during collection)[^\n]*",
-            out,
-        )
-        return (
-            "the fix broke test collection (structural collateral damage): "
-            f"{(m.group(0) if m else 'collection error')[:120]}"
-        )
-    return None
+    out = command_output(res)
+    result = pytest_output.outcome_of(res)
+    if not pytest_output.collection_broken(result, out):
+        return None
+    evidence = (
+        pytest_output.collection_evidence(out)
+        or f"pytest ended in {result.value} with no report line"
+    )
+    return (
+        "the fix broke test collection (structural collateral damage): "
+        f"{evidence[:120]}"
+    )
 
 
 #: The capability profiles the classify router labels a task with. A profile

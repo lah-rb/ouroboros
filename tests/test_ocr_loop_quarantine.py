@@ -16,6 +16,8 @@ import tools.ocr_loop_fallback as F
 from agent import ocr_loops as O
 from agent.actions import ocr_loop_actions as M
 from agent.actions import ocr_loop_quarantine as Q
+from agent.knobs import knob
+from agent.roles import ROLE_DEFAULTS
 
 MARK = "*[degenerate OCR run collapsed: 120 repeated words of 'the case is' — content at this location was not read]*"
 PAGE = f"The calcite band sits at 1086 cm-1 in every sample. The case is {MARK} and the aragonite band follows at 1085 cm-1 here."  # fmt: skip
@@ -132,15 +134,18 @@ def test_restore_releases_a_document_the_judge_finds_complete(tmp_path, claude):
     st = _rec(ws)["ocr_loops"]
     assert st["status"] == "released" and not O.held(_rec(ws))
     assert st["restoration"]["by"] == "model-of-boss-opus"
-    assert st["restoration"]["judged_by"] == "model-of-reader"
+    assert st["restoration"]["judged_by"] == "model-of-boss-sonnet-reader"
     assert st["repairs"][0]["verdict"] == "complete"
     (backup,) = (ws / "databank" / "_ocr_loop_repair").glob("*/k.md")
     assert MARK in backup.read_text(), "the original is kept"
     # Opus restores, the lane's Sonnet judge rules: the scripts' boss, caps and briefs
     restorer, judge = claude["calls"]
-    assert restorer["boss"] == Q.RESTORE_BOSS == "boss-opus"
+    assert restorer["boss"] == ROLE_DEFAULTS["ocr_restore"]["model"] == "boss-opus"
     assert restorer["daily_cap"] == 150 and restorer["max_turns"] == 15 + 3
-    assert judge["daily_cap"] == M.JUDGE_DAILY_CAP and "boss" not in judge
+    assert (
+        judge["daily_cap"] == knob("OUROBOROS_OCR_LOOP_JUDGE_DAILY_CAP")
+        and "boss" not in judge
+    )
     stage = ws / ".agent" / "ocr_loop_restore" / "k"
     assert (stage / "BRIEF.md").read_text() == Q.RESTORE_BRIEF
     assert (stage / "JUDGE.md").read_text() == O.JUDGE_BRIEF
@@ -312,7 +317,7 @@ def test_a_strong_denial_becomes_known_damage_and_leaves_the_hold(tmp_path, clau
     st = rec["ocr_loops"]
     assert st["status"] == O.KNOWN_DAMAGE == "known_damage"
     assert st["denial_check"]["verdict"] == "strong"
-    assert st["denial_check"]["by"] == "model-of-reader"
+    assert st["denial_check"]["by"] == "model-of-boss-sonnet-reader"
     assert st["reason"] == QUARANTINED["reason"], "the quarantine's record is kept"
     # the readers: out of the hold and never taken by the lane
     assert not O.held(rec)

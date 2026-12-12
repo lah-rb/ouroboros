@@ -49,16 +49,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from agent.knobs import knob  # noqa: E402
 from agent.persistence.manager import mission_path  # noqa: E402
 from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+from tools.metadata_fill import TITLE_FROM_FILENAME  # noqa: E402
 from tools.supplement_records import sha256_file  # noqa: E402
 
 OPEN_ROOT = DEFAULT_CORPUS
-CLOSED_ROOT = Path(
-    os.path.expanduser(
-        os.environ.get("OUROBOROS_CLOSED_ROOT", "~/corpora/ouroboros-closed")
-    )
-)
+CLOSED_ROOT = Path(os.path.expanduser(knob("OUROBOROS_CLOSED_ROOT")))
 MARKER = "CLOSED_MATERIAL"
 LICENSE = "all-rights-reserved (owned copy)"
 PREAPPROVAL = (
@@ -171,6 +169,7 @@ def book_record(
     return {
         "paper_key": key,
         "title": title or _title_from_stem(pdf.stem),
+        "title_source": "" if title else TITLE_FROM_FILENAME,
         "authors": authors or [],
         "year": 0,
         "doi": "",
@@ -372,7 +371,8 @@ async def cmd_ocr(root: Path, args) -> None:
 
 FIG_PY = REPO / "tools" / "fig_review" / ".venv" / "bin" / "python"
 FIG_SCRIPT = REPO / "tools" / "fig_review" / "fig_review.py"
-LOCAL_LLMVP = os.environ.get("OUROBOROS_CLOSED_LLMVP", "http://localhost:8008")
+#: THIS machine's LLMVP (the knob OUROBOROS_LLMVP_URL, as every host tool reads it).
+LOCAL_LLMVP = str(knob("OUROBOROS_LLMVP_URL")).rstrip("/")
 
 
 async def cmd_figtext(root: Path, args) -> None:
@@ -444,6 +444,7 @@ async def pack_book(root: Path, rec: dict) -> dict:
     so an interruption costs one window. Books through the production booking
     path (envelope, registry fold + coinage guard -- into THIS shelf's registry)
     and re-stamps the preapproval the booking overwrites."""
+    from agent.actions import curate_doc as cd
     from agent.actions import curation_actions as ca
     from agent.databank import append_records, read_databank
     from agent.models import StepInput
@@ -465,7 +466,7 @@ async def pack_book(root: Path, rec: dict) -> dict:
             fh.write(json.dumps({"index": index, **wrec}, ensure_ascii=False) + "\n")
 
     registry = await ca._load_registry(fx)
-    doc = await ca._raw_curator_doc(fx, key)
+    doc = await cd.raw_curator_doc(fx, key)
     try:
         pack = await ca._pack_windowed(
             fx, doc, registry, resume=resume, on_window=bank_window

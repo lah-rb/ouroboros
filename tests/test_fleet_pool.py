@@ -36,7 +36,6 @@ def test_no_fleet_block_is_refused_with_what_to_add():
 
 def test_a_fleet_supplies_lanes_caps_and_routes(monkeypatch, caplog):
     monkeypatch.delenv("OUROBOROS_DISABLE_LANES", raising=False)
-    monkeypatch.setenv("OUROBOROS_FIGTEXT_LANES", "7")
     fleet = F.derive_fleet({}, _domains("muse-glimmer-30b-mac", "repack"))
     fleet["lanes"]["figtext"] = {"local": 2, "mac": 1}
     fx = _Fx(fleet=fleet, domains={})
@@ -48,7 +47,6 @@ def test_a_fleet_supplies_lanes_caps_and_routes(monkeypatch, caplog):
         fx._llmvp_domains["mac"]["model"] == "muse-glimmer-30b-mac"
     ), "routes merged in"
     assert caps["vision@mac"] == 1 and caps["text_seat"] == 9
-    assert any("OUROBOROS_FIGTEXT_LANES" in r.getMessage() for r in caplog.records)
 
 
 def test_disable_lanes_is_still_the_emergency_switch(monkeypatch):

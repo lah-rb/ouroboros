@@ -21,6 +21,7 @@ from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import FailureKind, InferenceResult
 from agent.models import FlowMeta, StepInput
+from agent.actions import curate_doc as cd
 
 REMOTE = {"curate_remote": {"seat_tokens": 262144, "model": "qwen3-next-80b-a3"}}
 ORBIT = "GraphQL errors: cycle period 7 x 12 (aborted after 4149 generated tokens)"
@@ -103,8 +104,8 @@ class _RemoteOrbiting(MockEffects):
 
 
 def _reset():
-    C._CURATE_CLAIMS.clear()
-    C._CURATE_DOC_CACHE.clear()
+    cd.CURATE_CLAIMS.clear()
+    cd.DOC_SIZE_CACHE.clear()
     C._CURATE_STARVED.clear()
     C._CURATE_BOOKED.clear()
     C._CURATE_DEGENERATE_FAULTS.clear()

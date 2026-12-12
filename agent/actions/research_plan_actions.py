@@ -199,14 +199,7 @@ def _stale_retry_keys(databank: dict) -> list:
     for key, rec in databank.items():
         if not is_stale_retry_candidate(rec):
             continue
-        out.append(
-            (
-                RETRYABLE_BUCKETS.index(
-                    classify_failure(rec.get("failure_reason", ""))
-                ),
-                key,
-            )
-        )
+        out.append((RETRYABLE_BUCKETS.index(classify_failure(rec)), key))
     return [k for _, k in sorted(out)]
 
 
@@ -282,6 +275,7 @@ async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
     Result: harvested | done
     """
     from agent.databank import append_records, read_databank
+    from agent.milestones import CONTROLLER_NOTE_LABEL
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -353,7 +347,7 @@ async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
                     ),
                     category="failure_analysis",
                     tags=["coverage"],
-                    source_flow="research_control",
+                    source_flow=CONTROLLER_NOTE_LABEL,
                 )
         elif cls == "grounding":
             key = str(issue.get("paper_key") or "")

@@ -39,9 +39,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 
-from agent.actions.drain_lane import drain_budget
+from agent.knobs import knob
+from agent.roles import role
 from agent.databank import read_databank
 from agent.models import StepInput, StepOutput
 
@@ -72,18 +72,19 @@ _OVERLAP_PDFS_FLEET = 1
 _OVERLAP_PDFS_SPAWNED = 2
 
 
-def _overlap_pdfs() -> int:
+def _overlap_pdfs(effects=None) -> int:
     """How many PDFs to OCR per dispatch. 0 disables the OCR lane.
 
-    Follows the VL backend, because the right answer depends on whether a
-    dispatch pays a server start. An explicit env var beats both.
+    Follows the mission's VL backend (the vl_ocr role), because the right
+    answer depends on whether a dispatch pays a server start. The knob
+    OUROBOROS_SCRAPER_OVERLAP_PDFS, when set, beats both.
     """
-    default = (
-        _OVERLAP_PDFS_FLEET
-        if os.environ.get("OUROBOROS_VL_BACKEND", "llmvp") == "llmvp"
-        else _OVERLAP_PDFS_SPAWNED
-    )
-    return drain_budget("OUROBOROS_SCRAPER_OVERLAP_PDFS", default)
+    n = knob("OUROBOROS_SCRAPER_OVERLAP_PDFS")
+    if n is not None:
+        return n
+    if role("vl_ocr", effects)["backend"] == "llmvp":
+        return _OVERLAP_PDFS_FLEET
+    return _OVERLAP_PDFS_SPAWNED
 
 
 async def _acquire_one(step_input: StepInput, rec: dict) -> dict:
@@ -204,22 +205,20 @@ async def _ocr_lane(step_input: StepInput, max_pdfs: int) -> dict:
 # settled the records — same invariant as every other lane
 # (contract_swarm_actions.py:2036-2038).
 
-# Sub-batch size for one tag turn. Smaller = finer streaming granularity and
-# tighter per-paper attention; larger = fewer turns. The research gate's
-# grounding check is the quality monitor for this knob.
-_TAG_SUBBATCH = 2
-# Concurrent tag turns. 3 of the 4 batched seats — the OCR lane's vision
-# work rides paddle, not a muse seat, but leaving one seat clear keeps the
-# engine responsive if anything else (health probes, a stray session) needs
-# a slot mid-dispatch.
-_TAG_CONCURRENCY = 3
+# OUROBOROS_SCRAPER_TAG_SUBBATCH (agent/knobs.py): records per tag turn.
+# Smaller = finer streaming granularity and tighter per-paper attention;
+# larger = fewer turns. The research gate's grounding check is the quality
+# monitor for this knob. OUROBOROS_SCRAPER_TAG_SEATS: concurrent tag turns,
+# 3 of the 4 batched seats — the OCR lane's vision work rides paddle, not a
+# muse seat, but leaving one seat clear keeps the engine responsive if
+# anything else (health probes, a stray session) needs a slot mid-dispatch.
 
 
 def _tag_lane_params() -> tuple[int, int]:
     """(sub_batch_size, concurrency), env-overridable; 0 disables the lane."""
     return (
-        drain_budget("OUROBOROS_SCRAPER_TAG_SUBBATCH", _TAG_SUBBATCH),
-        drain_budget("OUROBOROS_SCRAPER_TAG_SEATS", _TAG_CONCURRENCY),
+        knob("OUROBOROS_SCRAPER_TAG_SUBBATCH"),
+        knob("OUROBOROS_SCRAPER_TAG_SEATS"),
     )
 
 
@@ -331,7 +330,7 @@ async def action_acquire_batch(step_input: StepInput) -> StepOutput:
     # OCR is a fleet lane of its own there, routed to the host that serves it,
     # and this overlap would OCR through the lane's (unrouted) effects.
     overlap = (
-        _overlap_pdfs()
+        _overlap_pdfs(step_input.effects)
         if (step_input.params or {}).get("ocr_overlap", True) is not False
         else 0
     )

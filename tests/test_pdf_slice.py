@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -152,6 +153,11 @@ async def test_a_sliced_paper_is_ocrd_only_on_its_ranges(tmp_path):
            "pdf_slice": {"applied": True, "pages": 120, "keep": [[1, 10], [51, 60]], "dataset": [[100, 105]],
                          "notes": "kept the Raman chapter"}}  # fmt: skip
     fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
+    # the spectra mission's staging: the sibling corpus beside the workspace
+    staging = "../mineral-refs/_dataset_staging"
+    fx._state["mission"] = SimpleNamespace(
+        config=SimpleNamespace(dataset_staging_dir=staging)
+    )
     ran = []
 
     async def tool(command, working_dir=None, timeout=30):
@@ -295,3 +301,28 @@ def test_a_limited_slice_books_the_screen_alone_and_stops_the_round(tmp_path):
     assert (
         "k1" not in rows and len(fx.calls_to("run_inference")) == 2
     )  # asked again next claim
+
+
+def test_without_a_staging_dir_dataset_pages_stay_in_the_text(tmp_path):
+    """The staging is the mission's (config.dataset_staging_dir): a mission
+    naming none moves nothing out of the corpus text and stages nothing."""
+    wd = tmp_path / "ws"
+    (wd / "databank" / "markdown").mkdir(parents=True)
+    (wd / "databank" / "markdown" / "t.part.md").write_text(
+        SEP.join(f"Text of PDF page {p}." for p in (1, 2, 3))
+    )
+    rec = {
+        "pdf_slice": {
+            "applied": True,
+            "pages": 3,
+            "keep": [[1, 2]],
+            "dataset": [[3, 3]],
+        }
+    }
+    parts = [{"range": [0, 3], "md_path": "markdown/t.part.md"}]
+    md = ps.assemble(str(wd), "t", parts, rec, "T")
+    assert md.split(SEP)[2] == "Text of PDF page 3." and "dataset staging" not in md
+    assert not (tmp_path / "mineral-refs").exists()
+    md = ps.assemble(str(wd), "t", parts, rec, "T", staging_dir=str(tmp_path / "st"))
+    assert "moved to the dataset staging" in md.split(SEP)[2]
+    assert (tmp_path / "st" / "t" / "pages_0003-0003.md").exists()

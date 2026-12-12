@@ -17,6 +17,7 @@ import logging
 import re
 
 from agent.llm_json import parse_llm_json
+from agent.markdown_fence import extract_fenced_blocks
 from agent.actions.check_result import check_result
 from agent.models import StepInput, StepOutput
 from agent.effects.protocol import command_output
@@ -128,10 +129,18 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
 
 
 def _strip_probe_fence(text: str) -> str:
-    """Pull a python script out of a fenced block if the model fenced it."""
+    """The probe script: the first fenced block tagged python, py or nothing
+    (an empty one included), or the whole reply when it has no such block."""
     s = (text or "").strip()
-    m = re.search(r"```(?:python|py)?\s*\n(.*?)```", s, re.DOTALL)
-    return (m.group(1) if m else s).strip()
+    script = next(
+        (
+            b.content
+            for b in extract_fenced_blocks(s, keep_empty=True)
+            if b.tag in ("python", "py", "")
+        ),
+        s,
+    )
+    return script.strip()
 
 
 async def action_run_property_probe(step_input: StepInput) -> StepOutput:

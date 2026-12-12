@@ -7,8 +7,10 @@ import json
 
 import pytest
 
+from agent.actions import cloud_escalation as ce
 from agent.actions.synth_actions import (
     BANK_PATH,
+    CLOUD_PURPOSE,
     REJECTS_PATH,
     SPEC_PATH,
     STATE_PATH,
@@ -153,6 +155,11 @@ def _fx(files=None, responses=None, alive=True):
     )
 
 
+def _latch(fx) -> str:
+    """synth's latch reason in cloud_escalation's state, '' when not latched."""
+    return ce.latched(json.loads(fx._files.get(ce.STATE_PATH) or "{}"), CLOUD_PURPOSE)
+
+
 def _si(fx, mission, step="plan_round", **ctx):
     return StepInput(
         context={"mission": mission, **ctx},
@@ -216,7 +223,7 @@ async def test_generate_gates_and_banks_then_check_done_counts():
     assert done.result["done"] is False and done.result["paused"] is False
     assert done.result["rounds"] == 1 and done.result["cells_short"] == 1
     st = json.loads(fx._files[STATE_PATH])
-    assert st["rounds"] == 1 and st["cloud_latched"] is False
+    assert st["rounds"] == 1 and _latch(fx) == ""
 
 
 @pytest.mark.asyncio
@@ -250,8 +257,7 @@ async def test_cloud_limit_text_trips_the_latch_and_later_rounds_stay_local():
     assert gen.result["cloud_units"] == 1 and gen.result["errors"] == 1
     assert gen.result["cloud_latched"] is True and gen.result["templates"] == 0
     assert BANK_PATH not in fx._files
-    st = json.loads(fx._files[STATE_PATH])
-    assert st["cloud_latched"] is True and "usage limit" in st["latch_reason"]
+    assert "usage limit" in _latch(fx)
     # every unit failed -> back off
     done = await action_synth_check_done(
         _si(fx, m, "check_done", synth_summary=gen.result)
@@ -294,3 +300,61 @@ async def test_daily_cap_blocks_cloud_and_bank_complete_finishes():
         _si(fx, m, "check_done", synth_summary=gen.result)
     )
     assert done.result["done"] is True and done.result["cells_short"] == 0
+
+
+async def _one_round(fx, m):
+    plan = await action_synth_plan_round(_si(fx, m))
+    return await action_synth_generate_round(
+        _si(fx, m, "generate_round", synth_units=plan.context_updates["synth_units"])
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_latch_clears_after_its_cooldown():
+    fx = _fx(
+        _spec_files(), responses=["You've hit your usage limit for today.", GOOD_FWD]
+    )
+    m = _mission(units_per_round=1, cloud_share=1.0, cloud_daily_cap=10)
+    await _one_round(fx, m)
+    assert _latch(fx)
+    st = json.loads(fx._files[ce.STATE_PATH])
+    st["latch"][CLOUD_PURPOSE]["until"] = 0  # the cooldown has passed
+    fx._files[ce.STATE_PATH] = json.dumps(st)
+    gen = await _one_round(fx, m)
+    assert gen.result["cloud_units"] == 1 and gen.result["templates"] == 3
+    assert gen.result["cloud_latched"] is False
+
+
+@pytest.mark.asyncio
+async def test_cloud_units_are_counted_and_capped_in_cloud_escalations_state():
+    fx = _fx(_spec_files(), responses=[GOOD_FWD, GOOD_FWD])
+    m = _mission(units_per_round=2, cloud_share=1.0, cloud_daily_cap=1)
+    gen = await _one_round(fx, m)
+    # the cap holds per unit inside the round: one admitted, the other local
+    assert gen.result["cloud_units"] == 1
+    st = json.loads(fx._files[ce.STATE_PATH])
+    assert sum(st["calls"][CLOUD_PURPOSE].values()) == 1
+    # the admitted unit's generated tokens are booked under the purpose
+    assert sum(t[1] for t in st["tokens"][CLOUD_PURPOSE].values()) > 0
+
+
+@pytest.mark.asyncio
+async def test_a_latch_in_a_former_state_file_is_carried_over_once():
+    files = _spec_files()
+    files[STATE_PATH] = json.dumps(
+        {
+            "rounds": 3,
+            "cloud_latched": True,
+            "latch_reason": "You've hit your usage limit",
+            "latched_at": "2026-12-01T00:00:00Z",
+            "cloud_calls": {"2026-12-01": 4},
+        }
+    )
+    fx = _fx(files, responses=[GOOD_FWD])
+    m = _mission(units_per_round=1, cloud_share=1.0, cloud_daily_cap=10)
+    gen = await _one_round(fx, m)
+    assert gen.result["cloud_units"] == 0 and gen.result["cloud_latched"] is True
+    assert "usage limit" in _latch(fx)
+    st = json.loads(fx._files[STATE_PATH])
+    assert st["rounds"] == 3
+    assert not {"cloud_latched", "latch_reason", "latched_at", "cloud_calls"} & set(st)

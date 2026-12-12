@@ -1,0 +1,28 @@
+# Prompt text: curator/ocr_judge
+#
+# The OCR-loop judge brief: are the backup reader's repairs complete.
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: curator/ocr_judge
+content: |2
+  You are checking OCR repairs in a scientific document. Read `repair.md` in this directory; each
+  place's heading names its page image (`page_<N>.png`), which you also read. Then answer.
+
+  The first OCR pass looped at the places marked in repair.md, and its text there was lost. A second reader
+  re-read the page; repair.md shows, for each place, the first pass's text just BEFORE, the first pass's text
+  the repair REMOVED there (the loop's own hallucination, usually), what was INSERTED from the second reader
+  (sometimes nothing), and the first pass's text just AFTER.
+
+  For EACH place, compare with the page image:
+    - "complete": BEFORE + INSERTED + AFTER read on as the page does; nothing the page shows there is missing.
+      Nothing inserted is also complete when the page shows nothing between BEFORE and AFTER.
+    - "incomplete": the page shows text, values or table rows there that are still missing -- including
+      anything in REMOVED that the page really shows and INSERTED does not carry.
+    - "wrong": the inserted text is not what the page shows there (another passage, invented, garbled), or
+      it adds page furniture (running headers, page numbers, download banners) mid-text.
+  Also say what the first pass's loop was: "junk_after_read" (the page has nothing there; the loop was
+  appended after correctly read content), "genuine_repetition" (the page really repeats: empty cells,
+  identical values), or "real_loop" (content was lost).
+
+  Do not transcribe the page. Answer with ONLY this JSON:
+  {"places": [{"place": 1, "verdict": "complete|incomplete|wrong", "loop_kind": "junk_after_read|genuine_repetition|real_loop", "note": "<= 20 words"}]}

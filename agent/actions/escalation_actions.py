@@ -37,10 +37,10 @@ import logging
 
 from agent.actions.web_search import web_research_enabled
 from agent.llm_json import parse_llm_json
+from agent.persistence.manager import output_path
 from agent.models import StepInput, StepOutput
-from agent.effects.protocol import command_output
 from agent.session_injections import queue as queue_injection
-from agent.session_loop import correction, observe, tool_budget
+from agent.session_loop import correction, observe, run_tool, tool_budget, used
 from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
@@ -58,16 +58,6 @@ SYSTEM_PROMPT = load_prompt_text("personas/escalation_seed")
 CONCLUDE_PROMPT = load_prompt_text("escalate/conclude")
 
 
-async def _session_used(step_input: StepInput) -> int:
-    """What the escalation session holds — the "used" side of the
-    whole-if-it-fits rule (agent/context_fit.py) for everything it reads."""
-    from agent.context_fit import session_used
-
-    return await session_used(
-        step_input.effects, str(step_input.context.get("escalation_session_id", ""))
-    )
-
-
 async def _sized(step_input: StepInput, text: str, kind: str, label: str) -> str:
     """Output, evidence or findings WHOLE when they fit the session; else
     saved under .agent/outputs and shown as a line index to read from. It
@@ -80,8 +70,8 @@ async def _sized(step_input: StepInput, text: str, kind: str, label: str) -> str
     return await output_view(
         step_input.effects,
         (text or "").strip(),
-        used=await _session_used(step_input),
-        save_path=f".agent/outputs/escalation-{sid}-{turn}-{kind}.txt",
+        used=await used(step_input, "escalation_session_id"),
+        save_path=output_path(f"escalation-{sid}-{turn}-{kind}.txt"),
         label=label,
     )
 
@@ -129,7 +119,7 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
             effects,
             str(inputs.get("failure_evidence", "") or "(no evidence provided)").strip(),
             used=estimate_tokens(SYSTEM_PROMPT),
-            save_path=f".agent/outputs/escalation-{session_id}-evidence.txt",
+            save_path=output_path(f"escalation-{session_id}-evidence.txt"),
             label="the failure evidence",
         )
     )
@@ -222,7 +212,7 @@ async def action_escalation_read(step_input: StepInput) -> StepOutput:
 
     ref = str(step_input.context.get("escalation_choice_arg", "") or "").strip()
     view, error = await read_file_view(
-        step_input.effects, ref, used=await _session_used(step_input)
+        step_input.effects, ref, used=await used(step_input, "escalation_session_id")
     )
     if error:
         return _correction(step_input, error)
@@ -236,24 +226,22 @@ async def action_escalation_run(step_input: StepInput) -> StepOutput:
     Publishes: escalation_last_exit — the latest command's exit code (None
     when it could not run), the evidence conclude's guard reads.
     """
-    effects = step_input.effects
     cmd = str(step_input.context.get("escalation_choice_arg", "") or "").strip()
     if not cmd:
         return _correction(step_input, "run_command needs a command argument.")
-    try:
-        res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=30)
-    except Exception as e:  # noqa: BLE001
-        out = _correction(step_input, f"command failed to run: {e}")
+    sid = str(step_input.context.get("escalation_session_id", "") or "session")
+    turn = int(step_input.context.get("escalation_turn", 0) or 0)
+    text, rc, error = await run_tool(
+        step_input.effects,
+        cmd,
+        used=await used(step_input, "escalation_session_id"),
+        save_path=output_path(f"escalation-{sid}-{turn}-run.txt"),
+    )
+    if error:
+        out = _correction(step_input, error)
         out.context_updates["escalation_last_exit"] = None
         return out
-    out = command_output(res)
-    rc = getattr(res, "return_code", None)
-    shown = await _sized(step_input, out, "run", "the command output")
-    return _observe(
-        step_input,
-        f"Observation:\n$ {cmd}\n[exit {rc}]\n{shown}",
-        extra={"escalation_last_exit": rc},
-    )
+    return _observe(step_input, text, extra={"escalation_last_exit": rc})
 
 
 async def action_escalation_propose(step_input: StepInput) -> StepOutput:

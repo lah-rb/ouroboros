@@ -3,10 +3,11 @@
 The OCR tool (extract_batch.py) measures its markdown with these, reverify.py re-applies the
 gate with them and fig_review reads figure numerics with NUM_RE; each imports this module
 from this directory (the tools run in their own venvs and cannot import the agent package).
-The agent's gate holds the same definitions: agent/actions/extraction_actions.py
-(MIN_NUMERIC_RATE, MIN_SPAN_RATE, MAX_REPEAT_WORDS, _TRUNCATED_FRACTION,
-expected_page_extent, markdown_script_profile, collapse_degenerate_runs),
-curation_actions.py (_NUM_RE, _norm) and translation_actions.py (_NUM_RE).
+The agent loads this file by path (agent.paths.pdf_extract_lib) and reads its names:
+extraction_actions (the thresholds, the script profile, the degenerate-run collapse),
+curation_actions (NUM_RE, norm) and translation_actions (NUM_RE). expected_page_extent has
+an agent twin that still differs: extraction_actions' raises on a non-string page where
+this one reads it.
 """
 
 from __future__ import annotations

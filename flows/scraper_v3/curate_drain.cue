@@ -41,6 +41,7 @@ curate_drain: #FlowDefinition & _drain_flow & {
 		est_kv:     18000
 		seats:      1
 		dynamic_kv: true
+		balanced:   true
 	}
 
 	_action:  "curate_drain_batch"

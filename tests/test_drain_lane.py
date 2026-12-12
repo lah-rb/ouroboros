@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import pytest
 
+from agent.knobs import knob
 from agent.actions.drain_lane import (
     ClaimSet,
     decline,
-    drain_budget,
     park,
     select_cost_bounded,
     server_alive,
@@ -23,22 +23,24 @@ from agent.actions.drain_lane import (
 
 
 def test_budget_is_read_at_call_time_not_import_time(monkeypatch):
-    # The whole reason this helper exists: the import-time variant cannot
-    # see a station's env or a test's monkeypatch.
-    monkeypatch.delenv("OUROBOROS_TEST_BUDGET", raising=False)
-    assert drain_budget("OUROBOROS_TEST_BUDGET", 6) == 6
-    monkeypatch.setenv("OUROBOROS_TEST_BUDGET", "11")
-    assert drain_budget("OUROBOROS_TEST_BUDGET", 6) == 11
+    # A lane's budget is a knob (agent/knobs.py): read at call time, so a
+    # station's env or a test's monkeypatch reaches an imported module.
+    monkeypatch.delenv("OUROBOROS_TRANSLATE_CHUNKS", raising=False)
+    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 8
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "11")
+    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 11
 
 
-def test_zero_disables_and_garbage_falls_back(monkeypatch):
-    monkeypatch.setenv("OUROBOROS_TEST_BUDGET", "0")
-    assert drain_budget("OUROBOROS_TEST_BUDGET", 6) == 0
-    monkeypatch.setenv("OUROBOROS_TEST_BUDGET", "-3")
-    assert drain_budget("OUROBOROS_TEST_BUDGET", 6) == 0
-    # A typo must not take a lane down.
-    monkeypatch.setenv("OUROBOROS_TEST_BUDGET", "six")
-    assert drain_budget("OUROBOROS_TEST_BUDGET", 6) == 6
+def test_budget_zero_disables_and_negative_floors(monkeypatch):
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "0")
+    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 0
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "-3")
+    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 0
+
+
+def test_a_malformed_budget_falls_back_to_the_default(monkeypatch):
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "six")
+    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 8
 
 
 # ── decline ──────────────────────────────────────────────────────────

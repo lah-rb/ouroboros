@@ -19,6 +19,7 @@ import json
 import logging
 from typing import Any
 
+from agent.markdown_fence import extract_fenced_blocks
 from agent.models import StepInput, StepOutput
 from agent.goal_factory import functional_goal, quality_goal
 
@@ -97,16 +98,13 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
 
 
 def _fenced_json(text: str) -> str:
-    """The first fenced part of `text` that starts like JSON (``[`` or ``{``,
-    after an optional ``json`` tag), or `text` itself. Not parse_llm_json:
-    that keeps only the first dict of a list of dicts."""
-    if "```" in text:
-        for part in text.split("```"):
-            candidate = part.strip()
-            if candidate.startswith("json"):
-                candidate = candidate[4:].strip()
-            if candidate.startswith(("[", "{")):
-                return candidate
+    """The first fenced block of `text` that starts like JSON (``[`` or
+    ``{``), or `text` itself. Not parse_llm_json: that keeps only the first
+    dict of a list of dicts."""
+    for block in extract_fenced_blocks(text):
+        candidate = block.content.strip()
+        if candidate.startswith(("[", "{")):
+            return candidate
     return text
 
 

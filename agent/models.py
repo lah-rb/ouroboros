@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent.flow_facts import WORK_UNITS
+
 # The step actions the runtime executes itself (runtime.execute_flow); every
 # other action name is looked up in the ActionRegistry.
 RUNTIME_ACTIONS: frozenset[str] = frozenset({"inference", "flow", "parallel"})
@@ -428,6 +430,7 @@ class FlowLane(BaseModel):
     seats: int = 0
     dynamic_kv: bool = False
     intake: bool = False
+    balanced: bool = False
 
 
 class FlowDefinition(BaseModel):
@@ -453,6 +456,23 @@ class FlowDefinition(BaseModel):
             raise ValueError(
                 f"Entry step {self.entry!r} not found in steps: "
                 f"{list(self.steps.keys())}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def balanced_lane_returns_work_units(self) -> "FlowDefinition":
+        """A balanced lane's flow returns the round's work units, and only a
+        balanced lane's flow does (the worker pool records that return)."""
+        balanced = self.lane is not None and self.lane.balanced
+        if balanced and WORK_UNITS not in self.returns:
+            raise ValueError(
+                f"flow {self.flow!r}: its lane is balanced but it declares no "
+                f"{WORK_UNITS!r} return (the round's work in the balancer's unit)"
+            )
+        if WORK_UNITS in self.returns and not balanced:
+            raise ValueError(
+                f"flow {self.flow!r} returns {WORK_UNITS!r} but declares no "
+                "balanced lane: nothing records it"
             )
         return self
 

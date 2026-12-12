@@ -57,8 +57,7 @@ def _ensure_parsed(value: Any) -> Any:
 
 
 def _data_patch_eligible(path: str) -> bool:
-    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-    return languages.is_data_patch(ext)
+    return languages.is_data_patch(languages.ext_of(path))
 
 
 def _build_symbol_table(file_path: str, file_content: str) -> list[dict[str, Any]]:
@@ -722,8 +721,7 @@ async def action_load_next_file(step_input: StepInput) -> StepOutput:
         # flow's resolver branches to patch_data_file.
         from agent import languages as _languages
 
-        ext = fpath.rsplit(".", 1)[-1].lower() if "." in fpath else ""
-        if _languages.is_data(ext):
+        if _languages.is_data_path(fpath):
             logger.info(
                 "load_next_file: %s is a data file — routing %s to data_patch",
                 fpath,
@@ -1895,8 +1893,7 @@ def _spec_names_symbol(spec: str, ref: str) -> bool:
     # the old always-warn behaviour rather than inheriting a filter tuned on
     # a different addressing scheme. Caught by an existing test.
     head = str(ref).rsplit(":", 1)[0]
-    ext = head.rsplit(".", 1)[-1].lower() if "." in head else ""
-    if languages.is_data(ext):
+    if languages.is_data_path(head):
         return True
 
     tail = str(ref).rsplit(":", 1)[-1].strip()

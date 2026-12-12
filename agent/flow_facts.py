@@ -21,6 +21,10 @@ from agent.paths import compiled_flows_path
 #: The default step ceiling (flows/shared/flow.cue #FlowDefinition.max_steps).
 DEFAULT_MAX_STEPS = 200
 
+#: The return a balanced drain's flow declares for what one round moved, in
+#: the balancer's unit for the drain (flows/shared/flow.cue #Lane.balanced).
+WORK_UNITS = "work_units"
+
 
 class FlowFactsError(RuntimeError):
     """flows/compiled.json is missing, unreadable, or lacks a declared fact."""
@@ -75,6 +79,12 @@ def drain_lanes() -> dict[str, tuple[str, dict[str, Any]]]:
             )
         out[drain] = (name, lane)
     return out
+
+
+def balanced_drains() -> tuple[str, ...]:
+    """The drains whose lane is balanced (the balancer staffs them and their
+    flows return WORK_UNITS), in compiled order."""
+    return tuple(d for d, (_, lane) in drain_lanes().items() if lane.get("balanced"))
 
 
 def registry(key: str) -> Any:

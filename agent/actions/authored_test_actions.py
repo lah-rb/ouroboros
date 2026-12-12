@@ -23,8 +23,8 @@ that already failed (rule 8 only partially fixed fingerprints):
   1. CLASSIFIED RED — and red FOR A REASON THE FIX CAN CURE. An import error,
      a syntax error and a collection failure all exit non-zero and all stay
      red AFTER the fix, producing a goal that can never complete. Red means
-     ``rc == 1`` AND named failing nodes AND a clean collection
-     (``_parse_pytest_output``) AND a failure that is either an assertion or
+     exit status 1 (tests ran and failed: ``pytest_output.Outcome``) AND
+     named failing nodes AND a failure that is either an assertion or
      raised from PRODUCT code (``_self_inflicted``). That last clause was
      added on the arm's very first live firing: a well-shaped save/load test
      went red on ``unexpected keyword argument 'world'`` — the model had
@@ -58,10 +58,14 @@ from __future__ import annotations
 import logging
 import math
 import re
+import shlex
 import time
 
+from agent import pytest_output
 from agent.loader import load_prompt_text
+from agent.markdown_fence import extract_fenced_blocks
 from agent.models import StepInput, StepOutput
+from agent.persistence.manager import QUARANTINE_DIR
 from agent.effects.protocol import command_output
 
 logger = logging.getLogger(__name__)
@@ -110,12 +114,14 @@ def _parse_candidate(text: str) -> dict:
     if not content.strip():
         # Accept ANY fence tag, including none. Second live gpt-oss attempt
         # emitted the header as bare JSON and the body in a tagless ``` fence
-        # — a perfectly good test dropped as "empty test body" because this
-        # regex demanded ```python. Blocks that are just the JSON header
-        # (or other JSON) are filtered out rather than mistaken for a test.
-        blocks = re.findall(r"```[a-zA-Z]*\s*\n(.*?)```", raw, re.DOTALL)
+        # — a perfectly good test dropped as "empty test body" because the
+        # extractor demanded ```python. Blocks that are just the JSON header
+        # (or other JSON) are filtered out rather than mistaken for a test;
+        # the last remaining block is the body.
         code = [
-            b for b in blocks if b.strip() and not b.lstrip().startswith(("{", "["))
+            b.content
+            for b in extract_fenced_blocks(raw)
+            if b.content.strip() and not b.content.lstrip().startswith(("{", "["))
         ]
         content = code[-1] if code else ""
     return {
@@ -152,19 +158,33 @@ def _safe_command(model_command: str, path: str) -> str:
     """Use the model's command only when it is a plain pytest invocation of
     THIS file; otherwise substitute the canonical one. A stored acceptance
     check is re-run unattended on every sweep, so it may not chain, redirect
-    or substitute."""
+    or substitute -- and with nothing but pytest in the command, the exit
+    status the classifier reads is pytest's own."""
     cmd = (model_command or "").strip()
     if not cmd or path not in cmd:
         return _canonical_command(path)
     if re.search(r"[;&|><`$\n]", cmd):
         return _canonical_command(path)
-    if "pytest" not in cmd:
+    if not _runs_pytest(cmd):
         return _canonical_command(path)
     return cmd
 
 
-# pytest's per-failure location line: ``path/to/file.py:14: TypeError``.
-_FAIL_LOCATION_RE = re.compile(r"(?m)^(\S+\.py):\d+: (\w+)$")
+def _runs_pytest(cmd: str) -> bool:
+    """Is pytest the program the command runs (``pytest ...``,
+    ``py.test ...``, ``python[3[.N]] -m pytest ...``)?"""
+    try:
+        argv = shlex.split(cmd)
+    except ValueError:
+        return False
+    if not argv:
+        return False
+    prog = argv[0].rsplit("/", 1)[-1]
+    if prog in ("pytest", "py.test"):
+        return True
+    return bool(re.fullmatch(r"python[0-9.]*", prog)) and argv[1:3] == ["-m", "pytest"]
+
+
 # Failures that mean "the code is wrong" rather than "the test is wrong".
 # pytest.fail() reports as `Failed`; an expected-raise miss as `DID NOT RAISE`
 # folded into Failed. Everything else raised INSIDE the test file is the test
@@ -189,7 +209,7 @@ def _self_inflicted(output: str, test_path: str) -> str:
     file is neither — it is a broken test, and it is mechanically separable
     from a real one by pytest's own location line.
     """
-    for path, exc in _FAIL_LOCATION_RE.findall(output or ""):
+    for path, _line, exc in pytest_output.failure_sites(output):
         if exc in _ASSERTION_VERDICTS:
             continue
         if path == test_path or path.startswith("tests/"):
@@ -248,7 +268,7 @@ def _environment_red(output: str) -> str:
     unambiguous while its type is not (pytest's stdin capture, an OSError).
     """
     text = output or ""
-    for _path, exc in _FAIL_LOCATION_RE.findall(text):
+    for _path, _line, exc in pytest_output.failure_sites(text):
         if exc in _ENVIRONMENT_ERRORS:
             return exc
     for exc in _ENVIRONMENT_ERRORS:
@@ -261,24 +281,24 @@ def _environment_red(output: str) -> str:
 
 
 def _classify(
-    return_code: int, output: str, timed_out: bool, test_path: str = ""
+    return_code: int | None, output: str, timed_out: bool, test_path: str = ""
 ) -> tuple[str, list[str], str]:
     """RED / GREEN / BROKEN — control #1. Returns (verdict, nodes, detail).
 
     The distinction that matters: a test that ERRORS is red today and red
     forever, so arming it would immortalize the goal. Only a failure the FIX
-    can turn green is a negative control — a clean collection, rc 1, named
-    failing nodes, AND a failure that is either an assertion or raised from
-    product code.
+    can turn green is a negative control — exit status 1 (the tests ran and
+    failed; a collection error, an internal or usage error, no tests and a
+    command that did not finish are all broken), named failing nodes, AND a
+    failure that is either an assertion or raised from product code.
     """
-    from agent.actions.pipeline_actions import _parse_pytest_output
-
     if timed_out:
         return "broken", [], "timed out"
-    nodes, collect_ok = _parse_pytest_output(output or "")
-    if return_code == 0:
+    result = pytest_output.outcome(return_code)
+    nodes = pytest_output.failed_nodes(output)
+    if result is pytest_output.Outcome.PASSED:
         return "green", nodes, ""
-    if return_code == 1 and nodes and collect_ok:
+    if result is pytest_output.Outcome.TESTS_FAILED and nodes:
         exc = _self_inflicted(output, test_path)
         if exc:
             return (
@@ -327,7 +347,7 @@ async def _run_once(
     elapsed = time.monotonic() - started
     out = command_output(res)
     verdict, nodes, detail = _classify(
-        int(getattr(res, "return_code", 1) or 0),
+        getattr(res, "return_code", None),
         out,
         bool(getattr(res, "timed_out", False)),
         test_path,
@@ -667,7 +687,7 @@ async def authored_test_exhibit(effects, goal, last_run: str = "") -> str:
     if rec.get("command"):
         parts.append(f"The framework runs it with: {rec['command']}")
     source = ""
-    for candidate in (path, f".agent/quarantine/{path.rsplit('/', 1)[-1]}"):
+    for candidate in (path, f"{QUARANTINE_DIR}/{path.rsplit('/', 1)[-1]}"):
         try:
             fc = await effects.read_file(candidate)
         except Exception:  # noqa: BLE001 - an exhibit never breaks its caller

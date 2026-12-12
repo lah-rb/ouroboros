@@ -43,7 +43,7 @@ from agent.actions.file_ops_actions import guarded_write_file
 from agent.actions.frame_actions import build_frame, splice_frame
 from agent.markdown_fence import extract_code
 from agent.llm_json import parse_llm_json
-from agent.markdown_fence import parse_file_blocks
+from agent.markdown_fence import parse_file_blocks, unwrap_fence
 from agent.models import StepInput, StepOutput
 from agent.effects.protocol import command_output
 from agent.loader import load_prompt_text
@@ -136,9 +136,7 @@ async def action_parse_contracts(step_input: StepInput) -> StepOutput:
     )
 
     declared = _declared_files(mission) if mission else []
-    declared_code = [
-        f for f in declared if "." in f and not languages.is_data(f.rsplit(".", 1)[-1])
-    ]
+    declared_code = [f for f in declared if "." in f and not languages.is_data_path(f)]
     base_updates = {
         "swarm_token_base": token_base,
         "batch_manifest": batch_manifest([], declared),
@@ -580,11 +578,7 @@ async def action_store_data_registry(step_input: StepInput) -> StepOutput:
     ctx = step_input.context
     mission = ctx.get("mission")
     declared = _declared_files(mission) if mission else []
-    data_files = {
-        _normalize_path(f)
-        for f in declared
-        if "." in f and languages.is_data(f.rsplit(".", 1)[-1])
-    }
+    data_files = {_normalize_path(f) for f in declared if languages.is_data_path(f)}
 
     parsed = parse_llm_json(str(ctx.get("inference_response", "") or ""))
     entries = parsed.get("files") if isinstance(parsed, dict) else None
@@ -1648,17 +1642,6 @@ def _content_worker_prompt(directive: str) -> str:
     return head + _CONTENT_WORKER_TAIL
 
 
-def _strip_content_fences(text: str) -> str:
-    """Drop a wrapping markdown fence if the model added one anyway."""
-    t = (text or "").strip()
-    if t.startswith("```"):
-        lines = t.splitlines()[1:]
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        t = "\n".join(lines).strip()
-    return t
-
-
 async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
     """Fan out one stateless completion per missing data-file goal.
 
@@ -1815,7 +1798,9 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
                 outcome["error"] = str(res.error)
                 break
             outcome["tokens"] += int(getattr(res, "tokens_generated", 0) or 0)
-            content = _strip_content_fences(getattr(res, "text", "") or "")
+            # The reply is the file: a fence the model wrapped it in anyway
+            # is dropped (the file's own inner fences stay).
+            content = unwrap_fence(getattr(res, "text", "") or "").strip()
             ok, detail = _parse_data_file(ext, content)
             if ok:
                 outcome["ok"] = True

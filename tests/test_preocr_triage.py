@@ -42,6 +42,18 @@ class TestTheVerdictFieldsSurviveTheWrite:
         assert "content_priority" in EXTRACTION_OWNED_FIELDS
 
 
+def _spectra_priorities():
+    from pathlib import Path
+
+    from agent.actions.charters import parse_charter_text
+
+    path = (
+        Path(__file__).resolve().parents[1] / "missions" / "charters" / "spectra.yaml"
+    )
+    cs = parse_charter_text(path.read_text(encoding="utf-8"))
+    return cs.priority_aspects(), frozenset(cs.priority_techniques)
+
+
 class TestContentBinBeatsTheSearchAspect:
     def test_a_content_bin_overrides_the_aspect_that_found_the_paper(self):
         """source_aspects says which QUERY found the paper, not what it is
@@ -50,13 +62,36 @@ class TestContentBinBeatsTheSearchAspect:
         from agent.actions.curation_actions import _aspect_priority
 
         off = {"content_bin": "off_topic", "source_aspects": ["LIBS mineral spectra"]}
-        assert _aspect_priority(off) == 1  # aspect would have said 0
+        assert _aspect_priority(off, *_spectra_priorities()) == 1  # aspect: 0
 
     def test_an_absent_bin_falls_back_to_the_aspect(self):
         from agent.actions.curation_actions import _aspect_priority
 
-        assert _aspect_priority({"source_aspects": ["LIBS mineral spectra"]}) == 0
-        assert _aspect_priority({}) == 1
+        prio = _spectra_priorities()
+        assert (
+            _aspect_priority({"source_aspects": ["LIBS mineral spectra"]}, *prio) == 0
+        )
+        assert (
+            _aspect_priority({"source_aspects": ["emission_spectroscopy"]}, *prio) == 0
+        )
+        assert _aspect_priority({"content_bin": "raman"}, *prio) == 0
+        assert _aspect_priority({}, *prio) == 1
+
+    def test_a_charter_file_that_marks_no_priority_curates_in_one_tier(self):
+        """The thin bins are the spectra charter file's, not the host code's:
+        another mission (or none) gets no spectra-specific order."""
+        from agent.actions.curation_actions import _aspect_priority
+
+        rec = {"source_aspects": ["LIBS mineral spectra"], "content_bin": "libs"}
+        assert _aspect_priority(rec, frozenset(), frozenset()) == 1
+
+    def test_the_spectra_priorities_are_the_ones_the_code_held(self):
+        aspects, techniques = _spectra_priorities()
+        assert aspects == {"libs mineral spectra", "emission_spectroscopy",
+                           "raman ftir cultural heritage", "vibrational_spectroscopy",
+                           "spectroscopy technique physics",
+                           "mineral formation and chemistry"}  # fmt: skip
+        assert techniques == {"libs", "raman", "ftir"}
 
 
 class TestOcrSelectionHonoursContentPriority:

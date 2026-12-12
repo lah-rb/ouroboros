@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import ast as stdlib_ast
 import logging
-import re
 from typing import Any
 
 from agent import languages
@@ -36,7 +35,11 @@ from agent.actions.pipeline_actions import (
     _parse_data_file,
     action_run_validation_checks_from_env,
 )
-from agent.markdown_fence import parse_file_blocks
+from agent.markdown_fence import (
+    ends_inside_fence,
+    parse_file_blocks,
+    text_outside_fences,
+)
 from agent.models import FlowMeta, StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
@@ -189,11 +192,7 @@ def batch_manifest(
 def primary_code_file(written: list[str]) -> str:
     """The first written file that is not a data file, or ""."""
     return next(
-        (
-            f
-            for f in written
-            if "." in f and not languages.is_data(f.rsplit(".", 1)[-1])
-        ),
+        (f for f in written if "." in f and not languages.is_data_path(f)),
         "",
     )
 
@@ -1232,9 +1231,7 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
     # in the manifest so a trace can tell a deliberative batch from a
     # code-dense one. Text inside ANY fence is excluded (files, and the
     # 4-backtick .md fences).
-    _defenced = re.sub(r"````.*?````", "", raw, flags=re.S)
-    _defenced = re.sub(r"```.*?```", "", _defenced, flags=re.S)
-    deliberation_chars = len(_defenced.strip())
+    deliberation_chars = len(text_outside_fences(raw).strip())
     if deliberation_chars > 200:
         logger.info(
             "🗒 batch deliberation: %d chars outside file blocks "
@@ -1250,11 +1247,9 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
     #
     # Only when the fence really is unterminated: a truncation that happened to
     # land after a closing fence has a complete last file, and discarding it
-    # would cost a regeneration for nothing. An odd count of fence lines means
-    # the final one never closed.
+    # would cost a regeneration for nothing.
     if truncated and blocks:
-        fence_lines = sum(1 for ln in raw.splitlines() if ln.lstrip().startswith("```"))
-        if fence_lines % 2 == 1:
+        if ends_inside_fence(raw):
             severed_path, _ = blocks[-1]
             blocks = blocks[:-1]
             logger.warning(
@@ -1432,9 +1427,6 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
 
     env_config = await _load_env_config(effects)
 
-    def _ext(path: str) -> str:
-        return path.rsplit(".", 1)[-1].lower() if "." in path else ""
-
     # The cross-file gates' code inputs, read ONCE: the python files the env
     # checks run on. Data-boundary (code addresses declared data paths
     # exactly), transfer-shape (producer→consumer dict-key agreement — the
@@ -1443,7 +1435,7 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
     # graph check's question whether the code names an unreachable room.
     code_sources: dict[str, str] = {}
     for f in files:
-        ext = _ext(f)
+        ext = languages.ext_of(f)
         if languages.is_data(ext) or ext not in env_config or not f.endswith(".py"):
             continue
         try:
@@ -1455,7 +1447,7 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
 
     code_by_ext: dict[str, list[str]] = {}
     for f in files:
-        ext = _ext(f)
+        ext = languages.ext_of(f)
         if languages.is_data(ext):
             try:
                 fc = await effects.read_file(f)

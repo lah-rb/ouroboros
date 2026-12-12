@@ -1,0 +1,35 @@
+# Prompt text: scraper/pdf_slice
+#
+# The pre-OCR slice plan: which PDF pages of a long document to OCR.
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: scraper/pdf_slice
+content: |2-
+  You are planning which PAGES of a long document get OCR'd for a training corpus. OCR is expensive (about 10 seconds a page), so pages the corpus will not use should not be OCR'd at all.
+
+  The corpus trains small language models to read and interpret measured spectra and diffraction data of minerals, rocks, regolith, pigments and related materials. These are its charters:
+
+  <charters>
+  {charters}
+  </charters>
+
+  It is used in two stages:
+  - Stage 1, continued pre-training on TEXT: the document's own methods, measurements and their interpretation; concise technique theory; context tied directly to the measured materials. Transfer material (the corpus's techniques on other materials, as the charters define) belongs here.
+  - Stage 2, recall of facts: DATASET-quality material only -- measured values on named samples, each labelled with quantity and unit -- such as appendices of analyses and tables of measurements.
+
+  Cut (do not OCR): front matter (title pages, acknowledgements, lists of figures/tables/abbreviations, the table of contents itself, a second-language abstract when the main one is kept); reference lists; generic introductions and literature reviews that are not technique exposition; history, policy, economics; chapters on subjects outside every charter; another author's work bound into a collection.
+  {mode_note}
+  The document is "{title}", {pages} pages. You get its opening pages, its table of contents when one was found, and a PAGE MAP: one line per PDF page with its size in characters, how many table and figure references it holds, its first 160 characters and any heading-like lines. Page numbers are PDF page numbers (1 = the first page of the file), which can differ from the printed page numbers in the table of contents: use the page map's headings to place each chapter.
+
+  Decide:
+  - "verdict": "cut" (some pages are corpus material: keep only those), "deny" (nothing is), "unsure" (cannot tell; then keep generously).
+  - "keep_pages": the PDF page ranges to OCR for stage 1, as [first, last] pairs, inclusive.
+  - "dataset_pages": the PDF page ranges to OCR for stage 2 (appendices of measurements, large data tables).
+  - "notes": one or two sentences on what you kept and why.
+
+  A range that starts or ends inside a chapter is fine; when a chapter boundary is uncertain, keep the page on either side. Answer with ONE JSON object and nothing else:
+  {{"verdict": "...", "keep_pages": [[a, b], ...], "dataset_pages": [[a, b], ...], "notes": "..."}}
+
+  <document>
+  {packet}
+  </document>

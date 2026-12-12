@@ -67,6 +67,19 @@ def add_fleet_parser(mission_sub, wd: argparse.ArgumentParser) -> None:
     )
     fs_adm.add_argument("host")
     fs_adm.add_argument("mode", choices=ADMISSION)
+    from agent.roles import ROLE_DEFAULTS
+
+    fs_role = _leaf(
+        fleet_sub.add_parser(
+            "set-role",
+            parents=[fleet_wd],
+            help="Set KEY of ROLE (the non-lane work: agent/roles.py) to VALUE",
+        ),
+        fleet_handler,
+    )
+    fs_role.add_argument("role", choices=sorted(ROLE_DEFAULTS))
+    fs_role.add_argument("key")
+    fs_role.add_argument("value")
     fs_eta = _leaf(
         fleet_sub.add_parser(
             "eta",
@@ -131,6 +144,10 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
                 f"  {name:8} model={h.get('model', '-'):28} admission={h.get('admission', 'none')}"
             )
         print("  lanes: " + _json.dumps(fleet.get("lanes") or {}))
+        from agent.roles import ROLE_DEFAULTS, role
+
+        for name in ROLE_DEFAULTS:
+            print(f"  role {name}: " + _json.dumps(role(name, fleet)))
         print("  running now: " + ", ".join(ln.name for ln in plan.lanes))
         for w in plan.warnings:
             print(f"  note: {w}")
@@ -147,6 +164,8 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
         patch = {"op": "set_model", "host": args.host, "model": args.model}
     elif action == "set-admission":
         patch = {"op": "set_admission", "host": args.host, "admission": args.mode}
+    elif action == "set-role":
+        patch = _role_patch(args)
     elif action == "balancer":
         patch = _balancer_patch(args, pm, fleet)
         if patch is None:
@@ -170,6 +189,21 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
     )
 
 
+def _role_patch(args: argparse.Namespace) -> dict:
+    """The `set_role` patch for `mission fleet set-role ROLE KEY VALUE` (an
+    int-valued key takes an int)."""
+    from agent.roles import ROLE_DEFAULTS
+
+    value: object = args.value
+    if isinstance(ROLE_DEFAULTS[args.role].get(args.key), int):
+        try:
+            value = int(args.value)
+        except ValueError:
+            print(f"{args.role}.{args.key} takes a whole number")
+            sys.exit(2)
+    return {"op": "set_role", "role": args.role, "set": {args.key: value}}
+
+
 def _fleet_eta(args: argparse.Namespace, pm, mission, fleet: dict) -> None:
     """`mission fleet eta`: hours left by the balancer's estimate -- the last
     cycle's projection (aged by the time since), or a fresh one (--fresh)."""
@@ -182,6 +216,7 @@ def _fleet_eta(args: argparse.Namespace, pm, mission, fleet: dict) -> None:
         BALANCER_STATE,
         RateBook,
         eta_report,
+        fleet_priors,
         explain,
         format_eta,
         measure_queues,
@@ -199,9 +234,9 @@ def _fleet_eta(args: argparse.Namespace, pm, mission, fleet: dict) -> None:
 
         try:
             with open(_os.path.join(root, BALANCER_STATE)) as fh:
-                rates = RateBook(_json.load(fh).get("rates"))
+                rates = RateBook(_json.load(fh).get("rates"), fleet_priors(fleet))
         except (OSError, ValueError):
-            rates = RateBook()
+            rates = RateBook(priors=fleet_priors(fleet))
         raw = _asyncio.run(measure_queues(LocalEffects(root), fleet))
         row = explain(fleet, raw, rates, disabled=disabled_lanes())
         row["at"] = _time.time()

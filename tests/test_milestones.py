@@ -303,3 +303,25 @@ def test_intake_tools_refuse_while_held(tmp_path, monkeypatch, capsys):
     )
     assert MS.intake_hold(str(tmp_path))["at"] == "x"
     assert MS.intake_hold(str(tmp_path / "nowhere")) is None
+
+
+def test_controller_notes_carry_the_controller_flow_name():
+    """The label on the controller's notes is its flow's name, as the flow set declares it."""
+    from agent.flow_sets import get_flow_set
+    from agent.milestones import CONTROLLER_NOTE_LABEL
+
+    assert CONTROLLER_NOTE_LABEL == get_flow_set("scraper_v3").entry_flow
+
+
+@pytest.mark.asyncio
+async def test_a_milestone_note_is_labelled_with_the_controller_flow():
+    from agent import milestones
+
+    seen = []
+
+    class Fx:
+        async def push_note(self, **kw):
+            seen.append(kw)
+
+    await milestones._note(Fx(), "Milestones met")
+    assert seen[0]["source_flow"] == "research_control_v3"

@@ -24,7 +24,7 @@ HOW IT FITS -- the translation precedent ("packs must be English"):
     trusted, is booked at once (no_tables / skipped) -- the gate never
     strands a paper.
   * The pack reads the doc with the applied corrections overlaid
-    (curation_actions._raw_curator_doc). The OCR markdown is never edited.
+    (curate_doc.raw_curator_doc). The OCR markdown is never edited.
     The missed-window repair reads the doc WITHOUT the overlay, so it stays
     consistent with the windows already booked.
 
@@ -54,7 +54,8 @@ from datetime import datetime, timezone
 from agent import ocr_loops
 from agent.ocr_loops import PAGE_SEP
 from agent import table_triage as tt
-from agent.actions.drain_lane import drain_budget, outcomes_out, workspace_dir
+from agent.actions.drain_lane import outcomes_out, workspace_dir
+from agent.knobs import knob
 from agent.databank import (
     CHAPTER_CUT_DIR,
     append_records,
@@ -87,7 +88,7 @@ _TRIAGE_CLAIMS: set[str] = set()
 
 
 def table_triage_enabled() -> bool:
-    if os.environ.get("OUROBOROS_TABLE_TRIAGE", "1").strip() == "0":
+    if not knob("OUROBOROS_TABLE_TRIAGE"):
         return False
     from agent.scheduler.fleet import disabled_lanes
 
@@ -273,9 +274,9 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
     stamp = datetime.now(timezone.utc).isoformat()
     model = ""
     try:
-        from agent.actions.curation_actions import _provenance_model
+        from agent.actions.curate_doc import provenance_model
 
-        model = _provenance_model(effects)
+        model = provenance_model(effects)
     except Exception:  # noqa: BLE001 -- provenance is a label, not a gate
         pass
     md_path, md = await pack_markdown(effects, paper_key)
@@ -447,7 +448,7 @@ async def action_table_triage_drain_batch(step_input):
             effects,
             key,
             databank.get(key) or {},
-            drain_budget("OUROBOROS_TABLE_TRIAGE_TABLES", 4, floor=1),
+            knob("OUROBOROS_TABLE_TRIAGE_TABLES"),
         )
     except Exception:  # noqa: BLE001 -- a code fault must not book anything
         logger.exception("table triage errored on %s", key)
@@ -455,4 +456,5 @@ async def action_table_triage_drain_batch(step_input):
     finally:
         _TRIAGE_CLAIMS.discard(key)
     logger.info("table triage: %s -> %s", key, res.get("outcome"))
-    return _out([res])
+    # the balancer's unit: tables read this round
+    return _out([res], work_units=int(res.get("read") or 0))

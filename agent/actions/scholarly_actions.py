@@ -28,7 +28,13 @@ for a ``paper_key`` wins (append-only updates). Record contract:
       "referenced_works": [str],    # OpenAlex ids — snowball fuel
       "language": str,              # OpenAlex code ("en", "zh", ...)
       "license": str,               # best-OA license ("cc-by", ...)
-      "failure_reason": str, "updated_at": iso8601
+      "failure_reason": str, "updated_at": iso8601,
+      # The typed facts of the record's last failed fetch (fetch_failure_fields),
+      # cleared when a fetch succeeds; classify_failure reads them.
+      "http_status": int | None,    # None: no response (DNS, TLS, connection)
+      "http_content_type": str,     # the response's Content-Type header
+      "http_refused": str           # a DownloadRefusal value: why a 200's body
+                                    # was refused; "" when none was
     }
 
 Closed papers are CATALOGED, not dropped — access_status="closed" is an
@@ -40,10 +46,8 @@ edges) is written by the research gate's finalize_crosslinks.
 from __future__ import annotations
 
 import asyncio
-import functools
 import json
 import logging
-import os
 import re
 from typing import Any
 
@@ -54,9 +58,12 @@ from agent.acquisition_routes import (
     pending_new_leads,
     identity_bad,
 )
-from agent.actions.drain_lane import drain_budget, env_float
+from agent.credentials import contact_email, core_key, s2_key
+from agent.effects.protocol import DownloadRefusal
+from agent.knobs import knob
 from agent.databank import (
     DATABANK_PATH,
+    NO_FETCH_FAILURE,
     _read_jsonl_records,
     append_records,
     append_text,
@@ -64,16 +71,7 @@ from agent.databank import (
     read_databank,
 )
 from agent.models import StepInput, StepOutput
-
-# TEMPORARY re-exports: tools/ and dev/ scripts still import the databank's
-# names from here (these three, and the ones imported above for this module's
-# own use). They belong to agent/databank.py; once every importer reads them
-# from there, this block goes.
-from agent.databank import (  # noqa: E402,F401
-    EXTRACTION_OWNED_FIELDS,
-    EXTRACTION_PATH,
-    append_extraction_records,
-)
+from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
@@ -85,12 +83,6 @@ QUERY_LEDGER_PATH = "databank/search_queries.jsonl"
 PDF_DIR = "pdfs"
 RELEVANCE_TIERS = ("exact", "close", "adjacent")
 MAX_REFERENCE_DOIS = 200
-# Papers per catalog dispatch. Raised 5 -> 8 with the acquire tag lane
-# (2026-08-15): tagging streams in sub-batches on open seats instead of one
-# monolithic post-acquire turn, so the dispatch size is an acquisition
-# fan-out knob now, not a tag-quality one. The research gate's grounding
-# check monitors tag quality independently.
-CATALOG_BATCH_SIZE = int(os.environ.get("OUROBOROS_CATALOG_BATCH", "8"))
 
 # Publisher hosts MEASURED to refuse a polite crawler: skipped when harvesting
 # alternate locations and when re-checking stored links. Derived from the one
@@ -99,45 +91,79 @@ CATALOG_BATCH_SIZE = int(os.environ.get("OUROBOROS_CATALOG_BATCH", "8"))
 WALLED_HOSTS = crawler_walled_hosts()
 
 
-def classify_failure(failure_reason: str) -> str:
-    """Which KIND of acquisition failure this was.
+def fetch_failure_fields(
+    status: int, content_type: str, refused: DownloadRefusal | None
+) -> dict:
+    """The typed facts a failed fetch books beside `failure_reason`: the
+    response's HTTP status (the effects report 0 when no response arrived,
+    booked as None), its Content-Type header, and which of http_download's
+    body checks refused a 200 (`http_refused`: the DownloadRefusal's value,
+    "" when none did)."""
+    return {
+        "http_status": status or None,
+        "http_content_type": content_type or "",
+        "http_refused": refused.value if refused else "",
+    }
+
+
+#: The bucket of a 200 whose body http_download refused, by its refusal.
+_REFUSAL_BUCKET = {
+    DownloadRefusal.HTML: "landing_page",
+    DownloadRefusal.NOT_PDF: "wrong_asset",
+    DownloadRefusal.TRUNCATED: "truncated",
+    DownloadRefusal.OVERSIZE: "oversize",
+}
+
+
+def classify_failure(rec: dict) -> str:
+    """Which KIND of acquisition failure the record's last failed fetch was,
+    read from its typed facts (`http_status`, `http_refused`).
 
     `access_status: oa_unresolved` lumps together populations that need
-    opposite responses, and the difference is already in `failure_reason` —
-    it simply had no name. Measured over 485 unresolved records on
-    2026-08-13:
+    opposite responses. Measured over 485 unresolved records on 2026-08-13
+    (wrong_asset, truncated and oversize were then one 2% bucket):
 
       hard_wall     51%  403 WAF. Nothing client-side moves it.
-      landing_page  41%  the fetch SUCCEEDED; we got a real page and failed
-                         to find the PDF link on it. Tractable.
+      landing_page  41%  a 200 served as text/html: the fetch SUCCEEDED; we
+                         got a real page and failed to find the PDF link on it.
+                         Tractable.
       async_pending  2%  202, publisher still preparing the file.
-      wrong_asset    2%  we followed a link to a figure, not the paper.
+      wrong_asset        a 200 whose body is not a PDF (e.g. a figure).
+      truncated          a 200 whose PDF ended without its %%EOF trailer: the
+                         transfer was cut.
+      oversize           a 200 whose body ran past the download's size cap.
       gone           1%  404.
 
-    Order matters: 403 wins over everything, because a walled response is
-    also served as text/html and would otherwise land in landing_page.
-
-    Defined HERE, next to the code that writes failure_reason, so the string
-    and its meaning cannot drift apart; tools/oa_triage.py imports it.
+    Anything else (another status, a 200 the download did not refuse, or no
+    response at all) is "other". A walled response is also served as
+    text/html, so the status decides first. A stored refusal outside
+    DownloadRefusal raises.
     """
-    f = (failure_reason or "").lower()
-    if "403" in f:
+    status = rec.get("http_status")
+    if status == 403:
         return "hard_wall"
-    if "text/html" in f:
-        return "landing_page"
-    if "not a pdf" in f or "magic" in f:
-        return "wrong_asset"
-    if "202" in f:
+    if status == 202:
         return "async_pending"
-    if "404" in f:
+    if status == 404:
         return "gone"
+    if status == 200:
+        refused = rec.get("http_refused") or ""
+        return _REFUSAL_BUCKET[DownloadRefusal(refused)] if refused else "other"
     return "other"
 
 
 # Buckets a re-attempt can actually help, best-yield first. Measured on plain
 # re-fetch with our own production headers: landing_page 35% (7/20, Springer
-# 6/6), hard_wall 5% (1/20).
-RETRYABLE_BUCKETS = ("landing_page", "wrong_asset", "async_pending", "other")
+# 6/6), hard_wall 5% (1/20). A cut transfer is the server's and a re-fetch
+# can complete it. Not "oversize": the download's size cap is fixed, so a
+# re-fetch refuses the same body again.
+RETRYABLE_BUCKETS = (
+    "landing_page",
+    "truncated",
+    "wrong_asset",
+    "async_pending",
+    "other",
+)
 
 
 # Days before a failed OA location is worth trying again.
@@ -159,8 +185,6 @@ RETRYABLE_BUCKETS = ("landing_page", "wrong_asset", "async_pending", "other")
 # It is still not IMMEDIATE retry, which was separately measured to yield
 # nothing — the floor exists so a URL that just failed is not hammered inside
 # the same run.
-_RETRY_AFTER_DAYS_DEFAULT = 1.0
-
 # After this many failed re-arms a record stops being offered a slot at all.
 # 4 spans 1 + 2 + 4 + 8 = 15 days of patience under the default base, which is
 # well past any transient block we have measured.
@@ -179,7 +203,7 @@ def retry_after_days() -> float:
 
     0 disables the lane.
     """
-    return env_float("OUROBOROS_OA_RETRY_AFTER_DAYS", _RETRY_AFTER_DAYS_DEFAULT)
+    return knob("OUROBOROS_OA_RETRY_AFTER_DAYS")
 
 
 def retry_backoff_days(attempts: int) -> float:
@@ -242,7 +266,7 @@ def _skip_hopeless() -> bool:
     again. The safe half of this optimisation — ordering OA-likely records
     first — is always on and lives in the sweep selector.
     """
-    return os.environ.get("OUROBOROS_SKIP_HOPELESS_UNPAYWALL", "") == "1"
+    return knob("OUROBOROS_SKIP_HOPELESS_UNPAYWALL")
 
 
 def _openalex_found_nothing(rec: dict) -> bool:
@@ -269,7 +293,7 @@ def is_stale_retry_candidate(rec: dict) -> bool:
     horizon = retry_after_days()
     if horizon <= 0:
         return False
-    if classify_failure(rec.get("failure_reason", "")) not in RETRYABLE_BUCKETS:
+    if classify_failure(rec) not in RETRYABLE_BUCKETS:
         return False  # hard_wall 5%, gone 0% — not worth a slot
     # HOST OVER BUCKET. The first live batch re-armed six landing_page records
     # and recovered ZERO, because bucket-only ordering happened to draw six
@@ -308,7 +332,6 @@ _HTTP_STATE_KEY = "scraper_http_state"
 #
 # Default is now UNLIMITED. Set OUROBOROS_SCRAPER_HTTP_BUDGET to a positive
 # integer for development runs where a hard stop is wanted.
-_DEFAULT_REQUEST_BUDGET = 0  # 0 = unlimited
 
 # When a budget IS set, keep this share of it for acquisition. Reference
 # expansion is a nice-to-have that produces no dataset on its own; PDFs
@@ -319,7 +342,13 @@ _ACQUISITION_RESERVE = 0.60
 
 def _request_budget() -> int:
     """Total-request cap for this mission; 0 means unlimited."""
-    return drain_budget("OUROBOROS_SCRAPER_HTTP_BUDGET", _DEFAULT_REQUEST_BUDGET)
+    return knob("OUROBOROS_SCRAPER_HTTP_BUDGET")
+
+
+#: polite_request's `budget` for a caller that is not the mission (a host
+#: tool's run, which may make thousands of calls): no total cap. The pacer
+#: spaces its requests all the same.
+NO_REQUEST_BUDGET = 0
 
 
 _DEFAULT_MIN_INTERVAL = 2.0
@@ -366,40 +395,9 @@ def _pacer():
     return _pacer_singleton
 
 
-def _contact_email() -> str:
-    """Contact email for polite-pool params (OpenAlex mailto, Unpaywall).
-
-    Set OUROBOROS_CONTACT_EMAIL; the fallback is detectable as a default
-    so operators notice it in API logs rather than silently impersonating
-    nobody.
-    """
-    return os.environ.get("OUROBOROS_CONTACT_EMAIL", "ouroboros-agent@invalid.local")
-
-
-@functools.cache
-def _api_key(env: str, key_file: str) -> str:
-    """An API key: the env var, else the key file, else ''; resolved once per
-    process. The key file keeps the credential out of shell history and
-    harness scripts — the env var still wins when both are set."""
-    key = os.environ.get(env, "").strip()
-    if not key:
-        try:
-            # Sanctioned raw read: host-level API-key file OUTSIDE the workspace
-            # root — the workspace-scoped effects seam cannot reach it by design.
-            key = open(os.path.expanduser(key_file)).read().strip()
-        except OSError:
-            key = ""
-    return key
-
-
 def _s2_key() -> str:
-    """Semantic Scholar API key: SEMANTIC_SCHOLAR_API_KEY, else ~/.s2_key, else ''.
-
-    The unauthenticated shared pool 429s under contention (31 bounces in
-    three discovery cycles, live); a key moves requests to a dedicated
-    quota.
-    """
-    return _api_key("SEMANTIC_SCHOLAR_API_KEY", "~/.s2_key")
+    """Semantic Scholar API key (agent/credentials.py)."""
+    return s2_key()
 
 
 def _s2_headers() -> dict | None:
@@ -409,8 +407,8 @@ def _s2_headers() -> dict | None:
 
 
 def _core_key() -> str:
-    """CORE API key: OUROBOROS_CORE_API_KEY, else ~/.coreacuk_key, else ''."""
-    return _api_key("OUROBOROS_CORE_API_KEY", "~/.coreacuk_key")
+    """CORE API key (agent/credentials.py)."""
+    return core_key()
 
 
 def _core_headers() -> dict | None:
@@ -428,17 +426,22 @@ async def polite_request(
     headers: dict | None = None,
     json_body=None,
     timeout: float = 30.0,
+    budget: int | None = None,
 ):
-    """http_request with per-host min-interval + mission budget.
+    """http_request through the process's per-host pacer (_pacer: the slot
+    is reserved before the request; one retry on a 429, honouring
+    Retry-After and widening the host's interval).
 
-    State (effects.read_state/write_state, key ``scraper_http_state``):
-    ``{"hosts": {host: {"last_ts": epoch}}, "total_requests": int}``.
-    Budget exhaustion returns a status=0 HttpResult-shaped failure
-    rather than raising — callers treat it like any transport error.
+    `budget` caps the requests this process makes in all: None (the
+    mission's lanes) reads OUROBOROS_SCRAPER_HTTP_BUDGET; a host tool passes
+    its own, NO_REQUEST_BUDGET for none. Once spent, a call returns a
+    status=0 HttpResult rather than raising — callers treat it like any
+    transport error.
     """
     from agent.effects.protocol import HttpResult
 
-    budget = _request_budget()
+    if budget is None:
+        budget = _request_budget()
     if budget and _pacer().total_requests() >= budget:
         logger.warning(
             "Scraper HTTP budget exhausted (%d requests)", _pacer().total_requests()
@@ -478,6 +481,29 @@ async def polite_request(
             timeout=timeout,
         )
     if result.status and result.status != 429:
+        await _pacer().note_ok(url)
+    return result
+
+
+async def polite_download(
+    effects: Any,
+    url: str,
+    path: str,
+    *,
+    headers: dict | None = None,
+    timeout: float = 120.0,
+    max_bytes: int = 50_000_000,
+):
+    """http_download through polite_request's per-host pacer: the slot is
+    reserved before the request, a 429 widens the host's interval (no retry:
+    the caller decides), any other answer decays it. No request budget."""
+    await _pacer().reserve(url)
+    result = await effects.http_download(
+        url, path, headers=headers, timeout=timeout, max_bytes=max_bytes
+    )
+    if result.status == 429:
+        await _pacer().note_throttled(url, None)
+    elif result.status:
         await _pacer().note_ok(url)
     return result
 
@@ -635,7 +661,7 @@ async def _alt_host_urls(effects: Any, doi: str, rec: dict) -> list:
             effects,
             "GET",
             f"{_OPENALEX_BASE}/works/doi:{doi}",
-            params={"mailto": _contact_email(), "select": "locations"},
+            params={"mailto": contact_email(), "select": "locations"},
         )
         if oa.status == 200 and isinstance(oa.json_data, dict):
             for loc in oa.json_data.get("locations") or []:
@@ -945,7 +971,7 @@ async def action_scholarly_search(step_input: StepInput) -> StepOutput:
                     "search": query,
                     "per-page": max_per_query,
                     "select": _OPENALEX_SELECT,
-                    "mailto": _contact_email(),
+                    "mailto": contact_email(),
                     **({"filter": ",".join(filters)} if filters else {}),
                 },
             )
@@ -1106,12 +1132,7 @@ _REVIEW_DENIAL_RE = re.compile(
 
 
 def mine_reviews_enabled() -> bool:
-    return os.environ.get("OUROBOROS_BIBLIO_MINE_REVIEWS", "").strip() not in (
-        "",
-        "0",
-        "false",
-        "no",
-    )
+    return knob("OUROBOROS_BIBLIO_MINE_REVIEWS")
 
 
 def is_review_denial(record: dict) -> bool:
@@ -1145,11 +1166,10 @@ async def action_mine_bibliographies(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     try:
         budget = int(
-            step_input.params.get("budget")
-            or drain_budget("OUROBOROS_BIBLIO_MINE_PAPERS", 10)
+            step_input.params.get("budget") or knob("OUROBOROS_BIBLIO_MINE_PAPERS")
         )
     except ValueError:
-        budget = 10
+        budget = knob("OUROBOROS_BIBLIO_MINE_PAPERS")
     if budget <= 0:
         return StepOutput(
             result={"mined": 0, "reason": "disabled"},
@@ -1249,14 +1269,12 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     min_cites = int(
-        step_input.params.get("min_citations")
-        or os.environ.get("OUROBOROS_BIBLIO_MIN_CITES", "2")
+        step_input.params.get("min_citations") or knob("OUROBOROS_BIBLIO_MIN_CITES")
     )
     per_round = int(
-        step_input.params.get("per_round")
-        or os.environ.get("OUROBOROS_BIBLIO_PER_ROUND", "40")
+        step_input.params.get("per_round") or knob("OUROBOROS_BIBLIO_PER_ROUND")
     )
-    cap_total = int(os.environ.get("OUROBOROS_BIBLIO_MAX_CANDIDATES", "2000"))
+    cap_total = knob("OUROBOROS_BIBLIO_MAX_CANDIDATES")
 
     def _decline(reason: str) -> StepOutput:
         summary = {"promoted": 0, "reason": reason}
@@ -1274,8 +1292,8 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
         return _decline(
             f"cap reached ({already}/{cap_total}) — awaiting stop-criteria ruling"
         )
-    have_dois = {
-        str(r.get("doi") or "").lower() for r in databank.values() if r.get("doi")
+    have_dois = {duplicates.normalized_doi(r.get("doi")) for r in databank.values()} - {
+        ""
     }
     # REVIEW CITATIONS ARE COUNTED SEPARATELY, and the bar for them is a
     # LIVE POLICY QUESTION — measure before trusting a default.
@@ -1299,7 +1317,7 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
     # (the accepted-paper bar, no stricter) is the conservative default.
     review_min = int(
         step_input.params.get("review_min_citations")
-        or os.environ.get("OUROBOROS_BIBLIO_REVIEW_MIN_CITES", "2")
+        or knob("OUROBOROS_BIBLIO_REVIEW_MIN_CITES")
     )
     counts: dict[str, int] = {}
     review_counts: dict[str, int] = {}
@@ -1315,8 +1333,8 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
             if isinstance(t, dict) and t.get("relevance") in ("exact", "close")
         ]
         for doi in r.get("reference_dois") or []:
-            d = str(doi).lower()
-            if d in have_dois:
+            d = duplicates.normalized_doi(doi)
+            if not d or d in have_dois:
                 continue
             if accepted:
                 counts[d] = counts.get(d, 0) + 1
@@ -1351,17 +1369,17 @@ async def action_biblio_snowball(step_input: StepInput) -> StepOutput:
                 "filter": "doi:" + "|".join(chunk),
                 "per-page": _BIBLIO_BATCH,
                 "select": _OPENALEX_SELECT,
-                "mailto": _contact_email(),
+                "mailto": contact_email(),
             },
         )
         if resp.status != 200 or not isinstance(resp.json_data, dict):
             continue
         for work in resp.json_data.get("results") or []:
-            d = str((work.get("doi") or "")).replace("https://doi.org/", "").lower()
+            d = duplicates.normalized_doi(work.get("doi"))
             asp = aspects.get(d) or []
             top = max(set(asp), key=asp.count) if asp else ""
             rec = _normalize_openalex(work, top)
-            if rec.get("doi") and rec["doi"].lower() in have_dois:
+            if duplicates.normalized_doi(rec.get("doi")) in have_dois:
                 continue
             rec["discovery_method"] = "biblio_snowball"
             rec["cited_by_accepted"] = counts.get(d, 0)
@@ -1449,11 +1467,10 @@ _BIBLIO_BATCH = 40  # OR-filter length; 50 is fine for ids, 40 is safe for DOIs
 async def action_enrich_paper_metadata(step_input: StepInput) -> StepOutput:
     """Fill page extent and license for retrieved papers that lack them.
 
-    WHY THIS IS IN THE FLOW and not only in tools/backfill_biblio.py: 41% of
-    acquired papers carry NO openalex_id — they reached us through S2 or CORE —
-    so `_normalize_openalex` can never supply these fields for them however
-    recent they are. Not a migration that shrinks to zero; a permanent gap for
-    four papers in ten. The tool remains, for records already on disk.
+    WHY THIS IS IN THE FLOW: 41% of acquired papers carry NO openalex_id —
+    they reached us through S2 or CORE — so `_normalize_openalex` can never
+    supply these fields for them however recent they are. Not a migration
+    that shrinks to zero; a permanent gap for four papers in ten.
 
     TWO FIELDS, ONE CALL. Both come from the same OpenAlex work and both have
     the same hole: measured on the live corpus, 128 of 270 curator-eligible
@@ -1497,11 +1514,11 @@ async def action_enrich_paper_metadata(step_input: StepInput) -> StepOutput:
             context_updates={"catalog_batch": batch},
         )
 
-    by_doi = {str(r["doi"]).lower(): r for r in todo if r.get("doi")}
+    by_doi = {d: r for r in todo if (d := duplicates.normalized_doi(r.get("doi")))}
     by_id = {
         str(r["openalex_id"]).rsplit("/", 1)[-1]: r
         for r in todo
-        if not r.get("doi") and r.get("openalex_id")
+        if not duplicates.normalized_doi(r.get("doi")) and r.get("openalex_id")
     }
     enriched = 0
 
@@ -1515,7 +1532,7 @@ async def action_enrich_paper_metadata(step_input: StepInput) -> StepOutput:
                 "filter": filter_value,
                 "select": "id,doi,biblio,best_oa_location",
                 "per-page": _BIBLIO_BATCH,
-                "mailto": _contact_email(),
+                "mailto": contact_email(),
             },
         )
         if resp.status != 200 or not isinstance(resp.json_data, dict):
@@ -1543,7 +1560,7 @@ async def action_enrich_paper_metadata(step_input: StepInput) -> StepOutput:
         await _apply(
             "doi:" + "|".join(chunk),
             by_doi,
-            lambda w: str(w.get("doi") or "").lower().split("doi.org/")[-1],
+            lambda w: duplicates.normalized_doi(w.get("doi")),
         )
     for i in range(0, len(by_id), _BIBLIO_BATCH):
         chunk = list(by_id)[i : i + _BIBLIO_BATCH]
@@ -1589,8 +1606,8 @@ async def action_snowball_expand(step_input: StepInput) -> StepOutput:
 
     databank = await read_databank(effects)
     have_dois = {
-        str(rec.get("doi") or "").lower() for rec in databank.values() if rec.get("doi")
-    }
+        duplicates.normalized_doi(rec.get("doi")) for rec in databank.values()
+    } - {""}
     have_works = {
         str(rec.get("openalex_id") or "")
         for rec in databank.values()
@@ -1630,14 +1647,14 @@ async def action_snowball_expand(step_input: StepInput) -> StepOutput:
                 "filter": "openalex_id:" + "|".join(chunk),
                 "per-page": _SNOWBALL_BATCH,
                 "select": _OPENALEX_SELECT,
-                "mailto": _contact_email(),
+                "mailto": contact_email(),
             },
         )
         if resp.status == 200 and isinstance(resp.json_data, dict):
             for work in resp.json_data.get("results") or []:
                 rec = _normalize_openalex(work, aspect_name)
                 # A reference already held under a different id is not new.
-                if rec.get("doi") and rec["doi"].lower() in have_dois:
+                if duplicates.normalized_doi(rec.get("doi")) in have_dois:
                     continue
                 found.append(rec)
         else:
@@ -1839,7 +1856,7 @@ async def action_resolve_oa_pdf(step_input: StepInput) -> StepOutput:
             logger.info(
                 "OA re-arm: %s (%s, attempt %d/%d, last tried %s, next in %s)",
                 rec.get("paper_key", "?"),
-                classify_failure(rec.get("failure_reason", "")),
+                classify_failure(rec),
                 attempts,
                 _MAX_OA_RETRIES,
                 rec.get("updated_at", "?"),
@@ -1873,7 +1890,7 @@ async def action_resolve_oa_pdf(step_input: StepInput) -> StepOutput:
                     effects,
                     "GET",
                     f"https://api.unpaywall.org/v2/{doi}",
-                    params={"email": _contact_email()},
+                    params={"email": contact_email()},
                 )
                 if up.status == 200 and isinstance(up.json_data, dict):
                     best = up.json_data.get("best_oa_location") or {}
@@ -1968,7 +1985,7 @@ async def action_download_papers(step_input: StepInput) -> StepOutput:
         # Walk the locations until one yields a PDF. The publisher copy
         # leads and is usually blocked by bot management; the repository
         # copies behind it are what actually land.
-        last_error = ""
+        last_fail = None
         for url in candidates:
             dl = await effects.http_download(url, path)
             attempted.append(url)
@@ -1977,18 +1994,22 @@ async def action_download_papers(step_input: StepInput) -> StepOutput:
                 rec["oa_pdf_url"] = url
                 rec["status"] = "acquired"
                 rec["failure_reason"] = ""
+                rec.update(NO_FETCH_FAILURE)
                 break
-            last_error = str(dl.error or f"HTTP {dl.status}")
+            last_fail = dl
         rec["oa_attempted"] = attempted
         if rec.get("pdf_path"):
             downloaded += 1
         else:
             rec["access_status"] = "oa_unresolved"
-            rec["failure_reason"] = (
-                f"{last_error} (tried {len(attempted)} location(s))"
-                if last_error
-                else rec.get("failure_reason", "")
-            )
+            if last_fail is not None:
+                why = last_fail.error or f"HTTP {last_fail.status}"
+                rec["failure_reason"] = f"{why} (tried {len(attempted)} location(s))"
+                rec.update(
+                    fetch_failure_fields(
+                        last_fail.status, last_fail.content_type, last_fail.refused
+                    )
+                )
             failed += 1
     return StepOutput(
         result={"downloaded": downloaded, "failed": failed},
@@ -2137,7 +2158,7 @@ async def _core_fulltext_urls(effects: Any, doi: str) -> list[str]:
 
 
 def _repass_days() -> float:
-    return env_float("OUROBOROS_OA_REPASS_DAYS", 30.0)
+    return knob("OUROBOROS_OA_REPASS_DAYS")
 
 
 def recovery_repass_due(rec: dict) -> bool:
@@ -2212,6 +2233,7 @@ async def _recover_one(effects: Any, rec: dict, *, recheck_stored: bool = False)
             rec["oa_pdf_url"] = u
             rec["access_status"] = "oa_pdf"
             rec["failure_reason"] = ""
+            rec.update(NO_FETCH_FAILURE)
             outcome = {"paper_key": key, "via": how}
             break
     # Book PER RECORD: a recovered PDF must survive whatever stops the round,
@@ -2241,13 +2263,13 @@ async def _try_new_locations(effects: Any, rec: dict):
     path = f"{PDF_DIR}/{key}.pdf"
     outcome = None
     leads = _new_locations(rec)
-    last_error = ""
+    last_fail = None
     for u in leads:
         tries = [("new", u)]
         dl = await effects.http_download(u, path)
         attempted.append(u)
         if not dl.success:
-            last_error = str(dl.error or f"HTTP {dl.status}")
+            last_fail = dl
             page = await polite_request(effects, "GET", u)
             if page is not None and page.status == 200 and page.text:
                 meta = _meta_pdf_url(page.text, u)
@@ -2256,20 +2278,27 @@ async def _try_new_locations(effects: Any, rec: dict):
                     dl = await effects.http_download(meta, path)
                     attempted.append(meta)
                     if not dl.success:
-                        last_error = str(dl.error or f"HTTP {dl.status}")
+                        last_fail = dl
         if dl.success:
             how, got = tries[-1]
             rec["pdf_path"] = path
             rec["oa_pdf_url"] = got
             rec["access_status"] = "oa_pdf"
             rec["failure_reason"] = ""
+            rec.update(NO_FETCH_FAILURE)
             outcome = {"paper_key": key, "via": how}
             break
-    if outcome is None and leads and last_error:
+    if outcome is None and last_fail is not None:
         # THE REASON THE LEADS FAILED, in the download's own form (2026-10-09):
         # a booked lead's "not yet tried" otherwise outlived the attempt, and
-        # the intake's fetch-odds model reads failure_reason's class.
-        rec["failure_reason"] = f"{last_error} (tried {len(leads)} new lead(s))"
+        # the intake's fetch-odds model reads the failure's class.
+        why = last_fail.error or f"HTTP {last_fail.status}"
+        rec["failure_reason"] = f"{why} (tried {len(leads)} new lead(s))"
+        rec.update(
+            fetch_failure_fields(
+                last_fail.status, last_fail.content_type, last_fail.refused
+            )
+        )
     await append_records(effects, [rec])
     return outcome
 
@@ -2334,11 +2363,10 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     try:
         budget = int(
-            step_input.params.get("budget")
-            or drain_budget("OUROBOROS_OA_RECOVER_PAPERS", 6)
+            step_input.params.get("budget") or knob("OUROBOROS_OA_RECOVER_PAPERS")
         )
     except ValueError:
-        budget = 6
+        budget = knob("OUROBOROS_OA_RECOVER_PAPERS")
 
     def _decline(reason: str) -> StepOutput:
         summary = {"attempted": 0, "recovered": 0, "reason": reason}
@@ -2366,7 +2394,7 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
             ),
             r.get("paper_key", ""),
         ),
-    )[: drain_budget("OUROBOROS_OA_NEW_LOCATIONS", 6)]
+    )[: knob("OUROBOROS_OA_NEW_LOCATIONS")]
     taken = {r.get("paper_key") for r in fresh_leads}
     pend = [
         r
@@ -2393,10 +2421,10 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
             if is_stale_retry_candidate(r) and r.get("paper_key") not in taken
         ),
         key=lambda r: (
-            RETRYABLE_BUCKETS.index(classify_failure(r.get("failure_reason", ""))),
+            RETRYABLE_BUCKETS.index(classify_failure(r)),
             r.get("paper_key", ""),
         ),
-    )[: drain_budget("OUROBOROS_OA_RECHECK_STALE", 2)]
+    )[: knob("OUROBOROS_OA_RECHECK_STALE")]
     repass = sorted(
         (
             r
@@ -2407,7 +2435,7 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
             str(r.get("oa_recover_attempted_at") or ""),
             r.get("paper_key", ""),
         ),
-    )[: drain_budget("OUROBOROS_OA_REPASS_PAPERS", 2)]
+    )[: knob("OUROBOROS_OA_REPASS_PAPERS")]
     if not (fresh_leads or first or stale or repass):
         return _decline("nothing unrecovered pending, no retry or re-pass due")
 
@@ -2487,21 +2515,7 @@ _NAV_ALLOWED_HOSTS = (
     "hal.science",
 )
 
-_NAV_PROMPT = """You are given the links found on a scientific paper's landing page.
-
-Return the URL that downloads the FULL-TEXT PDF of the paper itself.
-
-Rules:
-- Reply with the URL ONLY. No prose, no markdown, no quotes.
-- If no link downloads the paper's full text, reply exactly: NONE
-- Do NOT pick supplementary material, a figure, a cited reference, a different
-  article, a citation-export file, or a "related articles" link.
-
-Paper: {title}
-Landing page: {page_url}
-
-Links:
-{links}"""
+_NAV_PROMPT = load_prompt_text("scraper/landing_nav")
 
 
 def _registrable(host: str) -> str:
@@ -2612,7 +2626,7 @@ async def action_navigate_landing_page(step_input: StepInput) -> StepOutput:
     # Kept rather than deleted because the code is sound and tested, and a
     # publisher-mix shift could make it earn its place. Set
     # OUROBOROS_LLM_NAV=1 to re-enable — and re-measure before trusting it.
-    if not effects or os.environ.get("OUROBOROS_LLM_NAV", "0") == "0":
+    if not effects or not knob("OUROBOROS_LLM_NAV"):
         return StepOutput(
             result={"navigated": 0, "attempted": 0},
             observations="LLM landing-page navigation disabled",
@@ -2625,7 +2639,7 @@ async def action_navigate_landing_page(step_input: StepInput) -> StepOutput:
             break
         if rec.get("pdf_path") or rec.get("access_status") != "oa_unresolved":
             continue
-        if classify_failure(rec.get("failure_reason", "")) != "landing_page":
+        if classify_failure(rec) != "landing_page":
             continue
         if rec.get("nav_attempted_at"):
             continue  # one attempt per record, ever — never a loop
@@ -2639,6 +2653,11 @@ async def action_navigate_landing_page(step_input: StepInput) -> StepOutput:
         page = await polite_request(effects, "GET", page_url)
         if page.status != 200 or not page.text:
             rec["failure_reason"] = f"nav: landing page unavailable ({page.status})"
+            rec.update(
+                fetch_failure_fields(
+                    page.status, (page.headers or {}).get("content-type", ""), None
+                )
+            )
             continue
         links = _extract_links(page.text, page_url)
         if not links:
@@ -2687,11 +2706,13 @@ async def action_navigate_landing_page(step_input: StepInput) -> StepOutput:
             rec["access_status"] = "oa_pdf"
             rec["status"] = "acquired"
             rec["failure_reason"] = ""
+            rec.update(NO_FETCH_FAILURE)
             rec["retrieval_method"] = "llm_nav"
             navigated += 1
             logger.info("nav: recovered %s via %s", key, choice[:120])
         else:
             rec["failure_reason"] = f"nav: {dl.error or dl.status}"
+            rec.update(fetch_failure_fields(dl.status, dl.content_type, dl.refused))
 
     return StepOutput(
         result={"navigated": navigated, "attempted": attempted},

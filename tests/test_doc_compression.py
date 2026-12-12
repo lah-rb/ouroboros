@@ -9,6 +9,7 @@ from agent.actions.doc_compression import (
     html_tables_to_pipes,
     speedread,
 )
+from agent.actions import curate_doc as cd
 
 _STYLED_TABLE = (
     "<table border=1 style='margin: auto;'><tr>"
@@ -112,16 +113,16 @@ async def test_build_doc_for_compresses_only_past_budget(tmp_path):
             return _FC(_DOC)
 
     fx = _Fx()
-    raw = await ca._build_doc_for(fx, "k", budget_chars=10**9)
-    assert ca._DOC_FORMS["k"] == "raw"
+    raw = await cd.build_doc_for(fx, "k", budget_chars=10**9)
+    assert cd.DOC_FORMS["k"] == "raw"
     assert _PROSE in raw
     # The fit boundary is in EFFECTIVE chars (script-aware tokens x 3.3),
     # which for Latin text sits a rounding hair below len(raw).
-    small = await ca._build_doc_for(fx, "k", budget_chars=ca._effective_chars(raw) - 1)
-    assert ca._DOC_FORMS["k"] in ("tables", "gentle", "full")
+    small = await cd.build_doc_for(fx, "k", budget_chars=cd.effective_chars(raw) - 1)
+    assert cd.DOC_FORMS["k"] in ("tables", "gentle", "full")
     assert len(small) < len(raw)
     assert fig_tag_count(small) == fig_tag_count(raw)
-    ca._DOC_FORMS.pop("k", None)
+    cd.DOC_FORMS.pop("k", None)
 
 
 def test_figure_tags_inside_table_cells_survive_conversion():

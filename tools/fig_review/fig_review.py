@@ -70,6 +70,10 @@ sys.path.insert(
 import llmvp_wire  # noqa: E402
 from extraction_lib import NUM_RE as _NUM_RE  # noqa: E402  (the OCR verdict's tokens)
 
+# the knob registry and the roles: the repository root is on sys.path (llmvp_wire)
+from agent.knobs import knob  # noqa: E402
+from agent.roles import ROLE_DEFAULTS  # noqa: E402
+
 _MAX_CAPTION_CHARS = 1400
 _MAX_FIGTEXT_TOKENS = 800
 # A figure is read at 0.2. A read the server's loop guard aborts is asked once
@@ -102,11 +106,11 @@ _WARM_TEMPERATURE = min(1.0, max(_FIG_TEMPERATURE, 0.6) + 0.2)
 #
 # Cost at the floor: ~1400 image tokens and ~9s prefill, against ~516 and ~3s
 # for a typical native panel crop.
-_MIN_VISION_PIXELS = int(os.environ.get("OUROBOROS_VISION_MIN_PIXELS", 1_000_000))
+_MIN_VISION_PIXELS = knob("OUROBOROS_VISION_MIN_PIXELS")
 # Beyond ~3190px on the long side the server resizes back down, so upscaling
 # past it buys tokens and no resolution (measured: 3x cost more than 2x and
 # scored worse).
-_MAX_VISION_LONG_SIDE = int(os.environ.get("OUROBOROS_VISION_MAX_SIDE", 3190))
+_MAX_VISION_LONG_SIDE = knob("OUROBOROS_VISION_MAX_SIDE")
 
 # The caption block used to be injected raw, with nothing said about what it
 # was for — and the model copied it. Measured 2026-08-12 on 4 figures: 3 of 4
@@ -193,9 +197,11 @@ _SPAWNED_HEALTH_WAIT_S = 180.0
 # CLAIM and is never gated on — numeric_overlap_rate is advisory and the
 # curator's review pass judges the inlined figtext in context. Do not carry
 # this default into a path that trusts figtext directly.
+# The agent passes the mission's figure_reader role (agent/roles.py); a hand
+# run takes its default.
 _VL_BACKENDS = ("llmvp", "mlx")
-_DEFAULT_VL_BACKEND = os.environ.get("OUROBOROS_FIG_BACKEND", "llmvp")
-_LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008").rstrip("/")
+_DEFAULT_VL_BACKEND = ROLE_DEFAULTS["figure_reader"]["backend"]
+_LLMVP_URL = llmvp_wire.llmvp_base()
 
 
 #: The figure reading's EFFORT (0-100, the effort line), declared by the caller

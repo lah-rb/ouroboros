@@ -12,17 +12,19 @@ import json
 
 import pytest
 
-from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import (
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
     _CURATE_STARVED,
-    _largest_seat_budget_chars,
     release_curate_keys,
     select_curate_paper,
 )
+from agent.actions.curate_doc import (
+    CURATE_CLAIMS,
+    DOC_SIZE_CACHE,
+    largest_seat_budget_chars,
+)
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
+from agent.actions import curate_doc as cd
 
 
 def _rec(key: str, **extra) -> dict:
@@ -47,8 +49,8 @@ def _files(records: list[dict], markdown: dict[str, str]) -> dict[str, str]:
 
 
 def _clear():
-    _CURATE_CLAIMS.clear()
-    _CURATE_DOC_CACHE.clear()
+    CURATE_CLAIMS.clear()
+    DOC_SIZE_CACHE.clear()
     _CURATE_STARVED.clear()
 
 
@@ -59,12 +61,12 @@ async def test_empty_measurement_is_not_cached_and_the_paper_appears_once_it_has
     bank = await read_databank(fx)
     try:
         assert await select_curate_paper(fx, bank, 100_000) == ("", "")
-        assert "p" not in _CURATE_DOC_CACHE  # empty → never stored
+        assert "p" not in DOC_SIZE_CACHE  # empty → never stored
         # The markdown arrives (re-OCR, a repointed row) with the SAME record.
         await fx.write_file("databank/markdown/p.md", "spectra " * 400)
         key, doc = await select_curate_paper(fx, bank, 100_000)
         assert key == "p" and doc
-        assert "p" in _CURATE_DOC_CACHE and _CURATE_DOC_CACHE["p"][2] > 0
+        assert "p" in DOC_SIZE_CACHE and DOC_SIZE_CACHE["p"][2] > 0
     finally:
         release_curate_keys(["p"])
         _clear()
@@ -81,7 +83,7 @@ async def test_cache_refreshes_when_the_record_document_state_changes(monkeypatc
         sizes["n"] += 1
         return (500, 400) if sizes["n"] == 1 else (5000, 4000)
 
-    monkeypatch.setattr(ca, "_curate_doc_sizes", fake_sizes)
+    monkeypatch.setattr(cd, "_curate_doc_sizes", fake_sizes)
     fx = MockEffects(files=_files([_rec("q")], {"q": "x" * 500}))
     bank = await read_databank(fx)
     try:
@@ -98,7 +100,7 @@ async def test_cache_refreshes_when_the_record_document_state_changes(monkeypatc
         bank2["q"]["translated"] = True
         key, _ = await select_curate_paper(fx, bank2, 100_000)
         assert key == "q" and calls == ["q", "q"]
-        assert _CURATE_DOC_CACHE["q"][1:] == (5000, 4000)
+        assert DOC_SIZE_CACHE["q"][1:] == (5000, 4000)
     finally:
         release_curate_keys(["q"])
         _clear()
@@ -113,13 +115,13 @@ async def test_floor_just_over_the_largest_seat_budget_is_parked_not_starved(
     it is parked (visible, re-armable); a floor AT the budget is merely too
     big for this lane's budget and starves as before."""
     _clear()
-    seat_budget = _largest_seat_budget_chars(ca._CURATE_SEAT_TOKENS)
+    seat_budget = largest_seat_budget_chars(cd.seat_tokens())
     floors = {"over": seat_budget + 1, "at": seat_budget}
 
     async def fake_sizes(effects, key):
         return (floors[key] * 2, floors[key])
 
-    monkeypatch.setattr(ca, "_curate_doc_sizes", fake_sizes)
+    monkeypatch.setattr(cd, "_curate_doc_sizes", fake_sizes)
     fx = MockEffects(
         files=_files([_rec("over"), _rec("at")], {"over": "o" * 10, "at": "a" * 10})
     )
@@ -142,7 +144,7 @@ async def test_concurrent_lanes_share_one_measurement(monkeypatch):
     lane built the same docs after a restart, 25+ min of duplicated CPU)."""
     import asyncio
 
-    ca._CURATE_DOC_CACHE.clear()
+    cd.DOC_SIZE_CACHE.clear()
     calls = []
     gate = asyncio.Event()
 
@@ -151,17 +153,15 @@ async def test_concurrent_lanes_share_one_measurement(monkeypatch):
         await gate.wait()
         return 1000, 400
 
-    monkeypatch.setattr(ca, "_curate_doc_sizes", fake_sizes)
+    monkeypatch.setattr(cd, "_curate_doc_sizes", fake_sizes)
     rec = _rec("p")
-    lanes = [
-        asyncio.create_task(ca._cached_doc_sizes(None, "p", rec)) for _ in range(6)
-    ]
+    lanes = [asyncio.create_task(cd.cached_doc_sizes(None, "p", rec)) for _ in range(6)]
     await asyncio.sleep(0)
     gate.set()
     assert await asyncio.gather(*lanes) == [(1000, 400)] * 6
     assert calls == ["p"]
-    assert not ca._SIZE_INFLIGHT
-    ca._CURATE_DOC_CACHE.clear()
+    assert not cd._SIZE_INFLIGHT
+    cd.DOC_SIZE_CACHE.clear()
 
 
 @pytest.mark.asyncio
@@ -170,7 +170,7 @@ async def test_a_failed_shared_measurement_fails_every_waiter_and_retries_next_t
 ):
     import asyncio
 
-    ca._CURATE_DOC_CACHE.clear()
+    cd.DOC_SIZE_CACHE.clear()
     gate = asyncio.Event()
     n = {"calls": 0}
 
@@ -179,16 +179,14 @@ async def test_a_failed_shared_measurement_fails_every_waiter_and_retries_next_t
         await gate.wait()
         raise OSError("disk")
 
-    monkeypatch.setattr(ca, "_curate_doc_sizes", boom)
+    monkeypatch.setattr(cd, "_curate_doc_sizes", boom)
     rec = _rec("p")
-    lanes = [
-        asyncio.create_task(ca._cached_doc_sizes(None, "p", rec)) for _ in range(3)
-    ]
+    lanes = [asyncio.create_task(cd.cached_doc_sizes(None, "p", rec)) for _ in range(3)]
     await asyncio.sleep(0)
     gate.set()
     results = await asyncio.gather(*lanes, return_exceptions=True)
     assert all(isinstance(r, OSError) for r in results) and n["calls"] == 1
-    assert not ca._SIZE_INFLIGHT and "p" not in ca._CURATE_DOC_CACHE
+    assert not cd._SIZE_INFLIGHT and "p" not in cd.DOC_SIZE_CACHE
 
 
 @pytest.mark.asyncio

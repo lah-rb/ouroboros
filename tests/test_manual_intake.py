@@ -163,24 +163,17 @@ def test_english_heuristic_and_failure_class():
     )
     assert not intake.is_english({"title": "显微共聚焦拉曼光谱对微量血迹的分析及成像"})
     assert not intake.is_english({"title": "Anything", "language": "de"})
-    assert (
-        intake.failure_class({"failure_reason": "HTTP 403 (tried 1 location(s))"})
-        == "bot wall"
-    )
-    assert (
-        intake.failure_class(
-            {"failure_reason": "response is text/html, not a document"}
-        )
-        == "bot wall"
-    )
-    assert (
-        intake.failure_class({"failure_reason": "HTTP 404 (tried 1 location(s))"})
-        == "dead link"
-    )
-    assert (
-        intake.failure_class({"failure_reason": "[Errno -2] Name or service not known"})
-        == "other"
-    )
+    assert intake.failure_class({"http_status": 403}) == "bot wall"
+    landing = {
+        "http_status": 200,
+        "http_content_type": "text/html",
+        "http_refused": "html",
+    }
+    assert intake.failure_class(landing) == "bot wall"
+    for gone in (400, 404, 410):
+        assert intake.failure_class({"http_status": gone}) == "dead link"
+    # no response at all (DNS, TLS): nothing to classify
+    assert intake.failure_class({"http_status": None}) == "other"
 
 
 def test_ranking_orders_tier_then_english_then_bot_wall():
@@ -208,24 +201,28 @@ def test_ranking_orders_tier_then_english_then_bot_wall():
             "tags": [],
             "title": "Unrelated topic of the day",
             "failure_reason": "HTTP 403",
+            "http_status": 403,
         },
         {
             "paper_key": "high_de_wall",
             "tags": exact,
             "title": "Raman Spektren der Minerale und die Analyse",
             "failure_reason": "HTTP 403",
+            "http_status": 403,
         },
         {
             "paper_key": "high_en_dead",
             "tags": exact,
             "title": "Raman spectra of minerals",
             "failure_reason": "HTTP 404",
+            "http_status": 404,
         },
         {
             "paper_key": "high_en_wall",
             "tags": exact,
             "title": "Raman spectra of the minerals",
             "failure_reason": "HTTP 403",
+            "http_status": 403,
         },
     ]
     papers = {r["paper_key"]: r for r in reviewed + pool}
@@ -800,7 +797,7 @@ def test_a_manual_route_miss_closes_the_paper_and_requeue_reopens_it():
     closed -- out of the open-access pile -- and requeue undoes exactly that."""
     papers = {
         "op": {"paper_key": "op", "doi": "10.9999/a", "access_status": "oa_unresolved",
-               "failure_reason": "HTTP 403"},
+               "failure_reason": "HTTP 403", "http_status": 403},
         "mdpi": {"paper_key": "mdpi", "doi": "10.3390/min1", "access_status": "oa_unresolved"},
         "got": {"paper_key": "got", "doi": "10.9999/b", "access_status": "oa_pdf"},
         "lead": {"paper_key": "lead", "doi": "10.9999/c", "access_status": "oa_unresolved",
@@ -820,7 +817,7 @@ def test_a_manual_route_miss_closes_the_paper_and_requeue_reopens_it():
     blog = [
         {
             "key": "op",
-            "list": "dev/manual_intake/lists/fetch_x.md",
+            "list": "manual_intake/lists/fetch_x.md",
             "outcome": "blocked",
         }
     ]
@@ -831,7 +828,8 @@ def test_a_manual_route_miss_closes_the_paper_and_requeue_reopens_it():
     assert (
         back["access_status"] == "oa_unresolved"
         and back["failure_reason"] == "HTTP 403"
-    )
+        and back["http_status"] == 403
+    ), "the fetch facts travel with the row through the close and the reopen"
     assert back["closed_by"] == {}
     # a paper closed for any other reason is not reopened by requeue
     assert intake.reopen_row({"paper_key": "z", "access_status": "closed"}) is None

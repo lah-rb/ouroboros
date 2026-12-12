@@ -39,6 +39,11 @@ INTAKE_DRAINS = ("recover", "biblio")
 INTAKE_HOLD_PATH = ".agent/intake_hold.json"
 #: When only the total is short, how many of the thinnest charters the gate sends back to discovery at once.
 THINNEST_REOPEN = 2
+#: The label (`source_flow`) on the notes the corpus controller writes (here, agent/intake_control.py and
+#: research_plan_actions.action_harvest_research_findings): the controller flow's name, the scraper_v3 set's
+#: entry flow (flows/scraper_v3/set.cue; tests/test_milestones.py pins the two together). Notes on disk from
+#: before 2026-12-12 carry "research_control"; no code reads the label.
+CONTROLLER_NOTE_LABEL = "research_control_v3"
 
 
 def specs(cs) -> list[dict]:
@@ -323,7 +328,7 @@ async def _note(effects, content: str) -> None:
                 content=content,
                 category="general",
                 tags=["milestones"],
-                source_flow="research_control",
+                source_flow=CONTROLLER_NOTE_LABEL,
             )
         except Exception:  # noqa: BLE001 -- a note never blocks the cycle
             logger.warning("milestone note failed", exc_info=True)

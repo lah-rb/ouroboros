@@ -53,6 +53,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
+from agent import flow_facts
 from agent.persistence.manager import (
     AGENT_DIR,
     BALANCER_LOG_FILE,
@@ -73,10 +74,13 @@ ESTIMATOR = (
     "(2026-10-11 OCR in pages; review/pack stages, calibrated acceptance)"
 )
 
-#: The drains the balancer staffs, and the queues each serves. REVIEWS AND
-#: PACKS ARE TWO STAGES (operator, 2026-10-11): a paper's tables, translation
-#: and post-review figure reads exist only once its review accepts it, so
-#: review sits UPSTREAM of them and packs downstream of everything. Under one
+#: The drains the balancer staffs, and the queues each serves. They are exactly
+#: the drains whose flow declares a balanced lane (flows/shared/flow.cue
+#: #Lane.balanced; _check_balanced below), so every round of them reports its
+#: work units. REVIEWS AND PACKS ARE TWO STAGES (operator, 2026-10-11): a
+#: paper's tables, translation and post-review figure reads exist only once its
+#: review accepts it, so review sits UPSTREAM of them and packs downstream of
+#: everything. Under one
 #: "papers" queue review was the last stage, never credited for feeding the
 #: rest: curate held 3 lanes over 755 waiting reviews while table triage and
 #: translation idled on work predicted from those very reviews. A curate lane
@@ -104,6 +108,26 @@ BIG_SEAT_QUEUES: dict[str, tuple[str, ...]] = {"curate": ("reviews_big",)}
 #: Each drain's first queue (the single-queue view: min_batch, the rate table).
 QUEUE_OF = {d: qs[0] for d, qs in QUEUES_OF.items()}
 BALANCED = tuple(QUEUES_OF)
+
+
+def _check_balanced(queues_of: dict) -> None:
+    """Raise unless `queues_of` names exactly the drains whose flow declares
+    a balanced lane. Without compiled flows there are no drains to check
+    (fleet.DRAIN_SPECS is empty and every fleet block names the error)."""
+    try:
+        declared = set(flow_facts.balanced_drains())
+    except flow_facts.FlowFactsError:
+        return
+    if declared != set(queues_of):
+        raise flow_facts.FlowFactsError(
+            "the balancer's drains (balancer.QUEUES_OF) and the balanced lanes "
+            "(flows/scraper_v3/*_drain.cue lane.balanced) differ: queues for "
+            f"no balanced lane {sorted(set(queues_of) - declared)}, balanced "
+            f"lanes with no queues {sorted(declared - set(queues_of))}"
+        )
+
+
+_check_balanced(QUEUES_OF)
 UNITS = {
     "figures": "figures",
     "tables": "tables",
@@ -154,41 +178,30 @@ PROFILES: dict[str, dict] = {
     },
 }
 
-#: Units per BUSY lane-hour by (drain, model): the starting estimate before
-#: the pool has measured a pair. Seeded 2026-10-08 from the live mission
-#: (local figures 203/h on 3 lanes, tables 32/h on 2, curate 13 verdicts +
-#: 5 packs/h on 5, gemma 3.8 packs/h, Mac translation 55-90 kB/h) and the
-#: benches (qwen3.5-9b translates on par with the Mac). Local translation was
-#: never measured (lanes off since 09-06): muse-cuda decodes ~2x the Mac.
-PRIORS: dict[tuple[str, str], float] = {
-    ("figtext", "muse-glimmer-30b-cuda"): 68.0,
-    ("figtext", "muse-glimmer-30b-mac"): 25.0,
-    ("table_triage", "muse-glimmer-30b-cuda"): 16.0,
-    ("table_triage", "muse-glimmer-30b-mac"): 12.0,
-    ("translate", "muse-glimmer-30b-cuda"): 120_000.0,
-    ("translate", "muse-glimmer-30b-mac"): 70_000.0,
-    ("translate", "qwen3.5-9b-3060"): 70_000.0,
-    ("curate", "muse-glimmer-30b-cuda"): 3.6,
-    ("curate", "qwen3-next-80b-a3"): 0.5,
-    # BATCHED hybrids (2026-10-11, dev/caching/HYBRID.md §5, §7): per lane at the
-    # host's default width, scaled from the single-stream priors by the bench's
-    # measured per-lane ratio (box x4: 0.48 of single; Mac qwen3-next x4: 0.39 of
-    # its single stream, which ran 1.37x the box's) -- the bench's raw chars/h
-    # are pure translation, ~5.7x what the drain's busy lane-hours book.
-    ("translate", "qwen3.5-9b-3060-batched"): 34_000.0,
-    ("translate", "qwen3-next-80b-a3-batched"): 38_000.0,
-    ("curate", "qwen3-next-80b-a3-batched"): 0.5,  # never measured: the old guess
-    ("repack", "gemma-4-12b-3060"): 3.8,
-    # repack on muse and qwen3-next (2026-10-17): no repack lane has run there yet -- each model's
-    # measured curate rate, which is pack-dominated (muse-cuda 3.8/lane-h, qwen3-next-batched 1.5)
-    ("repack", "muse-glimmer-30b-cuda"): 3.8,
-    ("repack", "muse-glimmer-30b-mac"): 1.5,
-    ("repack", "qwen3-next-80b-a3-batched"): 1.5,
-    # PAGES per busy lane-hour (2026-10-11): 525 pages/h measured on the box's
-    # two lanes over a long-document tail, a floor (pages read on documents
-    # still part-OCR'd were not counted).
-    ("ocr", "paddle-ocr-vl-3060"): 300.0,
-}
+
+def fleet_priors(fleet: dict) -> dict[tuple[str, str], float]:
+    """{(drain, model): units per busy lane-hour}: the fleet catalog's `rates`
+    (config.fleet.hosts.<host>.models.<model>.rates), the starting estimate
+    for a pair before the pool has measured it.
+
+    The live spectra mission's rates were seeded 2026-10-08 from that mission
+    (local figures 203/h on 3 lanes, tables 32/h on 2, curate 13 verdicts + 5
+    packs/h on 5, gemma 3.8 packs/h, Mac translation 55-90 kB/h) and the
+    benches; the batched hybrids' (2026-10-11, dev/caching/HYBRID.md §5, §7)
+    are per lane at the host's default width, scaled from the single-stream
+    priors by the bench's measured per-lane ratio; OCR is pages per busy
+    lane-hour (525 pages/h measured on the box's two lanes, a floor). A model
+    catalogued on two hosts keeps one rate per drain (the later host's)."""
+    out: dict[tuple[str, str], float] = {}
+    for h in (fleet.get("hosts") or {}).values():
+        if not isinstance(h, dict):
+            continue
+        for model, spec in (h.get("models") or {}).items():
+            for drain, rate in ((spec or {}).get("rates") or {}).items():
+                out[(str(drain), str(model))] = float(rate)
+    return out
+
+
 #: A prior is worth this many hours of observation; observations decay.
 PRIOR_HOURS = 0.5
 HALF_LIFE_H = 4.0
@@ -334,10 +347,10 @@ def validate_balancer(block, hosts: dict) -> list[str]:
 
 class RateBook:
     """Units per busy lane-hour per (drain, model): decayed observations
-    blended with a prior worth PRIOR_HOURS hours."""
+    blended with a prior worth PRIOR_HOURS hours (the priors: fleet_priors)."""
 
     def __init__(self, state: Optional[dict] = None, priors: Optional[dict] = None):
-        self.priors = dict(PRIORS if priors is None else priors)
+        self.priors = dict(priors or {})  # fleet_priors(fleet)
         self.obs: dict[str, list[float]] = {}  # "drain|model" -> [units, hours, t]
         booked = (state or {}).get("units") or {}
         for k, v in ((state or {}).get("obs") or {}).items():
@@ -458,6 +471,7 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
     """The work owed, by the lanes' own predicates. Every profile reads a
     subset (PROFILES[...]["queues"]). `fleet` gives the local curate seat that
     splits `reviews` from `reviews_big` (the effects' fleet when omitted)."""
+    from agent.actions import curate_doc as cd
     from agent.actions import curation_actions as ca
     from agent.actions.extraction_actions import (
         _extraction_pending,
@@ -481,7 +495,7 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
     # A review the local seat can surely hold is not sized: its markdown is
     # under half the seat's doc budget (bytes >= chars; the figure readings and
     # a script-dense text stay well inside the other half).
-    surely_fits = int(ca._largest_seat_budget_chars(small) * 0.5) if small else 0
+    surely_fits = int(cd.largest_seat_budget_chars(small) * 0.5) if small else 0
 
     async def needs_big_seat(key: str, rec: dict) -> bool:
         if not small:
@@ -496,7 +510,7 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
             md_bytes = 0
         if md_bytes <= surely_fits:
             return False
-        return await ca.curate_seat_need(effects, key, rec) > small
+        return await cd.curate_seat_need(effects, key, rec) > small
 
     q = {
         k: 0.0
@@ -1845,18 +1859,22 @@ def decide(
         if math.isfinite(cur_ms)
         else 0.0
     )
+    # act: adopt the best plan (or a loan change); hold: keep the running
+    # lanes. `reason` explains it; the decision label is built from both last.
+    act = True
     if breaches:
-        why = "act: current lanes break the limits (" + "; ".join(breaches) + ")"
+        reason = "current lanes break the limits (" + "; ".join(breaches) + ")"
     elif math.isinf(cur_ms) and math.isfinite(best.score_h):
         starved = [q for q, t in cur_t.items() if math.isinf(t)]
-        why = f"act: owed work with no lane ({', '.join(starved)})"
+        reason = f"owed work with no lane ({', '.join(starved)})"
     elif math.isfinite(gain) and gain >= need and gain > 0:
-        why = f"act: projected makespan {cur_ms:.1f} h -> {best.makespan_h:.1f} h"
+        reason = f"projected makespan {cur_ms:.1f} h -> {best.makespan_h:.1f} h"
     else:
-        why = (
-            f"hold: best plan gains {gain:.1f} h, under the bar {need:.1f} h"
+        act = False
+        reason = (
+            f"best plan gains {gain:.1f} h, under the bar {need:.1f} h"
             if math.isfinite(gain)
-            else "hold: no plan finishes the owed work"
+            else "no plan finishes the owed work"
         )
     # IDLE HOSTS TAKE WORK (operator, 2026-10-11). The makespan is often set by
     # a chain no idle host can shorten (tables -> packs on local muse), and a
@@ -1869,7 +1887,7 @@ def decide(
     # The credit is the swap's own: against the better of the running lanes
     # and the no-swap plan (whose rebalance may relieve the backlog without
     # any swap), and the host must then have owed work and lanes on it.
-    if not why.startswith("act") and idle and math.isfinite(cur_ms):
+    if not act and idle and math.isfinite(cur_ms):
 
         def owed_ms(p: Plan) -> tuple[float, dict, list]:
             popts, _ = options_for(fleet, p.models, limits, rates, disabled, now)
@@ -1902,8 +1920,9 @@ def decide(
         if pick:
             best, pbms, best_b, bopts = pick
             took = ", ".join(f"{h} -> {best.models[h]}" for h in best.swaps)
-            why = (
-                f"act: idle host takes work ({took}): work owed now "
+            act = True
+            reason = (
+                f"idle host takes work ({took}): work owed now "
                 f"{base_bms:.1f} h -> {pbms:.1f} h, total {cur_ms:.1f} h -> "
                 f"{best.makespan_h:.1f} h"
             )
@@ -1949,7 +1968,7 @@ def decide(
         )
         return lanes, keep + fresh
 
-    if why.startswith("act"):
+    if act:
         lanes_now, loans_now = assigned(best.lanes, bopts)
         target = Plan(
             best.models, lanes_now, best.finish_h, best.makespan_h, best.swaps
@@ -1959,10 +1978,11 @@ def decide(
         lanes_now, loans_now = assigned(cur, opts)
         target = Plan(dict(models_now), lanes_now, cur_t, cur_ms)
     acts = actions_for(target, fleet, frozen)
-    if acts and not why.startswith("act"):
-        why = "act: " + _loan_change(prior, loans_now, backlog)
-    elif why.startswith("act") and not acts:
-        why = "hold: nothing to change (" + why[5:] + ")"
+    if acts and not act:
+        act, reason = True, _loan_change(prior, loans_now, backlog)
+    elif act and not acts:
+        act, reason = False, "nothing to change (" + reason + ")"
+    why = ("act: " if act else "hold: ") + reason
     if stall_note:
         lent = {
             f"{x.lender[0]}@{x.lender[1]}": x.n
@@ -1991,6 +2011,7 @@ def decide(
         )
     return {
         "decision": why,
+        "act": act,
         "actions": acts,
         "profile": cfg["profile"],
         "estimator": ESTIMATOR,
@@ -2217,6 +2238,7 @@ class Balancer:
             self._load()
         fresh = self.ingest()
         fleet = getattr(self.effects, "_fleet", None) or {}
+        self.rates.priors = fleet_priors(fleet)  # the live catalog's rates
         cfg = settings(fleet)
         now = time.time()
         self._note_outside_changes(fleet, now)
@@ -2571,11 +2593,11 @@ def explain(
 __all__ = [
     "BALANCED",
     "Balancer",
-    "PRIORS",
     "PROFILES",
     "QUEUE_OF",
     "QUEUES_OF",
     "RateBook",
+    "fleet_priors",
     "lend_idle_lanes",
     "allocate",
     "best_plan",

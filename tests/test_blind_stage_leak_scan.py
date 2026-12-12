@@ -18,6 +18,7 @@ end the same way: a confident, well-argued, unblinded verdict.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -179,9 +180,9 @@ class TestTheArmsOwnStemsAtTheEndOfAWord:
 
 class TestTheRunnerStagesThroughTheScript:
     """The tier runner runs the staging script as a subprocess and reads its
-    verdict off three stdout headings. Run that path end to end on a tiny
-    artifact, so a move of the script or a change to a heading fails here
-    rather than as an arm manifested UNBLINDED mid-batch."""
+    verdict from the --verdict JSON (two counts). Run that path end to end on a
+    tiny artifact, so a move of the script or a change to the verdict fails
+    here rather than as an arm manifested UNBLINDED mid-batch."""
 
     def _stage(self, tmp_path, files: dict[str, str], config: str):
         from agent.tier.runner import STAGE_SCRIPT, TierRun
@@ -208,4 +209,33 @@ class TestTheRunnerStagesThroughTheScript:
         _, manifest = self._stage(
             tmp_path, {"README.md": "# Built by Ventus-30b\n"}, "ventus-30b"
         )
+        assert manifest.split()[-1] == "BLOCKED_model_name_leak"
+
+    def test_a_leak_beside_an_advisory_hit_is_blocked(self, tmp_path):
+        """The common case (framework names in every arm) must not unblind a
+        real leak; the counts, not a heading's wording, decide."""
+        dest, manifest = self._stage(
+            tmp_path,
+            {"README.md": "# Built by Ventus-30b on Ouroboros\n"},
+            "ventus-30b",
+        )
+        assert manifest.split()[-1] == "BLOCKED_model_name_leak"
+        verdict = json.loads((tmp_path / "batch" / "stage_ventus-30b.json").read_text())
+        assert verdict["leaks"] >= 1
+        assert not list(
+            Path(dest).rglob("stage_*.json")
+        ), "never inside the staged tree"
+
+    def test_no_verdict_is_read_as_a_leak(self, tmp_path, monkeypatch):
+        from agent.tier import runner
+
+        class _Done:
+            returncode = 0
+
+        def fake_run(argv, **kw):  # staged, but wrote no verdict
+            Path(argv[argv.index("--out") + 1]).mkdir(parents=True, exist_ok=True)
+            return _Done()
+
+        monkeypatch.setattr(runner.subprocess, "run", fake_run)
+        _, manifest = self._stage(tmp_path, {"main.py": "print(1)\n"}, "ventus-30b")
         assert manifest.split()[-1] == "BLOCKED_model_name_leak"

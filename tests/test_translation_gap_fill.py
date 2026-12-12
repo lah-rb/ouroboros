@@ -206,3 +206,21 @@ def test_the_fill_gaps_command_line(tmp_path, reader, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["translation_rebank.py"])
     with pytest.raises(SystemExit):
         TR.main()  # the re-bank modes still need one of their flags
+
+
+def test_nothing_to_do_skips_are_marked_quiet_not_read_by_wording(tmp_path):
+    """The report keeps a skip unless its producer marked it quiet (nothing to
+    do); a skip's text decides nothing."""
+    ws = tmp_path
+    md = ws / "databank" / "markdown"
+    md.mkdir(parents=True)
+    (md / "k.md").write_text("Quelle\n")
+    (md / "k.en.md").write_text("Source\n")
+    # no backup of an older source: unchanged since translation
+    assert TR.rebank_finished(ws, "k", {})["quiet"] is True
+    # a same-source audit that finds nothing to patch
+    res = TR.rebank_same_source(ws, "k", {}, "tables")
+    assert res["skip"] == "tables intact" and res["quiet"] is True
+    # a real reason to skip stays in the report
+    (md / "k.en.md").write_text("")
+    assert "quiet" not in TR.rebank_finished(ws, "k", {})

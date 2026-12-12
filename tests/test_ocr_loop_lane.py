@@ -69,7 +69,7 @@ def reader_and_judge(monkeypatch):
 
     calls = {"reads": 0, "judged": 0}
 
-    def read_page(endpoint, png):
+    def read_page(endpoint, png, model):
         calls["reads"] += 1
         return BACKUP
 
@@ -239,7 +239,7 @@ def test_a_translation_that_cannot_be_re_banked_is_re_translated_whole(
 def test_a_reader_failure_books_nothing(tmp_path, reader_and_judge, monkeypatch):
     ws = _ws(tmp_path, {"review_status": "accepted"})
 
-    def down(endpoint, png):
+    def down(endpoint, png, model):
         raise OSError("connection refused")
 
     monkeypatch.setattr(M, "read_page", down)

@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent.credentials import EXA_KEY_FILE, user_agent
+from agent.knobs import knob
 from agent.effects.capacity import CapacityFeed
 from agent.effects.inference import InferenceEffect
 from agent.effects.route import DEFAULT_DOMAIN, lane_route
@@ -55,6 +57,7 @@ from agent.effects.protocol import (
     CommandResult,
     DirEntry,
     DirListing,
+    DownloadRefusal,
     DownloadResult,
     EffectsLogEntry,
     FileContent,
@@ -424,10 +427,13 @@ class LocalEffects:
         return False
 
     def _command_env(self) -> dict[str, str]:
-        """Subprocess env for project commands: the inherited environment with the
-        project venv activated when present (PYTHONHOME cleared so the venv's
-        interpreter is authoritative)."""
-        env = dict(os.environ)
+        """Subprocess env for project commands: the inherited environment plus
+        the mission's run knobs (the host tools read them as environment
+        variables), with the project venv activated when present (PYTHONHOME
+        cleared so the venv's interpreter is authoritative)."""
+        from agent.knobs import env_overlay
+
+        env = {**os.environ, **env_overlay()}
         overrides = self.venv_env_overrides()
         if overrides:
             env.update(overrides)
@@ -884,13 +890,12 @@ class LocalEffects:
         """Lazy shared httpx.AsyncClient (follows redirects — OA PDF
         links routinely bounce through resolvers).
 
-        Browser User-Agent: publisher WAFs 403 the default python-httpx
-        UA even on fully-OA content (live: 50 of 73 failed downloads in
-        the July corpus rebuild were 403s, MDPI included; the mid-June
-        run with the same code drew 101 PDFs). API politeness identity
-        still travels via mailto params on the API calls — this header
-        only makes content downloads look like the browser fetch they
-        are equivalent to.
+        Every request it makes (API calls, pages, downloads) sends the one
+        User-Agent, agent.credentials.user_agent(): the project and its
+        contact address. Measured 2026-12-12 on 100 open-access PDF links
+        (70 hosts), it was served a PDF as often as a browser string was
+        (63 vs 58), and hosts that challenge browser-looking clients (HAL)
+        serve it directly.
         """
         if self._http_client is None:
             import httpx
@@ -899,11 +904,7 @@ class LocalEffects:
                 follow_redirects=True,
                 transport=self._http_transport,
                 headers={
-                    "User-Agent": (
-                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                        "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-                        "Version/17.4 Safari/605.1.15"
-                    ),
+                    "User-Agent": user_agent(),
                     "Accept": "application/pdf,text/html;q=0.9,*/*;q=0.8",
                 },
             )
@@ -983,18 +984,18 @@ class LocalEffects:
         and `Connection: close` all still return HTML. The discriminator is
         the TLS handshake, below anything httpx exposes.
 
-        THIS IS NOT EVASION AND MUST NOT BECOME IT. Same honest User-Agent,
-        same contact email, same per-host pacer, no challenge solving, no IP
-        rotation, no retry storm — one extra request, on content the publisher
-        has designated open access and intends us to read. If this ever needs
-        a spoofed fingerprint to keep working, that is the point to stop, not
-        to escalate.
+        THIS IS NOT EVASION AND MUST NOT BECOME IT. It sends the shared
+        client's headers (the same User-Agent and contact address) and makes
+        one extra request: no challenge solving, no IP rotation, no retry
+        storm, on content the publisher has designated open access and intends
+        us to read. If this ever needs a spoofed fingerprint to keep working,
+        that is the point to stop, not to escalate.
 
         Returns a DownloadResult only on SUCCESS; None means "fall through to
         the original rejection", so a failure here can never mask the real
         answer httpx already gave.
         """
-        if os.environ.get("OUROBOROS_DOWNLOAD_FALLBACK", "1") == "0":
+        if not knob("OUROBOROS_DOWNLOAD_FALLBACK"):
             return None
         import asyncio
         import urllib.error
@@ -1097,6 +1098,7 @@ class LocalEffects:
                         status=response.status_code,
                         content_type=content_type,
                         error="response is text/html, not a document",
+                        refused=DownloadRefusal.HTML,
                     )
                 os.makedirs(os.path.dirname(resolved) or ".", exist_ok=True)
                 written = 0
@@ -1127,6 +1129,7 @@ class LocalEffects:
                                 status=response.status_code,
                                 content_type=content_type,
                                 error=f"body exceeded max_bytes={max_bytes}",
+                                refused=DownloadRefusal.OVERSIZE,
                             )
                         f.write(chunk)
             if path.lower().endswith(".pdf") and not head.startswith(b"%PDF"):
@@ -1145,6 +1148,7 @@ class LocalEffects:
                     status=200,
                     content_type=content_type,
                     error=f"response is not a PDF (magic {head[:8]!r})",
+                    refused=DownloadRefusal.NOT_PDF,
                 )
             if path.lower().endswith(".pdf") and b"%%EOF" not in tail:
                 # A SEVERED TAIL IS INVISIBLE WITHOUT THIS. httpx's
@@ -1168,6 +1172,7 @@ class LocalEffects:
                     status=200,
                     content_type=content_type,
                     error=f"PDF is truncated (no %%EOF trailer in {written} bytes)",
+                    refused=DownloadRefusal.TRUNCATED,
                 )
             self._log_entry("http_download", url, f"{written}b -> {path}", start)
             await self.history_checkpoint("effects_write", trigger=path)
@@ -1255,7 +1260,7 @@ class LocalEffects:
                 "exa-mcp-server",
                 "--tools=web_search_exa,get_code_context_exa",
             ],
-            "env_from_file": {"EXA_API_KEY": "~/.exa_key"},
+            "env_from_file": {"EXA_API_KEY": EXA_KEY_FILE},
         },
     }
 

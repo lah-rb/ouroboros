@@ -1,0 +1,20 @@
+# Prompt text: curator/ambiguity
+#
+# The second look at a data pack's ambiguous values.
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: curator/ambiguity
+content: |2-
+  A data pack was extracted from a scientific paper. Each numbered value below was packed from a number the paper prints in an AMBIGUOUS form:
+  - "d,ddd" (for example "1,606") is the decimal 1.606 when the paper writes decimals with a comma, or the integer 1606 when the comma separates thousands;
+  - "d, d" (for example "11, 6") is the decimal 11.6 with a stray space, or two separate numbers.
+
+  Read each value's context and the paper's own conventions -- a table of "57,65"-style values writes decimals with commas; "570,000 cases" separates thousands; a mineral formula or a unit cell can tell which magnitude is physical. For EVERY value give one reading: "decimal", "thousands", "list" (two separate numbers) or "unsure". Also say how this paper writes a comma between digits followed by three digits: "decimal_comma", "thousands_separator" or "mixed".
+
+  Output ONLY one fenced JSON object:
+  ```json
+  {{"paper_convention": "decimal_comma|thousands_separator|mixed", "verdicts": [{{"i": 0, "reading": "decimal|thousands|list|unsure"}}]}}
+  ```
+
+  Values:
+  {items}

@@ -47,7 +47,6 @@ from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 from tools.publisher_supplements import SUPP_DIR, safe_file_name  # noqa: E402
 
 BUCKET = "https://pmc-oa-opendata.s3.amazonaws.com"
-UA = "Ouroboros-corpus-builder/1.0 (research corpus; AWS Open Data)"
 MIN_PDF_BYTES = 10_000
 # Terminal extraction states: a paper there does not want another PDF.
 SKIP_EXTRACTION = {
@@ -168,7 +167,6 @@ async def list_objects(effects, pmc: str) -> tuple[list[str], str]:
     res = await effects.http_request(
         "GET",
         f"{BUCKET}/?list-type=2&prefix={pmc}.",
-        headers={"User-Agent": UA},
         timeout=60.0,
     )
     if getattr(res, "status", 0) != 200 or not getattr(res, "text", ""):
@@ -217,9 +215,7 @@ async def fetch_one(
         return {"key": key, "pmc": pmc, "ok": True, "url": url, "planned": True}
     dest = f"pdfs/{key}.pdf"
     async with sem:
-        dl = await effects.http_download(
-            url, dest, headers={"User-Agent": UA}, timeout=300.0, max_bytes=max_bytes
-        )
+        dl = await effects.http_download(url, dest, timeout=300.0, max_bytes=max_bytes)
     if not dl.success:
         return {
             "key": key,
@@ -287,7 +283,6 @@ async def fetch_supplements(
             dl = await effects.http_download(
                 url,
                 dest,
-                headers={"User-Agent": UA},
                 timeout=300.0,
                 max_bytes=max_bytes,
             )

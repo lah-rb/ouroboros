@@ -235,8 +235,8 @@ def _binding_vocabulary(
         state_digest,
     )
 
-    code = {p: s for p, s in written.items() if not languages.is_data(_ext(p))}
-    data = {p: s for p, s in written.items() if languages.is_data(_ext(p))}
+    code = {p: s for p, s in written.items() if not languages.is_data_path(p)}
+    data = {p: s for p, s in written.items() if languages.is_data_path(p)}
 
     parts: list[str] = []
 
@@ -273,10 +273,6 @@ def _binding_vocabulary(
     # against a prompt that said the finding was fact, and shipped 330 dead
     # lines. Evidence is not trimmed to fit a budget.
     return "\n\n".join(parts)
-
-
-def _ext(path: str) -> str:
-    return path.rsplit(".", 1)[-1].lower() if "." in path else ""
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -492,7 +488,7 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
     Result: write_success.
     """
     from agent.actions.file_ops_actions import guarded_write_file
-    from agent.markdown_fence import parse_file_blocks
+    from agent.markdown_fence import mentions_fence, parse_file_blocks
 
     effects = step_input.effects
     ctx = step_input.context
@@ -527,8 +523,9 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
     # text as the file, and a fence-less turn here is prose (a refusal, an
     # apology), not code — that must keep failing cleanly so the serial path
     # rebuilds the file instead of shipping "sorry, no." as ledger.py.
-    fenced = "```" in raw or "~~~" in raw
-    blocks = parse_file_blocks(raw, fallback_path=current if fenced else "")
+    blocks = parse_file_blocks(
+        raw, fallback_path=current if mentions_fence(raw) else ""
+    )
     body = ""
     extra: list[str] = []
     for path, content in blocks:
@@ -668,7 +665,7 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
     results = dict(typed_out.context_updates.get("batch_check_results") or results)
 
     sources = await _read_written(effects, written_paths)
-    data = {p: s for p, s in sources.items() if languages.is_data(_ext(p))}
+    data = {p: s for p, s in sources.items() if languages.is_data_path(p)}
 
     # ── FILESET CHECKS RUN ONCE, WHEN THE FILESET EXISTS ──────────────
     # A whole-project check applied after every file asks a question the

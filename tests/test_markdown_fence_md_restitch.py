@@ -6,13 +6,10 @@ contains its own ``` blocks was amputated at the first interior close: 11 of
 unterminated fence, and blind judges docked the models for our extraction.
 
 The spec (OPEN_TASKS §20): a README with two interior bash blocks inside a
-batch reply must round-trip complete, with even fence parity, under BOTH the
-markdown-it path and the regex fallback; a mutation restoring first-close
-termination must fail these tests (it does — the roundtrips assert the
-re-stitched tail).
+batch reply must round-trip complete, with even fence parity; a mutation
+restoring first-close termination must fail these tests (it does — the
+roundtrips assert the re-stitched tail).
 """
-
-import pytest
 
 import agent.markdown_fence as mf
 from agent.markdown_fence import parse_file_blocks
@@ -64,9 +61,7 @@ def _parity_even(content: str) -> bool:
 
 
 class TestRoundtrip:
-    def test_readme_roundtrips_complete_markdown_it(self):
-        if not mf._HAS_MARKDOWN_IT:
-            pytest.skip("markdown-it not installed")
+    def test_readme_roundtrips_complete(self):
         blocks = parse_file_blocks(BATCH_REPLY)
         readme = _readme(blocks)
         # The half that used to be amputated:
@@ -76,15 +71,6 @@ class TestRoundtrip:
         # And it must not swallow its neighbours or the reply's prose tail.
         assert "world.yaml" not in readme
         assert "Done." not in readme
-
-    def test_readme_roundtrips_complete_regex_fallback(self, monkeypatch):
-        monkeypatch.setattr(mf, "_HAS_MARKDOWN_IT", False)
-        blocks = parse_file_blocks(BATCH_REPLY)
-        readme = _readme(blocks)
-        assert "## Running the Game" in readme
-        assert "python main.py" in readme
-        assert _parity_even(readme)
-        assert "world.yaml" not in readme
 
     def test_other_files_unaffected(self):
         blocks = dict(parse_file_blocks(BATCH_REPLY))

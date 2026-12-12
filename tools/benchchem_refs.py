@@ -43,6 +43,7 @@ Only `book --apply` writes to the databank.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import collections
 import gzip
 import html as htmllib
@@ -62,6 +63,9 @@ from tools.corpus import (  # noqa: E402
     OPENALEX_IDENTITY_DB,
     OPENALEX_META_DB,
 )
+from agent.credentials import contact_email, user_agent  # noqa: E402
+from agent.databank import DATABANK_PATH, jsonl_rows  # noqa: E402
+from agent.duplicates import normalized_doi  # noqa: E402
 
 OUT = Path(os.path.expanduser("~/corpora/benchchem_hubs"))
 WS = DEFAULT_CORPUS
@@ -69,7 +73,6 @@ IMA = Path(os.path.expanduser("~/corpora/mineral-refs/mindat/minerals_ima.jsonl"
 IDENTITY_DB = OPENALEX_IDENTITY_DB
 META_DB = OPENALEX_META_DB
 HUB_URL = "https://www.benchchem.com/product/{pid}/docs"
-UA = "Mozilla/5.0 (X11; Linux x86_64) ouroboros-scholarly (research corpus discovery; 10+ s crawl delay)"
 DELAY_S = 10.0  # robots.txt Crawl-delay for AI crawlers (2026-09-24); --delay raises it
 #: A BLOCK IS NOT A RESULT (2026-10-10). The 2026-10-10 full run was blocked
 #: mid-walk and the block answered 404 as well as 403: the walk booked letters
@@ -276,7 +279,12 @@ def classify(url: str) -> tuple[str, str]:
 
 def fetch(url: str, tries: int = 3) -> tuple[int, str]:
     req = urllib.request.Request(
-        url, headers={"User-Agent": UA, "Cookie": "bc_pass=1", "Accept": "text/html"}
+        url,
+        headers={
+            "User-Agent": user_agent(),
+            "Cookie": "bc_pass=1",
+            "Accept": "text/html",
+        },
     )
     for _ in range(tries):
         try:
@@ -486,8 +494,42 @@ def index_seeds(out: Path) -> dict[str, str]:
 NCBI_IDCONV = "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/"
 
 
-def ncbi_dois(ids: list[str]) -> dict[str, str]:
-    """PMID/PMCID -> DOI via NCBI's ID converter (batches of 200, 1 s apart).
+def _effects(out: Path):
+    """The agent's effects for this tool's API calls (its HTTP client sends
+    the one User-Agent)."""
+    from agent.effects.local import LocalEffects
+
+    return LocalEffects(str(out))
+
+
+async def api_get(fx, url: str, params: dict, timeout: float = 90.0):
+    """One GET of a scholarly API through the agent's pacer (per-host spacing,
+    Retry-After honoured on a 429). A tool run has no request budget."""
+    from agent.actions.scholarly_actions import NO_REQUEST_BUDGET, polite_request
+
+    return await polite_request(
+        fx, "GET", url, params=params, timeout=timeout, budget=NO_REQUEST_BUDGET
+    )
+
+
+async def openalex_works(fx, dois: list[str], select: str) -> tuple[list, str]:
+    """(works, "") for up to 50 DOIs from the OpenAlex API (one call, one
+    credit), or ([], why) when the call failed."""
+    from agent.actions.scholarly_actions import _OPENALEX_BASE
+
+    r = await api_get(
+        fx,
+        f"{_OPENALEX_BASE}/works",
+        {"filter": "doi:" + "|".join(dois), "per-page": 50, "select": select,
+         "mailto": contact_email()},
+    )  # fmt: skip
+    if r.status != 200 or not isinstance(r.json_data, dict):
+        return [], r.error or f"http {r.status}"
+    return list(r.json_data.get("results") or []), ""
+
+
+async def ncbi_dois(fx, ids: list[str]) -> dict[str, str]:
+    """PMID/PMCID -> DOI via NCBI's ID converter (batches of 200).
     The converter takes ONE id type per request (2026-10: a mixed batch is a
     400), so PMC ids and PubMed ids go separately."""
     out: dict[str, str] = {}
@@ -496,39 +538,28 @@ def ncbi_dois(ids: list[str]) -> dict[str, str]:
     batches = [pmc[i : i + 200] for i in range(0, len(pmc), 200)]
     batches += [pm[i : i + 200] for i in range(0, len(pm), 200)]
     for batch in batches:
-        q = urllib.parse.urlencode(
-            {"ids": ",".join(batch), "format": "json", "tool": "ouroboros"}
+        r = await api_get(
+            fx,
+            NCBI_IDCONV,
+            {"ids": ",".join(batch), "format": "json", "tool": "ouroboros"},
+            timeout=60.0,
         )
-        url = f"{NCBI_IDCONV}?{q}"
-        try:
-            with urllib.request.urlopen(
-                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=60
-            ) as r:
-                data = json.loads(r.read())
-        except (urllib.error.URLError, ValueError, TimeoutError) as e:
-            print(f"  NCBI idconv failed: {e}")
+        if r.status != 200 or not isinstance(r.json_data, dict):
+            print(f"  NCBI idconv failed: {r.error or f'http {r.status}'}")
             continue
-        for rec in data.get("records") or []:
+        for rec in r.json_data.get("records") or []:
             if rec.get("doi"):
                 for k in ("pmid", "pmcid"):
                     if rec.get(k):
-                        out[str(rec[k])] = rec["doi"].lower()
-        time.sleep(1)
+                        out[str(rec[k])] = rec["doi"]
     return out
 
 
 def databank_index(ws: Path = WS) -> tuple[set[str], set[str]]:
+    """(DOIs, normalised titles) of the databank's current rows."""
     dois, titles = set(), set()
-    for line in open(
-        ws / "databank" / "papers.jsonl", encoding="utf-8", errors="replace"
-    ):
-        try:
-            r = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(r, dict):
-            continue
-        d = str(r.get("doi") or "").lower().strip().removeprefix("https://doi.org/")
+    for r in jsonl_rows(ws / DATABANK_PATH, required=True).values():
+        d = normalized_doi(r.get("doi"))
         if d:
             dois.add(d)
         if r.get("title"):
@@ -553,7 +584,7 @@ def cmd_resolve(a) -> int:
             kind, val = classify(u)
             pairs.append((pid, u, kind, val))
     ids = sorted({v for _, _, k, v in pairs if k in ("pmid", "pmcid")})
-    ncbi = ncbi_dois(ids) if ids else {}
+    ncbi = asyncio.run(ncbi_dois(_effects(out), ids)) if ids else {}
     idn = duckdb.connect(str(IDENTITY_DB), read_only=True)
     titles = sorted({v for _, _, k, v in pairs if k == "title" and len(v) >= 20})
     prefixes = sorted({v for _, _, k, v in pairs if k == "prefix" and len(v) >= 25})
@@ -588,10 +619,9 @@ def cmd_resolve(a) -> int:
         elif kind in ("pmid", "pmcid"):
             doi = ncbi.get(val, "")
         elif kind in ("title", "prefix") and val in by_title:
-            _, d, title = by_title[val]
-            doi = str(d or "").lower().removeprefix("https://doi.org/")
+            _, doi, title = by_title[val]
         rows.append({"pid": pid, "hub": hubs[pid]["name"], "url": u, "kind": kind,
-                     "doi": doi, "title": title})  # fmt: skip
+                     "doi": normalized_doi(doi), "title": title})  # fmt: skip
     meta = duckdb.connect(str(META_DB), read_only=True)
     dois = sorted({r["doi"] for r in rows if r["doi"]})
     info = {}
@@ -689,38 +719,36 @@ def cmd_abstracts(a) -> int:
     works = candidate_works(out)
     todo = sorted(d for d in works if d not in have)
     print(f"{len(works):,} candidate works, {len(todo):,} to fetch")
-    for i in range(0, len(todo), 50):
-        batch = todo[i : i + 50]
-        q = urllib.parse.urlencode({
-            "filter": "doi:" + "|".join(batch), "per-page": 50,
-            "select": "id,doi,title,abstract_inverted_index,publication_year,primary_location,language,type",
-        })  # fmt: skip
-        req = urllib.request.Request(
-            f"https://api.openalex.org/works?{q}", headers={"User-Agent": UA}
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=90) as r:
-                data = json.loads(r.read())
-        except (urllib.error.URLError, ValueError, TimeoutError) as e:
-            print(f"  batch {i // 50}: {e}; stopping (re-run resumes)")
-            return 1
-        got = {}
-        for x in data.get("results") or []:
-            d = str(x.get("doi") or "").lower().removeprefix("https://doi.org/")
-            src = (x.get("primary_location") or {}).get("source") or {}
-            got[d] = {"openalex_id": x.get("id"), "title": x.get("title") or "",
-                      "abstract": _deinvert_abstract(x.get("abstract_inverted_index")),
-                      "year": x.get("publication_year"), "venue": src.get("display_name") or "",
-                      "language": x.get("language") or "", "type": x.get("type") or ""}  # fmt: skip
-        with open(path, "a", encoding="utf-8") as fh:
-            for d in batch:
-                w = works[d]
-                fh.write(json.dumps({
-                    "doi": d, "hubs": w["hubs"], "oa_status": w.get("oa_status"), "field": w.get("field"),
-                    "subfield": w.get("subfield"), "oa_url": w.get("oa_url"), "oa_pdf": w.get("oa_pdf"),
-                    **got.get(d, {"title": w.get("title") or "", "abstract": ""}),
-                }, ensure_ascii=False) + "\n")  # fmt: skip
-        time.sleep(1)
+    select = "id,doi,title,abstract_inverted_index,publication_year,primary_location,language,type"
+
+    async def fetch(fx) -> int:
+        for i in range(0, len(todo), 50):
+            batch = todo[i : i + 50]
+            results, why = await openalex_works(fx, batch, select)
+            if why:
+                print(f"  batch {i // 50}: {why}; stopping (re-run resumes)")
+                return 1
+            got = {}
+            for x in results:
+                src = (x.get("primary_location") or {}).get("source") or {}
+                got[normalized_doi(x.get("doi"))] = {
+                    "openalex_id": x.get("id"), "title": x.get("title") or "",
+                    "abstract": _deinvert_abstract(x.get("abstract_inverted_index")),
+                    "year": x.get("publication_year"), "venue": src.get("display_name") or "",
+                    "language": x.get("language") or "", "type": x.get("type") or "",
+                }  # fmt: skip
+            with open(path, "a", encoding="utf-8") as fh:
+                for d in batch:
+                    w = works[d]
+                    fh.write(json.dumps({
+                        "doi": d, "hubs": w["hubs"], "oa_status": w.get("oa_status"), "field": w.get("field"),
+                        "subfield": w.get("subfield"), "oa_url": w.get("oa_url"), "oa_pdf": w.get("oa_pdf"),
+                        **got.get(d, {"title": w.get("title") or "", "abstract": ""}),
+                    }, ensure_ascii=False) + "\n")  # fmt: skip
+        return 0
+
+    if todo and asyncio.run(fetch(_effects(out))):
+        return 1
     n = sum(1 for _ in open(path, encoding="utf-8"))
     print(f"works.jsonl: {n:,} rows")
     return 0
@@ -879,13 +907,7 @@ def cmd_book(a) -> int:
     labelled = [json.loads(x) for x in open(out / "labelled.jsonl", encoding="utf-8")]
     pick = [w for w in labelled if w.get("label") in BOOK_LABELS]
     known_dois, known_titles = databank_index()
-    keys = set()
-    for line in open(
-        WS / "databank" / "papers.jsonl", encoding="utf-8", errors="replace"
-    ):
-        m = re.search(r'"paper_key":\s*"([^"]+)"', line)
-        if m:
-            keys.add(m.group(1))
+    keys = set(jsonl_rows(WS / DATABANK_PATH, required=True))
     todo, seen_t = [], set()
     for w in sorted(pick, key=lambda w: (w.get("type") != "article", w["doi"])):
         t = norm_title(w.get("title") or "")
@@ -900,22 +922,23 @@ def cmd_book(a) -> int:
             r = json.loads(x)
             full[r["_doi"]] = r
     need = [w["doi"] for w in todo if w["doi"] not in full]
-    for i in range(0, len(need), 50):
-        q = urllib.parse.urlencode({"filter": "doi:" + "|".join(need[i : i + 50]),
-                                    "per-page": 50, "select": _OPENALEX_SELECT})  # fmt: skip
-        req = urllib.request.Request(
-            f"https://api.openalex.org/works?{q}", headers={"User-Agent": UA}
-        )
-        with urllib.request.urlopen(req, timeout=90) as r:
-            data = json.loads(r.read())
-        with open(cache, "a", encoding="utf-8") as fh:
-            for x in data.get("results") or []:
-                x["_doi"] = (
-                    str(x.get("doi") or "").lower().removeprefix("https://doi.org/")
-                )
-                full[x["_doi"]] = x
-                fh.write(json.dumps(x, ensure_ascii=False) + "\n")
-        time.sleep(1)
+
+    async def fetch(fx) -> str:
+        for i in range(0, len(need), 50):
+            results, why = await openalex_works(fx, need[i : i + 50], _OPENALEX_SELECT)
+            if why:
+                return why
+            with open(cache, "a", encoding="utf-8") as fh:
+                for x in results:
+                    x["_doi"] = normalized_doi(x.get("doi"))
+                    full[x["_doi"]] = x
+                    fh.write(json.dumps(x, ensure_ascii=False) + "\n")
+        return ""
+
+    why = asyncio.run(fetch(_effects(out))) if need else ""
+    if why:
+        print(f"OpenAlex: {why}; stopping (a re-run resumes from {cache.name})")
+        return 1
     now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
     rows, labels, missing = [], [], 0
     for w in todo:

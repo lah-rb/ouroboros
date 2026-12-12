@@ -10,7 +10,6 @@ says it happened (``content_redacted`` in ``extra_json``).
 
 from __future__ import annotations
 
-import os
 import re
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -35,13 +34,10 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 def enabled(env: dict | None = None) -> bool:
-    env = os.environ if env is None else env
-    return str(env.get("OURO_HISTORY_REDACT", "")).strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
+    """OURO_HISTORY_REDACT (agent/knobs.py), from `env` or os.environ."""
+    from agent.knobs import knob
+
+    return bool(knob("OURO_HISTORY_REDACT", env=env))
 
 
 def redact(text: str) -> tuple[str, list[str]]:

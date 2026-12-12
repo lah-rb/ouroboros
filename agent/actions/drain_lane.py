@@ -1,15 +1,13 @@
 """Domain-free pieces of a drain lane.
 
 WHAT A DRAIN LANE IS. A worker-pool lane runs one flow in a loop against a
-resource cap (agent/scheduler/worker_pool.py). Each round: read a budget from
-the environment, select an unclaimed slice of pending work, claim it, do it,
-release the claim, and report a summary the pool can classify as work or as a
-stand-down. Three lanes — figtext, ocr, curate — had grown three copies of
-those six concerns, and the copies had drifted apart in ways that mattered:
+resource cap (agent/scheduler/worker_pool.py). Each round: read its budget (a
+knob, agent/knobs.py, read at call time), select an unclaimed slice of pending
+work, claim it, do it, release the claim, and report a summary the pool can
+classify as work or as a stand-down. Three lanes — figtext, ocr, curate — had
+grown three copies of those concerns, and the copies had drifted apart in ways
+that mattered:
 
-  * the ENV BUDGET reader existed three times (plus a fourth variant in
-    preocr_triage.py that reads at IMPORT time, so a station's env never
-    reaches it and monkeypatch.setenv cannot move it in tests)
   * the DECLINE shape was rebuilt inline each time, and it is load-bearing:
     _did_work treats a blob carrying `reason` as a stand-down and anything
     else with a positive count as work. Getting that wrong is what let the
@@ -43,7 +41,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import os
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 from agent.databank import update_extraction_row
@@ -64,50 +61,6 @@ def workspace_dir(effects: Any) -> str:
     """The workspace root as a string, "" when the effects carry none (a
     relative path then joins as itself)."""
     return str(getattr(effects, "working_directory", "") or "")
-
-
-# ── budget ───────────────────────────────────────────────────────────
-
-
-def drain_budget(env_name: str, default: int, *, floor: int = 0) -> int:
-    """Per-round budget from the environment. 0 (or negative) disables;
-    `floor` raises a smaller value to it (1 for a knob that must be at least
-    one unit).
-
-    READ AT CALL TIME, NOT IMPORT TIME. A station sets these vars when it
-    launches a mission, long after this module is imported, and tests flip
-    them with monkeypatch.setenv between cases. An import-time read silently
-    ignores both.
-
-    A malformed value falls back to the default rather than raising: a typo in
-    an env var must not take a lane down, and the default is always a working
-    configuration.
-    """
-    raw = (os.environ.get(env_name) or "").strip()
-    if not raw:
-        return default
-    try:
-        return max(floor, int(raw))
-    except ValueError:
-        logger.warning(
-            "%s=%r is not an integer — falling back to %d", env_name, raw, default
-        )
-        return default
-
-
-def env_float(env_name: str, default: float) -> float:
-    """drain_budget for a fractional knob (days, say): read at call time,
-    floored at 0.0, the default when blank or malformed."""
-    raw = (os.environ.get(env_name) or "").strip()
-    if not raw:
-        return default
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        logger.warning(
-            "%s=%r is not a number — falling back to %s", env_name, raw, default
-        )
-        return default
 
 
 # ── claims ───────────────────────────────────────────────────────────
@@ -232,16 +185,21 @@ def outcomes_out(
     summary_key: str,
     key_field: str = "paper_key",
     arrow: str = "→",
+    work_units: Optional[float] = None,
 ):
     """The StepOutput of a round that worked through per-item `outcomes`
     (each {key_field: ..., "outcome": ...}): `attempted` and the outcomes, plus
-    `reason` when the round stood down (the contract `decline` describes).
+    `reason` when the round stood down (the contract `decline` describes) and
+    `work_units` when the drain counts its own (the balancer's unit, which a
+    balanced drain's flow returns for the worker pool to record).
     Observation: "<label>: k → outcome; ..." or "<label> idle (<reason>)"."""
     from agent.models import StepOutput
 
     summary = {"attempted": len(outcomes), "outcomes": outcomes}
     if reason:
         summary["reason"] = reason
+    if work_units is not None:
+        summary["work_units"] = work_units
     obs = (
         f"{label}: "
         + "; ".join(f"{o[key_field]} {arrow} {o['outcome']}" for o in outcomes)

@@ -16,11 +16,12 @@ import pytest
 
 from agent.actions.scholarly_actions import (
     action_recover_oa_locations,
+    fetch_failure_fields,
     recovery_repass_due,
 )
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
-from agent.effects.protocol import DownloadResult, HttpResult
+from agent.effects.protocol import DownloadRefusal, DownloadResult, HttpResult
 from agent.models import FlowMeta, StepInput
 
 _WAYBACK = "https://web.archive.org/cdx/search/cdx"
@@ -44,6 +45,7 @@ def _rec(key="p1", **kw):
         "oa_pdf_url": f"https://repo.example/{key}.pdf",
         "oa_attempted": [f"https://repo.example/{key}.pdf"],
         "failure_reason": "HTTP 404 (tried 1 location(s))",
+        **fetch_failure_fields(404, "", None),
         "doi": f"10.1000/{key}",
         "tags": [],
         "updated_at": _ago(40),
@@ -124,6 +126,7 @@ async def test_a_stale_acquisition_failure_is_retried_and_stays_catalogued(monke
     monkeypatch.setenv("OUROBOROS_OA_REPASS_PAPERS", "0")
     rec = _rec(
         failure_reason="response is text/html, not a document (tried 1 location(s))",
+        **fetch_failure_fields(200, "text/html", DownloadRefusal.HTML),
         oa_recover_attempted_at=_ago(5),  # recovery walked it; not due again
     )
     fx = _fx([rec])
@@ -143,12 +146,15 @@ async def test_one_round_does_first_pass_retries_and_repasses_within_budgets(
     monkeypatch.setenv("OUROBOROS_OA_RECOVER_PAPERS", "1")
     monkeypatch.setenv("OUROBOROS_OA_RECHECK_STALE", "1")
     monkeypatch.setenv("OUROBOROS_OA_REPASS_PAPERS", "1")
-    html = "response is text/html, not a document (tried 1 location(s))"
+    html = {
+        "failure_reason": "response is text/html, not a document (tried 1 location(s))",
+        **fetch_failure_fields(200, "text/html", DownloadRefusal.HTML),
+    }
     recs = [
         _rec("new1"),  # never walked
         _rec("new2"),
-        _rec("stale1", failure_reason=html, oa_recover_attempted_at=_ago(5)),
-        _rec("stale2", failure_reason=html, oa_recover_attempted_at=_ago(5)),
+        _rec("stale1", **html, oa_recover_attempted_at=_ago(5)),
+        _rec("stale2", **html, oa_recover_attempted_at=_ago(5)),
         _rec("old1", oa_recover_attempted_at=_ago(60)),
         _rec("old2", oa_recover_attempted_at=_ago(31)),
     ]

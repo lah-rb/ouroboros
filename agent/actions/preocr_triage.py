@@ -43,8 +43,11 @@ from __future__ import annotations
 import logging
 import os
 import re
+from agent.knobs import knob
 from agent.actions.drain_lane import workspace_dir
 from agent.databank import append_extraction_records, read_databank
+from agent.effects.protocol import FailureKind
+from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
@@ -54,10 +57,10 @@ logger = logging.getLogger(__name__)
 SHOT_DIR = "databank/_preocr"
 #: 160 dpi was measured against 220: 220 costs ~1.5x for no accuracy gain on
 #: a title block, which is all this reads.
-RENDER_DPI = int(os.environ.get("OUROBOROS_PREOCR_DPI", "160"))
+# The page-one render's DPI is the knob OUROBOROS_PREOCR_DPI (agent/knobs.py).
 
-#: Priority tiers, low number first — the same convention _aspect_priority
-#: already uses so the two can be compared directly.
+#: Priority tiers, low number first — the same convention
+#: curation_actions._aspect_priority uses so the two can be compared directly.
 PRIO_THIN_BIN = 0  # research, geological, in a coverage bin we are short on
 PRIO_NORMAL = 1  # research, on topic
 PRIO_LOW = 2  # a review/report: still processed, just later
@@ -68,10 +71,6 @@ PRIO_LOW = 2  # a review/report: still processed, just later
 #: config's default_effort (muse rests at 10, which thinks); 0 is no thinking
 #: -- muse's content channel forced, a gate family's gate closed.
 VL_TRIAGE_EFFORT = 0  # triage_page_vl: five short lines under a 300-token cap
-
-#: The coverage bins the corpus is thin on, mirroring
-#: curation_actions._PRIORITY_ASPECTS at the technique level.
-_THIN_BIN_TECHNIQUES = frozenset({"libs", "raman", "ftir"})
 
 
 async def render_first_page(
@@ -93,7 +92,7 @@ async def render_first_page(
             doc = pymupdf.open(pdf_abs)
             if doc.page_count == 0:
                 return False, "no pages"
-            doc[0].get_pixmap(dpi=dpi or RENDER_DPI).save(out_abs)
+            doc[0].get_pixmap(dpi=dpi or knob("OUROBOROS_PREOCR_DPI")).save(out_abs)
             return True, ""
         except Exception as e:  # noqa: BLE001 — a bad PDF is data, not a crash
             return False, str(e)[:140]
@@ -114,33 +113,11 @@ async def render_first_page(
 # tools/triage_pass.py), before the box returns to paddle -- not inside an OCR
 # round.
 
-_VL_PROMPT = """You are doing a quick TOPIC screen of scientific papers before they are processed for a research corpus. This is what the corpus collects, in its curator's words:
-
-<charter>
-{charter}
-</charter>
-
-The image is the FIRST PAGE of one paper, in any language. This is NOT the acceptance decision: a curator reads every paper that passes in full and judges its data then. So ignore the charter's requirements about measured spectra, tables and evidence -- one page cannot show them. Judge only whether the paper's TOPIC is reasonably close to what the corpus collects: its techniques, its kinds of material, or the foundations it names. A paper on such a subject is on topic whether it is experimental, computational, theoretical, a review, a method or a software paper, and whether or not this page shows data.
-
-If the page carries no paper content -- a cover, a copyright or legal notice, a table of contents -- the topic cannot be judged: FIT unclear.
-
-FIT yes: plausibly on topic.
-FIT no: clearly about something else -- another field, or a subject none of the charter's techniques, materials or foundations touch.
-FIT unclear: you cannot tell from this page.
-
-Also name the LANGUAGE the paper is written in: the language of its title and body text, not of a second-language abstract, a bilingual journal header or quoted titles.
-
-Answer in exactly five lines:
-FIT: yes | no | unclear
-TYPE: research | review | unclear
-TECHNIQUE: raman | ftir | libs | xrd | reflectance | xrf | other | none
-LANGUAGE: one English word, e.g. english, spanish, greek, chinese
-REASON: one sentence"""
+_VL_PROMPT = load_prompt_text("scraper/triage_vl")
 
 #: The verdict is five short lines; a model that THINKS first in the vision
 #: path (gemma: the dial is a prefill there is no vision equivalent of) needs
 #: room for its thought channel -- set it per run.
-_VL_MAX_TOKENS = int(os.environ.get("OUROBOROS_TRIAGE_VL_MAX_TOKENS", "300"))
 #: Under LLMVP's vision_max_image_bytes (32 MiB): one poster-sized page came
 #: out at 58 MB and was refused (2026-10-05); such a page re-renders smaller.
 _VL_MAX_IMAGE_BYTES = 24 * 1024 * 1024
@@ -226,9 +203,11 @@ def triage_exempt(rec: dict) -> str:
     return ""
 
 
-def fit_verdict(v: dict, judge: str) -> dict:
+def fit_verdict(v: dict, judge: str, thin_bins: frozenset[str] = frozenset()) -> dict:
     """Map a parsed FIT reply onto the triage verdict shape. A confident "no"
-    leaves the queue for the off-topic REVIEW queue; doubt keeps its place."""
+    leaves the queue for the off-topic REVIEW queue; doubt keeps its place.
+    `thin_bins`: the techniques the charter file curates first
+    (priority_techniques), whose research papers take PRIO_THIN_BIN."""
     fit = v.get("fit")
     if not fit:
         return {"verdict": "unknown", "bin": "", "priority": PRIO_NORMAL,
@@ -248,7 +227,7 @@ def fit_verdict(v: dict, judge: str) -> dict:
     bin_ = "review" if is_review and tech in ("none", "other") else tech
     if is_review:
         prio = PRIO_LOW
-    elif fit == "yes" and tech in _THIN_BIN_TECHNIQUES:
+    elif fit == "yes" and tech in thin_bins:
         prio = PRIO_THIN_BIN
     else:
         prio = PRIO_NORMAL
@@ -262,9 +241,16 @@ def fit_verdict(v: dict, judge: str) -> dict:
 
 
 async def triage_page_vl(
-    effects, paper_key: str, pdf_rel: str, *, model: str, charter: str
+    effects,
+    paper_key: str,
+    pdf_rel: str,
+    *,
+    model: str,
+    charter: str,
+    thin_bins: frozenset[str] = frozenset(),
 ) -> dict:
-    """One page-one image -> one verdict (fit_verdict's shape + `judge`).
+    """One page-one image -> one verdict (fit_verdict's shape + `judge`;
+    `thin_bins` as fit_verdict).
 
     A page that will not render is the one terminal case; any
     model failure is `unknown` and books nothing."""
@@ -274,7 +260,7 @@ async def triage_page_vl(
         return {"verdict": "corrupt", "bin": "", "priority": PRIO_LOW,
                 "reason": f"render failed: {note}", "fit": "", "judge": model}  # fmt: skip
     png_abs = os.path.join(getattr(effects, "working_directory", ""), out_rel)
-    dpi = RENDER_DPI
+    dpi = knob("OUROBOROS_PREOCR_DPI")
     for _ in range(3):
         size = os.path.getsize(png_abs) if os.path.exists(png_abs) else 0
         if size <= _VL_MAX_IMAGE_BYTES:
@@ -288,12 +274,12 @@ async def triage_page_vl(
                 _VL_PROMPT.format(charter=charter),
                 png_abs,
                 model=model,
-                max_tokens=_VL_MAX_TOKENS,
+                max_tokens=knob("OUROBOROS_TRIAGE_VL_MAX_TOKENS"),
                 temperature=0.0,
                 effort=VL_TRIAGE_EFFORT,
             )
-            err = str(getattr(res, "error", "") or "")
-            if attempt == 1 and "not hot" in err.lower():
+            not_loaded = getattr(res, "failure", None) is FailureKind.MODEL_NOT_LOADED
+            if attempt == 1 and not_loaded:
                 continue  # a resident secondary is cold after a bounce
             break
     except Exception as e:  # noqa: BLE001
@@ -309,7 +295,7 @@ async def triage_page_vl(
         return {"verdict": "unknown", "bin": "", "priority": PRIO_NORMAL,
                 "reason": f"vision error ({model}): {err}"[:140], "fit": "", "judge": model}  # fmt: skip
     parsed = parse_fit(getattr(res, "text", "") or "")
-    out = fit_verdict(parsed, model)
+    out = fit_verdict(parsed, model, thin_bins)
     out["language"] = parsed.get("language", "")
     out["judge"] = model
     out["text"] = (getattr(res, "text", "") or "")[:400]
@@ -412,6 +398,9 @@ async def run_triage_pass(
     charter = str(getattr(mission, "objective", "") or "")
     if not charter:
         raise RuntimeError("triage pass: the mission has no objective to judge against")
+    from agent.actions.curation_actions import _curation_priorities
+
+    thin_bins = (await _curation_priorities(effects))[1]
 
     pending: dict[str, dict] = {}
 
@@ -448,7 +437,12 @@ async def run_triage_pass(
             logger.info("🚦 triage pass: deadline reached")
             break
         v = await triage_page_vl(
-            effects, key, bank[key]["pdf_path"], model=model, charter=charter
+            effects,
+            key,
+            bank[key]["pdf_path"],
+            model=model,
+            charter=charter,
+            thin_bins=thin_bins,
         )
         counts["judged"] += 1
         verdict = v.get("verdict")

@@ -88,9 +88,9 @@ CHAT_MISSION_ID = "chat"
 # The flow set chat-serve runs: each turn is one run of its entry flow.
 CHAT_FLOW_SET = "chat"
 # Where chat state (the history of turns) lives when no --working-dir or YAML
-# working_dir names a place. Under ~/ouroboros-runs like every mission; never
-# /tmp (tmp_cleaner) and never the repository.
-DEFAULT_CHAT_STATE_DIR = "~/ouroboros-runs/chat"
+# working_dir names a place. Under the runs root (agent/paths.runs_root) like
+# every mission; never /tmp (tmp_cleaner) and never the repository.
+DEFAULT_CHAT_STATE_DIR = str(paths.runs_root() / "chat")
 
 # Step → notice for the chat set's turn flow. The browser shows a notice
 # while no answer text has come yet; it is never part of the answer itself.
@@ -194,7 +194,9 @@ class ChatDriver:
     @property
     def exa_key_present(self) -> bool:
         """Whether the Exa key file exists (the search path's precondition)."""
-        return os.path.exists(os.path.expanduser("~/.exa_key"))
+        from agent.credentials import exa_key_file
+
+        return os.path.exists(exa_key_file())
 
     def _local_turn_effects(self) -> Any:
         """One turn's effects: LocalEffects on the state directory, with that

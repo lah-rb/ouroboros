@@ -172,8 +172,6 @@ async def test_a_routed_figtext_lane_points_the_tool_at_its_host(monkeypatch):
     from agent.models import StepInput
     from tests.test_fig_review_backend import _bank, _fig_cmd
 
-    monkeypatch.delenv("OUROBOROS_FIG_BACKEND", raising=False)
-
     async def dispatch(domain):
         fx = MockEffects(files=_bank("a"))
         fx._llmvp_domains = ROUTES

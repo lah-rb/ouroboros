@@ -1837,26 +1837,17 @@ def project_research_overview(mission: MissionState, params: dict) -> dict:
     straight from the mission working directory (same pattern as the
     sweeps' os.path file checks).
     """
-    import json as _json
     import os as _os
 
+    from agent.databank import DATABANK_PATH, jsonl_rows
+
     plan = getattr(mission, "research_plan", None)
-    databank: dict[str, dict] = {}
-    path = _os.path.join(mission.config.working_directory, "databank", "papers.jsonl")
     try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = _json.loads(line)
-                except _json.JSONDecodeError:
-                    continue
-                if rec.get("paper_key"):
-                    databank[rec["paper_key"]] = rec
+        databank = jsonl_rows(
+            _os.path.join(mission.config.working_directory, DATABANK_PATH)
+        )
     except OSError:
-        pass
+        databank = {}
 
     statuses = [r.get("status") for r in databank.values()]
     aspects = []

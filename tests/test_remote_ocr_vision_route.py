@@ -157,3 +157,39 @@ async def test_run_vision_sends_an_effort_only_when_asked(tmp_path):
     assert sent[0]["effort"] == 50 and "reasoning" not in sent[0]
     assert "effort" not in sent[1] and "reasoning" not in sent[1]
     assert sent[2]["effort"] == 0
+
+
+@pytest.mark.asyncio
+async def test_the_vl_triage_judge_retries_once_on_a_model_not_loaded(
+    monkeypatch, tmp_path
+):
+    """A cold resident secondary refuses with MODEL_NOT_LOADED: one retry. An
+    error that merely says "not hot" is not that refusal."""
+    from agent.effects.protocol import FailureKind, InferenceResult
+
+    async def _rendered(effects, pdf_rel, out_rel, dpi=None):
+        return True, ""
+
+    monkeypatch.setattr(pt, "render_first_page", _rendered)
+
+    class _Answers:
+        working_directory = str(tmp_path)
+
+        def __init__(self, results):
+            self.results, self.calls = list(results), 0
+
+        async def run_vision(self, *a, **kw):
+            self.calls += 1
+            return self.results.pop(0)
+
+    def res(text="", **kw):
+        return InferenceResult(text=text, tokens_generated=1, **kw)
+
+    cold = res(error="x", failure=FailureKind.MODEL_NOT_LOADED)
+    fx = _Answers([cold, res("FIT: yes")])
+    await pt.triage_page_vl(fx, "k1", "pdfs/k1.pdf", model="m", charter="")
+    assert fx.calls == 2
+    worded = res(error="the model is not hot today")
+    fx2 = _Answers([worded, res("FIT: yes")])
+    out = await pt.triage_page_vl(fx2, "k1", "pdfs/k1.pdf", model="m", charter="")
+    assert fx2.calls == 1 and out["verdict"] == "unknown"

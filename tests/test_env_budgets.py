@@ -11,14 +11,14 @@ from agent.actions import extraction_actions as ea
 from agent.actions import scholarly_actions as sa
 from agent.actions import table_triage_actions as tt
 from agent.actions import translation_actions as ta
-from agent.actions.drain_lane import drain_budget
+from agent.knobs import knob
 
 VALUES = [None, "", "7", "0", "-2", "abc", " 3 ", "2.5"]
 
 READERS = {
     "OUROBOROS_SCRAPER_HTTP_BUDGET": (sa._request_budget, [0, 0, 7, 0, 0, 0, 3, 0]),
     "OUROBOROS_OA_NEW_LOCATIONS": (
-        lambda: drain_budget("OUROBOROS_OA_NEW_LOCATIONS", 6),
+        lambda: knob("OUROBOROS_OA_NEW_LOCATIONS"),
         [6, 6, 7, 0, 0, 6, 3, 6],
     ),
     "OUROBOROS_OA_RETRY_AFTER_DAYS": (
@@ -46,7 +46,6 @@ READERS = {
 @pytest.mark.parametrize("env", sorted(READERS))
 def test_each_knob_reads_its_variable_at_call_time(env, monkeypatch):
     reader, expected = READERS[env]
-    monkeypatch.delenv("OUROBOROS_VL_BACKEND", raising=False)
     got = []
     for value in VALUES:
         if value is None:
@@ -76,5 +75,5 @@ def test_the_drain_budgets_floor_and_fall_back(
             monkeypatch.delenv(env, raising=False)
         else:
             monkeypatch.setenv(env, value)
-        got.append(drain_budget(env, default, floor=floor))
+        got.append(knob(env))
     assert got == expected

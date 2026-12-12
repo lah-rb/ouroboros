@@ -16,22 +16,15 @@ import tools.transition_3060 as T
 from agent.scheduler import fleet as F
 from tests.test_fleet import _domains
 
+
 #: one state's lane-count knobs: the Mac reviews (qwen3-next), the box reads OCR
-_KNOBS = {
-    "OUROBOROS_OCR_LANES": "2",
-    "OUROBOROS_REMOTE_CURATE_LANES": "1",
-    "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
-    "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0",
-    "OUROBOROS_REMOTE_REPACK_LANES": "0",
-    "OUROBOROS_BOX_TRANSLATE_LANES": "0",
-}
-
-
 def _all_routes_fleet() -> dict:
     """A fleet assigning every remote route's lanes: each host's LOADED model
     decides which of them run (its catalog drains)."""
-    fleet = F.derive_fleet(_KNOBS, _domains("qwen3-next-80b-a3", "ocr"))
+    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "ocr"))
     lanes = fleet["lanes"]
+    lanes["curate"]["mac"] = 1
+    lanes["ocr"]["box"] = 2
     lanes.setdefault("translate", {}).update(mac=1, box=1)
     lanes.setdefault("table_triage", {})["mac"] = 1
     lanes.setdefault("repack", {})["box"] = 1
@@ -65,8 +58,6 @@ def test_write_only_while_the_mission_is_stopped(tmp_path, monkeypatch):
 
 
 def test_the_derived_fleet_carries_the_loaded_models(monkeypatch):
-    for k, v in _KNOBS.items():
-        monkeypatch.setenv(k, v)
     fleet = FT.derived_fleet(
         _domains("qwen3-next-80b-a3", "ocr"),
         {"mac": "muse-glimmer-30b-mac", "box": "paddle-ocr-vl-3060", "x": "y"},
@@ -74,7 +65,7 @@ def test_the_derived_fleet_carries_the_loaded_models(monkeypatch):
     assert fleet["hosts"]["mac"]["model"] == "muse-glimmer-30b-mac"
     assert fleet["hosts"]["box"]["model"] == "paddle-ocr-vl-3060"
     assert "x" not in fleet["hosts"]
-    assert fleet["lanes"]["ocr"] == {"box": 2}
+    assert fleet["lanes"]["ocr"] == {"box": 1}
 
 
 def test_a_transition_records_the_loaded_models(tmp_path, monkeypatch):

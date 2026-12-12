@@ -27,6 +27,7 @@ from typing import Any
 from ruamel.yaml import YAML
 
 from agent.data_ops import DataOpsError, Document, detect_fmt
+from agent.languages import ext_of
 from agent.schema_extract import (
     _DATA_PATH_SUFFIXES,
     extract_attr_reads,
@@ -160,8 +161,7 @@ async def _connected_evidence(
         if not content:
             blocks.append(_format_note(path, via, "referenced but not found on disk"))
             continue
-        ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-        obj, err = parse_data(ext, content)
+        obj, err = parse_data(ext_of(path), content)
         if obj is None:
             blocks.append(
                 _format_note(
@@ -416,8 +416,7 @@ async def _build_model_trace_evidence(
     # 4. Parse the available data files.
     parsed: dict[str, tuple[Any, str]] = {}
     for path, content in _iter_data_files(file_context):
-        ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-        obj, _ = parse_data(ext, content)
+        obj, _ = parse_data(ext_of(path), content)
         if obj is not None:
             parsed[path] = (obj, content)
     if not parsed:

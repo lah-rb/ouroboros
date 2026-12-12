@@ -1,11 +1,11 @@
 """The fleet (symmetric lanes P2): one table assigns any drain to any host.
 
 The load-bearing test is the DERIVATION MATRIX: for every transition profile
-and every Mac role, the fleet derived from that state's env + llmvp_domains
-builds exactly the lanes in LANES_BY_STATE (the lane set the hand-built
-builders produced before the fleet became the only lane source) -- same names,
-flows, admission shape, backoff and domain -- and the same route for every
-domain a lane uses.
+and every Mac role, the fleet derived from that state's llmvp_domains, with
+the state's lanes assigned and the box's model set, builds exactly the lanes
+in LANES_BY_STATE (the lane set the hand-built builders produced before the
+fleet became the only lane source) -- same names, flows, admission shape,
+backoff and domain -- and the same route for every domain a lane uses.
 """
 
 from __future__ import annotations
@@ -36,40 +36,27 @@ def _domains(mac_model: str, box_profile: str) -> dict:
     return d
 
 
-#: The lane-count env each transition state started with before the fleet
-#: block decided the lanes (tools/transition_3060.py's retired env profiles:
-#: COMMON_ENV, PROFILES[...]["env"], mac_role_env_for, STANDING_OFF).
-_COMMON_ENV = {
-    "OUROBOROS_REMOTE_CURATE_LANES": "0",
-    "OUROBOROS_REMOTE_TRANSLATE_LANES": "1",
-    "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "1",
-    "OUROBOROS_FIGTEXT_LANES": "3",
-    "OUROBOROS_TABLE_TRIAGE_LANES": "2",
-}
-_PROFILE_ENV = {
-    "repack": {"OUROBOROS_DISABLE_LANES": "ocr", "OUROBOROS_REMOTE_REPACK_LANES": "1",
-               "OUROBOROS_BOX_TRANSLATE_LANES": "0"},
-    "ocr": {"OUROBOROS_OCR_LANES": "2", "OUROBOROS_REMOTE_REPACK_LANES": "0",
-            "OUROBOROS_BOX_TRANSLATE_LANES": "0"},
-    "translate": {"OUROBOROS_DISABLE_LANES": "ocr", "OUROBOROS_REMOTE_REPACK_LANES": "0",
-                  "OUROBOROS_BOX_TRANSLATE_LANES": "1"},
-}  # fmt: skip
-_MAC_ENV = {
-    "qwen3-next-80b-a3": {"OUROBOROS_REMOTE_CURATE_LANES": "1", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
-                          "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"},
-    "muse-glimmer-30b-mac": {},
-    None: {"OUROBOROS_REMOTE_CURATE_LANES": "0", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
-           "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"},
-}  # fmt: skip
-_STANDING_OFF = ("translate", "translate2", "translate3", "translate4")
+#: The lanes each transition state runs, as fleet assignments (the operator's
+#: `mission fleet assign`), and the box's model in each profile.
+_BOX_MODEL = {"ocr": "paddle-ocr-vl-3060", "repack": "gemma-4-12b-3060",
+              "translate": "qwen3.5-9b-3060"}  # fmt: skip
 
 
-def _start_env(profile: str, mac_model: str | None) -> dict:
-    env = {**_COMMON_ENV, **_PROFILE_ENV[profile], **_MAC_ENV[mac_model]}
-    off = {x for x in env.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}
-    off |= set(_STANDING_OFF)
-    env["OUROBOROS_DISABLE_LANES"] = ",".join(sorted(off))
-    return env
+def _state_lanes(profile: str, mac_model: str | None) -> dict:
+    lanes = {"figtext": {"local": 3}, "table_triage": {"local": 2}, "curate": {"local": 5},
+             "recover": {"network": 1}, "biblio": {"network": 1}}  # fmt: skip
+    if mac_model == "qwen3-next-80b-a3":
+        lanes["curate"]["mac"] = 1
+    elif mac_model == "muse-glimmer-30b-mac":
+        lanes["table_triage"]["mac"] = 1
+        lanes["translate"] = {"mac": 1}
+    drain, n = {
+        "ocr": ("ocr", 2),
+        "repack": ("repack", 1),
+        "translate": ("translate", 1),
+    }[profile]
+    lanes.setdefault(drain, {})["box"] = n
+    return lanes
 
 
 def _shape(ln) -> tuple:
@@ -122,9 +109,10 @@ def test_the_matrix_covers_every_transition_state():
 @pytest.mark.parametrize("profile", sorted(t.PROFILES))
 @pytest.mark.parametrize("mac", sorted(ROLE))
 def test_the_derived_fleet_builds_each_states_lanes(profile, mac):
-    env = _start_env(profile, ROLE[mac])
     domains = _domains(ROLE[mac] or "qwen3-next-80b-a3", profile)
-    fleet = F.derive_fleet(env, domains)
+    fleet = F.derive_fleet({}, domains)
+    fleet["lanes"] = _state_lanes(profile, ROLE[mac])
+    fleet["hosts"]["box"]["model"] = _BOX_MODEL[profile]
     plan = F.desired_lanes(fleet, local_endpoint=LOCAL)
     want = sorted((n, *LANE_SHAPES[n]) for n in LANES_BY_STATE[(profile, mac)])
     assert sorted(map(_shape, plan.lanes)) == want
@@ -235,10 +223,13 @@ def test_lane_names_are_stable():
     )
 
 
-def test_fleet_mode_names_the_env_knobs_it_ignores():
-    assert F.fleet_env_knobs(
-        {"OUROBOROS_FIGTEXT_LANES": "3", "OUROBOROS_CURATE_PAPERS": "1"}
-    ) == ["OUROBOROS_FIGTEXT_LANES"]
+def test_the_derivation_reads_no_lane_counts_from_the_environment():
+    """The legacy lane-count variables are retired: the fleet block alone
+    decides the lanes."""
+    domains = _domains("qwen3-next-80b-a3", "ocr")
+    env = {"OUROBOROS_FIGTEXT_LANES": "1", "OUROBOROS_REMOTE_CURATE_LANES": "1",
+           "OUROBOROS_OCR_LANES": "3", "OUROBOROS_REMOTE_REPACK_LANES": "2"}  # fmt: skip
+    assert F.derive_fleet(env, domains) == F.derive_fleet({}, domains)
 
 
 def test_an_uncatalogued_model_idles_only_its_host():

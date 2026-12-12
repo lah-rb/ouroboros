@@ -14,11 +14,11 @@ from __future__ import annotations
 import pytest
 
 from agent.actions.pipeline_actions import (
-    _parse_pytest_output,
     derive_repair_tests,
     extract_repair_terms,
     is_repair_profile,
 )
+from agent import pytest_output
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput
@@ -50,10 +50,11 @@ def test_extract_repair_terms_prioritizes_identifiers():
 
 def test_parse_pytest_output_nodes_and_collection():
     ok = "FAILED tests/test_dirfs.py::test_open_async - TypeError\n1 failed"
-    nodes, collect_ok = _parse_pytest_output(ok)
+    nodes = pytest_output.failed_nodes(ok)
+    collect_ok = not pytest_output.collection_broken(pytest_output.outcome(1), ok)
     assert nodes == ["tests/test_dirfs.py::test_open_async"] and collect_ok is True
     broken = "ImportError while importing test module\nERRORS during collection"
-    _n, collect_ok2 = _parse_pytest_output(broken)
+    collect_ok2 = not pytest_output.collection_broken(pytest_output.outcome(2), broken)
     assert collect_ok2 is False
 
 

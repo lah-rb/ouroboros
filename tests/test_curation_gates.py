@@ -14,7 +14,6 @@ import os
 import pytest
 
 from agent.actions.curation_actions import (
-    build_curator_doc,
     comma_convention,
     format_key_registry,
     grounding_check,
@@ -23,6 +22,7 @@ from agent.actions.curation_actions import (
     required_fields_check,
     update_key_registry,
 )
+from agent.actions.curate_doc import build_curator_doc
 
 _FIXTURE_MD = """# Strong CoCrFeMnNi at cryogenic temperatures
 

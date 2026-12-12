@@ -45,12 +45,15 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from agent.actions.curation_actions import _estimate_doc_tokens, _type_name
+from agent.actions.curate_doc import estimate_doc_tokens
+from agent.actions.curation_actions import _type_name
 from agent.bibliography import BIBLIOGRAPHY_HEADING
+from agent.knobs import KNOBS
 
-# Sized from the corpus measurement: 10-25k tokens is the 96% band.
-DEFAULT_TARGET_TOKENS = 18_000
-DEFAULT_MAX_TOKENS = 25_000
+# The pack window knobs' defaults (agent/knobs.py), sized from the corpus
+# measurement: 10-25k tokens is the 96% band.
+DEFAULT_TARGET_TOKENS = KNOBS["OUROBOROS_PACK_WINDOW_TOKENS"].default
+DEFAULT_MAX_TOKENS = KNOBS["OUROBOROS_PACK_WINDOW_CAP"].default
 
 _HEADING = re.compile(r"^#{1,6} +\S", re.M)
 
@@ -198,7 +201,7 @@ def window_sections(
         cur, cur_tokens = [], 0
 
     for sec in sections:
-        t = _estimate_doc_tokens(sec)
+        t = estimate_doc_tokens(sec)
         if t > max_tokens:
             flush()
             if is_bibliography(sec):
@@ -260,7 +263,7 @@ def _divide_section(section: str, target_tokens: int) -> list[tuple[str, int]]:
     cur_tokens = 0
     cur_body = False  # the open part holds more than heading lines
     for b in _blocks(section):
-        t = _estimate_doc_tokens(b)
+        t = estimate_doc_tokens(b)
         if cur and cur_body and cur_tokens + t > target_tokens:
             parts.append(cur)
             cur, cur_tokens, cur_body = "", 0, False
@@ -270,7 +273,7 @@ def _divide_section(section: str, target_tokens: int) -> list[tuple[str, int]]:
         cur_body = cur_body or not (len(lines) == 1 and _HEADING.match(lines[0]))
     if cur:
         parts.append(cur)
-    return [(p, _estimate_doc_tokens(p)) for p in parts]
+    return [(p, estimate_doc_tokens(p)) for p in parts]
 
 
 def _dedupe(items: list) -> list:

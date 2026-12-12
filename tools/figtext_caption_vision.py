@@ -42,7 +42,7 @@ import llmvp_wire  # noqa: E402
 
 # LLMVP's GraphQL, not the optional OpenAI shim: this tool runs on the fleet
 # host, so the crop is sent as a PATH (it resolves under a vision_image_root).
-LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008").rstrip("/")
+LLMVP_URL = llmvp_wire.llmvp_base()
 CAPTION_RE = re.compile(
     r"^\s*(?:Figure|Fig\.?|Figura|Abbildung|Abb\.?|Рис(?:унок)?\.?|图|図)\s*\.?\s*\d+",
     re.IGNORECASE,

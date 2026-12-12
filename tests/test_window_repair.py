@@ -17,8 +17,6 @@ import pytest
 from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import (
     _CURATE_BOOKED,
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
     _REPACK_DECLINED,
     _WINDOW_REPAIR_DECLINED,
     KEY_REGISTRY_PATH,
@@ -26,6 +24,7 @@ from agent.actions.curation_actions import (
     fold_pack_into_registry,
     missed_windows_owed,
 )
+from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE
 from agent.databank import read_databank
 from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
@@ -56,8 +55,8 @@ def _env(monkeypatch):
     monkeypatch.setenv("OUROBOROS_PACK_WINDOW_TOKENS", "20")
     monkeypatch.setenv("OUROBOROS_PACK_WINDOW_CAP", "60")
     sets = (
-        _CURATE_CLAIMS,
-        _CURATE_DOC_CACHE,
+        CURATE_CLAIMS,
+        DOC_SIZE_CACHE,
         _CURATE_BOOKED,
         _REPACK_DECLINED,
         _WINDOW_REPAIR_DECLINED,

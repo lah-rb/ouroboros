@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from agent.actions import cloud_escalation as ce
+from agent.roles import ROLE_DEFAULTS
 
 
 def _configs(tmp_path):
@@ -48,5 +49,7 @@ def test_the_reader_argv_carries_the_entrys_model_and_effort(tmp_path, monkeypat
 
 
 def test_the_repository_reader_extends_the_sonnet_boss():
-    reader, boss = ce.boss_entry(ce.BOSS_READER), ce.boss_entry("boss-sonnet")
+    reader, boss = ce.boss_entry(ROLE_DEFAULTS["reader"]["model"]), ce.boss_entry(
+        "boss-sonnet"
+    )
     assert reader["model"] == boss["model"], "a boss bump is one edit"

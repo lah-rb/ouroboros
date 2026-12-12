@@ -21,13 +21,14 @@ import os
 import sys
 from typing import Any
 
+from agent.cli_common import resolve_working_dir, working_dir_parser
 from agent.history import reader
 from agent.history.store import HistoryLocked, HistoryStore, cli_lock
 from agent.persistence.manager import agent_dir_path
 
 
 def _working_dir(args: argparse.Namespace) -> str:
-    return os.path.realpath(getattr(args, "working_dir", None) or ".")
+    return resolve_working_dir(getattr(args, "working_dir", None))
 
 
 def _agent_dir(args: argparse.Namespace) -> str:
@@ -307,8 +308,9 @@ def _import_traces(args: argparse.Namespace) -> None:
 def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
     p = subparsers.add_parser("history", help="The mission's per-turn history store")
     sub = p.add_subparsers(dest="history_command")
+    wd = [working_dir_parser()]
 
-    ls = sub.add_parser("ls", help="List turns (default), runs or commits")
+    ls = sub.add_parser("ls", parents=wd, help="List turns (default), runs or commits")
     g = ls.add_mutually_exclusive_group()
     g.add_argument(
         "--turns", action="store_true", help="One line per inference turn (default)"
@@ -321,23 +323,26 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
     ls.add_argument(
         "--limit", type=int, default=50, help="Show the last N (default 50)"
     )
-    ls.add_argument("--working-dir", help="Working directory (default: cwd)")
 
-    show = sub.add_parser("show", help="Print one turn: fields, prompt, response")
+    show = sub.add_parser(
+        "show", parents=wd, help="Print one turn: fields, prompt, response"
+    )
     show.add_argument(
         "turn", help="turn_id, <run_id>:<seq>, or <seq> in the latest run"
     )
     show.add_argument("--thinking", action="store_true", help="Also print the thinking")
-    show.add_argument("--working-dir", help="Working directory (default: cwd)")
 
-    diff = sub.add_parser("diff", help="Files a turn (or one commit) changed")
+    diff = sub.add_parser(
+        "diff", parents=wd, help="Files a turn (or one commit) changed"
+    )
     diff.add_argument(
         "ref", help="turn (turn_id | run:seq | seq) or a commit sha prefix"
     )
-    diff.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     rb = sub.add_parser(
-        "rollback", help="Restore the workspace (and mission state) to a turn's tree"
+        "rollback",
+        parents=wd,
+        help="Restore the workspace (and mission state) to a turn's tree",
     )
     rb.add_argument(
         "--to", help="turn (turn_id | run:seq | seq): restore its tree_before"
@@ -359,10 +364,10 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
         action="store_true",
         help="Leave .agent/mission.json as it is (restore code only)",
     )
-    rb.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     rp = sub.add_parser(
         "replay",
+        parents=wd,
         help="Re-issue a recorded turn's prompt to a model; record and compare",
     )
     rp.add_argument("turn", help="turn_id, <run_id>:<seq>, or <seq> in the latest run")
@@ -385,24 +390,22 @@ def add_history_parser(subparsers: Any) -> argparse.ArgumentParser:
         action="store_true",
         help="Session turn: rebuild a stateless prompt from the session's prior turns",
     )
-    rp.add_argument("--working-dir", help="Working directory (default: cwd)")
 
-    gc = sub.add_parser("gc", help="Pack the snapshot store's loose objects")
-    gc.add_argument("--working-dir", help="Working directory (default: cwd)")
+    sub.add_parser("gc", parents=wd, help="Pack the snapshot store's loose objects")
 
     comp = sub.add_parser(
-        "compact", help="Fold a run's part files into one (after a crash)"
+        "compact", parents=wd, help="Fold a run's part files into one (after a crash)"
     )
     comp.add_argument("--run", help="Only this run id")
-    comp.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     imp = sub.add_parser(
-        "import-traces", help="Load retired .agent/traces/*.jsonl into the store"
+        "import-traces",
+        parents=wd,
+        help="Load retired .agent/traces/*.jsonl into the store",
     )
     imp.add_argument(
         "paths", nargs="*", help="JSONL files (default: every one under .agent/traces/)"
     )
-    imp.add_argument("--working-dir", help="Working directory (default: cwd)")
     return p
 
 

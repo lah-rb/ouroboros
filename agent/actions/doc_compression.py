@@ -1,6 +1,6 @@
 """Speed-read compression for oversized curator docs.
 
-WHY. The curate doc budget is pool-bound (`_curate_doc_budget_chars`),
+WHY. The curate doc budget is pool-bound (`curate_doc.curate_doc_budget_chars`),
 and papers over it are parked unreviewed — 491 of 546 pending at the
 65,536-cell pool (2026-08-23). Blind agreement check (42 verdicted
 papers re-reviewed on compressed docs, ~/tmp/compress_agreement.jsonl):

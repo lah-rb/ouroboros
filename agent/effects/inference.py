@@ -14,17 +14,17 @@ import logging
 import asyncio
 import inspect
 import time
-import os
 import re
 import uuid
 from typing import Any
 
 import httpx
 
+from agent.knobs import knob
 from agent.effects.protocol import FailureKind, InferenceResult, Oversize
 from agent.effort import coerce_effort, reasoning_off
 from agent.formatters import bound_head_tail
-from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.paths import DEFAULT_LLMVP_ENDPOINT, pdf_extract_lib
 
 logger = logging.getLogger(__name__)
 
@@ -67,18 +67,10 @@ COMPLETION_QUERY = (
 # gets deliberation in `text` -- ask that mode to TRANSCRIBE or DESCRIBE. WITH
 # one (batched path, 2026-10-02) the model thinks in its own channel and `text`
 # is the final channel only, as on the text path.
-VISION_MUTATION = """
-mutation VisionCompletion($request: VisionCompletionRequest!) {
-    visionCompletion(request: $request) {
-        text
-        generatedTokens
-        promptTokens
-        imageCount
-        visionModel
-        decodeMs
-    }
-}
-"""
+#
+# The mutation text is tools/pdf_extract/llmvp_wire.py's, which the host tools
+# that cannot import the agent post with: one definition for both.
+VISION_MUTATION = pdf_extract_lib("llmvp_wire").VISION_MUTATION
 
 # The watchdog's health poll: generation progress, WHOSE generation it is
 # (requestId), how many streams the numbers span (engineActiveStreams), and the
@@ -110,8 +102,6 @@ query Health {
     health {
         status
         kvPoolTokens
-        poolSize
-        availableInstances
     }
 }
 """
@@ -182,6 +172,17 @@ mutation SessionSnapshot($sessionId: String!, $key: String!) {
 PURGE_SNAPSHOT_MUTATION = """
 mutation PurgeSnapshot($key: String!) {
     purgeSnapshot(key: $key)
+}
+"""
+
+# The server's models and which one is active (the admin view of a host).
+MODELS_QUERY = "{ models { name state } }"
+
+# Hot-swap the served model; the name and the drain are variables, never
+# interpolated into the document.
+SWAP_MODEL_MUTATION = """
+mutation SwapModel($name: String!, $drainS: Float!) {
+  swapModel(name: $name, drainS: $drainS) { ok name previous rolledBack error }
 }
 """
 
@@ -575,9 +576,7 @@ class InferenceEffect:
         # Retries for TRANSIENT infrastructure failures (capacity/connection).
         # Instance attribute so tests can drive the loop without waiting on the
         # real backoff, same rule as the watchdog knobs above.
-        self._transient_retries: int = int(
-            os.environ.get("OURO_TRANSIENT_RETRIES", "3")
-        )
+        self._transient_retries: int = knob("OURO_TRANSIENT_RETRIES")
 
     @staticmethod
     def _put_effort(request_vars: dict, effort: int | None) -> None:
@@ -673,7 +672,7 @@ class InferenceEffect:
         return {} if err else data.get("health") or {}
 
     async def pool_health(self) -> dict:
-        """Fetch the pool-sizing health facts (kvPoolTokens, poolSize).
+        """Fetch the pool-sizing health facts (status, kvPoolTokens).
 
         Returns {} on ANY failure — connection error, GraphQL errors, or
         empty data — so callers fall back to their static budget without
@@ -716,7 +715,9 @@ class InferenceEffect:
             logger.debug("token_count failed: %s", e)
             return []
 
-    async def raw_graphql(self, query: str, timeout: float = 10.0) -> dict:
+    async def raw_graphql(
+        self, query: str, timeout: float = 10.0, variables: dict | None = None
+    ) -> dict:
         """POST a query and return the decoded envelope verbatim.
 
         Unlike pool_health this does NOT swallow `errors`: a caller that
@@ -724,7 +725,26 @@ class InferenceEffect:
         unreachable" (a transient worth retrying) cannot do it from an empty
         dict. Raises on transport failure for the same reason.
         """
-        return await self._post(query, None, timeout)
+        return await self._post(query, variables, timeout)
+
+    async def active_model(self, timeout: float = 30.0) -> str | None:
+        """The name of the server's active model, None when none is active.
+        Raises on transport failure (raw_graphql)."""
+        data = await self.raw_graphql(MODELS_QUERY, timeout=timeout)
+        models = ((data or {}).get("data") or {}).get("models") or []
+        return next((m.get("name") for m in models if m.get("state") == "active"), None)
+
+    async def swap_model(
+        self, name: str, drain_s: float, timeout: float = 1800.0
+    ) -> dict:
+        """swapModel to `name`, its lanes given `drain_s` to finish: the
+        decoded envelope verbatim (data.swapModel {ok name previous rolledBack
+        error}, or errors). Raises on transport failure (raw_graphql)."""
+        return await self.raw_graphql(
+            SWAP_MODEL_MUTATION,
+            timeout=timeout,
+            variables={"name": name, "drainS": float(drain_s)},
+        )
 
     async def fetch_thinking(self, request_id: str = "") -> str:
         """Fetch chain-of-thought content from the last inference call.
@@ -1605,7 +1625,7 @@ class InferenceEffect:
                         # hardcoded 300s cancel discarded nine COMPLETED
                         # generations at 90%+ (each cancel also briefly
                         # wedges the single instance for the retry).
-                        _eval_limit = float(os.environ.get("OURO_EVAL_STUCK_S", "300"))
+                        _eval_limit = knob("OURO_EVAL_STUCK_S")
                         if expected_eval:
                             _eval_limit = max(_eval_limit, 2.0 * float(expected_eval))
                         if elapsed and elapsed > _eval_limit:

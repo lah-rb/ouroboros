@@ -6,11 +6,20 @@ derived (stdlib only, so tools and adapters can import it too).
 
 import os
 import subprocess
+from pathlib import Path
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The LLMVP GraphQL endpoint a local server listens on by default.
 DEFAULT_LLMVP_ENDPOINT = "http://localhost:8008/graphql"
+
+
+def runs_root() -> Path:
+    """Where run artefacts live (the machine knob OUROBOROS_RUNS,
+    ~/ouroboros-runs by default): never /tmp, which is tmpfs and cleaned."""
+    from agent.knobs import knob
+
+    return Path(os.path.expanduser(knob("OUROBOROS_RUNS")))
 
 
 def repo_root() -> str:
@@ -36,6 +45,24 @@ def compiled_flows_path() -> str:
 def prompts_dir() -> str:
     """Absolute path of the prompt templates (prompts/)."""
     return os.path.join(_REPO_ROOT, "prompts")
+
+
+def pdf_extract_lib(name: str):
+    """tools/pdf_extract/<name>.py, loaded by path (once per process, under
+    `name` in sys.modules). Those stdlib-only modules are shared with the OCR
+    tool, which runs in its own venv and cannot import the agent package, so
+    the agent reads the tool's definitions rather than keeping copies."""
+    import importlib.util
+    import sys
+
+    if name in sys.modules:
+        return sys.modules[name]
+    path = os.path.join(_REPO_ROOT, "tools", "pdf_extract", f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def code_stamp() -> tuple[str, bool | None]:

@@ -57,14 +57,14 @@ def _bank(*keys) -> dict:
     }
 
 
-async def _dispatch(monkeypatch, backend: str | None):
+async def _dispatch(monkeypatch, backend: str | None, mlx_model: str = ""):
     from agent.effects.protocol import CommandResult
 
-    if backend is None:
-        monkeypatch.delenv("OUROBOROS_FIG_BACKEND", raising=False)
-    else:
-        monkeypatch.setenv("OUROBOROS_FIG_BACKEND", backend)
     fx = MockEffects(files=_bank("a"))
+    reader = {"mlx_model": mlx_model} if mlx_model else {}
+    if backend is not None:
+        reader["backend"] = backend
+    fx._fleet = {"roles": {"figure_reader": reader}} if reader else {}
     import os
 
     fx._commands[os.path.join(ca._repo_root(), ca._FIG_TOOL_PY)] = CommandResult(
@@ -105,7 +105,6 @@ async def test_mlx_opt_in_names_no_model_unless_one_is_configured(monkeypatch):
     """The old default (Qwen3-VL-8B) was retired and its weights deleted.
     Keeping the name would make this path silently re-download 9.2GB of a
     beaten model; fig_review fails fast on a missing --model instead."""
-    monkeypatch.delenv("OUROBOROS_FIG_MLX_MODEL", raising=False)
     cmd = await _dispatch(monkeypatch, "mlx")
     assert cmd[cmd.index("--vl-backend") + 1] == "mlx"
     assert "--model" not in cmd
@@ -114,19 +113,18 @@ async def test_mlx_opt_in_names_no_model_unless_one_is_configured(monkeypatch):
 @pytest.mark.asyncio
 async def test_mlx_opt_in_carries_an_explicitly_configured_model(monkeypatch):
     """mlx_vlm.server loads per request, so the name IS the model."""
-    monkeypatch.setenv("OUROBOROS_FIG_MLX_MODEL", "mlx-community/Some-VL-8bit")
-    cmd = await _dispatch(monkeypatch, "mlx")
+    cmd = await _dispatch(monkeypatch, "mlx", "mlx-community/Some-VL-8bit")
     assert cmd[cmd.index("--model") + 1] == "mlx-community/Some-VL-8bit"
 
 
 @pytest.mark.asyncio
 async def test_the_backend_is_read_per_call_not_at_import(monkeypatch):
-    """A module-level constant would ignore the env of an already-imported
-    module, which is exactly how a station override silently does nothing."""
-    monkeypatch.setenv("OUROBOROS_FIG_BACKEND", "mlx")
-    assert ca._fig_backend() == "mlx"
-    monkeypatch.setenv("OUROBOROS_FIG_BACKEND", "llmvp")
-    assert ca._fig_backend() == "llmvp"
+    """A module-level constant would ignore a live change of the mission's
+    figure_reader role, which is exactly how an override silently does nothing."""
+    cmd = await _dispatch(monkeypatch, "mlx")
+    assert cmd[cmd.index("--vl-backend") + 1] == "mlx"
+    cmd = await _dispatch(monkeypatch, "llmvp")
+    assert cmd[cmd.index("--vl-backend") + 1] == "llmvp"
 
 
 # ── provenance: the record must name the model that actually read ─────

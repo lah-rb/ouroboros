@@ -16,6 +16,7 @@ from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import FailureKind, InferenceResult
 from agent.models import FlowMeta, StepInput
+from agent.actions import curate_doc as cd
 
 TABLE = (
     "<table><tr><td>Storage</td><td>Loss</td><td></td></tr>"
@@ -187,9 +188,9 @@ async def test_a_round_corrects_the_table_and_releases_the_pack(tmp_path):
         rec["table_triage_status"] == "done" and rec["table_triage"]["corrected"] == 1
     )
     assert ca._curation_pending(rec), "pack-eligible again"
-    doc = await ca._raw_curator_doc(fx, "p")
+    doc = await cd.raw_curator_doc(fx, "p")
     assert FIXED in doc and TABLE not in doc
-    raw = await ca._raw_curator_doc(fx, "p", corrected=False)
+    raw = await cd.raw_curator_doc(fx, "p", corrected=False)
     assert TABLE in raw, "the window repair reads the booked form"
     assert not list((tmp_path / "databank" / "_table_triage").glob("*.png"))
 
@@ -266,6 +267,21 @@ async def test_no_tables_and_a_bad_page_map_release_the_pack_at_once(tmp_path):
     assert out.result["outcomes"][0]["outcome"].startswith("skipped (page map")
     assert (await read_databank(fx))["p"]["table_triage_status"] == "skipped"
     assert fx.vision_calls == [], "a guessed page is never read"
+
+
+@pytest.mark.asyncio
+async def test_a_round_books_the_tables_it_read_as_its_work_units(tmp_path):
+    """Tables read are the balancer's unit for this drain; the flow returns
+    the summary's work_units and the worker pool records it."""
+    fx = _fx(tmp_path, ["VERDICT: ok"])
+    out = await tl.action_table_triage_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["read"] == 1 and out.result["work_units"] == 1
+    assert out.context_updates["table_triage_summary"]["work_units"] == 1
+
+    tl._TRIAGE_CLAIMS.clear()
+    fx = _fx(tmp_path, [], md="# Paper\n\nNo tables here.")
+    out = await tl.action_table_triage_drain_batch(_si(fx))
+    assert out.result["work_units"] == 0
 
 
 @pytest.mark.asyncio

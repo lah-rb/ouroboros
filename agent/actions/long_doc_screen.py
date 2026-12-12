@@ -29,13 +29,19 @@ import os
 import re
 from typing import Any
 from agent.databank import append_extraction_records
+from agent.knobs import knob
+from agent.roles import role
+from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
-#: A document this long gets the escalated screen (pages, from the PDF).
-LONG_DOC_PAGES = 150
 PURPOSE = "long_doc_screen"
-JUDGE = "boss-sonnet (long-document screen)"
+
+
+def judge_label(effects: Any) -> str:
+    """The provenance a screen verdict records: the corpus judge role's model."""
+    return f"{role('corpus_judge', effects)['model']} (long-document screen)"
+
 
 #: A table-of-contents heading, in the corpus's languages (pdf_slice reads it too).
 TOC_RE = re.compile(
@@ -92,38 +98,7 @@ def charter_text(cs: Any) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
-SCREEN_PROMPT = """You are doing a TOPIC screen of a LONG document before it is processed for a research corpus. These are the corpus's charters:
-
-<charters>
-{charters}
-</charters>
-
-The document is {pages} pages long: a thesis, a report, a book, or a collection of many works. Below are the text of its opening pages, its table of contents when one was found, and three short samples from its body. The text may be in any language.
-
-This is NOT the acceptance decision: a curator reads whatever passes and judges its data then, chapter by chapter. So ignore the charters' requirements about measured spectra, tables and evidence -- these few pages cannot show them. Judge only whether the document's TOPIC, or the topic of a substantial part of it (one or more chapters), is reasonably close to what some charter collects, as core or as transfer material. A document on such a subject is on topic whether it is experimental, computational, theoretical, a review, a method or a software work, and whether or not these pages show data. Use the table of contents to see what the chapters are about.
-
-Decide by the charters' SCOPE and TRANSFER lists, which name subjects: techniques, materials, and foundations such as petrogenesis, ore formation, crystal chemistry, spectral theory and calculations, and chemometrics. Their words about MEASURED data and reported spectra are the curator's bar, not yours. An exclusion ("Out of scope") applies only when it names the document's own subject, not a neighbouring field.
-
-CHARTER: the id of the charter whose scope or transfer comes closest, and the phrase of it that matches this document or one of its chapters -- or "none".
-FIT yes: some charter's scope or transfer covers the document or a substantial part of it.
-FIT no: no charter's scope or transfer covers the document or any of its chapters, or an exclusion names its subject.
-FIT unclear: you cannot tell from this text.
-CONFIDENCE: how sure you are of FIT -- high only when the subject is plainly another field and no chapter could hold charter material; medium or low when a chapter, a material, a technique or a foundation might still fit. Only a high-confidence "no" removes a document from processing; anything less sends it on to the curator, who reads it in full.
-
-Also say what KIND of document it is. A COLLECTION is a whole journal issue, conference proceedings, an abstract book or an anthology of works by different authors; a SINGLE work is one paper, thesis, report or book. The corpus record names this work: "{title}". Say how the record relates to the document: the record IS this document (a single work, or the collection itself, such as an edited volume or proceedings named as a whole) -- "same"; the record names ONE WORK INSIDE a collection -- "item"; the record names a work that is NOT in this document -- "absent".
-
-Answer in exactly seven lines:
-CHARTER: <id>: "<matching phrase>" | none
-FIT: yes | no | unclear
-CONFIDENCE: high | medium | low
-KIND: single | collection | unclear
-RECORD: same | item | absent
-LANGUAGE: one English word, e.g. english, spanish, greek, chinese
-REASON: one sentence
-
-<document>
-{packet}
-</document>"""
+SCREEN_PROMPT = load_prompt_text("scraper/long_doc_screen")
 
 _FIELD = re.compile(
     r"^\s*\**\s*(CHARTER|FIT|CONFIDENCE|KIND|RECORD|LANGUAGE|REASON)\s*\**\s*:\s*(.+?)\s*$",
@@ -196,11 +171,10 @@ async def screen(
 
 # ── the OCR drain's claim-time screen ─────────────────────────────────
 
-#: 0 disables the screen (the drain OCRs every claimed paper as before).
-SCREEN_ON = os.environ.get("OUROBOROS_LONG_SCREEN", "1") != "0"
-LONG_DOC_PAGES = int(os.environ.get("OUROBOROS_LONG_SCREEN_PAGES", str(LONG_DOC_PAGES)))
-#: Escalations a day; past it, long documents are OCR'd unscreened until tomorrow.
-DAILY_CAP = int(os.environ.get("OUROBOROS_LONG_SCREEN_DAILY_CAP", "200"))
+# The knobs (agent/knobs.py): OUROBOROS_LONG_SCREEN off = the drain OCRs every
+# claimed paper; OUROBOROS_LONG_SCREEN_PAGES, the page count from which a
+# document gets the screen; OUROBOROS_LONG_SCREEN_DAILY_CAP, escalations a day
+# (past it, long documents are OCR'd unscreened until tomorrow).
 
 
 def needs_screen(rec: dict) -> bool:
@@ -239,8 +213,10 @@ async def screen_claimed(
         "sliced": 0,
         "slice_whole": 0,
     }
-    if not SCREEN_ON or not keys:
+    if not knob("OUROBOROS_LONG_SCREEN") or not keys:
         return {"keep": list(keys), "counts": counts}
+    long_pages = knob("OUROBOROS_LONG_SCREEN_PAGES")
+    judge = judge_label(effects)
     try:
         cs = await active_charters(effects)
     except Exception:  # noqa: BLE001 -- no readable charters: no screen, OCR as before
@@ -254,7 +230,7 @@ async def screen_claimed(
         rec = databank.get(key) or {}
         pdf = str(rec.get("pdf_path") or "")
         pdf_abs = pdf if os.path.isabs(pdf) else os.path.join(working_dir, pdf)
-        if limited or not pdf or _pdf_page_count(pdf_abs) < LONG_DOC_PAGES:
+        if limited or not pdf or _pdf_page_count(pdf_abs) < long_pages:
             keep.append(key)
             continue
         if not needs_screen(rec):
@@ -278,7 +254,7 @@ async def screen_claimed(
             continue
         try:
             r = await screen(effects, packet=packet, pages=pages, title=str(rec.get("title") or ""),
-                             charters=charters, daily_cap=DAILY_CAP)  # fmt: skip
+                             charters=charters, daily_cap=knob("OUROBOROS_LONG_SCREEN_DAILY_CAP"))  # fmt: skip
         except Exception:  # noqa: BLE001 -- an optimisation must not break the lane
             logger.exception("long-document screen errored on %s -- keeping it", key)
             keep.append(key)
@@ -301,7 +277,7 @@ async def screen_claimed(
                 "reason",
             )
         }
-        verdict.update(judge=JUDGE, pages=pages, at=_now(), action=r["action"])
+        verdict.update(judge=judge, pages=pages, at=_now(), action=r["action"])
         action = r["action"]
         logger.info(
             "📚 long-document screen: %s (%d pp) -> %s (%s)",
@@ -320,7 +296,7 @@ async def screen_claimed(
                     effects, {**rec, "paper_key": key},
                     {"verdict": I.COLLECTION, "observed_title": str(r.get("reason", ""))[:120], "layer": 3,
                      "signals": {"screen": "long_doc_screen", "kind": r.get("kind"), "record": r.get("record")}},
-                    JUDGE, salvage=False,
+                    judge, salvage=False,
                 )  # fmt: skip
             except Exception:  # noqa: BLE001
                 logger.exception(
@@ -331,7 +307,7 @@ async def screen_claimed(
         row = {**rec, "paper_key": key, "long_screen": verdict}
         if action == "off_topic":
             counts["off_topic"] += 1
-            row.update(extraction_status="extract_off_topic", content_bin="off_topic", content_judge=JUDGE,
+            row.update(extraction_status="extract_off_topic", content_bin="off_topic", content_judge=judge,
                        failure_reason=f"long-document screen: {r.get('reason', '')}"[:200])  # fmt: skip
         else:
             if action == "collection_item":

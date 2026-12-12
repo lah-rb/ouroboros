@@ -38,6 +38,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 from agent.fsio import atomic_write_json
+from agent.milestones import CONTROLLER_NOTE_LABEL
 from agent.persistence.manager import AGENT_DIR, INTAKE_STATE_FILE
 from agent.scheduler.fleet import INTAKE_LANES
 
@@ -307,7 +308,7 @@ async def cycle(
         if push_note is not None:
             try:
                 await push_note(content=f"Intake lanes: {', '.join(changed)} ({dec.summary()})", category="general",
-                                tags=["intake"], source_flow="research_control")  # fmt: skip
+                                tags=["intake"], source_flow=CONTROLLER_NOTE_LABEL)  # fmt: skip
             except Exception:  # noqa: BLE001
                 logger.warning("intake note failed", exc_info=True)
     return dec

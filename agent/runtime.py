@@ -1370,7 +1370,9 @@ async def _fit_value(
 def _fit_save_path(flow: str, step: str, key: str) -> str:
     import uuid
 
-    return f".agent/outputs/{flow}-{step}-{key}-{uuid.uuid4().hex[:6]}.txt"
+    from agent.persistence.manager import output_path
+
+    return output_path(f"{flow}-{step}-{key}-{uuid.uuid4().hex[:6]}.txt")
 
 
 async def _fit_tail_sections(

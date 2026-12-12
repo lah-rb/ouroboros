@@ -10,6 +10,9 @@ now derives from agent/acquisition_routes.py.
 from __future__ import annotations
 
 import json
+from pathlib import Path
+
+import pytest
 
 from agent.acquisition_routes import (
     BROWSER_ATTEMPTS,
@@ -114,6 +117,25 @@ def test_a_hal_copy_routes_the_paper_to_the_browser_ahead_of_its_publisher():
     assert acquirer(rec, browser_exhausted(two)) == "operator"
     # the crawler keeps trying HAL: it serves plain clients most of the time
     assert not any("hal" in h for h in crawler_walled_hosts())
+
+
+def test_browser_fetch_cites_its_list_corpus_relative(tmp_path, monkeypatch):
+    """As the intake ledger's export rows do; a list outside the corpus is refused."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("bf", "tools/browser_fetch.py")
+    bf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bf)
+    corpus = tmp_path / "corpus"
+    lists = corpus / "manual_intake" / "lists"
+    lists.mkdir(parents=True)
+    (lists / "fetch_x.md").write_text("1. key\n")
+    monkeypatch.setattr(bf, "CORPUS", corpus)
+    assert bf.list_ref(lists / "fetch_x.md") == "manual_intake/lists/fetch_x.md"
+    monkeypatch.chdir(lists)
+    assert bf.list_ref(Path("fetch_x.md")) == "manual_intake/lists/fetch_x.md"
+    with pytest.raises(SystemExit):
+        bf.list_ref(tmp_path / "elsewhere.md")
 
 
 def test_browser_fetch_finds_the_hal_landing_page_and_document():

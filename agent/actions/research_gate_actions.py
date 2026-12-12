@@ -165,19 +165,18 @@ async def action_finalize_crosslinks(step_input: StepInput) -> StepOutput:
     Result: edge_count, papers_linked
     """
     from agent.databank import read_databank
+    from agent.duplicates import normalized_doi
 
     effects = step_input.effects
     databank = await read_databank(effects)
     doi_to_key = {
-        str(rec.get("doi") or "").lower(): key
-        for key, rec in databank.items()
-        if rec.get("doi")
+        d: key for key, rec in databank.items() if (d := normalized_doi(rec.get("doi")))
     }
     edges = []
     linked = set()
     for key, rec in databank.items():
         for ref in rec.get("reference_dois") or []:
-            target = doi_to_key.get(str(ref).lower())
+            target = doi_to_key.get(normalized_doi(ref))
             if target and target != key:
                 edges.append({"from": key, "to": target})
                 linked.update((key, target))

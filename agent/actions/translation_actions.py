@@ -48,6 +48,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
+import time
+from pathlib import Path
 
 from agent.bibliography import (
     BIBLIOGRAPHY_HEADING,
@@ -57,6 +60,7 @@ from agent.bibliography import (
 
 from agent import ocr_loops
 from agent.models import StepInput, StepOutput
+from agent.paths import pdf_extract_lib
 from agent.language import (
     _IMG_TAG_RE,
     _TABLE_BLOCK_RE,
@@ -66,17 +70,16 @@ from agent.language import (
     strip_table_decoration,
 )
 
-# Re-exported for tools/chapter_cut.py and tools/translation_rebank.py, which
-# still import them from here (they live in agent/language.py).
-from agent.language import foreign_blocks, foreign_label_problem  # noqa: F401
-from agent.actions.drain_lane import decline, drain_budget
+from agent.actions.drain_lane import decline
+from agent.knobs import knob
+from agent.markdown_fence import unwrap_fence
 from agent.databank import append_extraction_records, append_records, read_databank
+from agent.fsio import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
-# Mirrors tools/pdf_extract/extract_batch.py::_NUM_RE and
-# curation_actions._NUM_RE (separate venvs / shared repo — keep in sync).
-_NUM_RE = re.compile(r"-?\d+\.\d+(?:[eE][+-]?\d+)?|-?\d{2,}")
+# Numeric tokens: the OCR tool's (tools/pdf_extract/extraction_lib.py).
+_NUM_RE = pdf_extract_lib("extraction_lib").NUM_RE
 _IMG_RE = re.compile(r"<img\b", re.IGNORECASE)
 
 # Chunk target in characters (~3k tokens at ~4 chars/token): fits a turn
@@ -501,38 +504,22 @@ async def span_budgets(effects, spans: list[str], hint: str) -> list[tuple[int, 
               truncated output is retried with. The context_fit idiom the
               curate and figure flows already size with (2026-10-05).
     """
-    from agent.actions.curation_actions import _estimate_doc_tokens
+    from agent.actions.curate_doc import estimate_doc_tokens
     from agent.context_fit import engine_counts, lane_window
 
     counts = await engine_counts(effects, list(spans))
     exact = len(counts) == len(spans)
     window, _how = await lane_window(effects)
-    overhead = _estimate_doc_tokens(_render_translate_prompt("", hint))
+    overhead = estimate_doc_tokens(_render_translate_prompt("", hint))
     out = []
     for j, span in enumerate(spans):
-        src_tok = int(counts[j]) if exact else _estimate_doc_tokens(span)
+        src_tok = int(counts[j]) if exact else estimate_doc_tokens(span)
         ceiling = max(
             _MIN_OUT_TOKENS, window - src_tok - overhead - _WINDOW_SAFETY_TOKENS
         )
         want = max(_MIN_OUT_TOKENS, int(src_tok * _TRANSLATE_OUT_MARGIN))
         out.append((min(want, ceiling), ceiling))
     return out
-
-
-_FENCE_OPEN_RE = re.compile(r"\A\s*```[A-Za-z]*[ \t]*\n")
-_FENCE_CLOSE_RE = re.compile(r"\n[ \t]*```[ \t]*\s*\Z")
-
-
-def unfence(src: str, text: str) -> str:
-    """The model's output without a code fence the SOURCE does not have.
-    Muse sometimes wraps its whole answer in ```markdown ... ``` (287
-    finished translations carried the fence, 2026-10-09 audit); a source
-    that itself opens or closes with a fence keeps its own."""
-    if _FENCE_OPEN_RE.match(text) and not _FENCE_OPEN_RE.match(src):
-        text = _FENCE_OPEN_RE.sub("", text, count=1)
-        if _FENCE_CLOSE_RE.search(text) and not _FENCE_CLOSE_RE.search(src):
-            text = _FENCE_CLOSE_RE.sub("", text, count=1)
-    return text
 
 
 def reference_chunk_indices(src: str, chunks: list[str]) -> set[int]:
@@ -752,8 +739,16 @@ async def _load_all_parts(
 
 
 async def _append_parts(
-    effects, key: str, new: dict[int, str], n_chunks: int, src_len: int, attempt: int
+    effects,
+    key: str,
+    new: dict[int, str],
+    n_chunks: int,
+    src_len: int,
+    attempt: int,
+    extra: dict | None = None,
 ) -> None:
+    """Append part rows {idx, n, src_len, attempt, text} (+ `extra`'s fields,
+    e.g. who filled a gap) to the paper's bank, in idx order."""
     lines = "".join(
         json.dumps(
             {
@@ -762,6 +757,7 @@ async def _append_parts(
                 "src_len": src_len,
                 "attempt": attempt,
                 "text": t,
+                **(extra or {}),
             },
             ensure_ascii=False,
         )
@@ -770,6 +766,73 @@ async def _append_parts(
     )
     if lines:
         await effects.append_file(_parts_path(key), lines)
+
+
+def translation_epoch(rec: dict) -> int:
+    """The paper's translation epoch: `translate_epoch`, else its attempt
+    count (records from before 2026-09-04, when the two were one number)."""
+    raw = rec.get("translate_epoch")
+    return int(raw if raw is not None else (rec.get("translate_attempts") or 0))
+
+
+def write_rebanked_parts(
+    root: Path, key: str, src: str, plan: list[int], parts: dict, epoch: int
+) -> None:
+    """Replace the paper's bank (under the workspace `root`) with a re-bank:
+    the plan line {plan, src_len}, then each carried part at `epoch`, marked
+    `rebanked`. The old bank is kept under databank/translations/
+    _rebank_backup/; the new one is written atomically."""
+    tdir = Path(root) / _PARTS_DIR
+    tdir.mkdir(parents=True, exist_ok=True)
+    path = Path(root) / _parts_path(key)
+    if path.is_file() and path.stat().st_size:
+        bdir = tdir / "_rebank_backup"
+        bdir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, bdir / f"{key}.{int(time.time())}.parts.jsonl")
+    lines = [json.dumps({"plan": plan, "src_len": len(src)})]
+    for i in sorted(parts):
+        lines.append(
+            json.dumps(
+                {
+                    "idx": i,
+                    "n": len(plan),
+                    "src_len": len(src),
+                    "attempt": epoch,
+                    "text": parts[i],
+                    "rebanked": True,
+                },
+                ensure_ascii=False,
+            )
+        )
+    atomic_write_text(str(path), "\n".join(lines) + "\n")
+
+
+def arm_patch(
+    root: Path,
+    key: str,
+    rec: dict,
+    src: str,
+    plan: list[int],
+    parts: dict,
+    info: dict,
+    now: str,
+) -> dict:
+    """Arm the patch of a FINISHED translation whose source changed: the
+    re-bank's carried `parts` are banked at the next epoch, and the returned
+    extraction record (rec + the patch fields) has the drain translate the
+    rest (_retranslation_pending). `info` becomes retranslate_info."""
+    epoch = translation_epoch(rec) + 1
+    write_rebanked_parts(root, key, src, plan, parts, epoch)
+    ext = dict(rec)
+    ext.update(
+        retranslate=True,
+        retranslate_failed="",
+        translate_epoch=epoch,
+        translate_attempts=0,
+        retranslate_info=info,
+        updated_at=now,
+    )
+    return ext
 
 
 async def _load_failures(
@@ -912,7 +975,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
     """
 
     effects = step_input.effects
-    budget = drain_budget("OUROBOROS_TRANSLATE_CHUNKS", 8)
+    budget = knob("OUROBOROS_TRANSLATE_CHUNKS")
 
     def _decline(reason: str) -> StepOutput:
         return decline(
@@ -1021,8 +1084,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         # on work the server already did. Records from before 2026-09-04
         # carry no epoch; their attempt count IS their epoch (the two were
         # the same number then).
-        raw_epoch = rec.get("translate_epoch")
-        epoch = int(raw_epoch if raw_epoch is not None else attempts)
+        epoch = translation_epoch(rec)
         # Retry rounds run warmer: the first failure is often a too-literal
         # decode loop or an omitted passage; temperature is the lever.
         temperature = 0.3 if attempts == 0 else 0.7
@@ -1118,7 +1180,12 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     if failure is not None and failure.server_side:
                         raise _ServerFault(str(result.error))
                     raise RuntimeError(str(result.error))
-                text = unfence(text_src, str(getattr(result, "text", "") or ""))
+                # Muse sometimes wraps its whole answer in ```markdown ... ```
+                # (287 finished translations carried the fence, 2026-10-09
+                # audit): a fence the source does not have is dropped.
+                text = unwrap_fence(
+                    str(getattr(result, "text", "") or ""), source=text_src
+                )
                 if not text.strip():
                     raise RuntimeError("empty translation text")
                 # Dropped image blocks are put back mechanically before the

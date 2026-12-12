@@ -14,16 +14,17 @@ import os
 import re
 import sys
 
-from agent import languages
+from agent import languages, pytest_output
 from agent.actions.check_result import check_line, check_result
 from agent.models import StepInput, StepOutput
+from agent.persistence.manager import ENV_FILE, QUARANTINE_DIR
 from agent.effects.protocol import command_output
 
 logger = logging.getLogger(__name__)
 
 #: The mission's environment config (validation commands per language,
 #: interactive_prompt), workspace-relative: read and written through effects.
-ENV_CONFIG_PATH = ".agent/env.json"
+ENV_CONFIG_PATH = ENV_FILE
 
 
 # ── Repair test loop (Phase B.5) ──────────────────────────────────────
@@ -104,23 +105,6 @@ def _is_test_path(path: str) -> bool:
     return bool(_TEST_PATH_RE.search(path)) and path.endswith(".py")
 
 
-def _parse_pytest_output(out: str) -> tuple[list[str], bool]:
-    """Return (failing_node_ids, collect_ok). collect_ok is False when the run
-    died at collection/import (an INTERNALERROR / import error / errors during
-    collection) — the baseline stand-down signal: a suite that can't collect at
-    baseline can never indict an edit."""
-    nodes = re.findall(r"(?m)^FAILED (\S+)", out)
-    nodes += [n for n in re.findall(r"(?m)^ERROR (\S+::\S+)", out) if n not in nodes]
-    collect_broken = bool(
-        re.search(
-            r"errors during collection|ImportError while importing|INTERNALERROR|"
-            r"ERROR collecting|ModuleNotFoundError",
-            out,
-        )
-    )
-    return nodes, not collect_broken
-
-
 def _module_stems(terms: list[str]) -> set[str]:
     """Module-name stems (lowercased) worth matching a test file against: the
     identifier parts of the terms (e.g. a fix naming `sympy/geometry/point.py`
@@ -193,13 +177,20 @@ async def _baseline(
         # its container torn down mid-flight (the b5c 404 teardown race).
         base = await effects.run_command(["/bin/sh", "-c", command], timeout=90)
         out = command_output(base)
-        failing_nodes, collect_ok = _parse_pytest_output(out)
+        # collect_ok False (pytest died before its tests: a collection error,
+        # an internal error, a conftest that does not import) is the baseline
+        # stand-down signal: a suite that can't collect at baseline can never
+        # indict an edit. A timeout is no verdict at all: no nodes, collect_ok.
+        failing_nodes = pytest_output.failed_nodes(out)
+        collect_ok = not pytest_output.collection_broken(
+            pytest_output.outcome_of(base), out
+        )
     except Exception as e:  # noqa: BLE001 — baseline is best-effort
         logger.warning("repair-tests: baseline run failed (%s)", e)
         return command, [], True, True  # infra miss — don't reject the pick
     # A WITNESS is a named failing/errored test node or a broken collection —
-    # NOT a bare nonzero exit code. `_parse_pytest_output` already captures
-    # FAILED, node-level ERROR, and collection breaks, so a nonzero rc with
+    # NOT a bare nonzero exit code. The failing nodes (FAILED, node-level
+    # ERROR) and the collection outcome are read above, so a nonzero rc with
     # none of those is noise (warnings-as-errors, session teardown, plugin exit
     # codes). Treating that as a witness dispatched a deterministic verify
     # against an effectively-green baseline — which, in SWE-bench (the failing
@@ -334,7 +325,7 @@ async def action_lookup_validation_env(step_input: StepInput) -> StepOutput:
             observations="No target file specified — skipping validation",
         )
 
-    ext = target.rsplit(".", 1)[-1].lower() if "." in target else ""
+    ext = languages.ext_of(target)
 
     if ext in _SKIP_EXTENSIONS:
         return StepOutput(
@@ -892,7 +883,7 @@ async def action_check_data_file(step_input: StepInput) -> StepOutput:
     """
     effects = step_input.effects
     target = step_input.params.get("target", "")
-    ext = target.rsplit(".", 1)[-1].lower() if "." in target else ""
+    ext = languages.ext_of(target)
 
     if not effects or not target:
         ok, detail = True, "no target/effects — skipped"
@@ -1145,7 +1136,7 @@ def _extract_import_lines(filepath: str, content: str) -> list[str]:
     on file extension to avoid false positives from content text.
     """
     lines = []
-    ext = filepath.rsplit(".", 1)[-1].lower() if "." in filepath else ""
+    ext = languages.ext_of(filepath)
     for line in content.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or stripped.startswith("//"):
@@ -1237,8 +1228,7 @@ async def action_check_dependency_coverage(step_input: StepInput) -> StepOutput:
     # ── Extract import lines from source files ────────────────────
     import_map: dict[str, list[str]] = {}
     for filepath in sorted(project_files):
-        ext = filepath.rsplit(".", 1)[-1].lower() if "." in filepath else ""
-        if not languages.is_source(ext):
+        if not languages.is_source(languages.ext_of(filepath)):
             continue
         try:
             fc = await effects.read_file(filepath)
@@ -1816,15 +1806,17 @@ async def action_evaluate_deterministic_result(step_input: StepInput) -> StepOut
     # the ==== ERRORS ==== bar, collection errors) was graded goal_met when
     # the exit-code capture also missed it (the b5d fsspec false success —
     # the mission completed confidently while the grader still failed).
+    # The command is the goal's own and its status here is the terminal's
+    # (a settled PTY reports 0), so pytest's report lines are read instead.
     for pat, label in (
         ("= ERRORS =", "pytest ERRORS"),
         ("' not found\n", "pytest missing fixture"),
-        ("errors during collection", "pytest collection error"),
         ("ERROR at setup", "pytest setup error"),
-        ("INTERNALERROR", "pytest internal error"),
     ):
         if pat in terminal_output and label not in found_errors:
             found_errors.append(label)
+    if pytest_output.collection_evidence(terminal_output):
+        found_errors.append("pytest collection error")
     if "fixture '" in terminal_output and "not found" in terminal_output:
         if "pytest missing fixture" not in found_errors:
             found_errors.append("pytest missing fixture")
@@ -2256,19 +2248,26 @@ _AUTHORED_ATTEMPT_CEILING = 4
 async def _run_authored_checks(effects, checks: list[dict]) -> dict:
     """Run each authored check once, as acceptance would, and report it.
 
-    Returns ``{"passed": bool, "report": str}``. ``passed`` is True only when
-    every check ran and exited 0. A check that could not be run at all is NOT
-    a pass — the ceiling exists so an unrunnable or red test cannot block a
-    goal forever — but the report says it could not run rather than calling
-    it red. The output is kept whole: the warning it feeds is read by a
-    diagnosis.
+    Returns ``{"passed": bool, "report": str, "unrun": int, "outcomes":
+    [pytest_output.Outcome, ...]}`` (one outcome per check, in order: an
+    authored check is a plain pytest command, see authored_test_actions.
+    _safe_command). ``passed`` is True only when every check ran and exited 0.
+    A check that could not be run at all is NOT a pass — the ceiling exists so
+    an unrunnable or red test cannot block a goal forever — but it is counted
+    in ``unrun`` (outcome DID_NOT_RUN) and the report says it could not run
+    rather than calling it red. The output is kept whole: the warning it feeds
+    is read by a diagnosis.
     """
     passed = True
+    unrun = 0
     lines: list[str] = []
+    outcomes: list[pytest_output.Outcome] = []
     for c in checks:
         command = str(c.get("command", "") or "")
         if effects is None or not command:
             passed = False
+            unrun += 1
+            outcomes.append(pytest_output.Outcome.DID_NOT_RUN)
             lines.append(f"$ {command or '(no command)'}\n(could not be run)")
             continue
         try:
@@ -2277,14 +2276,22 @@ async def _run_authored_checks(effects, checks: list[dict]) -> dict:
             )
         except Exception as e:  # noqa: BLE001 - report, never break the gate
             passed = False
+            unrun += 1
+            outcomes.append(pytest_output.Outcome.DID_NOT_RUN)
             lines.append(f"$ {command}\n(could not be run: {e})")
             continue
         rc = getattr(res, "return_code", 1)
         out = command_output(res).strip()
         if rc != 0:
             passed = False
+        outcomes.append(pytest_output.outcome_of(res))
         lines.append(f"$ {command}\nexit {rc}\n{out}".rstrip())
-    return {"passed": passed, "report": "\n\n".join(lines)}
+    return {
+        "passed": passed,
+        "report": "\n\n".join(lines),
+        "unrun": unrun,
+        "outcomes": outcomes,
+    }
 
 
 async def _quarantine_authored_file(effects, path: str, who: str) -> None:
@@ -2297,9 +2304,9 @@ async def _quarantine_authored_file(effects, path: str, who: str) -> None:
     if not path:
         return
     try:
-        await effects.makedirs(".agent/quarantine", exist_ok=True)
+        await effects.makedirs(QUARANTINE_DIR, exist_ok=True)
         mv = await effects.run_command(
-            ["mv", path, f".agent/quarantine/{path.rsplit('/', 1)[-1]}"]
+            ["mv", path, f"{QUARANTINE_DIR}/{path.rsplit('/', 1)[-1]}"]
         )
         if getattr(mv, "return_code", 1) != 0:
             logger.warning(
@@ -2314,19 +2321,18 @@ async def _quarantine_authored_file(effects, path: str, who: str) -> None:
 
 # What identifies WHICH assertion a pytest red stopped at: the failure site
 # (`file.py:LINE: Error`) and the first `E` line beneath it.
-_FAIL_SITE_RE = re.compile(r"(?m)^(\S+\.py:\d+): (\w+)$")
 _E_LINE_RE = re.compile(r"(?m)^E\s+(.*)$")
 
 
 def _failure_signature(output: str) -> tuple[str, str, str]:
     """(first failing node, first failure site, first E line) of a pytest
     run — empty strings for whatever the output lacks."""
-    nodes, _ok = _parse_pytest_output(output or "")
-    site = _FAIL_SITE_RE.search(output or "")
+    nodes = pytest_output.failed_nodes(output)
+    sites = pytest_output.failure_sites(output)
     e_line = _E_LINE_RE.search(output or "")
     return (
         nodes[0] if nodes else "",
-        f"{site.group(1)}: {site.group(2)}" if site else "",
+        f"{sites[0][0]}:{sites[0][1]}: {sites[0][2]}" if sites else "",
         e_line.group(1).strip() if e_line else "",
     )
 

@@ -1,12 +1,16 @@
-"""Markdown fence extraction using markdown-it-py.
+"""Reading fenced code blocks out of model output: the one fence parser.
 
-Provides robust extraction of fenced code blocks from LLM responses.
-Uses a CommonMark-compliant parser instead of regex, handling:
-- Language tags (```python, ```yaml, ```toml, etc.)
-- Nested fences (longer fence sequences)
+Blocks are found by a CommonMark parse (markdown-it-py), which handles:
+- Language tags (```python, ```yaml, ``` python title=a.py, etc.)
+- Nested fences (a longer fence holding shorter ones)
 - Tilde fences (~~~)
-- Missing closing fences
+- Missing closing fences (the block runs to the end of the text)
 - Mixed fence formats in the same response
+
+Where a caller needs something other than CommonMark's blocks, the
+difference is a named function here: ``unwrap_fence`` (a reply wrapped whole
+in one fence, inner fences kept), ``text_outside_fences``,
+``ends_inside_fence``, and the FILE-marker recoveries of ``parse_file_blocks``.
 """
 
 from __future__ import annotations
@@ -15,20 +19,11 @@ import logging
 import re
 from dataclasses import dataclass
 
+from markdown_it import MarkdownIt
+
 logger = logging.getLogger(__name__)
 
-try:
-    from markdown_it import MarkdownIt
-
-    _MD_PARSER = MarkdownIt()
-    _HAS_MARKDOWN_IT = True
-except ImportError:
-    _HAS_MARKDOWN_IT = False
-    _MD_PARSER = None
-    logger.warning(
-        "markdown-it-py not installed — falling back to regex fence extraction. "
-        "Install with: pip install markdown-it-py"
-    )
+_MD_PARSER = MarkdownIt()
 
 
 @dataclass
@@ -38,18 +33,109 @@ class FencedBlock:
     language: str
     content: str
 
+    @property
+    def tag(self) -> str:
+        """The first word of the info string, lowercased ("python" for
+        ``` Python title=a.py)."""
+        return self.language.split()[0].lower() if self.language.split() else ""
 
-def extract_fenced_blocks(text: str) -> list[FencedBlock]:
-    """Extract all fenced code blocks from markdown text.
 
-    Uses markdown-it-py for CommonMark-compliant parsing when available,
-    falls back to regex otherwise.
+def _fence_tokens(text: str) -> list:
+    """Every fence token of the CommonMark parse, in order."""
+    return [t for t in _MD_PARSER.parse(text or "") if t.type == "fence"]
 
-    Returns a list of FencedBlock with language and content.
+
+def _is_closed(token) -> bool:
+    """Did the fence end on a closing fence line? (An unclosed fence runs to
+    the end of the text or of its container: its line span holds the opener
+    and the content only.)"""
+    content = token.content
+    lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
+    return token.map[1] - token.map[0] == lines + 2
+
+
+def extract_fenced_blocks(text: str, *, keep_empty: bool = False) -> list[FencedBlock]:
+    """Every fenced code block of a markdown text, in order.
+
+    An empty block (```python then ```) is left out unless ``keep_empty``.
     """
-    if _HAS_MARKDOWN_IT:
-        return _extract_with_markdown_it(text)
-    return _extract_with_regex(text)
+    return [
+        FencedBlock(language=t.info.strip() if t.info else "", content=t.content)
+        for t in _fence_tokens(text)
+        if keep_empty or t.content
+    ]
+
+
+def mentions_fence(text: str) -> bool:
+    """Does the text carry a fence marker anywhere? Wider than a CommonMark
+    parse on purpose: ``parse_file_blocks`` also reads fences a strict parser
+    rejects (one opened at the end of a prose line), so its callers ask this
+    to tell a fenced reply from plain prose."""
+    return "```" in (text or "") or "~~~" in (text or "")
+
+
+def text_outside_fences(text: str) -> str:
+    """The text with every fenced block (opener, body and closer lines)
+    removed: the prose a reply carries between its blocks."""
+    lines = (text or "").split("\n")
+    inside: set[int] = set()
+    for t in _fence_tokens(text):
+        inside.update(range(t.map[0], t.map[1]))
+    return "\n".join(ln for i, ln in enumerate(lines) if i not in inside)
+
+
+def ends_inside_fence(text: str) -> bool:
+    """Does the text end inside a fence that never closed (a reply cut off
+    mid-block)?"""
+    tokens = _fence_tokens(text)
+    if not tokens or _is_closed(tokens[-1]):
+        return False
+    rest = (text or "").split("\n")[tokens[-1].map[1] :]
+    return not "".join(rest).strip()
+
+
+def _opener(line: str):
+    """The fence token a line opens, or None when the line opens no fence."""
+    tokens = _fence_tokens(line)
+    return tokens[0] if tokens else None
+
+
+def unwrap_fence(text: str, source: str = "") -> str:
+    """A reply wrapped whole in one fence, without the wrapper.
+
+    The wrapper is the first non-blank line when it opens a fence, and the
+    last non-blank line when it closes that fence. Everything between is kept
+    verbatim, fences included: a wrapped markdown file's own code blocks
+    survive, which a CommonMark parse (it closes the wrapper at the first
+    inner bare fence) would cut. Text that does not open with a fence comes
+    back unchanged; a wrapper that never closed loses its opener only.
+
+    ``source``: the text the reply was made from (a translation's original).
+    An opener is dropped only when the source does not open with a fence, and
+    a closer only when the source does not end with a bare fence line, so a
+    fence the source itself has is kept.
+    """
+    lines = (text or "").split("\n")
+    first = next((i for i, ln in enumerate(lines) if ln.strip()), None)
+    if first is None or _opener(lines[first]) is None:
+        return text
+    src_lines = [ln for ln in (source or "").split("\n") if ln.strip()]
+    if src_lines and _opener(src_lines[0]) is not None:
+        return text
+    body = lines[first + 1 :]
+    last = next((i for i in range(len(body) - 1, -1, -1) if body[i].strip()), None)
+    if last is not None:
+        pair = _fence_tokens(lines[first] + "\n" + body[last])
+        src_closes = bool(src_lines) and _is_bare_fence_line(src_lines[-1])
+        if pair and _is_closed(pair[0]) and not src_closes:
+            body = body[:last]
+    return "\n".join(body)
+
+
+def _is_bare_fence_line(line: str) -> bool:
+    """Is the line a fence line with no info string (a closer's shape)?"""
+    token = _opener(line)
+    return token is not None and not token.info.strip()
 
 
 def strip_fences(text: str) -> str:
@@ -62,10 +148,12 @@ def strip_fences(text: str) -> str:
     blocks = extract_fenced_blocks(text)
     if not blocks:
         return text.strip()
-    if len(blocks) == 1:
-        return blocks[0].content
-    # Multiple blocks — return the largest
-    return max(blocks, key=lambda b: len(b.content)).content
+    return _largest(blocks).content
+
+
+def _largest(blocks: list[FencedBlock]) -> FencedBlock:
+    """The block with the longest content (the first of equals)."""
+    return max(blocks, key=lambda b: len(b.content))
 
 
 def _is_meaningful_content(content: str) -> bool:
@@ -201,9 +289,9 @@ def _join_body(lines: list[str]) -> str:
 # body contains its own ``` blocks is terminated at the body's FIRST interior
 # close, and everything after — in every observed case the "how to run"
 # section — is silently discarded. 11 of 12 campaign READMEs shipped truncated
-# this way, and blind judges docked the models for it. Both extraction paths
-# (markdown-it and the regex fallback) share the semantics, so the guard runs
-# post-hoc on the raw reply text rather than inside either parser.
+# this way, and blind judges docked the models for it. That is CommonMark's
+# rule, so the guard runs post-hoc on the raw reply text rather than inside
+# the parser.
 
 _FENCE_LINE_RE = re.compile(r"^\s{0,3}`{3,}")
 _BARE_CLOSE_RE = re.compile(r"^\s{0,3}```\s*$")
@@ -638,19 +726,16 @@ def extract_first_text_content(text: str, max_length: int | None = None) -> str:
             default) keeps the whole first block.
 
     Returns:
-        The first substantive text found, or the first line of the
-        input if parsing yields nothing.
+        The first substantive text found, or the first non-empty line of
+        the input if parsing yields nothing.
     """
     if not text or not text.strip():
         return ""
-
-    if _HAS_MARKDOWN_IT:
-        result = _extract_text_with_markdown_it(text)
-        if result:
-            return result[:max_length]
-
-    # Fallback: skip decorative lines, take first content line
-    return _extract_text_with_fallback(text, max_length)
+    result = _extract_text_with_markdown_it(text)
+    if result:
+        return result[:max_length]
+    first = next(line.strip() for line in text.splitlines() if line.strip())
+    return first[:max_length]
 
 
 def _extract_text_with_markdown_it(text: str) -> str:
@@ -689,75 +774,28 @@ def _extract_text_with_markdown_it(text: str) -> str:
     return ""
 
 
-def _extract_text_with_fallback(text: str, max_length: int | None) -> str:
-    """Regex fallback: skip markdown headers, take first content line."""
-    for line in text.strip().splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        # Skip markdown headings
-        if stripped.startswith("#"):
-            continue
-        # Skip bold-only headers like "**Error location**"
-        bare = re.sub(r"\*{1,2}([^*]+)\*{1,2}", r"\1", stripped).strip()
-        if len(bare) < 40 and not any(c in bare for c in ":./-_()"):
-            continue
-        # Skip list markers to get content
-        bare = re.sub(r"^[-*+]\s+", "", bare)
-        return bare[:max_length]
-
-    # Nothing passed filters — return first non-empty line
-    for line in text.strip().splitlines():
-        if line.strip():
-            return line.strip()[:max_length]
-    return ""
-
-
-# ── markdown-it-py implementation ─────────────────────────────────
-
-
-def _extract_with_markdown_it(text: str) -> list[FencedBlock]:
-    """Extract fenced blocks using markdown-it-py parser."""
-    tokens = _MD_PARSER.parse(text)
-    blocks = []
-    for token in tokens:
-        if token.type == "fence" and token.content:
-            blocks.append(
-                FencedBlock(
-                    language=token.info.strip() if token.info else "",
-                    content=token.content,
-                )
-            )
-    return blocks
-
-
-# ── Regex fallback ────────────────────────────────────────────────
-
-
-def _extract_with_regex(text: str) -> list[FencedBlock]:
-    """Fallback regex extraction when markdown-it-py is unavailable.
-
-    Matches ```[language]\\n...content...``` patterns.
-    """
-    pattern = re.compile(
-        r"^```([a-zA-Z]*)\s*\n(.*?)^```\s*$",
-        re.MULTILINE | re.DOTALL,
-    )
-    blocks = []
-    for match in pattern.finditer(text):
-        lang = match.group(1) or ""
-        content = match.group(2)
-        if content.strip():
-            blocks.append(FencedBlock(language=lang, content=content))
-    return blocks
+#: Chat-template end tokens a reply can carry, whole or cut short.
+_END_TOKENS = (
+    "<|im_end|>",
+    "<|im_end|",
+    "<|im_end",
+    "<|endoftext|>",
+    "<|endoftext|",
+    "<|endoftext",
+    "<|end|>",
+    "<|end|",
+    "<|end",
+    "<|eot_id|>",
+    "<|eot_id|",
+)
 
 
 def extract_code(text: str) -> str:
     """Extract code from an LLM response, handling multiple wrapper formats.
 
     Tries multiple extraction strategies in priority order:
-    1. Strip markdown wrapper (single fenced block)
-    2. Find the largest fenced code block if multiple exist
+    1. The content of the single fenced block (CommonMark: ``extract_fenced_blocks``)
+    2. The largest fenced block if there are several
     3. Remove obvious non-code lines (explanations, commentary)
     4. Fall back to raw response
 
@@ -771,33 +809,16 @@ def extract_code(text: str) -> str:
     Only trailing whitespace is safe to remove.
     """
     text = str(text).strip()
-
-    # Strip model ending tokens
-    for token in (
-        "<|im_end|>",
-        "<|im_end|",
-        "<|im_end",
-        "<|endoftext|>",
-        "<|endoftext|",
-        "<|endoftext",
-        "<|end|>",
-        "<|end|",
-        "<|end",
-        "<|eot_id|>",
-        "<|eot_id|",
-    ):
+    for token in _END_TOKENS:
         text = text.replace(token, "").strip()
 
-    # Strategy 1: Single clean fenced block
-    single_match = re.match(r"^```(?:\w+)?\s*\n([\s\S]*?)```\s*$", text)
-    if single_match:
-        return single_match.group(1).rstrip()
-
-    # Strategy 2: Find the largest fenced code block
-    blocks = re.findall(r"```(?:\w+)?\s*\n([\s\S]*?)```", text)
+    # Strategies 1-2: the one fenced block, or the largest of several. An
+    # empty fence counts: a reply that is one empty fence is an empty body.
+    # Leading blank lines and trailing whitespace go; the first code line's
+    # indentation stays.
+    blocks = extract_fenced_blocks(text, keep_empty=True)
     if blocks:
-        largest = max(blocks, key=len)
-        return largest.rstrip()
+        return re.sub(r"\A(?:[ \t]*\n)+", "", _largest(blocks).content).rstrip()
 
     # Strategy 3: Remove obvious non-code lines
     lines = text.splitlines()

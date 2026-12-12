@@ -19,8 +19,11 @@ TWO STRATEGIES, both read-only until --apply:
             carries the PII, and supplements live at a deterministic CDN path
             (ars.els-cdn.com/content/image/1-s2.0-<PII>-mmc<N>.<ext>).
 
-POLITENESS. One request at a time per host with a delay between them; these
-are publisher sites, not an open-data bucket.
+POLITENESS. Every page and download goes through the agent's per-host pacer
+(agent/actions/scholarly_actions.py polite_request / polite_download): one
+request START per host every 2 s (the pacer's default interval: no publisher
+host is in its table), widened on a 429; these are publisher sites, not an
+open-data bucket.
 
     .venv/bin/python tools/publisher_supplements.py --publishers Nature,BMC   # plan
     .venv/bin/python tools/publisher_supplements.py --publishers all --apply
@@ -41,14 +44,9 @@ from urllib.parse import urljoin, urlparse
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
-UA = (
-    "Mozilla/5.0 (X11; Linux x86_64) Ouroboros-corpus-builder/1.0 "
-    "(academic corpus; polite, low rate)"
-)
 #: <corpus>/supplements/<paper_key>/: every supplement tool's files
 #: (pmc_acquire, supplement_records read and write the same layout).
 SUPP_DIR = "supplements"
-HOST_DELAY_S = 1.5
 MAX_LINKS_PER_PAPER = 4
 REGISTRANTS = {
     "10.1038": "Nature",
@@ -156,30 +154,13 @@ def safe_name(url: str) -> str:
     return safe_file_name(urlparse(url).path.rsplit("/", 1)[-1], "supplement")
 
 
-class Hosts:
-    """One in-flight request per host, with a delay between them."""
+async def fetch_for(effects, key: str, doi: str, pub: str, apply: bool) -> dict:
+    from agent.actions.scholarly_actions import (
+        NO_REQUEST_BUDGET,
+        polite_download,
+        polite_request,
+    )
 
-    def __init__(self) -> None:
-        self._locks: dict[str, asyncio.Lock] = {}
-        self._last: dict[str, float] = {}
-
-    async def __call__(self, url: str):
-        host = urlparse(url).netloc.lower()
-        lock = self._locks.setdefault(host, asyncio.Lock())
-        await lock.acquire()
-        wait = HOST_DELAY_S - (time.time() - self._last.get(host, 0.0))
-        if wait > 0:
-            await asyncio.sleep(wait)
-        return host, lock
-
-    def done(self, host: str, lock: asyncio.Lock) -> None:
-        self._last[host] = time.time()
-        lock.release()
-
-
-async def fetch_for(
-    effects, key: str, doi: str, pub: str, hosts: Hosts, apply: bool
-) -> dict:
     res = {
         "key": key,
         "doi": doi,
@@ -190,13 +171,9 @@ async def fetch_for(
         "why": "",
     }
     page_url = f"https://doi.org/{doi}"
-    host, lock = await hosts(page_url)
-    try:
-        r = await effects.http_request(
-            "GET", page_url, headers={"User-Agent": UA}, timeout=90.0
-        )
-    finally:
-        hosts.done(host, lock)
+    r = await polite_request(
+        effects, "GET", page_url, timeout=90.0, budget=NO_REQUEST_BUDGET
+    )
     status = getattr(r, "status", 0)
     html = getattr(r, "text", "") or ""
     final_url = getattr(r, "url", page_url) or page_url
@@ -216,14 +193,10 @@ async def fetch_for(
         res["files"] = [{"name": safe_name(u), "url": u} for u in urls]
         return res
     for u in urls:
-        host, lock = await hosts(u)
-        try:
-            dest = f"{SUPP_DIR}/{key}/{safe_name(u)}"
-            dl = await effects.http_download(
-                u, dest, headers={"User-Agent": UA}, timeout=180.0, max_bytes=60_000_000
-            )
-        finally:
-            hosts.done(host, lock)
+        dest = f"{SUPP_DIR}/{key}/{safe_name(u)}"
+        dl = await polite_download(
+            effects, u, dest, timeout=180.0, max_bytes=60_000_000
+        )
         if dl.success:
             res["files"].append(
                 {"name": safe_name(u), "url": u, "bytes": dl.bytes_written}
@@ -280,12 +253,11 @@ async def main() -> int:
     if not todo:
         return 0
 
-    hosts = Hosts()
     sem = asyncio.Semaphore(max(1, args.concurrency))
 
     async def one(k, d, pub):
         async with sem:
-            return await fetch_for(effects, k, d, pub, hosts, args.apply)
+            return await fetch_for(effects, k, d, pub, args.apply)
 
     t0 = time.time()
     results = await asyncio.gather(*(one(k, d, pub) for k, d, pub in todo))

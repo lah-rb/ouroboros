@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from agent.actions import curation_actions as ca
 from agent.actions import oversize_cut as oc
 from agent.actions.cloud_escalation import Escalation
 
-import tools.chapter_cut as cc
+from agent import chapter_cut as cc
+from agent.actions import curate_doc as cd
 
 
 def _doc() -> str:
@@ -174,11 +174,11 @@ def lane(tmp_path, monkeypatch):
     import agent.actions.cloud_escalation as ce
 
     monkeypatch.setattr(ce, "escalate_agent", escalate_agent)
-    monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
-    monkeypatch.setattr(ca, "_largest_seat_budget_chars", lambda seat: 5000)
-    ca._CURATE_CLAIMS.clear()
+    monkeypatch.setattr(cd, "cached_doc_sizes", sizes)
+    monkeypatch.setattr(cd, "largest_seat_budget_chars", lambda seat: 5000)
+    cd.CURATE_CLAIMS.clear()
     yield tmp_path, replies, calls
-    ca._CURATE_CLAIMS.clear()
+    cd.CURATE_CLAIMS.clear()
 
 
 def _run(tmp_path):
@@ -226,7 +226,7 @@ def test_a_document_over_the_local_seat_is_cut_with_its_verdict_booked(lane):
         rec["oversize_cut"]["outcome"] == "cut"
         and rec["oversize_cut"]["verdict"] == "cut"
     )
-    assert rec["figure_count"] == 1 and not ca._CURATE_CLAIMS
+    assert rec["figure_count"] == 1 and not cd.CURATE_CLAIMS
     out, _ = _run(tmp_path)  # cut once: never again
     assert out.result["reason"].startswith("no undecided document")
 
@@ -284,24 +284,24 @@ def test_a_provider_limit_books_nothing_and_idles(lane):
 
 def test_claimed_translated_or_small_documents_are_left_alone(lane, monkeypatch):
     tmp_path, replies, calls = lane
-    ca._CURATE_CLAIMS.add("k")  # a curate lane holds it
+    cd.CURATE_CLAIMS.add("k")  # a curate lane holds it
     assert "reason" in _run(tmp_path)[0].result
-    ca._CURATE_CLAIMS.clear()
+    cd.CURATE_CLAIMS.clear()
     en = tmp_path / "databank" / "markdown" / "k.en.md"
     en.write_text("translated")
     assert "reason" in _run(tmp_path)[0].result
     en.unlink()
     monkeypatch.setattr(
-        ca, "_SCRIPT_DENSE", {"k": True}
+        cd, "SCRIPT_DENSE", {"k": True}
     )  # a CJK estimate; the engine says it fits
 
     async def engine(effects, key, rec):
         return 4000
 
-    monkeypatch.setattr(ca, "_engine_floor_chars", engine)
+    monkeypatch.setattr(cd, "engine_floor_chars", engine)
     assert "reason" in _run(tmp_path)[0].result
-    monkeypatch.setattr(ca, "_SCRIPT_DENSE", {})
+    monkeypatch.setattr(cd, "SCRIPT_DENSE", {})
     # it fits the local seat
-    monkeypatch.setattr(ca, "_largest_seat_budget_chars", lambda seat: 10**7)
+    monkeypatch.setattr(cd, "largest_seat_budget_chars", lambda seat: 10**7)
     assert "reason" in _run(tmp_path)[0].result
     assert not calls

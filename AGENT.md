@@ -102,6 +102,9 @@ uv run ouroboros.py mission reopen  [--working-dir /path]  # re-activate a compl
 uv run ouroboros.py mission abort   [--working-dir /path]
 uv run ouroboros.py mission message "text" [--working-dir /path]
 uv run ouroboros.py mission history [--working-dir /path]
+uv run ouroboros.py mission knobs set NAME VALUE [--working-dir /path]   # a run knob, live
+uv run ouroboros.py mission fleet set-role ROLE KEY VALUE [--working-dir /path]  # a role, live
+uv run ouroboros.py knobs [--working-dir /path] [--json]  # every knob, its value now and its source
 ```
 
 **`mission create` flags:**
@@ -197,6 +200,25 @@ post_create:                                         # shell commands after miss
 Both `pre_create` and `post_create` run in the invoking cwd (not `working_dir`), fail-fast on non-zero exit, and are printed-but-not-executed when `effects_profile: dry_run`.
 
 **Implementation:** `agent/mission_config.py` (`MissionYAMLConfig`, `load_mission_config()`, `run_lifecycle_commands()`).
+
+### Where a setting lives
+
+Facts about a run and its machines live in the mission config, facts about a model in LLMVP's YAML
+(`llmvp/configs/`), and facts about a machine in environment variables read in one place:
+
+| Setting | Home | Changed live with |
+|---------|------|-------------------|
+| A run's budgets, caps and feature switches (`OUROBOROS_*` / `OURO_*` run knobs) | mission YAML `knobs:` → `config.knobs` (`agent/knobs.py` is the registry: type, default, scope, doc) | `mission knobs set/unset` |
+| A machine's binaries, URLs, model files, keys (machine knobs) | the environment only (same registry) | — |
+| Which drains run on which host, each model's seat and `rates` (the balancer's priors) | `config.fleet` (`agent/scheduler/fleet.py`) | `mission fleet ...` |
+| Which model (and host) serves each non-lane role: the cloud judge and reader, the OCR-loop restorer, arbiter and backup reader, the OCR tool's and the figure reader's vision engines | `config.fleet.roles` over `agent/roles.py` `ROLE_DEFAULTS` | `mission fleet set-role` |
+| What the corpus accepts, its milestones, its thin bins (`priority`, `aliases`, `priority_techniques`) | the charter file (`charters:`; `agent/actions/charters.py`) | re-activate the file |
+| Where potential datasets are staged | `dataset_staging_dir` (relative to `working_dir`; empty = none) | — |
+
+`knob(NAME)` reads the mission's value (run knobs), else the environment, else the default, at call time; the
+mission's values also reach the host tools it spawns as environment variables. `ouroboros.py knobs` is the
+documentation: every knob with its scope, type, default, value now and source. LLMVP's own variables
+(`LLMVP_MODELS_ROOT`, `LLMVP_N_CTX`, ...) are documented in `llmvp/configs/README.md`.
 
 ---
 

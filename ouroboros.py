@@ -537,6 +537,15 @@ def cmd_start(args: argparse.Namespace) -> None:
         sys.exit(1)
     print(f"   Flow set: {flow_set.name} (entry: {flow_set.entry_flow})")
 
+    # The run's knobs (agent/knobs.py): the mission's values over the
+    # environment, for every knob() read in this process and the tools it
+    # spawns; a live `mission knobs set` re-binds them.
+    from agent import knobs
+
+    knobs.bind(getattr(mission.config, "knobs", None))
+    if mission.config.knobs:
+        print(f"   Knobs: {', '.join(sorted(mission.config.knobs))} (the mission's)")
+
     # Build effects
     from agent.effects.local import LocalEffects
     from agent.history.store import HistoryLocked
@@ -965,7 +974,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cs_p.add_argument(
         "--working-dir",
-        help="Directory for chat state (default: YAML value or ~/ouroboros-runs/chat)",
+        help="Directory for chat state (default: YAML value or <runs root>/chat, "
+        "the OUROBOROS_RUNS knob)",
     )
     cs_p.add_argument(
         "--port", type=int, help="Port to serve on (default: YAML port or 8009)"
@@ -1137,6 +1147,11 @@ def build_parser() -> argparse.ArgumentParser:
     from agent.scheduler.fleet_cli import add_fleet_parser
 
     add_fleet_parser(mission_sub, wd)
+
+    # knobs + mission knobs (agent/knobs_cli.py)
+    from agent.knobs_cli import add_knobs_parsers
+
+    add_knobs_parsers(subparsers, mission_sub, wd)
 
     # mission resume
     _leaf(

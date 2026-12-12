@@ -391,7 +391,7 @@ def tables_only(src: str, en: str, *, in_references: bool = False) -> str:
 
 
 #: A translation UNIT is a few pages: its table labels are judged on a lower
-#: floor than a whole document (translation_actions.foreign_label_problem).
+#: floor than a whole document (agent.language.foreign_label_problem).
 UNIT_LABEL_MIN_DISTINCT, UNIT_LABEL_MIN_HITS = 3, 4
 
 

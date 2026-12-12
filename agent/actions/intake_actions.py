@@ -222,10 +222,12 @@ async def action_discover_lane_record(step_input: StepInput) -> StepOutput:
 async def action_catalog_lane_select(step_input: StepInput) -> StepOutput:
     """Claim the next acquire+catalog batch. Publishes: catalog_keys. Result: batch_size (0 = idle)."""
     from agent.actions.research_plan_actions import catalog_worklist
-    from agent.actions.scholarly_actions import CATALOG_BATCH_SIZE
+    from agent.knobs import knob
 
     databank = await read_databank(step_input.effects)
-    batch = catalog_worklist(databank, CATALOG_BATCH_SIZE, skip=_live(_CATALOG_CLAIMS))
+    batch = catalog_worklist(
+        databank, knob("OUROBOROS_CATALOG_BATCH"), skip=_live(_CATALOG_CLAIMS)
+    )
     if not batch:
         return StepOutput(result={"batch_size": 0, "reason": "nothing to catalog"},
                           observations="catalog: idle (worklist empty)")  # fmt: skip

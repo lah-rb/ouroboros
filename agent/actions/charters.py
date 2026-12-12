@@ -49,6 +49,11 @@ class Charter:
     scope: str
     transfer: str
     out: str
+    # `priority: true`: the corpus is thin in this charter's bin, so a paper
+    # found under its aspect (or one of `aliases`, older names of the aspect
+    # on records) is curated first.
+    priority: bool = False
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,17 @@ class CharterSet:
     transfer_definition: str
     charters: tuple[Charter, ...]
     milestones: dict = field(default_factory=dict)
+    # The techniques (a pre-OCR content bin) whose papers are curated first.
+    priority_techniques: tuple[str, ...] = ()
+
+    def priority_aspects(self) -> frozenset[str]:
+        """The aspects, lower-cased with their aliases, of the priority charters."""
+        return frozenset(
+            a.strip().lower()
+            for c in self.charters
+            if c.priority
+            for a in (c.aspect, *c.aliases)
+        )
 
     def by_id(self, cid: str) -> Charter | None:
         return next((c for c in self.charters if c.id == cid), None)
@@ -111,11 +127,22 @@ def parse_charter_text(text: str) -> CharterSet:
         for k in ("aspect", "title", "scope", "transfer", "out"):
             if not str(c.get(k) or "").strip():
                 problems.append(f"charter {cid!r}: missing {k}")
+        if not isinstance(c.get("priority", False), bool):
+            problems.append(f"charter {cid!r}: priority must be true or false")
+        aliases = c.get("aliases") or []
+        if not _str_list(aliases):
+            problems.append(f"charter {cid!r}: aliases must be a list of names")
+            aliases = []
         charters.append(
             Charter(cid, str(c.get("aspect") or "").strip(), str(c.get("title") or "").strip(), bar,
                     str(c.get("scope") or "").strip(), str(c.get("transfer") or "").strip(),
-                    str(c.get("out") or "").strip())  # fmt: skip
+                    str(c.get("out") or "").strip(), c.get("priority") is True,
+                    tuple(str(a).strip() for a in aliases))  # fmt: skip
         )
+    techniques = d.get("priority_techniques") or []
+    if not _str_list(techniques):
+        problems.append("priority_techniques must be a list of technique names")
+        techniques = []
     if not charters:
         problems.append("no charters")
     if problems:
@@ -128,7 +155,12 @@ def parse_charter_text(text: str) -> CharterSet:
         transfer_definition=str(d["transfer_definition"]),
         charters=tuple(charters),
         milestones=dict(d.get("milestones") or {}),
+        priority_techniques=tuple(str(t).strip().lower() for t in techniques),
     )
+
+
+def _str_list(v) -> bool:
+    return isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)
 
 
 _CACHE: dict[str, CharterSet] = {}
@@ -206,7 +238,9 @@ def _citing_parents(rec: dict, databank: dict) -> list[str]:
     given = rec.get("cited_by_accepted")
     if isinstance(given, (list, tuple)):
         return [str(k) for k in given]
-    doi = str(rec.get("doi") or "").lower().strip()
+    from agent.duplicates import normalized_doi
+
+    doi = normalized_doi(rec.get("doi"))
     if not doi:
         return []
     sig = (id(databank), len(databank))
@@ -216,7 +250,7 @@ def _citing_parents(rec: dict, databank: dict) -> list[str]:
             if r.get("review_status") != "accepted":
                 continue
             for d in r.get("reference_dois") or []:
-                index.setdefault(str(d).lower().strip(), []).append(k)
+                index.setdefault(normalized_doi(d), []).append(k)
         _CITERS.clear()
         _CITERS.update(sig=sig, index=index)
     return sorted(_CITERS["index"].get(doi, []))

@@ -19,19 +19,22 @@ import pytest
 
 from agent.effects.protocol import FailureKind, InferenceResult, Oversize
 from agent.actions.curation_actions import (
-    _CURATE_CHARS_PER_TOKEN,
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
     _CURATE_STARVED,
-    _effective_chars,
-    _estimate_doc_tokens,
     action_curate_drain_batch,
     release_curate_keys,
     select_curate_paper,
 )
+from agent.actions.curate_doc import (
+    CHARS_PER_TOKEN,
+    CURATE_CLAIMS,
+    DOC_SIZE_CACHE,
+    effective_chars,
+    estimate_doc_tokens,
+)
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from agent.actions import curate_doc as cd
 
 CJK_MONSTER = "試料の分析結果を以下に示す。" * 6000  # ~84k chars, all CJK
 LATIN_SMALL = "quartz raman shift measured at 464 wavenumbers. " * 40
@@ -68,8 +71,8 @@ def _rec(key: str, **extra) -> dict:
 
 
 def _clear_state():
-    _CURATE_CLAIMS.clear()
-    _CURATE_DOC_CACHE.clear()
+    CURATE_CLAIMS.clear()
+    DOC_SIZE_CACHE.clear()
     _CURATE_STARVED.clear()
 
 
@@ -78,18 +81,18 @@ def _clear_state():
 
 def test_estimator_latin_matches_the_char_model():
     text = "the quick brown fox jumps over the lazy dog. " * 200
-    assert _estimate_doc_tokens(text) == int(len(text) / _CURATE_CHARS_PER_TOKEN)
+    assert estimate_doc_tokens(text) == int(len(text) / CHARS_PER_TOKEN)
     # Effective chars equal real chars to within int rounding.
-    assert abs(_effective_chars(text) - len(text)) <= 4
+    assert abs(effective_chars(text) - len(text)) <= 4
 
 
 def test_estimator_cjk_counts_true_token_cost():
     text = "試" * 1400
-    est = _estimate_doc_tokens(text)
+    est = estimate_doc_tokens(text)
     assert 950 <= est <= 1050  # ~1.4 chars/token, not len/3.3 = 424
     # A CJK doc's effective size is ~2.4x its char count — this inflation
     # is exactly what the char-only fit test was blind to.
-    assert _effective_chars(text) > 2 * len(text)
+    assert effective_chars(text) > 2 * len(text)
 
 
 # ── Selection-time park ──────────────────────────────────────────────
@@ -107,9 +110,9 @@ async def test_select_parks_an_over_seat_cjk_floor():
     after = await read_databank(fx)
     assert after["c1"]["extraction_status"] == "curate_oversize"
     assert "seat" in after["c1"]["failure_reason"]
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
     assert "c1" not in _CURATE_STARVED
-    assert "c1" not in _CURATE_DOC_CACHE
+    assert "c1" not in DOC_SIZE_CACHE
 
 
 @pytest.mark.asyncio
@@ -200,7 +203,7 @@ async def test_drain_books_no_room_to_generate_refusal_as_over_seat():
     bank = await read_databank(fx)
     assert bank["p1"]["extraction_status"] == "curate_oversize"
     assert "No room to generate" in bank["p1"]["failure_reason"]
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 @pytest.mark.asyncio
@@ -215,7 +218,7 @@ async def test_drain_books_engine_over_seat_refusal():
     bank = await read_databank(fx)
     assert bank["p1"]["extraction_status"] == "curate_oversize"
     assert "over-seat" in bank["p1"]["failure_reason"]
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 class _TransientDownEffects(MockEffects):
@@ -242,7 +245,7 @@ async def test_drain_transient_fault_still_declines_without_booking():
     bank = await read_databank(fx)
     assert bank["p1"]["extraction_status"] == "extracted"  # NOT booked
     assert "review_status" not in bank["p1"]
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 # ── fig review outage guard ──────────────────────────────────────────
@@ -286,7 +289,7 @@ async def test_park_carries_the_full_sidecar_row_not_a_stub():
     md_en_path on translated papers. Measured 2026-09-06: 0 of 28 parked
     rows still carried extraction_quality; the history beneath each did.
     """
-    _CURATE_CLAIMS.clear()
+    CURATE_CLAIMS.clear()
     # figtext must be terminal or the paper is skipped before the size check
     files = _bank_files(
         [_rec("c1", figtext_status="figtext_done")], {"c1": CJK_MONSTER}
@@ -323,7 +326,7 @@ async def test_park_carries_the_full_sidecar_row_not_a_stub():
         "md_en_path",
     ):
         assert last[field] == prior[field], f"park erased {field}"
-    _CURATE_CLAIMS.clear()
+    CURATE_CLAIMS.clear()
 
 
 @pytest.mark.asyncio
@@ -331,7 +334,7 @@ async def test_an_accepted_paper_beyond_every_seat_is_pack_only_not_parked():
     """The review needs the whole doc under a seat; the pack does not. An
     accepted paper whose deepest compression still exceeds every seat must
     be selected for a pack-only turn over raw text, not parked."""
-    _CURATE_CLAIMS.clear()
+    CURATE_CLAIMS.clear()
     fx = MockEffects(
         files=_bank_files(
             [
@@ -350,7 +353,7 @@ async def test_an_accepted_paper_beyond_every_seat_is_pack_only_not_parked():
     assert key == "c1" and doc == "", "pack-only is signalled by an empty doc"
     after = await read_databank(fx)
     assert after["c1"]["extraction_status"] != "curate_oversize", "must not be parked"
-    _CURATE_CLAIMS.clear()
+    CURATE_CLAIMS.clear()
 
 
 @pytest.mark.asyncio
@@ -358,7 +361,7 @@ async def test_pack_only_work_is_selected_before_ordinary_reviews():
     """Pack-only is pure yield -- the review is done and a thesis carries
     thousands of leaves -- so it heads its tier instead of trailing a day of
     ordinary reviews (the first cut sorted it last)."""
-    _CURATE_CLAIMS.clear()
+    CURATE_CLAIMS.clear()
     fx = MockEffects(
         files=_bank_files(
             [
@@ -379,16 +382,17 @@ async def test_pack_only_work_is_selected_before_ordinary_reviews():
     # a sibling lane, with the thesis still claimed, gets the ordinary paper
     key, _ = await select_curate_paper(fx, bank, 10_000)
     assert key == "small"
-    _CURATE_CLAIMS.clear()
+    CURATE_CLAIMS.clear()
 
 
 def test_only_an_oversize_refusal_is_an_oversize_fault():
-    from agent.actions.curation_actions import _CurateTransportFault, _is_oversize_fault
+    from agent.actions.curation_actions import _CurateTransportFault
+    from agent.actions.curate_doc import is_oversize_fault
 
     def fault(result):
         return _CurateTransportFault(str(result.error), result)
 
-    assert _is_oversize_fault(fault(_oversize("refused", "stream", 70868, 65536)))
+    assert is_oversize_fault(fault(_oversize("refused", "stream", 70868, 65536)))
     for failure in (FailureKind.DEGENERATE, FailureKind.TRANSPORT, FailureKind.OTHER):
         result = InferenceResult(
             text="",
@@ -396,23 +400,23 @@ def test_only_an_oversize_refusal_is_an_oversize_fault():
             error="GraphQL errors: Combined prompt length (70868) exceeds",
             failure=failure,
         )
-        assert not _is_oversize_fault(fault(result)), failure
+        assert not is_oversize_fault(fault(result)), failure
 
 
 def test_greek_is_sized_like_the_engine_counts_it():
     """2026-10-08: a Greek thesis sized as Latin (~187k tokens) was sent raw
     to the 262k seat, refused at 315,927 tokens and parked. Greek costs
     ~1.35 chars/token on the engine (measured on that document)."""
-    from agent.actions.curation_actions import _effective_chars, _estimate_doc_tokens
+    from agent.actions.curate_doc import effective_chars, estimate_doc_tokens
 
     greek = "Η φασματοσκοπία Raman των ορυκτών " * 1000
     latin = "Raman spectroscopy of the minerals " * 1000
-    assert _estimate_doc_tokens(latin) == int(len(latin) / 3.3)
-    est = _estimate_doc_tokens(greek)
+    assert estimate_doc_tokens(latin) == int(len(latin) / 3.3)
+    est = estimate_doc_tokens(greek)
     n_greek = sum(1 for ch in greek if "Ͱ" <= ch <= "Ͽ")
     assert est >= int(n_greek / 1.4)
     assert (
-        _effective_chars(greek) > 1.8 * len(greek) * 0.5
+        effective_chars(greek) > 1.8 * len(greek) * 0.5
     ), "a Greek doc no longer fits as Latin"
 
 
@@ -422,7 +426,6 @@ async def test_the_engine_count_overrides_the_estimate_when_it_disagrees():
     223k tokens counted ~310k on qwen3-next; the 262k seat refused it twice
     and it was parked. The rung the estimate picks is confirmed with the
     lane's own engine, and the ladder goes deeper while the engine says no."""
-    from agent.actions import curation_actions as ca
     from agent.effects.mock import MockEffects
 
     md = (
@@ -440,25 +443,25 @@ async def test_the_engine_count_overrides_the_estimate_when_it_disagrees():
         return [len(texts[0])]  # one token per char: far denser than the estimate
 
     fx.token_count = dense  # type: ignore[method-assign]
-    await ca._build_doc_for(fx, "k", 40_000)
+    await cd.build_doc_for(fx, "k", 40_000)
     assert asked, "the engine was asked"
-    assert ca._DOC_FORMS["k"] == "full-over", "no rung fits the engine's own count"
+    assert cd.DOC_FORMS["k"] == "full-over", "no rung fits the engine's own count"
 
     async def roomy(texts, model=""):
         return [len(texts[0]) // 4]
 
     fx.token_count = roomy  # type: ignore[method-assign]
-    await ca._build_doc_for(fx, "k", 40_000)
+    await cd.build_doc_for(fx, "k", 40_000)
     # the engine decides BOTH ways (2026-10-15): its count fits the raw doc the
     # char estimate would have compressed, so the doc goes raw
-    assert ca._DOC_FORMS["k"] == "raw"
+    assert cd.DOC_FORMS["k"] == "raw"
 
     async def silent(texts, model=""):
         return []  # a server that will not say: the estimate stands
 
     fx.token_count = silent  # type: ignore[method-assign]
-    await ca._build_doc_for(fx, "k", 40_000)
-    assert ca._DOC_FORMS["k"] != "full-over"
+    await cd.build_doc_for(fx, "k", 40_000)
+    assert cd.DOC_FORMS["k"] != "full-over"
 
 
 def _engine_counted(fx, dense_key_marker: str, silent_when_sizing: bool = False):
@@ -540,7 +543,7 @@ async def test_a_doc_the_engine_counts_over_every_rung_is_never_sent():
     assert key == "roomy" and "plain sample" in doc
     bank = await read_databank(fx)
     assert int(bank["dense"].get("curate_min_seat_tokens") or 0) > 30_000
-    assert "dense" not in _CURATE_CLAIMS, "a routed paper is released"
+    assert "dense" not in CURATE_CLAIMS, "a routed paper is released"
     release_curate_keys(["roomy"])
 
 
@@ -550,7 +553,6 @@ async def test_a_doc_the_engine_fits_is_built_although_the_chars_say_over():
     effective chars; the char check refused every rung, the build came back "full-over", and the selector
     returned EMPTY -- every curate lane declined every round. The engine's count decides.
     """
-    from agent.actions import curation_actions as ca
 
     _clear_state()
     prose = _unique_prose("wordy", 900)  # ~40k chars
@@ -567,7 +569,7 @@ async def test_a_doc_the_engine_fits_is_built_although_the_chars_say_over():
     )  # the chars say over; the engine says ~0.6 of the budget
     key, doc = await select_curate_paper(fx, await read_databank(fx), budget)
     assert key == "wordy" and doc
-    assert ca._DOC_FORMS["wordy"] != "full-over"
+    assert cd.DOC_FORMS["wordy"] != "full-over"
     release_curate_keys(["wordy"])
 
 

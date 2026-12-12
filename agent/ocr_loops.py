@@ -27,33 +27,19 @@ and the downstream re-arming).
 
 from __future__ import annotations
 
-import importlib.util
-import os
 import re
-import sys
 from dataclasses import dataclass, field
 
 from agent.databank import USABLE_EXTRACTION
 from agent.llm_json import decode_braced
-from agent.paths import repo_root
+from agent.paths import pdf_extract_lib
 from datetime import datetime, timezone
 from typing import Any
+from agent.loader import load_prompt_text
 
-
-def _load_lib():
-    """tools/pdf_extract/ocr_loop_lib.py -- stdlib-only, shared with the OCR tool's own venv -- by path,
-    so the pipeline and the extractor detect loops and markers with ONE definition."""
-    if "ocr_loop_lib" in sys.modules:
-        return sys.modules["ocr_loop_lib"]
-    path = os.path.join(repo_root(), "tools", "pdf_extract", "ocr_loop_lib.py")
-    spec = importlib.util.spec_from_file_location("ocr_loop_lib", path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["ocr_loop_lib"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-L = _load_lib()
+#: tools/pdf_extract/ocr_loop_lib.py, shared with the OCR tool, so the pipeline
+#: and the extractor detect loops and markers with ONE definition.
+L = pdf_extract_lib("ocr_loop_lib")
 MARKER_RE = L._MARKER_RE
 PAGE_SEP = L.PAGE_SEP
 
@@ -465,28 +451,7 @@ def repair_page(
 
 # ── the judge ────────────────────────────────────────────────────────
 
-JUDGE_BRIEF = """You are checking OCR repairs in a scientific document. Read `repair.md` in this directory; each
-place's heading names its page image (`page_<N>.png`), which you also read. Then answer.
-
-The first OCR pass looped at the places marked in repair.md, and its text there was lost. A second reader
-re-read the page; repair.md shows, for each place, the first pass's text just BEFORE, the first pass's text
-the repair REMOVED there (the loop's own hallucination, usually), what was INSERTED from the second reader
-(sometimes nothing), and the first pass's text just AFTER.
-
-For EACH place, compare with the page image:
-  - "complete": BEFORE + INSERTED + AFTER read on as the page does; nothing the page shows there is missing.
-    Nothing inserted is also complete when the page shows nothing between BEFORE and AFTER.
-  - "incomplete": the page shows text, values or table rows there that are still missing -- including
-    anything in REMOVED that the page really shows and INSERTED does not carry.
-  - "wrong": the inserted text is not what the page shows there (another passage, invented, garbled), or
-    it adds page furniture (running headers, page numbers, download banners) mid-text.
-Also say what the first pass's loop was: "junk_after_read" (the page has nothing there; the loop was
-appended after correctly read content), "genuine_repetition" (the page really repeats: empty cells,
-identical values), or "real_loop" (content was lost).
-
-Do not transcribe the page. Answer with ONLY this JSON:
-{"places": [{"place": 1, "verdict": "complete|incomplete|wrong", "loop_kind": "junk_after_read|genuine_repetition|real_loop", "note": "<= 20 words"}]}
-"""
+JUDGE_BRIEF = load_prompt_text("curator/ocr_judge")
 
 
 def _context(text: str, chars: int, *, tail: bool) -> str:

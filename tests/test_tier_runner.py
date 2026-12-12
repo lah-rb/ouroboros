@@ -383,3 +383,44 @@ class TestDegenCounterReadsTheRightFile:
             "INFO | repetition guard tripped\n"
         )
         assert blob.count(DEGEN_MARKER) == 1
+
+
+class TestBootJudgement:
+    """An arm's boot is judged by health and the server process, not its log."""
+
+    class _Server:
+        def __init__(self, rc):
+            self.returncode = rc
+
+        def poll(self):
+            return self.returncode
+
+    def _boot(self, run, tmp_path, monkeypatch, *, healthy, rc, log_text=""):
+        (tmp_path / "llmvp").mkdir(exist_ok=True)
+        monkeypatch.setattr(runner, "ROOT", tmp_path)
+        monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+        monkeypatch.setattr(TierRun, "_healthy", staticmethod(lambda: healthy))
+
+        def popen(argv, stdout=None, **kw):
+            stdout.write(log_text)
+            return self._Server(rc)
+
+        monkeypatch.setattr(runner.subprocess, "Popen", popen)
+        return run._boot_server("cfg-x", run.base / "x_server.log")
+
+    def test_health_ok_is_up(self, run, tmp_path, monkeypatch):
+        # a log quoting a failure decides nothing once health says ok
+        got = self._boot(run, tmp_path, monkeypatch, healthy=True, rc=None,
+                         log_text="❌ Startup failed: an older line\n")  # fmt: skip
+        assert got == ""
+        assert (tmp_path / "llmvp" / "active_config.txt").read_text() == "cfg-x"
+
+    def test_a_server_that_exits_failed_its_boot(self, run, tmp_path, monkeypatch):
+        got = self._boot(run, tmp_path, monkeypatch, healthy=False, rc=3)
+        assert got == "server exited during boot (exit 3)"
+
+    def test_a_server_that_never_answers_times_out(self, run, tmp_path, monkeypatch):
+        clock = iter(range(0, 10 * runner.BOOT_TIMEOUT_S, 600))
+        monkeypatch.setattr(runner.time, "time", lambda: next(clock))
+        got = self._boot(run, tmp_path, monkeypatch, healthy=False, rc=None)
+        assert got == f"no healthy server within {runner.BOOT_TIMEOUT_S}s"

@@ -46,9 +46,9 @@ switches both off (the kill switch).
 """
 
 import logging
-import os
 from typing import Any, Optional
 
+from agent.knobs import knob
 from agent.effort import LEGACY_NAMES, coerce_effort, reasoning_off
 
 logger = logging.getLogger(__name__)
@@ -58,11 +58,13 @@ HIGH_STEPS_EFFORT = LEGACY_NAMES["high"]  # 75
 
 
 def _enabled() -> bool:
-    return os.environ.get("OURO_ADAPTIVE_REASONING", "") == "1"
+    return knob("OURO_ADAPTIVE_REASONING")
 
 
-def _csv_env(name: str, default: str = "") -> set[str]:
-    return {s.strip() for s in os.environ.get(name, default).split(",") if s.strip()}
+def _high_steps() -> set[str]:
+    return {
+        s.strip() for s in knob("OURO_REASONING_HIGH_STEPS").split(",") if s.strip()
+    }
 
 
 def _explicit_effort(step_name: str, step_config: dict[str, Any]) -> Optional[int]:
@@ -111,7 +113,7 @@ def resolve_effort(
     if not _enabled():
         return None
 
-    if step_name in _csv_env("OURO_REASONING_HIGH_STEPS"):
+    if step_name in _high_steps():
         logger.info(
             "reasoning_router: step=%s high-steps list -> %d",
             step_name,

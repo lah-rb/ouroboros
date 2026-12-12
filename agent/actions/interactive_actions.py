@@ -72,8 +72,7 @@ OPERATOR_PERSONA = load_prompt_text("personas/operator")
 # under test", "if you see an error trace, read it and report it" — which is
 # correct for every caller that existed when it was written and wrong for a
 # consumer, who has no idea there is a thing "under test". Callers that pass
-# nothing keep the operator verbatim. The flow_key below already hashes the
-# persona text, so per-persona KV pinning falls out for free.
+# nothing keep the operator verbatim.
 _DEFAULT_SESSION_PERSONA = "personas/operator"
 
 

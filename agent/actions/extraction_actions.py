@@ -1,8 +1,7 @@
 """Extractor flow set actions — PDF → markdown+figures over a databank.
 
-Scraper v2, stage two of the corpus pipeline (scrape → extract →
-dataset). Operates on an EXISTING databank produced by a scraper
-mission; every action here is deterministic — the set contains zero
+Stage two of the corpus pipeline (scrape → extract → dataset).
+Operates on an EXISTING databank produced by a scraper mission; every action here is deterministic — the set contains zero
 LLM turns. The OCR work happens in the isolated tools/pdf_extract
 toolchain (own venv, own VLM server child, one process per dispatch);
 these actions are the policy layer: worklists, quality thresholds,
@@ -34,16 +33,19 @@ from pathlib import Path
 
 from agent import ocr_loops
 from agent.models import StepInput, StepOutput
+from agent.paths import pdf_extract_lib
 from agent.paths import repo_root as _repo_root
+from agent.knobs import knob
+from agent.roles import ROLE_DEFAULTS, role
 from agent.actions.drain_lane import (
     ClaimSet,
     decline,
-    drain_budget,
     select_cost_bounded,
 )
 from agent.databank import (
     DATABANK_PATH,
     MARKDOWN_DIR,
+    NO_FETCH_FAILURE,
     current_row,
     append_extraction_records,
     append_records,
@@ -56,12 +58,12 @@ EXTRACT_BATCH_SIZE = 3  # ~33 pages/paper × ~7s/page ≈ 12 min/dispatch
 # WHOLE-ROUND budget. Checked between papers, never mid-paper: a running
 # extraction is left to finish or hit its own item timeout.
 EXTRACT_TIMEOUT_S = 1800
-# PER-PAPER budget. Extraction runs one subprocess per paper (see
-# _extract_one), so the round budget above cannot also serve as the item
-# budget — reused directly it would silently become N x itself. Each
-# subprocess reads one page segment (_extract_pages: 25 pages, ~110 s at the
-# ~4.3 s/page measured on this rig), so 600 s leaves wide margin.
-_EXTRACT_ITEM_TIMEOUT_S = int(os.environ.get("OUROBOROS_EXTRACT_ITEM_TIMEOUT_S", "600"))
+# PER-PAPER budget (the knob OUROBOROS_EXTRACT_ITEM_TIMEOUT_S, agent/knobs.py).
+# Extraction runs one subprocess per paper (see _extract_one), so the round
+# budget above cannot also serve as the item budget — reused directly it would
+# silently become N x itself. Each subprocess reads one page segment
+# (_extract_pages: 25 pages, ~110 s at the ~4.3 s/page measured on this rig),
+# so 600 s leaves wide margin.
 
 
 def _ocr_drain_pages() -> int:
@@ -78,7 +80,7 @@ def _ocr_drain_pages() -> int:
     ~12 min against a 30-min EXTRACT_TIMEOUT_S, which leaves room for a slow
     paper without letting three long ones walk the round past its own budget.
     """
-    return drain_budget("OUROBOROS_OCR_DRAIN_PAGES", 120)
+    return knob("OUROBOROS_OCR_DRAIN_PAGES")
 
 
 # Statuses this stage will not revisit. extract_unverified belongs here:
@@ -142,8 +144,32 @@ _TERMINAL_EXTRACTION = (
 # judged fully faithful.
 #
 # Full record: dev/EXTRACTION_GATE_CALIBRATION_2026-08-14.md
-MIN_NUMERIC_RATE = 0.75
-MIN_SPAN_RATE = 0.70
+#
+# The numbers themselves, and the measures below (the script profile, the
+# degenerate-run collapse, the repeat limit, the truncation fraction), are
+# tools/pdf_extract/extraction_lib.py's: the OCR tool measures with that
+# module in its own venv, and the gate reads the same one.
+_XL = pdf_extract_lib("extraction_lib")
+MIN_NUMERIC_RATE = _XL.MIN_NUMERIC_RATE
+MIN_SPAN_RATE = _XL.MIN_SPAN_RATE
+#: The rungs of the verdict ladder (action_extract_pdfs), booked as the
+#: sidecar's `failure_gate` beside the failure_reason the rung wrote: the
+#: tool's own error, a truncated acquisition, no verifiable text layer, a
+#: degenerate decode, a lingual routing, the numeric/span rates (the rates
+#: themselves are in extraction_quality), no report from the toolchain.
+#: tools/pdf_extract/reverify.py books the same names for its four rungs.
+#: "operator" is no rung: a person rejected the paper by hand
+#: (tools/extract_triage.py --reject), and no machine verdict replaces it.
+FAILURE_GATES = (
+    "error",
+    "truncated",
+    "no_text_layer",
+    "degenerate",
+    "lingual",
+    "rates",
+    "no_report",
+    "operator",
+)
 # Verdict routing for non-Latin papers: when numerics verify but span fails
 # AND at least this fraction of the markdown's letters are non-Latin, the
 # span deficit is the instrument (an English-prose metric), not the
@@ -223,47 +249,9 @@ def _md_size(working_dir: str, md_rel) -> int:
         return 0
 
 
-def markdown_script_profile(text: str) -> dict:
-    """Letter-class fractions of markdown text. Mirrors
-    tools/pdf_extract/extract_batch.py::_script_profile (separate venvs —
-    keep in sync); used by the one-time rebook and any consumer without a
-    fresh tool report."""
-    ranges = (
-        ("latin", ((0x0041, 0x024F),)),
-        ("cyrillic", ((0x0400, 0x04FF),)),
-        ("greek", ((0x0370, 0x03FF),)),
-        (
-            "cjk",
-            (
-                (0x3000, 0x30FF),
-                (0x3400, 0x4DBF),
-                (0x4E00, 0x9FFF),
-                (0xFF00, 0xFFEF),
-            ),
-        ),
-        ("hangul", ((0xAC00, 0xD7AF), (0x1100, 0x11FF))),
-        (
-            "arabic",
-            ((0x0600, 0x06FF), (0x0750, 0x077F), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF)),
-        ),
-        ("hebrew", ((0x0590, 0x05FF),)),
-        ("thai", ((0x0E00, 0x0E7F),)),
-        ("devanagari", ((0x0900, 0x097F),)),
-    )
-    counts = {name: 0 for name, _ in ranges}
-    total = 0
-    for ch in text:
-        cp = ord(ch)
-        for name, rs in ranges:
-            if any(lo <= cp <= hi for lo, hi in rs):
-                counts[name] += 1
-                total += 1
-                break
-    if not total:
-        return {**{k: 0.0 for k in counts}, "nonlatin": 0.0}
-    out = {k: round(v / total, 3) for k, v in counts.items()}
-    out["nonlatin"] = round(1.0 - counts["latin"] / total, 3)
-    return out
+#: Letter-class fractions of markdown text (the tool report's script_profile);
+#: used by the one-time rebook and any consumer without a fresh tool report.
+markdown_script_profile = _XL.script_profile
 
 
 # SCRIPT IS NOT LANGUAGE. The lingual gate above keys on non-Latin
@@ -308,77 +296,14 @@ def latin_language_vote(text: str) -> tuple[str, float]:
     return best, scores[best] / total
 
 
-def collapse_degenerate_runs(
-    text: str,
-    limit: int = 200,
-    max_period: int = 24,
-    unit_filter=None,
-) -> tuple[str, int]:
-    """Collapse back-to-back periodic word repeats longer than ``limit``
-    into one unit plus an explicit marker. Returns (text, words_collapsed).
-
-    A decode loop is a localized artifact: the census of every degenerate
-    extract_failed paper (2026-08-16) showed faithful documents — numeric
-    0.93–0.94, span 0.70–0.79, both PASSING — condemned wholesale for one
-    looping region (a Korean paper looping 300× on stray hanzi; a Spanish
-    thesis with 3,813 junk words across 186 otherwise-clean pages). The
-    loop marks where the model read NOTHING — the marker says so instead
-    of the junk pretending to be content. Mirrored in
-    tools/pdf_extract/extract_batch.py (separate venvs — keep in sync).
-
-    ``unit_filter(unit_text) -> bool`` keeps only the runs it accepts. At the
-    200-word cut nothing legitimate is periodic, so extraction passes none;
-    a caller collapsing SHORTER runs must exclude markup — measured over the
-    2026-09-19 translation queue at limit 40: 3,249 of 4,664 runs were the
-    repeated cell attribute ``style='text-align: center; …'`` of ordinary
-    HTML tables, 81 the figure-removed marker, and the 1,227 prose-like runs
-    were OCR loops almost without exception.
-    """
-    import re as _re
-
-    toks = list(_re.finditer(r"\S+", text))
-    if len(toks) < limit:
-        return text, 0
-    words = [t.group() for t in toks]
-    # Find runs (junk_start_tok, end_tok, period).
-    spans: list[tuple[int, int, int]] = []
-    for period in range(1, max_period + 1):
-        run = 0
-        for i in range(period, len(words) + 1):
-            if i < len(words) and words[i] == words[i - period]:
-                run += 1
-            else:
-                if run + period > limit:
-                    # Keep the first unit; junk = the repeats after it.
-                    start = i - run
-                    if unit_filter is None or unit_filter(
-                        " ".join(words[start : start + period])
-                    ):
-                        spans.append((start, i, period))
-                run = 0
-    if not spans:
-        return text, 0
-    # Merge overlaps (different periods can flag the same region); splice
-    # the ORIGINAL string by character positions, from the end, so the
-    # document's newlines/tables/headings outside the junk stay intact.
-    spans.sort()
-    merged = [list(spans[0])]
-    for s, e, p in spans[1:]:
-        if s <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], e)
-        else:
-            merged.append([s, e, p])
-    collapsed = 0
-    out = text
-    for s, e, p in reversed(merged):
-        unit = " ".join(words[s : s + p])
-        marker = (
-            f"*[degenerate OCR run collapsed: {e - s} repeated words of "
-            f"{unit[:40]!r} — content at this location was not read]*"
-        )
-        out = out[: toks[s].start()] + marker + out[toks[e - 1].end() :]
-        collapsed += e - s
-    return out, collapsed
+#: A decode loop collapsed to one unit plus a marker saying the model read
+#: nothing there: the census of every degenerate extract_failed paper
+#: (2026-08-16) showed faithful documents condemned wholesale for one looping
+#: region. A caller collapsing runs SHORTER than the 200-word cut must pass a
+#: unit_filter that excludes markup: over the 2026-09-19 translation queue at
+#: limit 40, 3,249 of 4,664 runs were the repeated cell attribute of ordinary
+#: HTML tables and 81 the figure-removed marker.
+collapse_degenerate_runs = _XL.collapse_degenerate_runs
 
 
 # DEGENERATE DECODE. The rates are RECALL — "does this number appear anywhere
@@ -387,13 +312,13 @@ def collapse_degenerate_runs(
 # back-to-back repeat across all 19 papers judged fit to train was 19 words;
 # the two degenerate documents scored 675 and 1598, and the worst non-
 # degenerate defect scored 107. The cut sits in that empty gap.
-MAX_REPEAT_WORDS = 200
+MAX_REPEAT_WORDS = _XL.MAX_REPEAT_WORDS
 
 # TRUNCATED ACQUISITION. A PDF holding at most this fraction of the article's
 # published page extent is a fragment, not the paper. Half rather than any
 # shortfall, because a publisher asset legitimately differs from the print
 # extent by a page.
-_TRUNCATED_FRACTION = 0.5
+_TRUNCATED_FRACTION = _XL.TRUNCATED_FRACTION
 
 
 async def _send_back_to_acquisition(effects, key: str, pdf: str, reason: str) -> None:
@@ -408,6 +333,7 @@ async def _send_back_to_acquisition(effects, key: str, pdf: str, reason: str) ->
         current = await current_row(effects, DATABANK_PATH, key)
         row = dict(current)
         row.update(
+            NO_FETCH_FAILURE,
             paper_key=key,
             pdf_path="",
             access_status="oa_unresolved",
@@ -475,7 +401,8 @@ _TOOL_SCRIPT = "tools/pdf_extract/extract_batch.py"
 # when no fleet server is running; `mlx` remains the station-dependent
 # opt-in. Records written earlier keep their own method string — they WERE
 # extracted that way, and the field is only ever written, never filtered on.
-_VL_BACKEND = os.environ.get("OUROBOROS_VL_BACKEND", "llmvp")
+# The backend and the model LLMVP serves it with are the mission's vl_ocr role
+# (agent/roles.py).
 
 
 def ocr_route(effects) -> dict:
@@ -516,6 +443,19 @@ def _ocr_route_argv(effects) -> list[str]:
     return route_argv(ocr_route(effects), layout=True)
 
 
+def _ocr_vl_argv(effects) -> list[str]:
+    """The OCR tool's VL argv: the lane's route when it has one, else the
+    mission's vl_ocr model when it is not the tool's own default (the tool
+    defaults to ROLE_DEFAULTS too, so an unrouted default run passes none)."""
+    route = _ocr_route_argv(effects)
+    if route:
+        return route
+    vl = role("vl_ocr", effects)
+    if vl["backend"] == "llmvp" and vl["model"] != ROLE_DEFAULTS["vl_ocr"]["model"]:
+        return ["--model", str(vl["model"])]
+    return []
+
+
 def ocr_tool_argv(
     pdf_path: str,
     key: str,
@@ -523,7 +463,7 @@ def ocr_tool_argv(
     a: int,
     b: int,
     route_argv: list[str],
-    vl_backend: str = _VL_BACKEND,
+    vl_backend: str = ROLE_DEFAULTS["vl_ocr"]["backend"],
 ) -> list[str]:
     """The OCR tool's command for pages [a, b) of one paper. It prints one JSON
     report line per paper on stdout (report_for)."""
@@ -565,9 +505,11 @@ _EXTRACTION_METHODS = {
     "llamacpp": "paddleocr-vl-1.6-q8_0-llamacpp",
     "mlx": "paddleocr-vl-1.6-mlx-8bit",
 }
-EXTRACTION_METHOD = _EXTRACTION_METHODS.get(
-    _VL_BACKEND, f"paddleocr-vl-1.6-{_VL_BACKEND}"
-)
+
+
+def extraction_method(backend: str) -> str:
+    """The extraction_method a paper OCR'd on `backend` records."""
+    return _EXTRACTION_METHODS.get(backend, f"paddleocr-vl-1.6-{backend}")
 
 
 def expected_page_extent(record: dict) -> int:
@@ -857,7 +799,7 @@ def _extract_pages() -> int:
     pays nothing for the property; a 250-page dissertation becomes ten
     resumable pieces instead of one 18-minute all-or-nothing gamble.
     """
-    return drain_budget("OUROBOROS_EXTRACT_PAGES", 25, floor=1)
+    return knob("OUROBOROS_EXTRACT_PAGES")
 
 
 async def _mission_paused(effects) -> bool:
@@ -1035,7 +977,7 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     """
 
     effects = step_input.effects
-    max_pdfs = drain_budget("OUROBOROS_OCR_DRAIN_PDFS", 4)
+    max_pdfs = knob("OUROBOROS_OCR_DRAIN_PDFS")
 
     def _decline(reason: str) -> StepOutput:
         return decline(reason, summary_key="ocr_summary", counters={"attempted": 0})
@@ -1214,6 +1156,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
     effects = step_input.effects
     keys = list(step_input.inputs.get("paper_keys") or [])
     working_dir = str(step_input.inputs.get("working_directory") or "")
+    vl = role("vl_ocr", effects)
     if not effects or not keys:
         return StepOutput(
             result={"status": "failed"},
@@ -1244,9 +1187,12 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             os.path.join(working_dir, "databank"),
             a,
             b,
-            _ocr_route_argv(effects),
+            _ocr_vl_argv(effects),
+            vl_backend=vl["backend"],
         )
-        res = await effects.run_command(cmd, timeout=_EXTRACT_ITEM_TIMEOUT_S)
+        res = await effects.run_command(
+            cmd, timeout=knob("OUROBOROS_EXTRACT_ITEM_TIMEOUT_S")
+        )
         rep = report_for(res.stdout, key)
         if rep is not None:
             return rep, ""
@@ -1359,8 +1305,16 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         # COMPLETE — assemble and synthesize a whole-document report so the
         # verdict policy below needs no knowledge of segmentation.
         if sliced is not None:
+            from agent.chapter_cut import dataset_staging_root
+
+            staging = dataset_staging_root(await effects.load_mission(), working_dir)
             assembled = pdf_slice.assemble(
-                working_dir, key, parts, rec, str(rec.get("title") or "")
+                working_dir,
+                key,
+                parts,
+                rec,
+                str(rec.get("title") or ""),
+                staging_dir=str(staging) if staging else None,
             )
         else:
             assembled = _assemble_segments(working_dir, key, parts)
@@ -1543,7 +1497,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             rec["extraction_status"] = "extracted"
             rec["md_path"] = os.path.join("databank", rep["md_path"])
             rec["figure_count"] = rep.get("figures_kept", 0)
-            rec["extraction_method"] = EXTRACTION_METHOD
+            rec["extraction_method"] = extraction_method(vl["backend"])
             rec["extraction_quality"] = {
                 "numeric_match_rate": round(rep.get("numeric_match_rate", 0), 4),
                 "span_pass_rate": round(rep.get("span_pass_rate", 0), 4),
@@ -1595,8 +1549,9 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 )
             )
             if rep and rep.get("error"):
-                reason = rep["error"]
+                gate, reason = "error", rep["error"]
             elif truncated:
+                gate = "truncated"
                 reason = (
                     f"truncated acquisition — the PDF holds {rep.get('pages', 0)} "
                     f"page(s) of an article published across "
@@ -1605,11 +1560,13 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                     "fragment"
                 )
             elif rep and rep.get("verified_pages", 0) <= 0 and not language_routed:
+                gate = "no_text_layer"
                 reason = (
                     f"no verifiable text layer ({rep.get('pages', 0)} page(s), "
                     f"0 verified) — rates are vacuous, not earned"
                 )
             elif rep and rep.get("max_repeat_words", 0) > MAX_REPEAT_WORDS:
+                gate = "degenerate"
                 reason = (
                     "degenerate decode — "
                     f"{rep['max_repeat_words']} words of back-to-back repetition "
@@ -1619,6 +1576,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             elif lingual:
                 if latin_lingual and not rec.get("language"):
                     rec["language"] = latin_lang
+                gate = "lingual"
                 reason = (
                     "lingual — numerics verified "
                     f"({rep.get('numeric_match_rate', 0):.2f}) on a "
@@ -1639,6 +1597,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                     + "queued for translation"
                 )
             elif rep:
+                gate = "rates"
                 reason = (
                     "below quality threshold "
                     f"(numeric={rep.get('numeric_match_rate', 0):.2f}, "
@@ -1651,7 +1610,9 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 # — a name that does not exist in this scope, so every trip
                 # through this branch raised NameError instead of booking
                 # the failure reason (found by ruff F821, 2026-08-26).
+                gate = "no_report"
                 reason = "no report from toolchain" + (f" ({detail})" if detail else "")
+            rec["failure_gate"] = gate
             # WHAT THE RUN PRODUCED IS RECORDED EVEN WHEN THE GATE REJECTS IT.
             # figure_count used to be written only on the success path, so a
             # rejected paper carried figure_count=0 while its figures sat on
@@ -1754,7 +1715,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             elif missing_pdf:
                 from agent.identity import extraction_reset_row
 
-                rec.update(extraction_reset_row(k))
+                rec.update(extraction_reset_row(k), failure_gate=gate)
                 rec["failure_reason"] = (
                     f"extraction: the PDF is missing ({reason[:160]}); sent back to acquisition"
                 )
@@ -1836,6 +1797,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         for k in unjudged:
             rec = dict(databank.get(k) or {"paper_key": k})
             reason = f"no report from tool ({unjudged_detail})"
+            rec["failure_gate"] = "no_report"
             if rec.get("extraction_status") == "needs_reextract":
                 rec["extraction_status"] = "extract_failed"
                 rec["failure_reason"] = f"extraction: {reason}"

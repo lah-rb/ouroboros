@@ -50,6 +50,18 @@ CONFIG_FILE = "config.json"
 BALANCER_LOG_FILE = "balancer.jsonl"
 BALANCER_STATE_FILE = "balancer_state.json"
 INTAKE_STATE_FILE = "intake_state.json"
+# Workspace-relative state locations the effects take (an effect's path is
+# relative to the workspace): the provisioned environment record
+# (pipeline_actions), the retired authored tests, and the tool outputs saved
+# whole because they were too long to show (runtime, the session actions).
+ENV_FILE = f"{AGENT_DIR}/env.json"
+QUARANTINE_DIR = f"{AGENT_DIR}/quarantine"
+OUTPUTS_DIR = f"{AGENT_DIR}/outputs"
+
+
+def output_path(name: str) -> str:
+    """Workspace-relative path of the saved output file `name`."""
+    return f"{OUTPUTS_DIR}/{name}"
 
 
 def agent_dir_path(working_dir: str) -> str:

@@ -12,22 +12,26 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
 from agent.actions.curation_actions import (
     _CURATE_BOOKED,
     _CURATE_BOOKED_SHADOW_S,
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
-    _curate_doc_budget_chars,
     action_curate_drain_batch,
     release_curate_keys,
     select_curate_paper,
 )
+from agent.actions.curate_doc import (
+    CURATE_CLAIMS,
+    DOC_SIZE_CACHE,
+    curate_doc_budget_chars,
+)
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from agent.actions import curate_doc as cd
 
 
 def _si(effects) -> StepInput:
@@ -47,6 +51,14 @@ def _bank_files(records: list[dict], markdown: dict[str, str]) -> dict[str, str]
     return files
 
 
+def _with_spectra_charters(files: dict[str, str]) -> dict[str, str]:
+    """`files` with the spectra charter file active (its priority bins)."""
+    path = (
+        Path(__file__).resolve().parents[1] / "missions" / "charters" / "spectra.yaml"
+    )
+    return {**files, ".agent/charters.yaml": path.read_text(encoding="utf-8")}
+
+
 def _rec(key: str, **extra) -> dict:
     return {
         "paper_key": key,
@@ -63,8 +75,8 @@ def _rec(key: str, **extra) -> dict:
 def _clear_state():
     from agent.actions.curation_actions import _CURATE_FAULT_BACKOFF
 
-    _CURATE_CLAIMS.clear()
-    _CURATE_DOC_CACHE.clear()
+    CURATE_CLAIMS.clear()
+    DOC_SIZE_CACHE.clear()
     _CURATE_BOOKED.clear()
     _CURATE_FAULT_BACKOFF.clear()
 
@@ -77,17 +89,17 @@ async def test_budget_self_gates_below_whole_paper_threshold():
     _clear_state()
     # Server unreachable → 0; the 32k production cell → 0 (below threshold);
     # the grown cell → a positive char budget.
-    assert await _curate_doc_budget_chars(MockEffects(pool_health={})) == 0
+    assert await curate_doc_budget_chars(MockEffects(pool_health={})) == 0
     small = MockEffects(pool_health={"kvPoolTokens": 32768})
-    assert await _curate_doc_budget_chars(small) == 0
+    assert await curate_doc_budget_chars(small) == 0
     big = MockEffects(pool_health={"kvPoolTokens": 65536})
-    assert await _curate_doc_budget_chars(big) > 90_000
+    assert await curate_doc_budget_chars(big) > 90_000
 
 
 @pytest.mark.asyncio
 async def test_budget_env_override(monkeypatch):
     monkeypatch.setenv("OUROBOROS_CURATE_DOC_CHARS", "12345")
-    assert await _curate_doc_budget_chars(MockEffects(pool_health={})) == 12345
+    assert await curate_doc_budget_chars(MockEffects(pool_health={})) == 12345
 
 
 # ── Selection ────────────────────────────────────────────────────────
@@ -172,11 +184,10 @@ async def test_a_remote_lane_takes_the_papers_only_it_can_take_first(monkeypatch
     verdicts in 4 h fell on local-band papers while 88 remote-only papers
     waited and the remote lane judged one of them.
     """
-    from agent.actions import curation_actions as ca
 
     _clear_state()
     # local usable = (15,000 - 14,000 overhead) * 1.1 margin * 3.3 chars/tok ~ 3,630 chars
-    monkeypatch.setattr(ca, "_CURATE_SEAT_TOKENS", 15_000)
+    monkeypatch.setenv("OUROBOROS_CURATE_SEAT_TOKENS", "15000")
     fx = MockEffects(
         files=_bank_files(
             [_rec("small"), _rec("big")],
@@ -198,7 +209,7 @@ async def test_a_remote_lane_takes_the_papers_only_it_can_take_first(monkeypatch
         assert key == "big", "remote lane must take the remote-only paper first"
         release_curate_keys([key])
         # with the remote-only paper claimed elsewhere, it falls back to smallest-first
-        ca._CURATE_CLAIMS.add("big")
+        cd.CURATE_CLAIMS.add("big")
         key, _ = await select_curate_paper(fx, bank, 1_000_000)
         assert key == "small"
     finally:
@@ -212,10 +223,11 @@ async def test_a_remote_lane_first_takes_a_raw_doc_a_local_lane_could_only_compr
     """2026-10-07: three cut theses (586-618k raw chars) compressed under the
     local seat, so every lane ranked them smallest-first -- last -- while the
     262k Mac lane, which reads them whole, took small papers."""
-    from agent.actions import curation_actions as ca
 
     _clear_state()
-    monkeypatch.setattr(ca, "_CURATE_SEAT_TOKENS", 15_000)  # local usable ~3,630 chars
+    monkeypatch.setenv(
+        "OUROBOROS_CURATE_SEAT_TOKENS", "15000"
+    )  # local usable ~3,630 chars
     fx = MockEffects(
         files=_bank_files(
             [_rec("small"), _rec("thesis")], {"small": "s" * 100, "thesis": "t" * 100}
@@ -230,7 +242,7 @@ async def test_a_remote_lane_first_takes_a_raw_doc_a_local_lane_could_only_compr
     async def fake_sizes(effects, key, rec):
         return sizes[key]
 
-    monkeypatch.setattr(ca, "_cached_doc_sizes", fake_sizes)
+    monkeypatch.setattr(cd, "cached_doc_sizes", fake_sizes)
     bank = await read_databank(fx)
     try:
         key, _ = await select_curate_paper(fx, bank, 1_000_000)
@@ -267,7 +279,7 @@ async def test_drain_routes_an_accepted_oversize_paper_to_pack_only(monkeypatch)
     seen = {}
 
     async def fake_select(effects, databank, budget):
-        ca._CURATE_CLAIMS.add("big")
+        cd.CURATE_CLAIMS.add("big")
         return "big", ""  # the pack-only signal
 
     async def fake_pack_only(effects, key, rec):
@@ -341,7 +353,7 @@ async def test_pack_only_raw_carries_the_verdict_and_windows_the_raw_doc(monkeyp
         "document_form": "",
     }
     assert state["pack"]["status"] == "packed"
-    assert ca._DOC_FORMS["p"] == "raw-oversize"
+    assert cd.DOC_FORMS["p"] == "raw-oversize"
     _clear_state()
 
 
@@ -367,7 +379,7 @@ async def test_the_pack_reads_the_raw_doc_even_when_the_review_saw_a_compressed_
     async def fake_raw(effects, key):
         return "# Results\nRAW PARAGRAPH the compression dropped: band at 465 cm-1.\n"
 
-    monkeypatch.setattr(ca, "_raw_curator_doc", fake_raw)
+    monkeypatch.setattr(cd, "raw_curator_doc", fake_raw)
     state = await ca._curate_stateless(fx, "p", "COMPRESSED REVIEW DOC")
     calls = [c for c in fx.calls if c.method == "run_inference"]
     assert len(calls) == 2, "one review turn, one pack turn"
@@ -476,7 +488,7 @@ async def test_drain_accept_pack_books_production_path():
     assert rec["review_status"] == "accepted"
     assert rec["pack_status"] == "packed"
     assert rec["dataset_path"]
-    assert not _CURATE_CLAIMS and "p1" not in _CURATE_DOC_CACHE
+    assert not CURATE_CLAIMS and "p1" not in DOC_SIZE_CACHE
 
 
 @pytest.mark.asyncio
@@ -502,7 +514,7 @@ async def test_drain_denied_books_without_pack_turn():
     assert bank["p1"]["review_status"] == "denied"
     assert "pack_status" not in bank["p1"]
     assert len([c for c in fx.calls if c.method == "run_inference"]) == 1
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 @pytest.mark.asyncio
@@ -521,7 +533,7 @@ async def test_drain_transport_fault_books_nothing():
     assert out.result["attempted"] == 0
     bank = await read_databank(fx)
     assert "review_status" not in bank["p1"]  # paper NOT burned
-    assert not _CURATE_CLAIMS  # claim released for the next round
+    assert not CURATE_CLAIMS  # claim released for the next round
 
 
 @pytest.mark.asyncio
@@ -539,7 +551,7 @@ async def test_drain_empty_response_defers_not_books():
     assert "transport" in out.result["reason"]
     bank = await read_databank(fx)
     assert "review_status" not in bank["p1"]
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 @pytest.mark.asyncio
@@ -573,7 +585,7 @@ async def test_drain_budget_curates_multiple_papers_serially(monkeypatch):
     bank = await read_databank(fx)
     assert bank["a"]["review_status"] == "accepted"
     assert bank["b"]["review_status"] == "denied"
-    assert not _CURATE_CLAIMS
+    assert not CURATE_CLAIMS
 
 
 @pytest.mark.asyncio
@@ -581,13 +593,15 @@ async def test_thin_bin_aspects_are_selected_before_bigger_thick_bin_papers():
     """Coverage priority outranks size; size still orders within a tier."""
     _clear_state()
     fx = MockEffects(
-        files=_bank_files(
-            [
-                _rec("tiny_xrd", source_aspects=["XRD phase identification"]),
-                _rec("big_libs", source_aspects=["LIBS mineral spectra"]),
-                _rec("mid_libs", source_aspects=["emission_spectroscopy"]),
-            ],
-            {"tiny_xrd": "x" * 50, "big_libs": "y" * 900, "mid_libs": "z" * 300},
+        files=_with_spectra_charters(
+            _bank_files(
+                [
+                    _rec("tiny_xrd", source_aspects=["XRD phase identification"]),
+                    _rec("big_libs", source_aspects=["LIBS mineral spectra"]),
+                    _rec("mid_libs", source_aspects=["emission_spectroscopy"]),
+                ],
+                {"tiny_xrd": "x" * 50, "big_libs": "y" * 900, "mid_libs": "z" * 300},
+            )
         )
     )
     bank = await read_databank(fx)
@@ -608,9 +622,11 @@ async def test_thin_bin_aspects_are_selected_before_bigger_thick_bin_papers():
 async def test_priority_is_finite_and_untagged_papers_still_run():
     _clear_state()
     fx = MockEffects(
-        files=_bank_files(
-            [_rec("plain"), _rec("libs", source_aspects=["LIBS mineral spectra"])],
-            {"plain": "x" * 100, "libs": "y" * 100},
+        files=_with_spectra_charters(
+            _bank_files(
+                [_rec("plain"), _rec("libs", source_aspects=["LIBS mineral spectra"])],
+                {"plain": "x" * 100, "libs": "y" * 100},
+            )
         )
     )
     bank = await read_databank(fx)
@@ -653,11 +669,11 @@ class _CapEffects(MockEffects):
 async def test_the_budget_follows_live_free_cells_not_the_configured_cell():
     _clear_state()
     fx = _CapEffects(_Snap(free_cells=30_000), pool_health={"kvPoolTokens": 65536})
-    got = await _curate_doc_budget_chars(fx)
+    got = await curate_doc_budget_chars(fx)
     # (30,000 - 14,000 overhead) * 3.3
     assert got == int((30_000 - 14_000) * 3.3)
     # And emphatically NOT the static-cell answer.
-    assert got < await _curate_doc_budget_chars(
+    assert got < await curate_doc_budget_chars(
         MockEffects(pool_health={"kvPoolTokens": 65536})
     )
 
@@ -669,7 +685,7 @@ async def test_a_dispatcher_claim_beats_the_snapshot():
     oversubscription the claim exists to prevent."""
     _clear_state()
     fx = _CapEffects(_Snap(free_cells=60_000), pool_health={"kvPoolTokens": 65536})
-    got = await _curate_doc_budget_chars(fx, claim_tokens=40_000)
+    got = await curate_doc_budget_chars(fx, claim_tokens=40_000)
     assert got == int((40_000 - 14_000) * 3.3)
 
 
@@ -680,7 +696,7 @@ async def test_the_budget_is_capped_by_the_per_seat_window():
     builds a document the engine will refuse."""
     _clear_state()
     fx = _CapEffects(_Snap(free_cells=120_000, n_ctx_seq=32_768))
-    assert await _curate_doc_budget_chars(fx) == int((32_768 - 14_000) * 3.3)
+    assert await curate_doc_budget_chars(fx) == int((32_768 - 14_000) * 3.3)
 
 
 @pytest.mark.asyncio
@@ -691,7 +707,7 @@ async def test_a_parked_or_head_blocked_server_yields_no_budget():
         _Snap(free_cells=60_000, engine_fatal="boom"),
         _Snap(free_cells=60_000, waiting=3),
     ):
-        assert await _curate_doc_budget_chars(_CapEffects(snap)) == 0
+        assert await curate_doc_budget_chars(_CapEffects(snap)) == 0
 
 
 @pytest.mark.asyncio
@@ -700,18 +716,18 @@ async def test_a_degraded_feed_falls_back_to_the_static_cell():
     signal exactly one unit runs, so the whole cell is not oversubscription.
     This rung must reproduce the pre-2026-08-25 number exactly."""
     _clear_state()
-    legacy = await _curate_doc_budget_chars(
+    legacy = await curate_doc_budget_chars(
         MockEffects(pool_health={"kvPoolTokens": 65536})
     )
     assert legacy == int((65_536 - 36_000) * 3.3)
 
     none_snap = _CapEffects(None, pool_health={"kvPoolTokens": 65536})
-    assert await _curate_doc_budget_chars(none_snap) == legacy
+    assert await curate_doc_budget_chars(none_snap) == legacy
 
     unknown = _CapEffects(
         _Snap(free_cells=60_000, knows_kv=False), pool_health={"kvPoolTokens": 65536}
     )
-    assert await _curate_doc_budget_chars(unknown) == legacy
+    assert await curate_doc_budget_chars(unknown) == legacy
 
 
 # ── remote lanes size against THEIR engine, not ours ──────────────────
@@ -749,37 +765,34 @@ async def test_a_remote_lane_budget_comes_from_its_own_seat_not_the_local_pool(
     unclaimed fits the seat budget' while the remote engine sat idle. The
     lane held no local claim, fell to rung 3, and sized its document against
     the LOCAL server's leftover cells."""
-    from agent.actions.curation_actions import (
-        _CURATE_CHARS_PER_TOKEN,
-        _CURATE_TURN_OVERHEAD_TOKENS,
-    )
+    from agent.actions.curate_doc import CHARS_PER_TOKEN, CURATE_TURN_OVERHEAD_TOKENS
 
     monkeypatch.delenv("OUROBOROS_CURATE_DOC_CHARS", raising=False)
     remote = _LaneFx("curate_remote", {"curate_remote": {"seat_tokens": 131_072}})
-    got = await _curate_doc_budget_chars(remote)
-    want = int((131_072 - _CURATE_TURN_OVERHEAD_TOKENS) * _CURATE_CHARS_PER_TOKEN)
+    got = await curate_doc_budget_chars(remote)
+    want = int((131_072 - CURATE_TURN_OVERHEAD_TOKENS) * CHARS_PER_TOKEN)
     assert got == want, "remote budget did not come from the declared seat"
 
     # The very same local conditions must still stop a LOCAL lane cold.
-    assert await _curate_doc_budget_chars(_LaneFx()) == 0
+    assert await curate_doc_budget_chars(_LaneFx()) == 0
 
 
 @pytest.mark.asyncio
 async def test_an_undeclared_remote_seat_is_assumed_to_be_shaped_like_ours(
     monkeypatch,
 ):
-    from agent.actions.curation_actions import (
-        _CURATE_CHARS_PER_TOKEN,
-        _CURATE_SEAT_TOKENS,
-        _CURATE_TURN_OVERHEAD_TOKENS,
+    from agent.actions.curate_doc import (
+        CHARS_PER_TOKEN,
+        CURATE_TURN_OVERHEAD_TOKENS,
+        seat_tokens,
     )
+
+    SEAT_TOKENS = seat_tokens()
 
     monkeypatch.delenv("OUROBOROS_CURATE_DOC_CHARS", raising=False)
     remote = _LaneFx("curate_remote", {"curate_remote": {"endpoint": "http://x"}})
-    got = await _curate_doc_budget_chars(remote)
-    want = int(
-        (_CURATE_SEAT_TOKENS - _CURATE_TURN_OVERHEAD_TOKENS) * _CURATE_CHARS_PER_TOKEN
-    )
+    got = await curate_doc_budget_chars(remote)
+    want = int((SEAT_TOKENS - CURATE_TURN_OVERHEAD_TOKENS) * CHARS_PER_TOKEN)
     assert got == want
 
 
@@ -787,21 +800,19 @@ async def test_an_undeclared_remote_seat_is_assumed_to_be_shaped_like_ours(
 
 
 def _yielding_build(monkeypatch):
-    """Open the race window on purpose: make _build_doc_for yield to the
+    """Open the race window on purpose: make build_doc_for yield to the
     event loop once before doing its work. MockEffects awaits never actually
     suspend, so without this four gathered selectors run back to back and the
     race cannot show -- on the OLD code as well as the new."""
     import asyncio
 
-    import agent.actions.curation_actions as CA
-
-    real = CA._build_doc_for
+    real = cd.build_doc_for
 
     async def _slow(effects, key, budget):
         await asyncio.sleep(0)
         return await real(effects, key, budget)
 
-    monkeypatch.setattr(CA, "_build_doc_for", _slow)
+    monkeypatch.setattr(cd, "build_doc_for", _slow)
 
 
 @pytest.mark.asyncio
@@ -853,26 +864,25 @@ async def test_a_lost_race_falls_through_to_the_next_paper(monkeypatch):
 async def test_an_oversize_or_failing_build_releases_its_claim(monkeypatch):
     """The claim is now taken BEFORE the build, so every exit after it must
     hand the key back or the paper is pinned for the life of the process."""
-    import agent.actions.curation_actions as CA
 
     _clear_state()
     fx = MockEffects(files=_bank_files([_rec("p")], {"p": "x" * 100}))
     bank = await read_databank(fx)
     try:
         # oversize after build: doc "changed since caching"
-        monkeypatch.setattr(CA, "_effective_chars", lambda d: 10**9)
+        monkeypatch.setattr(cd, "effective_chars", lambda d: 10**9)
         key, _ = await select_curate_paper(fx, bank, 1000)
-        assert key == "" and "p" not in _CURATE_CLAIMS
+        assert key == "" and "p" not in CURATE_CLAIMS
         monkeypatch.undo()
 
         # a build that raises
         async def _boom(*_a, **_k):
             raise RuntimeError("build failed")
 
-        monkeypatch.setattr(CA, "_build_doc_for", _boom)
+        monkeypatch.setattr(cd, "build_doc_for", _boom)
         with pytest.raises(RuntimeError):
             await select_curate_paper(fx, bank, 1000)
-        assert "p" not in _CURATE_CLAIMS
+        assert "p" not in CURATE_CLAIMS
     finally:
         _clear_state()
 
@@ -910,7 +920,7 @@ async def test_a_paper_booked_this_process_is_not_reselected_from_a_stale_snapsh
     try:
         out = await action_curate_drain_batch(_si(fx))
         assert {o["paper_key"] for o in out.result["outcomes"]} == {"a"}
-        assert not _CURATE_CLAIMS, "claim must be released after booking"
+        assert not CURATE_CLAIMS, "claim must be released after booking"
         assert "a" in _CURATE_BOOKED, "terminal booking was not recorded"
         # The sibling now selects off its STALE snapshot, where 'a' is pending.
         key, _ = await select_curate_paper(fx, stale, 1000)
@@ -956,17 +966,16 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
     while a declared 256k remote seat fit 210 of them. Whichever lane sized a
     doc first parked it for every lane. A doc some lane can take is skipped
     by the lanes that cannot, never parked."""
-    from agent.actions.curation_actions import (
-        _CURATE_SEAT_TOKENS,
-        _largest_seat_tokens,
-    )
+    from agent.actions.curate_doc import largest_seat_tokens, seat_tokens
+
+    SEAT_TOKENS = seat_tokens()
 
     _clear_state()
     big_md = "z" * 400_000  # ~121k tokens at floor: over 65k, under 256k
     fx = MockEffects(files=_bank_files([_rec("big")], {"big": big_md}))
     fx._llmvp_domains = {"curate_remote": {"seat_tokens": 262_144}}
-    assert _largest_seat_tokens(fx) == 262_144
-    assert _largest_seat_tokens(MockEffects()) == _CURATE_SEAT_TOKENS
+    assert largest_seat_tokens(fx) == 262_144
+    assert largest_seat_tokens(MockEffects()) == SEAT_TOKENS
     try:
         bank = await read_databank(fx)
         key, _ = await select_curate_paper(fx, bank, 1_000)  # a small budget
@@ -984,7 +993,7 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
         assert key2 == ""
         after2 = await read_databank(fx2)
         assert after2["big"].get("extraction_status") == "curate_oversize"
-        assert f"{_CURATE_SEAT_TOKENS:,}-token seat" in after2["big"]["failure_reason"]
+        assert f"{SEAT_TOKENS:,}-token seat" in after2["big"]["failure_reason"]
     finally:
         _clear_state()
 
@@ -992,13 +1001,13 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
 def test_provenance_names_the_lane_domain_model_not_the_local_config():
     """Every pack a remote lane produced was stamped with the LOCAL server's
     active config. The stamp must name the model that actually ran."""
-    from agent.actions.curation_actions import _active_text_model, _provenance_model
+    from agent.actions.curate_doc import _active_text_model, provenance_model
 
     remote = _LaneFx("curate_remote", {"curate_remote": {"model": "qwen3-next-80b-a3"}})
-    assert _provenance_model(remote) == "qwen3-next-80b-a3"
-    assert _provenance_model(_LaneFx()) == _active_text_model()
+    assert provenance_model(remote) == "qwen3-next-80b-a3"
+    assert provenance_model(_LaneFx()) == _active_text_model()
     # a domain with no model declared falls back rather than stamping ""
-    assert _provenance_model(_LaneFx("curate_remote", {"curate_remote": {}})) == (
+    assert provenance_model(_LaneFx("curate_remote", {"curate_remote": {}})) == (
         _active_text_model()
     )
 
@@ -1205,7 +1214,6 @@ async def test_an_operator_priority_list_goes_first_for_its_domain_only(monkeypa
     """2026-10-08: "prioritise the 3 oversize" on the Mac lane. The raw-size
     tier held 26 docs smallest-first, the theses last; the operator's list
     puts them first -- for the curate_remote lanes only."""
-    from agent.actions import curation_actions as ca
 
     _clear_state()
     fx = MockEffects(
@@ -1249,13 +1257,12 @@ async def test_the_claim_budget_never_exceeds_the_lane_seat(monkeypatch):
     claim sent 135-213k-token docs the engine refused, and a 127k doc that
     left its verdict 2,076 tokens -- truncated, re-asked into a full session,
     windowed by the server."""
-    import agent.actions.curation_actions as ca
 
     _clear_state()
-    monkeypatch.setattr(ca, "_CURATE_SEAT_TOKENS", 131_072)
+    monkeypatch.setenv("OUROBOROS_CURATE_SEAT_TOKENS", "131072")
     fx = MockEffects(pool_health={})
-    capped = await _curate_doc_budget_chars(fx, claim_tokens=300_000)
+    capped = await curate_doc_budget_chars(fx, claim_tokens=300_000)
     assert capped == int((131_072 - 14_000) * 3.3)
     # a claim under the seat is still the claim
-    under = await _curate_doc_budget_chars(fx, claim_tokens=60_000)
+    under = await curate_doc_budget_chars(fx, claim_tokens=60_000)
     assert under == int((60_000 - 14_000) * 3.3)

@@ -36,29 +36,30 @@ with reasons, never silent.
 5. GROUNDING: every numeric token in ``data`` leaves must appear in the
    curator doc (grounding_check — the anti-fabrication gate).
 
-Numeric tokenization mirrors tools/pdf_extract/extract_batch.py
-(separate venv — keep in sync).
+Numeric tokenization is the OCR tool's own (tools/pdf_extract/
+extraction_lib.py, loaded by path).
 """
 
 from __future__ import annotations
 from agent import ocr_loops
+from agent.actions import curate_doc as cd
 from agent.actions.identifiers import envelope_identity
-from agent.paths import prompts_dir
+from agent.paths import pdf_extract_lib, prompts_dir
+from agent.knobs import knob
+from agent.roles import role
 from agent.paths import repo_root as _repo_root
 from agent.context_fit import engine_counts
 from agent.scheduler.capacity_claim import current_claim
-from agent.scheduler.fleet import CURATE_MIN_DOC_TOKENS, CURATE_TURN_OVERHEAD_TOKENS
+from agent.scheduler.fleet import CURATE_TURN_OVERHEAD_TOKENS
 from agent.actions.drain_lane import (
     ClaimSet,
     decline,
-    drain_budget,
     outcomes_out,
     park,
     select_cost_bounded,
     server_alive,
 )
 
-import asyncio
 import difflib
 import functools
 import contextvars
@@ -68,9 +69,9 @@ import time
 import logging
 import re
 from agent.databank import (
-    CHAPTER_CUT_DIR,
     DATABANK_PATH,
     EXTRACTION_PATH,
+    FIGTEXT_DIR,
     MARKDOWN_DIR,
     USABLE_EXTRACTION,
     append_extraction_records,
@@ -80,12 +81,11 @@ from agent.databank import (
     read_json_object,
     update_papers_row,
 )
-from agent.effects.protocol import FailureKind
+from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
 DATASET_DIR = "databank/dataset"
-FIGTEXT_DIR = "databank/figtext"
 KEY_REGISTRY_PATH = "databank/dataset/key_registry.json"
 
 MIN_GROUNDING_RATE = 0.95
@@ -110,56 +110,13 @@ COINAGE_MAX_NEW = 40
 COINAGE_RATIO = 2.0
 COINAGE_MATURE_SHARED_KEYS = 200
 
-# Mirrors tools/pdf_extract/extract_batch.py _NUM_RE (separate venvs).
-_NUM_RE = re.compile(r"-?\d+\.\d+(?:[eE][+-]?\d+)?|-?\d{2,}")
-
-_FIGTEXT_MARK = "> [FIGURE {fig} — VLM reading]: {text}"
-
-
-# ── Curator document ──────────────────────────────────────────────────
-
-
-def build_curator_doc(md: str, figtext: dict | None) -> str:
-    """Paper markdown with figtext inlined as labeled VLM claims.
-
-    Each figure's reading lands directly after the paragraph that
-    references it, as an explicitly labeled blockquote — the review
-    pass judges the claim in context, and pack grounding matches
-    against the combined doc so figure-derived values stay traceable.
-    Figures the layout model never anchored are appended at the end.
-    Deterministic: the gate rebuilds this identically; the doc is never
-    persisted as a second copy of the paper.
-    """
-    if not figtext or not figtext.get("figs"):
-        return md
-    key = str(figtext.get("paper_key") or "")
-    paragraphs = md.split("\n\n")
-    orphans = []
-    for entry in figtext["figs"]:
-        fig = str(entry.get("fig") or "")
-        text = str(entry.get("figtext") or "").strip()
-        if not text:
-            continue
-        block = _FIGTEXT_MARK.format(fig=fig, text=" ".join(text.split()))
-        ref = f"figures/{key}/{fig}"
-        for i, para in enumerate(paragraphs):
-            if ref in para:
-                paragraphs[i] = para + "\n\n" + block
-                break
-        else:
-            orphans.append(block)
-    doc = "\n\n".join(paragraphs)
-    if orphans:
-        doc += "\n\n## Unanchored figures (VLM readings)\n\n" + "\n\n".join(orphans)
-    return doc
+# Numeric tokens and the comparison form: the OCR tool's
+# (tools/pdf_extract/extraction_lib.py), so grounding tokenizes as it does.
+_NUM_RE = pdf_extract_lib("extraction_lib").NUM_RE
+_norm = pdf_extract_lib("extraction_lib").norm
 
 
 # ── Gates ─────────────────────────────────────────────────────────────
-
-
-def _norm(s: str) -> str:
-    s = re.sub(r"[#*_`|\[\]()>~\-]", " ", s.lower())
-    return re.sub(r"\s+", " ", s).strip()
 
 
 def _numeric_leaf_claims(value, path: str = "") -> list[tuple[str, str, str]]:
@@ -1149,8 +1106,9 @@ CURATE_GOAL_SIGNATURE = "corpus-curate"
 _FIG_TOOL_PY = "tools/fig_review/.venv/bin/python"
 _FIG_TOOL_SCRIPT = "tools/fig_review/fig_review.py"
 
-# WHO READS THE FIGURES. Default llmvp: the fleet server's GraphQL
-# visionCompletion, i.e. whatever model the active config serves. That settles the open FIG_MODEL
+# WHO READS THE FIGURES: the mission's figure_reader role (agent/roles.py).
+# Default backend llmvp: the fleet server's GraphQL visionCompletion, i.e.
+# whatever model the active config serves. That settles the open FIG_MODEL
 # question by removing it — model choice belongs to LLMVP's config, not to a
 # constant in a curation action.
 #
@@ -1164,69 +1122,12 @@ _FIG_TOOL_SCRIPT = "tools/fig_review/fig_review.py"
 # untested — it was beaten, and had simply never been replaced.
 #
 # `mlx` keeps the private mlx_vlm.server child, which needs no server running
-# and reaches MLX-only models; it then needs --model again.
-FIG_BACKEND_DEFAULT = "llmvp"
-# NO DEFAULT MLX MODEL, deliberately. It used to be Qwen3-VL-8B-8bit; that
-# family was retired after losing the bake-off and its 45GB of weights were
-# deleted on 2026-08-12. Keeping the name here would make the mlx opt-in
-# silently re-download 9.2GB of a beaten model. Name one explicitly instead —
-# fig_review fails fast and says so when the mlx backend has no --model.
-FIG_MODEL = ""
-
-
-def _fig_backend() -> str:
-    """Read at call time, not import time, so a station's env actually
-    reaches an already-imported module (and tests can flip it)."""
-    import os
-
-    return os.environ.get("OUROBOROS_FIG_BACKEND", FIG_BACKEND_DEFAULT)
-
-
-def _fig_mlx_model() -> str:
-    """The MLX model for the opt-in path — env only, no baked-in default."""
-    import os
-
-    return os.environ.get("OUROBOROS_FIG_MLX_MODEL", FIG_MODEL)
-
-
-def _active_text_model() -> str:
-    """The LLMVP config name serving this run (per-paper provenance —
-    the denial second-opinion pass runs a different model over the same
-    corpus, so 'which model said this' must live on the record)."""
-    import os
-
-    try:
-        # Sanctioned raw read: repo-level server config OUTSIDE the workspace
-        # root — the workspace-scoped effects seam cannot reach it by design.
-        path = os.path.join(_repo_root(), "llmvp", "active_config.txt")
-        # the pointer may name a folder path (`family/stem`); the model's name is the file stem
-        name = open(path).read().strip().removesuffix(".yaml").rsplit("/", 1)[-1]
-        return name or "unknown"
-    except OSError:
-        return "unknown"
-
-
-def _provenance_model(effects) -> str:
-    """Which model actually reviewed and packed this paper. A lane routed to
-    another engine (ChildEffects.inference_domain -> llmvp_domains[domain])
-    ran on THAT domain's model; only a lane on the default server ran on the
-    config named in llmvp/active_config.txt. Before this, every pack a remote
-    lane produced was stamped with the LOCAL server's config."""
-    from agent.effects.route import lane_route
-
-    model = str(lane_route(effects).get("model") or "")
-    if model:
-        return model
-    # FLEET MODE (symmetric lanes P6): the local host's model as the fleet
-    # records it -- the one source every lane's routing derives from -- not
-    # a file beside the server config.
-    fleet = getattr(effects, "_fleet", None) or {}
-    local = (
-        ((fleet.get("hosts") or {}).get("local") or {})
-        if isinstance(fleet, dict)
-        else {}
-    )
-    return str(local.get("model") or "") or _active_text_model()
+# and reaches MLX-only models; it then needs the role's mlx_model. NO DEFAULT
+# MLX MODEL, deliberately: it used to be Qwen3-VL-8B-8bit; that family was
+# retired after losing the bake-off and its 45GB of weights were deleted on
+# 2026-08-12. Keeping the name would make the mlx opt-in silently re-download
+# 9.2GB of a beaten model. Name one explicitly instead — fig_review fails
+# fast and says so when the mlx backend has no --model.
 
 
 # EXTRACTION STATES THIS STAGE WILL CONSUME.
@@ -1254,7 +1155,7 @@ def _provenance_model(effects) -> str:
 # the accepted ones spend translate seats (_translation_pending gates on
 # review_status == "accepted"). The status stays extract_lingual through
 # review; the translation drain books it to "extracted" + writes the .en.md
-# beside the source, which _build_doc_for already prefers by convention.
+# beside the source, which build_doc_for already prefers by convention.
 _EXTRACTION_USABLE = USABLE_EXTRACTION
 
 
@@ -1268,16 +1169,12 @@ _EXTRACTION_USABLE = USABLE_EXTRACTION
 #: 2026-10-07 the queue owing figures was 69 books/theses (9,686 figures),
 #: figure reading had become the drain's critical path, and a 306-figure
 #: science-policy report was waiting to be read in full before its denial.
-#: OUROBOROS_FIGS_AFTER_REVIEW overrides; 0 restores figures-before-review.
-FIGS_AFTER_REVIEW_MIN = 50
+#: The threshold is the knob OUROBOROS_FIGS_AFTER_REVIEW (50); 0 restores
+#: figures-before-review.
 
 
 def _figs_after_review_min() -> int:
-    raw = os.environ.get("OUROBOROS_FIGS_AFTER_REVIEW", "").strip()
-    try:
-        return max(0, int(raw)) if raw else FIGS_AFTER_REVIEW_MIN
-    except ValueError:
-        return FIGS_AFTER_REVIEW_MIN
+    return knob("OUROBOROS_FIGS_AFTER_REVIEW")
 
 
 def _figs_after_review(record: dict) -> bool:
@@ -1441,17 +1338,6 @@ async def _save_registry(effects, registry: dict) -> None:
     )
 
 
-async def _load_figtext(effects, paper_key: str) -> dict | None:
-    fc = await effects.read_file(f"{FIGTEXT_DIR}/{paper_key}.json")
-    if not getattr(fc, "exists", False):
-        return None
-    try:
-        data = json.loads(fc.content)
-        return data if isinstance(data, dict) else None
-    except json.JSONDecodeError:
-        return None
-
-
 async def _figtext_model(effects, paper_key: str) -> str:
     """Which VLM actually read THIS paper's figures.
 
@@ -1461,7 +1347,7 @@ async def _figtext_model(effects, paper_key: str) -> str:
     the backend changed keep the model that really read them, which is the
     whole point of provenance.
     """
-    figtext = await _load_figtext(effects, paper_key)
+    figtext = await cd.load_figtext(effects, paper_key)
     served = str((figtext or {}).get("model") or "").strip()
     # "unknown" beats an empty string in a dataset envelope, which would read
     # as "no VLM involved" rather than "the sidecar did not say".
@@ -1577,7 +1463,7 @@ _FIGTEXT_CLAIMS = ClaimSet("figtext")
 
 
 def _figtext_drain_budget() -> int:
-    return drain_budget("OUROBOROS_FIGTEXT_FIGS", 6)
+    return knob("OUROBOROS_FIGTEXT_FIGS")
 
 
 def _figs_remaining(record: dict) -> int:
@@ -1713,28 +1599,9 @@ async def action_figtext_drain_batch(step_input):
 # batched cell at all. The doc prefix is identical across the two turns, so
 # prefix reuse recovers most of the re-prefill when the engine offers it.
 
-_CURATE_CLAIMS: set[str] = set()
-#: paper_key -> (raw_chars, floor_chars). BOTH ARE BUDGET-INDEPENDENT.
-#: The old cache stored the size of a doc built FOR ONE BUDGET, which under a
-#: per-round budget is wrong in both directions: a doc compressed for a small
-#: budget caches small and looks eligible forever, and a doc measured under a
-#: large budget never learns it could compress under a small one. Keying the
-#: cache by budget instead would rebuild ~500-1,100 compressed docs per round
-#: in an executor, on the same box as the GPU.
-#: Value = (fingerprint, raw_chars, floor_chars). The fingerprint is the
-#: record's DOCUMENT STATE (markdown paths, extraction status, translation,
-#: figtext) — a measurement is reused only while the document it measured is
-#: the document on disk. An EMPTY measurement is never stored: a record whose
-#: markdown was missing when first seen (a zombie re-armed and OCR'd, a row
-#: repointed at its file) stayed (0, 0) for a whole run and no lane could ever
-#: select it (2026-09-16: three reviewable papers, six lanes, 4,120 idle rounds).
-_CURATE_DOC_CACHE: dict[str, tuple[tuple, int, int]] = {}
-#: (paper_key, fingerprint) -> the measurement in progress, so concurrent lanes
-#: share one doc build instead of each repeating it (_cached_doc_sizes).
-_SIZE_INFLIGHT: dict[tuple, "asyncio.Future"] = {}
 #: paper_key -> selection rounds this paper was pending but over budget.
-#: In-process on purpose: it rides the same lifetime as _CURATE_CLAIMS and
-#: _CURATE_DOC_CACHE, and a mission run sees hundreds of rounds (400+ idle
+#: In-process on purpose: it rides the same lifetime as CURATE_CLAIMS and
+#: DOC_SIZE_CACHE, and a mission run sees hundreds of rounds (400+ idle
 #: rounds per lane observed), so aging fires well inside one run without
 #: adding a sidecar write per round.
 _CURATE_STARVED: dict[str, int] = {}
@@ -1753,11 +1620,6 @@ _CURATE_STARVED: dict[str, int] = {}
 _CURATE_DEGENERATE_FAULTS: dict[str, int] = {}
 _CURATE_MAX_DEGENERATE_FAULTS = 3
 _CURATE_SKIP: set[str] = set()
-
-
-def _is_degenerate(fault: BaseException) -> bool:
-    """The fault is the server's degenerate-generation abort (DEGENERATE)."""
-    return getattr(fault, "failure", None) is FailureKind.DEGENERATE
 
 
 # Papers booked TERMINAL by this process (denied, review_failed, packed,
@@ -1800,128 +1662,6 @@ def _recently_booked(key: str) -> bool:
 #: Rounds over budget before a paper is promoted to the head of its tier.
 _CURATE_AGING_ROUNDS = 25
 
-# Seat-budget derivation (tokens), against the live shared cell:
-#   static prefix 1,765 + three sibling lanes at their measured p95
-#   (3 x ~6.8k) + review answer 4k + pack answer 8k + prompt bodies ~1.5k.
-# Everything left is doc room. Chars/token ~3.3 measured on this corpus's
-# admitted markdown (18.25M muse tokens over ~60MB text).
-# DEGRADED RUNG ONLY. This number bundles "three sibling lanes at their
-# measured p95" into a static reserve — a stand-in for free cells from
-# before free cells were knowable. It is correct on the degraded rung
-# BECAUSE degradation collapses the pool to DEGRADED_WIDTH = 1
-# (capacity_model.py): with no signal exactly one unit runs, so sizing
-# against the whole configured cell is not oversubscription. On the live
-# rungs it would double-charge for siblings that free_cells already counts.
-_CURATE_DEGRADED_RESERVE_TOKENS = 36_000
-_CURATE_CHARS_PER_TOKEN = 3.3
-# SCRIPT-AWARE SIZING. 3.3 chars/token is a LATIN ratio. CJK text runs
-# ~1.4 chars/token (back-solved from the 2026-08-26 incident: a 139,705-char
-# doc at 49% CJK admitted at 70,868 tokens against a 65,536-token seat), so a
-# char-only fit test under-counts a Japanese doc ~2.4x. One such paper — a
-# museum-programming survey mis-tagged as LIBS — burned 208 of 419 curate
-# rounds in half a day: selected (fits by chars), refused at admission
-# (over-seat in tokens), declined as a transient, re-selected. Sizes, ladder
-# fits and claim reservations therefore all go through _estimate_doc_tokens;
-# comparisons stay in char units via _effective_chars (tokens x 3.3), so a
-# Latin doc sizes exactly as before.
-_CURATE_CJK_CHARS_PER_TOKEN = 1.4
-_CURATE_CYRILLIC_CHARS_PER_TOKEN = 2.2  # estimate; refine when measured
-_CURATE_GREEK_CHARS_PER_TOKEN = 1.4  # measured on a Greek thesis (1.35)
-_CJK_CHAR_RE = re.compile(r"[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
-_CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04ff]")
-# Greek and Greek Extended. MEASURED 2026-10-08: a Greek thesis
-# (doi_10.12681_eadd_49863, 290k Greek of 616k chars) sized like Latin text
-# at ~187k tokens, was sent raw to the 262k seat and refused at 315,927 --
-# then PARKED. The engine's count implies ~1.35 chars/token for its Greek.
-_GREEK_CHAR_RE = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
-
-# Mirrors the engine's per-stream seat (n_ctx_seq). Read ONLY by the
-# oversize park rule; a wrong value cannot corrupt anything — too small
-# parks papers a human can un-park (clear the status), too large leaves the
-# admission-fault backstop in the drain to catch what selection lets through.
-_CURATE_SEAT_TOKENS = int(os.environ.get("OUROBOROS_CURATE_SEAT_TOKENS", "") or 65_536)
-# Park only when the floor is CLEARLY over the seat. A corpus dry-run
-# (2026-08-26, 155 pending) found ~100 papers with floors over the seat —
-# mostly big Latin theses/monographs already starving silently under the
-# char model. For docs within estimator noise of the boundary, a wrong park
-# loses a paper while a wrong starve merely keeps the status quo — so the
-# unsure band starves (recoverable any time budgets or geometry grow) and
-# only the sure band parks. Same authority principle as pre-OCR triage:
-# never a terminal verdict on an unsure judgement.
-#
-# 2026-09-16: the PARK test no longer uses this margin (see select_curate_paper
-# — parked == unselectable by every lane, same arithmetic as the budget). It
-# now shapes only the remote-first tier boundary (`local_usable_chars`): a doc
-# within 10 % of the local seat is treated as remote-only work, which errs
-# toward handing it to the seat that surely fits.
-_CURATE_OVERSIZE_PARK_MARGIN = 1.1
-
-
-def _is_oversize_fault(fault: BaseException) -> bool:
-    """The engine refused the prompt as too large for this seat (OVERSIZE,
-    llmvp/core/errors.py): DETERMINISTIC — replaying the same doc refuses the
-    same way — so it must never take the decline-and-reselect path built for
-    transients (which is otherwise correct: every one-time transport faulter
-    from the 2026-08-25 run was later accepted). One German thesis took 1,094
-    identical faults on 2026-09-12/13, and a doomed 130k-token prefill retried
-    every 20+ min on 2026-10-13, each time a refusal wording no marker list
-    held. A pool refusal the pool would hold once pinned seats close is a busy
-    pool instead (_is_pool_busy_refusal)."""
-    return getattr(
-        fault, "failure", None
-    ) is FailureKind.OVERSIZE and not _is_pool_busy_refusal(fault)
-
-
-#: What the engine sets aside before any prompt, even in an EMPTY pool: every persona's
-#: static head and the pool's slack (llmvp batched_engine._pinned_occupancy + _pool_slack).
-_POOL_STATIC_RESERVE_TOKENS = 8192
-
-
-def _is_pool_busy_refusal(fault: BaseException) -> bool:
-    """The pool refusal for a prompt the pool WOULD hold once the pinned session seats around it close.
-
-    The engine fails a request that cannot fit above its "irreducible" floor rather than queue it
-    forever -- but that floor counts other lanes' PINNED SESSION SEATS, which close when their turns end.
-    Read as a seat verdict, a 50,286-token prompt refused at 78,719 pinned cells of a 131,072-cell pool
-    was marked as needing a 131,073-token seat; on 2026-10-12, 31 undecided papers (one under 4k tokens)
-    waited for a 262k model that is rarely loaded. A prompt that fits the pool with its minimum
-    generation and the static reserve is a busy pool: the transient path retries it with backoff.
-    """
-    size = getattr(fault, "oversize", None)
-    if size is None or size.scope != "pool" or not size.prompt_tokens or not size.limit:
-        return False  # not a measured pool refusal: the seat verdict stands
-    floor = size.min_generation or _CURATE_MIN_GEN_TOKENS
-    return size.prompt_tokens + floor + _POOL_STATIC_RESERVE_TOKENS <= size.limit
-
-
-def _estimate_doc_tokens(text: str) -> int:
-    """Script-aware token estimate for a curator doc."""
-    cjk = len(_CJK_CHAR_RE.findall(text))
-    cyr = len(_CYRILLIC_CHAR_RE.findall(text))
-    greek = len(_GREEK_CHAR_RE.findall(text))
-    other = len(text) - cjk - cyr - greek
-    return int(
-        cjk / _CURATE_CJK_CHARS_PER_TOKEN
-        + cyr / _CURATE_CYRILLIC_CHARS_PER_TOKEN
-        + greek / _CURATE_GREEK_CHARS_PER_TOKEN
-        + other / _CURATE_CHARS_PER_TOKEN
-    )
-
-
-def _effective_chars(text: str) -> int:
-    """Doc size in the char units a char-denominated budget compares against.
-
-    For Latin text this equals len(text) to within rounding; for CJK-heavy
-    text it inflates to the doc's true token cost x 3.3.
-    """
-    return int(_estimate_doc_tokens(text) * _CURATE_CHARS_PER_TOKEN)
-
-
-# Non-doc cost of ONE curate turn and the smallest doc worth curating, in
-# tokens (agent/scheduler/fleet.py: together they are a curate lane's
-# admission unit).
-_CURATE_TURN_OVERHEAD_TOKENS = CURATE_TURN_OVERHEAD_TOKENS
-_CURATE_MIN_DOC_TOKENS = CURATE_MIN_DOC_TOKENS
 #: Papers one selection may route away as over-seat before the round gives up
 #: (each costs a doc build and an engine token count).
 _CURATE_OVER_SEAT_TRIES = 3
@@ -1962,137 +1702,33 @@ def _in_fault_backoff(key: str) -> bool:
     return bool(until) and time.monotonic() < until[0]
 
 
-async def _curate_doc_budget_chars(effects, claim_tokens: int = 0) -> int:
-    """Doc budget for THIS lane, THIS round, sized against LIVE free cells.
-
-    Rung 1  operator override (env)
-    Rung 2  the dispatcher's reservation-adjusted claim   <- the normal path
-    Rung 2b the lane's REMOTE seat (llmvp_domains[domain].seat_tokens)
-    Rung 3  a live capacity snapshot  (single-lane callers, no worker pool)
-    Rung 4  the legacy static cell    (feed degraded => width 1 => sole consumer)
-
-    0 means "don't run" — never "run something smaller than a paper".
-
-    WHY NOT kvPoolTokens. That field is the STATIC CONFIGURED n_ctx
-    (llama_cpp_backend: info["kv_pool_tokens"] = int(n_ctx)), not what is
-    free. Every curate lane therefore computed the same budget as though it
-    were the only consumer, and four lanes oversubscribed the pool ~4x. That
-    is what produced the 31,244-token prompt behind the 2026-08-24/25 wedge.
-
-    n_ctx_seq is load-bearing, not decoration: a SEAT's window can be smaller
-    than the pool, and the engine rejects a prompt against the seat
-    (_admit: "Prompt (N tokens) exceeds context window"). "Up to the max
-    context" is bounded by the seat, not the cell.
-    """
-    raw = os.environ.get("OUROBOROS_CURATE_DOC_CHARS", "").strip()
-    if raw:
-        try:
-            return max(0, int(raw))
-        except ValueError:
-            pass
-
-    cells = int(claim_tokens or 0)  # rung 2
-
-    # Rung 2b: a lane whose inference runs on ANOTHER engine. It holds no
-    # local claim (the worker pool does not admit it against the local
-    # model), so without this rung it fell to rung 3 and sized its document
-    # against the LOCAL server's free cells -- cells the five local lanes had
-    # already spent. Measured 2026-09-01: 40 of 46 remote rounds declined
-    # "nothing unclaimed fits the seat budget" while the remote engine sat
-    # idle. The remote seat is whatever the domain declares (`seat_tokens`,
-    # the engine's per-stream window -- for kv_unified pools the health
-    # field nCtxSeq reports the POOL and cannot be used); undeclared, it is
-    # assumed to be shaped like ours.
-    from agent.effects.route import lane_domain, route_seat_tokens
-
-    if cells <= 0 and lane_domain(effects):
-        cells = route_seat_tokens(effects) or _local_seat_tokens(effects)
-
-    if cells <= 0:  # rung 3
-        snap = None
-        fn = getattr(effects, "capacity_snapshot", None)
-        if fn is not None:
-            try:
-                snap = await fn()
-            except Exception:  # noqa: BLE001 — capacity never breaks a caller
-                snap = None
-        if snap is not None and getattr(snap, "knows_kv", False):
-            # Parked, latched, or head-blocked: adding load cannot help, and
-            # a queued oversized prompt is what head-blocks everything else.
-            if (
-                not getattr(snap, "serving", True)
-                or getattr(snap, "engine_fatal", None)
-                or int(getattr(snap, "waiting", 0) or 0) > 0
-            ):
-                return 0
-            free = int(getattr(snap, "free_cells", 0) or 0)
-            seat = int(getattr(snap, "n_ctx_seq", 0) or 0)
-            cells = min(free, seat) if seat else free
-    if cells <= 0:  # rung 4
-        try:
-            pool = await effects.inference_pool_health()
-        except Exception:  # noqa: BLE001 — unreachable server just declines
-            return 0
-        cell = int((pool or {}).get("kvPoolTokens") or 0)
-        # Written so this rung reproduces the pre-2026-08-25 number exactly:
-        # cell - 36,000 doc tokens, once the overhead below is subtracted.
-        cells = cell - _CURATE_DEGRADED_RESERVE_TOKENS + _CURATE_TURN_OVERHEAD_TOKENS
-
-    # SEAT CAP. A turn runs on ONE stream, so no rung may offer more than this
-    # lane's per-stream seat. The claim (rung 2) is the POOL's free cells, and
-    # once the pool opened past the seat (96c924a: 327,680 cells against a
-    # 131,072-token seat) the budget overshot it: raw docs of 135-213k tokens
-    # were sent, refused, and marked for a 262k seat no running lane offered,
-    # while a near-seat doc (127k) was admitted with its answer clamped to
-    # 2,076 tokens -- the verdict truncated, the re-ask landed in a full
-    # session, and the server windowed it as a last resort (2026-10-14 07:44,
-    # the LLMVP abort that followed).
-    seat = _lane_seat_tokens(effects)
-    if seat > 0:
-        cells = min(cells, seat)
-
-    doc_tokens = cells - _CURATE_TURN_OVERHEAD_TOKENS
-    if doc_tokens < _CURATE_MIN_DOC_TOKENS:
-        return 0
-    return int(doc_tokens * _CURATE_CHARS_PER_TOKEN)
-
-
 # ── coverage priority ────────────────────────────────────────────────
 #
-# THE THIN BINS, measured over the 995 packed papers (2026-08-23):
-# LIBS appears in 6% of the accepted corpus and Raman/FTIR-on-heritage
-# in 31%, against XRD 50% and microscopy 58%. Both thin bins are the
-# best-represented aspects in the PENDING pool (172 LIBS, 112 heritage
-# of 546) — i.e. the marginal pending paper closes a real gap while the
-# average one deepens a bin that is already thick.
-#
-# Two aspect-naming generations coexist on records (the goal-phrase form
-# and a later snake_case form); both map here, because a record written
-# under either must sort the same.
-_PRIORITY_ASPECTS = frozenset(
-    {
-        "libs mineral spectra",
-        "emission_spectroscopy",
-        "raman ftir cultural heritage",
-        "vibrational_spectroscopy",
-        # Foundations goals (2026-08-29): technique physics + mineral
-        # formation/chemistry — added to help the trained model generalize
-        # (the OLMo probe found polymorphs unsolved for want of INPUT, not
-        # capacity), so their papers should be worked early, not queued
-        # behind the survey bins.
-        "spectroscopy technique physics",
-        "mineral formation and chemistry",
-    }
-)
+# The bins the corpus is thin on are the ACTIVE CHARTER FILE's: charters
+# marked `priority: true` (their aspects and the older names in `aliases`)
+# and the file's `priority_techniques` (agent/actions/charters.py). A mission
+# whose file marks none, or with no charter file, curates in one tier.
 
 
-#: Technique-level mirror of _PRIORITY_ASPECTS, for content bins the
-#: pre-OCR triage assigns from the page itself.
-_PRIORITY_TECHNIQUES = frozenset({"libs", "raman", "ftir"})
+async def _curation_priorities(effects) -> tuple[frozenset[str], frozenset[str]]:
+    """(aspects, techniques) the active charter file curates first; both empty
+    without a readable file (the review itself refuses an invalid one)."""
+    from agent.actions.charters import CharterFileError, active_charters
+
+    try:
+        cs = await active_charters(effects)
+    except CharterFileError:
+        return frozenset(), frozenset()
+    if cs is None:
+        return frozenset(), frozenset()
+    return cs.priority_aspects(), frozenset(cs.priority_techniques)
 
 
-def _aspect_priority(record: dict) -> int:
-    """0 = closes a thin coverage bin, 1 = everything else.
+def _aspect_priority(
+    record: dict, aspects: frozenset[str], techniques: frozenset[str]
+) -> int:
+    """0 = closes a thin coverage bin (`aspects` / `techniques`: the charter
+    file's priorities, _curation_priorities), 1 = everything else.
 
     Deliberately NOT starvation-free, unlike the lane fairness rule: the
     priority pool is finite and drains, after which every paper is tier 1
@@ -2109,59 +1745,22 @@ def _aspect_priority(record: dict) -> int:
     # so this is additive and a corpus with no triage behaves as before.
     bin_ = str(record.get("content_bin") or "").strip().lower()
     if bin_:
-        if bin_ in _PRIORITY_TECHNIQUES:
+        if bin_ in techniques:
             return 0
         if bin_ in ("off_topic", "review"):
             return 1
-    aspects = record.get("source_aspects")
-    if not isinstance(aspects, list):
+    aspects_found = record.get("source_aspects")
+    if not isinstance(aspects_found, list):
         return 1
-    for a in aspects:
-        if str(a).strip().lower() in _PRIORITY_ASPECTS:
+    for a in aspects_found:
+        if str(a).strip().lower() in aspects:
             return 0
     return 1
 
 
-#: paper_key -> is its curator doc script-dense (>= 20 % Greek/Cyrillic/CJK)?
-_SCRIPT_DENSE: dict[str, bool] = {}
-#: (paper_key, doc fingerprint, lane domain) -> the floor doc's size in
-#: effective chars by THAT lane engine's own token count
-_ENGINE_FLOOR: dict[tuple, int] = {}
 #: -inf, not 0.0: monotonic time counts from BOOT, so a 0.0 start silenced the first
 #: warning for 30 min after every reboot (found 2026-10-16, 19 min after one).
 _SEAT_STARVATION_LOGGED = [float("-inf")]
-
-
-def _is_script_dense(text: str) -> bool:
-    if not text:
-        return False
-    n = (
-        len(_CJK_CHAR_RE.findall(text))
-        + len(_CYRILLIC_CHAR_RE.findall(text))
-        + len(_GREEK_CHAR_RE.findall(text))
-    )
-    return n >= 0.2 * len(text)
-
-
-async def _engine_floor_chars(effects, paper_key: str, rec: dict) -> int:
-    """The deepest-rung doc's size by the lane engine's OWN tokenizer, in
-    effective chars (0 when the engine will not say). Cached per lane domain."""
-    from agent.effects.route import lane_domain
-
-    key = (paper_key, _doc_fingerprint(rec or {}), lane_domain(effects))
-    if key in _ENGINE_FLOOR:
-        return _ENGINE_FLOOR[key]
-    exact = 0
-    if getattr(effects, "token_count", None) is not None:
-        try:
-            doc = await _build_doc_for(effects, paper_key, 1)
-        except Exception:  # noqa: BLE001 -- sizing never fails a selection
-            doc = ""
-        counts = await engine_counts(effects, [doc]) if doc else []
-        exact = int(counts[0] * _CURATE_CHARS_PER_TOKEN) if counts else 0
-    if exact:
-        _ENGINE_FLOOR[key] = exact
-    return exact
 
 
 def _log_seat_starvation(n: int, assigned_max: int, catalog_max: int) -> None:
@@ -2176,174 +1775,6 @@ def _log_seat_starvation(n: int, assigned_max: int, catalog_max: int) -> None:
         "offers (largest catalog seat %s) -- assign it to review them",
         n, f"{assigned_max:,}", f"{catalog_max:,}",
     )  # fmt: skip
-
-
-async def _curate_doc_sizes(effects, paper_key: str) -> tuple[int, int]:
-    """(raw_chars, floor_chars) for one paper — independent of any budget.
-
-    `raw` is the uncompressed curator doc; `floor` is the deepest rung of the
-    compression ladder. Between them they answer both questions selection
-    asks — "can this ever fit?" and "how big will it be at this budget?" —
-    without the answer depending on the budget it was measured under.
-    """
-    raw_doc = await _build_doc_for(effects, paper_key, 0)  # raw form
-    _SCRIPT_DENSE[paper_key] = _is_script_dense(raw_doc)
-    raw = _effective_chars(raw_doc)
-    if raw <= 0:
-        return 0, 0
-    # An unmeetable budget forces the walk to the deepest rung.
-    floor_doc = await _build_doc_for(effects, paper_key, 1)
-    floor = _effective_chars(floor_doc)
-    # EXACT where the lane's engine will say (operator, 2026-10-14: tokenizing
-    # is a cheap CPU pass, so size against the real tokenizer, not a guess).
-    # The 3.3 chars/token model passes table-heavy Latin text at ~1.6, and a
-    # doc it under-counts is selected, built, and either refused or admitted
-    # beside the seat with its answer clamped. Comparisons stay in char units:
-    # tokens x 3.3, so a count and an estimate are interchangeable downstream.
-    counts = await engine_counts(effects, [raw_doc, floor_doc])
-    if counts:
-        raw, floor = (int(c * _CURATE_CHARS_PER_TOKEN) for c in counts)
-    return raw, min(raw, floor)
-
-
-def _doc_fingerprint(rec: dict) -> tuple:
-    """What the curator doc is built from; a change here means re-measure."""
-    return (
-        str(rec.get("md_en_path") or ""),
-        str(rec.get("md_path") or ""),
-        str(rec.get("extraction_status") or ""),
-        bool(rec.get("translated")),
-        str(rec.get("figtext_status") or ""),
-        int(rec.get("figure_count") or 0),
-        # a chapter cut rewrites the markdown in place, figure count unchanged or not
-        str((rec.get("chapter_cut") or {}).get("at") or ""),
-    )
-
-
-async def _cached_doc_sizes(effects, paper_key: str, rec: dict) -> tuple[int, int]:
-    """(raw_chars, floor_chars) via _CURATE_DOC_CACHE, refreshed on doc change.
-
-    Empty measurements are not cached (see the cache's own note)."""
-    from agent.effects.route import lane_domain
-
-    # The lane's DOMAIN is part of what was measured: sizes are counted with
-    # that lane's own tokenizer (_curate_doc_sizes), and muse's count is not
-    # qwen3-next's (~10-20 % apart on the same text).
-    fp = _doc_fingerprint(rec or {}) + (lane_domain(effects),)
-    hit = _CURATE_DOC_CACHE.get(paper_key)
-    if hit is not None and hit[0] == fp:
-        return hit[1], hit[2]
-    # ONE MEASUREMENT PER PAPER, HOWEVER MANY LANES ASK (2026-10-10). After a
-    # restart the cache is cold and every curate lane walks the same candidate
-    # list at once: six lanes built the same ~170 docs six times over on the
-    # one event-loop thread (100 % CPU, no review for 25+ min; a 350k-token
-    # thesis was compressed to its floor and parked six times). A lane that
-    # finds the paper already being measured awaits that measurement.
-    pending = _SIZE_INFLIGHT.get((paper_key, fp))
-    if pending is not None:
-        return await asyncio.shield(pending)
-    fut = asyncio.get_running_loop().create_future()
-    _SIZE_INFLIGHT[(paper_key, fp)] = fut
-    try:
-        raw, floor = await _curate_doc_sizes(effects, paper_key)
-    except BaseException as e:
-        fut.set_exception(e)
-        fut.exception()  # retrieved: a lane that never awaited it must not warn
-        raise
-    else:
-        fut.set_result((raw, floor))
-    finally:
-        _SIZE_INFLIGHT.pop((paper_key, fp), None)
-    if floor > 0:
-        _CURATE_DOC_CACHE[paper_key] = (fp, raw, floor)
-    else:
-        _CURATE_DOC_CACHE.pop(paper_key, None)
-    return raw, floor
-
-
-def _largest_seat_budget_chars(seat_tokens: int) -> int:
-    """The doc budget a lane on `seat_tokens` is offered — rung 2b of
-    _curate_doc_budget_chars, in characters. The oversize park compares the
-    deepest-compression floor against THIS, so "parked" and "unselectable by
-    every lane" are the same statement."""
-    return int((seat_tokens - _CURATE_TURN_OVERHEAD_TOKENS) * _CURATE_CHARS_PER_TOKEN)
-
-
-def _fleet_view(effects) -> dict:
-    """The fleet's curate seat facts (agent/scheduler/fleet.curate_view), or
-    {} for a legacy mission -- every reader below falls back to the legacy
-    rule then, byte for byte."""
-    view = getattr(effects, "_fleet_view", None)
-    return view if isinstance(view, dict) else {}
-
-
-async def _chapter_cut_original(effects, paper_key: str) -> str:
-    """The document as it was before its chapter cut (tools/chapter_cut.py keeps it as
-    databank/markdown/_chapter_cut/<key>[.en].md); '' when there is none."""
-    for name in (f"{paper_key}.en.md", f"{paper_key}.md"):
-        try:
-            fc = await effects.read_file(f"{CHAPTER_CUT_DIR}/{name}")
-        except Exception:  # noqa: BLE001 -- a missing original falls back to the doc
-            continue
-        if getattr(fc, "exists", False) and fc.content:
-            return fc.content
-    return ""
-
-
-async def curate_seat_need(effects, paper_key: str, rec: dict) -> int:
-    """The seat (tokens) a paper's REVIEW needs: its deepest compression by the engine's own count plus the
-    turn, or the engine's refusal mark (curate_min_seat_tokens) when that is larger; 0 when it cannot be
-    sized. The selector's own numbers (_cached_doc_sizes, cached per lane domain), so the balancer plans
-    against what the lanes will actually do (2026-10-15: it priced eight theses no local lane could seat at
-    the local lanes' rate, and judged the one swap that could review them a loss)."""
-    mark = int(rec.get("curate_min_seat_tokens") or 0)
-    try:
-        _, floor = await _cached_doc_sizes(effects, paper_key, rec)
-    except Exception:  # noqa: BLE001 -- sizing never breaks a caller
-        floor = 0
-    need = (
-        int(floor / _CURATE_CHARS_PER_TOKEN) + _CURATE_TURN_OVERHEAD_TOKENS
-        if floor > 0
-        else 0
-    )
-    return max(mark, need)
-
-
-def _local_seat_tokens(effects) -> int:
-    """This machine's curate seat: the fleet's local model, else the env."""
-    return int(_fleet_view(effects).get("local_seat") or 0) or _CURATE_SEAT_TOKENS
-
-
-def _smallest_curate_seat(effects) -> int:
-    """The smallest seat a RUNNING curate lane offers (fleet), else local."""
-    seats = list((_fleet_view(effects).get("assigned_curate_seats") or {}).values())
-    return min(seats) if seats else _local_seat_tokens(effects)
-
-
-def _largest_seat_tokens(effects) -> int:
-    """The biggest per-stream seat any curate lane can run on. The oversize
-    PARK compares against THIS, so a paper is parked only when no lane at all
-    could take it.
-
-    FLEET MODE: the CATALOG's largest curate seat -- a model a host can load,
-    not only the one loaded now. A role swap (the Mac from qwen3-next to muse)
-    must never park the 131k-262k papers the big seat will take back: parks do
-    not undo themselves. LEGACY: the local seat or the largest `seat_tokens`
-    any declared domain advertises."""
-    view = _fleet_view(effects)
-    if view:
-        return max(
-            int(view.get("catalog_curate_max") or 0), _local_seat_tokens(effects)
-        )
-    seats = [_CURATE_SEAT_TOKENS]
-    routes = getattr(effects, "_llmvp_domains", None) or {}
-    if isinstance(routes, dict):
-        for route in routes.values():
-            try:
-                seats.append(int((route or {}).get("seat_tokens") or 0))
-            except (TypeError, ValueError):
-                continue
-    return max(seats)
 
 
 def _operator_accepted(rec: dict) -> bool:
@@ -2392,27 +1823,27 @@ async def select_curate_paper(
     Ordered by (coverage priority, doc chars, key). Smallest-first within
     a tier remains the throughput policy — the drain eats each tier from
     the short end — and papers over the budget are still left rather than
-    truncated (the compression ladder in `_build_doc_for` is what gets
+    truncated (the compression ladder in `build_doc_for` is what gets
     most of them under it).
     """
     sized: list[tuple[int, int, int, int, str]] = []
     pack_only: set[str] = set()
-    lane_seat = _lane_seat_tokens(effects)
-    view = _fleet_view(effects)
+    lane_seat = cd.lane_seat_tokens(effects)
+    view = cd.fleet_view(effects)
     # The SMALL seat the remote-first tier compares against: fleet mode, the
     # smallest seat a running curate lane offers (a lane is "remote-first"
     # because its seat is BIGGER, not because it is remote -- the Mac on muse
     # at 32k never is); legacy, the local seat and "any domain is bigger".
-    base_seat = _smallest_curate_seat(effects) if view else _CURATE_SEAT_TOKENS
+    base_seat = cd.smallest_curate_seat(effects) if view else cd.seat_tokens()
     remote_lane = (
         lane_seat > base_seat
         if view
         else bool(getattr(effects, "_inference_domain", "") or "")
     )
     local_usable_chars = int(
-        (base_seat - _CURATE_TURN_OVERHEAD_TOKENS)
-        * _CURATE_OVERSIZE_PARK_MARGIN
-        * _CURATE_CHARS_PER_TOKEN
+        (base_seat - CURATE_TURN_OVERHEAD_TOKENS)
+        * cd.OVERSIZE_PARK_MARGIN
+        * cd.CHARS_PER_TOKEN
     )
     # papers waiting for a seat no running lane offers (starvation log)
     assigned_max = max(
@@ -2420,9 +1851,10 @@ async def select_curate_paper(
     )
     waiting_for_seat = 0
     reviews_first = bool(view.get("trusted_repack_hosts"))
+    priorities = await _curation_priorities(effects)
     for key, rec in databank.items():
         if (
-            key in _CURATE_CLAIMS
+            key in cd.CURATE_CLAIMS
             or _recently_booked(key)
             or key in _CURATE_SKIP
             or _in_fault_backoff(key)
@@ -2451,7 +1883,7 @@ async def select_curate_paper(
         min_seat = int(rec.get("curate_min_seat_tokens") or 0)
         if min_seat and min_seat > lane_seat:
             continue
-        raw_chars, floor_chars = await _cached_doc_sizes(effects, key, rec)
+        raw_chars, floor_chars = await cd.cached_doc_sizes(effects, key, rec)
         # A floor over EVERY seat can never run at any budget: park it in a
         # visible review queue instead of letting it starve (or worse,
         # select-fault-reselect — the 2026-08-26 poison-pill loop).
@@ -2463,34 +1895,36 @@ async def select_curate_paper(
         # sized the doc first parked it for all of them. A doc that fits
         # some other lane's seat is skipped here (starved, aged like any
         # other over-budget paper) and left for the lane that fits.
-        floor_tokens = int(floor_chars / _CURATE_CHARS_PER_TOKEN)
-        largest_seat = _largest_seat_tokens(effects)
+        floor_tokens = int(floor_chars / cd.CHARS_PER_TOKEN)
+        largest_seat = cd.largest_seat_tokens(effects)
         # SAME ARITHMETIC AS THE BUDGET. A lane on the largest seat is offered
-        # _largest_seat_budget_chars(seat) characters; a floor above that is
+        # largest_seat_budget_chars(seat) characters; a floor above that is
         # unselectable by every lane. A 1.1 margin used to sit here so an
         # estimator-noise band would starve rather than park — but nothing
         # recovers a starved doc while the seat geometry stands, and three
         # theses sat in exactly that band for a whole run (2026-09-16),
         # scanned by six lanes every round and taken by none. A doc that
         # measures under the budget yet over the seat is still caught by the
-        # engine's own refusal (OVERSIZE, _is_oversize_fault → park), so the estimator's
+        # engine's own refusal (OVERSIZE, is_oversize_fault → park), so the estimator's
         # error in the other direction costs nothing.
-        over_every_seat = floor_chars > 0 and floor_chars > _largest_seat_budget_chars(
-            largest_seat
+        over_every_seat = (
+            floor_chars > 0 and floor_chars > cd.largest_seat_budget_chars(largest_seat)
         )
         # A SCRIPT-DENSE doc (Greek, Cyrillic, CJK) is sized by an estimate that
         # is wrong in BOTH directions by model (2026-10-08: a Greek thesis is
         # 146k tokens on muse, ~310k on qwen3-next). When the estimate says
         # "park" or "too big for this lane", the lane's ENGINE decides with its
         # own count; an engine that will not say leaves the estimate standing.
-        dense = _SCRIPT_DENSE.get(key, False)
+        dense = cd.SCRIPT_DENSE.get(key, False)
         if dense and (over_every_seat or floor_chars > budget_chars):
-            exact = await _engine_floor_chars(effects, key, rec)
+            exact = await cd.engine_floor_chars(effects, key, rec)
             if exact:
                 floor_chars = exact
                 raw_chars = max(raw_chars, exact)
-                floor_tokens = int(floor_chars / _CURATE_CHARS_PER_TOKEN)
-                over_every_seat = floor_chars > _largest_seat_budget_chars(largest_seat)
+                floor_tokens = int(floor_chars / cd.CHARS_PER_TOKEN)
+                over_every_seat = floor_chars > cd.largest_seat_budget_chars(
+                    largest_seat
+                )
         # (An ACCEPTED paper never reaches here: it is pack-only above, at any
         # size -- the over-every-seat pack-only of 2026-09-06, generalised.)
         if over_every_seat:
@@ -2506,7 +1940,7 @@ async def select_curate_paper(
         # budget will actually produce.
         if not (0 < floor_chars <= budget_chars):
             _CURATE_STARVED[key] = _CURATE_STARVED.get(key, 0) + 1
-            if view and floor_chars > _largest_seat_budget_chars(assigned_max):
+            if view and floor_chars > cd.largest_seat_budget_chars(assigned_max):
                 waiting_for_seat += 1
             continue
         chars = raw_chars if 0 < raw_chars <= budget_chars else floor_chars
@@ -2540,17 +1974,19 @@ async def select_curate_paper(
             )
             else 1
         )
-        sized.append((remote_first, _aspect_priority(rec), aged, chars, key))
+        sized.append(
+            (remote_first, _aspect_priority(rec, *priorities), aged, chars, key)
+        )
     if waiting_for_seat:
         _log_seat_starvation(
-            waiting_for_seat, assigned_max, _largest_seat_tokens(effects)
+            waiting_for_seat, assigned_max, cd.largest_seat_tokens(effects)
         )
     if not sized:
         return "", ""
 
     # CLAIM BEFORE THE AWAIT. ClaimSet's safety argument is "no awaits between
     # check and claim", and this function had many: the loop above awaits doc
-    # sizing for every uncached key, and _build_doc_for awaits again, with
+    # sizing for every uncached key, and build_doc_for awaits again, with
     # the claim taken only at the very end. Every selector that entered that
     # window computed the same smallest-fitting key and claimed it after the
     # fact. Measured 2026-09-01: four lanes (three remote, one local) started
@@ -2572,20 +2008,20 @@ async def select_curate_paper(
     )
     over_seat = 0
     for _, _, _, _, key in ordered:
-        if key in _CURATE_CLAIMS:
+        if key in cd.CURATE_CLAIMS:
             continue
-        _CURATE_CLAIMS.add(key)
+        cd.CURATE_CLAIMS.add(key)
         if key in pack_only:
             return (
                 key,
                 "",
             )  # the drain reads an empty doc on an accepted paper as pack-only
         try:
-            doc = await _build_doc_for(effects, key, budget_chars)
+            doc = await cd.build_doc_for(effects, key, budget_chars)
         except BaseException:
             release_curate_keys([key])  # a failed build must not pin the paper
             raise
-        if _DOC_FORMS.get(key) == "full-over":
+        if cd.DOC_FORMS.get(key) == "full-over":
             # The ENGINE counted every rung over this lane's budget although the
             # char estimate passed (table-heavy text runs ~1.6 chars/token, not
             # 3.3). Sent anyway, a doc over the seat was refused at admission,
@@ -2594,22 +2030,20 @@ async def select_curate_paper(
             # server windowed it (2026-10-14: 125k and 128k prompts against the
             # 131k seat, twice in a day). Route it like a refusal; next paper.
             release_curate_keys([key])
-            _CURATE_DOC_CACHE.pop(key, None)
+            cd.DOC_SIZE_CACHE.pop(key, None)
             counts = await engine_counts(effects, [doc])
             # The engine's count, else "just over this lane's budget": never 0,
             # which would read as "no seat anywhere" and park the paper.
             need = (
-                int(counts[0])
-                if counts
-                else int(budget_chars / _CURATE_CHARS_PER_TOKEN) + 1
-            ) + _CURATE_TURN_OVERHEAD_TOKENS
-            if need > _lane_seat_tokens(effects):
+                int(counts[0]) if counts else int(budget_chars / cd.CHARS_PER_TOKEN) + 1
+            ) + CURATE_TURN_OVERHEAD_TOKENS
+            if need > cd.lane_seat_tokens(effects):
                 await _route_over_seat(
                     effects,
                     key,
                     need,
                     f"deepest compression counts {need:,} tokens with the turn "
-                    f"against this lane's {_lane_seat_tokens(effects):,}-token seat",
+                    f"against this lane's {cd.lane_seat_tokens(effects):,}-token seat",
                 )
             # else: it fits the SEAT and only this round's claim (a busy pool) was
             # short -- next paper, nothing booked. A mark here would shut a paper
@@ -2624,12 +2058,12 @@ async def select_curate_paper(
         # French theses the engine fits (112-117k tokens, 412-450k effective
         # chars) passed selection on their engine floor, failed it, and returned
         # EMPTY -- as the aged head of the queue, every curate lane declined
-        # every round, all night. (_CURATE_CLAIMS is a set: `.release` raised
+        # every round, all night. (CURATE_CLAIMS is a set: `.release` raised
         # here and PINNED the paper for the process -- a crashed round, 2026-10-08.)
-        if not await _rung_fits(effects, doc, budget_chars):
+        if not await cd.rung_fits(effects, doc, budget_chars):
             release_curate_keys([key])
-            _CURATE_DOC_CACHE.pop(key, None)
-            await _cached_doc_sizes(effects, key, databank.get(key) or {})
+            cd.DOC_SIZE_CACHE.pop(key, None)
+            await cd.cached_doc_sizes(effects, key, databank.get(key) or {})
             return "", ""
         _CURATE_STARVED.pop(key, None)
         return key, doc
@@ -2637,7 +2071,7 @@ async def select_curate_paper(
 
 
 def release_curate_keys(keys: list[str]) -> None:
-    _CURATE_CLAIMS.difference_update(keys)
+    cd.CURATE_CLAIMS.difference_update(keys)
 
 
 def _booked_terminal(out, state: dict) -> bool:
@@ -2665,7 +2099,7 @@ async def _book_curate_oversize(effects, paper_key: str, reason: str) -> None:
         paper_key,
         "curate_oversize",
         reason,
-        evict=(_CURATE_DOC_CACHE, _CURATE_STARVED),
+        evict=(cd.DOC_SIZE_CACHE, _CURATE_STARVED),
     )
 
 
@@ -2685,7 +2119,7 @@ async def _book_pack_failed_degenerate(effects, rec: dict, fault: str, n: int) -
             **(rec.get("pack_quality") or {}),
             "degenerate_faults": n,
             "last_fault": fault[:200],
-            "model": _provenance_model(effects),
+            "model": cd.provenance_model(effects),
         }
         row["updated_at"] = datetime.now(timezone.utc).isoformat()
         await append_records(effects, [row])
@@ -2699,40 +2133,13 @@ async def _book_pack_failed_degenerate(effects, rec: dict, fault: str, n: int) -
     _CURATE_STARVED.pop(key, None)
 
 
-#: The engine's minimum generation reserve (its pool refusal reports its own).
-_CURATE_MIN_GEN_TOKENS = 512
-
-
-def _lane_seat_tokens(effects) -> int:
-    """The per-stream seat THIS lane runs on: its remote route's, else local."""
-    from agent.effects.route import route_seat_tokens
-
-    return route_seat_tokens(effects) or _local_seat_tokens(effects)
-
-
-def _larger_seat_for(effects, prompt_tokens: int) -> int:
-    """A seat some OTHER lane offers that holds this refused prompt, else 0.
-
-    The estimator under-counts some documents by 2x (table-heavy Latin text
-    measured 1.6 chars/token against the 3.3 model), so a local lane can be
-    handed a doc the 65k pool refuses while the 262k remote seat would take
-    it. Parking such a paper lost it: measured 2026-09-17, three papers
-    (52k–126k prompts) sat in curate_oversize for that reason."""
-    if prompt_tokens <= 0:
-        return 0
-    largest = _largest_seat_tokens(effects)
-    if largest <= _lane_seat_tokens(effects):
-        return 0
-    return largest if prompt_tokens + _CURATE_MIN_GEN_TOKENS <= largest else 0
-
-
 async def _route_over_seat(
     effects, paper_key: str, prompt_tokens: int, reason: str
 ) -> None:
     """A doc THIS lane's seat cannot hold, by the engine's own count: leave it
     for a lane whose seat does (curate_min_seat_tokens), else park it. One rule
     for the engine's refusal and for the pre-send check in select_curate_paper."""
-    if _larger_seat_for(effects, prompt_tokens):
+    if cd.larger_seat_for(effects, prompt_tokens):
         # "Needs more than THIS lane's seat": the pool is shared, so a prompt
         # under the seat's nominal size can still be refused against it -- the
         # mark must clear the refusing lane, not just the prompt.
@@ -2740,8 +2147,8 @@ async def _route_over_seat(
             effects,
             paper_key,
             max(
-                prompt_tokens + _CURATE_MIN_GEN_TOKENS,
-                _lane_seat_tokens(effects) + 1,
+                prompt_tokens + cd.MIN_GEN_TOKENS,
+                cd.lane_seat_tokens(effects) + 1,
             ),
             reason,
         )
@@ -2773,7 +2180,7 @@ async def _book_curate_min_seat(
         )
     except Exception:  # noqa: BLE001 — a routing mark must not break the lane
         logger.exception("failed to book curate_min_seat_tokens for %s", paper_key)
-    _CURATE_DOC_CACHE.pop(paper_key, None)
+    cd.DOC_SIZE_CACHE.pop(paper_key, None)
     _CURATE_STARVED.pop(paper_key, None)
 
 
@@ -2811,7 +2218,7 @@ async def clear_curate_min_seat(effects, paper_key: str, reason: str) -> int:
         )
     except Exception:  # noqa: BLE001 -- a routing mark must not break the caller
         logger.exception("failed to clear curate_min_seat_tokens for %s", paper_key)
-    _CURATE_DOC_CACHE.pop(paper_key, None)
+    cd.DOC_SIZE_CACHE.pop(paper_key, None)
     _CURATE_STARVED.pop(paper_key, None)
     return was
 
@@ -2853,7 +2260,7 @@ async def rearm_review(effects, paper_key: str, reason: str, by: str) -> dict:
         review_rearmed=[*(current.get("review_rearmed") or []), entry],
     )
     await append_records(effects, [row])
-    _CURATE_DOC_CACHE.pop(paper_key, None)
+    cd.DOC_SIZE_CACHE.pop(paper_key, None)
     _CURATE_STARVED.pop(paper_key, None)
     logger.info("curate: %s re-armed for review (%s)", paper_key, reason[:120])
     return prior
@@ -3018,7 +2425,7 @@ async def _review_with_charters(
             # and Future Work" was quarantined as another work (2026-10-15).
             body = doc
             if (rec or {}).get("chapter_cut"):
-                body = await _chapter_cut_original(effects, paper_key) or doc
+                body = await cd.chapter_cut_original(effects, paper_key) or doc
             text_check = I.check(
                 {**(rec or {}), "paper_key": paper_key}, body[: I.HEAD_CHARS], body=body
             )
@@ -3327,32 +2734,10 @@ async def _curate_stateless(
     # price is 2-4x more pack turns on the largest papers and page furniture
     # reaching the packer, where the grounding gate and coinage guard hold.
     state["pack"] = await _pack_windowed(
-        effects, await _raw_curator_doc(effects, paper_key), registry
+        effects, await cd.raw_curator_doc(effects, paper_key), registry
     )
     state["pack_doc_form"] = "raw"
     return state
-
-
-async def _raw_curator_doc(effects, paper_key: str, corrected: bool = True) -> str:
-    """The UNCOMPRESSED curator doc: raw markdown (the gated English
-    translation when one exists) with figtext anchored -- what the pack
-    reads. Kept apart from _build_doc_for so building it never overwrites
-    the review form recorded in _DOC_FORMS.
-
-    `corrected` overlays the table_triage lane's applied corrections
-    (2026-10-03); the markdown on disk is never edited. The missed-window
-    repair cuts both forms and keeps the one whose windows match the booked
-    map (the pack cuts the corrected form; an older map, the raw)."""
-    from agent.actions.table_triage_actions import (
-        apply_corrections,
-        load_sidecar,
-        pack_markdown,
-    )
-
-    _, md = await pack_markdown(effects, paper_key)
-    if corrected and md:
-        md = apply_corrections(md, await load_sidecar(effects, paper_key))
-    return build_curator_doc(md, await _load_figtext(effects, paper_key))
 
 
 async def _pack_only_raw(
@@ -3362,7 +2747,7 @@ async def _pack_only_raw(
 
     No review turn: the verdict on record is carried through verbatim so the
     booking rewrites it unchanged and books only the pack. The doc is
-    _build_doc_for at budget 0 -- the raw markdown (English translation when
+    build_doc_for at budget 0 -- the raw markdown (English translation when
     one exists) with figtext anchored -- which _pack_windowed cuts into
     section-bounded windows exactly as it does for a compressed doc. The
     form is recorded as "raw-oversize" so the artifact says which text it was
@@ -3375,8 +2760,8 @@ async def _pack_only_raw(
     reference lists and page furniture reach the packer, where the coinage
     guard and the grounding gate -- not compression -- have to hold the line.
     """
-    doc = await _raw_curator_doc(effects, paper_key)
-    _DOC_FORMS[paper_key] = doc_form
+    doc = await cd.raw_curator_doc(effects, paper_key)
+    cd.DOC_FORMS[paper_key] = doc_form
     registry = await _load_registry(effects)
     return {
         "paper_key": paper_key,
@@ -3498,16 +2883,9 @@ _PACK_PREFACE = (
 
 
 def _pack_window_sizes() -> tuple[int, int]:
-    """(target, cap) tokens; env overrides for ops and tests."""
-    from agent.actions.pack_windows import DEFAULT_MAX_TOKENS, DEFAULT_TARGET_TOKENS
-
-    target = drain_budget(
-        "OUROBOROS_PACK_WINDOW_TOKENS", DEFAULT_TARGET_TOKENS, floor=1
-    )
-    cap = max(
-        target, drain_budget("OUROBOROS_PACK_WINDOW_CAP", DEFAULT_MAX_TOKENS, floor=1)
-    )
-    return target, cap
+    """(target, cap) tokens: the pack window knobs, the cap at least the target."""
+    target = knob("OUROBOROS_PACK_WINDOW_TOKENS")
+    return target, max(target, knob("OUROBOROS_PACK_WINDOW_CAP"))
 
 
 def no_data_claim(parsed) -> str | None:
@@ -3757,7 +3135,7 @@ async def _pack_windowed(
             # repair owes it. A seat refusal is deterministic (re-raised for
             # routing); a run of faults is an outage, not a window (re-raised,
             # nothing booked); so is a pack whose every window faulted.
-            if _is_oversize_fault(e):
+            if cd.is_oversize_fault(e):
                 raise
             faulted.append(w.index)
             last_fault = e
@@ -3937,10 +3315,10 @@ async def action_curate_drain_batch(step_input):
     from agent.models import StepInput
 
     effects = step_input.effects
-    budget = drain_budget("OUROBOROS_CURATE_PAPERS", 1)
+    budget = knob("OUROBOROS_CURATE_PAPERS")
 
     _summary_out = functools.partial(
-        outcomes_out, label="curate drain", summary_key="curate_drain_summary"
+        _counted_out, label="curate drain", summary_key="curate_drain_summary"
     )
 
     if budget <= 0:
@@ -3951,7 +3329,7 @@ async def action_curate_drain_batch(step_input):
     # and claimed it; size the document against THAT, not against the static
     # configured cell. None outside the worker pool, where rung 3/4 apply.
     claim = current_claim()
-    budget_chars = await _curate_doc_budget_chars(
+    budget_chars = await cd.curate_doc_budget_chars(
         effects, claim_tokens=(claim.tokens if claim else 0)
     )
     if budget_chars <= 0:
@@ -3972,10 +3350,10 @@ async def action_curate_drain_batch(step_input):
             # (a preapproved binder paper is never reviewed): check the raw doc
             # here, prose AND table labels, and send it to translation instead
             # (the Poellmann binder volume, 2026-10-07).
-            why = _non_english_reason(await _raw_curator_doc(effects, key))
+            why = _non_english_reason(await cd.raw_curator_doc(effects, key))
             if why:
                 await _flag_for_translation(effects, key, why)
-                _CURATE_DOC_CACHE.pop(key, None)
+                cd.DOC_SIZE_CACHE.pop(key, None)
                 release_curate_keys([key])
                 outcomes.append(
                     {
@@ -3990,8 +3368,8 @@ async def action_curate_drain_batch(step_input):
             # must not hold a 55k claim for the length of the unit, or the
             # "several small docs give us parallelism" half of the design
             # never happens — the first lane would sit on the whole pool.
-            need = _pack_window_sizes()[1] if pack_only else _estimate_doc_tokens(doc)
-            claim.resize(need + _CURATE_TURN_OVERHEAD_TOKENS)
+            need = _pack_window_sizes()[1] if pack_only else cd.estimate_doc_tokens(doc)
+            claim.resize(need + CURATE_TURN_OVERHEAD_TOKENS)
         try:
             try:
                 state = (
@@ -4000,7 +3378,7 @@ async def action_curate_drain_batch(step_input):
                     else await _curate_stateless(effects, key, doc, rec=rec)
                 )
             except _CurateTransportFault as e:
-                if _is_oversize_fault(e):
+                if cd.is_oversize_fault(e):
                     # The engine's own verdict that this doc cannot fit THIS
                     # seat — deterministic, so re-selection here is a loop,
                     # not a retry. If another lane's seat holds the prompt the
@@ -4011,7 +3389,7 @@ async def action_curate_drain_batch(step_input):
                         effects, key, need, f"engine refused the prompt: {e}"
                     )
                     continue
-                if _is_degenerate(e):
+                if cd.is_degenerate_fault(e):
                     # See _CURATE_DEGENERATE_FAULTS: the same paper will orbit
                     # the same model again; count it, and at the cap take it
                     # out of this queue instead of handing it straight back.
@@ -4028,11 +3406,11 @@ async def action_curate_drain_batch(step_input):
                                 key,
                                 n,
                             )
-                        _CURATE_DOC_CACHE.pop(key, None)
+                        cd.DOC_SIZE_CACHE.pop(key, None)
                         continue
                 # a counted degenerate fault is bounded by its own strikes
                 # (above); only an uncounted fault needs the backoff
-                wait = 0 if _is_degenerate(e) else _note_transport_fault(key)
+                wait = 0 if cd.is_degenerate_fault(e) else _note_transport_fault(key)
                 logger.warning(
                     "curate drain transport fault on %s: %s (not re-selected for %d min)",
                     key, e, wait // 60,
@@ -4059,7 +3437,7 @@ async def action_curate_drain_batch(step_input):
                 except Exception:  # noqa: BLE001 -- unrouted, the paper stays pending
                     logger.exception("identity routing failed for %s", key)
                     return _summary_out(outcomes, "identity routing failed (see log)")
-                _CURATE_DOC_CACHE.pop(key, None)
+                cd.DOC_SIZE_CACHE.pop(key, None)
                 _CURATE_BOOKED[key] = time.monotonic()
                 outcomes.append(
                     {
@@ -4072,7 +3450,7 @@ async def action_curate_drain_batch(step_input):
             out = await action_curate_book_result(
                 StepInput(effects=effects, context={"curate_state": state})
             )
-            _CURATE_DOC_CACHE.pop(key, None)
+            cd.DOC_SIZE_CACHE.pop(key, None)
             # Record the terminal booking BEFORE the claim is released (in
             # `finally` below), so there is no instant at which a sibling can
             # see the key unclaimed, unbooked-in-memory, and pending on a
@@ -4131,10 +3509,10 @@ async def _select_repack_paper(effects, databank: dict) -> str:
     """Claim the next repack: needs_repack first, then the smallest raw doc."""
     ranked: list[tuple[int, int, str]] = []
     declines = await _load_repack_declines(effects)
-    model = _provenance_model(effects)
+    model = cd.provenance_model(effects)
     for key, rec in databank.items():
         if (
-            key in _CURATE_CLAIMS
+            key in cd.CURATE_CLAIMS
             or key in _REPACK_DECLINED
             or key in _CURATE_SKIP
             or _recently_booked(key)
@@ -4143,7 +3521,7 @@ async def _select_repack_paper(effects, databank: dict) -> str:
             or _repack_declined_before(declines, key, rec, model)
         ):
             continue
-        raw_chars, _ = await _cached_doc_sizes(effects, key, rec)
+        raw_chars, _ = await cd.cached_doc_sizes(effects, key, rec)
         if raw_chars <= 0:
             continue
         first = 0 if rec.get("pack_status") == "needs_repack" else 1
@@ -4151,17 +3529,25 @@ async def _select_repack_paper(effects, databank: dict) -> str:
     # CLAIM BEFORE THE NEXT AWAIT, as select_curate_paper does: siblings were
     # sizing the same candidates during the awaits above.
     for _, _, key in sorted(ranked):
-        if key not in _CURATE_CLAIMS:
-            _CURATE_CLAIMS.add(key)
+        if key not in cd.CURATE_CLAIMS:
+            cd.CURATE_CLAIMS.add(key)
             return key
     return ""
+
+
+def _counted_out(outcomes: list, reason: str = "", **kw):
+    """outcomes_out for the curate and repack drains, booking the round's
+    work_units (balancer.UNITS: papers reviewed or packed): every outcome but
+    the ones marked "work": False (a decline)."""
+    work = sum(1 for o in outcomes if o.get("work", True))
+    return outcomes_out(outcomes, reason, work_units=work, **kw)
 
 
 def _decline_repack(key: str, why: str) -> dict:
     _REPACK_DECLINED.add(key)
     _REPACK_DECLINES_PENDING[key] = why
     logger.info("repack lane: %s left for the muse lanes -- %s", key, why)
-    return {"paper_key": key, "outcome": f"declined: {why[:200]}"}
+    return {"paper_key": key, "outcome": f"declined: {why[:200]}", "work": False}
 
 
 # DECLINES OUTLIVE THE PROCESS (2026-10-02). _REPACK_DECLINED is per process,
@@ -4185,7 +3571,7 @@ def _repack_declined_before(declines: dict, key: str, rec: dict, model: str) -> 
     return (
         isinstance(d, dict)
         and d.get("model") == model
-        and d.get("doc") == list(_doc_fingerprint(rec))
+        and d.get("doc") == list(cd.doc_fingerprint(rec))
     )
 
 
@@ -4195,14 +3581,14 @@ async def _persist_repack_declines(effects, databank: dict) -> None:
     from datetime import datetime, timezone
 
     declines = await _load_repack_declines(effects)
-    model = _provenance_model(effects)
+    model = cd.provenance_model(effects)
     stamp = datetime.now(timezone.utc).isoformat()
     for key, why in list(_REPACK_DECLINES_PENDING.items()):
         declines[key] = {
             "model": model,
             "why": why[:300],
             "at": stamp,
-            "doc": list(_doc_fingerprint(databank.get(key) or {})),
+            "doc": list(cd.doc_fingerprint(databank.get(key) or {})),
         }
         _REPACK_DECLINES_PENDING.pop(key, None)
     await effects.write_file(
@@ -4255,7 +3641,7 @@ def missed_windows_owed(rec: dict) -> list[dict]:
     q = rec.get("pack_quality") or {}
     if q.get("window_map_stale"):
         return []
-    cap = drain_budget("OUROBOROS_WINDOW_REPAIR_ROUNDS", 2)
+    cap = knob("OUROBOROS_WINDOW_REPAIR_ROUNDS")
     return [
         o
         for o in (q.get("window_outcomes") or [])
@@ -4269,7 +3655,7 @@ def _lane_repairs_first(effects) -> bool:
     """Does this repack lane take repairs before packs? Its host (the lane's route domain; no domain = the
     local host) is in the fleet's repairs_first_hosts {host: N} and the lane is one of the host's first N
     (by the ordinal its name ends in: repack, repack2 ... / repack_mac1 ...)."""
-    hosts = _fleet_view(effects).get("repairs_first_hosts") or {}
+    hosts = cd.fleet_view(effects).get("repairs_first_hosts") or {}
     if isinstance(hosts, (list, tuple, set)):  # every lane on each listed host
         hosts = {h: 99 for h in hosts}
     n = int(
@@ -4286,7 +3672,7 @@ async def _select_window_repair_peek(databank: dict) -> bool:
     return any(
         missed_windows_owed(rec)
         for key, rec in databank.items()
-        if key not in _CURATE_CLAIMS
+        if key not in cd.CURATE_CLAIMS
         and key not in _WINDOW_REPAIR_DECLINED
         and key not in _CURATE_SKIP
         and not _recently_booked(key)
@@ -4300,7 +3686,7 @@ async def _select_window_repair(effects, databank: dict) -> str:
     ranked: list[tuple[int, str]] = []
     for key, rec in databank.items():
         if (
-            key in _CURATE_CLAIMS
+            key in cd.CURATE_CLAIMS
             or key in _WINDOW_REPAIR_DECLINED
             or key in _CURATE_SKIP
             or _recently_booked(key)
@@ -4312,8 +3698,8 @@ async def _select_window_repair(effects, databank: dict) -> str:
         if owed:
             ranked.append((sum(int(o.get("tokens") or 0) for o in owed), key))
     for _, key in sorted(ranked):
-        if key not in _CURATE_CLAIMS:
-            _CURATE_CLAIMS.add(key)
+        if key not in cd.CURATE_CLAIMS:
+            cd.CURATE_CLAIMS.add(key)
             return key
     return ""
 
@@ -4338,7 +3724,7 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     owed = {int(o["window"]): o for o in missed_windows_owed(rec)}
     q = rec.get("pack_quality") or {}
     stamp = datetime.now(timezone.utc).isoformat()
-    model = _provenance_model(effects)
+    model = cd.provenance_model(effects)
     result = {
         "paper_key": paper_key,
         "windows_attempted": 0,
@@ -4354,13 +3740,13 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
         if isinstance(o, dict) and "window" in o
     }
     # THE SAME WINDOWS THE BOOKED PACK WAS CUT FROM. The pack cuts the table-CORRECTED doc
-    # (_raw_curator_doc's default), so the map is matched against that form first; the raw form is the
+    # (raw_curator_doc's default), so the map is matched against that form first; the raw form is the
     # fallback for a map booked before its paper's corrections applied. Cutting only the raw form read
     # every corrected paper's fresh map as stale and sent it round full repack -> partial -> "stale"
     # forever: 69 of 97 stale flags matched the corrected doc exactly (2026-10-18).
     cuts = []  # (doc, windows): the corrected form, then the raw
     for corrected in (True, False):
-        doc = await _raw_curator_doc(effects, paper_key, corrected=corrected)
+        doc = await cd.raw_curator_doc(effects, paper_key, corrected=corrected)
         cuts.append((doc, window_sections(doc, target, cap)))
     matched = [
         (d, ws)
@@ -4394,24 +3780,28 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     stored = (envelope or {}).get("data")
     if not isinstance(stored, dict) or not stored:
         _WINDOW_REPAIR_DECLINED.add(paper_key)
-        return {**result, "outcome": "declined: stored pack unreadable"}
+        return {**result, "outcome": "declined: stored pack unreadable", "work": False}
 
     # An owed REFERENCE LIST is resolved here, without a turn: it holds
     # nothing to pack (pack_windows.is_bibliography). Partial packs booked
     # before 2026-10-03 owe theirs; 24 of 60 owed nothing else.
     bib_idx = bibliography_windows(doc, windows)
     bib = {w.index for w in windows if w.index in owed and w.index in bib_idx}
-    seat = _lane_seat_tokens(effects)
+    seat = cd.lane_seat_tokens(effects)
     todo = [
         w
         for w in windows
         if w.index in owed
         and w.index not in bib
-        and w.tokens + _CURATE_TURN_OVERHEAD_TOKENS <= seat
+        and w.tokens + CURATE_TURN_OVERHEAD_TOKENS <= seat
     ]
     if not todo and not bib:
         _WINDOW_REPAIR_DECLINED.add(paper_key)
-        return {**result, "outcome": "declined: every missed window exceeds this seat"}
+        return {
+            **result,
+            "outcome": "declined: every missed window exceeds this seat",
+            "work": False,
+        }
 
     registry = await _load_registry(effects)
     aliases = await load_key_aliases(effects)
@@ -4650,7 +4040,7 @@ def _ambiguity_review_lane(effects) -> bool:
     or "off". Claude grades them through dev/review_ambiguity.py."""
     from agent.effects.route import lane_route
 
-    mode = os.environ.get("OUROBOROS_AMBIGUITY_REVIEW", "local").strip().lower()
+    mode = str(knob("OUROBOROS_AMBIGUITY_REVIEW")).lower()
     if mode in ("0", "off", "no", "false"):
         return False
     return mode == "all" or not lane_route(effects)
@@ -4662,15 +4052,15 @@ async def _select_ambiguity_review(databank: dict) -> str:
         (len((rec.get("pack_quality") or {}).get("ambiguous_values") or []), key)
         for key, rec in databank.items()
         if _ambiguity_open(rec)
-        and key not in _CURATE_CLAIMS
+        and key not in cd.CURATE_CLAIMS
         and key not in _AMBIGUITY_DECLINED
         and key not in _CURATE_SKIP
         and not _recently_booked(key)
         and not _in_fault_backoff(key)
     )
     for _, key in ranked:
-        if key not in _CURATE_CLAIMS:
-            _CURATE_CLAIMS.add(key)
+        if key not in cd.CURATE_CLAIMS:
+            cd.CURATE_CLAIMS.add(key)
             return key
     return ""
 
@@ -4727,19 +4117,7 @@ def grade_either_or(data: dict, flag: dict, reading: str) -> str:
     return "corrected" if new is not None else "removed"
 
 
-_AMBIGUITY_PROMPT = """A data pack was extracted from a scientific paper. Each numbered value below was packed from a number the paper prints in an AMBIGUOUS form:
-- "d,ddd" (for example "1,606") is the decimal 1.606 when the paper writes decimals with a comma, or the integer 1606 when the comma separates thousands;
-- "d, d" (for example "11, 6") is the decimal 11.6 with a stray space, or two separate numbers.
-
-Read each value's context and the paper's own conventions -- a table of "57,65"-style values writes decimals with commas; "570,000 cases" separates thousands; a mineral formula or a unit cell can tell which magnitude is physical. For EVERY value give one reading: "decimal", "thousands", "list" (two separate numbers) or "unsure". Also say how this paper writes a comma between digits followed by three digits: "decimal_comma", "thousands_separator" or "mixed".
-
-Output ONLY one fenced JSON object:
-```json
-{{"paper_convention": "decimal_comma|thousands_separator|mixed", "verdicts": [{{"i": 0, "reading": "decimal|thousands|list|unsure"}}]}}
-```
-
-Values:
-{items}"""
+_AMBIGUITY_PROMPT = load_prompt_text("curator/ambiguity")
 
 
 def _either_context(doc: str, printed: str, width: int = 110) -> str:
@@ -4774,8 +4152,8 @@ async def resolve_ambiguous_values(effects, paper_key: str) -> dict:
         envelope = None
     if not isinstance((envelope or {}).get("data"), dict):
         _AMBIGUITY_DECLINED.add(paper_key)
-        return {**result, "outcome": "declined: stored pack unreadable"}
-    doc = await _raw_curator_doc(effects, paper_key, corrected=True)
+        return {**result, "outcome": "declined: stored pack unreadable", "work": False}
+    doc = await cd.raw_curator_doc(effects, paper_key, corrected=True)
     batch = flags[:_AMBIGUITY_BATCH]
     items = "\n".join(
         f'{i}. packed {f.get("path")} = {f.get("token")}; printed "{f.get("printed")}"'
@@ -4808,7 +4186,7 @@ async def resolve_ambiguous_values(effects, paper_key: str) -> dict:
     ):
         graded += [(f, want) for f in rest if ", " not in str(f.get("printed"))]
     stamp = datetime.now(timezone.utc).isoformat()
-    model = _provenance_model(effects)
+    model = cd.provenance_model(effects)
     data = envelope["data"]
     resolved, changed = [], 0
     for f, reading in graded:
@@ -4890,11 +4268,17 @@ async def _window_repair_round(effects, databank: dict, _out):
     try:
         res = await _repair_missed_windows(effects, key)
     except _CurateTransportFault as e:
-        if _is_oversize_fault(e) or _is_degenerate(e):
+        if cd.is_oversize_fault(e) or cd.is_degenerate_fault(e):
             _WINDOW_REPAIR_DECLINED.add(key)
             logger.info("window repair: %s declined -- engine: %s", key, str(e)[:160])
             return _out(
-                [{"paper_key": key, "outcome": f"declined: engine: {str(e)[:160]}"}]
+                [
+                    {
+                        "paper_key": key,
+                        "outcome": f"declined: engine: {str(e)[:160]}",
+                        "work": False,
+                    }
+                ]
             )
         _note_transport_fault(key)
         logger.warning("window repair transport fault on %s: %s", key, e)
@@ -4937,7 +4321,7 @@ async def _repack_drain_batch(step_input):
     effects = step_input.effects
 
     _out = functools.partial(
-        outcomes_out, label="repack drain", summary_key="repack_drain_summary"
+        _counted_out, label="repack drain", summary_key="repack_drain_summary"
     )
 
     if effects is None:
@@ -4953,7 +4337,7 @@ async def _repack_drain_batch(step_input):
         return await _window_repair_round(effects, databank, _out)
     rec = databank.get(key) or {}
     try:
-        doc = await _raw_curator_doc(effects, key)
+        doc = await cd.raw_curator_doc(effects, key)
         if rec.get("translated"):
             why = _output_language_problem(
                 doc
@@ -4966,8 +4350,8 @@ async def _repack_drain_batch(step_input):
             return _out([_decline_repack(key, f"raw doc reads as non-English ({why})")])
         target, cap = _pack_window_sizes()
         widest = max((w.tokens for w in window_sections(doc, target, cap)), default=0)
-        seat = _lane_seat_tokens(effects)
-        if widest + _CURATE_TURN_OVERHEAD_TOKENS > seat:
+        seat = cd.lane_seat_tokens(effects)
+        if widest + CURATE_TURN_OVERHEAD_TOKENS > seat:
             return _out(
                 [
                     _decline_repack(
@@ -4980,7 +4364,7 @@ async def _repack_drain_batch(step_input):
         try:
             state = await _pack_only_raw(effects, key, rec, doc_form="raw")
         except _CurateTransportFault as e:
-            if _is_oversize_fault(e) or _is_degenerate(e):
+            if cd.is_oversize_fault(e) or cd.is_degenerate_fault(e):
                 return _out([_decline_repack(key, f"engine: {str(e)[:160]}")])
             _note_transport_fault(key)
             logger.warning("repack drain transport fault on %s: %s", key, e)
@@ -4993,8 +4377,8 @@ async def _repack_drain_batch(step_input):
         # a gate failure and a partial pack are production outcomes there, and declining them threw
         # muse's own work away for muse to redo (2026-10-17: repack lanes opened on muse for the
         # missed-window repairs). No-burn and whole-packs-only below are the second model's rules.
-        trusted = _provenance_model(effects) in (
-            _fleet_view(effects).get("curate_models") or ()
+        trusted = cd.provenance_model(effects) in (
+            cd.fleet_view(effects).get("curate_models") or ()
         )
         if pack.get("status") != "packed" and not trusted:
             return _out(
@@ -5022,7 +4406,7 @@ async def _repack_drain_batch(step_input):
         out = await action_curate_book_result(
             StepInput(effects=effects, context={"curate_state": state})
         )
-        _CURATE_DOC_CACHE.pop(key, None)
+        cd.DOC_SIZE_CACHE.pop(key, None)
         if _booked_terminal(out, state):
             _CURATE_BOOKED[key] = time.monotonic()
         return _out(
@@ -5137,6 +4521,7 @@ async def action_fig_review_batch(step_input):
         )
 
     root = _repo_root()
+    reader = role("figure_reader", effects)
     cmd = [
         os.path.join(root, _FIG_TOOL_PY),
         os.path.join(root, _FIG_TOOL_SCRIPT),
@@ -5149,14 +4534,14 @@ async def action_fig_review_batch(step_input):
         "--out-dir",
         os.path.join(working_dir, FIGTEXT_DIR),
         "--vl-backend",
-        _fig_backend(),
+        reader["backend"],
     ]
     max_figures = int(step_input.inputs.get("max_figures") or 0)
     if max_figures > 0:
         cmd += ["--max-figures", str(max_figures)]
-    if _fig_backend() == "mlx" and _fig_mlx_model():
-        cmd += ["--model", _fig_mlx_model()]
-    elif _fig_backend() == "llmvp":
+    if reader["backend"] == "mlx" and reader["mlx_model"]:
+        cmd += ["--model", reader["mlx_model"]]
+    elif reader["backend"] == "llmvp":
         # The lane's host (symmetric lanes P1): a routed figtext lane reads on
         # THAT host's model; an unrouted lane's argv is byte-identical.
         from agent.effects.route import lane_route, route_argv
@@ -5410,88 +4795,6 @@ async def _render_prompt(template_id: str, context: dict) -> str:
     )
 
 
-# Which compression rung each paper's doc was built at, for the booking
-# stamp (review_doc_form). In-process, like the claims sets: review,
-# pack and gate all run in the one mission process, so the form chosen
-# at selection is the form every later rebuild of that key sees.
-_DOC_FORMS: dict[str, str] = {}
-
-
-#: A doc this many times over the char budget is skipped without asking the engine: no tokenizer averages
-#: ~10 chars a token, so nothing that large can fit (and a 3M-char raw thesis is not tokenized for nothing).
-_RUNG_ENGINE_CHECK_FACTOR = 3
-
-
-async def _rung_fits(effects, doc: str, budget_chars: int) -> bool:
-    """Does this rung fit the lane's budget? The ENGINE'S OWN COUNT decides, in both directions; the char
-    estimate only when the engine will not say.
-
-    The char test used to gate every rung before the engine was asked, so the engine could only tighten it.
-    Text with more than 3.3 chars a token (French, German) was refused at every rung the engine accepted:
-    2026-10-15, three theses at 112k / 113k / 117k engine tokens against a 117k budget were built
-    "full-over" at 412-450k effective chars, after selection had passed them on their engine floor -- and,
-    aged to the head of the queue, they made every curate lane decline every round all night.
-    """
-    eff = _effective_chars(doc)
-    if eff > _RUNG_ENGINE_CHECK_FACTOR * budget_chars:
-        return False
-    counts = await engine_counts(effects, [doc])
-    if counts:
-        return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
-    return eff <= budget_chars
-
-
-async def _build_doc_for(
-    effects, paper_key: str, budget_chars: int | None = None
-) -> str:
-    """The curator doc, compressed only as far as the budget requires.
-
-    With no budget the doc is raw (legacy callers). With one, the doc
-    walks doc_compression.LADDER — raw first, then the lossless table
-    conversion, then two squeeze depths — and takes the FIRST rung that
-    fits. Blind-checked at 95% verdict agreement with both misses
-    conservative (see doc_compression module docstring); the ladder
-    exists precisely because the misses clustered at needless depth.
-    Figtext is never compressed — the <img> anchors survive every rung,
-    so grounding and figure claims work unchanged.
-    """
-    from agent.actions.doc_compression import LADDER, compress_rung
-
-    from agent.actions.table_triage_actions import pack_markdown
-
-    # Prefer the gated English translation when the translation drain has
-    # produced one (translation preserves numbers and <img> paths verbatim,
-    # so figtext anchoring and the grounding gate work unchanged).
-    _, md = await pack_markdown(effects, paper_key)
-    figtext = await _load_figtext(effects, paper_key)
-    if budget_chars is None:
-        budget_chars = await _curate_doc_budget_chars(effects)
-    doc = build_curator_doc(md, figtext)
-    if budget_chars <= 0:
-        _DOC_FORMS[paper_key] = "raw"
-        return doc
-    if await _rung_fits(effects, doc, budget_chars):
-        _DOC_FORMS[paper_key] = "raw"
-        return doc
-    import asyncio
-
-    loop = asyncio.get_running_loop()
-    for rung in LADDER[1:]:
-        # Executor, not inline: the ladder is regex-heavy CPU work and the
-        # first selection scan walks ~500 oversized docs — run inline it
-        # blocks every lane on the one loop (and the monitor's stale-decode
-        # recovery would read the stall as a server wedge).
-        compressed = await loop.run_in_executor(None, compress_rung, md, rung)
-        doc = build_curator_doc(compressed, figtext)
-        if await _rung_fits(effects, doc, budget_chars):
-            _DOC_FORMS[paper_key] = rung
-            return doc
-    # Still over: return the deepest form; selection skips it (> budget)
-    # exactly as it skipped the raw doc before — genuinely parked.
-    _DOC_FORMS[paper_key] = "full-over"
-    return doc
-
-
 async def action_curate_ingest_review(step_input):
     """Turn 1 of the paper session: ingest the curator doc + review it.
 
@@ -5516,7 +4819,7 @@ async def action_curate_ingest_review(step_input):
             observations="No effects or paper_key",
         )
 
-    doc = await _build_doc_for(effects, paper_key)
+    doc = await cd.build_doc_for(effects, paper_key)
     if not doc.strip():
         return StepOutput(
             result={"verdict": "error"},
@@ -5716,7 +5019,7 @@ async def action_curate_pack_data(step_input):
             context_updates={"curate_state": state},
         )
 
-    doc = await _build_doc_for(effects, paper_key)
+    doc = await cd.build_doc_for(effects, paper_key)
     registry = await _load_registry(effects)
     pack_prompt = await _render_prompt(
         "curator/pack_data",
@@ -5879,7 +5182,7 @@ async def action_curate_book_result(step_input):
     # Which compression rung the reviewed doc was built at ("raw" for
     # the untouched form) — provenance for the serializer and for any
     # later audit of compressed-doc verdicts.
-    rec["review_doc_form"] = _DOC_FORMS.pop(paper_key, "") or rec.get(
+    rec["review_doc_form"] = cd.DOC_FORMS.pop(paper_key, "") or rec.get(
         "review_doc_form", ""
     )
     # Which text the PACK was cut from -- "raw" on the normal path since
@@ -5935,7 +5238,7 @@ async def action_curate_book_result(step_input):
                 },
                 "data": data,
                 "provenance": {
-                    "model": _provenance_model(effects),
+                    "model": cd.provenance_model(effects),
                     "figtext_model": figtext_model,
                     "packed_at": datetime.now(timezone.utc).isoformat(),
                     "md_path": rec.get("md_path", ""),
@@ -5952,7 +5255,7 @@ async def action_curate_book_result(step_input):
                 # all eight pack_failed records carried no reason (2026-10-17). The reason lives in
                 # pack_quality, which this side owns.
                 rec["pack_quality"] = {**(rec.get("pack_quality") or {}),
-                                       "failure": rec["failure_reason"], "model": _provenance_model(effects)}  # fmt: skip
+                                       "failure": rec["failure_reason"], "model": cd.provenance_model(effects)}  # fmt: skip
                 outcome = "pack_failed (envelope)"
             else:
                 dataset_path = f"{DATASET_DIR}/{paper_key}.json"
@@ -6008,9 +5311,9 @@ async def action_curate_book_result(step_input):
             # The reason rides there too: failure_reason is extraction-owned and
             # never reads back from this side (see the envelope branch).
             rec["pack_quality"] = {**(pack.get("quality") or {}),
-                                   "failure": rec["failure_reason"], "model": _provenance_model(effects)}  # fmt: skip
+                                   "failure": rec["failure_reason"], "model": cd.provenance_model(effects)}  # fmt: skip
             outcome = "pack_failed"
-    method = f"{_provenance_model(effects)}+{figtext_model}"
+    method = f"{cd.provenance_model(effects)}+{figtext_model}"
     # THE RULING STAYS ON RECORD (2026-10-09). A booking of an operator or
     # preapproved acceptance (pack-only: the verdict is carried, no model
     # reviewed it) APPENDS the models to the ruling's head instead of

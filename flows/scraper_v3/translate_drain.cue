@@ -27,10 +27,11 @@ translate_drain: #FlowDefinition & _drain_flow & {
 		"""
 
 	lane: {
-		drain:  "translate"
-		pool:   "text"
-		est_kv: 12000
-		seats:  1
+		drain:    "translate"
+		pool:     "text"
+		est_kv:   12000
+		seats:    1
+		balanced: true
 	}
 
 	_action:  "translate_drain_batch"

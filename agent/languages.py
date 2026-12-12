@@ -375,6 +375,20 @@ def module_fix_placement_for_path(path: str) -> str | None:
     return spec.module_fix_placement if spec else None
 
 
+def ext_of(path: str) -> str:
+    """A path's extension as the code pipeline compares it: lowercased, no dot,
+    '' when the path has no dot. Split at the LAST dot of the whole string, so
+    a dotted directory or a leading-dot name reads as one ('.env' -> 'env');
+    spec_for_path's splitext reads both as ''."""
+    p = path or ""
+    return p.rsplit(".", 1)[-1].lower() if "." in p else ""
+
+
+def is_data_path(path: str) -> bool:
+    """Structured-data file, by its path (`is_data(ext_of(path))`)."""
+    return is_data(ext_of(path))
+
+
 def is_source(ext: str) -> bool:
     """Source-code file (import-scannable)? Replaces ``ext in _SOURCE_EXTENSIONS``."""
     return _norm_ext(ext) in SOURCE_EXTENSIONS

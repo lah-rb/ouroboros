@@ -32,8 +32,9 @@ from agent.actions.pipeline_actions import (
     action_gate_goal_acceptance,
     action_store_goal_acceptance,
 )
+from agent.effects.inference import InferenceError
 from agent.effects.mock import MockEffects
-from agent.effects.protocol import CommandResult
+from agent.effects.protocol import CommandResult, FailureKind
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
     FailedAttempt,
@@ -671,9 +672,7 @@ async def test_condense_busy_skip_sets_and_honors_the_flag():
 
         async def start_inference_session(self, *a, **kw):
             type(self).started += 1
-            raise RuntimeError(
-                "All inference instances are busy [default] — try again later"
-            )
+            raise InferenceError("Start session failed: seats", FailureKind.BUSY)
 
     hits = [{"url": "u", "title": "t", "content": "raw fact"}]
     fx = _BusyEffects()
@@ -697,6 +696,23 @@ async def test_condense_busy_skip_sets_and_honors_the_flag():
         "condense unavailable" in str(out2.context_updates.get("_injections", ""))
         or True
     )
+
+
+@pytest.mark.asyncio
+async def test_a_condense_failure_that_only_mentions_busy_is_not_a_busy_seat():
+    """The seat is busy when LLMVP's refusal says so (FailureKind.BUSY), not
+    when some other error's text holds the word."""
+    from agent.actions.deep_search_actions import action_condense_results
+
+    class _Fails(MockEffects):
+        async def start_inference_session(self, *a, **kw):
+            raise InferenceError("the tool was busy writing its log")
+
+    hits = [{"url": "u", "title": "t", "content": "raw fact"}]
+    out = await action_condense_results(
+        _si(_Fails(), raw_search_results=hits, last_query="q", search_session_id="s")
+    )
+    assert not out.context_updates.get("condense_unavailable")
 
 
 def test_deep_search_personas_carry_the_fiction_guard():

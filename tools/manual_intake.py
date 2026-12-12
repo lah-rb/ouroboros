@@ -100,7 +100,10 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from agent.persistence.manager import mission_path  # noqa: E402
 from tools.corpus import DEFAULT_CORPUS, OPENALEX_META_DB  # noqa: E402
+from tools.fetch_list import item_lines, parse_list  # noqa: E402
 from tools.supplement_records import sha256_file  # noqa: E402
+from agent.databank import jsonl_rows  # noqa: E402
+from agent.duplicates import normalized_doi  # noqa: E402
 
 from agent import identity as _identity  # noqa: E402
 from agent.identity import (  # noqa: E402  (one matcher for intake and the pipeline)
@@ -140,31 +143,11 @@ DOMAIN_TERMS = re.compile(
     r"luminescen|emission line",
     re.IGNORECASE,
 )
-#: an item line; tolerant of the operator marking items up (**25. [..**, ~~25. [..~~)
-ITEM_RE = re.compile(r"^\s*[*_~]*\s*(\d+)\.\s+[*_~]*\[")
-KEY_RE = re.compile(r"`([^`]+)`\s*$")
 ASN_HOSTS = ("academia.edu", "researchgate")
 OPEN_LICENCE_PREFIXES = ("cc-", "cc0", "public-domain")
 
 
 # ── databank reads ─────────────────────────────────────────────────────
-
-
-def last_rows(path: Path) -> dict[str, dict]:
-    """paper_key -> the key's LAST row (last-row-replaces)."""
-    out: dict[str, dict] = {}
-    with open(path, "rb") as fh:
-        for line in fh:
-            line = line.strip(b"\x00\r\n ")
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if rec.get("paper_key"):
-                out[rec["paper_key"]] = rec
-    return out
 
 
 def tail_ok(path: Path) -> bool:
@@ -301,10 +284,13 @@ def is_english(rec: dict) -> bool:
 
 
 def failure_class(rec: dict) -> str:
-    f = str(rec.get("failure_reason") or "")
-    if "403" in f or "text/html" in f:
+    """The operator list's view of the last failed fetch (its typed facts):
+    a 403 or a landing page is a bot wall, a 400/404/410 a dead link."""
+    from agent.actions.scholarly_actions import classify_failure
+
+    if classify_failure(rec) in ("hard_wall", "landing_page"):
         return "bot wall"
-    if re.search(r"HTTP (404|400|410)", f):
+    if rec.get("http_status") in (400, 404, 410):
         return "dead link"
     return "other"
 
@@ -323,7 +309,7 @@ def cited_counts(papers: dict[str, dict]) -> collections.Counter:
     c: collections.Counter = collections.Counter()
     for r in papers.values():
         if r.get("review_status") == "accepted":
-            for d in {str(x).lower() for x in (r.get("reference_dois") or [])}:
+            for d in {normalized_doi(x) for x in (r.get("reference_dois") or [])}:
                 c[d] += 1
     return c
 
@@ -339,7 +325,7 @@ def features(rec: dict, cites: collections.Counter) -> list[float]:
     except (TypeError, ValueError):
         stored = 0
     cited = max(
-        stored, cites.get(str(rec.get("doi") or "").lower(), 0) if rec.get("doi") else 0
+        stored, cites.get(normalized_doi(rec.get("doi")), 0) if rec.get("doi") else 0
     )
     return [
         1.0,
@@ -414,10 +400,6 @@ _REPO_HOSTS = (
 )  # fmt: skip
 
 
-def _norm_doi(d) -> str:
-    return str(d or "").lower().strip().removeprefix("https://doi.org/").rstrip(".,;")
-
-
 def oa_statuses(dois: list[str], db: Path = OA_META_DB) -> dict[str, str]:
     """DOI -> OpenAlex oa_status from the local mirror ({} when unavailable)."""
     try:
@@ -452,13 +434,13 @@ def link_kind(rec: dict) -> str:
 def fetch_features(rec: dict, oa: dict[str, str]) -> dict[str, float]:
     from agent.actions.scholarly_actions import classify_failure
 
-    doi = _norm_doi(rec.get("doi"))
+    doi = normalized_doi(rec.get("doi"))
     y = str(rec.get("year") or "")[:4]
     y = int(y) if y.isdigit() else 0
     status = oa.get(doi) or ("absent" if doi else "nodoi")
     return {
         f"oa={status}": 1.0,
-        f"fail={classify_failure(rec.get('failure_reason') or '')}": 1.0,
+        f"fail={classify_failure(rec)}": 1.0,
         f"link={link_kind(rec)}": 1.0,
         "yr=" + ("<2000" if y < 2000 else "2000s" if y < 2010 else "2010s" if y < 2020 else "2020+"): 1.0,
     }  # fmt: skip
@@ -590,7 +572,7 @@ def density(rec: dict, impact: dict[str, dict]):
     """The information-density proxy in [0, 1] (None: no OpenAlex metric):
     the citation-normalised percentile and FWCI (4 x world average -> 1),
     averaged over whichever exist."""
-    w = impact.get(_norm_doi(rec.get("doi"))) or {}
+    w = impact.get(normalized_doi(rec.get("doi"))) or {}
     parts = []
     if w.get("cnp") is not None:
         parts.append(max(0.0, min(1.0, float(w["cnp"]))))
@@ -724,7 +706,7 @@ def cmd_export(args) -> int:
             "(.agent/intake_hold.json); pass --force to export a fetch list anyway"
         )
         return 2
-    papers = last_rows(DATABANK / "papers.jsonl")
+    papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
     statuses = {
         "unresolved": ("oa_unresolved",),
         "closed": ("closed",),
@@ -757,8 +739,8 @@ def cmd_export(args) -> int:
     samples = listing_states(ledger, DATABANK / "papers.jsonl")
     oa = oa_statuses(
         sorted(
-            {_norm_doi(r.get("doi")) for r, _ in samples}
-            | {_norm_doi(r.get("doi")) for r in pool}
+            {normalized_doi(r.get("doi")) for r, _ in samples}
+            | {normalized_doi(r.get("doi")) for r in pool}
         )
     )
     fetch, fetch_fit = fit_fetch_model(samples, oa)
@@ -844,10 +826,10 @@ def cmd_export(args) -> int:
         )
         doi = f"[doi](https://doi.org/{r['doi']})" if r.get("doi") else "no DOI"
         lang = "" if it["english"] else " · non-English"
-        oa_st = oa.get(_norm_doi(r.get("doi")))
+        oa_st = oa.get(normalized_doi(r.get("doi")))
         if labels:
             lr = it["label_row"]
-            w = impact.get(_norm_doi(r.get("doi"))) or {}
+            w = impact.get(normalized_doi(r.get("doi"))) or {}
             dens = (
                 "density -" if it["density"] is None else f"density {it['density']:.2f}"
             )
@@ -866,12 +848,14 @@ def cmd_export(args) -> int:
             )
         else:
             score = f"p {it['p']:.2f} · fetch {it['fetch']:.2f} · yield {it['yield']:.2f} ({it['tier']})"
-        L += [
-            f"{i}. [{t}]({scholar_url(t)})",
-            f"   {meta} · {doi} · {score}{lang} · {it['klass']}"
-            + (f" · OpenAlex {oa_st}" if oa_st else "")
-            + f" · `{r['paper_key']}`",
-        ]
+        L += item_lines(
+            i,
+            t,
+            scholar_url(t),
+            f"{meta} · {doi} · {score}{lang} · {it['klass']}"
+            + (f" · OpenAlex {oa_st}" if oa_st else ""),
+            r["paper_key"],
+        )
         if notes.get(r["paper_key"]):
             L.append(f"   REQUEUED: {notes[r['paper_key']]}")
         L.append("")
@@ -922,22 +906,6 @@ def cmd_export(args) -> int:
 
 
 # ── ingest: reading and matching ───────────────────────────────────────
-
-
-def parse_list(path: Path) -> list[tuple[int, str]]:
-    """[(position, paper_key)] from a fetch list (or the pilot list)."""
-    items, pos = [], None
-    for line in open(path, encoding="utf-8"):
-        m = ITEM_RE.match(line)
-        if m:
-            pos = int(m.group(1))
-            continue
-        if pos is not None:
-            k = KEY_RE.search(line.rstrip())
-            if k:
-                items.append((pos, k.group(1)))
-                pos = None
-    return items
 
 
 def read_pdf(path: Path, pages: int = 2) -> tuple[str, int, str]:
@@ -1100,7 +1068,7 @@ def holds_itself(rec: dict, text: str) -> bool:
     if ct and ct in compact(text):
         return True
     cov = len(toks & tokens(text)) / max(1, len(toks))
-    doi = str(rec.get("doi") or "").lower()
+    doi = normalized_doi(rec.get("doi"))
     return (cov >= 0.85 and len(toks) >= 4) or (
         bool(doi) and doi in dois_in(text) and cov >= 0.5
     )
@@ -1344,7 +1312,7 @@ def plan_ingest(
                 key
                 and not cands[0]["doi_hit"]
                 and own
-                and str(papers[key].get("doi") or "").lower() not in own
+                and normalized_doi(papers[key].get("doi")) not in own
             ):
                 key, why = (
                     None,
@@ -1353,7 +1321,7 @@ def plan_ingest(
         if not key and kind == "pdf" and listed:
             key2, why2 = body_match(f, papers, listed)
             own = dois_in(text)
-            rec_doi = str(papers.get(key2 or "", {}).get("doi") or "").lower()
+            rec_doi = normalized_doi(papers.get(key2 or "", {}).get("doi"))
             if key2 and own and rec_doi not in own:
                 # a document with its own DOI that names a listed title only in its body is
                 # citing it (2026-09-25: a Rembrandt paper whose p. 9 cites a listed paper)
@@ -1367,7 +1335,7 @@ def plan_ingest(
         if not key and listed:
             key3 = filename_match(f, papers, listed)
             own = dois_in(text)
-            rec_doi = str(papers.get(key3 or "", {}).get("doi") or "").lower()
+            rec_doi = normalized_doi(papers.get(key3 or "", {}).get("doi"))
             if key3 and not (own and rec_doi not in own):
                 key, why = key3, "saved under the listed title (file name)"
         if assign and f.name in assign:
@@ -1584,7 +1552,7 @@ def cmd_labels_prep(args) -> int:
 
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
-    papers = last_rows(DATABANK / "papers.jsonl")
+    papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
     missed = missed_keys(read_ledger())
     have = read_priority_labels()
     pool = sorted(
@@ -1710,7 +1678,7 @@ def cmd_labels_merge(args) -> int:
             lab: f"{sum(1 for s, y, _ in cal if s == v and y)}/{sum(1 for s, _, _ in cal if s == v)}"
             for lab, v in score.items()
         }
-        papers = last_rows(DATABANK / "papers.jsonl")
+        papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
         cites = cited_counts(papers)
         reviewed = [
             r
@@ -1750,8 +1718,8 @@ def cmd_labels_merge(args) -> int:
 
 
 def cmd_ingest(args) -> int:
-    papers = last_rows(DATABANK / "papers.jsonl")
-    ext = last_rows(DATABANK / "extraction.jsonl")
+    papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
+    ext = jsonl_rows(DATABANK / "extraction.jsonl", required=True)
     if args.title:
         from agent.databank import paper_key
 
@@ -1945,7 +1913,7 @@ def cmd_requeue(args) -> int:
     record stays unresolved, the miss is undone so a later list carries it
     again, and the partial copy is MOVED (never deleted) to
     <corpus>/manual_intake/partials/<key>/ for the next attempt to compare."""
-    papers = last_rows(DATABANK / "papers.jsonl")
+    papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
     rec = papers.get(args.key)
     if rec is None:
         print(f"no record {args.key!r}")
@@ -1996,7 +1964,7 @@ def cmd_close_misses(args) -> int:
     (the ruling's backfill; ingest closes new misses as it books them)."""
     from collections import Counter
 
-    papers = last_rows(DATABANK / "papers.jsonl")
+    papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
     ledger = read_ledger()
     missed = missed_keys(ledger)
     hit = {h["key"] for e in ledger if e.get("event") == "ingest" for h in e.get("hits") or []}  # fmt: skip

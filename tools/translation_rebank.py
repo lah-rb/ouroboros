@@ -78,10 +78,14 @@ from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 from agent.databank import append_extraction_records, read_databank  # noqa: E402
 from agent.actions.translation_actions import (  # noqa: E402
+    arm_patch,
     chunk_markdown,
     collapse_source_loops,
+    parse_parts,
     strip_table_decoration,
     table_problem,
+    translation_epoch,
+    write_rebanked_parts,
 )
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.fsio import atomic_write_text  # noqa: E402
@@ -112,48 +116,8 @@ def _read(path: Path) -> str:
 
 
 def _bank_lines(parts_path: Path) -> list[dict]:
-    out = []
-    for line in _read(parts_path).splitlines():
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(d, dict):
-            out.append(d)
-    return out
-
-
-def _epoch(rec: dict) -> int:
-    raw = rec.get("translate_epoch")
-    return int(raw if raw is not None else (rec.get("translate_attempts") or 0))
-
-
-def _write_bank(
-    ws: Path, key: str, src: str, plan: list[int], parts: dict, epoch: int
-) -> None:
-    tdir = ws / "databank" / "translations"
-    tdir.mkdir(parents=True, exist_ok=True)
-    path = tdir / f"{key}.parts.jsonl"
-    if path.is_file() and path.stat().st_size:
-        bdir = tdir / "_rebank_backup"
-        bdir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, bdir / f"{key}.{int(time.time())}.parts.jsonl")
-    lines = [json.dumps({"plan": plan, "src_len": len(src)})]
-    for i in sorted(parts):
-        lines.append(
-            json.dumps(
-                {
-                    "idx": i,
-                    "n": len(plan),
-                    "src_len": len(src),
-                    "attempt": epoch,
-                    "text": parts[i],
-                    "rebanked": True,
-                },
-                ensure_ascii=False,
-            )
-        )
-    atomic_write_text(str(path), "\n".join(lines) + "\n")
+    """The bank's rows (translation_actions.parse_parts), dicts only."""
+    return [d for d in parse_parts(_read(parts_path)) if isinstance(d, dict)]
 
 
 def rebank_finished(
@@ -167,7 +131,7 @@ def rebank_finished(
     if not (src and en_md):
         return {"key": key, "skip": "no source or no English"}
     if not old or old == src:
-        return {"key": key, "skip": "source unchanged since translation"}
+        return {"key": key, "skip": "source unchanged since translation", "quiet": True}
     units, stats = units_from_translation(old, en_md)
     if not units:
         return {"key": key, "skip": stats.get("error", "no units")}
@@ -229,7 +193,7 @@ def rebank_same_source(ws: Path, key: str, rec: dict, kind: str) -> dict:
         return {"key": key, "skip": "no source or no English"}
     whole = problem(src, en_md)
     if not whole:
-        return {"key": key, "skip": clean}
+        return {"key": key, "skip": clean, "quiet": True}
     units, stats = units_from_translation(src, en_md, judge=judge)
     if not units:
         return {"key": key, "skip": stats.get("error", "no units"), field: whole}
@@ -260,7 +224,7 @@ def audit_bank_tables(ws: Path, key: str, rec: dict, dry_run: bool) -> dict:
         ):
             plan = [int(x) for x in d["plan"]]
     chunks = chunks_from_plan(src, plan) if plan else chunk_markdown(src)
-    epoch, n = _epoch(rec), len(chunks)
+    epoch, n = translation_epoch(rec), len(chunks)
     text: dict[int, str] = {}
     for d in lines:
         if ("idx" in d and not d.get("failed") and str(d.get("text") or "").strip()
@@ -304,7 +268,7 @@ def audit_bank_tables(ws: Path, key: str, rec: dict, dry_run: bool) -> dict:
 def rebank_stale(ws: Path, key: str, rec: dict) -> dict:
     md = ws / "databank" / "markdown" / f"{key}.md"
     src = _read(md)
-    epoch = _epoch(rec)
+    epoch = translation_epoch(rec)
     lines = [
         d
         for d in _bank_lines(ws / "databank" / "translations" / f"{key}.parts.jsonl")
@@ -315,7 +279,7 @@ def rebank_stale(ws: Path, key: str, rec: dict) -> dict:
         return {"key": key, "skip": "no source or no banked parts this epoch"}
     n, src_len = int(lines[-1]["n"]), int(lines[-1]["src_len"])
     if src_len == len(src) and n == len(chunk_markdown(src)):
-        return {"key": key, "skip": "bank already valid"}
+        return {"key": key, "skip": "bank already valid", "quiet": True}
     old, old_rel = "", ""
     for d in BACKUP_DIRS:
         cand = ws / "databank" / d / f"{key}.md"
@@ -406,10 +370,7 @@ async def main_async(a) -> int:
         else:
             res = rebank_stale(ws, key, rec)
         if "skip" in res:
-            if not res["skip"].startswith(
-                ("source unchanged", "bank already valid")
-                + tuple(spec[-1] for spec in _SAME_SOURCE.values())
-            ):
+            if not res.get("quiet"):  # nothing to do is not worth a report row
                 report.append(res)
                 totals["skipped"] += 1
             continue
@@ -446,19 +407,10 @@ async def main_async(a) -> int:
             "labels",
             "language",
         ):  # a patch of a finished translation
-            epoch = _epoch(rec) + 1
-            _write_bank(ws, key, src, plan, parts, epoch)
-            ext = dict(rec)
-            ext.update(
-                retranslate=True,
-                retranslate_failed="",
-                translate_epoch=epoch,
-                translate_attempts=0,
-                retranslate_info={k: row[k] for k in row if k != "key"} | {"at": now},
-                updated_at=now,
-            )
+            info = {k: row[k] for k in row if k != "key"} | {"at": now}
+            ext = arm_patch(ws, key, rec, src, plan, parts, info, now)
         else:
-            _write_bank(ws, key, src, plan, parts, _epoch(rec))
+            write_rebanked_parts(ws, key, src, plan, parts, translation_epoch(rec))
             ext = dict(rec)
             ext.update(
                 rebank_info={k: row[k] for k in row if k != "key"} | {"at": now},
@@ -480,8 +432,6 @@ async def main_async(a) -> int:
 GAP_FILL_PURPOSE, GAP_FILL_CAP = "translation_gap_fill", 40
 #: The stage's working files under the corpus: one directory per paper, and results.jsonl.
 GAP_FILL_DIR = Path(".agent") / "translation_gaps"
-#: The drain never banks these (translation_actions.translate_text): content lost or the wrong language.
-GAP_FILL_BLOCKED = ("output truncated", "table", "tables", "output not English")
 #: Source characters per reader call: the replies stay well inside one answer.
 GAP_FILL_GROUP_CHARS = 30_000
 _GAP_ANSWER_RE = re.compile(r"<<<CHUNK (\d+)>>>[ \t]*\n(.*?)\n[ \t]*<<<END \1>>>", re.S)
@@ -491,7 +441,11 @@ def _gap_fill_rules() -> str:
     """The drain's translator role and constraints, verbatim from its prompt template."""
     import yaml
 
-    spec = yaml.safe_load((REPO / "prompts/scraper/translate_chunk.yaml").read_text())
+    from agent.paths import prompts_dir
+
+    spec = yaml.safe_load(
+        (Path(prompts_dir()) / "scraper" / "translate_chunk.yaml").read_text()
+    )
     by_id = {s["id"]: s["content"] for s in spec["sections"]}
     return by_id["system_role"].strip() + "\n\n" + by_id["constraints"].strip()
 
@@ -507,24 +461,6 @@ Answer with ONLY the translations, each between its own markers, nothing before,
 (the English markdown of chunk N)
 <<<END N>>>
 """
-
-
-def _gap_bank_state(ws: Path, key: str, src: str) -> tuple[list[int], int] | None:
-    """(the bank's PLAN, its chunk count) when the plan tiles this source, else None."""
-    from agent.actions import translation_actions as T
-
-    path = ws / T._parts_path(key)
-    plan = None
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if "plan" in row:
-            plan = row
-    if not plan or plan.get("src_len") != len(src) or not plan_fits(src, plan["plan"]):
-        return None
-    return plan["plan"], len(plan["plan"])
 
 
 def _gap_groups(sizes: dict[int, int]) -> list[list[int]]:
@@ -550,14 +486,16 @@ async def fill_gaps(
     chunks and call nothing."""
     from agent.actions import translation_actions as T
     from agent.actions.cloud_escalation import escalate_agent, reader_cli
+    from agent.markdown_fence import unwrap_fence
 
     ws = Path(getattr(fx, "working_directory", "") or ".")
     src = (ws / rec["md_path"]).read_text(encoding="utf-8")
-    state = _gap_bank_state(ws, key, src)
-    if state is None:
+    # the bank's plan and epoch as the drain reads them (it is the drain that books what is filled here)
+    plan = await T._load_plan(fx, key, src)
+    if plan is None:
         return {"key": key, "skip": "the bank holds no plan for the current source"}
-    plan, n = state
-    epoch = int(rec.get("translate_epoch") or 0)
+    n = len(plan)
+    epoch = translation_epoch(rec)
     raw = chunks_from_plan(src, plan)
     # the drain's cleaning: what it prompts with and checks against
     chunks = [strip_table_decoration(T.collapse_source_loops(c)[0]) for c in raw]
@@ -612,14 +550,15 @@ async def fill_gaps(
         answers.update({i: t for i, t in got.items() if i in g})
     banked, refused = {}, {}
     for i, text in sorted(answers.items()):
-        text = T.unfence(chunks[i], text)
+        text = unwrap_fence(text, source=chunks[i])
         text, _ = T.reinsert_missing_imgs(chunks[i], text)
         problem = (
             T._span_problem(chunks[i], text)
             if text.strip()
             else "empty translation text"
         )
-        if problem.startswith(GAP_FILL_BLOCKED) or problem == "empty translation text":
+        # the drain never banks these either (translation_actions.blocks_banking)
+        if not text.strip() or T.blocks_banking(problem):
             refused[i] = problem
         else:
             banked[i] = text
@@ -640,19 +579,10 @@ async def fill_gaps(
     }
     if apply and (banked or ride):
         # BANK FIRST, RE-ARM LAST: no lane sees the patch owed before its chunks are on disk.
-        await fx.append_file(
-            T._parts_path(key),
-            "".join(
-                json.dumps({"idx": i, "n": n, "src_len": len(src), "attempt": epoch, "text": t,
-                            "filled_by": by, "at": now}, ensure_ascii=False) + "\n"
-                for i, t in sorted(banked.items())
-            )
-            + "".join(
-                json.dumps({"idx": i, "n": n, "src_len": len(src), "attempt": epoch, "text": t,
-                            "filled_by": "reference ride", "at": now}, ensure_ascii=False) + "\n"
-                for i, t in ride.items()
-            ),
-        )  # fmt: skip
+        await T._append_parts(
+            fx, key, banked, n, len(src), epoch, {"filled_by": by, "at": now}
+        )
+        await T._append_parts(fx, key, ride, n, len(src), epoch, {"filled_by": "reference ride", "at": now})  # fmt: skip
         info = dict(rec.get("retranslate_info") or {})
         info["gap_fill"] = {"by": by, "at": now, "banked": sorted(banked), "reference_ride": sorted(ride),
                             "refused": sorted(refused), "retired_as": rec.get("retranslate_failed", "")}  # fmt: skip

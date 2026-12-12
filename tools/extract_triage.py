@@ -22,16 +22,18 @@ verdict a machine cannot supply here.
     review    what was rejected, why, and how much text/figures it holds
     pairs     write a side-by-side manifest + symlink tree for reading
     promote   mark inspected papers `extracted` so the curator can see them
+    reject    a person's rejection: `extract_failed`, failure_gate `operator`
 
 Usage:
     python tools/extract_triage.py --working-dir ~/corpora/ouroboros-spectra
     python tools/extract_triage.py --working-dir ... --pairs /tmp/inspect
     python tools/extract_triage.py --working-dir ... --promote KEY [KEY ...]
     python tools/extract_triage.py --working-dir ... --promote-file keys.txt
+    python tools/extract_triage.py --working-dir ... --reject KEY [KEY ...] --reason TEXT
 
-A promotion is booked through the agent's sidecar appender
+A promotion or a rejection is booked through the agent's sidecar appender
 (agent/databank.py append_extraction_records), which keeps the sidecar to its
-own fields, promoted_* included.
+own fields, promoted_* and failure_gate included.
 """
 
 from __future__ import annotations
@@ -39,10 +41,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import collections
-import json
 import os
-import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -56,50 +55,35 @@ from agent.actions.extraction_actions import (  # noqa: E402
     MIN_NUMERIC_RATE,
     MIN_SPAN_RATE,
 )
+from agent.databank import DATABANK_PATH, EXTRACTION_PATH, jsonl_rows  # noqa: E402
+from agent.history.store import mission_is_running  # noqa: E402
 
-
-def read_extraction(databank: Path) -> dict:
-    """paper_key -> record from the extractor's own sidecar, last-wins."""
-    recs: dict = {}
-    path = databank / "extraction.jsonl"
-    if not path.is_file():
-        sys.exit(f"no extraction sidecar at {path}")
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            r = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if r.get("paper_key"):
-            recs[r["paper_key"]] = r
-    return recs
+#: The one-word review bucket of each verdict-ladder gate (the sidecar's
+#: failure_gate, FAILURE_GATES in agent/actions/extraction_actions.py).
+#: A looped decode passes BOTH rates (it keeps every number), and a truncated
+#: acquisition is the one bucket whose fix is re-acquisition rather than
+#: anything the extractor can do. A row whose gate is none of these (a pre-OCR
+#: "corrupt" verdict books no gate) is an error.
+_GATE_BUCKET = {
+    "no_text_layer": "no-text-layer",
+    "degenerate": "degenerate",
+    "truncated": "truncated",
+    "no_report": "toolchain",
+    "operator": "operator",
+}
 
 
 def why(rec: dict) -> str:
     """Which gate rejected this, in one word."""
-    fr = rec.get("failure_reason") or ""
-    if "no verifiable text layer" in fr or re.search(r"numeric=1\.00, span=1\.00", fr):
-        return "no-text-layer"
-    # A looped decode passes BOTH rates — it keeps every number — so it carries
-    # no numeric=/span= pair to parse and would otherwise land in `error`
-    # beside a crashed worker. Two entirely different things to do about them.
-    if "degenerate decode" in fr:
-        return "degenerate"
-    # The extraction is FINE and the asset is wrong — the only bucket here
-    # whose fix is re-acquisition rather than anything the extractor can do.
-    if "truncated acquisition" in fr:
-        return "truncated"
-    # Referred, not rejected: a book awaiting a decision before any GPU pass.
-    if "oversize" in fr:
-        return "oversize"
-    m = re.search(r"numeric=([0-9.]+), span=([0-9.]+)", fr)
-    if m:
-        n, s = float(m.group(1)), float(m.group(2))
-        if n < MIN_NUMERIC_RATE and s < MIN_SPAN_RATE:
+    gate = rec.get("failure_gate") or ""
+    if gate == "rates":
+        q = rec.get("extraction_quality") or {}
+        numeric = q.get("numeric_match_rate", 0) < MIN_NUMERIC_RATE
+        span = q.get("span_pass_rate", 0) < MIN_SPAN_RATE
+        if numeric and span:
             return "both-gates"
-        return "numeric" if n < MIN_NUMERIC_RATE else "span"
-    if "timed out" in fr or "no report" in fr:
-        return "toolchain"
-    return "error"
+        return "numeric" if numeric else "span"
+    return _GATE_BUCKET.get(gate, "error")
 
 
 def md_chars(W: Path, rec: dict) -> int:
@@ -182,22 +166,6 @@ def cmd_pairs(W: Path, recs: dict, out: Path) -> None:
     print(f"    python tools/extract_triage.py --working-dir {W} --promote <key>")
 
 
-def mission_is_running(W: Path) -> bool:
-    """ps, NOT pgrep -fa: macOS accepts -a and silently ignores it, printing
-    bare PIDs, so a path match can never succeed. Fails CLOSED."""
-    try:
-        out = subprocess.run(
-            ["ps", "-Ao", "command="], capture_output=True, text=True, timeout=10
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return True
-    t = str(W)
-    return any(
-        "ouroboros.py start" in ln and (t in ln or W.name in ln)
-        for ln in out.splitlines()
-    )
-
-
 def cmd_promote(W: Path, recs: dict, keys: list) -> int:
     """Mark inspected papers `extracted` so downstream stages can see them."""
     if mission_is_running(W):
@@ -244,6 +212,47 @@ def cmd_promote(W: Path, recs: dict, keys: list) -> int:
     return 0
 
 
+def cmd_reject(W: Path, recs: dict, keys: list, reason: str) -> int:
+    """Book a person's rejection: the paper's full sidecar row (a new one when
+    it has none) with `extract_failed`, failure_gate `operator` and the
+    person's reason. A promotion on the row goes: the person has now said no.
+    reverify keeps the verdict (it rescores no operator rejection)."""
+    if mission_is_running(W):
+        print(
+            "REFUSING: a mission is running on this workspace.\n"
+            "  Each rejection appends the paper's full sidecar row as read now; the\n"
+            "  last row wins, so whatever the mission books in between would be lost.\n"
+            "  Pause the mission and re-run."
+        )
+        return 2
+    papers = set(jsonl_rows(W / DATABANK_PATH))  # a rejection may precede any OCR
+    updates, skipped = [], []
+    for k in keys:
+        if k not in recs and k not in papers:
+            skipped.append((k, "no such record"))
+            continue
+        r = {
+            k2: v
+            for k2, v in (recs.get(k) or {"paper_key": k}).items()
+            if not k2.startswith("promoted_")
+        }
+        r.update(
+            extraction_status="extract_failed",
+            failure_gate="operator",
+            failure_reason=reason,
+        )
+        updates.append(r)
+    if updates:
+        from agent.databank import append_extraction_records
+        from agent.effects.local import LocalEffects
+
+        asyncio.run(append_extraction_records(LocalEffects(str(W)), updates))
+    print(f"rejected {len(updates)} record(s): extract_failed, failure_gate operator")
+    for k, why_not in skipped:
+        print(f"  skipped {k}: {why_not}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--working-dir", required=True)
@@ -252,10 +261,20 @@ def main() -> int:
     ap.add_argument(
         "--promote-file", default="", help="file of paper_keys, one per line"
     )
+    ap.add_argument(
+        "--reject", nargs="+", default=None, help="paper_keys a person rejects"
+    )
+    ap.add_argument("--reason", default="", help="why (required with --reject)")
     args = ap.parse_args()
+    if args.reject and not args.reason.strip():
+        ap.error("--reject needs --reason")
 
     W = Path(os.path.expanduser(args.working_dir)).resolve()
-    recs = read_extraction(W / "databank")
+    if not (W / EXTRACTION_PATH).is_file():
+        sys.exit(f"no extraction sidecar at {W / EXTRACTION_PATH}")
+    recs = jsonl_rows(W / EXTRACTION_PATH)
+    if args.reject:
+        return cmd_reject(W, recs, args.reject, args.reason.strip())
 
     keys = list(args.promote or [])
     if args.promote_file:

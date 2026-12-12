@@ -47,9 +47,10 @@ def _parse_config(path: str, content: str) -> str | None:
     """Parse `content` per the file's format. Returns an error string, or
     None when it parses / the format isn't one we validate."""
     from agent.data_trace import DATA_EXTS, parse_data
+    from agent.languages import ext_of
 
     name = os.path.basename(path).lower()
-    ext = name.rsplit(".", 1)[-1] if "." in name else ""
+    ext = ext_of(name)
     if ext in DATA_EXTS:
         return parse_data(ext, content)[1] or None
     if ext == "ini" or name == "setup.cfg":

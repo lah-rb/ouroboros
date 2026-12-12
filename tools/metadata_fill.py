@@ -56,6 +56,12 @@ PLAN_FILE = "databank/metadata_fill_plan.json"
 PROGRESS_FILE = "databank/metadata_fill_progress.jsonl"
 BOOK_FIELDS = ("title", "authors", "year", "edition", "publisher", "isbn")
 PAPER_FIELDS = ("title", "authors", "year", "venue")
+#: Where a record's title came from (the paper record's `title_source`; absent
+#: or "" for a catalogued title): read off the PDF's file name
+#: (tools/closed_shelf.py), which is provisional and fillable; or filled by this
+#: tool (the source itself is metadata_sources["title"]).
+TITLE_FROM_FILENAME = "filename"
+TITLE_FILLED = "metadata_fill"
 FRONT_CHARS = {"book": 6000, "paper": 6000}
 _CROSSREF = "https://api.crossref.org/works/"
 _OL_BOOKS = "https://openlibrary.org/api/books"
@@ -85,7 +91,7 @@ def _empty(v) -> bool:
 def fillable_fields(rec: dict) -> list[str]:
     """Fields this record lacks, or holds only provisionally."""
     provisional = set(rec.get("metadata_provisional") or [])
-    if "title from the filename" in str(rec.get("metadata_note") or ""):
+    if rec.get("title_source") == TITLE_FROM_FILENAME:
         provisional.add("title")
     fields = BOOK_FIELDS if _kind(rec) == "book" else PAPER_FIELDS
     return [f for f in fields if f in provisional or _empty(rec.get(f))]
@@ -203,14 +209,16 @@ def _clean(field: str, value):
 
 
 async def crossref_by_doi(fx, doi: str) -> dict:
-    from agent.actions.scholarly_actions import _contact_email, polite_request
+    from agent.actions.scholarly_actions import NO_REQUEST_BUDGET, polite_request
+    from agent.credentials import contact_email
 
     try:
         resp = await polite_request(
             fx,
             "GET",
             _CROSSREF + urllib.parse.quote(doi, safe="/"),
-            params={"mailto": _contact_email()},
+            params={"mailto": contact_email()},
+            budget=NO_REQUEST_BUDGET,
         )
     except Exception:  # noqa: BLE001 -- a lookup never fails the run
         return {}
@@ -236,7 +244,7 @@ async def crossref_by_doi(fx, doi: str) -> dict:
 
 
 async def openlibrary_by_isbn(fx, isbn: str) -> dict:
-    from agent.actions.scholarly_actions import polite_request
+    from agent.actions.scholarly_actions import NO_REQUEST_BUDGET, polite_request
 
     try:
         resp = await polite_request(
@@ -244,6 +252,7 @@ async def openlibrary_by_isbn(fx, isbn: str) -> dict:
             "GET",
             _OL_BOOKS,
             params={"bibkeys": f"ISBN:{isbn}", "format": "json", "jscmd": "data"},
+            budget=NO_REQUEST_BUDGET,
         )
     except Exception:  # noqa: BLE001
         return {}
@@ -266,7 +275,7 @@ async def openlibrary_by_isbn(fx, isbn: str) -> dict:
 
 async def openlibrary_search(fx, title: str, author: str = "") -> dict:
     """Title and authors of the best-matching WORK, only on a confident match."""
-    from agent.actions.scholarly_actions import polite_request
+    from agent.actions.scholarly_actions import NO_REQUEST_BUDGET, polite_request
 
     params = {
         "title": title[:200],
@@ -276,7 +285,9 @@ async def openlibrary_search(fx, title: str, author: str = "") -> dict:
     if author:
         params["author"] = author
     try:
-        resp = await polite_request(fx, "GET", _OL_SEARCH, params=params)
+        resp = await polite_request(
+            fx, "GET", _OL_SEARCH, params=params, budget=NO_REQUEST_BUDGET
+        )
     except Exception:  # noqa: BLE001
         return {}
     want = set(_words(title))
@@ -510,14 +521,13 @@ async def cmd_apply(a) -> int:
             rec["metadata_provisional"] = prov
         else:
             rec.pop("metadata_provisional", None)
-        if (
-            "title from the filename" in str(rec.get("metadata_note") or "")
-            and "title" in fill
-        ):
-            rec["metadata_note"] = (
-                f"filled by tools/metadata_fill.py {stamp[:10]} "
-                f"(the filename title was provisional)"
-            )
+        if "title" in fill:
+            if rec.get("title_source") == TITLE_FROM_FILENAME:
+                rec["metadata_note"] = (
+                    f"filled by tools/metadata_fill.py {stamp[:10]} "
+                    f"(the filename title was provisional)"
+                )
+            rec["title_source"] = TITLE_FILLED
         rec["updated_at"] = stamp
         rows.append(rec)
     if rows:

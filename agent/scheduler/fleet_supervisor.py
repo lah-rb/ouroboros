@@ -31,15 +31,6 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-MODELS_QUERY = "{ models { name state } }"
-
-
-def _swap_mutation(model: str, drain_s: int) -> str:
-    return (
-        f'mutation {{ swapModel(name: "{model}", drainS: {int(drain_s)}) '
-        "{ ok name previous rolledBack error } }"
-    )
-
 
 class FleetSupervisor:
     """Runs beside the pool's lanes; owns the fleet -> lanes translation."""
@@ -150,14 +141,12 @@ class FleetSupervisor:
         if client is None:
             return None
         try:
-            data = await client.raw_graphql(MODELS_QUERY, timeout=30.0)
+            return await client.active_model(timeout=30.0)
         except Exception as e:  # noqa: BLE001 -- unreachable: unknown, not a change
             logger.info(
                 "fleet: %s unreachable for the models check (%s)", host, str(e)[:80]
             )
             return None
-        models = ((data or {}).get("data") or {}).get("models") or []
-        return next((m.get("name") for m in models if m.get("state") == "active"), None)
 
     async def _drain(self, host: str) -> None:
         """Wait (bounded) for the host's retiring lanes to finish their unit."""
@@ -191,9 +180,7 @@ class FleetSupervisor:
         client = self._client(host)
         ok, err = False, ""
         try:
-            data = await client.raw_graphql(
-                _swap_mutation(want, self.swap_drain_s), timeout=1800.0
-            )
+            data = await client.swap_model(want, self.swap_drain_s, timeout=1800.0)
             res = ((data or {}).get("data") or {}).get("swapModel") or {}
             ok, err = bool(res.get("ok")), str(
                 res.get("error") or (data or {}).get("errors") or ""

@@ -435,6 +435,15 @@ import "list"
 	// An intake lane: it brings new papers into the databank, and
 	// agent/intake_control.py opens and closes it by the milestones.
 	intake: bool | *false
+	// A balanced drain: the balancer staffs its lanes (its queues are
+	// agent/scheduler/balancer.py QUEUES_OF), and the flow returns
+	// `work_units`, the int its round summary books: what the round moved,
+	// in the balancer's unit for the drain. The worker pool records that
+	// return as the round's work; a round that books none (a decline)
+	// records 0, and so does every drain that is not balanced. A balanced
+	// lane without the return, or the return without a balanced lane, does
+	// not compile (agent/models.py FlowDefinition).
+	balanced: bool | *false
 }
 
 #FlowDefinition: {

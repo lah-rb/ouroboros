@@ -32,8 +32,18 @@ USABLE_EXTRACTION = ("extracted", "extract_unverified", "extract_lingual")
 #: A paper's markdown (workspace-relative): <key>.md is the OCR's, <key>.en.md
 #: the gated English translation.
 MARKDOWN_DIR = "databank/markdown"
-#: A chapter cut's pre-cut originals, <key>[.en].md (tools/chapter_cut.py).
+#: A chapter cut's pre-cut originals, <key>[.en].md (agent/chapter_cut.py).
 CHAPTER_CUT_DIR = f"{MARKDOWN_DIR}/_chapter_cut"
+#: The figure readings sidecar, <key>.json (tools/fig_review writes it; the curator
+#: doc inlines it).
+FIGTEXT_DIR = "databank/figtext"
+
+
+#: The papers-side facts of a record's last failed fetch, cleared: what a fetch
+#: that succeeds books, and a record sent back to acquisition with no failed
+#: fetch to describe. agent/actions/scholarly_actions.py writes the facts
+#: (fetch_failure_fields) and reads them (classify_failure).
+NO_FETCH_FAILURE = {"http_status": None, "http_content_type": "", "http_refused": ""}
 
 
 def md_rel(key: str) -> str:
@@ -93,8 +103,38 @@ def _jsonl_disk_path(effects: Any, path: str) -> str:
         return ""
 
 
+#: What a line is stripped of before it is parsed: whitespace, and the NUL
+#: bytes a power cut leaves where an unflushed append was (the next row lands
+#: after them on the same line).
+_LINE_PADDING = b"\x00 \t\n\r\x0b\x0c"
+
+
+def _index_rows(data: bytes, lines: dict[str, bytes]) -> None:
+    """Index each line of `data` into `lines` (key -> raw line, the last one
+    wins). The line cases, one rule each:
+      - split on b"\n" only: a row whose text holds U+0085 or U+2028 (which
+        str.splitlines() would break) is one row;
+      - NUL padding at either end of a line is stripped and the row read; a
+        line with NULs inside it does not parse and is skipped;
+      - a line that is not JSON, not UTF-8, or not an object is skipped (the
+        key's earlier row stays current);
+      - a row without paper_key is keyed by paper_key(row)."""
+    for raw in data.split(b"\n"):
+        raw = raw.strip(_LINE_PADDING)
+        if not raw:
+            continue
+        try:
+            rec = json.loads(raw)
+        except ValueError:  # UnicodeDecodeError included
+            continue
+        if isinstance(rec, dict):
+            lines[rec.get("paper_key") or paper_key(rec)] = raw
+
+
 def _jsonl_current_lines(abs_path: str) -> dict[str, bytes] | None:
-    """key -> last raw line of an append-only JSONL file (None: no file)."""
+    """key -> last raw line of an append-only JSONL file (None: no file). An
+    unterminated last line is a writer mid-append: it is read once its
+    newline arrives."""
     try:
         st = os.stat(abs_path)
     except FileNotFoundError:
@@ -122,17 +162,7 @@ def _jsonl_current_lines(abs_path: str) -> dict[str, bytes] | None:
     if data:
         end = data.rfind(b"\n")
         if end >= 0:
-            lines = idx["lines"]
-            for raw in data[:end].split(b"\n"):
-                raw = raw.strip()
-                if not raw:
-                    continue
-                try:
-                    rec = json.loads(raw)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict):
-                    lines[rec.get("paper_key") or paper_key(rec)] = raw
+            _index_rows(data[:end], idx["lines"])
             idx["offset"] += end + 1
             idx["sig"] = (idx["sig"] + data[: end + 1])[-256:]
     return idx["lines"]
@@ -146,21 +176,49 @@ async def _read_jsonl_records(effects: Any, path: str) -> dict[str, dict]:
         if lines is None:
             return {}
         return {k: json.loads(v) for k, v in lines.items()}
+    # Effects without a disk (test doubles): the file's whole text, read by
+    # the same line rules (all of it: a snapshot has no writer mid-append).
     fc = await effects.read_file(path)
-    records: dict[str, dict] = {}
     if not getattr(fc, "exists", False):
-        return records
-    for line in fc.content.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        key = rec.get("paper_key") or paper_key(rec)
-        records[key] = rec
-    return records
+        return {}
+    lines: dict[str, bytes] = {}
+    _index_rows(fc.content.encode("utf-8"), lines)
+    return {k: json.loads(v) for k, v in lines.items()}
+
+
+def jsonl_rows(abs_path: str | os.PathLike, *, required: bool = False) -> dict:
+    """paper_key -> current row of one databank JSONL file on disk (the agent's
+    incremental reader; fresh objects on every call). A missing file reads as
+    {} unless `required`, when it raises FileNotFoundError. For readers with
+    no effects object (the host tools, the sync projections). The index is
+    keyed by the real path, the one LocalEffects resolves, so a file read both
+    ways is indexed once."""
+    path = os.path.realpath(abs_path)
+    lines = _jsonl_current_lines(path)
+    if lines is None:
+        if required:
+            raise FileNotFoundError(f"no databank file at {path}")
+        return {}
+    return {k: json.loads(v) for k, v in lines.items()}
+
+
+def overlay_extraction(papers: dict, extraction: dict) -> dict:
+    """read_databank's merged view: each extraction row laid over its
+    papers row ({**papers, **extraction}); a sidecar row with no papers row
+    is kept as it is. Changes and returns `papers`."""
+    for key, ext in extraction.items():
+        base = papers.get(key)
+        papers[key] = {**base, **ext} if base else ext
+    return papers
+
+
+def databank_rows(root: str | os.PathLike) -> dict:
+    """read_databank for a workspace root on disk, synchronously: the host
+    tools' merged view of papers.jsonl and extraction.jsonl."""
+    return overlay_extraction(
+        jsonl_rows(os.path.join(root, DATABANK_PATH)),
+        jsonl_rows(os.path.join(root, EXTRACTION_PATH)),
+    )
 
 
 async def read_databank(effects: Any) -> dict[str, dict]:
@@ -180,11 +238,10 @@ async def read_databank(effects: Any) -> dict[str, dict]:
     overlays it here. Sidecar keys with no base record are kept rather
     than dropped, so an orphan is visible instead of silently missing.
     """
-    records = await _read_jsonl_records(effects, DATABANK_PATH)
-    for key, ext in (await _read_jsonl_records(effects, EXTRACTION_PATH)).items():
-        base = records.get(key)
-        records[key] = {**base, **ext} if base else ext
-    return records
+    return overlay_extraction(
+        await _read_jsonl_records(effects, DATABANK_PATH),
+        await _read_jsonl_records(effects, EXTRACTION_PATH),
+    )
 
 
 # The extraction sidecar's field ownership, ENFORCED AT THE WRITERS.
@@ -210,6 +267,9 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         "updated_at",
         "extraction_status",
         "failure_reason",
+        # Which rung of the extraction verdict ladder wrote failure_reason
+        # (FAILURE_GATES in agent/actions/extraction_actions.py; "" when none).
+        "failure_gate",
         "md_path",
         "md_en_path",
         "figure_count",
@@ -265,7 +325,7 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         "retranslate_failed",
         "retranslate_info",
         "rebank_info",
-        # tools/chapter_cut.py (2026-10-07): the oversize document's markdown
+        # agent/chapter_cut.py (2026-10-07): the oversize document's markdown
         # was cut to its kept chapters -- where the provenance record lives
         # and how many tokens were kept and cut. Extraction-owned because the
         # cut rewrote the extraction's own output (the markdown).

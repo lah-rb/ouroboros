@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Mirror Semantic Scholar Academic Graph datasets onto a local drive.
 
-Stdlib only; runs under any Python 3.11+. Key from ~/.s2_key (never echoed).
+Stdlib only; runs under any Python 3.11+. Key as the agent resolves it (agent/credentials.py:
+SEMANTIC_SCHOLAR_API_KEY, else ~/.s2_key; never echoed).
 
     python3 tools/s2_mirror.py --release 2026-09-01 \
         --datasets papers,abstracts,paper-ids,authors,publication-venues,tldrs,citations,s2orc,s2orc_v2 \
@@ -38,8 +39,10 @@ import time
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agent.credentials import S2_KEY_FILE, s2_key, user_agent  # noqa: E402
+
 API = "https://api.semanticscholar.org/datasets/v1/release"
-KEY_FILE = os.path.expanduser("~/.s2_key")
 API_INTERVAL_S = 1.2  # the key's datasets-endpoint budget is ~1 req/s
 URL_TTL_S = (
     900  # pre-signed URLs died ~30 min after listing (HTTP 400); re-list well before
@@ -50,10 +53,12 @@ _api_last = 0.0
 
 
 def _key() -> str:
-    try:
-        return open(KEY_FILE).read().strip()
-    except OSError:
-        sys.exit(f"no API key at {KEY_FILE}")
+    """The Semantic Scholar key the agent uses (agent/credentials.py:
+    SEMANTIC_SCHOLAR_API_KEY, else ~/.s2_key)."""
+    key = s2_key()
+    if not key:
+        sys.exit(f"no API key: set SEMANTIC_SCHOLAR_API_KEY or write {S2_KEY_FILE}")
+    return key
 
 
 def api_get(path: str, key: str) -> dict:
@@ -67,7 +72,9 @@ def api_get(path: str, key: str) -> dict:
                 time.sleep(wait)
             _api_last = time.time()
         try:
-            req = urllib.request.Request(url, headers={"x-api-key": key})
+            req = urllib.request.Request(
+                url, headers={"x-api-key": key, "User-Agent": user_agent()}
+            )
             with urllib.request.urlopen(req, timeout=60) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
@@ -88,7 +95,9 @@ def s3_size(url: str) -> int:
     """Total object size from a one-byte ranged GET (pre-signed URLs are GET-only)."""
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={"Range": "bytes=0-0"})
+            req = urllib.request.Request(
+                url, headers={"Range": "bytes=0-0", "User-Agent": user_agent()}
+            )
             with urllib.request.urlopen(req, timeout=60) as r:
                 cr = r.headers.get("Content-Range") or ""
                 m = re.search(r"/(\d+)$", cr)
@@ -182,6 +191,8 @@ class Mirror:
                 "-",
                 "-D",
                 hdr,
+                "-A",
+                user_agent(),
                 "-o",
                 part,
                 url,

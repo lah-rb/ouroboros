@@ -14,6 +14,8 @@ is that call plus the guards a LANE needs and a one-off consult did not:
   * Every call is counted per purpose and day, tokens included, in one state file.
 
 Callers own their prompt, their parser and what they book; they never book anything when `ok` is False.
+A caller that makes its call some other way (the synth flow sends its cloud units through LLMVP's routed
+domain) uses the same three guards by hand: admit() before the call, note_call() with its outcome.
 
 TWO PATHS (operator, 2026-10-12):
   * escalate()       -- code_core's consult: one tool-less turn through LLMVP (boss-sonnet). Sealed on
@@ -39,14 +41,15 @@ from datetime import datetime, timezone
 from typing import Any
 
 from agent.actions.cloud_limits import is_provider_limit
+from agent.knobs import knob
 from agent.paths import repo_root
+from agent.roles import ROLE_DEFAULTS, role
 
-BOSS_MODEL = "boss-sonnet"
-#: The reader's LLMVP boss entry (llmvp/configs/boss/boss-sonnet-reader.yaml, which extends boss-sonnet).
-#: LLMVP owns the boss models: the reader takes its model id, effort and CLI from that entry and names no
-#: model of its own (operator, 2026-10-16 -- it had silently kept "claude-sonnet-5" after the bosses moved
-#: to 5.5). The TOOLS stay the reader's policy: read-only.
-BOSS_READER = os.environ.get("OUROBOROS_BOSS_READER", "boss-sonnet-reader")
+#: The models are the mission's roles (agent/roles.py): `corpus_judge` for escalate(), `reader` for
+#: escalate_agent(), each an LLMVP boss entry (llmvp/configs/boss/). LLMVP owns the boss models: the reader
+#: takes its model id, effort and CLI from that entry and names no model of its own (operator, 2026-10-16 --
+#: it had silently kept "claude-sonnet-5" after the bosses moved to 5.5). The TOOLS stay the reader's
+#: policy: read-only.
 AGENT_TOOLS = ("Read", "Grep", "Glob")
 _LLMVP_CONFIGS = os.path.join(repo_root(), "llmvp", "configs")
 STATE_PATH = ".agent/cloud_escalation.json"
@@ -107,16 +110,18 @@ async def escalate(
     *,
     purpose: str,
     daily_cap: int,
-    model: str = BOSS_MODEL,
+    model: str = "",
     max_tokens: int = 1024,
     temperature: float = 0.2,
     cooldown_s: float = LATCH_COOLDOWN_S,
 ) -> Escalation:
-    """One stateless call to the boss model for `purpose`, inside its latch and daily cap.
+    """One stateless call to the boss model for `purpose`, inside its latch and daily cap. `model`: the
+    LLMVP boss entry, default the mission's corpus_judge role.
 
     max_tokens and temperature are passed as the escalate flow passes them; the claude_cli route ignores
     both (the CLI has no flags for them) and its config's timeout_s bounds the call."""
-    refused = await _admit(effects, purpose, daily_cap)
+    model = model or role("corpus_judge", effects)["model"]
+    refused = await admit(effects, purpose, daily_cap)
     if refused:
         return refused
     t0 = time.time()
@@ -161,7 +166,7 @@ async def would_admit(effects: Any, purpose: str, daily_cap: int) -> str:
     return ""
 
 
-async def _admit(effects: Any, purpose: str, daily_cap: int) -> Escalation | None:
+async def admit(effects: Any, purpose: str, daily_cap: int) -> Escalation | None:
     """None when a call may go out (and it is counted), else the refusal: latched, or the day's cap."""
     st = await _read_state(effects)
     why = latched(st, purpose)
@@ -180,6 +185,41 @@ async def _admit(effects: Any, purpose: str, daily_cap: int) -> Escalation | Non
     return None
 
 
+async def latch_reason(effects: Any, purpose: str) -> str:
+    """The latch reason while `purpose` is latched, else ''."""
+    return latched(await _read_state(effects), purpose)
+
+
+async def note_call(
+    effects: Any,
+    purpose: str,
+    *,
+    limited: bool,
+    reason: str = "",
+    tokens_in: int = 0,
+    tokens_out: int = 0,
+    cooldown_s: float = LATCH_COOLDOWN_S,
+) -> None:
+    """Book the outcome of one admitted call: a provider limit latches `purpose` for `cooldown_s` (with
+    `reason`); any other outcome adds the call's tokens to the day's account."""
+    st = await _read_state(effects)
+    if limited:
+        st.setdefault("latch", {})[purpose] = {
+            "until": time.time() + cooldown_s,
+            "reason": reason[:200],
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+    else:
+        tok = (
+            st.setdefault("tokens", {})
+            .setdefault(purpose, {})
+            .setdefault(_today(), [0, 0])
+        )
+        tok[0] += tokens_in
+        tok[1] += tokens_out
+    await _write_state(effects, st)
+
+
 async def _settle(
     effects: Any, purpose: str, out: Escalation, cooldown_s: float
 ) -> Escalation:
@@ -191,27 +231,23 @@ async def _settle(
         not err and is_provider_limit(text[:400]) and len(text) < 600
     ):
         out.ok, out.limited = False, True
-        st = await _read_state(effects)
-        st.setdefault("latch", {})[purpose] = {
-            "until": time.time() + cooldown_s,
-            "reason": (err or text)[:200],
-            "at": datetime.now(timezone.utc).isoformat(),
-        }
-        await _write_state(effects, st)
+        await note_call(
+            effects, purpose, limited=True, reason=err or text, cooldown_s=cooldown_s
+        )
         return out
-    st = await _read_state(effects)
-    tok = (
-        st.setdefault("tokens", {}).setdefault(purpose, {}).setdefault(_today(), [0, 0])
+    await note_call(
+        effects,
+        purpose,
+        limited=False,
+        tokens_in=out.tokens_in,
+        tokens_out=out.tokens_out,
     )
-    tok[0] += out.tokens_in
-    tok[1] += out.tokens_out
-    await _write_state(effects, st)
     return out
 
 
 def _claude_bin() -> str:
     """The CLI on this machine: OUROBOROS_CLAUDE_BIN, else PATH, else ~/.local/bin (the installer's)."""
-    configured = os.environ.get("OUROBOROS_CLAUDE_BIN", "")
+    configured = knob("OUROBOROS_CLAUDE_BIN")
     if configured:
         return configured
     local = os.path.expanduser("~/.local/bin/claude")
@@ -269,16 +305,18 @@ def claude_effort_level(effort: int) -> str:
 
 
 def reader_cli(boss: str = "") -> tuple[str, str, str]:
-    """(CLI binary, model id, effort) of a reader's boss entry. The entry's claude_bin when it exists on
-    this machine (boss entries carry the Mac's path), else OUROBOROS_CLAUDE_BIN / PATH / ~/.local/bin.
+    """(CLI binary, model id, effort) of a reader's boss entry (default: the reader role's default; a
+    caller with the mission's effects passes `role("reader", effects)["model"]`). The entry's claude_bin
+    when it exists on this machine (boss entries carry the Mac's path), else OUROBOROS_CLAUDE_BIN / PATH /
+    ~/.local/bin.
 
     The effort is the entry's `default_effort` (an int on the effort line:
     llmvp/configs/boss/boss_reference.yaml) mapped to Claude's level, "medium" when the entry sets none.
     """
-    e = boss_entry(boss or BOSS_READER)
+    e = boss_entry(boss or ROLE_DEFAULTS["reader"]["model"])
     configured = str(e.get("claude_bin") or "")
     binary = (configured if configured and os.path.isabs(configured) and os.access(configured, os.X_OK)
-              and not os.environ.get("OUROBOROS_CLAUDE_BIN") else _claude_bin())  # fmt: skip
+              and not knob("OUROBOROS_CLAUDE_BIN") else _claude_bin())  # fmt: skip
     if e.get("default_effort") is not None:
         effort = claude_effort_level(int(e["default_effort"]))
     else:
@@ -289,7 +327,7 @@ def reader_cli(boss: str = "") -> tuple[str, str, str]:
 def agent_command(prompt: str, *, max_turns: int, boss: str = "") -> list[str]:
     """The reader's argv: print mode, READ-ONLY tools pre-approved and nothing else askable (dontAsk), no
     MCP servers, no session left behind. Tool access is scoped to the working directory by the CLI. The
-    model and effort are the boss entry's (`boss`, default BOSS_READER).
+    model and effort are the boss entry's (`boss`, default the reader role's default).
     """
     binary, model, effort = reader_cli(boss)
     return [
@@ -315,8 +353,9 @@ async def escalate_agent(
     """One read-only agent run for `purpose`, inside its latch and daily cap. `prompt` should be SHORT (the
     command line is logged): point the reader at a brief file inside `working_dir`. The reply is the run's
     final message; a run that ends without one (turns spent, an error) is not ok. `boss`: the LLMVP boss
-    entry whose model runs it (default BOSS_READER)."""
-    refused = await _admit(effects, purpose, daily_cap)
+    entry whose model runs it (default the mission's reader role)."""
+    boss = boss or role("reader", effects)["model"]
+    refused = await admit(effects, purpose, daily_cap)
     if refused:
         return refused
     t0 = time.time()

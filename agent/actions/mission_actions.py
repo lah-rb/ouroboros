@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from typing import Any
 
-from agent import languages
+from agent import languages, pytest_output
 from agent.flow_facts import flow_role
 from agent.loader import load_prompt_text
 from agent.models import StepInput, StepOutput
@@ -173,6 +173,28 @@ def _apply_fleet_event(effects, mission, event) -> None:
     )
 
 
+def _apply_knobs_event(mission, event) -> None:
+    """A LIVE knob change: {"set": {name: value}} and/or {"unset": [names]}
+    over the mission's config.knobs (persisted by this action's save at the
+    end), then bound so every knob() read in this process sees it. An invalid
+    change touches nothing and is named."""
+    from agent import knobs
+
+    payload = dict(event.payload or {})
+    new = dict(getattr(mission.config, "knobs", None) or {})
+    new.update(payload.get("set") or {})
+    for name in payload.get("unset") or []:
+        new.pop(name, None)
+    try:
+        new = knobs.normalized(new)
+    except knobs.KnobError as e:
+        logger.warning("knobs event REJECTED (nothing changed): %s -- %s", payload, e)
+        return
+    mission.config.knobs = new
+    knobs.bind(new)
+    logger.info("knobs event applied: %s", payload)
+
+
 async def action_handle_events(step_input: StepInput) -> StepOutput:
     """Process user messages, abort/pause signals from the event queue."""
     effects = step_input.effects
@@ -192,6 +214,8 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
     for event in events:
         if event.type == "fleet":
             _apply_fleet_event(effects, mission, event)
+        elif event.type == "knobs":
+            _apply_knobs_event(mission, event)
         elif event.type == "abort":
             abort_requested = True
         elif event.type == "pause":
@@ -2453,6 +2477,27 @@ _SEAM_GATE_MAX_ATTEMPTS = 3
 _SEAM_GATE_MEMO: dict[str, dict[str, Any]] = {}
 
 
+def seam_gate_park_warning(mission: Any) -> str | None:
+    """The park-time warning when the seam gate never ran on a mission whose
+    structural goals hold two or more .py files (§19): the parked artifact
+    ships with zero cross-module checks. None otherwise -- always for a flow
+    set with no structural goals."""
+    runs = _SEAM_GATE_MEMO.get(str(getattr(mission, "id", "")), {}).get("runs", 0)
+    py = {
+        f
+        for g in (getattr(mission, "goals", []) or [])
+        if getattr(g, "type", "") == "structural"
+        for f in (g.associated_files or [])
+        if str(f).endswith(".py")
+    }
+    if runs == 0 and len(py) >= 2:
+        return (
+            f"Seam gate NEVER RAN this mission ({len(py)} structural .py files) — "
+            "the parked artifact ships with zero cross-module checks (OPEN_TASKS §19)"
+        )
+    return None
+
+
 def _seam_gate_memo(mission: Any) -> dict[str, Any]:
     key = str(getattr(mission, "id", "") or id(mission))
     return _SEAM_GATE_MEMO.setdefault(
@@ -3079,15 +3124,6 @@ def _failed_attempts_context(goal: Any) -> list[dict]:
     ]
 
 
-_PYTEST_SPOKE_RE = re.compile(r"(?m)^(FAILED|ERROR) |\b\d+ (passed|failed|errors?)\b")
-
-
-def _pytest_spoke(report: str) -> bool:
-    """True when the output carries a pytest result line — a verdict, as
-    opposed to a shell or interpreter error before any test ran."""
-    return bool(_PYTEST_SPOKE_RE.search(report or ""))
-
-
 def _failure_site(report: str) -> str:
     from agent.actions.pipeline_actions import _failure_signature
 
@@ -3126,10 +3162,12 @@ async def _authored_test_at_landing(
         effects, [{"command": command, "timeout": rec.get("timeout", 30)}]
     )
     report = str(observed.get("report", "") or "")
-    if "(could not be run" in report or not _pytest_spoke(report):
+    (result,) = observed["outcomes"]
+    if observed.get("unrun") or not pytest_output.gave_verdict(result, report):
         # No test result at all (a shell that could not find python, a
-        # missing pytest, a crash before collection) is neither red nor
-        # green: unjudged, and the record keeps its last real result.
+        # missing pytest, a crash before collection, a timeout, no tests, every
+        # test skipped) is neither red nor green: unjudged, and the record
+        # keeps its last real result.
         logger.info(
             "authored test at landing: %s produced no test result for '%s' — "
             "unjudged (%s)",
@@ -3335,8 +3373,6 @@ async def _sweep_after_file_ops(
         rt = getattr(goal, "repair_tests", None) or {}
         if rt.get("command") and effects is not None:
             if rt.get("collect_ok", True) and rt.get("test_files"):
-                from agent.actions.pipeline_actions import _parse_pytest_output
-
                 collect_cmd = "python -m pytest --collect-only -q " + " ".join(
                     rt["test_files"]
                 )
@@ -3349,7 +3385,11 @@ async def _sweep_after_file_ops(
                     cout = (getattr(cres, "stdout", "") or "") + (
                         getattr(cres, "stderr", "") or ""
                     )
-                    _n, collect_ok_now = _parse_pytest_output(cout)
+                    # A timeout or a status that is not pytest's is no
+                    # verdict: it does not block.
+                    collect_ok_now = not pytest_output.collection_broken(
+                        pytest_output.outcome_of(cres), cout
+                    )
                 except Exception:
                     collect_ok_now = True  # infra miss → don't block
                 if not collect_ok_now:
@@ -5819,7 +5859,7 @@ async def action_run_test_suite_gate(step_input: StepInput) -> StepOutput:
 
     Context: mission (required). Publishes: mission.
     """
-    from agent.actions.pipeline_actions import _parse_pytest_output, derive_repair_tests
+    from agent.actions.pipeline_actions import derive_repair_tests
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -5902,7 +5942,9 @@ async def action_run_test_suite_gate(step_input: StepInput) -> StepOutput:
                 cout = (getattr(cres, "stdout", "") or "") + (
                     getattr(cres, "stderr", "") or ""
                 )
-                _n, ok = _parse_pytest_output(cout)
+                ok = not pytest_output.collection_broken(
+                    pytest_output.outcome_of(cres), cout
+                )
                 collect_ok_now = collect_ok_now and ok
         except Exception:
             collect_ok_now = False
@@ -5925,7 +5967,10 @@ async def action_run_test_suite_gate(step_input: StepInput) -> StepOutput:
         except Exception as e:  # noqa: BLE001
             logger.warning("Test gate: suite run failed (%s) — standing down", e)
             return _pass(f"suite run errored ({type(e).__name__}) — standing down")
-        nodes, collect_ok = _parse_pytest_output(out)
+        nodes = pytest_output.failed_nodes(out)
+        collect_ok = not pytest_output.collection_broken(
+            pytest_output.outcome_of(res), out
+        )
         if not collect_ok and not nodes:
             # Post-hoc collection break with a clean baseline → a fix broke
             # imports; harvest it as a fix goal like any other failure

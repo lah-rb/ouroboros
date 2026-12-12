@@ -151,7 +151,7 @@ def hints(working_dir: str, key: str) -> list[FigtextHint]:
 # ── The structured ask ────────────────────────────────────────────────
 
 # LLMVP's GraphQL endpoint, not the optional OpenAI shim.
-LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008").rstrip("/")
+LLMVP_URL = llmvp_wire.llmvp_base()
 VISION_URL = f"{LLMVP_URL}/graphql"
 
 # No bare count appears anywhere in this prompt. A number the task can

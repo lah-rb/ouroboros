@@ -266,3 +266,13 @@ def test_module_fix_placement_set_for_scope_langs_only():
     assert L.module_fix_placement_for_path("a.rs") is None
     assert L.module_fix_placement_for_path("a.rb") is None
     assert L.module_fix_placement_for_path("a.unknownext") is None
+
+
+def test_ext_of_and_is_data_path_read_the_last_dot_of_the_path():
+    assert L.ext_of("src/Game.PY") == "py"
+    assert L.ext_of("Makefile") == "" and L.ext_of("") == ""
+    # the whole string's last dot, as the pipeline always compared it
+    assert L.ext_of(".env") == "env"
+    assert L.ext_of("a.d/Makefile") == "d/makefile"
+    assert L.is_data_path("data/world.JSON") and L.is_data_path("cfg/x.yml")
+    assert not L.is_data_path("main.py") and not L.is_data_path("README")

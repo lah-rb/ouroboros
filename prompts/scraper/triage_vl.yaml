@@ -1,0 +1,29 @@
+# Prompt text: scraper/triage_vl
+#
+# The page-one vision topic screen (FIT / TYPE / TECHNIQUE / REASON).
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: scraper/triage_vl
+content: |2-
+  You are doing a quick TOPIC screen of scientific papers before they are processed for a research corpus. This is what the corpus collects, in its curator's words:
+
+  <charter>
+  {charter}
+  </charter>
+
+  The image is the FIRST PAGE of one paper, in any language. This is NOT the acceptance decision: a curator reads every paper that passes in full and judges its data then. So ignore the charter's requirements about measured spectra, tables and evidence -- one page cannot show them. Judge only whether the paper's TOPIC is reasonably close to what the corpus collects: its techniques, its kinds of material, or the foundations it names. A paper on such a subject is on topic whether it is experimental, computational, theoretical, a review, a method or a software paper, and whether or not this page shows data.
+
+  If the page carries no paper content -- a cover, a copyright or legal notice, a table of contents -- the topic cannot be judged: FIT unclear.
+
+  FIT yes: plausibly on topic.
+  FIT no: clearly about something else -- another field, or a subject none of the charter's techniques, materials or foundations touch.
+  FIT unclear: you cannot tell from this page.
+
+  Also name the LANGUAGE the paper is written in: the language of its title and body text, not of a second-language abstract, a bilingual journal header or quoted titles.
+
+  Answer in exactly five lines:
+  FIT: yes | no | unclear
+  TYPE: research | review | unclear
+  TECHNIQUE: raman | ftir | libs | xrd | reflectance | xrf | other | none
+  LANGUAGE: one English word, e.g. english, spanish, greek, chinese
+  REASON: one sentence

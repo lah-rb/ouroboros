@@ -10,6 +10,7 @@ import pytest
 
 from agent import identity as I
 from agent.acquisition_routes import pending_new_leads
+from agent.actions import curate_doc as cd
 
 TITLE = (
     "Raman spectroscopy of calcite and aragonite polymorphs in marine bivalve shells"
@@ -114,7 +115,8 @@ def test_surnames():
 
 def test_wrong_document_rows():
     rec = {**REC, "review_status": "accepted", "pack_status": "packed", "dataset_path": "databank/dataset/x.json",
-           "identity_bad_sources": ["https://old.example/a.pdf"], "pdf_path": "pdfs/x.pdf", "access_status": "oa_pdf"}  # fmt: skip
+           "identity_bad_sources": ["https://old.example/a.pdf"], "pdf_path": "pdfs/x.pdf", "access_status": "oa_pdf",
+           "http_status": 403, "http_content_type": "text/html"}  # fmt: skip
     result = {
         "verdict": I.WRONG_DOCUMENT,
         "signals": {"title_coverage": 0.0},
@@ -130,6 +132,9 @@ def test_wrong_document_rows():
     assert "review_status" not in papers and "pack_status" not in papers
     assert papers["identity"]["prior"]["review_status"] == "accepted"
     assert papers["title"] == TITLE, "a full row: the record plus the changes"
+    # back to acquisition with no failed fetch to describe: an earlier fetch's
+    # 403 must not file the paper as a hard wall (never retried)
+    assert papers["http_status"] is None and papers["http_content_type"] == ""
 
 
 def test_quarantine_moves_every_derived_artifact(tmp_path):
@@ -355,7 +360,7 @@ async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
     async def fake_select(effects, databank, budget):
         if routed:
             return "", ""
-        ca._CURATE_CLAIMS.add("p")
+        cd.CURATE_CLAIMS.add("p")
         return "p", "doc"
 
     async def fake_review(effects, key, doc, rec=None):
@@ -378,7 +383,7 @@ async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
     assert not (await read_databank(fx))["p"].get(
         "review_status"
     ), "nothing about the paper is booked"
-    assert "p" not in ca._CURATE_CLAIMS
+    assert "p" not in cd.CURATE_CLAIMS
     _clear_state()
 
 

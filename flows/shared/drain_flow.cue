@@ -8,6 +8,8 @@
 //   _summary  the context key the action publishes and the flow returns
 //   _what     the drain step's description
 //   _done     the done step's description
+// A balanced lane (lane.balanced) also returns `work_units`, the summary's
+// own `work_units` field: the round's work in the balancer's unit.
 
 package ouroboros
 
@@ -19,7 +21,11 @@ _drain_flow: {
 
 	version:      1
 	context_tier: "session_task"
+	lane:         #Lane
 	returns: (_summary): {type: "dict", from: "context.\(_summary)", optional: true}
+	if lane.balanced {
+		returns: work_units: {type: "int", from: "context.\(_summary).work_units", optional: true}
+	}
 
 	input: {
 		required: ["working_directory"]

@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime as dt
+import json
 import os
 import signal
 import subprocess
@@ -56,6 +57,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from agent.effects.inference import MODELS_QUERY, SWAP_MODEL_MUTATION  # noqa: E402
+from agent.persistence.manager import mission_path  # noqa: E402
 from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 WORKDIR = str(DEFAULT_CORPUS)
@@ -71,18 +74,9 @@ MAC_REVIEW_MODEL = "qwen3-next-80b-a3-batched"
 MAC_MUSE_MODEL = "muse-glimmer-30b-mac"
 PY = str(REPO / ".venv" / "bin" / "python")
 
-#: The mission's runtime knobs, set on every start this tool makes (lane counts
-#: are the fleet block's, not the environment's).
-COMMON_ENV = {
-    "OUROBOROS_FIGTEXT_FIGS": "12",
-    "OUROBOROS_CURATE_PAPERS": "1",
-    "OUROBOROS_SCRAPER_OVERLAP_PDFS": "4",
-    "OUROBOROS_CURATE_SEAT_TOKENS": "131072",
-    # Recovery tier 0 tries 12 records' new leads per round, not 6 (operator,
-    # 2026-10-09): 428 BenchChem leads at 6/round (and a 300 s pause after a
-    # round that recovers nothing) ran ~24 records/h, ~18 h for the batch.
-    "OUROBOROS_OA_NEW_LOCATIONS": "12",
-}
+#: The mission config the corpus runs (its `knobs:` block holds the run's
+#: knobs: agent/knobs.py).
+MISSION_CONFIG = "spectra_scrape"
 
 #: The box's model in each profile.
 PROFILES = {
@@ -110,14 +104,6 @@ def host(name: str) -> str:
     return fleet_tool.host_endpoint(WORKDIR, name, {"box": BOX, "mac": MAC}[name])
 
 
-#: swapModel, the name and drain as variables (never interpolated into the document).
-SWAP_MUTATION = """
-mutation($name: String!, $drainS: Float!) {
-  swapModel(name: $name, drainS: $drainS) { ok name previous rolledBack error }
-}
-"""
-
-
 def gql(
     query: str, timeout: float = 600, endpoint: str = "", variables: dict | None = None
 ) -> dict:
@@ -128,9 +114,7 @@ def gql(
 
 
 def box_active(endpoint: str = "") -> str:
-    models = gql("{ models { name state } }", timeout=30, endpoint=endpoint)["data"][
-        "models"
-    ]
+    models = gql(MODELS_QUERY, timeout=30, endpoint=endpoint)["data"]["models"]
     return next((m["name"] for m in models if m["state"] == "active"), "")
 
 
@@ -223,7 +207,7 @@ def swap_mac(model: str) -> bool:
         log(f"Mac swapModel -> {model}")
         try:
             res = gql(
-                SWAP_MUTATION,
+                SWAP_MODEL_MUTATION,
                 timeout=1800,
                 endpoint=mac,
                 variables={"name": model, "drainS": 600},
@@ -290,11 +274,21 @@ def open_workspace_tools() -> list[int]:
     )
 
 
+def mission_status() -> str:
+    """The mission's status, from its state file (mission.json, the read path);
+    "" when it cannot be read."""
+    try:
+        with open(mission_path(WORKDIR), encoding="utf-8") as fh:
+            return str(json.load(fh).get("status") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def stop_mission() -> None:
     log("pausing the mission")
     mission("pause")
     for _ in range(40):
-        if "Status: paused" in mission("status"):
+        if mission_status() == "paused":
             break
         time.sleep(15)
     for pid in loop_pids():
@@ -328,10 +322,20 @@ def local_lane_names() -> list[str]:
     return sorted({ln.name for ln in plan.lanes if ln.host == fleet_tool.F.LOCAL})
 
 
+def mission_knob_env() -> dict[str, str]:
+    """The mission config's knobs as environment variables, for every start this
+    tool makes: a mission created before its config carried them runs them
+    too (the mission's own config.knobs, when set, wins over the environment)."""
+    from agent.knobs import env_values
+    from agent.mission_config import load_mission_config
+
+    return env_values(load_mission_config(MISSION_CONFIG).knobs)
+
+
 def start_mission(profile: str, *, quiet_local: bool = False) -> str:
     from agent.scheduler.fleet import disabled_lanes
 
-    env = {**os.environ, **COMMON_ENV}
+    env = {**os.environ, **mission_knob_env()}
     # Lanes are the fleet's (and its balancer's) to decide; a disable here
     # would silently veto what the fleet assigns (local translate, box OCR;
     # 2026-10-08). Only the operator's own shell value passes: the emergency
@@ -482,7 +486,9 @@ def swap_box(model: str) -> bool:
         # drainS 600: a gemma/muse vision read can decode for ~7 minutes; a
         # swap that outlives its drain is REFUSED (nothing torn down) rather
         # than torn down under the live decode, which SIGSEGV'd the box.
-        res = gql(SWAP_MUTATION, timeout=1200, variables={"name": model, "drainS": 600})
+        res = gql(
+            SWAP_MODEL_MUTATION, timeout=1200, variables={"name": model, "drainS": 600}
+        )
     except Exception as e:  # noqa: BLE001
         log(f"swap request failed: {e}")
         return False

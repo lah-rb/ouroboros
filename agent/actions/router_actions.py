@@ -23,11 +23,11 @@ import logging
 
 from agent.actions.oracle_actions import ROUTER_DEFAULT, TASK_PROFILES
 from agent.flow_sets import ROUTABLE_FLOW_SETS
+from agent.persistence.manager import output_path
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
-from agent.effects.protocol import command_output
 from agent.session_injections import queue as queue_injection
-from agent.session_loop import correction, observe, tool_budget
+from agent.session_loop import correction, observe, run_tool, tool_budget, used
 from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
@@ -43,16 +43,6 @@ logger = logging.getLogger(__name__)
 SYSTEM_PROMPT = load_prompt_text("personas/router")
 
 CONCLUDE_ROUTE_PROMPT = load_prompt_text("classify/conclude_route")
-
-
-async def _session_used(step_input: StepInput) -> int:
-    """What the router session holds — the "used" side of the
-    whole-if-it-fits rule (agent/context_fit.py)."""
-    from agent.context_fit import session_used
-
-    return await session_used(
-        step_input.effects, str(step_input.context.get("router_session_id", ""))
-    )
 
 
 def _correction(step_input: StepInput, msg: str) -> StepOutput:
@@ -110,7 +100,7 @@ async def action_open_router_session(step_input: StepInput) -> StepOutput:
             effects,
             objective,
             used=estimate_tokens(SYSTEM_PROMPT),
-            save_path=f".agent/outputs/router-{session_id}-objective.txt",
+            save_path=output_path(f"router-{session_id}-objective.txt"),
             label="the objective",
         ),
         "",
@@ -142,7 +132,7 @@ async def action_router_read(step_input: StepInput) -> StepOutput:
 
     ref = str(step_input.context.get("router_choice_arg", "") or "").strip()
     view, error = await read_file_view(
-        step_input.effects, ref, used=await _session_used(step_input)
+        step_input.effects, ref, used=await used(step_input, "router_session_id")
     )
     if error:
         return _correction(step_input, error)
@@ -154,28 +144,20 @@ async def action_router_run(step_input: StepInput) -> StepOutput:
     inject exit code + output. Read-only by discipline (the menu offers no
     write); a destructive command is on the model, but the router is prompted
     to scout, not mutate."""
-    effects = step_input.effects
     cmd = str(step_input.context.get("router_choice_arg", "") or "").strip()
     if not cmd:
         return _correction(step_input, "run_command needs a command argument.")
-    try:
-        res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=30)
-    except Exception as e:  # noqa: BLE001
-        return _correction(step_input, f"command failed to run: {e}")
-    out = command_output(res)
-    rc = getattr(res, "return_code", None)
-    from agent.context_fit import output_view
-
     sid = str(step_input.context.get("router_session_id", "") or "session")
     turn = int(step_input.context.get("router_turn", 0) or 0)
-    shown = await output_view(
+    text, _rc, error = await run_tool(
         step_input.effects,
-        out.strip(),
-        used=await _session_used(step_input),
-        save_path=f".agent/outputs/router-{sid}-{turn}-run.txt",
-        label="the command output",
+        cmd,
+        used=await used(step_input, "router_session_id"),
+        save_path=output_path(f"router-{sid}-{turn}-run.txt"),
     )
-    return _observe(step_input, f"Observation:\n$ {cmd}\n[exit {rc}]\n{shown}")
+    if error:
+        return _correction(step_input, error)
+    return _observe(step_input, text)
 
 
 async def action_conclude_route(step_input: StepInput) -> StepOutput:

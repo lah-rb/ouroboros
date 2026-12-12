@@ -6,7 +6,7 @@
 // 262k seat that is rarely loaded (the 2026-10-11 pile: 51 documents, waiting
 // forever, cut that night by hand-run Sonnet agents). This lane is that
 // review: one boss-model call (the code_core escalation path) plans a
-// per-unit keep / dataset / cut, and tools/chapter_cut.py applies it --
+// per-unit keep / dataset / cut, and agent/chapter_cut.py applies it --
 // original and provenance kept, cut figures moved aside, data staged. The
 // curator then reviews the reduced document.
 //

@@ -29,8 +29,9 @@ figtext_drain: #FlowDefinition & _drain_flow & {
 		"""
 
 	lane: {
-		drain: "figtext"
-		pool:  "vision"
+		drain:    "figtext"
+		pool:     "vision"
+		balanced: true
 	}
 
 	_action:  "figtext_drain_batch"

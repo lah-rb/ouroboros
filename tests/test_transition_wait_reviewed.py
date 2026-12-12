@@ -46,3 +46,19 @@ def test_reviewed_reads_verdicts_parks_and_pending(tmp_path, monkeypatch):
         "c": "",
         "z": "missing",
     }
+
+
+def test_the_pause_is_read_from_the_mission_state_not_the_status_printout(
+    tmp_path, monkeypatch
+):
+    import json as _j
+    from pathlib import Path
+
+    from agent.persistence.manager import mission_path
+
+    monkeypatch.setattr(t, "WORKDIR", str(tmp_path))
+    assert t.mission_status() == ""  # no state file yet
+    path = Path(mission_path(str(tmp_path)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_j.dumps({"id": "m", "status": "paused"}))
+    assert t.mission_status() == "paused"

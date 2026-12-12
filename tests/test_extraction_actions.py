@@ -28,6 +28,7 @@ from agent.actions.extraction_actions import (
     action_reopen_extraction_goal,
 )
 from agent.effects.mock import MockEffects
+from agent.roles import ROLE_DEFAULTS
 from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
@@ -219,6 +220,7 @@ async def test_batch_below_threshold_retries_then_fails():
     bank = await read_databank(fx)
     assert bank["shaky"]["extraction_status"] == "extract_failed"
     assert "below quality threshold" in bank["shaky"]["failure_reason"]
+    assert bank["shaky"]["failure_gate"] == "rates"
 
 
 @pytest.mark.asyncio
@@ -241,8 +243,10 @@ async def test_batch_tool_error_and_missing_report():
     bank = await read_databank(fx)
     assert bank["a"]["extraction_status"] == "needs_reextract"
     assert "MLXError" in bank["a"]["failure_reason"]
+    assert bank["a"]["failure_gate"] == "error"
     assert bank["b"]["extraction_status"] == "needs_reextract"
     assert "no report" in bank["b"]["failure_reason"]
+    assert bank["b"]["failure_gate"] == "no_report"
 
 
 # ── gate ──────────────────────────────────────────────────────────────
@@ -305,6 +309,7 @@ async def test_batch_degenerate_decode_fails_despite_clean_rates():
     # And the reason must name THIS gate, not the two rates it passed.
     assert "degenerate decode" in rec["failure_reason"]
     assert "1598" in rec["failure_reason"]
+    assert rec["failure_gate"] == "degenerate"
     assert rec["extraction_quality"]["max_repeat_words"] == 1598
 
 
@@ -404,6 +409,7 @@ async def test_batch_zero_verified_pages_never_passes():
     assert rec["extraction_status"] != "extracted", "must never pass the gate"
     # And the reason must name the real cause, not the two rates it passed.
     assert "no verifiable text layer" in (rec.get("failure_reason") or "")
+    assert rec["failure_gate"] == "no_text_layer"
 
 
 # ── truncated acquisition ─────────────────────────────────────────────
@@ -467,6 +473,7 @@ async def test_batch_rejects_a_faithful_extraction_of_a_fragment():
     assert rec["extraction_status"] == "extract_failed", "must not retry a fragment"
     assert "truncated acquisition" in rec["failure_reason"]
     assert "pp. 37-41" in rec["failure_reason"]
+    assert rec["failure_gate"] == "truncated"
 
 
 @pytest.mark.asyncio
@@ -1288,7 +1295,7 @@ def test_no_ocr_domain_leaves_the_argv_byte_identical():
         "--databank-dir",
         argv[7],
         "--vl-backend",
-        ea._VL_BACKEND,
+        ROLE_DEFAULTS["vl_ocr"]["backend"],
         "--page-range",
         argv[11],
     ]
@@ -1359,6 +1366,8 @@ async def test_a_missing_pdf_goes_back_to_acquisition_not_into_review(tmp_path):
     assert "missing" in rec["failure_reason"] and "acquisition" in rec["failure_reason"]
     assert rec["pdf_path"] == "" and rec["access_status"] == "oa_unresolved"
     assert rec["pdf_missing"]["path"].endswith("gone.pdf")
+    # no failed fetch to describe: the paper is not filed as any fetch bucket
+    assert rec["http_status"] is None and rec["http_content_type"] == ""
     assert (
         rec["oa_attempted"] == []
     )  # a lost copy is not a failed source: the resolver re-arms it

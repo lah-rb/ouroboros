@@ -14,7 +14,7 @@ import types
 
 import pytest
 
-from agent.actions.curation_actions import _estimate_doc_tokens
+from agent.actions.curate_doc import estimate_doc_tokens
 from agent.actions.translation_actions import (
     _MIN_OUT_TOKENS,
     _TRANSLATE_OUT_MARGIN,
@@ -85,7 +85,7 @@ async def test_budget_is_margin_times_the_lane_count_and_ceiling_the_seat_room()
     lane = ChildEffects(_Counting(), "translate_r1", inference_domain="curate_remote")
     ((budget, ceiling),) = await span_budgets(lane, ["x" * 40], "German")
     assert budget == max(_MIN_OUT_TOKENS, int(10 * _TRANSLATE_OUT_MARGIN))
-    overhead = _estimate_doc_tokens(_render_translate_prompt("", "German"))
+    overhead = estimate_doc_tokens(_render_translate_prompt("", "German"))
     assert ceiling == 65536 - 10 - overhead - _WINDOW_SAFETY_TOKENS
 
 
@@ -97,5 +97,5 @@ async def test_the_fallback_estimate_is_script_aware():
 
     cjk = "試料は二十五度で測定した。" * 400  # 5,200 chars of dense CJK
     ((budget, _ceiling),) = await span_budgets(_Silent(), [cjk], "Japanese")
-    assert budget == int(_estimate_doc_tokens(cjk) * _TRANSLATE_OUT_MARGIN)
+    assert budget == int(estimate_doc_tokens(cjk) * _TRANSLATE_OUT_MARGIN)
     assert budget > len(cjk) // 2  # what the old fallback offered

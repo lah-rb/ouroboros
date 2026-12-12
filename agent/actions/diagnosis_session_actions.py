@@ -35,9 +35,10 @@ import logging
 import re
 from typing import Any
 
-from agent import languages
+from agent import languages, pytest_output
 from agent.flow_facts import flow_role
 from agent.models import StepInput, StepOutput
+from agent.persistence.manager import output_path
 from agent.effects.protocol import command_output
 from agent.formatters import has_findings
 from agent.loader import load_prompt_text
@@ -155,9 +156,6 @@ CONCLUDE_PROMPT = load_prompt_text("diagnose/conclude")
 SCAN_PROMPT = load_prompt_text("diagnose/systemic_scan")
 
 
-_FAILED_NODE_RE = re.compile(r"(?m)^(?:FAILED|ERROR) (\S+?\.py)::(\S+)")
-
-
 async def _failing_test_block(effects, error_output: str) -> str:
     """Extract the body of every failing test named in a pytest transcript,
     so the diagnose seed shows how the code under test is actually called.
@@ -166,10 +164,10 @@ async def _failing_test_block(effects, error_output: str) -> str:
     if effects is None or not error_output:
         return ""
     seen: list[tuple[str, str]] = []
-    for path, node in _FAILED_NODE_RE.findall(error_output):
-        key = (path, node)
-        if key not in seen:
-            seen.append(key)
+    for failed in pytest_output.failed_nodes(error_output):
+        path, _, node = failed.partition("::")
+        if node and path.endswith(".py") and (path, node) not in seen:
+            seen.append((path, node))
     if not seen:
         return ""
 
@@ -384,8 +382,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             listing = await effects.list_directory(".", recursive=True)
             for entry in getattr(listing, "entries", []) or []:
                 p = getattr(entry, "path", "")
-                ext = p.rsplit(".", 1)[-1].lower() if "." in p else ""
-                if languages.is_data(ext) and not getattr(entry, "is_dir", False):
+                if languages.is_data_path(p) and not getattr(entry, "is_dir", False):
                     data_file_names.append(p)
         except Exception:  # noqa: BLE001 - enumeration is best-effort
             pass
@@ -650,7 +647,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             effects,
             error_output,
             used=rest_tok,
-            save_path=f".agent/outputs/diagnose-{session_id}-transcript.txt",
+            save_path=output_path(f"diagnose-{session_id}-transcript.txt"),
             label="the transcript",
             how="trace",
         )
@@ -855,8 +852,7 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
         # a bare code path still gets the file:symbol correction.
         from agent import languages
 
-        ext = symbol_ref.rsplit(".", 1)[-1].lower() if "." in symbol_ref else ""
-        if languages.is_data(ext):
+        if languages.is_data_path(symbol_ref):
             try:
                 fc = await effects.read_file(symbol_ref)
             except Exception:  # noqa: BLE001 - fall through to the correction
@@ -887,8 +883,7 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
     # `world.json:` or a missing leading slash are accepted).
     from agent import languages as _languages
 
-    _ext = file_part.rsplit(".", 1)[-1].lower() if "." in file_part else ""
-    if file_part and _languages.is_data(_ext):
+    if file_part and _languages.is_data_path(file_part):
         pointer = (
             symbol_part
             if symbol_part.startswith("/") or not symbol_part
@@ -1213,7 +1208,6 @@ _FAILING_RE = re.compile(
 )
 _NOT_PASSING_RE = re.compile(_NOT_PASSING, re.I)
 _PASSING_RE = re.compile(r"\bpass(?:es|ed|ing)?\b|\bgreen\b", re.I)
-_PASSED_RE = re.compile(r"\b\d+ passed\b")
 
 
 def _cited_failing_tests(text: str) -> list[str]:
@@ -1331,7 +1325,11 @@ async def _refute_cited_tests(effects: Any, text: str) -> list[tuple[str, str]]:
             logger.info("conclude: `%s` unjudged — it could not be run", target)
             continue
         out = command_output(res).strip()
-        if getattr(res, "return_code", 1) == 0 and _PASSED_RE.search(out):
+        # Exit 0 is also every test skipped: a pass needs a passed test.
+        if (
+            pytest_output.outcome_of(res) is pytest_output.Outcome.PASSED
+            and pytest_output.summary_counts(out).get("passed", 0) > 0
+        ):
             refuted.append((name, f"`{name}` passes when run:\n$ {cmd}\n{out}"))
         # red, or nothing ran: the premise holds or cannot be judged
     return refuted
@@ -2402,7 +2400,8 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
             if (
                 getattr(n, "source_flow", "") == "regression_sweep_next"
                 and note_tag in (getattr(n, "tags", None) or [])
-                and "stderr=" in str(getattr(n, "content", ""))
+                # the sweep's reopen note (its "resolved" note is "general")
+                and getattr(n, "category", "") == "failure_analysis"
             ):
                 last_failure = str(n.content)
                 break
@@ -2613,8 +2612,7 @@ async def _input_data_files(effects, transients: list[str]) -> list[str]:
             continue
         if any(part in _SKIP_DIRS or part.startswith(".") for part in path.split("/")):
             continue
-        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-        if languages.is_data(ext) and path not in transient_set:
+        if languages.is_data_path(name) and path not in transient_set:
             out.append(path)
     return sorted(out)
 

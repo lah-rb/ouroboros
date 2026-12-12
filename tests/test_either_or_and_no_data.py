@@ -18,8 +18,6 @@ import pytest
 from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import (
     _CURATE_BOOKED,
-    _CURATE_CLAIMS,
-    _CURATE_DOC_CACHE,
     _WINDOW_REPAIR_DECLINED,
     ambiguity_fields,
     grade_either_or,
@@ -27,6 +25,7 @@ from agent.actions.curation_actions import (
     missed_windows_owed,
     resolve_ambiguous_values,
 )
+from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE
 from agent.actions.pack_windows import bibliography_windows, window_sections
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
@@ -39,9 +38,9 @@ def _clean(monkeypatch):
     monkeypatch.setenv("OUROBOROS_PACK_WINDOW_TOKENS", "20")
     monkeypatch.setenv("OUROBOROS_PACK_WINDOW_CAP", "60")
     sets = (
-        _CURATE_CLAIMS,
+        CURATE_CLAIMS,
         _CURATE_BOOKED,
-        _CURATE_DOC_CACHE,
+        DOC_SIZE_CACHE,
         _WINDOW_REPAIR_DECLINED,
         ca._AMBIGUITY_DECLINED,
     )

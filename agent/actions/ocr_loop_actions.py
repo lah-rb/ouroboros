@@ -35,16 +35,17 @@ import collections
 import functools
 import json
 import logging
-import os
 import shutil
 import time
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from agent import ocr_loops as O
+from agent.knobs import knob
+from agent.roles import role
 from agent.actions.drain_lane import outcomes_out, workspace_root
+from agent.effects.inference import VISION_MUTATION, graphql_sync
 from agent.fsio import atomic_write_text
 from agent.databank import (
     CHAPTER_CUT_DIR,
@@ -54,6 +55,7 @@ from agent.databank import (
     read_databank,
     source_md_rel,
 )
+from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
@@ -66,21 +68,14 @@ GROUPS = (
     "packed",
     "denied_other",
 )
+#: The reader's endpoint when neither its role nor the fleet names one.
 DEFAULT_ENDPOINT = "http://192.168.1.76:8008/graphql"
-MODEL = os.environ.get("OUROBOROS_OCR_BACKUP_MODEL", "ovis-ocr2-3060")
 #: OvisOCR2's official whole-page prompt (dev/ocr_backup_bench/ovis_prompt.txt), leading newline included.
-PROMPT = (
-    "\nExtract all readable content from the image in natural human reading order and output the result "
-    "as a single Markdown document. For charts or images, represent them using an HTML image tag: "
-    '<img src="images/bbox_{left}_{top}_{right}_{bottom}.jpg" />, where left, top, right, bottom are '
-    "bounding box coordinates scaled to [0, 1000). Format formulas as LaTeX. Format tables as HTML: "
-    "<table>...</table>. Transcribe all other text as standard Markdown. Preserve the original text "
-    "without translation or paraphrasing."
-)
+PROMPT = load_prompt_text("scraper/ocr_read")
 DPI = 160
 JUDGE_PURPOSE = "ocr_loop_judge"
-JUDGE_DAILY_CAP = int(os.environ.get("OUROBOROS_OCR_LOOP_JUDGE_DAILY_CAP", "400"))
-LANE_ON = os.environ.get("OUROBOROS_OCR_LOOP_REPAIR", "1") != "0"
+# The knobs (agent/knobs.py): OUROBOROS_OCR_LOOP_REPAIR (the lane's switch),
+# OUROBOROS_OCR_LOOP_JUDGE_DAILY_CAP (the judge's escalations a day).
 STAGE_DIR = Path(".agent") / "ocr_loop_judge"
 BACKUP_ROOT = Path("databank") / "_ocr_loop_repair"
 #: A document whose backup read failed (the box down, the reader not loadable) is tried again after this.
@@ -111,39 +106,46 @@ def is_translated(root: Path, key: str, rec: dict) -> bool:
 
 
 def reader_endpoint(effects: Any = None) -> str:
-    """OUROBOROS_OCR_BACKUP_ENDPOINT, else the fleet's `box` host, else the box's address."""
-    configured = os.environ.get("OUROBOROS_OCR_BACKUP_ENDPOINT", "")
-    if configured:
-        return configured
+    """The backup reader's GraphQL endpoint (the ocr_loop_reader role, agent/roles.py): the role's
+    `endpoint` when set, else its host's in the fleet, else DEFAULT_ENDPOINT."""
+    spec = role("ocr_loop_reader", effects)
+    if spec["endpoint"]:
+        return str(spec["endpoint"])
     fleet = getattr(effects, "_fleet", None) or {}
-    box = (
-        ((fleet.get("hosts") or {}).get("box") or {}) if isinstance(fleet, dict) else {}
+    host = (
+        ((fleet.get("hosts") or {}).get(spec["host"]) or {})
+        if isinstance(fleet, dict)
+        else {}
     )
-    return str(box.get("endpoint") or DEFAULT_ENDPOINT)
+    return str(host.get("endpoint") or DEFAULT_ENDPOINT)
+
+
+def reader_model(effects: Any = None) -> str:
+    """The backup reader's model on that endpoint (the ocr_loop_reader role)."""
+    return str(role("ocr_loop_reader", effects)["model"])
 
 
 def _gql(endpoint: str, query: str, variables: dict, timeout: float = 900) -> dict:
-    req = urllib.request.Request(endpoint, data=json.dumps({"query": query, "variables": variables}).encode(),
-                                 headers={"content-type": "application/json"})  # fmt: skip
-    with urllib.request.urlopen(req, timeout=timeout) as fh:
-        d = json.loads(fh.read())
+    """One request to the backup reader's server (graphql_sync); its data, or a RuntimeError with the
+    errors."""
+    d = graphql_sync(endpoint, query, variables, timeout)
     if d.get("errors"):
         # cut: graphql-core echoes the whole request value (the page's base64)
         raise RuntimeError(str(d["errors"])[:300])
     return d.get("data") or {}
 
 
-def ensure_reader(endpoint: str) -> None:
+def ensure_reader(endpoint: str, model: str) -> None:
     """A secondary is COLD after every server restart: knock on loadModel (a no-op once it is resident)."""
     res = _gql(
         endpoint,
         "mutation($n:String!){ loadModel(name:$n){ ok detail } }",
-        {"n": MODEL},
+        {"n": model},
         300,
     )
     res = res.get("loadModel") or {}
     if not res.get("ok"):
-        raise RuntimeError(f"loadModel({MODEL}) refused: {res.get('detail')}")
+        raise RuntimeError(f"loadModel({model}) refused: {res.get('detail')}")
 
 
 #: The re-read's EFFORT (0-100, the effort line), declared by the caller (D1,
@@ -153,13 +155,12 @@ def ensure_reader(endpoint: str) -> None:
 READ_EFFORT = 0
 
 
-def read_page(endpoint: str, png: bytes) -> str:
-    q = "mutation V($r: VisionCompletionRequest!) { visionCompletion(request: $r) { text visionModel } }"
+def read_page(endpoint: str, png: bytes, model: str) -> str:
     r = {"prompt": PROMPT, "images": [{"url": "data:image/png;base64," + base64.b64encode(png).decode()}],
-         "model": MODEL, "maxTokens": 16000, "temperature": 0.0, "effort": READ_EFFORT}  # fmt: skip
-    out = _gql(endpoint, q, {"r": r})["visionCompletion"]
-    if out.get("visionModel") and out["visionModel"] != MODEL:
-        raise RuntimeError(f"served by {out['visionModel']!r}, not {MODEL!r}")
+         "model": model, "maxTokens": 16000, "temperature": 0.0, "effort": READ_EFFORT}  # fmt: skip
+    out = _gql(endpoint, VISION_MUTATION, {"request": r})["visionCompletion"]
+    if out.get("visionModel") and out["visionModel"] != model:
+        raise RuntimeError(f"served by {out['visionModel']!r}, not {model!r}")
     return out.get("text") or ""
 
 
@@ -368,6 +369,7 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
 
     root = workspace_root(effects)
     endpoint = endpoint or reader_endpoint(effects)
+    model = reader_model(effects)
     now = datetime.now(timezone.utc).isoformat()
     rel = source_md_rel(rec, key)
     md_path = root / rel
@@ -421,7 +423,7 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
     reads: dict[int, str] = {}
     for j in sorted(pngs):
         try:
-            reads[j] = await asyncio.to_thread(read_page, endpoint, pngs[j])
+            reads[j] = await asyncio.to_thread(read_page, endpoint, pngs[j], model)
         except (
             Exception
         ) as e:  # noqa: BLE001 -- the reader, not the document: still held
@@ -458,7 +460,7 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
         (stage / "repair.md").write_text(O.repair_brief(splices), encoding="utf-8")
         (stage / "BRIEF.md").write_text(O.JUDGE_BRIEF, encoding="utf-8")
         esc = await escalate_agent(effects, "Follow BRIEF.md in this directory.", purpose=JUDGE_PURPOSE,
-                                   daily_cap=JUDGE_DAILY_CAP, working_dir=str(stage), max_turns=12,
+                                   daily_cap=knob("OUROBOROS_OCR_LOOP_JUDGE_DAILY_CAP"), working_dir=str(stage), max_turns=12,
                                    timeout_s=900)  # fmt: skip
         if not esc.ok:
             out.update(outcome="judge_unavailable", reason=(esc.error or esc.skipped or "")[:200],
@@ -522,29 +524,26 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
     backup_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(md_path, backup_dir / md_path.name)
     atomic_write_text(str(md_path), new_md)
-    released = {"status": "released", "pages": marked, "repairs": summary, "at": now, "reader": MODEL,
+    released = {"status": "released", "pages": marked, "repairs": summary, "at": now, "reader": reader_model(effects),
                 "backup": str(backup_dir.relative_to(root)), **(provenance or {})}  # fmt: skip
     if prev := (rec.get("ocr_loops") or {}).get("previous"):
         # a document held AGAIN (a defect a released repair missed) keeps the earlier repair's record
         released.setdefault("previous", prev)
     ext = dict(rec)
     if rebank is not None:
-        import tools.translation_rebank as trb
-
+        from agent.actions.translation_actions import arm_patch
         from agent.translation_rebank import chunks_from_plan
 
-        epoch = trb._epoch(rec) + 1
-        trb._write_bank(root, key, new_md, rebank["plan"], rebank["parts"], epoch)
         # what the patch owes, in source characters: the balancer sizes the translate queue by it
         dirty_chars = sum(len(c) for i, c in enumerate(chunks_from_plan(new_md, rebank["plan"]))
                           if i not in rebank["parts"])  # fmt: skip
-        ext.update(retranslate=True, retranslate_failed="", translate_epoch=epoch, translate_attempts=0,
-                   retranslate_info={"mode": "ocr_loop_repair_full" if rebank.get("full") else "ocr_loop_repair",
-                                     "chunks": len(rebank["plan"]),
-                                     "carried": rebank["carried"], "dirty_chunks": rebank["dirty_chunks"],
-                                     "dirty_chars": dirty_chars, "src_chars": len(new_md),
-                                     "changed_pages": len(rebank["changed_pages"]), "at": now},
-                   updated_at=now)  # fmt: skip
+        info = {"mode": "ocr_loop_repair_full" if rebank.get("full") else "ocr_loop_repair",
+                "chunks": len(rebank["plan"]), "carried": rebank["carried"],
+                "dirty_chunks": rebank["dirty_chunks"], "dirty_chars": dirty_chars, "src_chars": len(new_md),
+                "changed_pages": len(rebank["changed_pages"]), "at": now}  # fmt: skip
+        ext = arm_patch(
+            root, key, rec, new_md, rebank["plan"], rebank["parts"], info, now
+        )
         if packed:
             released["repack_after_patch"] = (
                 True  # the pack is English: repacked when the patch books
@@ -608,10 +607,12 @@ async def action_ocr_loop_batch(step_input):
 
     if effects is None:
         return _out([], "no effects")
-    if not LANE_ON:
+    if not knob("OUROBOROS_OCR_LOOP_REPAIR"):
         return _out([], "disabled (OUROBOROS_OCR_LOOP_REPAIR=0)")
     # the judge's latch and cap are read BEFORE any page is read: a refused judge must not cost reads
-    why = await would_admit(effects, JUDGE_PURPOSE, JUDGE_DAILY_CAP)
+    why = await would_admit(
+        effects, JUDGE_PURPOSE, knob("OUROBOROS_OCR_LOOP_JUDGE_DAILY_CAP")
+    )
     if why:
         return _out([], f"judge unavailable: {why}")
     databank = await read_databank(effects)
@@ -622,7 +623,7 @@ async def action_ocr_loop_batch(step_input):
     _CLAIMS.add(key)
     try:
         try:
-            await asyncio.to_thread(ensure_reader, endpoint)
+            await asyncio.to_thread(ensure_reader, endpoint, reader_model(effects))
         except Exception as e:  # noqa: BLE001 -- the box, not the document
             return _out([], f"backup reader unavailable at {endpoint}: {e}"[:300])
         res = await repair_one(effects, key, databank[key], endpoint=endpoint)

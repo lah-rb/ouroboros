@@ -1,0 +1,28 @@
+# Prompt text: curator/ocr_arbiter
+#
+# The OCR-loop quarantine's arbiter brief: fix the judge's near-miss rejections.
+# Loaded verbatim by load_prompt_text (agent/loader.py).
+
+id: curator/ocr_arbiter
+content: |2
+  You are arbitrating OCR repairs in a scientific document. Read `places.md` in this directory; each
+  place's heading names its page image (`page_<N>.png`), which you must also read yourself.
+
+  An OCR pass looped at each place and lost the text there. A second OCR model wrote the INSERTED text to
+  fill the gap; BEFORE and AFTER are the document's own text around it, correct and not yours to change. A
+  reviewer then compared INSERTED with the page and rejected it: its VERDICT and NOTE are shown.
+
+  For EACH place, look at the page image at that spot and decide:
+    1. "reviewer": "correct" if the reviewer's note accurately says how INSERTED differs from the page,
+       "partly" if it is right about some of it but misses or misstates something, "wrong" if INSERTED was
+       actually fine or the note describes a fault that is not there.
+    2. "edits": the SMALLEST edits that make INSERTED read exactly as the page does at this place, as a list
+       of {"old": "...", "new": "..."}: each "old" must occur EXACTLY ONCE in INSERTED; keep each one short
+       (a word or a few words; "new" may be "" to delete). Remove page furniture (running heads and feet,
+       page numbers, download banners) that is not the page's body text. [] if INSERTED is already exact.
+    3. "fixable": true when INSERTED with your edits reads as the page does; false when the place needs
+       more than small edits (then say what in "note").
+  Do not transcribe the page or rewrite whole passages: only small edits.
+
+  Answer with ONLY this JSON:
+  {"places": [{"place": 1, "reviewer": "correct|partly|wrong", "edits": [{"old": "...", "new": "..."}], "fixable": true, "note": "<= 30 words"}]}

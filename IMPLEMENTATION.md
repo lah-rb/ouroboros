@@ -502,7 +502,11 @@ environment, play_test, diagnose, build — what the readers of goal reports,
 notes and history commits ask instead of matching flow names), `max_steps`
 (the step ceiling as a sub-flow or parallel branch) and, on a drain flow,
 `lane` (its lane shape: pool, backoffs, KV estimate, seats, intake;
-`agent/scheduler/fleet.py` builds `DRAIN_SPECS` from it). `agent/flow_facts.py`
+`agent/scheduler/fleet.py` builds `DRAIN_SPECS` from it). A lane marked
+`balanced` is one the balancer staffs (the drains of its `QUEUES_OF`, checked
+against the lanes): its flow returns `work_units`, what a round moved in the
+balancer's unit, and the worker pool records that return as the round's work;
+a balanced lane without the return does not compile. `agent/flow_facts.py`
 reads them.
 
 **Adding a flow set** (e.g. a scraper pipeline):

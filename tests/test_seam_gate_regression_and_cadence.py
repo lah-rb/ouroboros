@@ -248,3 +248,19 @@ class TestCadence:
         mission.architecture.creation_order = ["engine.py"]
         out = await action_structural_sweep_next(_si(mission, {"engine.py": COMBAT_V1}))
         assert out.result.get("sweep_complete") is True
+
+
+def test_the_park_warning_names_a_mission_the_seam_gate_never_checked():
+    from types import SimpleNamespace
+
+    ma._SEAM_GATE_MEMO.clear()
+    goal = SimpleNamespace(type="structural", associated_files=["a.py", "b.py"])
+    m = SimpleNamespace(id="m-park", goals=[goal])
+    assert "NEVER RAN" in ma.seam_gate_park_warning(m)
+    ma._SEAM_GATE_MEMO["m-park"] = {"runs": 1}
+    assert ma.seam_gate_park_warning(m) is None
+    other = SimpleNamespace(
+        id="m-corpus", goals=[SimpleNamespace(type="functional", associated_files=[])]
+    )
+    assert ma.seam_gate_park_warning(other) is None
+    ma._SEAM_GATE_MEMO.clear()

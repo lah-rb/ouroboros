@@ -37,6 +37,7 @@ repack_drain: #FlowDefinition & _drain_flow & {
 		est_kv:     25000
 		seats:      1
 		dynamic_kv: true
+		balanced:   true
 	}
 
 	_action:  "repack_drain_batch"

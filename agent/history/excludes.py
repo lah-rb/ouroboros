@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import fnmatch
 
+from agent.persistence.manager import AGENT_DIR, ENV_FILE, MISSION_FILE
+
 # Directory NAMES pruned wherever they appear in the tree. Entries may be
 # fnmatch patterns (``*.egg-info``).
 EXCLUDED_DIR_PATTERNS: tuple[str, ...] = (
@@ -87,7 +89,7 @@ STUB_FILE_PATTERNS: tuple[str, ...] = (
 
 # The one part of ``.agent`` the tree DOES carry: the mission state, so a
 # rollback restores the goals and notes as they stood at that turn.
-AGENT_STATE_FILES: tuple[str, ...] = (".agent/mission.json", ".agent/env.json")
+AGENT_STATE_FILES: tuple[str, ...] = (f"{AGENT_DIR}/{MISSION_FILE}", ENV_FILE)
 
 
 def is_excluded_dir(name: str) -> bool:
