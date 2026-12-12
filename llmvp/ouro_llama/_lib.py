@@ -46,6 +46,7 @@ CAPS = {
     "load_mode": 1 << 10,
     "batch_ext": 1 << 11,
     "ctx_other": 1 << 12,
+    "mtmd_device": 1 << 13,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (

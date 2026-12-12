@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.1.0"
+#define OURO_SHIM_VERSION "0.2.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -73,7 +73,7 @@ OURO_FIELD(yarn_orig_ctx) OURO_FIELD(defrag_thold) OURO_FIELD(type_k) OURO_FIELD
 OURO_FIELD(offload_kqv) OURO_FIELD(no_perf) OURO_FIELD(op_offload) OURO_FIELD(swa_full) OURO_FIELD(kv_unified)
 OURO_FIELD(n_reused) OURO_FIELD(moe_cache_size) OURO_FIELD(moe_cache_cpu_share) OURO_FIELD(ctx_other)
 OURO_FIELD(use_gpu) OURO_FIELD(print_timings) OURO_FIELD(warmup) OURO_FIELD(image_min_tokens)
-OURO_FIELD(image_max_tokens) OURO_FIELD(batch_max_tokens)
+OURO_FIELD(image_max_tokens) OURO_FIELD(batch_max_tokens) OURO_FIELD(device)
 
 uint64_t ouro_caps(void) {
     uint64_t c = 0;
@@ -100,6 +100,7 @@ uint64_t ouro_caps(void) {
     if constexpr (has_ctx_other<llama_context_params>)      c |= OURO_CAP_CTX_OTHER;
 #if OURO_HAVE_MTMD
     c |= OURO_CAP_MTMD;
+    if constexpr (has_device<mtmd_context_params>) c |= OURO_CAP_MTMD_DEVICE;
 #endif
 #if OURO_HAVE_PROCESS
     c |= OURO_CAP_BATCH_EXT;
@@ -364,8 +365,8 @@ static int set_context(P & p, const char * key, const Val & v) {
 }
 
 #define MTMD_KEYS(X, P) \
-    X("use_gpu", has_use_gpu<P>) X("print_timings", has_print_timings<P>) X("n_threads", has_n_threads<P>) \
-    X("warmup", has_warmup<P>) X("flash_attn", has_flash_attn_type<P>) X("image_min_tokens", has_image_min_tokens<P>) \
+    X("use_gpu", has_use_gpu<P>) X("device", has_device<P>) X("print_timings", has_print_timings<P>) \
+    X("n_threads", has_n_threads<P>) X("warmup", has_warmup<P>) X("flash_attn", has_flash_attn_type<P>) X("image_min_tokens", has_image_min_tokens<P>) \
     X("image_max_tokens", has_image_max_tokens<P>) X("batch_max_tokens", has_batch_max_tokens<P>)
 
 template <typename P>
@@ -373,6 +374,23 @@ static int set_mtmd(P & p, const char * key, const Val & v) {
     F_BOOL("use_gpu", use_gpu) F_BOOL("print_timings", print_timings) F_INT("n_threads", n_threads)
     F_BOOL("warmup", warmup) F_INT("image_min_tokens", image_min_tokens) F_INT("image_max_tokens", image_max_tokens)
     F_INT("batch_max_tokens", batch_max_tokens)
+    // the projector's ggml device by name ("CUDA1", "MTL0"; ggml matches case-insensitively); "" = mtmd's default,
+    // the first GPU. mtmd ignores it when use_gpu is false. A name this host lacks, or a CPU / accelerator device
+    // (host RAM is use_gpu false), is a bad value: never a silent fallback to the default device.
+    if (!strcmp(key, "device")) {
+        if (v.type != 's' || v.s == nullptr) return OURO_ERR_BAD_VALUE;
+        if constexpr (has_device<P>) {
+            if (v.s[0] == '\0') { p.device = nullptr; return OURO_OK; }
+            ggml_backend_dev_t d = ggml_backend_dev_by_name(v.s);
+            if (d == nullptr) return OURO_ERR_BAD_VALUE;
+            const enum ggml_backend_dev_type t = ggml_backend_dev_type(d);
+            if (t == GGML_BACKEND_DEVICE_TYPE_CPU || t == GGML_BACKEND_DEVICE_TYPE_ACCEL) return OURO_ERR_BAD_VALUE;
+            p.device = d;
+            return OURO_OK;
+        } else {
+            return OURO_ERR_UNSUPPORTED;
+        }
+    }
     if (!strcmp(key, "flash_attn")) {
         if (v.type != 's' && v.type != 'b') return OURO_ERR_BAD_VALUE;
         const char * s = v.type == 'b' ? (v.b ? "on" : "off") : v.s;

@@ -111,9 +111,18 @@ class Chunks:
 
 
 class Mtmd:
-    """A projector context bound to a Model. Options: use_gpu, print_timings, n_threads, warmup, flash_attn,
-    image_min_tokens, image_max_tokens, batch_max_tokens. Placement follows MTMD_BACKEND_DEVICE at init, as before.
+    """A projector context bound to a Model. Options: use_gpu, device (the projector's ggml device by name, "CUDA1"
+    or "MTL0"; cap mtmd_device), print_timings, n_threads, warmup, flash_attn, image_min_tokens, image_max_tokens,
+    batch_max_tokens.
     """
+
+    @staticmethod
+    def check_options(options: Optional[dict]) -> None:
+        """Raise as Mtmd() would on these options (an unknown or unsupported key, a device this host lacks) without
+        loading a projector."""
+        if not loaded().has("mtmd"):
+            raise OuroError("this bundle was built without libmtmd")
+        _Params(MTMD, options).close()
 
     def __init__(self, mmproj_path: str, model, options: Optional[dict] = None):
         self.b = loaded()

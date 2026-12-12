@@ -30,7 +30,6 @@ MEDIA_SENTINEL is what lands in slot.input_ids for image rows.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
@@ -41,6 +40,35 @@ log = logging.getLogger(__name__)
 class VisionInstallError(RuntimeError):
     """The batched install could not complete; the caller falls back to
     the dedicated vision-pool path for this request."""
+
+
+def projector_device_option(name: Optional[str], use_gpu: bool) -> dict:
+    """The mtmd option that puts the projector on ggml device ``name``
+    (model.vision_projector_device), or {} for mtmd's default (the first GPU).
+    The shim resolves the name and refuses one this host lacks. A bundle whose
+    shim predates the option (cap mtmd_device) cannot place the projector:
+    refused unless the device asked for is the default anyway. (Until
+    2026-12-12 this was MTMD_BACKEND_DEVICE, which libmtmd stopped reading at
+    llama.cpp 681c29d36, 2026-08-21: every projector landed on the first GPU.)"""
+    if not name or not use_gpu:
+        return {}
+    from inference.llama_compat import ouro_module
+
+    bundle = ouro_module().loaded()
+    if bundle.has("mtmd_device"):
+        return {"device": str(name)}
+    from core.resident_models import gpu_devices
+
+    gpus = gpu_devices()
+    if gpus and gpus[0]["name"].lower() == str(name).lower():
+        return {}
+    raise VisionInstallError(
+        f"vision_projector_device {name!r}: the ouro_llama bundle "
+        f"{bundle.path.name} cannot place the projector (its shim predates "
+        f"mtmd's device option), so it would land on "
+        f"{gpus[0]['name'] if gpus else 'the first GPU'}; rebuild the bundle "
+        f"(llmvp.py --build-bundle)"
+    )
 
 
 @dataclass
@@ -111,9 +139,8 @@ class MtmdEncoder:
     def ensure(self, llama_model: Any) -> None:
         """Idempotent lazy init: the projector context (ouro_llama's Mtmd,
         through inference/llama_compat). `llama_model` is the compat Llama's
-        model (weights owner). MTMD_BACKEND_DEVICE is consulted by clip.cpp at
-        init via getenv, so the env dance here is per-init placement —
-        the same convention the dedicated path uses."""
+        model (weights owner). The projector goes on the device
+        projector_device names (projector_device_option)."""
         if self._ctx is not None:
             return
         with self._init_lock:
@@ -121,15 +148,14 @@ class MtmdEncoder:
                 return
             from inference.llama_compat import mtmd_class
 
-            prev = os.environ.get("MTMD_BACKEND_DEVICE")
+            dev_opt = projector_device_option(self.projector_device, self.use_gpu)
             try:
-                if self.projector_device and self.use_gpu:
-                    os.environ["MTMD_BACKEND_DEVICE"] = str(self.projector_device)
                 ctx = mtmd_class()(
                     self.mmproj_path,
                     llama_model,
                     {
                         "use_gpu": bool(self.use_gpu),
+                        **dev_opt,
                         "print_timings": False,
                         "n_threads": int(self.n_threads),
                         "warmup": True,
@@ -144,12 +170,6 @@ class MtmdEncoder:
                 raise VisionInstallError(
                     f"mtmd_init_from_file failed for {self.mmproj_path}: {exc}"
                 ) from exc
-            finally:
-                if self.projector_device and self.use_gpu:
-                    if prev is None:
-                        os.environ.pop("MTMD_BACKEND_DEVICE", None)
-                    else:
-                        os.environ["MTMD_BACKEND_DEVICE"] = prev
             self._ctx = ctx
             self._marker = ctx.marker
             log.info(

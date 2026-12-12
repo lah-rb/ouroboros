@@ -595,8 +595,8 @@ def test_a_refusal_names_the_device_that_is_full(monkeypatch):
 
 
 def test_the_projector_is_charged_to_device_zero(monkeypatch):
-    """mtmd has no device index — use_gpu is a bool — so the projector lands
-    on the default device however the weights are pinned. Charging it to
+    """With no vision_projector_device, mtmd puts the projector on its default
+    device, the first GPU, however the weights are pinned. Charging it to
     main_gpu under-counts device 0 by exactly the amount that then fails to
     allocate there. Live: paddle on CUDA1 was admitted against a budget that
     never saw its 840.90 MiB projector, which OOMed CUDA0 beside muse."""
@@ -786,8 +786,8 @@ def test_a_legacy_entry_without_a_breakdown_is_charged_to_device_zero():
 
 
 def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
-    """vision_projector_device: "CUDA1" redirects the projector via
-    MTMD_BACKEND_DEVICE, so the governor must charge CUDA1 — charging the
+    """vision_projector_device: "CUDA1" puts the projector there (the shim's
+    mtmd "device" option), so the governor must charge CUDA1 — charging the
     default device 0 would refuse loads that fit and admit ones that don't."""
     _two_devices(monkeypatch, gb_a=24, gb_b=12)
     cfg = _cfg("paddle", n_ctx=100)
@@ -818,14 +818,52 @@ def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
     assert by_dev[1] == 500 + 100 + 100 + 840
 
 
-def test_an_unknown_projector_device_name_falls_back_to_device_zero(monkeypatch):
-    """clip.cpp answers an unresolvable name by using the default GPU backend,
-    so the charge must follow it there rather than trusting the config."""
+def test_an_unknown_projector_device_name_is_refused(monkeypatch):
+    """A name none of this host's GPUs has is a misconfiguration: the backend
+    refuses the model at load, and the governor refuses to price it rather
+    than charge a device the projector will not be on. The error names the
+    GPUs there are."""
     _two_devices(monkeypatch, gb_a=24, gb_b=12)
     cfg = _cfg("paddle", n_ctx=0)
     cfg.model.mmproj_path = "/proj.gguf"
     cfg.model.vision_projector_device = "ROCm7"  # not on this host
+    with pytest.raises(
+        ValueError, match=r"'ROCm7' is not a GPU on this host \(CUDA0, CUDA1\)"
+    ):
+        rm.projector_device(cfg)
+    _stub_geometry(monkeypatch, weights=500, per_tok=1, mmproj=840)
+    monkeypatch.setitem(
+        sys.modules,
+        "inference.backends",
+        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
+    )
+    ok, why, _ = rm.admission_check(cfg)
+    assert ok is False and "'ROCm7' is not a GPU on this host" in why
+
+
+def test_a_projector_device_name_matches_case_insensitively(monkeypatch):
+    """ggml resolves device names case-insensitively, so "cuda1" puts the
+    projector on CUDA1 and the charge must follow it there."""
+    _two_devices(monkeypatch, gb_a=24, gb_b=12)
+    cfg = _cfg("paddle", n_ctx=0)
+    cfg.model.mmproj_path = "/proj.gguf"
+    cfg.model.vision_projector_device = "cuda1"
+    assert rm.projector_device(cfg) == 1
+
+
+def test_a_projector_device_name_with_no_gpu_enumerated_is_charged_to_device_zero(
+    monkeypatch,
+):
+    """No GPU could be enumerated (ggml unreachable): the name cannot be
+    checked here, so it is charged to device 0 with a warning; the backend's
+    check at load still refuses a name the host lacks."""
+    monkeypatch.setattr(rm, "gpu_devices", lambda: [])
+    cfg = _cfg("paddle", n_ctx=0)
+    cfg.model.mmproj_path = "/proj.gguf"
+    cfg.model.vision_projector_device = "CUDA1"
     assert rm.projector_device(cfg) == 0
+    cfg.model.vision_projector_gpu = False
+    assert rm.projector_device(cfg) == rm._CPU_DEVICE
 
 
 def test_split_mode_accepts_tensor_and_refuses_row():
@@ -874,7 +912,9 @@ def test_split_mode_accepts_tensor_and_refuses_row():
 # the price saw 4.7 GB ("dev0 2.3GB/4.7GB free"). Order A: muse served a vision
 # request first (CUDA0 620 MiB free after it), then loadModel(ovis-ocr2) passed
 # admission and died in the loader with a CUDA OOM. Order B: ovis loaded first,
-# then both models' first vision requests failed out of memory.
+# then both models' first vision requests failed out of memory. Muse's
+# projector then sat on CUDA0; these tests keep that layout as a test of the
+# arithmetic, not of today's box.
 
 MiB = 1024**2
 

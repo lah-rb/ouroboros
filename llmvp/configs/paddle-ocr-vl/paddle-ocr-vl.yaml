@@ -63,12 +63,12 @@
 #          6.50 GiB of lazy vision KV it cannot afford there.
 #   CUDA1  11.63 GiB total — empty, which is why this model is pinned to it.
 #
-# So CUDA0 has no room for an 882 MB projector, and mtmd offers no device
-# index — only use_gpu, plus the MTMD_BACKEND_DEVICE getenv that clip.cpp
-# resolves by backend name. vision_projector_device: "CUDA1" uses that to put
-# the projector beside the weights on the 3060 — the difference between this
-# model loading and the server dying (it OOMed CUDA0 twice before the
-# governor could see the charge, and the CPU fallback cost 2.3x wall).
+# So CUDA0 has no room for an 882 MB projector, and mtmd puts the projector
+# on the first GPU unless told otherwise. vision_projector_device: "CUDA1"
+# names the device instead, putting the projector beside the weights on the
+# 3060 — the difference between this model loading and the server dying (it
+# OOMed CUDA0 twice before the governor could see the charge, and the CPU
+# fallback cost 2.3x wall).
 #
 # ── TWO 3090s (2026-09-29): paddle moves to CUDA0 ──────────────────
 # The 3060 is gone; both cards are 24 GB 3090s and muse is TENSOR-split
@@ -142,12 +142,12 @@ model:
   # raise DEFAULT_LANE_MAX_INFLIGHT["paddle"] with it and you get a deeper
   # queue and noisier telemetry. See dev/OCR_LANE_2026-08-29.md.
   vision_pool_size: 2
-  # The projector cannot follow main_gpu — mtmd takes use_gpu, not a device —
-  # so left alone it lands on CUDA0 where muse already sits (that OOM killed
-  # the server twice). clip.cpp's MTMD_BACKEND_DEVICE escape hatch names a
-  # backend directly, so the projector joins the weights on the 3060. The CPU
-  # fallback was measured first and costs 2.3x wall (121.1 s vs 52.1 s on a
-  # 10-page paper) — placement, not offload, is the fix.
+  # The projector does not follow main_gpu: left alone, mtmd puts it on the
+  # first GPU, CUDA0, where muse already sits (that OOM killed the server
+  # twice). vision_projector_device names its ggml device instead (a name
+  # this host lacks is refused at load), so the projector joins the weights.
+  # The CPU fallback was measured first and costs 2.3x wall (121.1 s vs
+  # 52.1 s on a 10-page paper) — placement, not offload, is the fix.
   # CUDA0 beside the weights (2026-09-29; was CUDA1, the 3060).
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"

@@ -98,7 +98,7 @@ _GGML_LIB = None
 # measured vision_first_request_bytes: what its first vision request allocates
 # on the projector's device beyond the projector and vision contexts the formula
 # prices. Muse's encoder took 1,256 MiB for a 3,185-token figure (2026-12-12,
-# CUDA0, ~/tmp/editing_pass/gpu/layer); this is that, rounded up. A guess for
+# ~/tmp/editing_pass/gpu/layer); this is that, rounded up. A guess for
 # any other model, which is why a measured figure in the config replaces it.
 UNMEASURED_ENCODER_BYTES = 1536 * 1024**2
 
@@ -293,16 +293,15 @@ def footprint_by_device(config: Any) -> dict:
     would have admitted it on the one that was full.
 
     ``_create_vision_instance`` builds its context from the primary's model
-    (placed correctly), but the mtmd handler that owns the projector takes
-    only ``use_gpu`` — a bool, with no device index anywhere in its signature
-    — so by default mtmd allocates on device 0. Charging the projector to the
-    model's device therefore under-counts device 0 by exactly the amount that
-    will fail to allocate there. Live: paddle pinned to CUDA1 was admitted
-    against a budget that never saw its 840.90 MiB projector, which then
-    tried to land on CUDA0 beside muse and killed the server with cudaMalloc
-    OOM. ``vision_projector_device`` redirects the projector by ggml backend
-    name (clip.cpp honours MTMD_BACKEND_DEVICE), and projector_device()
-    resolves where it will really go.
+    (placed correctly), but the projector goes where mtmd puts it: the device
+    ``vision_projector_device`` names (the shim's mtmd "device" option), else
+    mtmd's default, the first GPU (device 0), whatever main_gpu says. Charging
+    the projector to the model's device would under-count the device it
+    really lands on by exactly the amount that will fail to allocate there.
+    Live: paddle pinned to CUDA1 was admitted against a budget that never saw
+    its 840.90 MiB projector, which then tried to land on CUDA0 beside muse
+    and killed the server with cudaMalloc OOM. projector_device() resolves
+    where it will really go.
 
     On a single-GPU host every term keys to 0 and this is the old arithmetic.
     """
@@ -442,23 +441,29 @@ def projector_on_gpu(config: Any) -> bool:
 def projector_device(config: Any) -> int:
     """The device index the projector will actually land on.
 
-    ``vision_projector_device`` names a ggml backend ("CUDA1"); the backend
-    exports it as MTMD_BACKEND_DEVICE around handler construction, so when it
-    is set AND resolvable the projector goes there. Unset — or naming a device
-    this host does not have, which clip.cpp answers by falling back to the
-    default GPU backend — means device 0.
+    ``vision_projector_device`` names a ggml device ("CUDA1", matched
+    case-insensitively as ggml does), which the backend hands to mtmd, so the
+    projector goes there; unset means mtmd's default, device 0. A name that
+    is none of this host's GPUs raises ValueError (the backend refuses such a
+    model at load; admission refuses it here). Only when no GPU could be
+    enumerated is a name charged to device 0, with a warning.
     """
     if not projector_on_gpu(config):
         return _CPU_DEVICE
     name = config.model.vision_projector_device
     if name:
-        for dev in gpu_devices():
-            if dev["name"] == str(name):
+        gpus = gpu_devices()
+        for dev in gpus:
+            if dev["name"].lower() == str(name).lower():
                 return dev["index"]
+        if gpus:
+            raise ValueError(
+                f"{config.model.name}: vision_projector_device {name!r} is not "
+                f"a GPU on this host ({', '.join(d['name'] for d in gpus)})"
+            )
         log.warning(
-            "resident: vision_projector_device %r not among this host's GPUs — "
-            "mtmd will fall back to the default device, so it is charged to "
-            "device 0",
+            "resident: no GPU enumerated to resolve vision_projector_device %r "
+            "— charged to device 0",
             name,
         )
     return 0

@@ -76,6 +76,17 @@ CONTRACT = textwrap.dedent("""
     _Params(MODEL, {"n_gpu_layers": -1, "split_mode": "layer", "tensor_split": [1.0, 1.0], "use_mmap": False}).close()
     if not b.has("moe_stream"):
         raises(ol.UnsupportedOption, lambda: _Params(MODEL, {"moe_stream_slots": 16}))
+    if b.has("mtmd"):  # the projector's device (shim 0.2.0): resolved by name, never a silent default
+        from ouro_llama.mtmd import MTMD
+        tk = b.option_keys(MTMD)
+        assert "device" in tk and tk["device"] == b.has("mtmd_device"), tk
+        if b.has("mtmd_device"):
+            raises(ValueError, lambda: _Params(MTMD, {"device": "NOPE9"}))  # a device this host lacks
+            raises(ValueError, lambda: _Params(MTMD, {"device": "CPU"}))    # host RAM is use_gpu false
+            raises(ValueError, lambda: _Params(MTMD, {"device": 1}))        # the wrong type
+            raises(ValueError, lambda: ol.Mtmd.check_options({"use_gpu": True, "device": "nope9"}))
+            _Params(MTMD, {"device": ""}).close()                            # mtmd's default, the first GPU
+            ol.Mtmd.check_options({"use_gpu": True, "device": ""})
 
     bt = ol.Batch(4, 0, 2)
     assert bt.n_tokens() == 0 and bt.capacity() == 4 and bt.space_left() == 4

@@ -664,6 +664,37 @@ class LlamaCppBackend:
     # Vision (mtmd) — a private single-seq instance, never in the pool
     # ------------------------------------------------------------------
 
+    def _check_projector_device(self) -> None:
+        """Refuse, at load and not at the first vision request, a
+        vision_projector_device this bundle would not honour: a shim that
+        predates mtmd's device option, or a name that is not a GPU here. The
+        governor charges the projector to that device
+        (resident_models.projector_device)."""
+        m = self.config.model
+        if not (m.mmproj_path and m.vision_projector_gpu and m.vision_projector_device):
+            return
+        from core.resident_models import gpu_devices
+        from inference.llama_compat import mtmd_class
+        from inference.vision_batched import VisionInstallError, projector_device_option
+
+        try:
+            opt = projector_device_option(m.vision_projector_device, True)
+        except VisionInstallError as exc:
+            raise RuntimeError(f"{m.name}: {exc}") from exc
+        try:
+            mtmd_class().check_options(opt)
+        except ValueError as exc:
+            have = ", ".join(d["name"] for d in gpu_devices()) or "none seen"
+            raise RuntimeError(
+                f"{m.name}: vision_projector_device {m.vision_projector_device!r} "
+                f"is not a GPU on this host ({have}): {exc}"
+            ) from exc
+        log.info(
+            "👁  projector device: %s%s",
+            m.vision_projector_device,
+            "" if opt else " (mtmd's default; this bundle cannot place it elsewhere)",
+        )
+
     def _create_vision_instance(self, primary: Any) -> Any:
         """A private single-sequence vision instance (_create_vision_instance_ouro).
 
@@ -2567,6 +2598,7 @@ class LlamaCppBackend:
 
         # Create the primary instance (loads model weights once).
         self._primary_instance = self._create_primary_instance()
+        self._check_projector_device()
         # Hybrid / recurrent memory (unknowable reads as not): gates the
         # restricted profile, the M-RoPE exception and the reasoning graft.
         try:

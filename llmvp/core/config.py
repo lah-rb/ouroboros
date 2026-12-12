@@ -602,21 +602,22 @@ class ModelConfig(_StrictSection):
     # first batched-serving cell was throughput-flat, 2026-08-29).
     vision_batched_encoders: int = 1
     # Offload the mtmd projector to the GPU. TRUE IS NOT "the model's GPU":
-    # the handler's signature is (mmproj_path, verbose, use_gpu, ...) with no
-    # device index anywhere, so mtmd allocates on the DEFAULT device — device
-    # 0 — no matter what main_gpu says. On a multi-GPU host that means a model
-    # pinned to card 1 still puts its projector on card 0, and the memory
-    # governor charges it there (resident_models.footprint_by_device).
+    # the projector does not follow main_gpu. Unless vision_projector_device
+    # names a device, mtmd allocates on its DEFAULT device — device 0, the
+    # first GPU. On a multi-GPU host that means a model pinned to card 1 still
+    # puts its projector on card 0, and the memory governor charges it there
+    # (resident_models.footprint_by_device).
     #
     # Set false to keep the projector in host RAM instead, which is the escape
     # hatch when device 0 is full: it costs image-encode speed, not fidelity.
     vision_projector_gpu: bool = True
-    # ggml backend NAME ("CUDA1", "Metal") to put the projector on, overriding
-    # the default-device behaviour above. This exists because clip.cpp reads
-    # MTMD_BACKEND_DEVICE via getenv at every mtmd_init_from_file — the one
-    # placement control the C API offers — and the backend exports it around
-    # handler construction, giving per-MODEL projector placement from config.
-    # None = mtmd's default (first GPU device). Ignored when
+    # ggml device NAME ("CUDA1"; Metal's is "MTL0"; case-insensitive) to put
+    # the projector on, overriding the default-device behaviour above. The
+    # backend passes it to mtmd as the ouro shim's "device" option for every
+    # projector copy this model makes, and the governor charges that device.
+    # A name that is not a GPU on this host, or a bundle whose shim predates
+    # the option (cap mtmd_device) asked for anything but the first GPU, is
+    # refused at load. None = mtmd's default (the first GPU). Ignored when
     # vision_projector_gpu is false.
     vision_projector_device: Optional[str] = None
     # Device memory a model's FIRST vision request allocates and keeps, in

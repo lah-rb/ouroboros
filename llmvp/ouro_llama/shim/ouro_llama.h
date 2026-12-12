@@ -60,6 +60,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_LOAD_MODE      (1ull << 10) // load_mode enum (else use_mmap / use_mlock booleans)
 #define OURO_CAP_BATCH_EXT      (1ull << 11) // decodes go through llama_batch_ext + llama_process (else llama_batch)
 #define OURO_CAP_CTX_OTHER      (1ull << 12) // linked contexts (ouro_params_set_ctx_other: DFlash / MTP drafters)
+#define OURO_CAP_MTMD_DEVICE    (1ull << 13) // the mtmd "device" option: the projector on a named ggml device
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -296,8 +297,9 @@ typedef struct ouro_bitmap ouro_bitmap;
 typedef struct ouro_chunks ouro_chunks;
 typedef struct ouro_chunk  ouro_chunk;
 
-// mtmd options (ouro_params kind 2): use_gpu, print_timings, n_threads, warmup, flash_attn (auto|on|off),
-// image_min_tokens, image_max_tokens, batch_max_tokens
+// mtmd options (ouro_params kind 2): use_gpu, device (a ggml device name: CUDA1, MTL0; "" = mtmd's default, the
+// first GPU; OURO_CAP_MTMD_DEVICE), print_timings, n_threads, warmup, flash_attn (auto|on|off), image_min_tokens,
+// image_max_tokens, batch_max_tokens
 #define OURO_PARAMS_MTMD 2
 #define OURO_CHUNK_TEXT  0
 #define OURO_CHUNK_IMAGE 1
