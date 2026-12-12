@@ -11,17 +11,10 @@
 # NOT CHARACTERISED for orbit propensity on THIS quant (unsloth UD-Q4_K_XL): the clean 448-generation
 # record lives in the Coder's file and is evidence about its APEX build, not about these weights.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
 cache_strategy: hybrid_batched
@@ -40,10 +33,6 @@ model:
   # needle, and hot-forks a snapshot. Hybrid-recurrent is NOT by itself
   # disqualifying; the DeltaNet variant differs from the GDN ones.
   swa_full: true
-  kv_unified: true
-  # hybrid (DeltaNet): S4 -- sessions full-replay; the resident cache's features (the coder's flow
-  # cache and snapshots) are surgery recurrent state refuses (dev/caching/HYBRID.md)
-  resident_seq_cache: false
   path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF/Qwen3-Next-80B-A3B-Instruct-UD-Q4_K_XL.gguf
   n_ctx: 262144
   # MEASURED 2026-07-29 (--probe-context, on the coder build of this architecture): 24576 B/tok vs a 98304 formula (4.00x over — swa_full:false keeps the windowed
@@ -61,9 +50,6 @@ model:
   # dial-less and non-thinking, Instruct and Coder alike: thinking UNAVAILABLE
   thinking_available: false
   thinking: "off"
-  # Hybrid recurrent state: per-turn save/load splicing is unsound
-  # (upstream llama.cpp #22384) — sessions re-prefill from history.
-  session_full_replay: true
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -116,14 +102,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

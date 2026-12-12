@@ -449,17 +449,6 @@ def build_sampling_params(
         if sampling_kwargs.get(key) is not None:
             setattr(params, key, cast(sampling_kwargs[key]))
 
-    # Reasoning budget — hard cap on thinking length. On overrun the sampler
-    # FORCES reasoning_end, so an answer still follows instead of the model
-    # reasoning to max_tokens and returning nothing (laguna's failure mode).
-    # -1 = unrestricted (library default), 0 = end immediately, N > 0 = budget.
-    rb = sampling_kwargs.get("reasoning_budget")
-    if rb is not None:
-        params.reasoning_budget = int(rb)
-        for key in ("reasoning_start", "reasoning_end"):
-            if sampling_kwargs.get(key):
-                setattr(params, key, str(sampling_kwargs[key]))
-
     # Logit bias — {token_id: bias}; -inf effectively bans a token. Used to
     # suppress native tool-call tokens on models that emit them unprompted.
     bias = sampling_kwargs.get("logit_bias")

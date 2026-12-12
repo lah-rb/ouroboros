@@ -4,5 +4,4 @@
 # llama.cpp's default, one attention slice a sequence.
 extends: muse-glimmer-30b-cuda
 model:
-  llama_backend: ouro
   ouro_bundle: upstream-b12902

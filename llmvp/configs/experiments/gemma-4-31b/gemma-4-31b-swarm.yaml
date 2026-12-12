@@ -4,17 +4,10 @@
 # 65536 SHARED pool — smaller than gpt-oss's 131k, so expect more waving by
 # the pool-fit gate; that behavior is part of the measurement.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 65536
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gemma-4-31b-swarm"
@@ -51,9 +44,6 @@ model:
   # save_state churn corrupts deep-session KV (the gpt-oss `code -3` class);
   # this config predated that finding with flow_kv_cache: true — now off.
   flow_kv_cache: false
-  # Full re-prefill per turn from the pristine static snapshot — the safe
-  # session path on every model until resident is validated per-model.
-  session_full_replay: true
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -74,17 +64,5 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # In RESOURCES, not model: — the 2026-07-24 crash put this under model:,
-  # the unknown key was ignored, decode_mode stayed "pool", and the pool built
-  # 32 instances x 16GB KV contexts until the system died.
-  decode_mode: "batched"
   cpu_threads: 15
   max_concurrent_requests: 32
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"

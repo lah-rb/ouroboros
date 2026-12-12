@@ -546,7 +546,7 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
     rig = _vision_rig(monkeypatch, _loop)
     with pytest.raises(DegenerateGenerationError, match="cycle period 4 x 12"):
         await ci._run_vision_batched(
-            rig.backend, rig.mcfg, rig.msgs, 100, 0.0, None, [], 100, 0.0
+            rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
         )
     assert rig.calls == [("scrub", "vision"), ("release", True)]
     assert rig.backend._vision_batched_stats["fallbacks"] == 0
@@ -604,14 +604,14 @@ async def test_an_explicit_level_returns_the_final_channel_only(monkeypatch):
     monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
     rig = _vision_rig(monkeypatch, _gen)
     out = await ci._run_vision_batched(
-        rig.backend, rig.mcfg, rig.msgs, 100, None, 50, [], 100, 1.0
+        rig.backend, rig.mcfg, rig.msgs, 50, [], 100, 1.0
     )
     assert out.text == "VERDICT: ok"
     assert rig.prompts[-1].endswith("<|start|>assistant")
     # without a level nothing is stripped beyond vision_clean (forced channel)
     rig2 = _vision_rig(monkeypatch, _gen)
     out2 = await ci._run_vision_batched(
-        rig2.backend, rig2.mcfg, rig2.msgs, 100, None, None, [], 100, 1.0
+        rig2.backend, rig2.mcfg, rig2.msgs, None, [], 100, 1.0
     )
     assert rig2.prompts[-1].endswith("to=user<|message|>")
     assert "verdict" in out2.text, "forced path: the stream is taken as the answer"
@@ -636,9 +636,7 @@ async def test_effort_zero_forces_the_channel_and_the_reply_is_not_fsm_split(
     monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
     rig = _vision_rig(monkeypatch, _gen)
     rig.mcfg.default_effort = 75  # a thinking default does not leak into 0
-    out = await ci._run_vision_batched(
-        rig.backend, rig.mcfg, rig.msgs, 100, None, 0, [], 100, 1.0
-    )
+    out = await ci._run_vision_batched(rig.backend, rig.mcfg, rig.msgs, 0, [], 100, 1.0)
     assert rig.prompts[-1].endswith("assistant to=user<|message|>")
     assert out.text == "Figure 3: Raman spectra of calcite, 1086 cm-1 strongest."
 
@@ -663,7 +661,7 @@ async def test_an_absent_effort_serves_default_effort_and_is_fsm_split(monkeypat
     rig = _vision_rig(monkeypatch, _gen)
     rig.mcfg.default_effort = 10
     out = await ci._run_vision_batched(
-        rig.backend, rig.mcfg, rig.msgs, 100, None, None, [], 100, 1.0
+        rig.backend, rig.mcfg, rig.msgs, None, [], 100, 1.0
     )
     assert "Reasoning strength: low" in rig.prompts[-1]
     assert rig.prompts[-1].endswith("<|start|>assistant")

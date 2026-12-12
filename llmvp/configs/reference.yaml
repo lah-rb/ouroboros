@@ -428,7 +428,7 @@
 # (step 3b).
 #
 # ── S5. THE CONFIG ───────────────────────────────────────────────────
-#   llama_backend: ouro · ouro_bundle: moe-stream · moe_stream: true
+#   ouro_bundle: moe-stream · moe_stream: true
 #   moe_stream_slots (S1, S6) · moe_stream_io_threads: 8 ·
 #   moe_stream_direct: true
 #   split_mode: tensor · tensor_split: [1.0, 1.0] · flash_attn_type: on
@@ -540,9 +540,9 @@
 #                                     # (2026-12-01): the windows kept, whole-seq ops only
 #
 # `replay` and `resident` (S1/S2, the pool shapes) went with pool mode on
-# 2026-12-11 and are refused by name, as is decode_mode: pool. A config that
-# names no strategy and does not state its flags is refused, the strategies
-# listed: there is no implicit default.
+# 2026-12-11 and are refused by name. A config that names no strategy and does
+# not state its flags is refused, the strategies listed: there is no implicit
+# default.
 #
 # It deliberately does NOT set `swa_full`: that is ARCHITECTURE-determined,
 # not strategy-determined. MLA (glm) and dense (hy3) models run resident with
@@ -562,14 +562,15 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# APP CONFIGURATION - FastAPI application settings
+# APP CONFIGURATION - FastAPI application settings (all [O]; the defaults are
+# what every machine runs, so a model config states only where it differs)
 # -----------------------------------------------------------------------------
 app:
-  # [M] Type: str — network interface to bind to
+  # [O] Type: str — network interface to bind to. Default: "0.0.0.0"
   host: "0.0.0.0"
-  # [M] Type: int — HTTP server port
+  # [O] Type: int — HTTP server port. Default: 8008
   port: 8000
-  # [M] Type: str — uvicorn log level (debug/info/warning/error)
+  # [O] Type: str — uvicorn log level (debug/info/warning/error). Default: "info"
   log_level: "info"
   # [O] Type: list[str] — CORS allowed origins. Default: ["*"]
   cors_origins: ["*"]
@@ -577,7 +578,8 @@ app:
   # GraphQL. Needed by external harnesses (Terminus, tau-bench user sim).
   # Default: false
   openai_shim: false
-  # [O] Type: int — seconds `--backend` waits for the pool to be ready.
+  # [O] Type: int — seconds a request waits for a free seat before the busy
+  # error, and seconds `--background` waits for the server to be ready.
   # Default: 120
   backend_timeout: 120
   # [O] Type: bool — the public face (api/public_face.py), for a server that
@@ -614,7 +616,7 @@ model:
   family: "harmony"
   # [M] Type: path — GGUF path
   path: "/path/to/model.gguf"
-  # [M] Type: int — context size. NOTE: in batched decode_mode this is the
+  # [M] Type: int — context size. NOTE: under batched decode this is the
   # UNIFIED cell pool SHARED by all working seats — budget the SUM of
   # concurrent streams (e.g. two concurrent 26k-token rewrites + pinned
   # heads must fit; exhaustion evicts streams with "KV cell pool exhausted").
@@ -676,8 +678,6 @@ model:
   # 22.59x across the fleet), so a config without this is guarded against an
   # estimate rather than a fact. Written by `--probe-context`.
   kv_bytes_per_token_measured: 71680
-  # (ctx_checkpoints, the fork's host-RAM hybrid checkpoints, went with the
-  # llama-cpp-python fork on 2026-12-11; a config stating it is refused.)
   # [O] Type: int — an n_ctx OBSERVED to load AND decode on this machine; the
   # preflight honours it over its own arithmetic. Bound to the weights it was
   # measured against (below) so a requant invalidates it rather than silently
@@ -723,7 +723,7 @@ model:
   swa_full: true
   # [O] Type: bool — single unified KV cell allocation (vs per-sequence);
   # pairs with swa_full to bound memory on unified-memory (Metal) hardware.
-  # Required for decode_mode: batched. Default: false
+  # Required by batched decode (every cache strategy sets it). Default: false
   kv_unified: true
   # [O] Type: bool | null — how attention reads the unified cache when several
   # sequences write in one pass (llama.cpp's "kv_rows"). null: llama.cpp's
@@ -756,14 +756,8 @@ model:
   # n_ubatch to its image budget (a larger compute buffer); a tight one caps the
   # image instead with vision_image_max_tokens <= n_ubatch.
   # n_ubatch: 2048
-  # [O] DEAD no-ops kept for config compatibility — silently ignored by the
-  # binding (wrong kwarg names). Use flash_attn_type / n_batch above.
-  # flash_attention: false
-  # batch_size: 64
 
   # ── Speculative decoding ────────────────────────────────────────────────
-  # (The n-gram drafts — speculative, speculative_ngram_size,
-  # speculative_num_pred — went with pool mode on 2026-12-11; refused by name.)
   # [O] DFlash speculative decoding (the batched engine's drafter). A drafter
   # model (GGUF arch `dflash`, e.g. muse's dflash-kquant.gguf) reads the
   # target's hidden states and drafts up to speculative_n_max tokens per
@@ -787,14 +781,11 @@ model:
   #                                          #     Measure it per machine: llmvp.py --draft-scheme
 
   # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
-  # [O] The binding that loads the model: "ouro", LLMVP's own bindings
-  # (llmvp/ouro_llama), a C shim built against one llama.cpp tree into a bundle
-  # under ~/llmvp_backends/ (llmvp.py --build-bundle). The only binding since
-  # 2026-12-11: "fork" (the JamePeng llama-cpp-python fork) was removed that
-  # day and a config naming it is refused with one line, as are
-  # `vision_path: handler`, `vision_handler` and `ctx_checkpoints`, which went
-  # with it (dev/llama_bindings/RESULTS.md). Unset = "auto" = ouro; the boot
-  # log names the bundle ("🧩 llama.cpp binding: ouro_llama, bundle ...").
+  # The model loads through LLMVP's own bindings (llmvp/ouro_llama), a C shim
+  # built against one llama.cpp tree into a bundle under ~/llmvp_backends/
+  # (llmvp.py --build-bundle); the boot log names the bundle ("🧩 llama.cpp
+  # binding: ouro_llama, bundle ..."). (dev/llama_bindings/RESULTS.md has the
+  # llama-cpp-python fork's removal, 2026-12-11.)
   #
   # THE BINDING'S GATES, before a new bundle serves (a new llama.cpp tree, a
   # shim change, a rebuild on another toolchain). The fork was their
@@ -819,7 +810,6 @@ model:
   # only when it needs one tree (the streaming configs); every other config
   # follows the pointer, so swapping a machine's llama.cpp is one command and
   # no config edit. The boot line names the bundle, its tree and its commit.
-  # llama_backend: auto                      # [O] auto | ouro, default auto (= ouro)
   # ouro_bundle: moe-stream-ds41             # [O] bundle name or path; default: see above
   #
   # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
@@ -937,17 +927,13 @@ model:
   # [O] Type: path — the multimodal projector beside the model.
   # Default: unset (no vision)
   mmproj_path: /path/to/mmproj-F16.gguf
-  # (vision_handler, the fork's MTMD chat handler choice, went with the
-  # llama-cpp-python fork on 2026-12-11; a config stating it is refused.)
   # [O] Type: "auto"|"private" — which path serves vision when the batched
   # engine does not (2026-10-06): the RENDERER-DRIVEN private path — the
   # repo's own family prompt (reasoning heads, forced or open content
   # channel, gemma's pre-closed thought), media installed through the
   # instance's mtmd context, LLMVP's generate loop and the shared answer
   # finisher. The two names are the same path; a failure there is the
-  # request's error. "handler" (the fork's mtmd chat handler, and the
-  # private path's fallback) went with the fork on 2026-12-11 and is refused.
-  # Default: auto
+  # request's error. Default: auto
   vision_path: auto
   # [O] Type: int — window for the vision context. The 8192 default is a
   # CONSERVATIVE INTAKE VALUE, not a recommendation: it is enough for one
@@ -981,13 +967,13 @@ model:
   vision_pool_size: 1
 
   # [O] Type: bool — route vision requests through the batched multi-seq
-  #     TEXT engine instead of the dedicated vision-context pool. Image
+  #     TEXT engine instead of a private vision context. Image
   #     embeddings are encoded once by a process-wide mtmd context and
   #     decoded onto an ordinary working seat's seq, so N concurrent
   #     vision streams cost KV only (~0.4 GB at 8192) instead of a
-  #     ~1.2 GB compute buffer per dedicated context. Requires
-  #     decode_mode: batched; the pool path remains the fallback and
-  #     serves whenever this is false or an install fails. Probe-gated:
+  #     ~1.2 GB compute buffer per private context. The private path
+  #     (vision_path) serves whenever this is false, the request names a
+  #     secondary, or an install fails. Probe-gated:
   #     see dev/BATCHED_VISION_2026-08-26.md (neighbour-KV byte
   #     identity verified before this flag existed).
   vision_batched: false
@@ -1041,24 +1027,18 @@ model:
   vision_image_roots: ["~/corpora"]
 
   # ── Session-state strategy ──────────────────────────────────────────────
-  # [O] Type: bool — sessions keep token history and FULLY RE-PREFILL each
-  # turn from the pristine static snapshot (safe default: save_state is
-  # unsound for hybrid/recurrent models and its blob overflows on deep
-  # sessions of large models). false = opt-in save_state splice fast path.
-  # Default: true
-  session_full_replay: true
   # [O] Type: bool — RESIDENT in-context sequence cache: the static prefix
   # lives on its own seq, requests/sessions fork it via memory_seq_cp — KV
-  # stays live, never serialized. Sidesteps save_state entirely; memoryful
-  # sessions append instead of re-prefilling. REQUIRES memory_can_shift()
-  # (swa_full on SWA models); the warm-up gate falls back to the legacy
-  # path when unavailable. The production path. Default: false
+  # stays live, never serialized; memoryful sessions append instead of
+  # re-prefilling. REQUIRES memory_can_shift() (swa_full on SWA models); when
+  # the warm-up gate denies it, sessions keep token history and FULLY
+  # RE-PREFILL each turn. The production path. Default: false
   resident_seq_cache: true
-  # [O] Type: bool — decode_mode: batched on a HYBRID / recurrent model
+  # [O] Type: bool — batched decode on a HYBRID / recurrent model
   # (qwen3-next, the qwen3.5/3.8 GDN line) in the restricted memory profile:
   # whole-seq fork / append / clear seats, N streams per step; windowing,
   # head splices and partial flow pins refused; sessions full-replay; no
-  # snapshot / flow / reasoning band. Needs decode_mode: batched + kv_unified
+  # snapshot / flow / reasoning band. Needs kv_unified
   # (not the resident stack). Probed on CPU, CUDA and Metal
   # (dev/hybrid_seq_ops_probe.py). A DFlash drafter (speculative_type) works
   # on the architectures whose recurrent state keeps a rollback ring (the
@@ -1189,18 +1169,6 @@ generation:
   # repeat at ~800 tokens). Set ~2048 on GDN-hybrid configs.
   penalty_last_n: null
 
-  # ── Reasoning-budget controls (thinking families) ───────────────────────
-  # [O] Type: Optional[int] — cap the tokens a model may spend inside its
-  # thinking span before the harness intervenes. Guards the failure where one
-  # 32k-token deliberation burns an hour-long leg. Default: null = uncapped.
-  reasoning_budget: null
-  # [O] Type: Optional[str] — the token/string that OPENS the thinking span,
-  # when it differs from the family schema's. Default: null = family default.
-  reasoning_start: null
-  # [O] Type: Optional[str] — the token/string that CLOSES it. An unclosed
-  # span is the failure that strips a response to empty, so these two are
-  # worth stating explicitly on any new thinking family.
-  reasoning_end: null
   # [O] Type: Optional[float] — DRY sampler multiplier (0/null = disabled,
   # sampler chain untouched). Purpose-built long-period repetition breaker:
   # penalty grows exponentially in matched-sequence length
@@ -1236,7 +1204,7 @@ knowledge:
   # path are a caption shown before the image); paths are relative to the
   # persona file. true: each tagged image is read by model.mmproj_path and
   # evaluated into the pinned head at warmup, so every seat forks a head
-  # that holds it (needs decode_mode: batched; give opaque PNG or JPEG, an
+  # that holds it (give opaque PNG or JPEG, an
   # alpha channel is dropped, not composited). false: the tags are removed,
   # captions and all, and the head is its text alone.
   images: false
@@ -1253,12 +1221,6 @@ resources:
   # [O] Type: int — working SEATS sharing the one context. Unset = 128 (the
   # widest measured clean); state 1 for a single-stream server.
   max_concurrent_requests: 3
-  # [O] Type: str — "batched", the only mode since 2026-12-11 and the default
-  # (ONE context, one llama_decode per step carrying a token per active
-  # stream — the llama-server slot pattern; gpt-oss-120b measured 60.6→93.3
-  # tok/s aggregate at 1→4 streams). Its memory profile is the cache strategy
-  # (step 4). "pool" (N independent contexts) is refused by name.
-  decode_mode: "batched"
   # [O] Type: Optional[int] — max prompt tokens fed per step while other
   # streams decode (prefill/decode interleave). Lower = snappier live-decode
   # latency while a long prompt joins; higher = faster prompt ingestion.
@@ -1274,9 +1236,6 @@ resources:
   # n_ctx as head + seats x (question + answer budget) + two batches.
   # Default: false (the counting existing configs were tuned against).
   count_shared_head_once: false
-  # (JIT scaling and slot personas — jit_concurrency_limit, slot_personas,
-  # scale_wait_timeout, instance_idle_ttl, scale_down_cooldown — went with
-  # pool mode on 2026-12-11; refused by name.)
 
 # -----------------------------------------------------------------------------
 # PERSONAS - named alternate static heads
@@ -1286,8 +1245,7 @@ resources:
 # not a config: family/stops/temperature stay global per-process; what
 # differs is the persona text compiled into the static token stream. Every
 # persona's head is pinned; any seat serves any persona and sessions pin
-# seats. Absent map => single-persona behavior. (The per-persona n_ctx went
-# with pool mode on 2026-12-11; refused by name.)
+# seats. Absent map => the default persona only.
 personas: {}
 #  user_sim:
 #    persona_file: "knowledge/USER_SIM.md"          # [M] path — SOUL source
@@ -1317,7 +1275,7 @@ tools:
 # LOGGING - interaction logging (all [O])
 # -----------------------------------------------------------------------------
 logging:
-  enabled: true            # [O] bool, default false
+  enabled: true            # [O] bool, default true
   directory: "./logs"      # [O] path — interactions.jsonl etc., default ./logs
 
 

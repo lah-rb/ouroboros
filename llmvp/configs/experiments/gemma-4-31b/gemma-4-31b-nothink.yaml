@@ -16,23 +16,15 @@
 cache_strategy: batched
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 65536
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gemma-4-31b-nothink"
   family: "gemma"
-  # RESIDENT cache economics (dev/CACHE_STATE.md matrix): SWA dense — measured full-stack 2026-07-02 (resident-live 37/46 tok turns, hot snapshot forks 1.2s).
-  resident_seq_cache: true
+  # RESIDENT cache (cache_strategy: batched) economics (dev/CACHE_STATE.md matrix): SWA dense — measured full-stack 2026-07-02 (resident-live 37/46 tok turns, hot snapshot forks 1.2s).
   # Per-turn adaptive reasoning via the head swap. Gemma-4 is BIMODAL — the
   # effort points in formats/gemma.yaml render 100 -> <|think|> and 0
   # -> a token-length-MATCHED padding, so the mid-session splice stays legal
@@ -72,13 +64,9 @@ model:
   flash_attn_type: auto   # REAL knob (old flash_attention: true was a silent no-op)
   n_batch: 2048           # REAL knob (old batch_size: 512 was a silent no-op)
   swa_full: true
-  kv_unified: true
   # save_state churn corrupts deep-session KV (the gpt-oss `code -3` class);
   # this config predated that finding with flow_kv_cache: true — now off.
   flow_kv_cache: false
-  # Full re-prefill per turn from the pristine static snapshot — the safe
-  # session path on every model until resident is validated per-model.
-  session_full_replay: true
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -101,11 +89,3 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"

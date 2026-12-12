@@ -77,20 +77,6 @@ system_block:
   channel_directive: ""
   template: "{identity}\n{persona}"
 
-traits:
-  fold_system_into_first_user: false
-  supports_developer_role: false
-
-generation:
-  # The card's single published profile. Temp 1.0 is HOT for an agent loop;
-  # the config's temperature_floor is where any per-run clamp belongs, not
-  # here — this block is what the vendor documented.
-  temperature: 1.0
-  top_p: 0.95
-  top_k: 0
-  min_p: 0.0
-  repeat_penalty: 1.0
-
 turn_transition:
   needs_close: true
   # Bare token deliberately (NOT '<|im_end|>\n'): the session path tokenizes

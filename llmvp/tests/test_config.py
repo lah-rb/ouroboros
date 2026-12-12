@@ -33,8 +33,6 @@ def test_model_config_creation():
         "n_gpu_layers": -1,
         "seed": -1,
         "verbose": False,
-        "flash_attention": True,
-        "batch_size": 512,
     }
     model_config = ModelConfig(**config_data)
     assert model_config.name == "test-model"
@@ -927,7 +925,6 @@ def test_tensor_split_allows_the_batched_engine():
     many = _load_variant(
         "gpt-oss-120b-a5",
         model__split_mode="tensor",
-        resources__decode_mode="batched",
         resources__max_concurrent_requests=8,
     )
     assert many.working_seats == 8

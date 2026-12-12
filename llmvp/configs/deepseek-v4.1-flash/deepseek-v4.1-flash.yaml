@@ -31,17 +31,10 @@
 # ~8.3 GB a card: 31 slots at 112k (MiMo's tier window) read prompts at 61 tok/s and generate 8.9 tok/s
 # exact, card 0 keeping 690 MiB after the driver's reserve (30 slots: 61.4 / 8.63, 1,053 MiB).
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 1800
 
 graphql:
-  max_query_depth: 10
   max_tokens: 114688
-  max_aliases: 50
-  introspection_enabled: true
 
 # The dsv4 cache keeps a 128-token sliding window and compressed layers; the restricted profile (whole-seq
 # ops, full-replay sessions, no snapshot/flow/reasoning bands) is the one MiMo's windowed caches run on.
@@ -61,7 +54,6 @@ model:
   n_batch: 512
   n_ubatch: 512
   swa_full: false
-  llama_backend: ouro
   ouro_bundle: moe-stream-ds41
   moe_stream: true
   moe_stream_slots: 31  # 358 MiB a card each; card 0 keeps 690 MiB at 112k (since the per-seq-stream fix)
@@ -133,12 +125,6 @@ knowledge:
 resources:
   cpu_threads: 16
   max_concurrent_requests: 1
-
-tools: {}
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league

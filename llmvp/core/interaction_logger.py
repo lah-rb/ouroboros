@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
 """
-Interaction Logger — dual-purpose logging for review and FSM regression fixtures.
+Interaction Logger — the interaction log and the raw-output capture.
 
-Writes two log streams:
-  1. interactions.jsonl — minimal prompt/response pairs (existing behavior)
-  2. captured_raw.json — raw model output in curated JSON array format
-     for FSM labeller regression fixtures
+Writes two log streams under ``logging.directory``:
+  1. interactions.jsonl — prompt/response pairs (with extra diagnostics)
+  2. captured_raw.jsonl — raw model output, one JSON object a line, for
+     annotating FSM regression examples
 
-The capture stream is activated in two ways:
-  - collection_mode (--collect-training): runs the prompt suite,
-    captures raw outputs with prompt IDs and categories.
-  - training_log_mode (--log-training): captures raw outputs during
-    live backend serving. Every inference response is saved for later
-    annotation.
-
-Captured entries are written without ***[C]***/***[T]*** annotation
-fences. The human reviews captured_raw.json, adds fences to mark
-content and thinking phases, then copies annotated entries to
-knowledge/crf/curated.json — which serves as regression ground-truth
-for the FSM labeller's phase extraction.
+The capture is written by ``--log-training`` (every raw response while
+serving, through log_raw_generation) and by ``llmvp.py --collect-training``
+(a prompt suite run against a server's rawCompletion); both build their
+entries with capture_entry. Entries carry no ***[C]***/***[T]***
+annotation fences: a reviewer adds them and copies annotated entries to
+knowledge/crf/curated.json, the annotated corpus.
 """
 
 import json
@@ -30,35 +24,20 @@ log = logging.getLogger("llm-mvp")
 
 # ── Module state ──────────────────────────────────────────────────────
 
-_collection_mode: bool = False
 _training_log_mode: bool = False
 _model_family: str = ""
 _model_name: str = ""
 _infield_counter: int = 0
 
-
-def enable_collection_mode(model_family: str, model_name: str) -> None:
-    """Enable training data collection.
-
-    Called once at startup when --collect-training is active.
-    """
-    global _collection_mode, _model_family, _model_name
-    _collection_mode = True
-    _model_family = model_family
-    _model_name = model_name
-    log.info(
-        "📊 Training collection mode enabled: family=%s, model=%s",
-        model_family,
-        model_name,
-    )
+#: The capture file, under logging.directory.
+CAPTURE_FILE = "captured_raw.jsonl"
 
 
 def enable_training_log_mode(model_family: str, model_name: str) -> None:
     """Enable infield training capture during live serving.
 
-    Called once at startup when --log-training is active.
-    Every raw model response is captured as a TrainingExample
-    with auto-labeler labels for later human review.
+    Called once at startup when --log-training is active. Every raw model
+    response is then appended to captured_raw.jsonl for later review.
     """
     global _training_log_mode, _model_family, _model_name
     _training_log_mode = True
@@ -66,15 +45,11 @@ def enable_training_log_mode(model_family: str, model_name: str) -> None:
     _model_name = model_name
     log.info(
         "📊 Training log mode enabled: family=%s, model=%s — "
-        "raw responses will be captured to captured_raw.json",
+        "raw responses will be captured to %s",
         model_family,
         model_name,
+        CAPTURE_FILE,
     )
-
-
-def is_collecting() -> bool:
-    """Check if any training capture mode is active."""
-    return _collection_mode or _training_log_mode
 
 
 # ── Standard interaction logging ──────────────────────────────────────
@@ -126,96 +101,55 @@ def log_interaction(
         log.warning(f"⚠️ Failed to log interaction: {exc}")
 
 
-# ── Training corpus capture ───────────────────────────────────────────
+# ── Raw-output capture ────────────────────────────────────────────────
 
 
-def log_training_example(
-    raw_text: str,
-    prompt_id: str = "",
-    prompt_category: str = "",
-    raw_token_ids: list[int] | None = None,
-    config_overrides: dict | None = None,
-    generation_meta: dict | None = None,
-) -> None:
-    """Capture a raw model output for FSM regression curation.
+def capture_entry(
+    raw: str,
+    *,
+    family: str,
+    model: str,
+    method: str,
+    source: str,
+    tokens: int = 0,
+    stop: str = "",
+    prompt_excerpt: str = "",
+    notes: str = "NEEDS_ANNOTATION",
+) -> dict:
+    """One captured_raw.jsonl entry: the raw output (no annotation fences)
+    and where it came from. ``family`` is the model's format family
+    (config.model.family), the name the FSM and the annotated corpus use."""
+    return {
+        "family": family,
+        "source": source,
+        "notes": notes,
+        "model": model,
+        "method": method,
+        "tokens": tokens,
+        "stop": stop,
+        "prompt_excerpt": prompt_excerpt,
+        "raw": raw,
+    }
 
-    Only writes when collection_mode is active (--collect-training).
-    Writes to ``logs/captured_raw.json`` in the curated JSON array
-    format. Entries have raw text without annotation fences — the
-    human adds ``***[C]***`` / ``***[T]***`` fences during review.
 
-    Args:
-        raw_text: Raw model output BEFORE any delimiter stripping.
-        prompt_id: Identifier for the prompt that produced this output.
-        prompt_category: Category tag for corpus organization.
-        raw_token_ids: Optional token IDs from generation.
-        config_overrides: Temperature, max_tokens etc used for this generation.
-        generation_meta: Tokens generated, stop reason, etc.
-    """
-    if not _collection_mode:
-        return
-
-    try:
-        import json
-        from core.config import get_config
-
-        config = get_config()
-        capture_path = config.logging.directory / "captured_raw.jsonl"
-        capture_path.parent.mkdir(parents=True, exist_ok=True)
-
-        meta = generation_meta or {}
-        entry = {
-            "family": _model_family,
-            "source": f"collect-{prompt_id}" if prompt_id else "collect",
-            "notes": "NEEDS_ANNOTATION",
-            "model": _model_name,
-            "method": "collect-training",
-            "tokens": meta.get("tokens_generated", 0),
-            "stop": meta.get("stop_reason", ""),
-            "prompt_excerpt": "",
-            "raw": raw_text,
-        }
-
-        if prompt_category:
-            entry["notes"] = f"cat={prompt_category}; NEEDS_ANNOTATION"
-
-        # Append-only JSONL: the old read-append-rewrite reloaded the
-        # ENTIRE capture array into memory per request — O(n^2) disk IO
-        # and an unbounded per-request allocation on long capture runs
-        # (memory audit). One entry per line; annotate in place, then
-        # copy annotated entries into curated.json as before.
-        with open(capture_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-        log.debug(
-            "📊 Training example captured: id=%s, category=%s, %d chars",
-            prompt_id,
-            prompt_category,
-            len(raw_text),
-        )
-    except Exception as exc:
-        log.warning("⚠️ Failed to capture training example: %s", exc)
+def append_capture(entry: dict, path: Path) -> None:
+    """Append one entry to the capture file, one JSON object a line (append
+    only: a long capture run never rereads the file)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 def log_raw_generation(
     raw_text: str,
-    raw_token_ids: list[int] | None = None,
     stop_reason: str = "",
     tokens_generated: int = 0,
     prompt_text: str = "",
 ) -> None:
-    """Capture raw model output for FSM regression curation.
-
-    Writes to ``logs/captured_raw.json`` in the same JSON array format
-    as ``knowledge/crf/curated.json``.  Captured entries have raw text
-    without ``***[X]***`` annotation fences — the human adds those
-    during review, then copies the annotated entry to curated.json as
-    a regression fixture for the FSM labeller.
-
-    Fires in both collection_mode (--collect-training) and
-    training_log_mode (--log-training).
-    """
-    if not _collection_mode and not _training_log_mode:
+    """Capture a raw model output (before any delimiter stripping) to
+    ``logs/captured_raw.jsonl`` while --log-training is active; a no-op
+    otherwise. Entries are numbered infield-0001, infield-0002, ..."""
+    if not _training_log_mode:
         return
 
     global _infield_counter
@@ -223,55 +157,32 @@ def log_raw_generation(
     try:
         from core.config import get_config
 
-        config = get_config()
-        capture_path = config.logging.directory / "captured_raw.jsonl"
-        capture_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if _training_log_mode and not _collection_mode:
-            _infield_counter += 1
-            source = f"infield-{_infield_counter:04d}"
-        else:
-            source = "live-capture"
-
-        entry = {
-            "family": _model_family,
-            "source": source,
-            "notes": "NEEDS_ANNOTATION",
-            "model": _model_name,
-            "method": "log-training" if _training_log_mode else "collect-training",
-            "tokens": tokens_generated,
-            "stop": stop_reason,
-            "prompt_excerpt": "",
-            "raw": raw_text,
-        }
-
-        # Add prompt excerpt for review context
-        if prompt_text:
-            excerpt = prompt_text
-            if len(excerpt) > 200:
-                excerpt = excerpt[:100] + " ... " + excerpt[-100:]
-            entry["prompt_excerpt"] = excerpt
-
-        # Read existing array, append, write back
-        # For high-throughput infield capture, this is acceptable
-        # because captures are spaced seconds apart (one per inference).
-        import json
-
-        # Append-only JSONL: the old read-append-rewrite reloaded the
-        # ENTIRE capture array into memory per request — O(n^2) disk IO
-        # and an unbounded per-request allocation on long capture runs
-        # (memory audit). One entry per line; annotate in place, then
-        # copy annotated entries into curated.json as before.
-        with open(capture_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-        if _training_log_mode:
-            log.debug(
-                "📊 Captured %s: %d chars raw, %d tokens → %s",
-                source,
-                len(raw_text),
-                tokens_generated,
-                capture_path,
-            )
+        capture_path = get_config().logging.directory / CAPTURE_FILE
+        _infield_counter += 1
+        source = f"infield-{_infield_counter:04d}"
+        # The prompt's ends, for review context.
+        excerpt = prompt_text
+        if len(excerpt) > 200:
+            excerpt = excerpt[:100] + " ... " + excerpt[-100:]
+        append_capture(
+            capture_entry(
+                raw_text,
+                family=_model_family,
+                model=_model_name,
+                method="log-training",
+                source=source,
+                tokens=tokens_generated,
+                stop=stop_reason,
+                prompt_excerpt=excerpt,
+            ),
+            capture_path,
+        )
+        log.debug(
+            "📊 Captured %s: %d chars raw, %d tokens → %s",
+            source,
+            len(raw_text),
+            tokens_generated,
+            capture_path,
+        )
     except Exception as exc:
         log.warning("⚠️ Failed to capture raw generation: %s", exc)

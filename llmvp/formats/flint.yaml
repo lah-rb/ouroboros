@@ -142,16 +142,6 @@ traits:
   # broke muse-glimmer.
   supports_developer_role: false
 
-generation:
-  # The card's one published profile: "Flint results use temperature 1.0,
-  # top-p 0.95, and top-k 20", repeated under Recommended generation
-  # settings and in the GGUF card's llama-server line (with min-p 0).
-  temperature: 1.0
-  top_p: 0.95
-  top_k: 20
-  min_p: 0.0
-  repeat_penalty: 1.0
-
 turn_transition:
   # Nothing closes an assistant turn: the stop token IS the next turn's
   # opener (<|user|>), which the next render supplies.

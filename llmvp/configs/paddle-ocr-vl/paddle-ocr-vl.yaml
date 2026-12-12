@@ -94,17 +94,10 @@
 # (2026-08-12: numeric recall 0.935 / span 0.900 held at 1, 4 and 8 slots).
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 300
 
 graphql:
-  max_query_depth: 10
   max_tokens: 32768
-  max_aliases: 50
-  introspection_enabled: true
 
 # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c. paddleocr: no SWA, M-RoPE (the batched gate admits it,
 # dev/OCR_LANE_2026-08-29.md).
@@ -221,10 +214,5 @@ resources:
   cpu_threads: 15
   max_concurrent_requests: 1
 
-tools:
-  enabled: false
-  max_iterations: 3
-
 logging:
   enabled: false
-  directory: "./logs"

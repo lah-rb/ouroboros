@@ -21,7 +21,4 @@
 extends: paddle-ocr-vl
 model:
   name: paddle-ocr-vl-3060
-  main_gpu: 0
-  split_mode: none
-  vision_projector_device: "CUDA0"
   vision_pool_size: 4

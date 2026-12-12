@@ -28,8 +28,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 # Local imports
-from core.config import get_config
+from core.config import ActiveConfigView, get_config
 from core.inference import (
+    requested_temperature,
     resolve_max_tokens,
     run_completion,
     run_raw_completion,
@@ -43,8 +44,9 @@ from core.session_manager import (
     SessionManager,
 )
 
-# Set up logging
-config = get_config()
+# The served config, read live: a snapshot here would outlive a model swap
+# (the schema and app built below read it once, at import, as they should).
+config = ActiveConfigView()
 log = logging.getLogger("llm-mvp")
 
 # --------------------------------------------------------------------
@@ -125,7 +127,8 @@ class HealthStatus:
     context_refreshes: int = 0
     requests_since_refresh: int = 0
     # Deferred proactive refreshes (busy at decision time) — a large value
-    # with zero refreshes is the pool-mode starvation signature.
+    # with zero refreshes is the starvation signature (a refresh that never
+    # finds the server idle; context_refresh_drain_s is the cure).
     refresh_deferred: int = 0
     # Rolling latency/throughput trend (pass 2). throughput_drift = recent
     # decode tps / warm baseline; well under 1.0 flags generation slowdown.
@@ -136,7 +139,7 @@ class HealthStatus:
     decode_tps_baseline: Optional[float] = None
     throughput_drift: Optional[float] = None
     # KV-budget + seat accounting. kv_pool_tokens is the real token budget
-    # (model n_ctx: shared pool in batched mode, per-instance in pool mode)
+    # (model n_ctx: the cell pool the seats share)
     # — the field the swarm pool-fit gate sizes admission against; pool_size
     # above is only the SEAT count. checked_out vs in_flight separates
     # "seats held" from "GPU busy" (a leaked seat shows here); default-safe
@@ -596,8 +599,9 @@ class CompletionResponse:
     decode_ms: float = 0.0
     # Session turns only (None / defaults on stateless completions). The id to
     # pass to rewindSessionTurn; whether the turn entered the session's context
-    # (False: it produced no answer and was rolled out at commit); and why
-    # generation stopped ("length" = budget or context ceiling).
+    # (always true: no turn is rolled out at commit since pool mode went,
+    # 2026-12-11; the agent still reads it); and why generation stopped
+    # ("length" = budget or context ceiling).
     session_turn_id: Optional[int] = None
     turn_committed: bool = True
     end_reason: str = ""
@@ -791,18 +795,17 @@ class SessionConfig:
     """Configuration for a new memoryful session."""
 
     ttl_seconds: Optional[int] = strawberry.field(default=300)
-    # Accepted and recorded on the session; the session flow-fork that read them
-    # (pin static_prefix above the global static, keyed by flow_cache_key) went
-    # with pool mode on 2026-12-11.
+    # Accepted and not used: every session prefills its own preamble (the
+    # session flow-fork that read them went with pool mode on 2026-12-11).
     flow_cache_key: Optional[str] = strawberry.field(default=None)
     static_prefix: Optional[str] = strawberry.field(default=None)
     # Fork this session from a pinned semi-permanent snapshot (sessionSnapshot
     # mutation): hot = ~zero prefill; cold/replay = re-prefill from the stored
     # token stream. Unknown key errors before any state is touched.
     from_snapshot: Optional[str] = strawberry.field(default=None)
-    # Multi-persona pooling: lease the pool slot carrying this persona's SOUL
-    # (e.g. "user_sim" for the simulated-user participant). Session-scoped —
-    # set at start, never per-turn. None → the default persona's slot.
+    # The persona whose pinned head the session's seat forks (e.g. "user_sim"
+    # for the simulated-user participant). Session-scoped — set at start,
+    # never per-turn. None → the default persona.
     persona: Optional[str] = strawberry.field(default=None)
 
 
@@ -847,7 +850,7 @@ class SessionEventGQL:
     """Push notification for session lifecycle events."""
 
     session_id: str
-    event_type: str  # "expired" | "error"
+    event_type: str  # "expired" | "closed" | "error"
     message: str
 
 
@@ -931,23 +934,15 @@ async def _run_retiring_on_disconnect(info, coro_factory):
     ``agen.aclose()`` → the bridge's ``closed`` flag → the engine's
     ``_retire_abandoned`` at the next decode step.
 
-    It applies to every backend there is since pool mode went (2026-12-11);
-    it was scoped to batched because the pool generated in a worker thread
-    that cannot be cancelled. A backend that cannot be had runs the work
-    without polling. Session turns are excluded on purpose: cancelling
-    mid-turn mutates live session KV, and an abandoned session is already
-    reaped by TTL.
+    Without an HTTP request to poll (a direct call) the work runs unwatched.
+    Session turns are excluded on purpose: cancelling mid-turn mutates live
+    session KV, and an abandoned session is already reaped by TTL.
     """
     try:
         http_request = info.context.get("request")
     except Exception:  # noqa: BLE001 — context shape varies under test
         http_request = None
-    try:
-        backend = await _get_backend_for_mode()
-        batched = backend is not None
-    except Exception:  # noqa: BLE001
-        batched = False
-    if http_request is None or not batched:
+    if http_request is None:
         return await coro_factory()
 
     task = asyncio.create_task(coro_factory())
@@ -977,15 +972,6 @@ async def _run_retiring_on_disconnect(info, coro_factory):
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await task
         raise
-
-
-async def _get_backend_for_mode():
-    """The live backend (the disconnect poll runs only when there is one).
-    Separate helper so tests can monkeypatch it without touching
-    core.inference's private accessor."""
-    from core.inference import _get_backend
-
-    return await _get_backend()
 
 
 def _request_effort(request: Any) -> Optional[int]:
@@ -1050,6 +1036,28 @@ async def _serve_remote_if_routed(
 # --------------------------------------------------------------------
 
 
+def _completion_response(outcome, *, truncated: bool = False) -> CompletionResponse:
+    """A completion's GraphQL response from its CompletionOutcome."""
+    return CompletionResponse(
+        text=outcome.text,
+        tokens_generated=outcome.tokens_generated,
+        finished=True,
+        truncated=truncated,
+        prompt_tokens=outcome.prompt_tokens,
+        cached_prefix_tokens=outcome.cached_prefix_tokens,
+        fresh_prefill_tokens=outcome.fresh_prefill_tokens,
+        generated_tokens=outcome.generated_tokens,
+        reasoning_tokens=outcome.reasoning_tokens,
+        cache_hit=outcome.cache_hit,
+        flow_key=outcome.flow_key,
+        prefill_ms=outcome.prefill_ms,
+        decode_ms=outcome.decode_ms,
+        temperature=outcome.temperature,
+        requested_effort=getattr(outcome, "requested_effort", None),
+        effort_point=getattr(outcome, "effort_point", None),
+    )
+
+
 @strawberry.type
 class Query:
     """GraphQL Query resolvers."""
@@ -1093,7 +1101,7 @@ class Query:
             available_instances=status["available_instances"],
             active_instances=status.get("active_instances", status["pool_size"]),
             in_flight=status.get("in_flight", 0),
-            jit_enabled=status.get("jit_enabled", False),
+            jit_enabled=False,  # no JIT scaling (pool mode went 2026-12-11)
             generation_active=tracker_status.get("generation_active", False),
             tokens_generated=tracker_status.get("tokens_generated", 0),
             elapsed_seconds=tracker_status.get("elapsed_seconds"),
@@ -1273,7 +1281,7 @@ class Query:
         effort = _request_effort(request)
         mgr = _get_session_manager()
         max_tokens = resolve_max_tokens(request.max_tokens)
-        temperature = request.temperature or 0.7
+        temperature = requested_temperature(request.temperature)
         text, tokens, cache = await mgr.session_turn_complete(
             session_id=request.session_id,
             prompt=request.prompt,
@@ -1282,16 +1290,12 @@ class Query:
             grammar=request.grammar,
             effort=effort,
         )
-        # Budget-derived OR engine-cut — see the completion path; a KV-pressure
-        # force-window stops below the budget and the derivation misses it.
-        truncated = tokens >= max_tokens or (
-            cache.get("end_reason") in ("kv_pressure_truncated", "length")
-        )
         return CompletionResponse(
             text=text,
             tokens_generated=tokens,
             finished=True,
-            truncated=truncated,
+            # Budget-derived OR engine-cut (session_turn_complete).
+            truncated=cache.get("truncated", False),
             prompt_tokens=cache.get("prompt_tokens", 0),
             cached_prefix_tokens=cache.get("cached_prefix_tokens", 0),
             fresh_prefill_tokens=cache.get("fresh_prefill_tokens", 0),
@@ -1301,7 +1305,6 @@ class Query:
             prefill_ms=cache.get("prefill_ms", 0.0),
             decode_ms=cache.get("decode_ms", 0.0),
             session_turn_id=cache.get("turn_id"),
-            turn_committed=not cache.get("turn_dropped", False),
             end_reason=cache.get("end_reason", ""),
             temperature=cache.get("temperature"),
             requested_effort=cache.get("requested_effort"),
@@ -1361,28 +1364,14 @@ class Query:
                 **extra,
             ),
         )
-        return CompletionResponse(
-            text=outcome.text,
-            tokens_generated=outcome.tokens_generated,
-            finished=True,
-            # Budget-derived OR engine-cut. The derivation alone cannot see a
-            # KV-pressure force-window, which stops BELOW the budget — without
-            # the second term a severed response reads as complete.
+        # Budget-derived OR engine-cut. The derivation alone cannot see a
+        # KV-pressure force-window, which stops BELOW the budget — without
+        # the second term a severed response reads as complete.
+        return _completion_response(
+            outcome,
             truncated=(
                 outcome.tokens_generated >= effective_max or outcome.truncated_by_engine
             ),
-            prompt_tokens=outcome.prompt_tokens,
-            cached_prefix_tokens=outcome.cached_prefix_tokens,
-            fresh_prefill_tokens=outcome.fresh_prefill_tokens,
-            generated_tokens=outcome.generated_tokens,
-            reasoning_tokens=outcome.reasoning_tokens,
-            cache_hit=outcome.cache_hit,
-            flow_key=outcome.flow_key,
-            prefill_ms=outcome.prefill_ms,
-            decode_ms=outcome.decode_ms,
-            temperature=outcome.temperature,
-            requested_effort=getattr(outcome, "requested_effort", None),
-            effort_point=getattr(outcome, "effort_point", None),
         )
 
     @strawberry.field
@@ -1590,23 +1579,8 @@ class Mutation:
             # ran through it and measured the default head at every "level".
             effort=effort,
         )
-        return CompletionResponse(
-            text=outcome.text,
-            tokens_generated=outcome.tokens_generated,
-            finished=True,
-            prompt_tokens=outcome.prompt_tokens,
-            cached_prefix_tokens=outcome.cached_prefix_tokens,
-            fresh_prefill_tokens=outcome.fresh_prefill_tokens,
-            generated_tokens=outcome.generated_tokens,
-            reasoning_tokens=outcome.reasoning_tokens,
-            cache_hit=outcome.cache_hit,
-            flow_key=outcome.flow_key,
-            prefill_ms=outcome.prefill_ms,
-            decode_ms=outcome.decode_ms,
-            temperature=outcome.temperature,
-            requested_effort=getattr(outcome, "requested_effort", None),
-            effort_point=getattr(outcome, "effort_point", None),
-        )
+        # (truncated is not derived here: createCompletion reports False.)
+        return _completion_response(outcome)
 
     @strawberry.mutation
     async def vision_completion(
@@ -1615,9 +1589,10 @@ class Mutation:
         """Image(s) + text in, completion out.
 
         A SEPARATE endpoint on purpose: this path does not share prompt
-        assembly with text completions (the mtmd handler builds its own prompt
-        from the model's chat template), so overloading `createCompletion`
-        would hide a genuinely different pipeline behind one name.
+        assembly with text completions (the vision prompt is rendered from the
+        messages with their image parts, and the media go in through an mtmd
+        context), so overloading `createCompletion` would hide a genuinely
+        different pipeline behind one name.
         """
         from core.inference import run_vision_completion
         from inference.vision_images import ImageIntakeError
@@ -1657,7 +1632,7 @@ class Mutation:
     async def start_session(
         self, config: Optional[SessionConfig] = None
     ) -> SessionInfoGQL:
-        """Acquire a pool instance and pin it for memoryful inference."""
+        """Acquire a seat and pin it for memoryful inference."""
         from core.model_swap import ModelSwapInProgress, swap_in_progress
 
         state = swap_in_progress()
@@ -1960,7 +1935,7 @@ class Subscription:
         effort = _request_effort(request)
         mgr = _get_session_manager()
         max_tokens = resolve_max_tokens(request.max_tokens)
-        temperature = request.temperature or 0.7
+        temperature = requested_temperature(request.temperature)
         async for chunk in mgr.session_turn(
             session_id=request.session_id,
             prompt=request.prompt,
@@ -2103,7 +2078,7 @@ async def startup_event() -> None:
     """Initialize resources on application startup.
 
     This is ``async def`` so that Starlette **awaits** it — the server
-    will not start accepting HTTP connections until the backend pool is
+    will not start accepting HTTP connections until the backend is
     fully warmed up and the readiness gate is open.
     """
     await initialize_server_async()

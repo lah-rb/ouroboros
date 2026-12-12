@@ -54,18 +54,11 @@
 # not the parameter count, so it carries over to the MoE unchanged.
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
   openai_shim: true
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gemma-4-26b-a4b"
@@ -156,9 +149,6 @@ model:
   # until 2026-12-04; the table's 50 reaches it only through the tie rule).
   default_effort: 100
   swa_full: true
-  kv_unified: true
-  session_full_replay: true
-  resident_seq_cache: true
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state
@@ -208,18 +198,14 @@ knowledge:
   tokens_bin: ./data/gemma-4-26b-a4b.tokens.bin
   token_limit: 32768
 
-# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED. The
-# resident_seq_cache / kv_unified / session_full_replay lines in model: agree
-# with it and stay; swa_full: true, which batched requires, is stated there.
+# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED. It
+# sets resident_seq_cache and kv_unified; swa_full: true, which batched
+# requires, is stated in model:.
 cache_strategy: batched
 
 resources:
   cpu_threads: 16
   max_concurrent_requests: 1
-
-logging:
-  enabled: true
-  directory: ./logs
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

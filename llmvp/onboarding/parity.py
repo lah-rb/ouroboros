@@ -204,7 +204,6 @@ def worker(a) -> None:
         logging.getLogger("m3"),
         apply_n_ctx=True,
     )
-    raw.setdefault("resources", {})["decode_mode"] = "batched"
     import yaml
 
     for item in (

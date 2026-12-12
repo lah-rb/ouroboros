@@ -31,17 +31,10 @@
 # message carries media, so the family is glm5 (tests/fixtures/glm_dsa_chat_template.jinja, golden-tested beside Flash's).
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 1800
 
 graphql:
-  max_query_depth: 10
   max_tokens: 114688
-  max_aliases: 50
-  introspection_enabled: true
 
 # The FULL batched profile (resident sessions on a unified cache), not Flash's restricted one: this model has no
 # recurrent state and no sliding window, and the loader refuses the restricted profile for it ("neither
@@ -63,11 +56,10 @@ model:
   flash_attn_type: "on"
   n_batch: 512
   n_ubatch: 512
-  # The full batched profile requires swa_full stated true ("decode_mode 'batched' requires model.swa_full"). On
+  # The full batched profile requires swa_full stated true ("batched decode requires model.swa_full"). On
   # this model it costs nothing: MLA with a sparse indexer, no sliding-window layers, so there is no window to keep
   # whole. (S3's warning is for SWA models, whose full-size caches do not fit beside the slots.)
   swa_full: true
-  llama_backend: ouro
   ouro_bundle: moe-stream-ds41
   moe_stream: true
   # 8 = the experts a token uses: the minimum. ~807 MiB a card a slot (tree's tool).
@@ -126,12 +118,6 @@ knowledge:
 resources:
   cpu_threads: 16
   max_concurrent_requests: 1
-
-tools: {}
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league

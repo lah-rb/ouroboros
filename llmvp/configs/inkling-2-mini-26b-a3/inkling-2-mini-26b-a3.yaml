@@ -120,17 +120,10 @@
 # needs more than this. 262,144 itself loaded and decoded.
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 # 2026-12-11: batched replaces pool (owner: drop the fork). To be verified.
 cache_strategy: hybrid_batched
@@ -154,7 +147,6 @@ model:
   thinking: "per_request"
   default_effort: 75  # the resting point; 75 = inkling's 0.9 (thinking_mode: high until the 2026-12-07 sync)
   swa_full: true
-  # strip_prior_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -177,11 +169,3 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"

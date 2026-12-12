@@ -1,4 +1,4 @@
-"""The llama.cpp binding seam (model.llama_backend: auto | ouro; dev/llama_bindings/PLAN.md, M3, 2026-12-01).
+"""The llama.cpp binding seam (ouro_llama, the one binding; dev/llama_bindings/PLAN.md, M3, 2026-12-01).
 
 Config rules (the llama-cpp-python fork was removed on 2026-12-11 and is refused by name), the one-bundle-per-process
 latch, the batched grammar fix, and the compat Llama's translation of the keyword arguments LLMVP passes. The bundle-loading check runs in a subprocess (one binding per process) and needs a
@@ -64,25 +64,25 @@ def _batched(**model_extra):
 def test_ngram_speculation_is_refused_by_name():
     # pool-only, and gone with pool mode (2026-12-11); ouro never had it
     with pytest.raises(ValueError, match="model.speculative went with pool mode"):
-        _batched(llama_backend="ouro", speculative=True)
-
-
-def test_unknown_binding_is_an_error():
-    with pytest.raises(ValueError, match="'auto' or 'ouro'"):
-        _batched(llama_backend="ik")
+        _batched(speculative=True)
 
 
 #: The one-line refusals (core/config.py REMOVED_VALUES / REMOVED_FORK_KEYS).
-FORK_REFUSED = "llama_backend 'fork' was removed (2026-12-11); use auto or ouro"
+BINDING_REFUSED = (
+    "model.llama_backend went with the llama-cpp-python fork on 2026-12-11; "
+    "there is no ouro_llama equivalent: remove the line"
+)
 HANDLER_REFUSED = "vision_path 'handler' was removed (2026-12-11); use auto or private"
 
 
-def test_the_fork_is_refused_by_name():
+@pytest.mark.parametrize("value", ["fork", "auto", "ouro", "ik"])
+def test_the_binding_choice_is_refused_by_name(value):
     """The llama-cpp-python fork was removed on 2026-12-11 (owner: "fork drop
-    as recommended"): a config naming it fails at load with one dated line."""
+    as recommended"), which left the binding choice one value: the key is
+    refused at load with one dated line, whatever it states."""
     with pytest.raises(ValueError) as err:
-        _batched(llama_backend="fork")
-    assert FORK_REFUSED in str(err.value)
+        _batched(llama_backend=value)
+    assert BINDING_REFUSED in str(err.value)
 
 
 def test_what_went_with_the_fork_is_refused_by_name():
@@ -104,25 +104,12 @@ def test_the_bundle_is_fixed_at_first_use():
     """The first use fixes the process's bundle from the config installed then;
     a later config naming another bundle does not move it (two libggml copies
     cannot share a process: ouro_llama.load refuses the second)."""
-    with installed_config(_batched(llama_backend="ouro", ouro_bundle="x")):
+    with installed_config(_batched(ouro_bundle="x")):
         llama_compat._fix_bundle()
         assert llama_compat._bundle == "x"
     with installed_config(_batched(ouro_bundle="y")):
         llama_compat._fix_bundle()
         assert llama_compat._bundle == "x"
-
-
-@pytest.mark.real_binding_seam  # the latch itself, not the suite's test binding
-def test_the_binding_is_ouro_by_default_and_the_boot_log_says_so():
-    """Operator, 2026-12-09: "get everyone using ouro_llama as the default"; the
-    only binding since 2026-12-11. auto resolves to ouro, and the note for the
-    boot log says whether the config stated it."""
-    c = _batched()
-    assert c.model.llama_backend == "ouro" and c._binding_note == "by default"
-    with installed_config(c):
-        assert llama_compat.binding_note() == "by default"
-    assert _batched(llama_backend="ouro")._binding_note == "stated in the config"
-    assert _batched(llama_backend="auto").model.llama_backend == "ouro"
 
 
 @pytest.mark.real_binding_seam  # the module as production imports it
@@ -318,7 +305,6 @@ def test_windowed_batched_is_the_restricted_profile_on_windowed_caches():
 
     s = CACHE_STRATEGIES["windowed_batched"]
     assert s["model"]["hybrid_batched"] is True and "swa_full" not in s["model"]
-    assert s["resources"]["decode_mode"] == "batched"
 
 
 def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
@@ -413,7 +399,7 @@ def test_no_window_reserve_for_per_sequence_window_streams(monkeypatch):
 def test_moe_streaming_reaches_the_model_options():
     from ouro_llama.compat import _fork_kwargs_to_options
 
-    c = _batched(llama_backend="ouro", ouro_bundle="moe-stream", moe_stream=True,
+    c = _batched(ouro_bundle="moe-stream", moe_stream=True,
                  moe_stream_slots=16, moe_stream_io_threads=8, moe_stream_direct=True,
                  ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})  # fmt: skip
     assert (

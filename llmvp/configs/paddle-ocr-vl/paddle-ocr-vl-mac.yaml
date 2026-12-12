@@ -37,7 +37,5 @@ model:
   name: paddle-ocr-vl-mac
   path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-Q8_0.gguf
   mmproj_path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-mmproj.gguf
-  main_gpu: 0
-  split_mode: none
   vision_projector_device: null   # mtmd default device (Metal)
   vision_pool_size: 1

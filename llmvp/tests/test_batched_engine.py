@@ -1,4 +1,4 @@
-"""Batched single-context decode engine (decode_mode: "batched").
+"""Batched single-context decode engine (the one decode mode).
 
 Stage 0 coverage: config preconditions, seq-map arithmetic, engine
 inbox/pause plumbing (no model, no llama_cpp import). The step loop's
@@ -23,14 +23,9 @@ from inference.batched_engine import (
 # ── config preconditions ──────────────────────────────────────────────
 
 
-def _cfg(
-    decode_mode="batched", model_extra=None, resources_extra=None, *, stack=None
-) -> dict:
-    """A raw config dict. Batched by default, with the resident stack batched
-    needs; ``stack=False`` leaves the stack out (the validator's own tests),
-    and any other decode mode never carries it."""
-    if stack is None:
-        stack = decode_mode == "batched"
+def _cfg(model_extra=None, resources_extra=None, *, stack=True) -> dict:
+    """A raw config dict, with the resident stack batched decode needs;
+    ``stack=False`` leaves the stack out (the validator's own tests)."""
     return {
         "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
         "model": {
@@ -50,58 +45,52 @@ def _cfg(
         "resources": {
             "cpu_threads": 1,
             "max_concurrent_requests": 2,
-            "decode_mode": decode_mode,
             **(resources_extra or {}),
         },
         "logging": {"enabled": False},
     }
 
 
-def test_decode_mode_defaults_to_batched_and_pool_is_refused_by_name():
-    """Pool mode was removed on 2026-12-11 (the fork-drop plan's stage 3):
-    batched is the default, pool is refused with a line saying what to use,
-    and no strategy is implied (an old pool config that states neither the
-    mode nor the flags is refused, the strategies listed)."""
-    raw = _cfg()
-    del raw["resources"]["decode_mode"]
-    assert Config.model_validate(raw).resources.decode_mode == "batched"
+@pytest.mark.parametrize("mode", ["pool", "batched", "turbo"])
+def test_the_decode_mode_key_is_refused_by_name(mode):
+    """Pool mode was removed on 2026-12-11 (the fork-drop plan's stage 3),
+    which left decode_mode one value: the key is refused with a line saying
+    what to do, whatever it states."""
     with pytest.raises(
         ValueError,
-        match=r"decode_mode 'pool' was removed \(2026-12-11\); use cache_strategy "
-        r"batched \| hybrid_batched \| windowed_batched",
+        match=r"resources.decode_mode went with pool mode on 2026-12-11; there is "
+        r"no batched equivalent: remove the line",
     ):
-        Config.model_validate(_cfg("pool"))
-    raw = _cfg(stack=False)
-    del raw["resources"]["decode_mode"]
+        Config.model_validate(_cfg(resources_extra={"decode_mode": mode}))
+
+
+def test_no_cache_strategy_is_implied():
+    """An old pool config that states neither a strategy nor its flags is
+    refused, the strategies listed."""
+    assert Config.model_validate(_cfg()).model.resident_seq_cache is True
     with pytest.raises(
         ValueError,
         match=r"name a cache_strategy: batched \| hybrid_batched \| windowed_batched",
     ):
-        Config.model_validate(raw)
+        Config.model_validate(_cfg(stack=False))
 
 
 def test_batched_requires_resident_stack():
     with pytest.raises(ValueError, match="resident_seq_cache"):
-        Config.model_validate(_cfg("batched", stack=False))
+        Config.model_validate(_cfg(stack=False))
     # Each missing flag is named.
     with pytest.raises(ValueError, match="kv_unified"):
         Config.model_validate(
-            _cfg(
-                "batched",
-                {"resident_seq_cache": True, "swa_full": True},
-                stack=False,
-            )
+            _cfg({"resident_seq_cache": True, "swa_full": True}, stack=False)
         )
     # Full stack passes.
-    c = Config.model_validate(_cfg("batched", _BATCHED_MODEL_FLAGS))
-    assert c.resources.decode_mode == "batched"
+    c = Config.model_validate(_cfg(_BATCHED_MODEL_FLAGS))
+    assert c.model.kv_unified is True
 
 
 def test_batched_rejects_speculative():
     with pytest.raises(ValueError, match="speculative"):
-        Config.model_validate(
-            _cfg("batched", {**_BATCHED_MODEL_FLAGS, "speculative": True})
-        )
+        Config.model_validate(_cfg({**_BATCHED_MODEL_FLAGS, "speculative": True}))
 
 
 def test_slot_personas_is_refused_by_name():
@@ -112,17 +101,8 @@ def test_slot_personas_is_refused_by_name():
         "batched equivalent is the personas map",
     ):
         Config.model_validate(
-            _cfg(
-                "batched",
-                _BATCHED_MODEL_FLAGS,
-                {"slot_personas": ["default", "default"]},
-            )
+            _cfg(_BATCHED_MODEL_FLAGS, {"slot_personas": ["default", "default"]})
         )
-
-
-def test_unknown_decode_mode_raises():
-    with pytest.raises(ValueError, match="decode_mode"):
-        Config.model_validate(_cfg("turbo"))
 
 
 # ── seq map ───────────────────────────────────────────────────────────

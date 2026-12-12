@@ -5,24 +5,17 @@
 # attacked instead, persistence import fell back to a silent no-op + degraded
 # parser. Expect headroom with thinking ON.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 113664
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gemma-4-31b"
   family: "gemma"
-  # STRATEGY: S2 (`cache_strategy: resident` at the foot of this file).
-  # resident_seq_cache / session_full_replay / kv_unified / decode_mode are
-  # IMPLIED by it and deliberately not restated here.
+  # STRATEGY: S3 (`cache_strategy: batched` at the foot of this file).
+  # resident_seq_cache / kv_unified are IMPLIED by it and deliberately not
+  # restated here.
   # RESIDENT cache economics (dev/CACHE_STATE.md matrix): SWA dense —
   # measured full-stack 2026-07-02 (resident-live 37/46 tok turns, hot
   # snapshot forks 1.2s).
@@ -146,7 +139,6 @@ model:
   # evidence is the same call already made for the other seven configs — worth
   # stating plainly rather than implying a per-model measurement exists.
   flow_kv_cache: true
-  # (session_full_replay + kv_unified are implied by cache_strategy: resident.)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -192,8 +184,7 @@ knowledge:
   token_limit: 32768
 
 # ── CANNED CACHE STRATEGY (2026-08-03) ───────────────────────────────
-# This config hand-spelled resident/full_replay/kv_unified/decode_mode
-# across two sections; the fleet's answer is one named strategy that
+# This config hand-spelled the resident cache flags across two sections; the fleet's answer is one named strategy that
 # expands to them (core/config.py CACHE_STRATEGIES, FEATURE_MATRIX §1):
 #
 #   replay   = S1  pool + full_replay
@@ -215,14 +206,6 @@ cache_strategy: batched
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

@@ -12,5 +12,4 @@
 extends: gpt-oss-120b-a5
 
 resources:
-  decode_mode: batched
   max_concurrent_requests: 3

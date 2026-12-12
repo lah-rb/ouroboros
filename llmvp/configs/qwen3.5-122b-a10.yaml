@@ -24,17 +24,10 @@
 # vendor profile stays; if an orbit ever returns, the note comes back with the
 # capture that proves it.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
 cache_strategy: hybrid_batched
@@ -90,8 +83,6 @@ model:
   # memory class): rollback + strip bit-identical to the inline path at
   # 2k/30k/100k. Verify on this model with the rollback probe before leaning on
   # it: dev/cache_strategy_stress.py --mode rollback.
-  # strip_prior_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
-  session_full_replay: true
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -131,14 +122,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

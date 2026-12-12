@@ -261,7 +261,6 @@ def test_dflash_config_rules():
 
     ok = Config.model_validate(
         _cfg(
-            "batched",
             {
                 **_BATCHED_MODEL_FLAGS,
                 "speculative_type": "dflash",
@@ -274,18 +273,18 @@ def test_dflash_config_rules():
     with pytest.raises(ValueError, match="batched"):
         Config.model_validate(
             _cfg(
-                "pool",
                 {"speculative_type": "dflash", "speculative_draft_model": "/m/d.gguf"},
+                {"decode_mode": "pool"},
+                stack=False,
             )
         )
     with pytest.raises(ValueError, match="speculative_draft_model"):
         Config.model_validate(
-            _cfg("batched", {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash"})
+            _cfg({**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash"})
         )
     with pytest.raises(ValueError, match="only 'dflash'"):
         Config.model_validate(
             _cfg(
-                "batched",
                 {**_BATCHED_MODEL_FLAGS, "speculative_type": "eagle3",
                  "speculative_draft_model": "/m/d.gguf"},  # fmt: skip
             )
@@ -376,18 +375,11 @@ def test_no_limit_drafts_at_any_load_and_a_limit_below_one_is_refused():
 
     drafter = {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash",
                "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
-    assert (
-        Config.model_validate(_cfg("batched", drafter)).model.speculative_max_streams
-        is None
-    )
-    ok = Config.model_validate(
-        _cfg("batched", {**drafter, "speculative_max_streams": 4})
-    )
+    assert Config.model_validate(_cfg(drafter)).model.speculative_max_streams is None
+    ok = Config.model_validate(_cfg({**drafter, "speculative_max_streams": 4}))
     assert ok.model.speculative_max_streams == 4
     with pytest.raises(ValueError, match="speculative_max_streams"):
-        Config.model_validate(
-            _cfg("batched", {**drafter, "speculative_max_streams": 0})
-        )
+        Config.model_validate(_cfg({**drafter, "speculative_max_streams": 0}))
 
 
 # ── the block by load (model.speculative_scheme, 2026-11-29) ──────────
@@ -490,20 +482,18 @@ def test_a_scheme_in_the_config_is_checked_against_n_max_and_the_stream_limit():
     drafter = {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash",
                "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
     ok = Config.model_validate(
-        _cfg("batched", {**drafter, "speculative_n_max": 4,
+        _cfg({**drafter, "speculative_n_max": 4,
                          "speculative_scheme": [4, 3, 1, 1]})  # fmt: skip
     )
     assert ok.model.speculative_scheme == [4, 3, 1, 1]
-    assert (
-        Config.model_validate(_cfg("batched", drafter)).model.speculative_scheme is None
-    )
+    assert Config.model_validate(_cfg(drafter)).model.speculative_scheme is None
     with pytest.raises(ValueError, match="speculative_n_max"):
-        Config.model_validate(_cfg("batched", {**drafter, "speculative_scheme": [4]}))
+        Config.model_validate(_cfg({**drafter, "speculative_scheme": [4]}))
     with pytest.raises(ValueError, match="empty"):
-        Config.model_validate(_cfg("batched", {**drafter, "speculative_scheme": []}))
+        Config.model_validate(_cfg({**drafter, "speculative_scheme": []}))
     with pytest.raises(ValueError, match="both say where drafting stops"):
         Config.model_validate(
-            _cfg("batched", {**drafter, "speculative_scheme": [3],
+            _cfg({**drafter, "speculative_scheme": [3],
                              "speculative_max_streams": 2})  # fmt: skip
         )
 

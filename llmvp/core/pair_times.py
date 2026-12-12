@@ -5,7 +5,7 @@ One log line for each question and its answer (a chat pair)
 What the line says, all of it on the server's own clock and counted from the
 moment the question reached the completion it was put to:
 
-  seat_wait    how long the pair waited for a seat (a pool instance), summed
+  seat_wait    how long the pair waited for a seat, summed
                when it took one more than once;
   first_token  until the model wrote its first token, reasoning included;
   first_text   until the first of the ANSWER was handed on for the asker. With

@@ -28,17 +28,10 @@
 cache_strategy: hybrid_batched
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "qwen4-35b-a3"
@@ -50,15 +43,11 @@ model:
   seed: -1
   verbose: false
   swa_full: false
-  kv_unified: true
-  session_full_replay: true
   thinking_available: true
   thinking: "on"
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen4's top ("xhigh"), what "on" served before the effort line
   # The template keeps earlier turns' reasoning (preserve_thinking defaults
   # to true), unlike Qwen 3.8's.
-  # strip_prior_reasoning: false -- removed with pool mode 2026-12-11 (inert under batched)
-  # speculative: false -- removed with pool mode 2026-12-11 (inert under batched)
   # This llama.cpp does not know the pre-tokenizer "qwen4", which upstream
   # reads as QWEN35 plus ignore_merges. Vocab and merges equal Qwen 3.8's, and
   # the merges reach every whole-token word that ignore_merges would take
@@ -95,14 +84,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league

@@ -166,7 +166,7 @@ exposure is temp/experiment configs (how hy3 failed) and any future naive flip.
 | M2b | Static prefix, resident SEQ_STATIC fork | `resident_seq_cache` (False) | stateless | `memory_can_shift()` | +1 seq |
 | M2c | Static prefix, batched persona band | `decode_mode: batched` | all | batched preconditions | +1 seq/persona |
 | M3 | Multi-persona heads | `personas:`, `slot_personas` | routing | pool: eager only | +1 seq/persona (batched) |
-| M4 | `session_full_replay` | (True; **cannot be False** — validator) | session turns | none — the universal fallback | **O(n²) in turns** [M: hy3 8.1→58.8 s/turn] |
+| M4 | Full replay | (whenever resident is inactive; the `session_full_replay` key went 2026-12-11) | session turns | none — the universal fallback | **O(n²) in turns** [M: hy3 8.1→58.8 s/turn] |
 | M5 | Legacy save_state per-turn splice | unreachable via validated config | — | — | retired; rap sheet in validator docstring |
 | M6 | Resident live session seq | `resident_seq_cache` | session turns | can_shift | flat per-turn delta [M: 8–12 tok/turn]; costs the band |
 | M7 | `resident_strip_reasoning` | (False) + env | session turns, thinking families | resident | shrinks live seq; **changes KV contents** — hold fixed across arms |
@@ -221,8 +221,9 @@ Legend: ✔ composable · ⊗ mutually exclusive · ~ caveat · ↑ requires.
 `speculative*`, `n_ctx`/`model_max_context`, `thinking_mode`, `LLMVP_THINK_STRIP`.
 
 **Not free:**
-- `session_full_replay` — only `true` loads (validator). The legacy path is not
-  a configurable arm; studying it requires bypassing validation.
+- Full replay is not a knob: a session replays whenever resident is inactive
+  (the `session_full_replay` key, which could only be `true`, is refused by
+  name since 2026-12-11).
 - resident vs full_replay is **config AND `memory_can_shift()`**, decided at
   load — read `health.sessionStrategy/sessionCanShift/residentRequested`,
   never the config.

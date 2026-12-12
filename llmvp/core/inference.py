@@ -91,7 +91,7 @@ class CompletionOutcome:
         cut at that budget stops below the caller's number, and a KV-pressure
         force-window stops below it too.
         """
-        return self.end_reason in ("kv_pressure_truncated", "length")
+        return self.end_reason in ENGINE_CUT
 
 
 # Held back from the computed generation budget: the window must still admit
@@ -103,9 +103,22 @@ _GENERATION_SLACK = 64
 _MIN_GENERATION_TOKENS = 128
 
 
-def resolve_max_tokens(requested: "int | None", prepopulated: int = 0) -> int:
-    """Canonical request→config→256 max_tokens chain (single source of truth;
-    previously copy-pasted at every completion entry point).
+def _generation_default(gen_cfg: Any, key: str, fallback: Any) -> Any:
+    """``gen_cfg.<key>`` (the active config's generation block when
+    ``gen_cfg`` is None), else ``fallback``. None-checked: a configured 0 is
+    a value, not an absence."""
+    gen = gen_cfg if gen_cfg is not None else config.generation
+    value = getattr(gen, key, None)
+    return fallback if value is None else value
+
+
+def resolve_max_tokens(
+    requested: "int | None", prepopulated: int = 0, gen_cfg: Any = None
+) -> int:
+    """Canonical request→config→256 max_tokens chain (single source of truth
+    for every completion entry point). ``gen_cfg``: the serving model's
+    generation block (None = the active config's). A budget of 0 tokens is
+    no budget, whether requested or configured: it falls through to the next.
 
     ``prepopulated`` is the context the window already owes before a single
     token is generated — static prefix + rendered dynamic prompt. Pass it and
@@ -130,7 +143,8 @@ def resolve_max_tokens(requested: "int | None", prepopulated: int = 0) -> int:
     cannot see the others. Admission-time clamping against live free cells is
     the companion fix.
     """
-    want = requested or config.generation.max_tokens_default or 256
+    gen = gen_cfg if gen_cfg is not None else config.generation
+    want = requested or getattr(gen, "max_tokens_default", None) or 256
     if prepopulated <= 0:
         return want  # caller cannot measure the prompt — unchanged behaviour
 
@@ -153,10 +167,25 @@ def resolve_max_tokens(requested: "int | None", prepopulated: int = 0) -> int:
     return want
 
 
-def resolve_temperature(requested: "float | None", label: str = "Completion") -> float:
-    """Canonical temperature chain + the global per-model floor (a refusal to
-    sample below the configured value for ANY request kind — see
-    GenerationConfig). Logs when the floor engages.
+def requested_temperature(requested: "float | None", gen_cfg: Any = None) -> float:
+    """THE temperature rule, before any floor: the request's own value (an
+    explicit 0.0 is greedy and survives), else the config's
+    ``temperature_default`` (a configured 0.0 included), else 0.7.
+    ``gen_cfg``: the serving model's generation block (None = the active
+    config's). Session turns take this and floor it in the session manager;
+    every other path takes resolve_temperature."""
+    if requested is not None:
+        return requested
+    return _generation_default(gen_cfg, "temperature_default", 0.7)
+
+
+def resolve_temperature(
+    requested: "float | None", label: str = "Completion", gen_cfg: Any = None
+) -> float:
+    """requested_temperature + the per-model global floor of ``gen_cfg``
+    (None = the active config's: a refusal to sample below the configured
+    value for ANY request kind — see GenerationConfig). Logs when the floor
+    engages.
 
     None-checked, not truthiness-checked: an explicit 0.0 means greedy
     and must survive (``requested or default`` silently swallowed it —
@@ -164,11 +193,10 @@ def resolve_temperature(requested: "float | None", label: str = "Completion") ->
     produce a deterministic baseline)."""
     from core.session_manager import _global_temperature_floor
 
-    if requested is None:
-        temperature = config.generation.temperature_default or 0.7
-    else:
-        temperature = requested
-    floored = _global_temperature_floor(temperature, config.generation)
+    temperature = requested_temperature(requested, gen_cfg)
+    floored = _global_temperature_floor(
+        temperature, gen_cfg if gen_cfg is not None else config.generation
+    )
     if floored != temperature:
         log.info(
             "🌡️ %s: global temperature floor %.2f -> %.2f", label, temperature, floored
@@ -531,7 +559,7 @@ async def _get_backend(model: Optional[str] = None):
     Under normal operation the backend is already initialized by
     ``startup_event`` in the API layer.  This fallback exists only
     as a safety-net (e.g. during tests) — it properly **awaits**
-    the async initializer so the pool is fully ready before
+    the async initializer so the backend is fully ready before
     returning.
 
     Returns:
@@ -663,6 +691,165 @@ async def _pair_stream(
             times.log("asker left")
 
 
+#: The end reasons that are the ENGINE's cut, not the model's stop: the
+#: engine's budget may be below the caller's max_tokens (admission sizes it
+#: against free KV cells), and a KV-pressure force-window stops below it
+#: too, so the caller cannot see either from token counts.
+ENGINE_CUT = ("kv_pressure_truncated", "length")
+
+
+def stash_telemetry(target: Any) -> dict:
+    """What a generation left on ``target`` (the seat, or the backend): the
+    KV it skipped and the tokens it prefilled, the REAL completion count, the
+    cache and flow facts, why it stopped, the temperature it sampled at, and
+    its prefill / decode spans in ms. The spans are the seat's own (batched
+    seats stash them: concurrency-accurate), else the generation tracker's
+    last generation's. Read-only; an absent attribute reads as zero / empty,
+    so a backend that stashes nothing degrades cleanly."""
+    from core.generation_tracker import get_tracker
+
+    diag = get_tracker().get_last_diagnostics()
+    cached = int(getattr(target, "_last_kv_base", 0) or 0)
+    fresh = int(getattr(target, "_last_dynamic_len", 0) or 0)
+
+    def _ms(span: str, fallback: str) -> float:
+        seconds = getattr(target, span, 0) or diag.get(fallback, 0) or 0
+        return round(seconds * 1000, 1)
+
+    return {
+        "prompt_tokens": cached + fresh,
+        "cached_prefix_tokens": cached,
+        "fresh_prefill_tokens": fresh,
+        "generated_tokens": len(getattr(target, "_last_completion_tokens", []) or []),
+        "cache_hit": bool(getattr(target, "_last_cache_hit", False)),
+        "flow_key": str(getattr(target, "_last_flow_key", "") or ""),
+        "end_reason": str(getattr(target, "_last_end_reason", "") or ""),
+        "temperature": getattr(target, "_last_temperature", None),
+        "prefill_ms": _ms("_last_prefill_s", "eval_duration"),
+        "decode_ms": _ms("_last_decode_s", "generation_duration"),
+    }
+
+
+def _generated_count(target: Any, text: str) -> int:
+    """The engine's count of the tokens a generation wrote (the seat's
+    ``_last_completion_tokens``), else the characters/4 estimate of ``text``
+    when the backend left no count."""
+    tokens = getattr(target, "_last_completion_tokens", None)
+    return len(tokens or ()) or _approximate_token_count(text)
+
+
+def _refuse_over_window(total_len: int) -> None:
+    """The text paths' refusal of a prompt the per-stream window cannot hold
+    (the agent reads this wording as "oversize")."""
+    if total_len > config.model.stream_context_limit:
+        raise ValueError(
+            f"Combined prompt length ({total_len}) exceeds the model's "
+            f"per-stream context limit of {config.model.stream_context_limit} tokens."
+        )
+
+
+@dataclass
+class _TextPlan:
+    """A plain text request made ready to generate (_prepare_text)."""
+
+    backend: Any
+    renderer: Any
+    point: Any  # the effort resolution the prompt was rendered at
+    prompt_tokens: List[int]  # the static head, then the rendered turn
+    max_tokens: int
+    temperature: float
+    flow_kwargs: dict  # the flow-cache split, when one was found
+
+
+async def _prepare_text(
+    text: str,
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    effort: Optional[int],
+    *,
+    flow_head: Optional[str] = None,
+    flow_key: Optional[str] = None,
+) -> _TextPlan:
+    """The preparation run_completion, run_raw_completion and the plain
+    stream share: the budget and temperature, the static head, the serving
+    backend, the prompt rendered at the request's effort, the window check
+    and the budget clamped to the room left.
+
+    The serving backend comes BEFORE the prompt build: its model config is
+    what this request's effort resolves against (D14). The instance is
+    acquired only after the build. ONE resolution serves the gate
+    (build_full_prompt passes a ResolvedEffort through), the think-hold, the
+    FSM hint and the served-point report, so they cannot disagree.
+
+    ``flow_head``: the flow cache's per-flow head (static_prefix), when the
+    request may pin one. The turn is rendered once — the token sequence is
+    IDENTICAL to the uncached path, so output is unchanged; caching only
+    splits where the KV gets computed — and the stable token prefix
+    determined solely by the head (not by what follows) is found with two
+    probes with different tails, robust to tokenizer boundary merges. That
+    prefix (after the global static buffer) is what the backend pins under
+    ``flow_key``."""
+    max_tokens = resolve_max_tokens(max_tokens)
+    temperature = resolve_temperature(temperature)
+    static_tokens = static_tokens_manager.get_static_tokens()
+    backend = await _get_backend()
+    renderer = _text_renderer(backend)
+    point = renderer.resolve(effort)
+    tokenizer = get_cached_tokenizer()
+    dynamic_ids = build_full_prompt(text, tokenizer, effort=point)
+    flow_kwargs: dict = {}
+    if flow_head:
+        n = len(flow_head_tokens(flow_head, tokenizer, confirm_with=dynamic_ids))
+        if n > 0:
+            flow_kwargs = {
+                "flow_key": flow_key,
+                "flow_prefix_len": len(static_tokens) + n,
+            }
+    total_len = len(static_tokens) + len(dynamic_ids)
+    _refuse_over_window(total_len)
+    # The prompt fits; now make the GENERATION fit alongside it. Re-resolving
+    # is idempotent for the default chain and only ever lowers the budget.
+    max_tokens = resolve_max_tokens(max_tokens, prepopulated=total_len)
+    return _TextPlan(
+        backend=backend,
+        renderer=renderer,
+        point=point,
+        prompt_tokens=list(static_tokens) + dynamic_ids,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        flow_kwargs=flow_kwargs,
+    )
+
+
+def _gen_kwargs(
+    point: Any,
+    renderer: Any,
+    *,
+    effort: Optional[int] = None,
+    grammar: Optional[str] = None,
+    hold: bool = True,
+) -> dict:
+    """The generate kwargs the text paths build alike: the request's grammar,
+    its effort (the per-request reasoning HEAD-SWAP; None = the default head;
+    `is not None` because effort 0 asks for no thinking, it is not an
+    absence), and the think-hold / think-shut payloads for a prompt rendered
+    at ``point`` (inference/think_hold.py: when the generation prompt
+    prefills an advisory think opener, the close tag is banned for the first
+    N tokens; think_shut.py, its mirror: when it opens no thought, the close
+    tag cannot be sampled until one is open). ``hold`` False: the chat path,
+    which applies no think-hold."""
+    kwargs: dict = {}
+    if grammar:
+        kwargs["grammar"] = grammar
+    if effort is not None:
+        kwargs["effort"] = effort
+    if hold:
+        held = _resolve_think_hold(point, renderer)
+        if held:
+            kwargs["think_hold"] = held
+    return _with_think_shut(kwargs, point, renderer)
+
+
 async def run_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
@@ -674,7 +861,7 @@ async def run_completion(
     request_id: Optional[str] = None,
     effort: Optional[int] = None,
     times: Optional[PairTimes] = None,
-) -> Tuple[str, int]:
+) -> "CompletionOutcome":
     """
     Run a non-streaming completion.
 
@@ -693,7 +880,7 @@ async def run_completion(
             is reading. None -> "" (unknown), the pre-existing behavior.
 
     Returns:
-        Tuple of (generated_text, approximate_token_count)
+        CompletionOutcome (the text and the request's token telemetry)
 
     Raises:
         RuntimeError: If static buffer not loaded
@@ -707,11 +894,6 @@ async def run_completion(
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
     effort = request_effort(effort, reasoning)  # raises on an invalid value
-
-    max_tokens = resolve_max_tokens(max_tokens)
-    temperature = resolve_temperature(temperature)
-
-    static_tokens = static_tokens_manager.get_static_tokens()
 
     # DOUBLE-INCLUDE GUARD (2026-07-30). The contract is: `static_prefix` is the
     # invariant head, `prompt` is the DYNAMIC TAIL ONLY — the server
@@ -732,58 +914,25 @@ async def run_completion(
         )
         prompt = prompt[len(static_prefix) :]
 
-    # The serving backend comes BEFORE the prompt build: its model config is
-    # what this request's effort resolves against (D14). The instance is still
-    # acquired only after the build (pool hold time). ONE resolution serves the
-    # gate (build_full_prompt passes a ResolvedEffort through), the think-hold,
-    # the FSM hint and the served-point report, so they cannot disagree.
-    backend = await _get_backend()
-    renderer = _text_renderer(backend)
-    point = renderer.resolve(effort)
-
-    # Build complete prompt BEFORE acquiring instance to minimize pool hold time
-    tokenizer = get_cached_tokenizer()
-    flow_kwargs: dict = {}
-    if getattr(config.model, "flow_kv_cache", False) and flow_key and static_prefix:
-        # Render the full turn once — the token sequence is IDENTICAL to the
-        # non-cached path, so output is unchanged; caching only splits where the
-        # KV gets computed. Then find the stable token prefix determined solely
-        # by static_prefix (not by what follows) via two probes with different
-        # tails — robust to tokenizer boundary merges. That prefix (after the
-        # global static buffer) is what the backend pins per flow_key.
-        dynamic_ids = build_full_prompt(static_prefix + prompt, tokenizer, effort=point)
-        n = len(flow_head_tokens(static_prefix, tokenizer, confirm_with=dynamic_ids))
-        if n > 0:
-            flow_kwargs = {
-                "flow_key": flow_key,
-                "flow_prefix_len": len(static_tokens) + n,
-            }
-    else:
-        # static_prefix carries the per-flow cache:true sections (instructions,
-        # OUTPUT FORMAT, examples). The client sends it separately from `prompt`
-        # UNCONDITIONALLY, expecting the server to prepend it. With flow_kv_cache
-        # off (or no flow_key) we don't PIN its KV, but we must still INCLUDE it —
-        # otherwise the model runs on the global static buffer + dynamic tail only
-        # and never sees the per-flow instructions (e.g. design then invents a
-        # schema because "there is no output format in the prompt"). Prepending it
-        # uncached makes the token sequence identical to the cached path; only the
-        # KV-reuse differs. (Regression introduced with the static-prefix split.)
-        dynamic_ids = build_full_prompt(
-            (static_prefix or "") + prompt, tokenizer, effort=point
-        )
-    total_len = len(static_tokens) + len(dynamic_ids)
-
-    if total_len > config.model.stream_context_limit:
-        raise ValueError(
-            f"Combined prompt length ({total_len}) exceeds the model's "
-            f"per-stream context limit of {config.model.stream_context_limit} tokens."
-        )
-
-    # The prompt fits; now make the GENERATION fit alongside it. Re-resolving
-    # is idempotent for the default chain and only ever lowers the budget.
-    max_tokens = resolve_max_tokens(max_tokens, prepopulated=total_len)
-
-    full_prompt = list(static_tokens) + dynamic_ids
+    # static_prefix carries the per-flow cache:true sections (instructions,
+    # OUTPUT FORMAT, examples). The client sends it separately from `prompt`
+    # UNCONDITIONALLY, expecting the server to prepend it: with flow_kv_cache
+    # off (or no flow_key) its KV is not PINNED, but it is still INCLUDED —
+    # otherwise the model runs on the global static buffer + dynamic tail only
+    # and never sees the per-flow instructions (e.g. design then invents a
+    # schema because "there is no output format in the prompt").
+    flowing = bool(
+        getattr(config.model, "flow_kv_cache", False) and flow_key and static_prefix
+    )
+    plan = await _prepare_text(
+        static_prefix + prompt if static_prefix else prompt,
+        max_tokens,
+        temperature,
+        effort,
+        flow_head=static_prefix if flowing else None,
+        flow_key=flow_key,
+    )
+    backend, renderer, point = plan.backend, plan.renderer, plan.point
 
     # Acquire an instance (if backend uses manual pooling)
     instance = None
@@ -792,40 +941,30 @@ async def run_completion(
         instance = await _take_instance(backend, times)
 
     try:
-        # Build extra kwargs for grammar support
-        gen_kwargs = {}
-        if grammar:
-            gen_kwargs["grammar"] = grammar
-        gen_kwargs.update(flow_kwargs)
+        # The head-swap is skipped when a flow prefix is pinned this request:
+        # that KV was computed above the DEFAULT head, so swapping under it
+        # would misalign.
+        gen_kwargs = {
+            **_gen_kwargs(
+                point,
+                renderer,
+                effort=None if plan.flow_kwargs else effort,
+                grammar=grammar,
+            ),
+            **plan.flow_kwargs,
+        }
         if request_id:
             gen_kwargs["request_id"] = str(request_id)
-        # Per-request reasoning HEAD-SWAP for stateless completions. Skipped
-        # when a flow prefix is pinned this request — that KV was computed
-        # above the DEFAULT head, so swapping under it would misalign.
-        # `is not None`: effort 0 asks for no thinking, it is not an absence.
-        if effort is not None and not flow_kwargs:
-            gen_kwargs["effort"] = effort
 
-        # Think-hold (inference/think_hold.py): when this request's genprompt
-        # prefills an advisory think opener (laguna), ban the close tag for
-        # the first N tokens. No-op for every other family/effort.
-        _hold = _resolve_think_hold(point, renderer)
-        if _hold:
-            gen_kwargs["think_hold"] = _hold
-        # Think-shut (inference/think_shut.py), its mirror: when the genprompt
-        # opens no thought, the close tag cannot be sampled until one is open.
-        gen_kwargs = _with_think_shut(gen_kwargs, point, renderer)
-
-        # Use backend's async generation. gen_target is where the backend
-        # stashes per-request cache telemetry (_last_*) — the pooled instance,
-        # or the backend itself when not manually pooled.
+        # gen_target is where the backend stashes per-request cache telemetry
+        # (_last_*): the seat, or the backend itself when not manually pooled.
         gen_target = instance or backend
         started = time.monotonic()
         answer = await backend.generate_async(
             instance=gen_target,
-            prompt_tokens=full_prompt,
-            max_tokens=max_tokens,
-            temperature=temperature,
+            prompt_tokens=plan.prompt_tokens,
+            max_tokens=plan.max_tokens,
+            temperature=plan.temperature,
             **gen_kwargs,
         )
 
@@ -841,8 +980,6 @@ async def run_completion(
             prompt_text=prompt,
         )
 
-        # Strip delimiter if configured
-        # Right before _strip_delimiter
         log.info(
             "run_completion: raw answer len=%d, first100=%r", len(answer), answer[:100]
         )
@@ -854,23 +991,17 @@ async def run_completion(
         )
 
         # Cache-aware token telemetry from the backend stash (read-only). The
-        # real generated count replaces the char approximation. Falls back to
-        # the approximation if the stash is absent (e.g. a backend that doesn't
-        # set _last_*), so behavior degrades cleanly.
-        real_gen = len(getattr(gen_target, "_last_completion_tokens", []) or [])
-        cached_prefix = int(getattr(gen_target, "_last_kv_base", 0) or 0)
-        fresh_prefill = int(getattr(gen_target, "_last_dynamic_len", 0) or 0)
-        tokens_generated = real_gen or _approximate_token_count(answer)
-
-        # Precise phase timing from the generation tracker (just-finished gen).
-        from core.generation_tracker import get_tracker
-
-        _diag = get_tracker().get_last_diagnostics()
+        # real generated count replaces the char approximation, which stays
+        # the fallback when the stash is absent.
+        telemetry = stash_telemetry(gen_target)
+        real_gen = telemetry["generated_tokens"]
 
         # Log interaction (non-streaming). Attach the FSM-extracted thinking
         # (promoted to the tracker moments ago) — the stripped `answer` alone
         # lost every long CoT (OLMo's 21k-token design think, 2026-07-23).
         # Capped to bound file growth on marathon thinks.
+        from core.generation_tracker import get_tracker
+
         _think = (get_tracker().get_thinking() or {}).get("content", "") or ""
         log_interaction(
             prompt=prompt,
@@ -887,11 +1018,11 @@ async def run_completion(
         # chars -> 85,746 content) and that had to be derived by hand from
         # server-log character counts after the fact.
         #
-        # TOKENIZED, NOT ESTIMATED. `_approximate_token_count` is whitespace
-        # splitting; mixing it into a register set that is otherwise exact
-        # backend counts is how a figure gets quoted as measured when it is not.
-        # Best-effort: any failure leaves 0, and the field is documented as
-        # "0 = unknown", never "0 = no reasoning".
+        # TOKENIZED, NOT ESTIMATED. `_approximate_token_count` is a
+        # characters/4 guess; mixing it into a register set that is otherwise
+        # exact backend counts is how a figure gets quoted as measured when it
+        # is not. Best-effort: any failure leaves 0, and the field is
+        # documented as "0 = unknown", never "0 = no reasoning".
         reasoning_tokens = 0
         if _think:
             try:
@@ -912,42 +1043,13 @@ async def run_completion(
         if own_times:
             times.log()
         # The served point: the resolution the gate rendered at.
-        _req_effort, _effort_point = point.requested, point.at
         return CompletionOutcome(
             text=answer,
-            tokens_generated=tokens_generated,
-            prompt_tokens=cached_prefix + fresh_prefill,
-            cached_prefix_tokens=cached_prefix,
-            fresh_prefill_tokens=fresh_prefill,
-            generated_tokens=real_gen,
+            tokens_generated=real_gen or _approximate_token_count(answer),
             reasoning_tokens=reasoning_tokens,
-            cache_hit=bool(getattr(gen_target, "_last_cache_hit", False)),
-            flow_key=str(getattr(gen_target, "_last_flow_key", "") or ""),
-            end_reason=str(getattr(gen_target, "_last_end_reason", "") or ""),
-            temperature=getattr(gen_target, "_last_temperature", None),
-            requested_effort=_req_effort,
-            effort_point=_effort_point,
-            # Prefer the per-stream wall spans (batched seats stash them —
-            # concurrency-accurate); fall back to the global tracker's
-            # single-generation timing for the pool path.
-            prefill_ms=round(
-                (
-                    getattr(gen_target, "_last_prefill_s", 0)
-                    or _diag.get("eval_duration", 0)
-                    or 0
-                )
-                * 1000,
-                1,
-            ),
-            decode_ms=round(
-                (
-                    getattr(gen_target, "_last_decode_s", 0)
-                    or _diag.get("generation_duration", 0)
-                    or 0
-                )
-                * 1000,
-                1,
-            ),
+            requested_effort=point.requested,
+            effort_point=point.at,
+            **telemetry,
         )
 
     except Exception:
@@ -1000,37 +1102,16 @@ async def run_raw_completion(
         reasoning: DEPRECATED alias for ``effort``
 
     Returns:
-        Tuple of (raw_text, approximate_token_count)
+        Tuple of (raw_text, generated token count: the engine's, else the
+        characters/4 estimate)
     """
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
     effort = request_effort(effort, reasoning)  # raises on an invalid value
 
-    max_tokens = resolve_max_tokens(max_tokens)
-    temperature = resolve_temperature(temperature)
-
-    static_tokens = static_tokens_manager.get_static_tokens()
-
     # The serving backend's config resolves the effort, as run_completion (D14).
-    backend = await _get_backend()
-    renderer = _text_renderer(backend)
-    point = renderer.resolve(effort)
-
-    tokenizer = get_cached_tokenizer()
-    dynamic_ids = build_full_prompt(prompt, tokenizer, effort=point)
-    total_len = len(static_tokens) + len(dynamic_ids)
-
-    if total_len > config.model.stream_context_limit:
-        raise ValueError(
-            f"Combined prompt length ({total_len}) exceeds the model's "
-            f"per-stream context limit of {config.model.stream_context_limit} tokens."
-        )
-
-    # The prompt fits; now make the GENERATION fit alongside it. Re-resolving
-    # is idempotent for the default chain and only ever lowers the budget.
-    max_tokens = resolve_max_tokens(max_tokens, prepopulated=total_len)
-
-    full_prompt = list(static_tokens) + dynamic_ids
+    plan = await _prepare_text(prompt, max_tokens, temperature, effort)
+    backend = plan.backend
 
     instance = None
 
@@ -1038,28 +1119,18 @@ async def run_raw_completion(
         instance = await backend.acquire_instance()
 
     try:
-        gen_kwargs = {}
-        if grammar:
-            gen_kwargs["grammar"] = grammar
-        # Per-request reasoning HEAD-SWAP, mirroring run_completion. There is
-        # no flow-prefix case on the raw path, so no pinned-KV guard is needed.
-        if effort is not None:
-            gen_kwargs["effort"] = effort
-        _hold = _resolve_think_hold(point, renderer)
-        if _hold:
-            gen_kwargs["think_hold"] = _hold
-        gen_kwargs = _with_think_shut(gen_kwargs, point, renderer)
-
+        # There is no flow-prefix case on the raw path, so the head-swap
+        # needs no pinned-KV guard.
         answer = await backend.generate_async(
             instance=instance or backend,
-            prompt_tokens=full_prompt,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            **gen_kwargs,
+            prompt_tokens=plan.prompt_tokens,
+            max_tokens=plan.max_tokens,
+            temperature=plan.temperature,
+            **_gen_kwargs(plan.point, plan.renderer, effort=effort, grammar=grammar),
         )
 
         # NO delimiter stripping — return raw output
-        tokens_generated = _approximate_token_count(answer)
+        tokens_generated = _generated_count(instance or backend, answer)
 
         log_interaction(prompt=prompt, response=answer, mode="raw-capture")
         return answer, tokens_generated
@@ -1123,32 +1194,9 @@ async def _stream_plain(
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
 
-    max_tokens = resolve_max_tokens(max_tokens)
-    temperature = resolve_temperature(temperature)
-
-    static_tokens = static_tokens_manager.get_static_tokens()
-
     # The serving backend's config resolves the effort, as run_completion (D14).
-    backend = await _get_backend()
-    renderer = _text_renderer(backend)
-    point = renderer.resolve(effort)
-
-    # Build complete prompt BEFORE acquiring instance to minimize pool hold time
-    tokenizer = get_cached_tokenizer()
-    dynamic_ids = build_full_prompt(prompt, tokenizer, effort=point)
-    total_len = len(static_tokens) + len(dynamic_ids)
-
-    if total_len > config.model.stream_context_limit:
-        raise ValueError(
-            f"Combined prompt length ({total_len}) exceeds the model's "
-            f"per-stream context limit of {config.model.stream_context_limit} tokens."
-        )
-
-    # The prompt fits; now make the GENERATION fit alongside it. Re-resolving
-    # is idempotent for the default chain and only ever lowers the budget.
-    max_tokens = resolve_max_tokens(max_tokens, prepopulated=total_len)
-
-    full_prompt = list(static_tokens) + dynamic_ids
+    plan = await _prepare_text(prompt, max_tokens, temperature, effort)
+    backend = plan.backend
 
     # Acquire an instance (if backend uses manual pooling)
     instance = None
@@ -1171,22 +1219,14 @@ async def _stream_plain(
 
             thinking_tracker = get_tracker()
 
-        # Per-request head-swap + think-hold, as run_completion (no flow
-        # prefix on this path). Grammar is still not forwarded here.
-        stream_kwargs: dict = {}
-        if effort is not None:
-            stream_kwargs["effort"] = effort
-        _hold = _resolve_think_hold(point, renderer)
-        if _hold:
-            stream_kwargs["think_hold"] = _hold
-
-        # Use backend's async streaming generation
+        # Per-request head-swap, think-hold and grammar, as run_completion
+        # (no flow prefix on this path).
         async for chunk in backend.generate_stream_async(
             instance=instance or backend,
-            prompt_tokens=full_prompt,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            **_with_think_shut(stream_kwargs, point, renderer),
+            prompt_tokens=plan.prompt_tokens,
+            max_tokens=plan.max_tokens,
+            temperature=plan.temperature,
+            **_gen_kwargs(plan.point, plan.renderer, effort=effort, grammar=grammar),
         ):
             if wrote_from is None:
                 wrote_from = time.monotonic()
@@ -1310,13 +1350,13 @@ async def run_chat_completion(
     run the server with ``--skip-knowledge`` for a bare model (no SOUL.md
     persona) when the external scaffold supplies its own system prompt.
 
-    Returns: (generated_text, approximate_token_count).
+    Returns: (generated_text, generated token count: the engine's, else the
+    characters/4 estimate).
     """
     if not isinstance(messages, list) or not messages:
         raise ValueError("`messages` must be a non-empty list")
 
     max_tokens = resolve_max_tokens(max_tokens)
-    temperature = resolve_temperature(temperature)
     temperature = resolve_temperature(temperature, label="ChatCompletion")
 
     # The serving backend's config resolves the default effort (D14).
@@ -1329,30 +1369,23 @@ async def run_chat_completion(
     tokenizer = get_cached_tokenizer()
     dynamic_ids = _build_messages_tokens(messages, tokenizer, renderer)
     full_prompt = list(static_tokens) + dynamic_ids
-    if len(full_prompt) > config.model.stream_context_limit:
-        raise ValueError(
-            f"Combined prompt length ({len(full_prompt)}) exceeds the model's "
-            f"per-stream context limit of {config.model.stream_context_limit} tokens."
-        )
+    _refuse_over_window(len(full_prompt))
 
     instance = None
     if backend.capabilities.manual_pooling:
         instance = await backend.acquire_instance()
     try:
-        gen_kwargs = _with_think_shut(
-            {"grammar": grammar} if grammar else {}, None, renderer
-        )
         answer = await backend.generate_async(
             instance=instance or backend,
             prompt_tokens=full_prompt,
             max_tokens=max_tokens,
             temperature=temperature,
-            **gen_kwargs,
+            **_gen_kwargs(None, renderer, grammar=grammar, hold=False),
         )
         answer = _strip_delimiter(
             answer, prefilled_think=_prefills_think(None, renderer)
         )
-        tokens_generated = _approximate_token_count(answer)
+        tokens_generated = _generated_count(instance or backend, answer)
         log_interaction(prompt=str(messages)[:500], response=answer, mode="chat")
         return answer, tokens_generated
     finally:
@@ -1382,9 +1415,8 @@ async def run_chat_completion(
 # model's state can be added to but not cut back, which is why nothing here
 # cuts: it appends, or it starts the seat over.
 #
-# Only seats of the batched engine are kept (they can be put back to their
-# head, SeqSlot.purge_to). A pool instance is taken and returned round by
-# round as before, and a backend that pools for itself has nothing to keep.
+# A backend that pools for itself (no manual pooling) hands out no seat:
+# every round is then read in full.
 
 #: Structural markers of the channel families (<|end_message|> and the like):
 #: not counted when a round's writing is measured.
@@ -1532,7 +1564,8 @@ def _second_writing_from(
 
 
 class _ToolSeat:
-    """The seat (or pool instance) of one tool-using answer."""
+    """The seat of one tool-using answer: ours from its first round to its
+    last (None when the backend pools for itself)."""
 
     def __init__(self, times: Optional[PairTimes] = None) -> None:
         self.backend: Any = None
@@ -1541,7 +1574,6 @@ class _ToolSeat:
         # seat nobody keeps times for has its own, which are never written.
         self.times = times or PairTimes("", "seat")
         self._counted: Any = None  # the token count the last round left
-        self.kept = False  # a batched seat: ours until the answer is done
         self._append: Optional[list] = None  # next round's tokens, on top
         self.rounds_appended = 0
         self.rounds_reread = 0
@@ -1552,25 +1584,32 @@ class _ToolSeat:
         self.backend = backend
         if self.instance is None and backend.capabilities.manual_pooling:
             self.instance = await _take_instance(backend, self.times)
-            self.kept = hasattr(self.instance, "purge_to")
             self._append = None
             self._counted = None
         return self.instance
 
+    @property
+    def kept(self) -> bool:
+        """Whether the answer holds a seat it can build its next round on."""
+        return self.instance is not None
+
     def round_written(self, raw: str, wrote_from: Optional[float]) -> None:
-        """A streamed round is closed: fold it into the pair's times. Called
-        BEFORE round_over, which may give the instance and its count back."""
+        """A streamed round is closed: fold it into the pair's times."""
         target = self.instance if self.instance is not None else self.backend
         self._counted = _generation_over(
             self.times, self.backend, target, raw, wrote_from, self._counted
         )
 
-    def whole_round_written(self, raw: str, started: float) -> None:
-        """round_written for a round that came back whole."""
+    def whole_round_written(self, raw: str, started: float) -> Optional[int]:
+        """round_written for a round that came back whole. Returns the
+        engine's count of the round's tokens, None when it left none."""
         target = self.instance if self.instance is not None else self.backend
-        self._counted = _whole_generation_over(
+        counted = _whole_generation_over(
             self.times, self.backend, target, raw, started, self._counted
         )
+        fresh = counted if counted is not self._counted else None
+        self._counted = counted
+        return None if fresh is None else len(fresh)
 
     def prompt(
         self, static_tokens, messages: list, tokenizer, renderer: Any = None
@@ -1587,19 +1626,13 @@ class _ToolSeat:
         )
         return full, {}, len(full)
 
-    async def round_over(self) -> None:
-        """A round's generation is closed. An instance that is not kept goes
-        back now, as it always did."""
-        if self.instance is not None and not self.kept:
-            await self.release()
-
     async def next_round(self, result_text: str, clean: bool, tokenizer) -> None:
         """Make the kept seat ready for the round that reads ``result_text``:
         append to it when it ends on the model's turn, else put it back to
         its head."""
         self._append = None
         seat = self.instance
-        if seat is None or not self.kept:
+        if seat is None:
             return
         if clean and _seat_ends_on_the_turn(seat, self.backend):
             self._append = _tool_result_turn_tokens(
@@ -1649,6 +1682,17 @@ class _ToolSeat:
             await self.backend.release_instance(instance)
 
 
+def _refuse_tool_grammar(grammar: Optional[str]) -> None:
+    """A grammar on a tool-using answer is refused, not dropped: which of
+    its rounds it would bind (the call, the answer after a tool's result)
+    is not decided."""
+    if grammar:
+        raise ValueError(
+            "grammar is not supported on tool-using completions (tools are "
+            "enabled): send the request without useTools to constrain its output"
+        )
+
+
 async def run_tool_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
@@ -1656,7 +1700,7 @@ async def run_tool_completion(
     grammar: Optional[str] = None,
     request_id: Optional[str] = None,
     times: Optional[PairTimes] = None,
-) -> Tuple[str, int]:
+) -> "CompletionOutcome":
     """
     Run a completion with tool-call support.
 
@@ -1664,7 +1708,8 @@ async def run_tool_completion(
     server executes the tool, injects the result, and re-prompts the model.
     Loops up to ``config.tools.max_iterations`` times.
 
-    Falls back to plain ``run_completion()`` when tools are disabled.
+    Falls back to plain ``run_completion()`` when tools are disabled, the
+    grammar included; with tools on a grammar is refused (_refuse_tool_grammar).
 
     ``request_id`` labels EVERY iteration of the loop — they are all the same
     logical request from the caller's side, so a polling client stays matched
@@ -1673,8 +1718,14 @@ async def run_tool_completion(
     tools_cfg = config.tools
     if not tools_cfg.enabled:
         return await run_completion(
-            prompt, max_tokens, temperature, request_id=request_id, times=times
+            prompt,
+            max_tokens,
+            temperature,
+            grammar=grammar,
+            request_id=request_id,
+            times=times,
         )
+    _refuse_tool_grammar(grammar)
 
     own_times = times is None
     times = times or PairTimes(prompt or "", "tool")
@@ -1749,6 +1800,7 @@ async def _run_tool_rounds(
 
         started = time.monotonic()
         whole = ""  # the round as the model wrote it
+        round_tokens: Optional[int] = None  # the engine's count of this round
         try:
             answer = await backend.generate_async(
                 instance=instance or backend,
@@ -1779,10 +1831,9 @@ async def _run_tool_rounds(
                 first = content_of(whole[:close_at])
                 if has_tool_call(first) or not answer.strip():
                     answer = first
-            total_tokens += _approximate_token_count(answer)
         finally:
-            seat.whole_round_written(whole, started)
-            await seat.round_over()
+            round_tokens = seat.whole_round_written(whole, started)
+        total_tokens += round_tokens or _approximate_token_count(answer)
 
         # Check for a tool call in the output
         if not has_tool_call(answer):
@@ -1886,15 +1937,18 @@ def stream_tool_completion(
     4. A new generation is started with the tool result injected, and
        its tokens resume streaming to the client.
 
-    Falls back to plain ``stream_completion()`` when tools are disabled.
+    Falls back to plain ``stream_completion()`` when tools are disabled, the
+    grammar included; with tools on a grammar is refused (_refuse_tool_grammar).
 
     ``times``: the pair's times, when the caller keeps them and writes the
     pair's log line itself (core/pair_times.py); else made and written here.
     """
+    if config.tools.enabled:
+        _refuse_tool_grammar(grammar)
     own = times is None
     times = times or PairTimes(prompt or "", "stream-tool")
     return _pair_stream(
-        _stream_tool(prompt, max_tokens, temperature, times), times, own
+        _stream_tool(prompt, max_tokens, temperature, grammar, times), times, own
     )
 
 
@@ -1902,12 +1956,15 @@ async def _stream_tool(
     prompt: str,
     max_tokens: Optional[int],
     temperature: Optional[float],
+    grammar: Optional[str],
     times: PairTimes,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_tool_completion's stream, before the pair's line is seen to."""
     tools_cfg = config.tools
     if not tools_cfg.enabled:
-        plain = stream_completion(prompt, max_tokens, temperature, times=times)
+        plain = stream_completion(
+            prompt, max_tokens, temperature, grammar=grammar, times=times
+        )
         try:
             async for chunk in plain:
                 yield chunk
@@ -2161,7 +2218,6 @@ async def _stream_tool_rounds(
                 else:
                     # No tool call marker yet — safe to yield new text
                     if len(accumulated) > yielded_up_to:
-                        new_text = accumulated[yielded_up_to:]
                         # Hold back a small buffer in case TOOL_CALL_START
                         # is being received across chunk boundaries (the
                         # same buffer keeps a marker's first character
@@ -2252,7 +2308,6 @@ async def _stream_tool_rounds(
             if _close is not None:
                 await _close()
             seat.round_written(raw, wrote_from)
-            await seat.round_over()
             # What the model wrote this round and how much of it the reader
             # is given: the rest is reasoning. Logged because a thinking
             # setting is judged by exactly this.
@@ -2362,12 +2417,8 @@ async def _stream_tool_rounds(
 
 
 def get_health_status() -> dict:
-    """
-    Get health status information.
-
-    Returns:
-        dict with status, pool_size, and available_instances
-    """
+    """The serving backend's health dict (status, seats, idle seats, the
+    telemetry counters); a minimal "initializing" dict before it exists."""
     backend = get_backend()
     if backend is None:
         return {
@@ -2428,7 +2479,7 @@ def _vision_batched_semaphore(mcfg) -> Any:
     return _VISION_BATCHED_SEM
 
 
-#: How long a vision stream waits for a batched seat when the pool fallback
+#: How long a vision stream waits for a batched seat when the private path
 #: cannot exist (tensor split). See _acquire_vision_seat.
 _VISION_SEAT_WAIT_S = 900.0
 _VISION_SEAT_RETRY_PAUSE_S = 1.0
@@ -2437,16 +2488,16 @@ _VISION_SEAT_RETRY_PAUSE_S = 1.0
 async def _acquire_vision_seat(backend, mcfg):
     """A batched seat for one vision stream.
 
-    A seat wait that timed out used to end the batched attempt, and the caller
-    then falls back to the dedicated vision pool. Under tensor split that pool
+    A seat wait that timed out ends the batched attempt, and the caller then
+    falls back to the private path's vision contexts. Under tensor split those
     cannot exist: one llama context per model, and the backend refuses to
     build a second. So the fallback only turned a busy server into a failed
     request. On 2026-10-01, run v50g, all 8 seats held curate/translate turns
     and figure reads failed "All inference instances are busy [vision]",
-    then "cannot build a vision context". With no pool to fall back to, keep
-    waiting for a seat: text turns release one every minute or so. The wait is
-    capped at _VISION_SEAT_WAIT_S, after which the busy error stands. Any
-    other split keeps the old one-wait-then-fallback behaviour.
+    then "cannot build a vision context". With no private path to fall back
+    to, keep waiting for a seat: text turns release one every minute or so.
+    The wait is capped at _VISION_SEAT_WAIT_S, after which the busy error
+    stands. Any other split keeps the one-wait-then-fallback behaviour.
     """
     import asyncio
     import time as _t
@@ -2463,7 +2514,7 @@ async def _acquire_vision_seat(backend, mcfg):
                 raise
             log.info(
                 "batched vision: every seat busy — still waiting (tensor split "
-                "has no pool to fall back to)"
+                "has no private path to fall back to)"
             )
             await asyncio.sleep(_VISION_SEAT_RETRY_PAUSE_S)
 
@@ -2600,8 +2651,8 @@ async def _run_vision_private(
     active config's family -- ``fsm`` is False for a secondary
     (_vision_answer).
 
-    WHY. The pool path handed the whole request to llama-cpp-python's MTMD
-    handler: ITS prompt (the GGUF chat template), ITS decode loop (stopping on
+    WHY. The handler path (the fork's, removed 2026-12-11) handed the whole
+    request to llama-cpp-python's MTMD handler: ITS prompt (the GGUF chat template), ITS decode loop (stopping on
     any end-of-generation token) and only vision_clean on the way out. So a
     reasoning request opened the model's thinking and nothing brought it back
     out: muse on the Mac reasoned its way to the right table defects, ended
@@ -2626,9 +2677,7 @@ async def _run_vision_private(
     )
     from inference.vision_images import ImageIntakeError
 
-    if not hasattr(backend, "acquire_vision_instance") or not hasattr(
-        backend, "generate_sync"
-    ):
+    if not hasattr(backend, "generate_sync"):
         return None
     # ``effort``: run_vision_completion's VisionEffort (or a bare effort);
     # one resolution serves the prompt and the reply's FSM split below.
@@ -2645,8 +2694,8 @@ async def _run_vision_private(
     t0 = _time.time()
     try:
         async with backend.acquire_vision_instance() as inst:
-            own = getattr(inst, "_private_mtmd", None)  # ouro: the instance's own mtmd
-            if own is None:
+            enc = getattr(inst, "_private_mtmd", None)  # the instance's own mtmd
+            if enc is None:
                 return None
             # THE WHOLE REQUEST IS GPU WORK, so the guard covers all of it --
             # mtmd init, the install's llama_decode calls, generation and the
@@ -2657,7 +2706,6 @@ async def _run_vision_private(
             # 07:48Z, 2 s after `ggml_metal_free` (the first overlap, at
             # 00:08:45, happened to survive).
             async with backend.generation_guard():
-                enc = own
                 media_open, media_close = _vision_media_wrappers(mcfg.family)
                 intake = _vision_intake(
                     messages,
@@ -2763,21 +2811,19 @@ async def _run_vision_batched(
     backend,
     mcfg,
     messages: list,
-    max_tokens: Optional[int],
-    temperature: Optional[float],
     effort: Optional[int],
     stops: list,
     resolved_max: int,
     resolved_temp: float,
 ):
     """The engine-resident vision path (model.vision_batched). Returns a
-    VisionOutcome, or None to fall back to the dedicated pool path (the
-    fallback is the CONTRACT: any install-side failure must cost this
-    request a slower answer, never an error the pool path would not have
-    produced). ImageIntakeError propagates — it is the shared 4xx shape.
+    VisionOutcome, or None to fall back to the private path (the fallback is
+    the CONTRACT: any install-side failure must cost this request a slower
+    answer, never an error the private path would not have produced).
+    ImageIntakeError propagates — it is the shared 4xx shape.
     DegenerateGenerationError propagates too: it is a verdict on the
-    GENERATION, not the install. The pool would only replay the same loop,
-    and under tensor split there is no pool -- the fallback turned a looped
+    GENERATION, not the install. The private path would only replay the same
+    loop, and under tensor split there is none -- the fallback turned a looped
     table transcription into "cannot build a vision context" (2026-10-02).
 
     v1 scope: the primary model only, one user message (text + images),
@@ -2824,8 +2870,8 @@ async def _run_vision_batched(
         backend._vision_batched_encoder_pool = enc_pool
     try:
         await enc_pool.ensure(backend._primary_instance._model)
-    except Exception:  # noqa: BLE001 — encoder init failure => pool path
-        log.exception("batched vision: encoder init failed — pool fallback")
+    except Exception:  # noqa: BLE001 — encoder init failure => private path
+        log.exception("batched vision: encoder init failed — private-path fallback")
         stats["fallbacks"] += 1
         return None
     marker = enc_pool.marker
@@ -2948,11 +2994,13 @@ async def _run_vision_batched(
             except DegenerateGenerationError:
                 raise
             except VisionInstallError as exc:
-                log.warning("batched vision install failed (%s) — pool fallback", exc)
+                log.warning(
+                    "batched vision install failed (%s) — private-path fallback", exc
+                )
                 stats["fallbacks"] += 1
                 return None
-            except Exception:  # noqa: BLE001 — never worse than the pool path
-                log.exception("batched vision failed — pool fallback")
+            except Exception:  # noqa: BLE001 — never worse than the private path
+                log.exception("batched vision failed — private-path fallback")
                 stats["fallbacks"] += 1
                 return None
             finally:
@@ -2961,7 +3009,7 @@ async def _run_vision_batched(
                     backend._vision_installing.discard(id(instance))
                     # A partial install leaves media KV on the seq; prepare_seat
                     # through the engine strips it back to the bare vision head
-                    # before the seat returns to the pool.
+                    # before the seat is given back.
                     try:
                         import asyncio as _aio
 
@@ -3029,13 +3077,7 @@ async def run_vision_completion(
     head: silently wrong tokens, no error. De-globalizing that is the Phase 2
     "de-globalize the request path" work and is NOT done here.
     """
-    from pathlib import Path
-
-    from inference.vision_images import (
-        ImageIntakeError,
-        resolve_image_part,
-        to_data_uri,
-    )
+    from inference.vision_images import ImageIntakeError, resolve_image_part
     from inference.vision_text import stop_strings as vision_stop_strings
 
     effort = request_effort(effort, reasoning)  # raises on an invalid value
@@ -3055,27 +3097,18 @@ async def run_vision_completion(
     roots = list(getattr(mcfg, "vision_image_roots", []) or [])
     limit = int(getattr(mcfg, "vision_max_image_bytes", 33_554_432))
 
-    # Normalise every image part to a data URI up front, so intake errors
-    # surface as a clean 4xx-shaped failure BEFORE the model is touched.
-    prepared: list = []
+    # Check every image part up front, so intake errors surface as a clean
+    # 4xx-shaped failure BEFORE the model is touched (the private path reads
+    # the images only once a vision context is checked out).
     image_count = 0
     for msg in messages:
         content = msg.get("content")
         if not isinstance(content, list):
-            prepared.append(msg)
             continue
-        parts = []
         for part in content:
-            ptype = (part or {}).get("type")
-            if ptype in ("image_url", "image_path"):
-                data = resolve_image_part(part, roots, limit)  # may raise
-                parts.append(
-                    {"type": "image_url", "image_url": {"url": to_data_uri(data)}}
-                )
+            if (part or {}).get("type") in ("image_url", "image_path"):
+                resolve_image_part(part, roots, limit)  # may raise
                 image_count += 1
-            else:
-                parts.append(part)
-        prepared.append({**msg, "content": parts})
 
     if image_count == 0:
         raise ImageIntakeError(
@@ -3084,9 +3117,9 @@ async def run_vision_completion(
 
     # The request's effort, resolved ONCE against the SERVING model's config
     # (a hot secondary has its own policy, points and default), and handed to
-    # every site: the batched and private prompts, the system block below,
-    # the reply's FSM split and the outcome's report. An absent effort is the
-    # config's default_effort, as on text (D1, 2026-12-04).
+    # every site: the batched and private prompts, the reply's FSM split and
+    # the outcome's report. An absent effort is the config's default_effort,
+    # as on text (D1, 2026-12-04).
     _vis = None
     try:
         from inference.vision_batched import resolve_vision_effort
@@ -3107,86 +3140,20 @@ async def run_vision_completion(
             effort_point=_vis.point if _vis is not None else None,
         )
 
-    # ── THE REASONING DIAL, VIA THE SYSTEM BLOCK ────────────────────────
-    # (2026-12-11: only the handler path, removed with the fork, read
-    # `prepared`; the batched and private paths render their own prompt from
-    # `messages`. This block is dead and is left for the tidy pass.)
-    # The mtmd handler builds its prompt from the MODEL'S OWN chat template,
-    # so the renderer's generation-prompt gate never runs here and a caller
-    # had no way to ask for a depth at all — the vision path served whatever
-    # the family's resting default was, silently. Every family that has a
-    # dial already declares it as SYSTEM-BLOCK text (harmony's
-    # `Reasoning strength: low`, qwen38's effort sentence via
-    # reasoning_prefix), and the template does accept a system message, so
-    # the resolved point's line is delivered the way the family spells it.
-    #
-    # Segments [0] and [-1] are the ROLE WRAPPER, which the template will
-    # supply itself; everything between is the system body. Slicing that way
-    # rather than filtering on is_framing is deliberate — qwen38's effort
-    # sentence is marked framing (it comes from reasoning_prefix), so a
-    # content-only filter drops exactly the directive being requested.
-    #
-    # A family with no dial renders an empty body and is left alone, and so
-    # does a no-thinking request with nothing to say (VisionEffort.renders_head:
-    # muse at 0, whose template closes the channel itself; gemma's blank 0).
-    if _vis is not None and _vis.renders_head:
-        _resolved = _vis.resolved
-        try:
-            _r = _get_format_renderer(mcfg.family)
-            # RENDER THE SYSTEM BLOCK THE WAY THE TEXT PATH DOES — persona and
-            # tools included (preprocessing/builder.py). A stripped-down block
-            # is not a smaller version of the same prompt, it is a DIFFERENT
-            # prompt: measured 2026-08-23, qwen3.8 given only
-            # "Reasoning effort is set to low…" plus a bare identity emitted a
-            # stop token as its FIRST token (finish_reason='stop', raw_len=0)
-            # on every budget from 300 to 4096, while the same model at high —
-            # and the same model on the text path, where the persona is
-            # present — answered normally.
-            _persona_text = ""
-            _pf = getattr(serving.prompt, "persona_file", "") or ""
-            if _pf:
-                _pp = Path(_pf).expanduser().resolve()
-                if _pp.is_file():
-                    _persona_text = _pp.read_text(encoding="utf-8")
-            _tools_text = ""
-            _tf = getattr(serving.prompt, "tools_file", "") or ""
-            if _tf:
-                _tp = Path(_tf).expanduser().resolve()
-                if _tp.is_file():
-                    _tools_text = _tp.read_text(encoding="utf-8")
-            _segs = _r.render_system_segments(
-                persona=_persona_text, effort=_resolved, tools=_tools_text
-            )
-            if len(_segs) > 2:
-                _body = "".join(t for t, _fr in _segs[1:-1]).strip()
-                if _body and not any(m.get("role") == "system" for m in prepared):
-                    prepared = [{"role": "system", "content": _body}] + prepared
-                    log.info(
-                        "👁  vision %s -> system block (%d chars)",
-                        _vis.describe(),
-                        len(_body),
-                    )
-        except Exception:  # noqa: BLE001 — a dial failure must not kill the request
-            log.debug("vision effort injection failed", exc_info=True)
-
     if not hasattr(backend, "acquire_vision_instance"):
         raise RuntimeError("the active backend does not support vision")
 
-    # Budget defaults follow the SERVING model too — resolve_* read the active
-    # config, which is the wrong model's generation block for a secondary.
-    if max_tokens is None and serving is not config:
-        resolved_max = int(serving.generation.max_tokens_default)
-    else:
-        resolved_max = resolve_max_tokens(max_tokens)
-    if temperature is None and serving is not config:
-        resolved_temp = float(serving.generation.temperature_default)
-    else:
-        resolved_temp = resolve_temperature(temperature)
+    # Budget and temperature follow the SERVING model: its generation block
+    # (defaults and floor), through the same rule as every text path.
+    resolved_max = resolve_max_tokens(max_tokens, gen_cfg=serving.generation)
+    resolved_temp = resolve_temperature(
+        temperature, label="Vision", gen_cfg=serving.generation
+    )
 
-    # SEAL THE TURN WITH THE FAMILY'S OWN TERMINATOR. The mtmd handler built
-    # its prompt from the model's chat template and never consulted the FSM, so
-    # without this a family that reopens the assistant role between messages
-    # simply re-answered — measured on muse, which emitted
+    # SEAL THE TURN WITH THE FAMILY'S OWN TERMINATOR. Without it a family that
+    # reopens the assistant role between messages simply re-answers (found
+    # under the fork's mtmd handler, which never consulted the FSM) — measured
+    # on muse, which emitted
     # `<|start|>assistant to=user<|message|>` mid-answer and started again.
     # Honouring the terminator the model itself emits is what the text path
     # has always done; it is not a cap and costs nothing when the model stops
@@ -3203,8 +3170,6 @@ async def run_vision_completion(
             backend,
             mcfg,
             messages,
-            max_tokens,
-            temperature,
             _path_effort,
             stops,
             resolved_max,

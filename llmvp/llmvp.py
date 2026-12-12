@@ -9,7 +9,7 @@ OpenAI-compatible REST endpoints are available when enabled in config.
 Usage:
     uv run llmvp.py
     uv run llmvp.py --backend
-    uv run llmvp.py --backend --log-training   # capture raw outputs for CRF curation
+    uv run llmvp.py --backend --log-training   # capture raw outputs for FSM annotation
     uv run llmvp.py --stop
     uv run llmvp.py --prep
     uv run llmvp.py --test
@@ -118,28 +118,24 @@ def run_collect_training():
 
     import asyncio
     import httpx
-    from core.config import init_config
-    from training.prompts import TRAINING_PROMPTS
+    from core import config as _config
+    from core.inference import requested_temperature
+    from core.interaction_logger import CAPTURE_FILE, append_capture, capture_entry
+    from training import prompts as _prompts
 
     try:
-        config = init_config()
+        config = _config.init_config()
     except Exception as e:
         print(f"\u274c Failed to load config: {e}")
         return False
+    TRAINING_PROMPTS = _prompts.TRAINING_PROMPTS
 
     model_name = config.model.name
-    # Derive model family from config name
-    if "gpt-oss" in model_name.lower():
-        model_family = "gpt-oss"
-    elif "qwen" in model_name.lower():
-        model_family = "qwen3"
-    elif "devstral" in model_name.lower() or "mistral" in model_name.lower():
-        model_family = "tekken"
-    else:
-        model_family = "unknown"
+    # The format family the FSM labels this model's output with.
+    model_family = config.model.family
 
     endpoint = f"http://{config.app.host}:{config.app.port}/graphql"
-    capture_path = config.logging.directory / "captured_raw.jsonl"
+    capture_path = config.logging.directory / CAPTURE_FILE
     capture_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Back up any previous capture file
@@ -177,7 +173,6 @@ def run_collect_training():
 
             print("\u2705 Backend is ready\n")
 
-            captured: list[dict] = []
             success = 0
             failed = 0
 
@@ -206,8 +201,9 @@ def run_collect_training():
                                     "prompt": prompt.text,
                                     "maxTokens": config.generation.max_tokens_default
                                     or 1024,
-                                    "temperature": config.generation.temperature_default
-                                    or 0.7,
+                                    "temperature": requested_temperature(
+                                        None, config.generation
+                                    ),
                                 }
                             },
                         },
@@ -223,23 +219,24 @@ def run_collect_training():
                     raw_text = completion["rawText"]
                     tokens = completion["tokensGenerated"]
 
-                    # Build entry in curated JSON format with prefilled metadata
-                    entry = {
-                        "family": model_family,
-                        "source": f"collect-{prompt.id}",
-                        "notes": f"cat={prompt.category}; NEEDS_ANNOTATION",
-                        "model": model_name,
-                        "method": "collect-training",
-                        "tokens": tokens,
-                        "stop": (
-                            "finished"
-                            if completion.get("finished", True)
-                            else "max_tokens"
+                    append_capture(
+                        capture_entry(
+                            raw_text,
+                            family=model_family,
+                            model=model_name,
+                            method="collect-training",
+                            source=f"collect-{prompt.id}",
+                            tokens=tokens,
+                            stop=(
+                                "finished"
+                                if completion.get("finished", True)
+                                else "max_tokens"
+                            ),
+                            prompt_excerpt=prompt.text[:200],
+                            notes=f"cat={prompt.category}; NEEDS_ANNOTATION",
                         ),
-                        "prompt_excerpt": prompt.text[:200],
-                        "raw": raw_text,
-                    }
-                    captured.append(entry)
+                        capture_path,
+                    )
 
                     # Check for delimiter presence (for console output only)
                     has_delims = (
@@ -255,13 +252,6 @@ def run_collect_training():
                     print(f"FAILED: {e}")
                     failed += 1
 
-            # Write all captured entries as a JSON array
-            if captured:
-                import json
-
-                with open(capture_path, "w", encoding="utf-8") as f:
-                    json.dump(captured, f, indent=2, ensure_ascii=False)
-
             print(f"\n{'='*60}")
             print(f"Collection complete: {success} captured, {failed} failed")
             print(f"Output: {capture_path}")
@@ -271,7 +261,8 @@ def run_collect_training():
                 print("  2. Add ***[C]*** and ***[T]*** fences to raw text")
                 print("  3. Copy annotated entries to knowledge/crf/curated.json")
                 print(
-                    "  4. Run FSM tests — curated.json is the regression fixture corpus"
+                    "  4. Pin a new edge case in tests/test_fsm_labeller.py"
+                    " (no test reads curated.json)"
                 )
             return failed == 0
 

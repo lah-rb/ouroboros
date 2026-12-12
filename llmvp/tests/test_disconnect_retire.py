@@ -9,9 +9,7 @@ never LEARNED of the disconnect.
 The fix polls ``request.is_disconnected()`` and cancels the work task, landing
 the cancellation in machinery that already exists (shielded ``agen.aclose()`` →
 bridge ``closed`` → ``_retire_abandoned``). Scoping is deliberate and each
-boundary has a test: a backend that cannot be had stands down, and absent-info
-stands down (direct-call tests, older shims). (It was batched-only until pool
-mode went, 2026-12-11: a pool worker thread could not be cancelled.)
+boundary has a test: absent-info stands down (direct-call tests, older shims).
 """
 
 from __future__ import annotations
@@ -38,28 +36,8 @@ class _Info:
         self.context = {"request": request}
 
 
-@pytest.fixture
-def batched(monkeypatch):
-    import api.graphql_api as mod
-
-    async def fake():
-        return object()  # a live backend
-
-    monkeypatch.setattr(mod, "_get_backend_for_mode", fake)
-
-
-@pytest.fixture
-def no_backend(monkeypatch):
-    import api.graphql_api as mod
-
-    async def fake():
-        raise RuntimeError("no backend (a swap in progress, a failed init)")
-
-    monkeypatch.setattr(mod, "_get_backend_for_mode", fake)
-
-
 @pytest.mark.asyncio
-async def test_disconnect_cancels_the_work(batched):
+async def test_disconnect_cancels_the_work():
     """The E1 shape: client gone mid-generation → the work task is CANCELLED
     (which is what reaches _retire_abandoned) and the resolver raises."""
     cancelled = asyncio.Event()
@@ -79,7 +57,7 @@ async def test_disconnect_cancels_the_work(batched):
 
 
 @pytest.mark.asyncio
-async def test_fast_completion_returns_before_any_poll_matters(batched):
+async def test_fast_completion_returns_before_any_poll_matters():
     async def quick():
         return "done"
 
@@ -88,26 +66,7 @@ async def test_fast_completion_returns_before_any_poll_matters(batched):
 
 
 @pytest.mark.asyncio
-async def test_no_backend_stands_down(no_backend):
-    """Without a backend to have, the work runs as it is, unwatched (it was
-    the pool's stand-down: a worker thread could not be cancelled)."""
-
-    async def work():
-        # LONGER than one poll interval (2s), on purpose: a fast work item
-        # finishes before the first poll either way, so it cannot distinguish
-        # "watcher stood down" from "watcher active but never got a turn" —
-        # the mutant that watched pool mode survived on exactly that.
-        await asyncio.sleep(2.3)
-        return "ran to completion"
-
-    req = _Req(disconnect_after=0)  # would cancel on the FIRST poll if watched
-    out = await _run_retiring_on_disconnect(_Info(req), work)
-    assert out == "ran to completion"
-    assert req.polls == 0, "no backend: the watcher must not even start"
-
-
-@pytest.mark.asyncio
-async def test_absent_info_stands_down(batched):
+async def test_absent_info_stands_down():
     async def work():
         return "ok"
 
@@ -115,7 +74,7 @@ async def test_absent_info_stands_down(batched):
 
 
 @pytest.mark.asyncio
-async def test_poll_failure_never_kills_the_work(batched):
+async def test_poll_failure_never_kills_the_work():
     """A broken is_disconnected (test double, proxy quirk) must be read as
     'still connected' — the poll is advisory, the WORK is the point."""
 
@@ -135,7 +94,7 @@ async def test_poll_failure_never_kills_the_work(batched):
 
 
 @pytest.mark.asyncio
-async def test_work_exception_propagates_unchanged(batched):
+async def test_work_exception_propagates_unchanged():
     async def bad():
         raise ValueError("model said no")
 
@@ -144,7 +103,7 @@ async def test_work_exception_propagates_unchanged(batched):
 
 
 @pytest.mark.asyncio
-async def test_resolver_cancellation_takes_the_work_down(batched):
+async def test_resolver_cancellation_takes_the_work_down():
     """Server shutdown cancels the resolver — the work must not be orphaned
     (that would recreate the exact gap this closes, one level up)."""
     cancelled = asyncio.Event()

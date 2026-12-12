@@ -16,7 +16,6 @@ model:
   n_ctx: 65536
   context_refresh_drain_s: 0.0
 resources:
-  decode_mode: batched
   max_concurrent_requests: 3
 personas:
   user_sim:

@@ -1,13 +1,10 @@
 """Session Manager — memoryful inference sessions.
 
-Each session pins a pool instance (or batched seat) for its lifetime. Two
-turn-state mechanisms exist, selected by config: session_full_replay (the
-safe default — re-prefill the token history from the pristine static
-snapshot each turn) and resident_seq_cache (the production path — the
-session appends to a live resident sequence, no re-prefill). The legacy
-save_state/load_state per-turn snapshot splice was deleted 2026-07-30
-(unreachable: config validation refuses session_full_replay: false; rap
-sheet in dev/caching/CORPUS.md).
+Each session pins a batched seat for its lifetime. Two turn-state
+mechanisms exist: the resident cache (model.resident_seq_cache, when the
+backend grants it — the session appends to a live resident sequence, no
+re-prefill) and full replay (otherwise — the token history is re-prefilled
+on the pristine static head each turn).
 
 Sessions have a TTL. Expiry behavior:
 - If an active subscription listener exists: push a SessionEvent.
@@ -75,7 +72,6 @@ class TurnMark:
     history_len: int  # len(token_history) before the turn (replay sessions)
     turn_count: int  # turn_count before the turn
     committed: bool = False
-    dropped: bool = False  # rolled out at commit (an answerless turn)
     rewound: bool = False
 
 
@@ -83,7 +79,7 @@ class TurnMark:
 class SessionState:
     """Internal state for an active memoryful session."""
 
-    instance: Any  # Pinned pool instance
+    instance: Any  # the pinned seat
     last_assistant_text: str = ""  # Captured generation for next turn prefix
     ttl: int = 300
     listener: Optional[asyncio.Queue] = None  # For expiry event push
@@ -100,7 +96,7 @@ class SessionState:
     # became a 1-symbol patch. The orphan reaper below already refuses to
     # reclaim while GPU work is in flight; this is the same rule, per session.
     in_flight: int = 0
-    # Full-replay mode (model.session_full_replay): the exact dynamic
+    # Full replay (the resident cache inactive): the exact dynamic
     # token sequence of every completed turn (turn segments + generated
     # tokens), re-prefilled on top of the pristine static snapshot each
     # turn instead of save/load state surgery. A degenerate turn simply
@@ -119,17 +115,10 @@ class SessionState:
     # degenerate or abandoned turn left its span resident while the history
     # never took it. The AUTHORITY is the verified invariant (backend
     # session_kv_matches); the flag is the reason. Repair is a
-    # restore-and-replay (the pool's turn rollback went 2026-12-11). A bare
+    # restore-and-replay. A bare
     # n_tokens rewind is never a repair: on a hybrid
     # it leaves the recurrent state past the rewind and dies at the next decode.
     kv_dirty: bool = False
-    # The session's flow key and preamble, recorded from start_session; the
-    # session flow-fork that read them went with pool mode on 2026-12-11.
-    # static_base is the resident head length to PRESERVE on windowing (it
-    # was the flow head's when forked; 0 = the global static len).
-    flow_key: Optional[str] = None
-    flow_static_prefix: Optional[str] = None
-    static_base: int = 0
     # Semi-permanent snapshot linkage. snapshot_key: this session TOOK a
     # snapshot (its live cells are shared with the pinned seq until the
     # session ends). snapshot_forked: this session STARTED from one. Either
@@ -146,15 +135,10 @@ class SessionState:
     # Whether the LAST turn's resolved effort point opened thinking (the
     # effort line's `think`, formats/effort.py). None = no turn rendered yet.
     last_think: Optional[bool] = None
-    # A resident purge the memory refused: the live seq still holds a span no
-    # turn committed, and there is no sound way back. Further turns raise
-    # instead of decoding on it. (Only the pool's seq-0 purge could set it.)
-    kv_lost: bool = False
-    # What happened to the LAST turn at commit: its reasoning stripped, or —
-    # no answer — rolled out. Both were the pool's turn rollback (removed
-    # 2026-12-11) and stay False; the turn result still reports them.
-    last_turn_stripped: bool = False
-    last_turn_dropped: bool = False
+    # The LAST completed turn's content: what the FSM extracted when it handed
+    # the turn's reasoning to the tracker (session_turn), so a non-streamed
+    # turn need not run the FSM over the same text again.
+    last_content: Optional[str] = None
     # Monotonic turn ids (every session_turn call, committed or not) and the
     # LAST turn's mark. A caller rewinds by id, so a blind "take back the last
     # turn" after a server-side drop can never erase the good turn before it.
@@ -233,26 +217,26 @@ def _generate_session_id() -> str:
     return uuid.uuid4().hex[:16]
 
 
-def _hand_thinking_to_tracker(raw: str, prefilled_think) -> None:
+def _hand_thinking_to_tracker(raw: str, prefilled_think) -> Optional[str]:
     """Give a finished turn's reasoning to the generation tracker (advisory:
     never a turn's failure). ``_strip_delimiter`` extracts it with the format's
-    FSM and promotes it to the tracker's last-thinking field."""
+    FSM and promotes it to the tracker's last-thinking field. Returns the
+    content it extracted ("" for an empty turn), None if the hand-off failed."""
     if not raw:
-        return
+        return ""
     try:
         from core.inference import _strip_delimiter
 
-        _strip_delimiter(raw, prefilled_think=prefilled_think)
+        return _strip_delimiter(raw, prefilled_think=prefilled_think)
     except Exception:  # noqa: BLE001
         log.debug("thinking hand-off to the tracker failed", exc_info=True)
+        return None
 
 
 class SessionManager:
-    """Manages memoryful inference sessions.
-
-    Each session pins a pool instance and maintains a per-turn
-    KV cache state snapshot.
-    """
+    """Manages memoryful inference sessions: each pins a batched seat for its
+    life, and its turns append to the seat's resident sequence or replay
+    its token history (see the module docstring)."""
 
     def __init__(self, backend: Any):
         self._backend = backend
@@ -262,18 +246,10 @@ class SessionManager:
         setattr(backend, "_session_expirer", self.expire_all_sessions)
         self._sessions: dict[str, SessionState] = {}
         self._expiry_tasks: dict[str, asyncio.Task] = {}
-        self._turn_transition_cache: str | None = None
         # Crash-proof backstop for the per-session TTL monitors (see _orphan_reaper).
         # Lazily started on the first session; reclaims a pinned instance even if a
         # monitor task dies, so a standard client kill (pkill) cannot leak it.
         self._orphan_reaper_task: Optional[asyncio.Task] = None
-
-    @property
-    def active_session_count(self) -> int:
-        return len(self._sessions)
-
-    def get_session_ids(self) -> list[str]:
-        return list(self._sessions.keys())
 
     def _turn_renderer(self) -> Any:
         """The format renderer for this manager's turns, its effort
@@ -289,32 +265,12 @@ class SessionManager:
         mcfg = self._backend.config.model
         return _get_format_renderer(mcfg.family).for_config(mcfg)
 
-    def _get_turn_transition(self) -> str:
-        """Get the tokens that close a previous assistant turn.
-
-        Derived from the format schema — no template probing needed.
-        The result is cached for the lifetime of the SessionManager.
-        """
-        if self._turn_transition_cache is not None:
-            return self._turn_transition_cache
-
-        config = self._backend.config
-        renderer = _get_format_renderer(config.model.family)
-        self._turn_transition_cache = renderer.render_turn_transition()
-        log.info(
-            "Session turn transition from schema: %r (%d chars)",
-            self._turn_transition_cache[:60],
-            len(self._turn_transition_cache),
-        )
-        return self._turn_transition_cache
-
     def _generation_guard(self):
         """The backend's GPU-work guard, or a no-op for backends/fakes
         that don't implement it (e.g. test doubles).
 
-        Session state operations (load_state/save_state) and turns are
-        GPU work — they must never run concurrently with a JIT scaling
-        operation's spawn/warm-up/teardown.
+        Session seq operations and turns are GPU work: a context refresh or
+        a latch heal drains on the guard before it rebuilds the context.
         """
         guard = getattr(self._backend, "generation_guard", None)
         if guard is None:
@@ -350,11 +306,11 @@ class SessionManager:
         from_snapshot: Optional[str] = None,
         persona: Optional[str] = None,
     ) -> SessionInfo:
-        """Acquire instance, save initial state, return session info.
+        """Acquire a seat, pin it, return session info.
 
-        ``flow_key`` + ``static_prefix`` are accepted and recorded on the
-        session; nothing reads them since the session flow-fork went with pool
-        mode (2026-12-11): every session prefills its own preamble.
+        ``flow_key`` + ``static_prefix`` are accepted and not used: every
+        session prefills its own preamble (the session flow-fork went with
+        pool mode on 2026-12-11).
 
         ``from_snapshot`` forks the new session from a pinned snapshot (see
         session_snapshot): hot = seq_cp (~zero prefill), cold/replay = re-
@@ -363,33 +319,26 @@ class SessionManager:
         KV holds a CLOSED prior turn. Unknown key raises KeyError before any
         state is touched.
 
-        ``persona`` leases the pool slot carrying that persona's SOUL
-        (multi-persona pooling; session-scoped — the whole session speaks as
-        that persona). None → the default persona's slot.
+        ``persona`` forks that persona's pinned head onto the seat
+        (session-scoped — the whole session speaks as that persona). None →
+        the default persona.
         """
         snap_entry = None
         if from_snapshot:
             registry = getattr(self._backend, "_snap_registry", {})
             snap_entry = registry[from_snapshot]  # KeyError = unknown snapshot
 
-        try:
-            instance = await self._backend.acquire_instance(persona=persona)
-        except TypeError:
-            # Backend double without persona routing (tests) — legacy path.
-            instance = await self._backend.acquire_instance()
+        instance = await self._backend.acquire_instance(persona=persona)
         if hasattr(instance, "pinned"):
             # Batched seat: mark it session-pinned so the engine's
             # KV-pressure ladder never evicts a live session's seq.
             instance.pinned = True
         session_id = _generate_session_id()
 
-        # Resident-live sessions keep seq 0 live across turns (acquire_instance
-        # already forked the pristine static onto it); full-replay sessions
-        # restore the pristine static and re-prefill history per turn. Neither
-        # takes an initial snapshot — the legacy save_state splice (and its
-        # multi-GB per-session save_state here) was deleted 2026-07-30; the
-        # validator refuses session_full_replay: false, so no loadable config
-        # can reach that path.
+        # Resident-live sessions keep their seq live across turns
+        # (acquire_instance already forked the pristine static onto it);
+        # full-replay sessions restore the pristine static and re-prefill
+        # history per turn.
         resident = bool(getattr(self._backend, "_resident_active", False))
 
         session = SessionState(
@@ -397,8 +346,6 @@ class SessionManager:
             ttl=ttl_seconds,
             created_at=time.monotonic(),
             last_turn_at=time.monotonic(),
-            flow_key=flow_key,
-            flow_static_prefix=static_prefix,
         )
 
         if snap_entry is not None:
@@ -542,18 +489,12 @@ class SessionManager:
             raise ValueError(f"Session {session_id} not found")
 
         instance = session.instance
-        if session.kv_lost:
-            raise RuntimeError(
-                f"Session {session_id} lost its KV (a resident purge was refused "
-                "by the memory) — end it and start a new session"
-            )
 
-        # The entire turn — KV-base restore, generation, reasoning strip —
-        # is one continuous span of GPU work. Hold ONE
-        # generation guard around all of it (the backend's generate
-        # wrapper re-enters the guard; nested entries are counter-only)
-        # so a JIT scaling operation can neither interleave with the
-        # turn nor start mid-turn.
+        # The entire turn — KV-base restore, generation, commit — is one
+        # continuous span of GPU work. Hold ONE generation guard around all
+        # of it (the backend's generate wrapper re-enters the guard; nested
+        # entries are counter-only) so a context refresh can neither
+        # interleave with the turn nor start mid-turn.
         #
         # _turn_in_flight rides the same span so the TTL monitor cannot reap
         # this session while the turn it is waiting on is still decoding.
@@ -561,10 +502,7 @@ class SessionManager:
             # Bound to the backend this manager serves, not the global —
             # correct by construction across model swaps (Phase 2a).
             config = self._backend.config
-            # Two session strategies remain (the legacy save_state/load_state
-            # per-turn splice was deleted 2026-07-30 — the validator refuses
-            # session_full_replay: false, so no loadable config reached it;
-            # its rap sheet lives in dev/caching/CORPUS.md).
+            # Two session strategies.
             # Resident-live takes precedence: seq 0 already holds static + every
             # prior turn (left live from last turn) — NO restore, NO re-prefill.
             # We only capture the live position so a degenerate turn can be
@@ -725,14 +663,9 @@ class SessionManager:
             # targets the post-window position.
             if resident:
                 n_ctx = int(getattr(instance, "_n_ctx", 0) or 0)
-                # Preserve the session's actual resident head — the flow head when a
-                # flow-fork session pinned one, else the global static — so windowing
-                # never shaves off the agent preamble.
-                n_keep = int(
-                    session.static_base
-                    or getattr(self._backend, "_resident_static_len", 0)
-                    or 0
-                )
+                # Preserve the resident static head, so windowing never shaves
+                # off the agent preamble.
+                n_keep = int(getattr(self._backend, "_resident_static_len", 0) or 0)
                 # Reserve only a BOUNDED generation headroom (not the full
                 # max_tokens — a thinking-turn's max_tokens is often ~n_ctx, which
                 # would window every turn). The backend caps real generation to the
@@ -805,7 +738,7 @@ class SessionManager:
 
             # We already hold this turn's generation guard — the wrapper's
             # own guard entry must only balance the counter, not re-wait
-            # the scaling gate (deadlock against a draining scaler).
+            # the admission gate (deadlock against a draining refresh).
             gen_kwargs["_nested_guard"] = True
 
             # Publish WHOSE generation this is on the health endpoint. The
@@ -824,10 +757,8 @@ class SessionManager:
                 gen_kwargs["sampling_overrides"] = dict(sampling_overrides)
 
             # A replay session's turn boundary is the KV right before this
-            # turn's prompt. (The turn checkpoint taken there for a rollback
-            # went with pool mode on 2026-12-11; stripped / dropped stay False.)
-            session.last_turn_dropped = False
-            session.last_turn_stripped = False
+            # turn's prompt.
+            session.last_content = None
             if not resident and hasattr(self._backend, "session_base_len"):
                 pre_turn_pos = self._backend.session_base_len(instance) + len(
                     session.token_history
@@ -849,7 +780,7 @@ class SessionManager:
             # KV holding a span its history never took.
             completed = False
 
-            # Generate (KV cache has full prior context from load_state). If the
+            # Generate (the seat's KV holds the full prior context). If the
             # turn degenerates (e.g. the Gemma-4 repetition collapse), the backend
             # raises DegenerateGenerationError — we PURGE and re-raise so the failure
             # surfaces cleanly (GraphQL error → no_answer → mission_control) instead
@@ -872,7 +803,7 @@ class SessionManager:
                 # it on (muse-glimmer-30b-cuda among them); the strip went with
                 # pool mode on 2026-12-11 and the hand-off stays, for every
                 # streamed turn.
-                _hand_thinking_to_tracker(
+                session.last_content = _hand_thinking_to_tracker(
                     "".join(generated_parts),
                     getattr(session, "last_prefilled_think", None),
                 )
@@ -887,21 +818,11 @@ class SessionManager:
                 else:
                     # Full replay — commit EXACTLY what the live KV now holds.
                     # See _commit_replay_turn.
-                    await self._commit_replay_turn(
-                        session_id,
-                        session,
-                        instance,
-                        turn_only,
-                        "".join(generated_parts),
-                        pre_turn_pos,
-                        config,
-                    )
+                    await self._commit_replay_turn(session, instance, turn_only)
                 session.last_assistant_text = "".join(generated_parts)
                 session.last_turn_at = time.monotonic()
-                if not session.last_turn_dropped:
-                    session.turn_count += 1
+                session.turn_count += 1
                 mark.committed = True
-                mark.dropped = session.last_turn_dropped
                 completed = True
 
                 log.info(
@@ -952,7 +873,7 @@ class SessionManager:
                 # again until the context is rebuilt, which also destroys this
                 # session's live KV. A pinned session never reaches
                 # release_instance, so heal HERE: end the session (release →
-                # targeted context refresh → slot rejoins the pool healthy).
+                # targeted context refresh → the seat is issued again healthy).
                 # The caller gets the error + a dead session; a NEW session on
                 # this slot works immediately. One turn lost, not the slot.
                 if getattr(instance, "_needs_context_refresh", False):
@@ -1007,21 +928,11 @@ class SessionManager:
         await run_in_threadpool(instance.reset)
 
     async def _commit_replay_turn(
-        self,
-        session_id: str,
-        session: SessionState,
-        instance: Any,
-        turn_only: list,
-        raw: str,
-        pre_turn_pos: int,
-        config: Any,
+        self, session: SessionState, instance: Any, turn_only: list
     ) -> None:
         """Commit a finished replay turn to token_history — as whatever the
         live KV now holds: the turn's prompt and the generated ids the KV
-        took (_generated_in_kv). (The pool's turn checkpoint, which let an
-        answerless turn be rolled out and a reasoning turn be stripped, went
-        with pool mode on 2026-12-11.)
-        """
+        took (_generated_in_kv)."""
         gen_in_kv = self._generated_in_kv(instance)
         session.token_history.extend(turn_only)
         session.token_history.extend(gen_in_kv)
@@ -1100,9 +1011,9 @@ class SessionManager:
                     # with the penalty window widened so presence actually
                     # sees a paragraph-scale cycle. The degenerate span is gone
                     # before this re-drive decodes — purged in place (resident)
-                    # or rolled back to the turn boundary at the retry's start
-                    # (replay: a checkpoint restore, else a replay) — so the
-                    # SAME turn re-runs on clean pre-turn state.
+                    # or replayed to the turn boundary at the retry's start
+                    # (replay) — so the SAME turn re-runs on clean pre-turn
+                    # state.
                     turn_temp = float(gen_cfg.degen_retry_temperature or 1.0)
                     overrides = {
                         "present_penalty": float(
@@ -1140,73 +1051,43 @@ class SessionManager:
         generated_tokens = len(raw_parts)
 
         # Cache-aware token telemetry from the session instance's per-request
-        # stash (read-only). cached_prefix = full restored KV occupancy (static
-        # + all prior turns — what the model skipped prefilling this turn);
-        # fresh_prefill = the new turn's prefilled tokens. generated_tokens here
-        # is the REAL completion count (vs the chunk-count proxy returned for
-        # truncation). Empty when the instance didn't stash (degrades cleanly).
+        # stash (read-only; core/inference.py stash_telemetry, as the stateless
+        # path reads it): cached_prefix = full restored KV occupancy (static +
+        # all prior turns — what the model skipped prefilling this turn);
+        # fresh_prefill = the new turn's prefilled tokens; generated_tokens the
+        # REAL completion count (vs the chunk-count proxy returned for
+        # truncation); end_reason the engine-side stop (a KV-pressure
+        # force-window ends the turn BELOW max_tokens); temperature the one the
+        # turn ACTUALLY sampled at (global floor, session-depth floor and
+        # degenerate-retry recipe all applied).
+        from core.inference import ENGINE_CUT, stash_telemetry
+
         _sess = self._sessions.get(session_id)
         _inst = getattr(_sess, "instance", None)
-        _cached = int(getattr(_inst, "_last_kv_base", 0) or 0)
-        _fresh = int(getattr(_inst, "_last_dynamic_len", 0) or 0)
-        from core.generation_tracker import get_tracker
-
-        _diag = get_tracker().get_last_diagnostics()
         cache = {
-            "prompt_tokens": _cached + _fresh,
-            "cached_prefix_tokens": _cached,
-            "fresh_prefill_tokens": _fresh,
-            "generated_tokens": len(
-                getattr(_inst, "_last_completion_tokens", []) or []
-            ),
-            "cache_hit": bool(getattr(_inst, "_last_cache_hit", False)),
-            "flow_key": str(getattr(_inst, "_last_flow_key", "") or ""),
-            # Engine-side stop reason. A KV-pressure force-window ends the turn
-            # BELOW max_tokens, so the caller's `tokens >= max_tokens` test
-            # cannot see it and would read a severed turn as complete.
-            "end_reason": str(getattr(_inst, "_last_end_reason", "") or ""),
-            # The temperature the turn ACTUALLY sampled at (global floor,
-            # session-depth floor and degenerate-retry recipe all applied).
-            "temperature": getattr(_inst, "_last_temperature", None),
+            **stash_telemetry(_inst),
             # The budget the ENGINE enforced (min(max_tokens, context left)) and,
             # on a budget stop, which of the two bound — "context" means the
             # session itself ran out of window, not the caller's allowance.
             "effective_max": getattr(_inst, "_last_effective_max", None),
             "length_cause": str(getattr(_inst, "_last_length_cause", "") or ""),
-            # Replay sessions with turn rollback: this turn's reasoning was
-            # stripped from the context, or — it produced no answer — the whole
-            # turn was rolled back out of it (and never entered history).
-            "turn_stripped": bool(getattr(_sess, "last_turn_stripped", False)),
-            "turn_dropped": bool(getattr(_sess, "last_turn_dropped", False)),
             # The id a caller passes to rewindSessionTurn to take this turn back.
             "turn_id": getattr(getattr(_sess, "last_turn", None), "turn_id", None),
             # THE EFFORT LINE: what the turn asked for and the point it got.
             "requested_effort": effort,
             "effort_point": _turn_effort_point(self._backend, effort),
-            # Prefer the per-stream wall spans (batched seats stash them —
-            # concurrency-accurate); the global tracker's single-generation
-            # timing is only correct when one stream runs at a time (pool).
-            # Mirrors run_completion; without this, batched SESSION turns
-            # reported another stream's phase timing under concurrency.
-            "prefill_ms": round(
-                (
-                    getattr(_inst, "_last_prefill_s", 0)
-                    or _diag.get("eval_duration", 0)
-                    or 0
-                )
-                * 1000,
-                1,
-            ),
-            "decode_ms": round(
-                (
-                    getattr(_inst, "_last_decode_s", 0)
-                    or _diag.get("generation_duration", 0)
-                    or 0
-                )
-                * 1000,
-                1,
-            ),
         }
+        # Truncation flag — distinguishes "empty response because the model
+        # chose to say nothing" from "empty response because the budget ran
+        # out mid-analysis and the FSM stripped the unfinished reasoning".
+        # The chunk count against max_tokens is only HALF the test: the
+        # engine's budget is min(max_tokens, context remaining), so a turn cut
+        # at the context ceiling stops far below max_tokens and only the
+        # engine's end_reason can say so (2026-09-22: 78,120 of 262,144, logged
+        # untruncated, and its unfinished thinking was mined for a file).
+        cache["truncated"] = (
+            generated_tokens >= max_tokens or cache["end_reason"] in ENGINE_CUT
+        )
 
         # Capture raw output for training before any post-processing
         from core.interaction_logger import log_raw_generation
@@ -1224,16 +1105,19 @@ class SessionManager:
             text = raw_text.strip()
             return text, generated_tokens, cache
 
-        # FSM-based delimiter stripping on the full raw output.
-        # The FSM labels each atom as D/T/C/E based on current phase
-        # and extracts only the content phase. Thinking is forwarded to
-        # the GenerationTracker side-channel.
-        from core.inference import _strip_delimiter
+        # The content phase of the full raw output: session_turn's hand-off
+        # already ran the FSM over it (D/T/C/E labels; the thinking went to
+        # the GenerationTracker), so it is not run a second time. Only when
+        # that hand-off left nothing (the session gone, the hand-off failed)
+        # is the FSM run here.
+        text = getattr(_sess, "last_content", None)
+        if text is None:
+            from core.inference import _strip_delimiter
 
-        text = _strip_delimiter(
-            raw_text,
-            prefilled_think=getattr(_sess, "last_prefilled_think", None),
-        )
+            text = _strip_delimiter(
+                raw_text,
+                prefilled_think=getattr(_sess, "last_prefilled_think", None),
+            )
 
         log.info(
             "Session %s turn complete: raw=%d chars / %d tokens → content=%d chars",
@@ -1242,20 +1126,6 @@ class SessionManager:
             generated_tokens,
             len(text) if text else 0,
         )
-
-        # Truncation flag — distinguishes "empty response because the model
-        # chose to say nothing" from "empty response because the budget ran
-        # out mid-analysis and the FSM stripped the unfinished reasoning".
-        # The chunk count against max_tokens is only HALF the test: the
-        # engine's budget is min(max_tokens, context remaining), so a turn cut
-        # at the context ceiling stops far below max_tokens and only the
-        # engine's end_reason can say so (2026-09-22: 78,120 of 262,144, logged
-        # untruncated, and its unfinished thinking was mined for a file).
-        truncated = generated_tokens >= max_tokens or cache["end_reason"] in (
-            "length",
-            "kv_pressure_truncated",
-        )
-        cache["truncated"] = truncated
 
         # Log the session interaction so it appears in interactions.jsonl.
 
@@ -1284,12 +1154,10 @@ class SessionManager:
             "extracted_length": len(text),
             "generated_tokens": generated_tokens,
             "max_tokens": max_tokens,
-            "truncated": truncated,
+            "truncated": cache["truncated"],
             "end_reason": cache["end_reason"],
             "effective_max": cache["effective_max"],
             "length_cause": cache["length_cause"],
-            "turn_stripped": cache["turn_stripped"],
-            "turn_dropped": cache["turn_dropped"],
             "delimiter_configured": bool(delim),
         }
         if _think:
@@ -1329,7 +1197,7 @@ class SessionManager:
         mark = session.last_turn
         if mark is None or mark.turn_id != int(turn_id):
             return result(False, "not_last_turn")
-        if mark.dropped or mark.rewound or not mark.committed:
+        if mark.rewound or not mark.committed:
             return result(True, "already_absent")
 
         instance = session.instance
@@ -1467,7 +1335,7 @@ class SessionManager:
                     )
                 )
 
-        # Release instance back to pool
+        # Give the seat back
         await self._backend.release_instance(session.instance)
 
         log.info(
@@ -1538,7 +1406,7 @@ class SessionManager:
         unexpected exception in its body would kill it silently and leak the pinned
         instance forever. This central sweep (every 60s) force-ends any session idle
         beyond 2x its TTL — the unambiguous signal that its monitor died — so a
-        standard client kill (pkill) can never permanently wedge the pool.
+        standard client kill (pkill) can never permanently hold a seat.
 
         Reclaim-safe: 2x TTL (>= 240s) far exceeds any single generation (tens of
         seconds), and it additionally skips the sweep whenever the backend reports an

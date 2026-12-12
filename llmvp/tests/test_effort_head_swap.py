@@ -43,9 +43,6 @@ _GENERATION = SimpleNamespace(
     penalty_last_n=None,
     dry_multiplier=None,
     penalty_freq=None,
-    reasoning_budget=None,
-    reasoning_start=None,
-    reasoning_end=None,
     logit_bias=None,
 )
 

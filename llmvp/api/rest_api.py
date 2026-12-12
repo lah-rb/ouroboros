@@ -26,11 +26,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 # Local imports
-from core.config import get_config
+from core.config import ActiveConfigView
 from core.inference import run_chat_completion, run_completion, stream_completion
 
-# Set up logging
-config = get_config()
+# The served config, read live: a snapshot here would outlive a model swap.
+config = ActiveConfigView()
 log = logging.getLogger("llm-mvp")
 
 # Create router for OpenAI-compatible endpoints

@@ -25,12 +25,10 @@ from core.config import CACHE_STRATEGIES, expand_cache_strategy
 
 
 class TestExpansion:
-    def test_batched_sets_batched_decode(self):
+    def test_batched_sets_the_resident_stack(self):
         raw = {"cache_strategy": "batched"}
         applied = expand_cache_strategy(raw)
-        assert raw["resources"]["decode_mode"] == "batched"
         assert raw["model"]["resident_seq_cache"] is True
-        assert raw["model"]["session_full_replay"] is True
         assert raw["model"]["kv_unified"] is True
         assert applied  # reported for the boot log
 
@@ -38,9 +36,7 @@ class TestExpansion:
         raw = {"cache_strategy": "hybrid_batched"}
         expand_cache_strategy(raw)
         assert raw["model"]["resident_seq_cache"] is False
-        assert raw["model"]["session_full_replay"] is True
         assert raw["model"]["hybrid_batched"] is True
-        assert raw["resources"]["decode_mode"] == "batched"
 
     @pytest.mark.parametrize(
         "name,equivalent",
@@ -53,15 +49,6 @@ class TestExpansion:
             f"the batched equivalent is cache_strategy {equivalent}",
         ):
             expand_cache_strategy({"cache_strategy": name})
-
-    def test_the_fallback_is_armed_in_every_strategy(self):
-        """session_full_replay is the catch for a can_shift denial, so no
-        strategy may leave it off — including the resident ones, where it is
-        ignored while resident is live and costs nothing."""
-        for name in CACHE_STRATEGIES:
-            raw = {"cache_strategy": name}
-            expand_cache_strategy(raw)
-            assert raw["model"]["session_full_replay"] is True, name
 
     def test_absent_key_changes_nothing(self):
         raw = {"model": {"name": "x"}}
@@ -107,16 +94,17 @@ class TestTwoSourcesOfTruthAreRefused:
         with pytest.raises(ValueError, match="two sources of truth"):
             expand_cache_strategy(raw)
 
-    def test_a_contradicting_decode_mode_raises(self):
-        raw = {"cache_strategy": "hybrid_batched", "resources": {"decode_mode": "x"}}
+    def test_a_contradicting_profile_flag_raises(self):
+        raw = {"cache_strategy": "hybrid_batched", "model": {"hybrid_batched": False}}
         with pytest.raises(ValueError, match="two sources of truth"):
             expand_cache_strategy(raw)
 
     def test_the_error_names_both_values(self):
-        raw = {"cache_strategy": "batched", "resources": {"decode_mode": "pool"}}
+        raw = {"cache_strategy": "batched", "model": {"kv_unified": False}}
         with pytest.raises(ValueError) as e:
             expand_cache_strategy(raw)
-        assert "decode_mode=" in str(e.value) and "'pool'" in str(e.value)
+        assert "model.kv_unified=True" in str(e.value)
+        assert "model.kv_unified=False" in str(e.value)
 
     def test_restating_an_agreeing_flag_is_allowed(self):
         """Verbosity is not an error — only disagreement is."""
@@ -181,17 +169,16 @@ logging: {enabled: true, directory: ./logs}
     def test_batched_satisfies_its_own_precondition_validator(
         self, tmp_path, monkeypatch
     ):
-        """decode_mode: batched raises unless resident + swa_full + kv_unified
-        are all set. The strategy supplies two of the three; swa_full is in the
+        """Batched decode raises unless resident + swa_full + kv_unified are
+        all set. The strategy supplies two of the three; swa_full is in the
         fixture because it is the model's business."""
         c = self._load(tmp_path, monkeypatch, "batched")
-        assert c.resources.decode_mode == "batched"
+        assert c.model.kv_unified is True
         assert c.model.resident_seq_cache is True
 
     def test_hybrid_batched_loads(self, tmp_path, monkeypatch):
         c = self._load(tmp_path, monkeypatch, "hybrid_batched")
         assert c.model.resident_seq_cache is False
-        assert c.model.session_full_replay is True
         assert c.model.hybrid_batched is True
 
     def test_a_pool_strategy_is_refused_at_load(self, tmp_path, monkeypatch):

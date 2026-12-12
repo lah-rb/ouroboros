@@ -18,18 +18,16 @@
 # geometry, inherited) ≈ 4.3 GB KV, on a 24 GB card with muse NOT resident.
 # Raise n_ctx only after `api/main.py --probe-context` on this machine.
 #
-# SINGLE SEAT BY DESIGN. When this was written, the GDN hybrid could not host
-# the batched engine (base notes). Since 2026-10-11 it can, in the restricted
-# S4 profile (dev/caching/HYBRID.md; unprobed on 3.8 -- run
-# dev/hybrid_seq_ops_probe.py first). The test is exactly "sacrifice
-# parallelism": pool mode, one context. A translate lane's second chunk queues on it; nothing else changes
-# on the mission side. Compare against muse on banked chunks/h and the banked
-# failure rate over the same clock hour, not on raw tok/s.
+# SINGLE SEAT BY DESIGN. The test is exactly "sacrifice parallelism": one
+# seat of the batched engine (the base's restricted S4 profile,
+# dev/caching/HYBRID.md). A translate lane's second chunk waits for the seat;
+# nothing else changes on the mission side. Compare against muse on banked
+# chunks/h and the banked failure rate over the same clock hour, not on raw
+# tok/s.
 extends: qwen3.8-27b
 
 app:
-  # Pool mode queues a request behind the busy seat for at most this long
-  # (acquire_instance → wait_for(queue.get(), backend_timeout)), then refuses
+  # A request waits for the busy seat for at most this long, then is refused
   # with "All inference instances are busy". The base's 180 s is shorter than a
   # long translation chunk (measured 13–190 s, 2026-09-18), so a translate
   # lane's second chunk — or a second lane — would be refused and retried
@@ -74,13 +72,8 @@ model:
   thinking: "off"
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
-  # ONE SEAT IS NOW A HARD LIMIT, not only the test's design. Under tensor
-  # split, llama.cpp aborts building a second context on the same model
-  # (GGML_ASSERT in ggml-backend-meta; 2 x 131072 and 2 x 229376 both died at
-  # boot with ~13 GB free, so it is not memory). The pool builds a context per
-  # seat, and config validation now refuses more than one. Two seats would
-  # need split_mode layer (and the decode speed tensor bought).
+  # One seat: the test's design (above). Tensor split allows more: the batched
+  # engine serves every seat from one context (llama.cpp aborts building a
+  # SECOND context on a tensor-split model, which only pool mode did).
   max_concurrent_requests: 1
   cpu_threads: 15

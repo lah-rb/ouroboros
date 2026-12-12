@@ -534,29 +534,6 @@ def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
     assert engine.seats[0]._last_end_reason == "abandoned"
 
 
-def test_a_pool_instance_is_taken_and_returned_each_round_as_before(monkeypatch):
-    """Only a seat that can be put back to its head is kept."""
-
-    class _PoolInstance:
-        static_len = _HEAD
-
-        def __init__(self):
-            self.n_tokens = _HEAD
-            self.input_ids = list(range(_HEAD))
-            self._last_completion_tokens = None
-            self._last_gen_start_pos = None
-            self._last_end_reason = ""
-
-    text, calls, engine = _run(
-        monkeypatch,
-        [(_CALL, _EOG), ("Liliel is a Character.", _EOG)],
-        seat_type=_PoolInstance,
-    )
-    assert len(calls) == 1 and text == "Liliel is a Character."
-    assert len(engine.seats) == 2 and engine.released == engine.seats
-    assert [r["static_in_prompt"] for r in engine.rounds] == [True, True]
-
-
 # ── The pieces ───────────────────────────────────────────────────────────
 
 

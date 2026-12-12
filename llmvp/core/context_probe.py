@@ -277,22 +277,15 @@ def stop_server(log) -> None:
 
 
 def kv_bytes_per_token(model_path: str, measured: Optional[int]) -> int:
-    """Measured if the config declares it, else the header formula."""
+    """Measured if the config declares it, else the header arithmetic the
+    load-time KV preflight uses (onboarding.gguf_geometry.kv_bytes_per_token:
+    every layer's own kv heads x (key_length + value_length))."""
     if measured:
         return int(measured)
-    from onboarding.gguf_geometry import read
+    from onboarding import gguf_geometry
 
-    kv, _ = read(model_path)
-    arch = kv.get("general.architecture", "")
-    layers = int(kv.get(f"{arch}.block_count") or 0)
-    heads = kv.get(f"{arch}.attention.head_count")
-    kvh = kv.get(f"{arch}.attention.head_count_kv", heads)
-    if hasattr(kvh, "__len__"):
-        kvh = max(kvh)
-    hd = kv.get(f"{arch}.attention.key_length")
-    if not hd and heads:
-        hd = int(kv.get(f"{arch}.embedding_length")) // int(heads)
-    return 2 * layers * int(kvh) * int(hd) * 2
+    kv, _ = gguf_geometry.read(model_path)
+    return gguf_geometry.kv_bytes_per_token(kv)
 
 
 _KV_LINE = re.compile(r"KV buffer size = *([0-9.]+)")

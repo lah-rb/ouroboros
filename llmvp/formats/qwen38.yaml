@@ -121,13 +121,6 @@ traits:
   # merges leading system/developer messages into one block.
   supports_developer_role: false
 
-generation:
-  temperature: 0.6
-  top_p: 0.95
-  top_k: 20
-  min_p: 0.0
-  repeat_penalty: 1.0
-
 turn_transition:
   needs_close: true
   # Bare token, matching qwen.yaml: the session path tokenizes this as plain

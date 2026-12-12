@@ -1,40 +1,16 @@
-# qwen3-next 80B-A3 on the Mac, POOLED — several requests at once (2026-10-04).
-#
-# The remote translate lane runs on ONE seat of this model (pool decode,
-# max_concurrent_requests 1: ~60 tok/s decode, 1,300 tok/s prefill; the bench
-# baseline read 60 chunks/h). The queue is about to grow (chunk-level patches of
-# ~200 translated papers, ~11 M source chars, plus the non-English papers of the
-# re-OCR'd failed pile). The question (operator) is what several requests at
-# once buy: aggregate chunks/h at 1, 2 and 4 (dev/bench_translate_models.py,
-# arm mac_pool).
-#
-# POOL, NOT BATCHED (2026-10-04). A batched variant was tried first and LLMVP
-# refused it at load (swap rolled back): "decode_mode 'batched' requires a
-# plain-transformer model — hybrid/recurrent architectures cannot host N working
-# sequences". That refusal was lifted 2026-10-11: qwen3-next-80b-a3-batched
-# (S4, 8 seats) beats this pool, 99.8 vs 80.9 chunks/h, and is the production
-# Mac config (dev/caching/HYBRID.md). The pool is N full llama contexts over ONE copy of the weights
-# (each with its own KV and recurrent state), which a hybrid can host: an older
-# validation pooled this model 8-way. Four contexts of 65,536 cost what the one
-# 262,144 context costs now (24 KiB/token measured: 4 x 1.6 GB = 6.4 GB) beside
-# ~58 GB of weights; a translate turn is ~10-15k. Metal: a multi-context pool
-# auto-sets GGML_METAL_NO_RESIDENCY=1 (residency sets break multi-context with a
-# false OOM latch) — at BACKEND INIT, so if a hot swapModel shows decode faults,
-# the clean test is a server start on this config.
-#
-# THE INSTRUCT MODEL: it extends the family base (the Instruct) and states only the pool shape. The
-# instruct translates better than the coder finetune (operator, public benches).
+# Four seats of qwen3-next-80b-a3 (the Instruct) in its shared 262,144 cells; the
+# bench arm mac_pool (dev/bench_translate_models.py: aggregate chunks/h at 1, 2
+# and 4 requests at once). Measured in pool mode, 80.9 chunks/h against
+# qwen3-next-80b-a3-batched's 99.8 (S4, 8 seats; dev/caching/HYBRID.md); pool
+# mode went 2026-12-11, the name stays. The instruct translates better than the
+# coder finetune (operator, public benches).
 extends: qwen3-next-80b-a3
 
 model:
   name: "qwen3-next-80b-a3-pool"
-  # was 4 pool instances x 65,536; one shared pool of the same total cells
-  n_ctx: 262144
 
 knowledge:
   tokens_bin: "./data/qwen3-next-80b-a3-pool.tokens.bin"
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   max_concurrent_requests: 4

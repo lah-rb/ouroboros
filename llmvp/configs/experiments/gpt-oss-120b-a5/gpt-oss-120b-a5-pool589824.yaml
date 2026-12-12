@@ -1,4 +1,5 @@
-# POOL-CEILING PROBE (589824 cells). Transient experiment fixture.
+# CELL-POOL CEILING PROBE (589824 shared cells; "pool" is the KV cell pool, not
+# pool mode). Transient experiment fixture.
 # CONTEXT-LADDER PROBE VARIANT (393k): a5-swarm with the shared cell
 # pool raised to 393216. Geometry: 72KB/token swa_full → KV ≈ 27GB.
 # Per-STREAM positions stay ≤ 131072 (trained range); n_ctx here is the
@@ -34,5 +35,4 @@ model:
 generation:
   max_tokens_default: 32768
 resources:
-  decode_mode: batched
   max_concurrent_requests: 32

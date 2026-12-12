@@ -20,17 +20,10 @@
 # Caches: MiMo has 60 sliding-window layers (window 128) and 10 full ones; full-size window caches
 # do not fit beside 16 slots, so the restricted profile on WINDOWED caches (M3d, windowed_batched).
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 1800  # a 500-token reasoning answer takes minutes
 
 graphql:
-  max_query_depth: 10
   max_tokens: 114688
-  max_aliases: 50
-  introspection_enabled: true
 
 cache_strategy: windowed_batched
 model:
@@ -57,7 +50,6 @@ model:
   n_batch: 512
   n_ubatch: 512
   swa_full: false
-  llama_backend: ouro
   # 2026-12-11: moved from `moe-stream` (the October tree, upstream 23deec025) to the newer streaming tree
   # (upstream e5cd6e34b), the one GLM-5.3 and the Mac's MiMo run on. Gate identical, logits KLD 0.006 against
   # the old tree, speed level (exact 2.87 / 2.87, lean 0.5 4.56 / 4.37, lean 1 5.86 / 5.79 tok/s new / old),
@@ -118,12 +110,6 @@ knowledge:
 resources:
   cpu_threads: 16
   max_concurrent_requests: 1
-
-tools: {}
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # Judged 2026-12-03 (lean 1 arm beat the GUARDIAN; exact and lean 0.5: no artifact). The league is the
 # operator's (2026-12-02: "dropping it into the contemplator tier"); the lean configs inherit it.

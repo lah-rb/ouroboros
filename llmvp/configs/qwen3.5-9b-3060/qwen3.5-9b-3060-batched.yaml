@@ -11,13 +11,10 @@
 # (p99 17.9k), so four at once mostly fit the shared pool; admission queues
 # the rest.
 extends: qwen3.5-9b-3060
-# the base says `replay` (pool); S4 is the hybrid batched shape
-cache_strategy: hybrid_batched
 model:
   name: qwen3.5-9b-3060-batched
   n_ctx: 65536
 knowledge:
   tokens_bin: "./data/qwen3.5-9b-3060-batched.tokens.bin"
 resources:
-  decode_mode: batched
   max_concurrent_requests: 4

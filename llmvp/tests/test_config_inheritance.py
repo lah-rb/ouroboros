@@ -410,80 +410,31 @@ class TestTheDiffIsActuallyVisible:
 
 
 class TestSessionStrategyValidation:
-    """The session FALLBACK must always be armed (OPEN_TASKS §4).
+    """Sessions full-replay whenever the resident cache is not active: there is
+    no other session path, so the old switch (session_full_replay, whose false
+    value selected the retired save_state path) is refused by name, whatever
+    it states, inherited or not."""
 
-    `session_turn` picks resident -> full_replay -> legacy save_state. Whether
-    resident is granted depends on `memory_can_shift()`, which can only be asked
-    of a LOADED model — so at config time a resident request is never a guarantee.
-    A config that disarms full_replay is therefore one refused gate away from the
-    retired legacy path, and validation must refuse it rather than pass and land
-    there silently.
-    """
-
-    def test_disarming_the_fallback_is_refused(self, configs):
+    @pytest.mark.parametrize("value", ["false", "true"])
+    def test_the_retired_switch_is_refused(self, configs, value):
         from core.config import load_config
 
         p = configs / "experiments" / "legacy.yaml"
         write(
             p,
-            """
+            f"""
             extends: base-model
-            model: {name: legacy, session_full_replay: false}
+            model: {{name: legacy, session_full_replay: {value}}}
         """,
         )
-        with pytest.raises(ValueError, match="retired legacy save_state"):
+        with pytest.raises(
+            ValueError,
+            match="model.session_full_replay went with pool mode on 2026-12-11; "
+            "there is no batched equivalent: remove the line",
+        ):
             load_config(p)
 
-    def test_requesting_resident_does_not_excuse_disarming_it(self, configs):
-        """THE THIRD BRANCH. This is the dangerous config: resident is requested,
-        the gate refuses it (iSWA without swa_full, or recurrent), and there is
-        no full_replay left to catch the turn. It must not pass validation."""
-        from core.config import load_config
-
-        p = configs / "experiments" / "resident_no_fallback.yaml"
-        write(
-            p,
-            """
-            extends: base-model
-            model:
-              name: resident-no-fallback
-              resident_seq_cache: true
-              session_full_replay: false
-        """,
-        )
-        with pytest.raises(ValueError, match="can_shift gate may"):
-            load_config(p)
-
-    def test_the_refusal_names_the_fix(self, configs):
-        from core.config import load_config
-
-        p = configs / "experiments" / "legacy2.yaml"
-        write(
-            p,
-            """
-            extends: base-model
-            model: {name: legacy2, session_full_replay: false}
-        """,
-        )
-        with pytest.raises(ValueError, match="Set session_full_replay: true"):
-            load_config(p)
-
-    def test_the_default_is_already_safe(self, configs):
-        """Nothing needs to be written for a config to be safe — which is why no
-        shipped config was refused when this validator landed."""
-        from core.config import load_config
-
-        p = configs / "experiments" / "quiet.yaml"
-        write(
-            p,
-            """
-            extends: base-model
-            model: {name: quiet}
-        """,
-        )
-        assert load_config(p).model.session_full_replay is True
-
-    def test_resident_plus_armed_fallback_is_the_target_shape(self, configs):
+    def test_resident_is_the_target_shape(self, configs):
         from core.config import load_config
 
         p = configs / "experiments" / "good.yaml"
@@ -494,10 +445,9 @@ class TestSessionStrategyValidation:
             model:
               name: good
               resident_seq_cache: true
-              session_full_replay: true
               swa_full: true
               kv_unified: true
         """,
         )
         cfg = load_config(p)
-        assert cfg.model.resident_seq_cache and cfg.model.session_full_replay
+        assert cfg.model.resident_seq_cache and cfg.model.kv_unified

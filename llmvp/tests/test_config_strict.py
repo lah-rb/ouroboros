@@ -146,14 +146,20 @@ def test_every_config_loads_strictly_through_the_real_loader(path):
 
 def _was_pool(path) -> bool:
     """What the schema resolved to before 2026-12-11: pool was the default,
-    so a config that names neither batched nor a batched strategy ran pool."""
+    so a config that names neither batched nor a batched strategy ran pool.
+    A record that extends a live config inherits batched (every live config
+    is batched, and since decode_mode was retired none states it)."""
     raw, _base, _ovr = C._load_raw_with_inheritance(path, C.CONFIGS_DIR)
     if "provider" in raw:
         return False
     strategy = raw.get("cache_strategy")
     mode = (raw.get("resources") or {}).get("decode_mode")
-    return strategy in ("replay", "resident") or (
-        strategy is None and mode in (None, "pool")
+    chain = C.config_chain(path, C.CONFIGS_DIR)
+    inherits_live = any(not _archived(p) for p, _raw in chain[1:])
+    return (
+        strategy in ("replay", "resident")
+        or mode == "pool"
+        or (strategy is None and mode is None and not inherits_live)
     )
 
 
@@ -250,9 +256,8 @@ def test_each_key_that_went_with_the_fork_is_refused_with_its_line(section, key)
 
 @pytest.mark.parametrize("section,key,value", sorted(C.REMOVED_VALUES))
 def test_each_removed_value_is_refused_with_its_line(section, key, value):
-    """A key that stays with a value that went (decode_mode 'pool',
-    llama_backend 'fork', vision_path 'handler'): one dated line, naming what
-    to use instead."""
+    """A key that stays with a value that went (vision_path 'handler'): one
+    dated line, naming what to use instead."""
     expected = C.removed_value_message(key, value)
     assert expected and f"{key} {value!r} was removed (2026-12-11); use " in expected
     with pytest.raises(ValidationError) as err:
@@ -381,7 +386,6 @@ def test_every_format_yaml_is_strict_clean(family):
         ("thinking",),
         ("system_block",),
         ("traits",),
-        ("generation",),
         ("turn_transition",),
         ("effort",),
     ],

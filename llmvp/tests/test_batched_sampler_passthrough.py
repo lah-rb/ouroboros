@@ -47,18 +47,6 @@ class TestOptInKnobsReachTheSampler:
     def test_penalty_freq_forwarded(self):
         assert _params(penalty_freq=0.4).penalty_freq == 0.4
 
-    def test_reasoning_budget_forwarded_with_tags(self):
-        p = _params(
-            reasoning_budget=2048, reasoning_start="<think>", reasoning_end="</think>"
-        )
-        assert p.reasoning_budget == 2048
-        assert p.reasoning_end == "</think>"
-
-    def test_reasoning_budget_zero_is_honored_not_treated_as_unset(self):
-        # 0 means "end reasoning immediately" — a falsy value with real meaning,
-        # so the guard must test `is not None`, not truthiness.
-        assert _params(reasoning_budget=0).reasoning_budget == 0
-
     def test_logit_bias_becomes_llama_logit_bias_entries(self):
         p = _params(logit_bias={25: -100.0})
         assert len(p.logit_bias) == 1

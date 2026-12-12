@@ -3,7 +3,8 @@
 Each model family (Harmony, ChatML, etc.) is described by a YAML file
 that maps to these Pydantic models.  The schema is the structural
 authority for prompt rendering: message framing, role tokens, thinking
-style, system block layout, turn transitions, and generation parameters.
+style, system block layout and turn transitions. (Sampling parameters are
+per model config: generation.* in configs/.)
 
 Runtime configuration that depends on the specific GGUF file (BOS/EOS
 behavior, thinking capability detection) is handled by the metadata
@@ -366,16 +367,6 @@ class TraitsSpec(_StrictSpec):
     persona_own_system_turn: bool = False
 
 
-class GenerationSpec(_StrictSpec):
-    """Recommended generation parameters for the family."""
-
-    temperature: float = 0.7
-    top_p: float = 1.0
-    top_k: int = 0
-    min_p: float = 0.0
-    repeat_penalty: float = 1.0
-
-
 class TurnTransitionSpec(_StrictSpec):
     """How session turns are separated in the KV cache."""
 
@@ -397,7 +388,6 @@ class FormatSchema(_StrictSpec):
     thinking: ThinkingSpec
     system_block: SystemBlockSpec
     traits: TraitsSpec = Field(default_factory=TraitsSpec)
-    generation: GenerationSpec = Field(default_factory=GenerationSpec)
     turn_transition: TurnTransitionSpec = Field(default_factory=TurnTransitionSpec)
     # Where the family's native reasoning settings sit on the 0–100 effort
     # line. REQUIRED: every family declares its points (wave 2 of the effort

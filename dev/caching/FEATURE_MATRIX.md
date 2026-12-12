@@ -15,9 +15,9 @@ measurement ledger) and `EXPERIMENT.md` (the pre-registered run).
 
 > **ADDENDUM 2026-12-11: pool mode removed; S1 and S2 are gone.** Owner
 > ("fork drop as recommended", `fork_drop_plan.md` stage 3): every config runs
-> `decode_mode: batched` (the default; `pool` is refused by name), and a config
-> that names no strategy (nor states its flags) is refused, the strategies
-> listed. What only pool had went with it, none of it ported: the session
+> batched (`decode_mode` and `session_full_replay`, each left with one value,
+> are refused by name like the pool keys), and a config that names no strategy
+> (nor states its flags) is refused, the strategies listed. What only pool had went with it, none of it ported: the session
 > flow-fork, the prior-turn CoT strip (`strip_prior_reasoning` /
 > `resident_strip_reasoning`), turn rollback (`inference/turn_checkpoint.py`:
 > the answerless-turn drop, abandoned-turn repair without replay, rewind

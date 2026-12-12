@@ -61,18 +61,10 @@
 # measured under one set of flags is not evidence for another.
 
 app:
-  host: 0.0.0.0
-  port: 8008
-  log_level: info
-  cors_origins:
-  - '*'
   backend_timeout: 180
   openai_shim: true
 graphql:
-  max_query_depth: 10
   max_tokens: 234496   # must not bind before generation.max_tokens_default
-  max_aliases: 50
-  introspection_enabled: true
 model:
   name: Laguna-S-2.1-APEX
   family: laguna
@@ -101,7 +93,6 @@ model:
   swa_full: true
   kv_unified: true
   flow_kv_cache: false
-  session_full_replay: true
   resident_seq_cache: true
   context_refresh_drain_s: 300
 prompt:
@@ -131,14 +122,7 @@ knowledge:
   tokens_bin: ./data/laguna-s-2.1-apex.tokens.bin
   token_limit: 32768
 resources:
-  decode_mode: batched
   cpu_threads: 15
-tools:
-  enabled: false
-  max_iterations: 3
-logging:
-  enabled: true
-  directory: ./logs
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

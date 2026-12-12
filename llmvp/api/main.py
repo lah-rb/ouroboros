@@ -30,28 +30,16 @@ from core.config import get_config, init_config
 PID_FILE = "/tmp/llmvp.pid"
 
 
-def _wait_for_pool_ready(host: str, port: int, timeout: int = 120) -> dict:
-    """
-    Poll the GraphQL health endpoint until the pool is ready.
-
-    Args:
-        host: Server host
-        port: Server port
-        timeout: Maximum time to wait in seconds
-
-    Returns:
-        dict with pool info (pool_size, available_instances, hybrid_model)
+def _wait_until_ready(host: str, port: int, timeout: int = 120) -> dict:
+    """Poll the GraphQL health endpoint until the server reports "ok" (the
+    backend sets it once its warmup is done). Returns {"status", "pool_size"}
+    (pool_size: the seats).
 
     Raises:
-        TimeoutError: If pool is not ready within timeout
-        RuntimeError: If server fails to start
+        TimeoutError: If the server is not ready within ``timeout`` seconds
     """
     url = f"http://{host}:{port}/graphql"
-    # GraphQL schema uses camelCase field names
-    query = {
-        "query": "{ health { status poolSize availableInstances activeInstances inFlight jitEnabled } }"
-    }
-    data = json.dumps(query).encode("utf-8")
+    data = json.dumps({"query": "{ health { status poolSize } }"}).encode("utf-8")
 
     start_time = time.time()
     last_error = None
@@ -67,26 +55,9 @@ def _wait_for_pool_ready(host: str, port: int, timeout: int = 120) -> dict:
             with urllib.request.urlopen(req, timeout=5) as response:
                 result = json.loads(response.read().decode("utf-8"))
 
-                if result.get("data") and result["data"].get("health"):
-                    health = result["data"]["health"]
-                    # GraphQL returns camelCase field names
-                    pool_size = health.get("poolSize", 0)
-                    available = health.get("availableInstances", 0)
-                    active = health.get("activeInstances", pool_size)
-                    jit = health.get("jitEnabled", False)
-                    status = health.get("status", "initializing")
-
-                    # Ready when all allocated instances are idle.
-                    # In JIT mode: active=1, available=1 after primary warms up.
-                    # In eager mode: active=N, available=N after all slots warm up.
-                    if status == "ok" and active > 0 and available >= active:
-                        return {
-                            "pool_size": pool_size,
-                            "available_instances": available,
-                            "active_instances": active,
-                            "jit_enabled": jit,
-                            "status": status,
-                        }
+                health = (result.get("data") or {}).get("health")
+                if health and health.get("status") == "ok":
+                    return {"status": "ok", "pool_size": health.get("poolSize", 0)}
 
         except urllib.error.HTTPError as e:
             # Server is up but might be initializing
@@ -186,19 +157,16 @@ def start_background_server():
     print(f"✅ Server started in background (PID: {proc.pid})")
     print(f"   Logs: {log_path}")
 
-    # Wait for pool to be ready (use configured timeout)
+    # Wait for the server to be ready (use configured timeout)
     timeout = config.app.backend_timeout
     try:
-        pool_info = _wait_for_pool_ready(host, port, timeout=timeout)
-        active = pool_info.get("active_instances", pool_info["pool_size"])
-        limit = pool_info["pool_size"]
-        jit_str = f" (JIT, up to {limit})" if pool_info.get("jit_enabled") else ""
-        print(f"✅ Llama pool ready ({active} instance(s){jit_str})")
+        ready = _wait_until_ready(host, port, timeout=timeout)
+        print(f"✅ Server ready ({ready['pool_size']} seats)")
     except TimeoutError as e:
         print(f"⚠️ {e}")
         # Don't fail - server might still be starting
     except Exception as e:
-        print(f"⚠️ Could not verify pool status: {e}")
+        print(f"⚠️ Could not verify server status: {e}")
         # Don't fail - server is running
 
     return proc
@@ -428,7 +396,7 @@ def main():
         action="store_true",
         help="Capture raw model responses to captured_raw.jsonl during serving. "
         "Compatible with --backend. Captured examples can be annotated "
-        "and added to knowledge/crf/curated.json as FSM regression fixtures.",
+        "and added to knowledge/crf/curated.json, the annotated corpus.",
     )
 
     # ── context-ceiling probe ─────────────────────────────────────

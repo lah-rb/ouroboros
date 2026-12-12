@@ -195,7 +195,6 @@ model:
   # scraper workflow too, and low-impact either way, since the curate
   # path is overwhelmingly stateless turns and never requests a
   # reasoning level (so the head-swap is inert for this workload).
-  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   reasoning_head_swap: true
 
   # ── DFLASH SPECULATIVE DECODING (operator ruling 2026-10-02) ──────────
@@ -218,7 +217,6 @@ model:
   speculative_draft_cache_type: q8_0
 
 resources:
-  decode_mode: batched
   # 4 -> 5 (2026-08-21): the doubled translate lanes proved seats were
   # the binding constraint again — all 4 busy in 71% of capacity ticks,
   # occupancy p50 0.69/p90 0.91, and effective decode rose 42% (35.5 ->

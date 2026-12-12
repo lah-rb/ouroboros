@@ -79,18 +79,10 @@
 # the budget/strip machinery can see, instead of leaking into content.
 
 app:
-  host: 0.0.0.0
-  port: 8008
-  log_level: info
-  cors_origins:
-  - '*'
   backend_timeout: 180
   openai_shim: true
 graphql:
-  max_query_depth: 10
   max_tokens: 234496
-  max_aliases: 50
-  introspection_enabled: true
 model:
   name: Laguna-S-2.1
   family: laguna
@@ -128,14 +120,12 @@ model:
   swa_full: true
   kv_unified: true
   flow_kv_cache: false
-  session_full_replay: true
   resident_seq_cache: true
   # DELIBERATELY FALSE — do not "fix" in a conformance sweep. poolside's
   # card says the OPPOSITE of most makers: keep reasoning_content in
   # history; the model "reasons less thoroughly on later turns if earlier
   # thinking blocks are stripped" (huggingface.co/poolside/Laguna-S-2.1,
   # read 2026-08-15). Raw resident CoT is CONFORMANT for this family.
-  # resident_strip_reasoning: false -- removed with pool mode 2026-12-11 (inert under batched)
   context_refresh_drain_s: 300
 prompt:
   persona_file: ./knowledge/SOUL.md
@@ -188,14 +178,7 @@ knowledge:
   tokens_bin: ./data/laguna-s-2.1.tokens.bin
   token_limit: 32768
 resources:
-  decode_mode: batched
   cpu_threads: 15
-tools:
-  enabled: false
-  max_iterations: 3
-logging:
-  enabled: true
-  directory: ./logs
 
 # ── TIER (doc-only) ──────────────────────────────────────────────────
 # ONE CONFIG = ONE SCORE: this config scores APEX i-quality with

@@ -178,7 +178,7 @@ def build_static_tokens(
 
     ``persona`` selects the SOUL source: "default" = the legacy
     ``prompt.persona_file``; any other name resolves through the config's
-    ``personas`` map (multi-persona pooling — SOUL per pool slot)."""
+    ``personas`` map (one pinned head a persona)."""
     from formats.effort import resolve_effort
     from formats.registry import get_renderer
     from formats.renderer import join_segments

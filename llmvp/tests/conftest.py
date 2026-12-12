@@ -25,7 +25,7 @@ import pytest
 from core.config import Config, get_config, set_config
 from inference import llama_compat
 
-#: What decode_mode "batched" needs on the model (core/config.py's validator):
+#: What batched decode needs on the model (core/config.py's validator):
 #: cache_strategy batched's flags.
 BATCHED_MODEL_FLAGS = {"resident_seq_cache": True, "swa_full": True, "kv_unified": True}
 

@@ -2,19 +2,11 @@
 """
 Shared Lifecycle Management
 
-Provides common startup and shutdown logic for both REST and GraphQL APIs.
-Eliminates duplication between api/rest_api.py and api/graphql_api.py.
-
-Now uses the pluggable backend system.
-
-All public entry points come in ``async`` / ``sync`` pairs.  The async
-variants are canonical; the sync wrappers exist only for CLI or test
-callers that are *not* inside a running event loop.  Under uvicorn the
-``async`` versions are always used so that ``await`` propagates
-correctly — no more ``asyncio.create_task`` fire-and-forget.
+The server's startup and shutdown (initialize_server_async,
+shutdown_server_async), for both the GraphQL app and the REST shim; async,
+so that ``await`` propagates under uvicorn.
 """
 
-import asyncio
 import logging
 
 # Local imports
@@ -22,7 +14,6 @@ from core.config import get_config
 from inference.backends.factory import (
     initialize_backend_async,
     shutdown_backend_async,
-    get_backend,
 )
 from preprocessing.static_tokens import manager as static_tokens_manager
 
@@ -179,35 +170,6 @@ async def initialize_server_async(skip_knowledge: bool | None = None) -> None:
         raise
 
 
-def initialize_server(skip_knowledge: bool = False) -> None:
-    """
-    Initialize server resources on startup (sync wrapper).
-
-    Only safe to call when **no** event loop is running (e.g. from
-    a CLI script or a test).  Under uvicorn, use
-    ``initialize_server_async`` directly.
-
-    Args:
-        skip_knowledge: If True, build bare static tokens without persona/tools
-
-    Raises:
-        RuntimeError: If initialization fails
-    """
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            raise RuntimeError(
-                "initialize_server() cannot be used when the event loop "
-                "is already running — use initialize_server_async() instead"
-            )
-        loop.run_until_complete(initialize_server_async(skip_knowledge))
-    except RuntimeError as exc:
-        if "no current event loop" in str(exc).lower():
-            asyncio.run(initialize_server_async(skip_knowledge))
-        else:
-            raise
-
-
 async def shutdown_server_async(skip_knowledge: bool | None = None) -> None:
     """
     Clean up server resources on shutdown (async version).
@@ -239,54 +201,3 @@ async def shutdown_server_async(skip_knowledge: bool | None = None) -> None:
 
     except Exception as exc:
         log.error(f"⚠️ Error during shutdown: {exc}")
-
-
-def shutdown_server(skip_knowledge: bool = False) -> None:
-    """
-    Clean up server resources on shutdown (sync wrapper).
-
-    Only safe to call when **no** event loop is running.
-
-    Args:
-        skip_knowledge: If True, skip cleaning up static tokens
-    """
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            raise RuntimeError(
-                "shutdown_server() cannot be used when the event loop "
-                "is already running — use shutdown_server_async() instead"
-            )
-        loop.run_until_complete(shutdown_server_async(skip_knowledge))
-    except RuntimeError as exc:
-        if "no current event loop" in str(exc).lower():
-            asyncio.run(shutdown_server_async(skip_knowledge))
-        else:
-            raise
-
-
-def get_server_info(api_type: str, host: str, port: int) -> dict:
-    """
-    Get server information for logging.
-
-    Args:
-        api_type: Type of API ('REST' or 'GraphQL')
-        host: Server host
-        port: Server port
-
-    Returns:
-        dict with server information
-    """
-    backend = get_backend()
-    backend_name = backend.backend_name if backend else "unknown"
-
-    return {
-        "api_type": api_type,
-        "host": host,
-        "port": port,
-        "endpoint": f"http://{host}:{port}",
-        "graphql_endpoint": (
-            f"http://{host}:{port}/graphql" if api_type == "GraphQL" else None
-        ),
-        "backend": backend_name,
-    }

@@ -90,17 +90,10 @@
 # onboarding probes are now closed: a (this), b/c/d (probe-results block
 # above), e (resolved static — no draft loop in the binding).
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
 cache_strategy: hybrid_batched
@@ -137,8 +130,6 @@ model:
   # them. No clamp ladder needed — this family answers every canonical name.
   # (Effort points since 2026-12-04: 0 off, 10 / 50 low sentence, 75 / 100
   # xhigh sentence — formats/qwen38.yaml.)
-  # Kept from the 3.6 slot so the swap reads like-for-like.
-  session_full_replay: true
   # ── STEP 3c: THE MULTI-TURN THINKING CONVENTION FLIPPED IN 3.8 ─────
   # Read from the assistant-history branch, which is the only place that ever
   # says. The default INVERTED between checkpoints:
@@ -155,9 +146,7 @@ model:
   # one only on an A/B of its own.
   # (It renders '<think>\n\n</think>\n\n' for a turn with no reasoning, i.e.
   # the same empty-block shape as the thinking-off prefill — consistent.)
-  # resident_strip_reasoning: false -- removed with pool mode 2026-12-11 (inert under batched)
   # MTP present and bound, but unmeasured through our backend. See OWED PROBES.
-  # speculative: false -- removed with pool mode 2026-12-11 (inert under batched)
 
   # ── VISION (wired 2026-08-23) ──────────────────────────────────────
   # The vision tower (qwen3_5_vision) and mmproj-F16.gguf have shipped beside
@@ -207,14 +196,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v2.1 §6: written before the run, never shown

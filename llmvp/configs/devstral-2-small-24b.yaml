@@ -5,17 +5,10 @@
 # cluster: attack crashed the process (Room.monsters undefined), NPC rooms
 # unreachable (one-way links), persistence never wired. Fast hands, weak seams.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 393216
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "devstral-2-small-24b"
@@ -57,18 +50,8 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

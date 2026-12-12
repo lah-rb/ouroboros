@@ -47,18 +47,11 @@
 # tail from the spec; see TestSuffixedThinkTags.
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
   openai_shim: true
 
 graphql:
-  max_query_depth: 10
   max_tokens: 32768
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "hy3-reap-200b-a21"
@@ -139,7 +132,6 @@ model:
   # fresh, needle intact at depth 16. The sweep's decode failure was the
   # band division (32768/12=2730 < static 1793), NOT this model.
   kv_unified: true
-  session_full_replay: true
   # FLIPPED 2026-07-30: replay cost 1,004.4s prefill per 16-turn realistic
   # session (17 min!) vs 129.4s resident = 7.8x. Slowest-prefill model in
   # the fleet = biggest absolute win (~875s/session). NOTE: prefill TIME
@@ -152,7 +144,6 @@ model:
   # last user turn (the live tool chain) — so prior-turn CoT is DROPPED from
   # normal history. Real (not inert) since reasoning_span became schema-derived
   # for inline_tags families.
-  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state
@@ -197,13 +188,7 @@ knowledge:
   token_limit: 8192
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   cpu_threads: 16
-
-logging:
-  enabled: true
-  directory: ./logs
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

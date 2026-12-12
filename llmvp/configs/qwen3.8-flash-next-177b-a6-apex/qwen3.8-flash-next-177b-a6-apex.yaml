@@ -105,17 +105,10 @@
 cache_strategy: hybrid_batched
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "qwen3.8-flash-next-177b-a6-apex"
@@ -171,10 +164,6 @@ model:
   # that needs it for its resident seq band. That would have shipped a config
   # whose own boot log contradicts it.
   swa_full: false
-  # true unless there is a reason: under false the per-seq window is
-  # n_ctx / n_seq_max, which has silently amputated contexts three times.
-  kv_unified: true
-  session_full_replay: true
   # Thinking is ALWAYS-ON with a depth dial (the template prefills an open
   # <think> on every generation prompt); only `thinking: off` seals it via
   # the family's prefill_closed_literal.
@@ -207,14 +196,12 @@ model:
   # strip vs inline mean KL 4.5e-4 vs inline-vs-inline 2.6e-3). Live server
   # smoke (dev/turn_rollback_smoke.py): strip, answerless drop, abandon repair,
   # rewind — all PASS, needle recalled through each.
-  # strip_prior_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # MTP NOT WIRED. Unsloth ships a separate shared-MTP draft
   # (mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf, --spec-type draft-mtp
   # --spec-draft-n-max 5) claiming 1.3-1.7x. Two reasons it is off here: our
   # own MTP measurement was 0-1% acceptance, and the MTP/nextn symbols went
   # missing from this binding lineage at 0.3.44 (vendor stopped exporting
   # them). Revisit only with a measurement, not the vendor's number.
-  # speculative: false -- removed with pool mode 2026-12-11 (inert under batched)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
@@ -258,14 +245,6 @@ knowledge:
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v2.1 §6: written before the run, never

@@ -117,17 +117,6 @@ def _configured() -> Optional[str]:
         return None
 
 
-def binding_note() -> str:
-    """How the config came by its binding ("stated in the config", "by default"), for the boot log; empty when
-    unknown."""
-    try:
-        from core.config import get_config
-
-        return str(getattr(get_config(), "_binding_note", "") or "")
-    except Exception:  # noqa: BLE001
-        return ""
-
-
 def _fix_bundle() -> None:
     """On first use, fix the process's bundle from the config installed then (model.ouro_bundle)."""
     global _bundle_fixed, _bundle

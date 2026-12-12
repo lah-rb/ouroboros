@@ -56,9 +56,6 @@ def _backend() -> LlamaCppBackend:
             # direct attribute access, so a double missing one raises
             # AttributeError rather than behaving like an unset option.
             penalty_freq=None,
-            reasoning_budget=None,
-            reasoning_start=None,
-            reasoning_end=None,
             logit_bias=None,
         ),
     )

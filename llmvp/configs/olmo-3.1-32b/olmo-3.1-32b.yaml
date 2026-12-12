@@ -7,17 +7,10 @@
 #   olmo-3.1-32b-think     -- its own weights, plus the thinking switches and reasoning-free history
 # Each flavour's disposition record lives in its own file.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 65536
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "olmo-3.1-32b"
@@ -66,7 +59,6 @@ model:
   resident_seq_cache: true
   kv_unified: true
   swa_full: true
-  session_full_replay: true
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
   # the Instruct (this base): thinking UNAVAILABLE -- olmo-3.1-32b-think turns it on
   thinking_available: false
@@ -99,18 +91,8 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

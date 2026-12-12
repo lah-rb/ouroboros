@@ -61,5 +61,4 @@ generation:
 knowledge:
   tokens_bin: ./data/nopersona.tokens.bin
 resources:
-  decode_mode: batched
   max_concurrent_requests: null

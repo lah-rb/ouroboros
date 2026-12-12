@@ -3,8 +3,8 @@
 Static Tokens Management
 
 This module handles loading, memory-mapping, and management of
-static knowledge base tokens — keyed by PERSONA for multi-persona
-pooling (SOUL per pool slot). The "default" persona is the legacy
+static knowledge base tokens — keyed by PERSONA (each persona's head is
+pinned; any seat serves any persona). The "default" persona is the legacy
 prompt.persona_file/knowledge.tokens_bin pair; named personas resolve
 through the config's ``personas`` map to their own token bins.
 """

@@ -31,17 +31,10 @@
 # HOLDS ~103 GiB OF THE 113 GiB GPU LIMIT (iogpu.wired_limit_mb=116000): nothing else may hold a model on
 # this Mac while it serves (LM Studio's loaded models included). One bundle per process.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 3600  # a 500-token reasoning answer is ~6 minutes exact
 
 graphql:
-  max_query_depth: 10
   max_tokens: 32768
-  max_aliases: 50
-  introspection_enabled: true
 
 # 60 sliding-window layers (window 128) and 10 full ones: the restricted profile on windowed caches, as on
 # the box (full-size window caches would cost slots).
@@ -105,12 +98,6 @@ knowledge:
 resources:
   cpu_threads: 16
   max_concurrent_requests: 1
-
-tools: {}
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league

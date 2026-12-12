@@ -71,19 +71,6 @@ system_block:
   identity: ""
   template: "{persona}"
 
-traits:
-  fold_system_into_first_user: false
-  supports_developer_role: false
-
-generation:
-  # Production paddle sampling — greedy loops deterministically on some
-  # pages (see configs/paddle-ocr-vl.yaml), so temperature is load-bearing.
-  temperature: 0.8
-  top_p: 0.95
-  top_k: 0
-  min_p: 0.0
-  repeat_penalty: 1.0
-
 # THE EFFORT LINE (2026-12-04): PaddleOCR-VL does not think (thinking style
 # none, and its configs set thinking_available false). One point, at 0, that
 # does not think and renders nothing; every effort resolves to it. Until

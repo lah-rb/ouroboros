@@ -17,7 +17,7 @@ A high-performance Graphql (Strawberry) server for local LLMs with static knowle
 - **Its own llama.cpp binding**: `ouro_llama` (`ouro_llama/`), a C shim built against one llama.cpp tree into a
   bundle under `~/llmvp_backends/` (`llmvp.py --build-bundle`); a config runs on the machine's default bundle
   (`~/llmvp_backends/default`) unless it names one (`model.ouro_bundle`). The llama-cpp-python fork LLMVP ran on
-  before was removed on 2026-12-11 (a config naming it, `model.llama_backend: fork`, is refused). A new bundle is
+  before was removed on 2026-12-11 (the binding choice, `model.llama_backend`, is refused by name). A new bundle is
   gated by `llmvp.py --ppl-gate` and `--stream-gate` (ouro against the tree's own tools) and `--parity --bundle
   <new> --against-bundle <trusted>` (LLMVP's scenarios): `configs/reference.yaml`, the llama.cpp binding block.
 - **Configuration-Driven**: YAML-based configuration system

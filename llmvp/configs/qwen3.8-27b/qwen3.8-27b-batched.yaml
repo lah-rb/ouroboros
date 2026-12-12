@@ -30,12 +30,7 @@ extends: qwen3.8-27b
 
 model:
   name: "qwen3.8-27b-batched"
-  n_ctx: 262144
   model_max_context: 262144
-  kv_unified: true
-  # GDN hybrid: batched is the restricted profile (fork / append / clear
-  # seats). Without this flag the boot is refused, by name.
-  hybrid_batched: true
   # A request without a level is served at low (the head says "Reasoning
   # effort is set to low. Keep your thinking brief ..."). Kippa's measured
   # pick (thinking_levels_20261130: low 164, xhigh 176 correct of 224, low at
@@ -59,7 +54,6 @@ knowledge:
   tokens_bin: "./data/qwen3.8-27b-batched.tokens.bin"
 
 resources:
-  decode_mode: batched
   # A prompt that joins while others are writing is read 128 tokens a step.
   batched_prefill_chunk: 128
   count_shared_head_once: true

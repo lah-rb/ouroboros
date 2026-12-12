@@ -282,7 +282,7 @@ class Query:
             available_instances=status["available_instances"],
             active_instances=status.get("active_instances", status["pool_size"]),
             in_flight=status.get("in_flight", 0),
-            jit_enabled=status.get("jit_enabled", False),
+            jit_enabled=False,  # no JIT scaling (pool mode went 2026-12-11)
         )
 
     @strawberry.field

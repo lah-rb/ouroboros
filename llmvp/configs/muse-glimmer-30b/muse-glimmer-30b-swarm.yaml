@@ -98,18 +98,11 @@
 #     in the single-stream config about how much it reasons before answering.
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
   openai_shim: true
 
 graphql:
-  max_query_depth: 10
   max_tokens: 131072
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "muse-glimmer-30b"
@@ -147,7 +140,6 @@ model:
   # Set per reference.yaml step 3c — same evidence as the parent config
   # (the chat template renders reasoning only on request); the flag was
   # missed here when muse-glimmer-30b.yaml got it (2026-08-15 audit).
-  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   context_refresh_drain_s: 300
 
 prompt:
@@ -171,16 +163,9 @@ knowledge:
   token_limit: 16384
 
 resources:
-  decode_mode: "batched"
   cpu_threads: 15
   # Unset resolves to the measured-safe default seat count; the real limiter
   # is pool cells, enforced by the pool-fit gate against estimated context.
-
-logging:
-  enabled: true
-  directory: "./logs"
-
-tools: {}
 
 # Same model, same league as the single-stream config — stated explicitly
 # rather than left to config_league's silent grinder fallback, so "grinder"

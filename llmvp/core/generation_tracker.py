@@ -144,8 +144,8 @@ class GenerationTracker:
         """Mark generation as complete and (unless quiet) log diagnostics.
 
         The completion stats are derived from the SHARED status, which is
-        only per-request-accurate when one stream runs at a time (the pool
-        path). Batched-concurrency callers MUST pass ``quiet=True`` — every
+        only per-request-accurate when one stream runs at a time (the private
+        vision loop). Batched-concurrency callers MUST pass ``quiet=True`` — every
         interleaved ``start()`` resets the shared counters, so a blended
         finish() here would log another stream's tokens as this request's
         and poison the throughput trend (observed 2026-07-21: a 517-token
@@ -194,7 +194,7 @@ class GenerationTracker:
         The authoritative completion path: updates the post-mortem
         snapshot, folds the throughput trend (health drift baseline), and
         emits the "Generation complete" log line. Called by finish() on
-        the single-stream pool path, and DIRECTLY by the batched engine at
+        the single-stream private vision loop, and DIRECTLY by the batched engine at
         stream retirement with per-stream spans (which the shared status
         cannot provide under concurrency).
         """

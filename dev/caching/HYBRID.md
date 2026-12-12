@@ -165,11 +165,12 @@ noise, not state damage.
 ## 4. S4 — the restricted batched profile (`hybrid_batched`)
 
 **Built in `5b09db0`.** `cache_strategy: hybrid_batched` expands to:
-- `decode_mode: batched`
 - `kv_unified: true`
-- `resident_seq_cache: false`
-- `session_full_replay: true`
+- `resident_seq_cache: false` (so sessions full-replay)
 - `model.hybrid_batched: true`
+
+(Until 2026-12-11 it also set `decode_mode: batched` and `session_full_replay: true`; both keys were left with one
+value when pool mode went and are refused by name.)
 
 (`core/config.py:CACHE_STRATEGIES`.)
 

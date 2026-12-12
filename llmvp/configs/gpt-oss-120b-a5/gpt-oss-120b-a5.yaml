@@ -4,20 +4,13 @@
 # without its path arg → softlock on every combat action). The production
 # flagship's loss is one statically-catchable line, not a capability gap.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
   # OpenAI-compat REST shim (/v1/completions + /v1/chat/completions) — lets
   # external chat agents (terminal-bench's Terminus) drive the model.
   openai_shim: true
 
 graphql:
-  max_query_depth: 10
   max_tokens: 131072
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gpt-oss-120b-a5"
@@ -70,29 +63,17 @@ model:
   # sizes: 3.51s/call = 49% of prefill (glm pilot; gpt-oss prefill is
   # faster so the absolute saving is smaller, the fraction similar).
   flow_kv_cache: true
-  # HISTORICAL (the path described here was DELETED 2026-07-30, rap sheet in
-  # dev/caching/CORPUS.md; this comment is why the flag below is on, not a
-  # description of live code):
-  # gpt-oss ran the save_state/load_state session path, which corrupts the 120B
-  # KV at deep context. A 6h/80-task sweep crashed the server with `llama_decode
-  # code -1` (Invalid input batch at Pos 2174) inside session_turn, right after a
-  # 12-turn / 1020s interactive session (zork/maze class). session_full_replay
-  # re-prefills each turn from a pristine snapshot — no per-turn save/load/seq_rm
-  # state surgery — bypassing the corruption locus. Slightly slower per deep turn,
-  # but deterministic and crash-proof (the same mitigation qwen/step37 already use).
-  session_full_replay: true
-  # RESIDENT seq KV cache (ENABLED 2026-06-18). Supersedes BOTH failure modes above:
+  # RESIDENT seq KV cache (ENABLED 2026-06-18). Supersedes the save_state failure modes:
   # the static prefix lives on a dedicated seq forked per request (no save_state, no
   # corruption), and a memoryful session keeps its seq LIVE across turns (append-only,
   # no full_replay re-prefill). Gated on memory_can_shift() — true here via swa_full;
-  # falls back to session_full_replay if ever false. Validated: A/B ~2x faster session
+  # falls back to full replay if ever false. Validated: A/B ~2x faster session
   # turns (14.2s->7.4s mean); terminal-bench 3/8 (37.5%) -> 5/8 (62.5%), tying Terminus.
   resident_seq_cache: true
   # Set per reference.yaml step 3c (fleet conformance audit 2026-08-15):
   # harmony's own docs say prior CoT is DROPPED after a final-channel
   # message — the convention this strip was BUILT for, yet this config ran
   # resident sessions with raw CoT kept. Conformant now.
-  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # Per-request reasoning HEAD-SWAP: pin low/high system heads (medium=SEQ_STATIC)
   # and fork the requested level onto the live seq at turn 0. Lets deep_search
   # condense run at LOW reasoning without a restart. Gated on resident + harmony.
@@ -125,18 +106,8 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results)) ─
 probe_verified_cache:

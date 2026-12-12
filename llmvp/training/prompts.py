@@ -419,21 +419,3 @@ TRAINING_PROMPTS: list[TrainingPrompt] = [
         notes="Markdown with embedded HTML code blocks — backtick-fenced HTML",
     ),
 ]
-
-
-def get_prompts_by_category(category: str) -> list[TrainingPrompt]:
-    """Filter prompts by category."""
-    return [p for p in TRAINING_PROMPTS if p.category == category]
-
-
-def get_all_categories() -> list[str]:
-    """Return all unique prompt categories."""
-    return sorted(set(p.category for p in TRAINING_PROMPTS))
-
-
-def get_prompt_by_id(prompt_id: str) -> TrainingPrompt | None:
-    """Look up a prompt by its ID."""
-    for p in TRAINING_PROMPTS:
-        if p.id == prompt_id:
-            return p
-    return None

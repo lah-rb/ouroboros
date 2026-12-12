@@ -1,6 +1,7 @@
-# Qwen 3.5 9B on the 3060 as a MULTI-SEAT translate server: 3 pool slots of
-# 24,576 tokens over one copy of the weights (operator, 2026-10-05: does the
-# single-stream setup leave throughput on the table?).
+# Three seats of qwen3.5-9b-3060 in 73,728 shared cells (3 x 24,576); the
+# bench arm qwen35_pool3 (dev/bench_translate_models.py, --concurrency 3).
+# Measured as three pool slots of 24,576 (operator, 2026-10-05); pool mode went
+# 2026-12-11, the name stays.
 #
 # WHY 24k. Every queued translation chunk measured on the Qwen tokenizer
 # (2026-10-05) needs prompt + 1.5x output + template <= 21,307 tokens (p99
@@ -8,22 +9,15 @@
 # Packs (~38k) do NOT fit -- this is a translate-only config; repacks stay on
 # the single 49k seat.
 #
-# MEMORY (estimated, replace with the first load's nvidia-smi): Qwen 3.5 is a
-# GatedDeltaNet hybrid -- 8 attention layers x 32 KB/token, so each 24k slot
-# holds 0.75 GiB of KV plus its own compute buffer and recurrent state. The
-# single 49k seat measured 8.8 GB with the layout server (1.5 GiB KV).
-# Pool mode (not batched): the batched engine refused hybrids when this was
-# written, and pool slots are full contexts sharing the weights (the copy.copy
-# reload fix, c938664). Since 2026-10-11, qwen3.5-9b-3060-batched (S4) beats
-# this pool, 84.9 vs 48.3 chunks/h (dev/caching/HYBRID.md §5).
+# MEMORY: Qwen 3.5 is a GatedDeltaNet hybrid -- 8 attention layers x 32
+# KB/token, so the 73,728 shared cells hold 2.25 GiB of KV, plus a recurrent
+# state a seat. qwen3.5-9b-3060-batched (S4, four seats) measured 84.9
+# chunks/h (dev/caching/HYBRID.md §5).
 extends: qwen3.5-9b-3060
 model:
   name: qwen3.5-9b-3060-pool3
-  # was 3 pool instances x 24,576; one shared pool of the same total cells
   n_ctx: 73728
 knowledge:
   tokens_bin: "./data/qwen3.5-9b-3060-pool3.tokens.bin"
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   max_concurrent_requests: 3

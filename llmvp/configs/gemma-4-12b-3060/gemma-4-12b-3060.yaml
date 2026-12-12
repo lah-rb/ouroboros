@@ -42,17 +42,10 @@
 # LD_LIBRARY_PATH convention is in the unit). Weights are not in git:
 # google/gemma-4-12B-it-qat-q4_0-gguf, sha256 93567e57a8fe...
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 32768
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gemma-4-12b-3060"
@@ -123,9 +116,3 @@ cache_strategy: windowed_batched
 resources:
   cpu_threads: 4
   max_concurrent_requests: 1
-
-tools: {}
-
-logging:
-  enabled: true
-  directory: "./logs"

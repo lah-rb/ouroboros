@@ -5,17 +5,10 @@
 # bug (str vs Command) it never got clock to diagnose. Effective window was
 # ~55 min of its 2h (watchdog doom loop, since fixed: expectedEvalSeconds).
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
 
 graphql:
-  max_query_depth: 10
   max_tokens: 147456
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "mistral-medium-3.5-128b"
@@ -68,10 +61,6 @@ model:
   # 75-100 swap to the pinned 'high' head.
   default_effort: 10
   reasoning_head_swap: true
-  # Re-prefill sessions from history rather than per-turn KV surgery. This is
-  # the default (config.py session_full_replay: bool = True) — stated
-  # explicitly so the strategy is visible at a glance.
-  session_full_replay: true
   # ADDED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): F1 measured resident flat
   # (needles intact, 73,728/seq). First turn is slow (39.1s prefill in the
   # sweep) but every later turn is ~1.1s — the dense prefill-bound profile
@@ -81,7 +70,6 @@ model:
   # chat_template converts reasoning to a leading thinking chunk ONLY when the
   # caller passes `reasoning_content`/`reasoning` back on the message, so
   # thinking-free history is the default shape (same contract as muse).
-  # resident_strip_reasoning: true -- removed with pool mode 2026-12-11 (inert under batched)
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state
@@ -119,18 +107,8 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER EXPECTATION (doc-only; see DOC_ONLY_KEYS in core/config.py) ─
 # PRE-REGISTERED under TIER_RUBRIC v1.1 §6: written before the run, never

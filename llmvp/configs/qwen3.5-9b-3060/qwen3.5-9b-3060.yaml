@@ -39,17 +39,10 @@
 # Weights are not in git: unsloth/Qwen3.5-9B-GGUF, Qwen3.5-9B-UD-Q5_K_XL.gguf
 # (6,743,680,224 bytes), copied to the box's models root.
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 300
 
 graphql:
-  max_query_depth: 10
   max_tokens: 32768
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "qwen3.5-9b-3060"
@@ -72,7 +65,6 @@ model:
   # pack turn before this was set). Turns are stateless; nothing reuses one.
   # ctx_checkpoints: 0 -- removed with the llama-cpp-python fork 2026-12-11 (ouro_llama keeps no checkpoints)
   flow_kv_cache: false
-  session_full_replay: true
   thinking_available: true
   thinking: "off"
 
@@ -108,10 +100,5 @@ resources:
   cpu_threads: 4
   max_concurrent_requests: 1
 
-tools:
-  enabled: false
-  max_iterations: 3
-
 logging:
   enabled: false
-  directory: "./logs"

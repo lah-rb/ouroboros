@@ -120,10 +120,6 @@ def _install_ggml_log_forwarding() -> None:
     global _ggml_log_cb
     if _ggml_log_cb is not None:
         return  # once per process
-    from inference.llama_compat import binding_note
-
-    note = binding_note()
-    note = f"; {note}" if note else ""
 
     def _cb(level: int, text: bytes, _user_data) -> None:
         try:
@@ -155,12 +151,11 @@ def _install_ggml_log_forwarding() -> None:
     # takes the machine's default, so the answer is not in the config.
     man = getattr(bundle, "manifest", None) or {}
     log.info(
-        "🧩 llama.cpp binding: ouro_llama, bundle %s (%s @ %s, built %s%s)",
+        "🧩 llama.cpp binding: ouro_llama, bundle %s (%s @ %s, built %s)",
         getattr(getattr(bundle, "path", None), "name", "?"),
         man.get("tree", "?"),
         str(man.get("commit", "?"))[:12],
         man.get("built", "?"),
-        note,
     )
     return
 
@@ -240,15 +235,9 @@ class LlamaCppBackend(BaseBackend):
             getattr(getattr(config, "model", None), "flow_kv_cache_max", 8) or 8
         )
         # Health/degradation counters (cumulative for the server's lifetime),
-        # surfaced via get_health_status for long-run monitoring. Flow-cache
-        # churn + fallbacks indicate KV-cache pressure/instability; runaway
-        # captures indicate generation pathologies. A rising fallback rate on a
-        # box under memory pressure is the signature of the Apple-Silicon
-        # unified-memory KV/weight eviction failure mode.
-        self._h_flow_builds = 0
-        self._h_flow_hits = 0
-        self._h_flow_evicts = 0
-        self._h_flow_fallbacks = 0
+        # surfaced via get_health_status for long-run monitoring (the flow
+        # cache's are the engine's). Runaway captures indicate generation
+        # pathologies.
         self._h_runaway_captures = 0
         # Fatal decode failures (llama_decode -3/-2 — the Metal error latch) on
         # the private vision contexts; the shared context's, its heals and the
@@ -280,7 +269,6 @@ class LlamaCppBackend(BaseBackend):
         self._snap_registry: "OrderedDict[str, dict]" = OrderedDict()
         # Batched snapshot band: key -> snapshot seq id on the single context.
         self._batched_snap_seqs: Dict[str, int] = {}
-        self._h_snapshot_rebuilds = 0
         # Per-request reasoning HEAD-SWAP (config.model.reasoning_head_swap). Pin a
         # system head per distinct effort-point LINE on a band ABOVE the
         # snapshot band; a session turn carrying `effort` forks the head its
@@ -3627,14 +3615,8 @@ class LlamaCppBackend(BaseBackend):
             )
         if gen.penalty_freq:
             kwargs["penalty_freq"] = float(gen.penalty_freq)
-        # Reasoning budget / logit bias: emitted only when configured, so an
-        # untouched config's sampler chain is unchanged.
-        if gen.reasoning_budget is not None:
-            kwargs["reasoning_budget"] = int(gen.reasoning_budget)
-            if gen.reasoning_start:
-                kwargs["reasoning_start"] = str(gen.reasoning_start)
-            if gen.reasoning_end:
-                kwargs["reasoning_end"] = str(gen.reasoning_end)
+        # Logit bias: emitted only when configured, so an untouched config's
+        # sampler chain is unchanged.
         if gen.logit_bias:
             kwargs["logit_bias"] = dict(gen.logit_bias)
         return kwargs
@@ -4336,8 +4318,9 @@ class LlamaCppBackend(BaseBackend):
         mean, under batched: ``pool_size`` the seats, ``available_instances``
         the idle seats, ``active_instances`` the contexts (1 once serving),
         ``personas`` the idle seats under "default" (any seat serves any
-        persona), ``instances`` the primary context's age, ``jit_enabled``
-        always false, ``decode_mode`` always "batched".
+        persona), ``instances`` the primary context's age, ``decode_mode``
+        always "batched", ``flow_fallbacks`` always 0 (nothing falls back:
+        a flow request without a pin serves from the static head).
         """
         ready = self._ready_event.is_set()
         queue = self._pool_queue
@@ -4360,9 +4343,7 @@ class LlamaCppBackend(BaseBackend):
             # pinned between turns shows in_flight 0 / checked_out 1.
             "in_flight": self._active_generations,
             "checked_out": self._checked_out,
-            "shared_model": True,
             "hybrid_model": self._is_hybrid,
-            "jit_enabled": False,
             "instances": (
                 [
                     {
@@ -4478,10 +4459,10 @@ class LlamaCppBackend(BaseBackend):
         except Exception:  # noqa: BLE001
             info["n_ctx_seq"] = 0
         _eng = getattr(self, "_engine", None)
-        info["flow_builds"] = self._h_flow_builds + getattr(_eng, "h_flow_builds", 0)
-        info["flow_hits"] = self._h_flow_hits + getattr(_eng, "h_flow_hits", 0)
-        info["flow_evicts"] = self._h_flow_evicts + getattr(_eng, "h_flow_evicts", 0)
-        info["flow_fallbacks"] = self._h_flow_fallbacks
+        info["flow_builds"] = getattr(_eng, "h_flow_builds", 0)
+        info["flow_hits"] = getattr(_eng, "h_flow_hits", 0)
+        info["flow_evicts"] = getattr(_eng, "h_flow_evicts", 0)
+        info["flow_fallbacks"] = 0
         info["runaway_captures"] = self._h_runaway_captures
         # Fatal decodes on the shared context and the vision contexts; the
         # engine's heals and its heal-then-fail-again count.

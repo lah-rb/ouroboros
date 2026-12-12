@@ -65,17 +65,6 @@ system_block:
   channel_directive: ""
   template: "{identity}\n{persona}"
 
-traits:
-  fold_system_into_first_user: false
-  supports_developer_role: false
-
-generation:
-  temperature: 0.6
-  top_p: 0.95
-  top_k: 20
-  min_p: 0.0
-  repeat_penalty: 1.0
-
 turn_transition:
   needs_close: true
   # Bare token deliberately (NOT the template's "<|im_end|>\n"): the session

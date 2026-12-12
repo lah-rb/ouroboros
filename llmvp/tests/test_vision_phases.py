@@ -65,7 +65,7 @@ async def test_a_served_request_walks_every_phase_and_leaves_none_live(monkeypat
 
     rig = _vision_rig(monkeypatch, _gen)
     out = await ci._run_vision_batched(
-        rig.backend, rig.mcfg, rig.msgs, 100, 0.0, None, [], 100, 0.0
+        rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
     )
     assert out is not None
     snap = tr.snapshot()
@@ -87,7 +87,7 @@ async def test_a_degenerate_abort_closes_its_phase_and_is_not_served(monkeypatch
     rig = _vision_rig(monkeypatch, _loop)
     with pytest.raises(DegenerateGenerationError):
         await ci._run_vision_batched(
-            rig.backend, rig.mcfg, rig.msgs, 100, 0.0, None, [], 100, 0.0
+            rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
         )
     snap = tr.snapshot()
     assert snap["live"] == dict.fromkeys(vp.PHASES, 0)

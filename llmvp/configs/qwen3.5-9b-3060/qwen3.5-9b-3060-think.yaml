@@ -17,8 +17,6 @@ model:
 
 generation:
   temperature_default: 0.7
-  temperature_floor: 0.7
-  session_temp_floor: 0.7
   top_p: 0.8
   top_k: 20
   min_p: 0.0

@@ -45,18 +45,11 @@
 # early-EOS workers release cells + decode share back to the big ones.
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
   openai_shim: true
 
 graphql:
-  max_query_depth: 10
   max_tokens: 131072
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "gpt-oss-120b-a5"
@@ -112,7 +105,6 @@ model:
   # sizes: 3.51s/call = 49% of prefill (glm pilot; gpt-oss prefill is
   # faster so the absolute saving is smaller, the fraction similar).
   flow_kv_cache: true
-  session_full_replay: true
   resident_seq_cache: true
   # resident_strip_reasoning stays UNSET here on purpose: harmony's docs do
   # say drop prior CoT, but this config is `decode_mode: "batched"` and
@@ -149,7 +141,6 @@ knowledge:
   token_limit: 32768
 
 resources:
-  decode_mode: "batched"
   cpu_threads: 15
   # W: admission ceiling for the n=symbols fan-out (engine proven to 64
   # streams). The client-side pool-fit gate is the real load governor.
@@ -160,14 +151,6 @@ resources:
   # cells, enforced by the swarm pool-fit gate against estimated context.
   # Set an explicit value to pin the width for a controlled A/B or a
   # latency-bounded workload.
-
-tools:
-  enabled: false
-  max_iterations: 3
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 # ── TIER RECORD (doc-only; see DOC_ONLY_KEYS in core/config.py) ──────
 # Two halves, never merged: `judged` came from a blind judge who saw only a

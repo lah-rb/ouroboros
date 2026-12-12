@@ -31,18 +31,11 @@
 # thinking-off prefill.
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 180
   openai_shim: true
 
 graphql:
-  max_query_depth: 10
   max_tokens: 262144
-  max_aliases: 50
-  introspection_enabled: true
 
 model:
   name: "laguna-xs-2.1"
@@ -91,14 +84,12 @@ model:
   # production batched).
   swa_full: true
   kv_unified: true
-  session_full_replay: true
   resident_seq_cache: true
   # DELIBERATELY FALSE — do not "fix" in a conformance sweep. poolside's
   # card says the OPPOSITE of most makers: keep reasoning_content in
   # history; the model "reasons less thoroughly on later turns if earlier
   # thinking blocks are stripped" (huggingface.co/poolside/Laguna-S-2.1,
   # read 2026-08-15). Raw resident CoT is CONFORMANT for this family.
-  # resident_strip_reasoning: false -- removed with pool mode 2026-12-11 (inert under batched)
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state
@@ -130,13 +121,7 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
-  decode_mode: batched
   cpu_threads: 16
-
-logging:
-  enabled: true
-  directory: ./logs
 
 # ── TIER (doc-only) ──────────────────────────────────────────────────
 # ONE CONFIG = ONE SCORE. The v1.2 record that used to live here was measured

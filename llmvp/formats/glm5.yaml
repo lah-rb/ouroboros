@@ -100,21 +100,6 @@ system_block:
   channel_directive: ""
   template: "{reasoning_prefix}{persona}"
 
-traits:
-  fold_system_into_first_user: false
-  supports_developer_role: false
-
-generation:
-  # The card's default profile ("most tasks"; unsloth's guide and the GGUF's
-  # general.sampling keys agree). Z.ai's agentic evaluations ran at
-  # temperature 1.0 / top_p 1.0 (Terminal-Bench 2.1, NL2Repo) and 0.95 / 1.0
-  # (DeepSWE): a config picks one and says which.
-  temperature: 1.0
-  top_p: 0.95
-  top_k: 0
-  min_p: 0.0
-  repeat_penalty: 1.0
-
 turn_transition:
   # Nothing closes an assistant turn: the next role token does.
   needs_close: false

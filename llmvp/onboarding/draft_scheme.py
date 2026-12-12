@@ -175,8 +175,6 @@ async def _phase(a) -> dict:
         raise SystemExit(f"no config named {a.config!r}")
     cfg = C.load_config(path)
     m = cfg.model
-    if cfg.resources.decode_mode != "batched":
-        raise SystemExit(f"{a.config}: decode_mode must be 'batched'")
     if m.speculative_type is None:
         raise SystemExit(f"{a.config}: no drafter (model.speculative_type)")
     blocks = sorted(set(ints(a.blocks)) | {0})

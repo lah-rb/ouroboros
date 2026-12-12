@@ -32,5 +32,4 @@ model:
 generation:
   max_tokens_default: 32768
 resources:
-  decode_mode: batched
   max_concurrent_requests: 32

@@ -29,17 +29,10 @@
 # Thinking: Low / High / Max, Max when unset, and no off form (formats/glm5.yaml).
 
 app:
-  host: "0.0.0.0"
-  port: 8008
-  log_level: "info"
-  cors_origins: ["*"]
   backend_timeout: 1800
 
 graphql:
-  max_query_depth: 10
   max_tokens: 114688
-  max_aliases: 50
-  introspection_enabled: true
 
 # Recurrent (KDA) state: the restricted hybrid profile. Sessions full-replay; no head splice, no partial
 # rollback (dev/caching/HYBRID.md).
@@ -61,7 +54,6 @@ model:
   n_ubatch: 512
   # MLA + KDA, no sliding window: nothing for swa_full to keep
   swa_full: false
-  llama_backend: ouro
   ouro_bundle: moe-stream-ds41
   moe_stream: true
   # S6 (2026-12-06; ~/tmp/glm53_onboarding/sweep): 307 MiB a card a slot, ~21 MiB a card per 1k of context.
@@ -126,12 +118,6 @@ knowledge:
 resources:
   cpu_threads: 16
   max_concurrent_requests: 1
-
-tools: {}
-
-logging:
-  enabled: true
-  directory: "./logs"
 
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league. First arm: the 2 h window ([g])

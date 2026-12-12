@@ -72,7 +72,7 @@ class FakeSnapBackend:
         self.fork_calls: list = []
         self.purged: list = []
 
-    async def acquire_instance(self):
+    async def acquire_instance(self, persona=None):
         return SimpleNamespace(n_tokens=3, save_state=lambda: "S0")
 
     async def release_instance(self, inst):

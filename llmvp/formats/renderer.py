@@ -166,18 +166,6 @@ class FormatRenderer:
         pre, post = self._message_frame(role, channel=channel)
         return pre + [(content, False)] + post
 
-    def render_message(
-        self,
-        role: str,
-        content: str,
-        *,
-        channel: str | None = None,
-    ) -> str:
-        """Render a single message block as a plain string."""
-        return join_segments(
-            self.render_message_segments(role, content, channel=channel)
-        )
-
     # ── System block ────────────────────────────────────────────
 
     def render_system_segments(
