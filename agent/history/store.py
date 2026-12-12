@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
-import glob
 import json
 import logging
 import os
@@ -46,6 +45,7 @@ import pyarrow.parquet as pq
 
 from agent.fsio import atomic_path, atomic_write_json
 from agent.history import redact as _redact
+from agent.paths import glob_in
 from agent.persistence.manager import agent_dir_path
 from agent.persistence.models import HISTORY_MODES, HistoryMode
 from agent.history.schema import (
@@ -458,16 +458,13 @@ class HistoryStore:
         if not os.path.isdir(d):
             return
         if level == "cycle":
-            inputs = sorted(
-                glob.glob(os.path.join(d, "part-*.parquet")), key=_seq_range
-            )
+            inputs = sorted(glob_in(d, "part-*.parquet"), key=_seq_range)
             prefix = (
                 f"cycle-{(cycle if cycle is not None else self._counts['cycles']):06d}"
             )
         else:
             inputs = sorted(
-                glob.glob(os.path.join(d, "part-*.parquet"))
-                + glob.glob(os.path.join(d, "cycle-*.parquet")),
+                glob_in(d, "part-*.parquet") + glob_in(d, "cycle-*.parquet"),
                 key=_seq_range,
             )
             prefix = "run"

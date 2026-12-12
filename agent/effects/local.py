@@ -9,7 +9,6 @@ timestamp, and duration.
 from __future__ import annotations
 
 import asyncio
-import glob
 import json
 import logging
 import os
@@ -27,7 +26,7 @@ from agent.knobs import knob
 from agent.effects.capacity import CapacityFeed
 from agent.effects.inference import InferenceEffect
 from agent.effects.route import DEFAULT_DOMAIN, lane_route
-from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.paths import DEFAULT_LLMVP_ENDPOINT, glob_in
 from agent.persistence.manager import mission_path
 from agent.history.excludes import is_excluded_dir
 from agent.history.store import HISTORY_MODES, HistoryStore
@@ -416,7 +415,7 @@ class LocalEffects:
         distribution. Scans for a ``*.dist-info`` marker and short-circuits on
         the first hit, so this stays cheap enough to run per command. Not cached:
         an install lands mid-mission and the answer must change with it."""
-        for libdir in glob.glob(os.path.join(venv, "lib", "python*", "site-packages")):
+        for libdir in glob_in(venv, os.path.join("lib", "python*", "site-packages")):
             try:
                 with os.scandir(libdir) as entries:
                     for e in entries:
@@ -683,8 +682,7 @@ class LocalEffects:
         """Search for files matching a glob pattern, optionally filtering by content."""
         start = time.monotonic()
         try:
-            glob_path = os.path.join(self._working_dir, pattern)
-            matching_files = glob.glob(glob_path, recursive=True)
+            matching_files = glob_in(self._working_dir, pattern, recursive=True)
 
             matches: list[SearchMatch] = []
             files_searched = 0

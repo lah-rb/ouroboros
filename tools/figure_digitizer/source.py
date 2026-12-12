@@ -553,7 +553,9 @@ def find_pdf(working_dir: str, key: str) -> str | None:
             return cand
     import glob as _glob
 
-    hits = _glob.glob(os.path.join(working_dir, "**", f"{key}.pdf"), recursive=True)
+    hits = _glob.glob(
+        os.path.join(_glob.escape(working_dir), "**", f"{key}.pdf"), recursive=True
+    )
     return hits[0] if hits else None
 
 

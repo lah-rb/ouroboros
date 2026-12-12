@@ -11,7 +11,6 @@ file in before unlinking its inputs, so a crash in between leaves rows twice.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Optional
@@ -27,6 +26,7 @@ from agent.history.schema import (
     turn_dict_from_row,
 )
 from agent.history.store import HISTORY_DIR
+from agent.paths import glob_in
 
 
 def _history_dir(agent_dir: str) -> str:
@@ -41,7 +41,7 @@ def _run_dirs(agent_dir: str, table: str) -> list[tuple[str, str]]:
     """(run_id, dir) for every run partition of a table."""
     base = os.path.join(_history_dir(agent_dir), table)
     out = []
-    for d in sorted(glob.glob(os.path.join(base, "run=*"))):
+    for d in sorted(glob_in(base, "run=*")):
         if os.path.isdir(d):
             out.append((os.path.basename(d)[len("run=") :], d))
     return out
@@ -52,7 +52,7 @@ def _files(agent_dir: str, table: str, run_id: Optional[str]) -> list[str]:
     for rid, d in _run_dirs(agent_dir, table):
         if run_id is not None and rid != run_id:
             continue
-        files.extend(sorted(glob.glob(os.path.join(d, "*.parquet"))))
+        files.extend(sorted(glob_in(d, "*.parquet")))
     return files
 
 
@@ -94,7 +94,7 @@ def list_runs(agent_dir: str) -> list[dict]:
     """Every run, oldest first. A run whose runs row is missing (crash before
     the first write) is listed from its partition directory alone."""
     files = sorted(
-        glob.glob(os.path.join(_history_dir(agent_dir), "runs", "run-*.parquet"))
+        glob_in(os.path.join(_history_dir(agent_dir), "runs"), "run-*.parquet")
     )
     rows = (
         _dedupe(_read_table(files, RUNS_SCHEMA).to_pylist(), "run_id") if files else []
@@ -294,7 +294,7 @@ __all__ = [
 
 
 def legacy_trace_files(agent_dir: str) -> list[str]:
-    files = glob.glob(os.path.join(agent_dir, "traces", "*.jsonl"))
+    files = glob_in(os.path.join(agent_dir, "traces"), "*.jsonl")
     files.sort(key=lambda p: os.path.getmtime(p))
     return files
 
@@ -331,7 +331,7 @@ def load_summary_any(agent_dir: str, run_id: Optional[str] = None) -> Optional[d
     ``*.summary.json``), as the ``RunSummary`` record shape."""
     if has_history(agent_dir):
         return load_summary(agent_dir, run_id)
-    heads = sorted(glob.glob(os.path.join(agent_dir, "traces", "*.summary.json")))
+    heads = sorted(glob_in(os.path.join(agent_dir, "traces"), "*.summary.json"))
     if not heads:
         return None
     with open(heads[-1], encoding="utf-8") as f:

@@ -156,7 +156,9 @@ def _cohort(working_dir: str, technique: str) -> list[str]:
     import glob
 
     keys = []
-    for path in sorted(glob.glob(f"{working_dir}/databank/figtext/*.json")):
+    for path in sorted(
+        glob.glob(f"{glob.escape(working_dir)}/databank/figtext/*.json")
+    ):
         key = os.path.basename(path)[:-5]
         if any(
             h.is_candidate and h.technique == technique

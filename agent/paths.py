@@ -4,6 +4,7 @@ The one place the repository root and the directories under it are
 derived (stdlib only, so tools and adapters can import it too).
 """
 
+import glob
 import os
 import subprocess
 from pathlib import Path
@@ -89,3 +90,12 @@ def code_stamp() -> tuple[str, bool | None]:
     except Exception:
         return sha, None
     return sha, dirty
+
+
+def glob_in(directory, pattern: str, *, recursive: bool = False) -> list[str]:
+    """The paths under *directory* that match *pattern*. Only the pattern is a
+    glob: the directory is taken literally, so a workspace named ``arm[c]`` is
+    a directory and not a character class."""
+    return glob.glob(
+        os.path.join(glob.escape(str(directory)), pattern), recursive=recursive
+    )

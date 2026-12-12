@@ -28,7 +28,6 @@ Pipeline per invocation:
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import subprocess
@@ -39,6 +38,7 @@ from pydantic import ValidationError
 from agent.flow_lint import step_transitions
 from agent.fsio import atomic_write_json
 from agent.models import FlowDefinition, is_flow
+from agent.paths import glob_in
 
 
 class FlowCompileError(Exception):
@@ -127,7 +127,7 @@ def compile_flows(
 
     shared_files = sorted(
         os.path.relpath(p, flows_dir)
-        for p in glob.glob(os.path.join(flows_dir, "shared", "*.cue"))
+        for p in glob_in(os.path.join(flows_dir, "shared"), "*.cue")
     )
     if not shared_files:
         raise FlowCompileError("flows/shared/ has no .cue files")
@@ -137,7 +137,7 @@ def compile_flows(
         for d in os.listdir(flows_dir)
         if d != "shared"
         and os.path.isdir(os.path.join(flows_dir, d))
-        and glob.glob(os.path.join(flows_dir, d, "*.cue"))
+        and glob_in(os.path.join(flows_dir, d), "*.cue")
     )
     if not set_names:
         raise FlowCompileError("no flow-set directories found under flows/")
@@ -169,7 +169,7 @@ def compile_flows(
     for set_name in set_names:
         set_files = shared_files + sorted(
             os.path.relpath(p, flows_dir)
-            for p in glob.glob(os.path.join(flows_dir, set_name, "*.cue"))
+            for p in glob_in(os.path.join(flows_dir, set_name), "*.cue")
         )
         log(f"Compiling flow set '{set_name}' ({len(set_files)} files)...")
         _cue("vet", set_files, set_name)
