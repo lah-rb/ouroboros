@@ -13,12 +13,15 @@ import types
 import pytest
 
 import core.inference as inf
+from core.errors import SeatBusy
 
-BUSY = "All inference instances are busy [vision] — try again later (active=1, limit=8)"
+BUSY = SeatBusy(
+    "All inference instances are busy [vision] — try again later (active=1, limit=8)"
+)
 
 
 class _Backend:
-    def __init__(self, busy_times: int, error: str = BUSY):
+    def __init__(self, busy_times: int, error: Exception = BUSY):
         self.calls = 0
         self.busy_times = busy_times
         self.error = error
@@ -27,7 +30,7 @@ class _Backend:
         assert persona == "vision"
         self.calls += 1
         if self.calls <= self.busy_times:
-            raise RuntimeError(self.error)
+            raise self.error
         return "seat"
 
 
@@ -55,7 +58,7 @@ def test_other_splits_keep_the_pool_fallback_path():
 
 
 def test_a_non_busy_error_is_not_waited_out():
-    be = _Backend(busy_times=5, error="CUDA error: out of memory")
+    be = _Backend(busy_times=5, error=RuntimeError("CUDA error: out of memory"))
     with pytest.raises(RuntimeError, match="CUDA"):
         asyncio.run(inf._acquire_vision_seat(be, _mcfg("tensor")))
     assert be.calls == 1

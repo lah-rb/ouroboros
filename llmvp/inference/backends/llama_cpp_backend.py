@@ -37,6 +37,7 @@ from inference.llama_compat import (
     soft_reset,
 )
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
+from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import TokenPipeline, build_capture_meta
 
@@ -1519,7 +1520,7 @@ class LlamaCppBackend(BaseBackend):
             }
         return out
 
-    async def _drain_for_refresh(self, reason: str) -> bool:
+    async def _drain_for_refresh(self, reason: str, *, polite: bool = False) -> bool:
         """Close admissions and drain the batched pool for a refresh.
 
         Phase 1 (finish period): new acquires queue on the admission gate;
@@ -1528,7 +1529,8 @@ class LlamaCppBackend(BaseBackend):
         are expired through the SessionManager's normal expiry path, then
         any still-live streams are retired with a retriable error.
 
-        PROACTIVE refreshes are POLITE (operator, 2026-08-03): a rot-
+        PROACTIVE refreshes are POLITE (operator, 2026-08-03; ``polite``,
+        which only the proactive loop sets): a rot-
         clearing rebuild is never worth killing live work. When the finish
         period expires with a generation still running, a proactive refresh
         DEFERS — returns False, the caller aborts, and the cap re-fires at
@@ -1558,7 +1560,6 @@ class LlamaCppBackend(BaseBackend):
         Returns True when the pool is clear (caller refreshes); the gate is
         REOPENED BY THE CALLER's finally, not here.
         """
-        polite = reason.startswith("proactive")
         self._refresh_admission_gate.clear()
         log.info(
             "🧼 refresh drain (%s): admissions gated; %d seat(s) out, "
@@ -1624,11 +1625,14 @@ class LlamaCppBackend(BaseBackend):
         )
         return False
 
-    async def refresh_context(self, reason: str = "manual") -> dict:
+    async def refresh_context(
+        self, reason: str = "manual", *, polite: bool = False
+    ) -> dict:
         """Drop + rebuild the shared ``llama_context`` in-process to clear the
         LLMVP-process-level output rot WITHOUT a process restart or reboot
         (_refresh_batched: the decode thread parked, heads re-pinned). Resets
-        the refresh counter.
+        the refresh counter. ``polite`` (the proactive loop's refreshes)
+        defers rather than force-clears live work (_drain_for_refresh).
         """
         if self._primary_instance is None:
             return {"refreshed": 0, "reason": reason, "status": "not_initialized"}
@@ -1636,9 +1640,11 @@ class LlamaCppBackend(BaseBackend):
         # One rebuild at a time (_rebuild_lock): a recovery refresh and the
         # proactive loop must not rebuild the shared context under each other.
         async with self._rebuild_lock:
-            return await self._refresh_batched(reason, started)
+            return await self._refresh_batched(reason, started, polite=polite)
 
-    async def _refresh_batched(self, reason: str, started: float) -> dict:
+    async def _refresh_batched(
+        self, reason: str, started: float, *, polite: bool = False
+    ) -> dict:
         """refresh_context's batched branch; the caller holds _rebuild_lock."""
         # Batched refresh: park the decode thread at a step boundary,
         # rebuild the shared context + re-pin heads, resume. Only sound
@@ -1662,7 +1668,7 @@ class LlamaCppBackend(BaseBackend):
                     "reason": reason,
                     "status": "deferred_busy",
                 }
-            drained = await self._drain_for_refresh(reason)
+            drained = await self._drain_for_refresh(reason, polite=polite)
             if not drained:
                 self._h_refresh_deferred += 1
                 self._refresh_admission_gate.set()
@@ -1734,7 +1740,7 @@ class LlamaCppBackend(BaseBackend):
                         self._refresh_interval,
                         self._refresh_seconds,
                     )
-                    await self.refresh_context(reason=reason)
+                    await self.refresh_context(reason=reason, polite=True)
             except asyncio.CancelledError:
                 return
             except Exception:
@@ -1951,9 +1957,11 @@ class LlamaCppBackend(BaseBackend):
         with an unchanged 1,800-token batch that fits n_batch 2048 comfortably.
         A batch that was valid before a rebuild and invalid after it is a
         context that cannot serve, not a malformed request.
+
+        The code is the ``rc`` of ouro_llama's DecodeError (Llama.eval's wrapper
+        carries the one it caught).
         """
-        s = str(exc)
-        return any(f"code {c}" in s for c in ("-3", "-2", "-1"))
+        return getattr(exc, "rc", 0) in (-3, -2, -1)
 
     def _mark_decode_failure(self, inst: Any, exc: Exception) -> None:
         """Record a fatal decode failure on a private vision context and flag
@@ -2913,7 +2921,7 @@ class LlamaCppBackend(BaseBackend):
         await self._gate_generation()
 
         if self._pool_queue is None:
-            raise RuntimeError("Backend not initialized")
+            raise RetryShortly("Backend not initialized")
 
         persona_key = persona or "default"
         # Any seat serves any persona — the fork at handout stamps the
@@ -2939,7 +2947,7 @@ class LlamaCppBackend(BaseBackend):
             try:
                 inst = await asyncio.wait_for(queue.get(), timeout=timeout)
             except asyncio.TimeoutError:
-                raise RuntimeError(
+                raise SeatBusy(
                     f"All inference instances are busy [{persona_key}] — try "
                     f"again later (seats={self._pool_size})"
                 )
@@ -3780,9 +3788,12 @@ class LlamaCppBackend(BaseBackend):
         total_ctx_used = kv_base + len(dynamic_tokens)
         if total_ctx_used >= instance._n_ctx:
             tracker.finish()
-            raise ValueError(
+            raise PromptTooLarge(
                 f"Prompt ({total_ctx_used} tokens) exceeds context "
-                f"window ({instance._n_ctx})"
+                f"window ({instance._n_ctx})",
+                scope="window",
+                prompt_tokens=total_ctx_used,
+                limit=instance._n_ctx,
             )
         remaining_ctx = instance._n_ctx - total_ctx_used
         effective_max = min(max_tokens, remaining_ctx)

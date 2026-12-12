@@ -9,9 +9,9 @@ and page-cache-warm reloads take seconds.
 
 Request handling during a swap: ``swap_in_progress()`` is checked by the
 inference layer's ``_get_backend()``; new work is rejected with
-``ModelSwapInProgress``, which reaches clients as a retriable GraphQL
-error (agent dispatch retries unchanged — proven through KV-eviction and
-full-restart windows).
+``ModelSwapInProgress``, which reaches clients as a GraphQL error with code
+RETRIABLE (core/errors.py): the agent's effects layer retries it with backoff,
+and a lane never counts it against the request's paper.
 
 Contract for callers (the GraphQL mutation): ``swap_model`` may RAISE only
 before any teardown begins (unknown name, invalid config, concurrent
@@ -38,6 +38,7 @@ from typing import Any, Dict, Optional
 
 from core import model_registry
 from core.config import get_config, load_named_config, set_config
+from core.errors import RetryShortly
 from inference.backends.factory import get_backend, shutdown_backend_async
 from inference.metadata import reset_model_metadata
 from inference.tokenizer import reset_tokenizer_cache
@@ -46,8 +47,8 @@ from preprocessing.static_tokens import manager as static_tokens_manager
 log = logging.getLogger("llm-mvp")
 
 
-class ModelSwapInProgress(RuntimeError):
-    """A request arrived while the model is being swapped — retriable."""
+class ModelSwapInProgress(RetryShortly):
+    """A request arrived while the model is being swapped — code RETRIABLE."""
 
 
 _state: Optional[str] = None  # None | "draining" | "loading" | "rolling-back"

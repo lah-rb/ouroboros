@@ -106,10 +106,13 @@ def test_proactive_drain_defers_instead_of_forcing():
             return 1
 
     be._engine = FakeEngine()
-    assert asyncio.run(be._drain_for_refresh("proactive-timed-drain")) is False
+    assert (
+        asyncio.run(be._drain_for_refresh("proactive-timed-drain", polite=True))
+        is False
+    )
     assert expired == [] and evicted == []
-    # recovery reasons still force (the existing force test covers "test",
-    # which does not carry the proactive prefix)
+    # recovery refreshes still force (the existing force test drains "test",
+    # which is not polite)
 
 
 def test_proactive_drain_clears_over_idle_seats():
@@ -131,7 +134,7 @@ def test_proactive_drain_clears_over_idle_seats():
             be._active_generations = 0  # seat stays out
 
         asyncio.create_task(finish_generation())
-        return await be._drain_for_refresh("proactive-timed-drain")
+        return await be._drain_for_refresh("proactive-timed-drain", polite=True)
 
     assert asyncio.run(scenario()) is True
     # RECOVERY drains keep the strict both-zero predicate: same pool state

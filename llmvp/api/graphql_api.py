@@ -29,6 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 # Local imports
 from core.config import ActiveConfigView, get_config
+from core.errors import RetryShortly
 from core.inference import (
     requested_temperature,
     resolve_max_tokens,
@@ -911,7 +912,7 @@ class SwapModelResult:
 
 def _get_session_manager() -> SessionManager:
     if _session_manager is None:
-        raise RuntimeError("Session manager not initialized")
+        raise RetryShortly("Session manager not initialized")
     return _session_manager
 
 
@@ -1614,8 +1615,9 @@ class Mutation:
             )
         except ImageIntakeError as exc:
             # Caller error (bad path, outside the allowlist, oversize) — the
-            # message is written to be safe to return.
-            raise ValueError(f"image rejected: {exc}") from exc
+            # message is written to be safe to return; the code stays
+            # IMAGE_REFUSED.
+            raise ImageIntakeError(f"image rejected: {exc}") from exc
         return VisionCompletionResponse(
             text=outcome.text,
             generated_tokens=outcome.generated_tokens,

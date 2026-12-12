@@ -16,6 +16,7 @@ from typing import Any, AsyncGenerator, List, Optional, Tuple
 
 # Local imports
 from core.config import ActiveConfigView, get_config
+from core.errors import PromptTooLarge, SeatBusy
 from inference.backends.factory import get_backend, initialize_backend_async
 from inference.repetition import DegenerateGenerationError
 from preprocessing.static_tokens import manager as static_tokens_manager
@@ -150,10 +151,13 @@ def resolve_max_tokens(
 
     headroom = config.model.stream_context_limit - prepopulated - _GENERATION_SLACK
     if headroom < _MIN_GENERATION_TOKENS:
-        raise ValueError(
+        raise PromptTooLarge(
             f"No room to generate: prompt occupies {prepopulated} of "
             f"{config.model.stream_context_limit} tokens, leaving {headroom} "
-            f"after slack — below the {_MIN_GENERATION_TOKENS}-token floor."
+            f"after slack — below the {_MIN_GENERATION_TOKENS}-token floor.",
+            scope="room",
+            prompt_tokens=prepopulated,
+            limit=config.model.stream_context_limit,
         )
     if headroom < want:
         log.info(
@@ -739,12 +743,15 @@ def _generated_count(target: Any, text: str) -> int:
 
 
 def _refuse_over_window(total_len: int) -> None:
-    """The text paths' refusal of a prompt the per-stream window cannot hold
-    (the agent reads this wording as "oversize")."""
+    """The refusal of a prompt the per-stream window cannot hold (OVERSIZE,
+    scope "stream"), on the text paths and each tool round."""
     if total_len > config.model.stream_context_limit:
-        raise ValueError(
+        raise PromptTooLarge(
             f"Combined prompt length ({total_len}) exceeds the model's "
-            f"per-stream context limit of {config.model.stream_context_limit} tokens."
+            f"per-stream context limit of {config.model.stream_context_limit} tokens.",
+            scope="stream",
+            prompt_tokens=total_len,
+            limit=config.model.stream_context_limit,
         )
 
 
@@ -1792,11 +1799,7 @@ async def _run_tool_rounds(
         )
         gen_kwargs = _with_think_shut(gen_kwargs, None, renderer)
 
-        if held > config.model.stream_context_limit:
-            raise ValueError(
-                f"Combined prompt length ({held}) exceeds "
-                f"per-stream context limit ({config.model.stream_context_limit})."
-            )
+        _refuse_over_window(held)
 
         started = time.monotonic()
         whole = ""  # the round as the model wrote it
@@ -2034,11 +2037,7 @@ async def _stream_tool_rounds(
         )
         gen_kwargs = _with_think_shut(gen_kwargs, None, renderer)
 
-        if held > config.model.stream_context_limit:
-            raise ValueError(
-                f"Combined prompt length ({held}) exceeds "
-                f"per-stream context limit ({config.model.stream_context_limit})."
-            )
+        _refuse_over_window(held)
 
         stream = None
         ended = False  # the stream ran to its own end (we did not cut it)
@@ -2509,8 +2508,8 @@ async def _acquire_vision_seat(backend, mcfg):
     while True:
         try:
             return await backend.acquire_instance(persona="vision")
-        except RuntimeError as exc:
-            if "busy" not in str(exc).lower() or _t.monotonic() >= deadline:
+        except SeatBusy:
+            if _t.monotonic() >= deadline:
                 raise
             log.info(
                 "batched vision: every seat busy — still waiting (tensor split "

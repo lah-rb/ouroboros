@@ -102,9 +102,11 @@ class PublicError(Exception):
 def _engine_gave_up(exc: BaseException) -> bool:
     """Whether the engine failed this try in a way that a new try fixes (its
     RetriableEngineError, raised as itself or as the cause of another)."""
+    from inference.batched_engine import RetriableEngineError
+
     seen = set()
     while exc is not None and id(exc) not in seen:
-        if any(c.__name__ == "RetriableEngineError" for c in type(exc).__mro__):
+        if isinstance(exc, RetriableEngineError):
             return True
         seen.add(id(exc))
         exc = exc.__cause__ or exc.__context__

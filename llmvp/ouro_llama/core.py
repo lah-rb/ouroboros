@@ -27,6 +27,14 @@ class DecodeAbort(RuntimeError):
     """llama_decode returned 2: the abort callback stopped it (finished micro-batches may stay in memory)."""
 
 
+class DecodeError(RuntimeError):
+    """llama_decode or llama_encode returned a negative code; ``rc`` is that code."""
+
+    def __init__(self, message: str, rc: int) -> None:
+        super().__init__(message)
+        self.rc = rc
+
+
 _DECODE_ERRORS = {
     -1: "Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)",
     -2: "Could not allocate space for the compute graph (VRAM exhausted)",
@@ -493,20 +501,21 @@ class Context:
     # ---- decode -------------------------------------------------------------------------------------------------
 
     def decode(self, batch: Batch) -> int:
-        """0 ok; 1 no KV slot (recoverable); raises DecodeAbort on 2 and RuntimeError on < 0."""
+        """0 ok; 1 no KV slot (recoverable); raises DecodeAbort on 2 and DecodeError on < 0."""
         rc = self.lib.ouro_decode(self.h, batch.h)
         if rc in (0, 1):
             return rc
         if rc == 2:
             raise DecodeAbort("llama_decode aborted by user callback")
-        raise RuntimeError(
-            f"llama_decode failed (code {rc}): {_DECODE_ERRORS.get(rc, 'Unknown fatal internal error')}"
+        raise DecodeError(
+            f"llama_decode failed (code {rc}): {_DECODE_ERRORS.get(rc, 'Unknown fatal internal error')}",
+            rc,
         )
 
     def encode(self, batch: Batch) -> int:
         rc = self.lib.ouro_encode(self.h, batch.h)
         if rc < 0:
-            raise RuntimeError(f"llama_encode failed (code {rc})")
+            raise DecodeError(f"llama_encode failed (code {rc})", rc)
         return rc
 
     def synchronize(self) -> None:

@@ -1,0 +1,150 @@
+"""Every refusal a client branches on carries its code (core/errors.py).
+
+A GraphQL error carries ``extensions`` beside ``message``; graphql-core copies
+the extensions of the exception a resolver raised. Clients (the agent's
+FailureKind, the host tools' llmvp_wire) decide on ``extensions.code`` and the
+numbers beside it, never on the message, so these tests pin the codes at the
+raise sites and on the wire, and the messages are free to change.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from core import errors
+from core.errors import CodedError, PromptTooLarge, SeatBusy, SessionGone
+from core.model_swap import ModelSwapInProgress
+from core.remote_router import InactiveLocalModel
+from inference.batched_engine import RetriableEngineError
+from inference.repetition import DegenerateGenerationError
+from inference.vision_images import ImageIntakeError
+
+from tests.test_admission_pool_accounting import _eng, _seat
+from tests.test_batched_engine import _req
+
+# Each refusal class, the code it must carry, and the builtin a caller's
+# `except` may still name it by.
+CLASSES = [
+    (SeatBusy("busy"), errors.BUSY, RuntimeError),
+    (
+        PromptTooLarge("big", scope="stream", prompt_tokens=2, limit=1),
+        errors.OVERSIZE,
+        ValueError,
+    ),
+    (
+        DegenerateGenerationError("cycle period 4 x 12", 9),
+        errors.DEGENERATE,
+        RuntimeError,
+    ),
+    (RetriableEngineError("engine shut down"), errors.RETRIABLE, RuntimeError),
+    (ModelSwapInProgress("swap"), errors.RETRIABLE, RuntimeError),
+    (InactiveLocalModel("not hot"), errors.MODEL_NOT_LOADED, RuntimeError),
+    (errors.ModelNotServed("unknown model 'x'"), errors.MODEL_NOT_LOADED, KeyError),
+    (SessionGone("Session s not found"), errors.SESSION_GONE, ValueError),
+    (ImageIntakeError("image is empty"), errors.IMAGE_REFUSED, ValueError),
+]
+
+
+@pytest.mark.parametrize("exc, code, base", CLASSES, ids=lambda v: type(v).__name__)
+def test_each_refusal_carries_its_code_and_keeps_its_builtin_base(exc, code, base):
+    assert isinstance(exc, CodedError) and isinstance(exc, base)
+    assert exc.extensions["code"] == code and code in errors.CODES
+
+
+def test_the_numbers_travel_in_the_extensions():
+    assert DegenerateGenerationError("run-length 48 of token 5", 4149).extensions == {
+        "code": "DEGENERATE",
+        "reason": "run-length 48 of token 5",
+        "tokens_generated": 4149,
+    }
+    refused = PromptTooLarge(
+        "pool", scope="pool", prompt_tokens=7, limit=9, min_generation=512, pinned=3
+    )
+    assert refused.extensions == {
+        "code": "OVERSIZE",
+        "scope": "pool",
+        "prompt_tokens": 7,
+        "limit": 9,
+        "min_generation": 512,
+        "pinned": 3,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exc, code, base", CLASSES, ids=lambda v: type(v).__name__)
+async def test_the_code_reaches_the_wire(
+    installed_config, monkeypatch, exc, code, base
+):
+    import api.graphql_api as gql
+
+    async def run_completion(**kwargs):
+        raise exc
+
+    async def local(request):
+        return None
+
+    monkeypatch.setattr(gql, "run_completion", run_completion)
+    monkeypatch.setattr(gql, "_serve_remote_if_routed", local)
+    result = await gql.schema.execute('{ completion(request: {prompt: "p"}) { text } }')
+    (error,) = result.errors
+    assert error.formatted["extensions"] == exc.extensions
+    assert error.formatted["extensions"]["code"] == code
+
+
+# ── the raise sites ───────────────────────────────────────────────────
+
+
+def test_the_window_refusals_carry_their_scope_and_numbers(installed_config):
+    from core.inference import _refuse_over_window, resolve_max_tokens
+
+    limit = installed_config.model.stream_context_limit
+    with pytest.raises(PromptTooLarge) as over:
+        _refuse_over_window(limit + 5)
+    assert over.value.data == {
+        "scope": "stream",
+        "prompt_tokens": limit + 5,
+        "limit": limit,
+    }
+    with pytest.raises(PromptTooLarge) as room:
+        resolve_max_tokens(100, prepopulated=limit - 1)
+    assert room.value.data["scope"] == "room"
+    assert room.value.data["prompt_tokens"] == limit - 1
+
+
+def test_the_engines_admission_refusals_carry_their_scope_and_numbers():
+    eng = _eng()
+    eng._llama._n_ctx = 4096
+    req = _req("x", [1] * 5000, max_tokens=512, slot=_seat(3, n_ctx=4096))
+    eng._admit(req)
+    assert req.out.error.extensions == {
+        "code": "OVERSIZE",
+        "scope": "window",
+        "prompt_tokens": 5002,  # the seat's two head tokens + the prompt
+        "limit": 4096,
+    }
+
+    eng = _eng()
+    eng._seats = [_seat(0, pinned=True, n_tokens=65_000)]
+    req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
+    eng._admit(req)
+    data = req.out.error.extensions
+    # the seat's two head tokens + the one-token prompt
+    assert (data["code"], data["scope"], data["prompt_tokens"]) == (
+        "OVERSIZE",
+        "pool",
+        3,
+    )
+    assert data["limit"] == eng._pool_for(65_536) and data["min_generation"] == 512
+    assert data["pinned"] == eng._pinned_occupancy()
+
+
+@pytest.mark.asyncio
+async def test_a_session_the_manager_does_not_hold_is_session_gone():
+    from types import SimpleNamespace
+
+    from core.session_manager import SessionManager
+    from tests.conftest import make_config
+
+    mgr = SessionManager(SimpleNamespace(config=make_config()))
+    with pytest.raises(SessionGone):
+        await mgr.session_turn_complete(session_id="nope", prompt="p")

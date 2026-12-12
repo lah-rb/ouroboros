@@ -21,9 +21,14 @@ import binascii
 import os
 from pathlib import Path
 
+from core.errors import IMAGE_REFUSED, CodedError
 
-class ImageIntakeError(ValueError):
-    """Rejected image — message is safe to return to the caller."""
+
+class ImageIntakeError(CodedError, ValueError):
+    """Rejected image — message is safe to return to the caller (code
+    IMAGE_REFUSED)."""
+
+    code = IMAGE_REFUSED
 
 
 _DATA_URI_PREFIX = "data:"

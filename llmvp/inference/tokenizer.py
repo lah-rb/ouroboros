@@ -105,7 +105,9 @@ class _BackendTokenizerWrapper:
 
         backend = get_backend()
         if backend is None:
-            raise RuntimeError("no backend resident (mid-swap?) — retry shortly")
+            from core.errors import RetryShortly
+
+            raise RetryShortly("no backend resident (mid-swap?) — retry shortly")
         return backend
 
     def tokenize(

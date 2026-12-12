@@ -61,6 +61,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from core.errors import PromptTooLarge, RetryShortly
 from inference import chaos
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
@@ -209,12 +210,10 @@ class StreamPhase(Enum):
     DONE = "done"
 
 
-class RetriableEngineError(RuntimeError):
+class RetriableEngineError(RetryShortly):
     """A shared-context failure killed this stream through no fault of its
     own (latch rebuild, KV-pressure eviction). Safe to retry once the
-    engine reports healthy."""
-
-    retriable = True
+    engine reports healthy (code RETRIABLE, core/errors.py)."""
 
 
 class OutputBridge:
@@ -812,7 +811,7 @@ class BatchedEngine:
         fut: concurrent.futures.Future = concurrent.futures.Future()
         with self._wake:
             if self._shutdown:
-                raise RuntimeError("engine is shut down")
+                raise RetriableEngineError("engine is shut down")
             self._control_inbox.append((fn, fut))
             self._wake.notify_all()
         return fut
@@ -1268,7 +1267,12 @@ class BatchedEngine:
         total = slot.n_tokens + len(req.prompt_tokens)
         if n_ctx and total >= n_ctx:
             req.out.finish(
-                ValueError(f"Prompt ({total} tokens) exceeds context window ({n_ctx})")
+                PromptTooLarge(
+                    f"Prompt ({total} tokens) exceeds context window ({n_ctx})",
+                    scope="window",
+                    prompt_tokens=total,
+                    limit=n_ctx,
+                )
             )
             return
         # Size against FREE cells, not the whole window. The line below used to
@@ -1291,13 +1295,18 @@ class BatchedEngine:
             )
             return
         if verdict is _AdmitVerdict.IMPOSSIBLE:
+            pool, pinned = self._pool_for(n_ctx), self._pinned_occupancy()
             req.out.finish(
-                ValueError(
+                PromptTooLarge(
                     f"Request cannot fit the KV pool: prompt {total} tokens + "
                     f"a minimum {_MIN_ADMIT_BUDGET}-token generation exceeds "
-                    f"the {self._pool_for(n_ctx)}-cell pool even with every evictable stream "
-                    f"gone (resident/pinned occupancy "
-                    f"{self._pinned_occupancy()} cells)."
+                    f"the {pool}-cell pool even with every evictable stream "
+                    f"gone (resident/pinned occupancy {pinned} cells).",
+                    scope="pool",
+                    prompt_tokens=total,
+                    limit=pool,
+                    min_generation=_MIN_ADMIT_BUDGET,
+                    pinned=pinned,
                 )
             )
             return

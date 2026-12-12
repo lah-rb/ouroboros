@@ -23,6 +23,7 @@ from typing import Any, AsyncGenerator, Optional
 
 from starlette.concurrency import run_in_threadpool
 
+from core.errors import SessionGone
 from core.interaction_logger import log_interaction
 from inference.tokenizer import get_cached_tokenizer, tokenize_segments
 from inference.repetition import DegenerateGenerationError
@@ -486,7 +487,7 @@ class SessionManager:
                 session_id,
                 list(self._sessions.keys()),
             )
-            raise ValueError(f"Session {session_id} not found")
+            raise SessionGone(f"Session {session_id} not found")
 
         instance = session.instance
 
@@ -1182,7 +1183,7 @@ class SessionManager:
         Refused while a turn is generating, and for any id but the last."""
         session = self._sessions.get(session_id)
         if session is None:
-            raise ValueError(f"Session {session_id} not found")
+            raise SessionGone(f"Session {session_id} not found")
 
         def result(ok: bool, reason: str) -> dict:
             return {
@@ -1235,7 +1236,7 @@ class SessionManager:
         """
         session = self._sessions.get(session_id)
         if session is None:
-            raise KeyError(f"unknown session {session_id}")
+            raise SessionGone(f"unknown session {session_id}")
         resident = bool(getattr(self._backend, "_resident_active", False))
         if resident and session.kv_dirty and session.token_history:
             # A cold batched fork whose history no turn has prefilled yet

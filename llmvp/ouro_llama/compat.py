@@ -16,7 +16,7 @@ from typing import Any, List, Optional, Sequence
 import numpy as np
 
 from ._lib import load
-from .core import Batch, Context, DecodeAbort, Model
+from .core import Batch, Context, DecodeAbort, DecodeError, Model
 
 _SPLIT = {0: "none", 1: "layer", 2: "row", 3: "tensor"}
 _FLASH = {-1: "auto", 0: "off", 1: "on"}
@@ -477,9 +477,10 @@ class OuroLlama:
                 except Exception as exc:
                     failed = self.n_tokens
                     self.reset()
-                    raise RuntimeError(
+                    raise DecodeError(
                         f"Llama.eval(decode): Fatal Decode Error at Pos {failed}, Batch size {size}: "
-                        f"{exc}"
+                        f"{exc}",
+                        getattr(exc, "rc", 0),
                     ) from exc
                 if status == 0:
                     done = size

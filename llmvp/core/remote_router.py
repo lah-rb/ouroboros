@@ -19,6 +19,7 @@ import logging
 from typing import Any, Dict, Optional, Tuple
 
 from core import model_registry
+from core.errors import MODEL_NOT_LOADED, CodedError, ModelNotServed
 from inference.providers import (
     ClaudeCliProvider,
     OpenAICompatProvider,
@@ -31,8 +32,12 @@ log = logging.getLogger("llm-mvp")
 _adapters: Dict[str, Tuple[float, Any]] = {}  # name -> (config mtime, adapter)
 
 
-class InactiveLocalModel(RuntimeError):
-    """Request named a local config that isn't the resident one."""
+class InactiveLocalModel(CodedError, RuntimeError):
+    """Request named a model this server does not serve now: a local config
+    that is not resident, or a remote entry asked for a local path (code
+    MODEL_NOT_LOADED)."""
+
+    code = MODEL_NOT_LOADED
 
 
 def _build_adapter(name: str):
@@ -119,7 +124,7 @@ def resolve_route(model: Optional[str]) -> Optional[Tuple[Any, Any]]:
             f"model {model!r} is a local config but {active!r} is resident — "
             f"run swapModel or loadModel first (a completion never loads weights)"
         )
-    raise KeyError(f"unknown model {model!r} — see the models query")
+    raise ModelNotServed(f"unknown model {model!r} — see the models query")
 
 
 def resolve_local_backend(model: Optional[str]) -> Optional[Any]:
@@ -159,7 +164,7 @@ def resolve_local_backend(model: Optional[str]) -> Optional[Any]:
             f"model {model!r} is a local config but is not hot — run "
             f"loadModel({model!r}) first (a request never loads weights)"
         )
-    raise KeyError(f"unknown model {model!r} — see the models query")
+    raise ModelNotServed(f"unknown model {model!r} — see the models query")
 
 
 async def remote_completion(

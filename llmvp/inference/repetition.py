@@ -22,6 +22,8 @@ token repeated ``max_run`` times, or an exact length-``p`` block repeated
 import re
 from typing import Callable, FrozenSet, List, Optional, Tuple
 
+from core.errors import DEGENERATE, CodedError
+
 # Conservative defaults. A single token repeated 48x, or an exact 2-8 token block
 # repeated 12x straight, is never legitimate prose/code but caps a degenerate turn
 # at tens of tokens instead of 32768. Tunable per model via GenerationConfig.
@@ -82,33 +84,33 @@ def markup_token_ids(n_vocab: int, piece: Callable[[int], str]) -> FrozenSet[int
     return table_token_classes(n_vocab, piece)[0]
 
 
-class DegenerateGenerationError(RuntimeError):
+class DegenerateGenerationError(CodedError, RuntimeError):
     """Raised when the generation loop detects degenerate token repetition (or a
     detokenization failure on a degenerate token stream).
 
     Subclasses ``RuntimeError`` so the existing broad ``except Exception`` in the
     GraphQL/effects layer surfaces it as a normal inference error (which routes to
     mission_control) rather than an opaque crash.
+
+    A client reads it as code DEGENERATE with the guard's ``reason`` and the
+    ``tokens_generated`` beside it (core/errors.py). The count is in the message
+    too, for the people reading logs: an aborted call returns no text, and the
+    tokens it burned are the cost of the abort (laguna-s-2.1-apex traced 2,883
+    generated tokens for a run whose single runaway capture held 45,056,
+    2026-07-30, before the count reached the client).
     """
 
-    # The count goes in the MESSAGE, not just on the attribute. Only the
-    # message survives the GraphQL boundary: the client sees a serialized
-    # error string, so an attribute here is invisible to it. Without this the
-    # agent recorded `tokens_generated=0` for an aborted call and every
-    # token-efficiency figure silently understated the models that degenerate
-    # — laguna-s-2.1-apex traced 2,883 generated tokens for a run whose single
-    # runaway capture alone held 45,056 (2026-07-30).
-    #
-    # The suffix is safe to append: the client's `_degenerate_reason()` takes
-    # the message from its marker onward, so the count rides along into the
-    # logged reason instead of being stripped.
-    _TOKENS_SUFFIX = "aborted after"
+    code = DEGENERATE
 
     def __init__(self, reason: str, tokens_generated: int = 0) -> None:
         super().__init__(
-            f"{reason} ({self._TOKENS_SUFFIX} {tokens_generated} generated tokens)"
-            if tokens_generated
-            else reason
+            (
+                f"{reason} (aborted after {tokens_generated} generated tokens)"
+                if tokens_generated
+                else reason
+            ),
+            reason=reason,
+            tokens_generated=int(tokens_generated),
         )
         self.reason = reason
         self.tokens_generated = tokens_generated
