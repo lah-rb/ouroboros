@@ -168,11 +168,12 @@ def test_no_turn_count_ever_closes_a_session():
 
 
 def test_a_varying_orbit_slips_the_in_session_guards():
-    """Documents WHY the bound has to be the wall. A session that varies its
-    output each turn is invisible to both in-session guards: the degeneration
-    guard sees only inside one generation, and the stuck detector needs
-    byte-identical outputs. qwen3-next-coder orbited one session to 335 turns
-    this way. Nothing here can catch it — the runner must."""
+    """Documents WHY an arm needs a person at its wall. A session that varies
+    its output each turn is invisible to both in-session guards: the
+    degeneration guard sees only inside one generation, and the stuck detector
+    needs byte-identical outputs. qwen3-next-coder orbited one session to 335
+    turns this way. Nothing here can catch it — the tier inspection's report
+    shows it, and the operator judges."""
     hx = [
         {"input": f"look {i}", "output": f"Varying output {i}\n> "} for i in range(300)
     ]
@@ -180,21 +181,15 @@ def test_a_varying_orbit_slips_the_in_session_guards():
     assert out.result.get("stuck_detected") is not True
 
 
-def test_tier_runner_kills_an_arm_that_never_parks():
-    """The wall is handed to the AGENT, which parks itself at a cycle
-    boundary — so a wedged cycle outlives it. The runner enforces the wall
-    independently after a grace period; without this the 08-21 arm sat 40
-    minutes past its wall and had to be abandoned by hand."""
-    from pathlib import Path
+def test_a_tier_arm_whose_cycle_never_closes_is_stopped_on_judgement():
+    """The 08-21 arm: a session orbited to 335 turns, its cycle never closed,
+    and a park at a cycle boundary could never come. Past its wall a tier arm
+    is inspected, and `tier judge stop` ends it: the mission's pause first,
+    then a terminate once STOP_GRACE_S passes without a park
+    (tests/test_tier_inspection.py drives that path)."""
+    from agent.tier.runner import STOP_GRACE_S
 
-    from agent.tier.runner import WALL_GRACE_S
-
-    assert 300 <= WALL_GRACE_S <= 1800  # generous enough for an honest cycle
-    src = (
-        Path(__file__).resolve().parents[1] / "agent" / "tier" / "runner.py"
-    ).read_text()
-    assert "TIME-UP KILL" in src
-    assert "wall_killed" in src  # the record says the wall did not stop it
+    assert 300 <= STOP_GRACE_S <= 1800  # generous enough for an honest cycle
 
 
 def test_run_session_gets_a_step_ceiling_above_any_real_session():

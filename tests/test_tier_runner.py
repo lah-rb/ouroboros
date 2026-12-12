@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from agent.mission_config import parse_duration
 from agent.tier import cli as tier_cli
 from agent.tier import runner
+from agent.tier.inspection import next_inspection_s
 from agent.tier.runner import DEGEN_MARKER, TierRun
 
 
@@ -163,15 +165,18 @@ class TestPauseAndResume:
 
         assert "pause" in CONTROL_WORDS and "pause" in CHAIN_ENDING
 
-    def test_resumed_arm_gets_only_the_time_it_had_left(self, run: TierRun):
-        run.wall = "2h"
-        assert run._remaining_wall_s(0) == 7200
-        assert run._remaining_wall_s(40 * 60) == 80 * 60  # paused at 40min
-        # Three pauses must not buy eight hours.
-        assert run._remaining_wall_s(115 * 60) == 5 * 60
+    def test_resumed_arm_keeps_its_place_on_the_clock(self, run: TierRun):
+        # The wall is the first inspection; a resume carries the time already
+        # run, so the wall comes only as much later as the arm had left.
+        wall_s = parse_duration(run.arm_wall("grinder"))
+        assert next_inspection_s(0, wall_s) == 7200
+        assert next_inspection_s(40 * 60, wall_s) - 40 * 60 == 80 * 60  # at 40min
+        # Three pauses must not buy eight hours before anyone is asked.
+        assert next_inspection_s(115 * 60, wall_s) - 115 * 60 == 5 * 60
 
-    def test_remaining_wall_never_zero(self, run: TierRun):
-        assert run._remaining_wall_s(99_999) == 60, "a resume must not be a no-op"
+    def test_a_resume_past_the_wall_is_not_inspected_on_boot(self, run: TierRun):
+        wall_s = parse_duration(run.arm_wall("grinder"))
+        assert next_inspection_s(99_999, wall_s) > 99_999
 
     def test_pause_keeps_the_current_arm_at_the_head_of_the_queue(
         self, run: TierRun, monkeypatch

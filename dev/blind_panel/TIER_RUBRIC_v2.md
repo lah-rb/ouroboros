@@ -10,6 +10,21 @@ reference, not ladder members.
 
 ## Changelog
 
+- **v2.1 §rulings (2026-12-12) — the wall is an inspection point, not a kill,
+  ruled by the operator.** *"This was extended for Mimo pro which is our
+  slowest class. With the peek funcrionality the protocol should shift from a
+  hard wall to simple inspection and report for judgement."* The hard wall's
+  cost, measured on the December code_core audit: it cut three of
+  MiMo-V2.6-Pro's build turns while they were still generating (one turn of
+  ~100k tokens takes it four to five hours), 697 minutes of generation lost.
+  §2's budgets are rewritten: an arm's wall (grinders 2h, contemplators 4h)
+  is now its first inspection; the runner reports, the operator answers
+  continue or stop, and only a jammed generation ends an arm without a
+  person. The contemplator cap is unchanged. Records made before this ruling
+  stand as written (§2, "Records under the hard wall"). **No version bump:**
+  the instrument — axes, panels, verdict form — is unchanged, and like
+  2026-08-03's rulings this records an operator ruling on a section.
+
 - **v2.1 §rulings (2026-08-03) — two ambiguities caught by judge divergence,
   ruled by the operator.**
   (1) **CHARGE WHAT SHIPS**: the attribution clause had defined exclusion
@@ -131,15 +146,56 @@ Budgets:
   performance near the center rather than at each model's stretch. No grace
   cycles; the smoke (§3) handles boundary catches. Deliberate consequence:
   laguna-s (40), qwen3.5 (37) and glm (36) get less runway than the old 2h
-  wall gave them.
+  wall gave them. Their wall is **4h**: the first inspection (below), never a
+  second budget.
 - **Grinders: 2h wall**, retained because the contemplator distribution was
-  measured under it, **parked at the next resumable point** (post-recert
-  boundary), never mid-action. **Wall clock is a scorable level for
-  grinders** — it is the axis their strategy spends.
+  measured under it. **Wall clock is a scorable level for grinders** — it is
+  the axis their strategy spends; an arm that ran on past its wall carries
+  how long, and on whose word, in its record.
 - Both leagues report cycles, wall time, and tokens as covariates in the DoE.
 - **Comparisons are league-fair.** A contemplator's standing is stated among
   contemplators, a grinder's among grinders. Cross-league claims flow only
   through anchors (§5) and the completion duel (§10).
+
+**The wall is an inspection, not a kill (operator ruling, 2026-12-12).** *"With
+the peek funcrionality the protocol should shift from a hard wall to simple
+inspection and report for judgement."*
+
+- **Inspect.** When an arm reaches its wall the runner reads, without
+  disturbing it: the server's peek twice, a minute apart (every generation in
+  flight: how long it has run, its length, the newest few hundred characters
+  of its reasoning and of its answer, whether it grew); the server's health;
+  the mission's own records (status, goals done of total, the cycle and flow
+  in progress, the last completed turn, the last file written); and the
+  degeneration count. It inspects again every **30 minutes** of arm time
+  after that.
+- **Report.** One plain-text report per inspection, beside the run's logs
+  (`<arm>_inspection_NN.txt`, pointed to from `STATE.json`; `tier status`
+  prints its headline). It states the evidence — producing, stalled, no text
+  yet, repeating, guards firing, how far the mission is — and decides nothing.
+- **Judge.** The arm keeps running until the operator answers, and there are
+  exactly two answers: `ouroboros.py tier judge continue` (run on to the next
+  inspection) and `ouroboros.py tier judge stop` (the mission's own pause, so
+  it parks at its next cycle boundary; terminated if it has not parked within
+  10 minutes). **No answer means it keeps running** and is inspected again.
+  An arm that ran past its wall on the operator's word is on protocol.
+- **The jam bound** is the one end without a person: an in-flight generation
+  that had already produced text and shows no new character at **2
+  consecutive inspections** (at least 31 minutes with nothing new; the slowest
+  config measured makes ~2,000 tokens in that time) is stopped and recorded
+  `jammed`. A generation with no text yet never counts — reading a long
+  prompt looks the same.
+- **The record.** Every arm's result says how it ended: `completed` (it ended
+  on its own — the mission completed, or the contemplator cap parked it),
+  `stopped_after_inspection`, `jammed`, or `skipped` (abandoned with `tier
+  skip`), and carries every inspection and every answer with who gave it.
+
+**Records under the hard wall** (before 2026-12-12) stand as written. A result
+reading `wall_killed` is an arm the runner killed 10 minutes past its wall
+because it had not parked; its staged artifact is what existed at the kill.
+Arms that parked at the wall read `completed`. Contemplator walls longer than
+4h set before this ruling (`--contemplator-wall`, the December MiMo arms) were
+off-protocol overrides and are cited as such.
 
 ## 3. Stage 0 — the smoke (unblind mini-judge)
 

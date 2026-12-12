@@ -2,6 +2,7 @@
 
     tier run --models glm-4.7-flash,gemma-4-26b-a4b,laguna-xs-2.1
     tier status
+    tier judge continue | stop      # answer an inspection of an arm past its wall
     tier skip | stop | force-stop
 
 `run` DETACHES by default. A tier batch outlives the session that started it —
@@ -15,26 +16,45 @@ described. `--foreground` opts out for testing.
 The control verbs write a single word into the run's CONTROL file, which the
 runner consumes on its next poll (within POLL_S). They are not signals: a
 sentinel survives a runner that is mid-arm and busy, and it can be issued from
-any shell without knowing a pid.
+any shell without knowing a pid. `judge` writes the run's JUDGEMENT file the
+same way, with who answered which inspection.
 """
 
 from __future__ import annotations
 
+import getpass
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Optional
 
+from agent.fsio import atomic_write_json
 from agent.paths import repo_root
 from agent.tier import runner as tier_runner
-from agent.tier.runner import RUNS, STATE_FILE, TierRun, pid_alive, read_state
+from agent.tier.inspection import stamp
+from agent.tier.runner import (
+    JUDGEMENT_FILE,
+    RUNS,
+    STATE_FILE,
+    TierRun,
+    pid_alive,
+    read_state,
+)
 
 CONTROL_HELP = {
     "pause": "park the current arm cleanly and free the machine (resumable)",
     "skip": "abandon the current arm, stage whatever exists, continue to the next",
     "stop": "let the current arm finish, then end the chain",
     "force-stop": "abandon the current arm AND end the chain",
+}
+
+#: The two answers to an inspection (inspection.JUDGEMENTS), as `tier judge`
+#: explains them.
+JUDGEMENT_HELP = {
+    "continue": "the arm runs on to its next inspection",
+    "stop": "the arm stops now: mission pause, then terminate if it has not "
+    f"parked within {tier_runner.STOP_GRACE_S // 60} min",
 }
 
 
@@ -126,12 +146,14 @@ def cmd_tier(args) -> None:
         _list()
     elif args.tier_command == "extend":
         _extend(args)
+    elif args.tier_command == "judge":
+        _judge(args.answer)
     elif args.tier_command in CONTROL_HELP:
         _control(args.tier_command)
     else:
         print(
             "usage: ouroboros.py tier "
-            "{run,status,list,extend,pause,resume,skip,stop,force-stop}"
+            "{run,status,list,judge,extend,pause,resume,skip,stop,force-stop}"
         )
 
 
@@ -274,12 +296,12 @@ def _run(args) -> None:
             }
         elif getattr(args, "extend", False):
             # Extending a short arm: same re-entry mechanics as a resume, but
-            # consumed_s is 0 ON PURPOSE. For a contemplator to park short the
-            # WALL is what bound it, so carrying elapsed (~4h) would leave
-            # _remaining_wall_s at its 60-second floor — a 20-minute model boot
-            # for one minute of work. The cycle cap is the real budget; the
-            # fresh wall is only jam protection. Prior elapsed rides separately
-            # so ArmResult.minutes (and therefore cyc/h) stays honest.
+            # consumed_s is 0 ON PURPOSE. An arm that parked short was ended
+            # past its wall, so carrying elapsed would put the resumed arm at
+            # an inspection the moment it boots. The cycle cap is the real
+            # budget; the fresh wall is its first inspection point. Prior
+            # elapsed rides separately so ArmResult.minutes (and therefore
+            # cyc/h) stays honest.
             label = arms[0]
             base_dir = Path(args.base)
             prior = next(
@@ -329,12 +351,18 @@ def _run(args) -> None:
 
     print(f"tier batch started (pid {proc.pid}, detached)")
     print(f"  arms   : {len(arms)} — {', '.join(arms)}")
-    print(f"  each   : {args.wall}   budget: {args.budget_h}h")
+    print(
+        f"  wall   : {args.wall} (contemplators "
+        f"{getattr(args, 'contemplator_wall', None) or tier_runner.CONTEMPLATOR_WALL})"
+        f" — the first inspection, not the end   budget: {args.budget_h}h"
+    )
     print(f"  base   : {base}")
     print(
         f"  server : {'left UP after the chain' if args.leave_server_up else 'DOWN after the chain'}"
     )
     print("\n  ouroboros.py tier status        # progress")
+    for answer, why in JUDGEMENT_HELP.items():
+        print(f"  ouroboros.py tier judge {answer:<8}# past the wall: {why}")
     for verb, why in CONTROL_HELP.items():
         print(f"  ouroboros.py tier {verb:<11} # {why}")
 
@@ -354,9 +382,62 @@ def _status() -> None:
     print(f"tier batch running: {base}\n")
     hb = base / "HEARTBEAT.txt"
     print(hb.read_text().rstrip() if hb.exists() else "(no heartbeat yet)")
+    latest = (read_state(base) or {}).get("inspection")
+    if latest:
+        print(
+            f"\n--- latest inspection: {latest.get('n')} at arm minute "
+            f"{latest.get('arm_min')} ({latest.get('at')}) ---"
+        )
+        print(latest.get("headline", ""))
+        print(f"  report : {latest.get('report')}")
+        if not latest.get("jammed"):
+            print(
+                "  answer : ouroboros.py tier judge continue | stop   (no answer: "
+                f"it runs on; next inspection {latest.get('next_at')})"
+            )
     man = base / "MANIFEST.txt"
     if man.exists() and man.read_text().strip():
         print("\n--- staged so far ---\n" + man.read_text().rstrip())
+
+
+def _judge(answer: str) -> None:
+    """Answer the latest inspection of the arm being run.
+
+    Refused, loudly, when there is nothing to answer: no batch running, or
+    the current arm has not reached its wall. An arm can be ended before its
+    wall with `tier skip`; a judgement is the answer to a report."""
+    base = _active_run()
+    if base is None:
+        print("no tier batch running")
+        raise SystemExit(1)
+    state = read_state(base) or {}
+    arm, latest = state.get("current_arm"), state.get("inspection")
+    if not arm or not latest:
+        print(
+            f"no inspection to answer: {arm or 'no arm'} has not reached its wall "
+            f"(first inspection at arm minute {state.get('next_inspection_min')}, "
+            f"~{state.get('next_inspection_at')})"
+        )
+        print("  to end the arm before its wall: ouroboros.py tier skip")
+        raise SystemExit(1)
+    if latest.get("jammed"):
+        print(f"{arm} is jammed and already being stopped by the runner")
+        raise SystemExit(1)
+    atomic_write_json(
+        str(base / JUDGEMENT_FILE),
+        {
+            "answer": answer,
+            "arm": arm,
+            "inspection": latest.get("n"),
+            "by": getpass.getuser(),
+            "at": stamp(),
+        },
+    )
+    print(
+        f"{answer} recorded for {arm}, inspection {latest.get('n')} — "
+        f"{JUDGEMENT_HELP[answer]}"
+    )
+    print(f"  the runner picks this up within ~30s ({base})")
 
 
 def _control(word: str) -> None:
@@ -419,9 +500,11 @@ def _extend(args) -> None:
     """Give a short contemplator arm the cycle budget it never spent.
 
     The counterpart to `tier resume`, which only finds a batch parked by the
-    explicit `pause` verb. An arm whose mission parked on its wall inside a
-    FINISHED batch is in exactly the same resumable state — `status: paused`
-    with `cycles_consumed` on disk — but had no way back.
+    explicit `pause` verb. An arm whose mission parked short inside a
+    FINISHED batch (a `judge stop` drains through the mission's pause; under
+    the hard wall before 2026-12-12 the wall parked it) is in exactly the same
+    resumable state — `status: paused` with `cycles_consumed` on disk — but
+    had no way back.
     """
     if getattr(args, "list", False):
         dirs = _run_dirs()[:15]
@@ -500,7 +583,7 @@ def _extend(args) -> None:
     print(
         f"  cycles : {cand['cycles']}/{tier_runner.CONTEMPLATOR_CYCLES} "
         f"-> {tier_runner.CONTEMPLATOR_CYCLES - cand['cycles']} more, "
-        f"{tier_runner.CONTEMPLATOR_SAFETY_WALL} safety wall"
+        f"first inspection at the {tier_runner.CONTEMPLATOR_WALL} wall"
     )
     print(f"  prior  : {cand['minutes']}min (carried into the record; wall is fresh)")
     print(f"  stages : {target}")
@@ -526,9 +609,9 @@ def _refuse(base: Path, cand: dict) -> None:
         print(
             f"REFUSED: {cand['arm']} ran GRINDER (llmvp/configs/{cfg}.yaml "
             f"tier.league).\n"
-            f"  A grinder reaching its wall is the league contract working, not a\n"
-            f"  shortfall — there is no cycle budget left unspent to extend into.\n\n"
-            f"  If the wall was the wrong instrument for this model, re-league it:\n"
+            f"  A grinder has no cycle budget: its run ends on its own or on the\n"
+            f"  operator's judgement, so there is nothing unspent to extend into.\n\n"
+            f"  If the cycle budget is the right instrument for this model, re-league it:\n"
             f"      llmvp/configs/{cfg}.yaml:  tier.league: contemplator\n"
             f"  then `tier extend` becomes available on this run (it re-reads the\n"
             f"  config), or re-run clean for a single-session artifact."

@@ -164,11 +164,12 @@ class TestCyclesCarry:
         (agent_dir / "mission.json").write_text("{not json")
         assert tr.cycles_consumed(tmp_path) == 0
 
-    def test_remaining_wall_backstop_param(self):
+    def test_the_wall_follows_the_league(self):
         run = tr.TierRun(arms=["x"], wall="2h")
-        # grinder: against the stage wall
-        assert run._remaining_wall_s(3600) == 3600.0
-        # contemplator: against the 4h safety wall
-        assert run._remaining_wall_s(3600, tr.CONTEMPLATOR_SAFETY_WALL) == 3 * 3600.0
-        # floor
-        assert run._remaining_wall_s(10**6, "2h") == 60.0
+        # grinder: the stage wall
+        assert run.arm_wall("grinder") == "2h"
+        # contemplator: its own 4h wall, not the stage wall
+        assert run.arm_wall("contemplator") == tr.CONTEMPLATOR_WALL == "4h"
+        # an override moves only the contemplator's
+        run.contemplator_wall = "16h"
+        assert (run.arm_wall("contemplator"), run.arm_wall("grinder")) == ("16h", "2h")

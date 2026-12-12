@@ -75,6 +75,18 @@ def _llmvp_graphql(endpoint: str, query: str, variables: dict | None = None) -> 
     return data["data"]
 
 
+#: LLMVP's peek query: generations in flight (and with ``recent`` the last few
+#: finished), split into thinking and answer. ``$id`` names one request (or
+#: key); ``$tail`` cuts each text to its last characters. Also read by the
+#: tier runner's inspections (agent/tier/inspection.py).
+PEEK_QUERY = (
+    "query($id: String, $tail: Int, $recent: Boolean!) { "
+    "peek(requestId: $id, tail: $tail, recent: $recent) { requestId key "
+    "state elapsedSeconds now thinking answer thinkingChars answerChars "
+    "rawChars } }"
+)
+
+
 def cmd_llmvp_peek(args: argparse.Namespace) -> None:
     """Show what generations in flight have produced so far (LLMVP's peek).
 
@@ -82,17 +94,10 @@ def cmd_llmvp_peek(args: argparse.Namespace) -> None:
     and prints only what each row added since the last read."""
     import time as _time
 
-    query = (
-        "query($id: String, $tail: Int, $recent: Boolean!) { "
-        "peek(requestId: $id, tail: $tail, recent: $recent) { requestId key "
-        "state elapsedSeconds now thinking answer thinkingChars answerChars "
-        "rawChars } }"
-    )
-
     def read(tail):
         return _llmvp_graphql(
             args.endpoint,
-            query,
+            PEEK_QUERY,
             {"id": args.request_id, "tail": tail, "recent": bool(args.recent)},
         )["peek"]
 

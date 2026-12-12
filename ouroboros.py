@@ -1029,7 +1029,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated config names, run in this order",
     )
     tier_run.add_argument("--mission", default="game_challenge_tier")
-    tier_run.add_argument("--wall", default="2h", help="Per-arm backstop")
+    tier_run.add_argument(
+        "--wall",
+        default="2h",
+        help="Grinder wall: the arm's first inspection point, not its end",
+    )
     tier_run.add_argument("--top-phase", default=DEFAULT_TOP_PHASE)
     tier_run.add_argument(
         "--budget-h",
@@ -1037,11 +1041,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=11.0,
         help="Stop STARTING new arms past this many hours",
     )
-    # Contemplator arms are governed by a 30-cycle cap and a 4h safety wall
-    # (TIER_RUBRIC v2 §2), NOT by --wall — which is why passing --wall to a
-    # contemplator silently does nothing. These raise those governors for a
-    # deliberate completion run; the batch header and STATE.json both mark
-    # such an arm OFF-PROTOCOL and not cycle-comparable.
+    # Contemplator arms are governed by a 30-cycle cap and a 4h wall (their
+    # first inspection; TIER_RUBRIC v2 §2), NOT by --wall — which is why
+    # passing --wall to a contemplator does nothing. A different cap is
+    # OFF-PROTOCOL (the batch header and STATE.json say so: not
+    # cycle-comparable); a different wall only moves the first inspection.
     tier_run.add_argument(
         "--contemplator-cycles",
         type=int,
@@ -1051,7 +1055,7 @@ def build_parser() -> argparse.ArgumentParser:
     tier_run.add_argument(
         "--contemplator-wall",
         default=None,
-        help="Override the 4h contemplator safety wall (off-protocol)",
+        help="Contemplator wall, their first inspection point (default 4h)",
     )
     # The server comes down when the chain ends. A batch is scheduled work, not
     # a service window — leaving ~75-98GB wired for nobody is the wrong resting
@@ -1082,6 +1086,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     tier_sub.add_parser("status", help="Current arm, progress, and what has staged")
+    # An arm past its wall runs on until it is answered (TIER_RUBRIC v2 §2);
+    # with no answer it is inspected again. See agent/tier/inspection.py.
+    from agent.tier.inspection import JUDGEMENTS
+
+    tier_judge = tier_sub.add_parser(
+        "judge", help="Answer the current arm's latest inspection"
+    )
+    tier_judge.add_argument(
+        "answer",
+        choices=JUDGEMENTS,
+        help="continue: run on to the next inspection; stop: end the arm now",
+    )
     tier_sub.add_parser(
         "list", help="All tier runs and their state (finds paused ones)"
     )

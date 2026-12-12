@@ -2,6 +2,8 @@
 
     ouroboros.py tier run --models glm-4.7-flash,gemma-4-26b-a4b
     ouroboros.py tier status
+    ouroboros.py tier judge continue  # answer an inspection: let the arm run on
+    ouroboros.py tier judge stop      # answer an inspection: stop the arm now
     ouroboros.py tier pause         # park the arm mid-flight, free the machine
     ouroboros.py tier resume        # pick the same arm back up where it stopped
     ouroboros.py tier stop          # finish the current arm, then end the chain
@@ -10,6 +12,19 @@
 
 Replaces dev/tier_batch.sh, which proved the shape on 2026-07-29 and cost two
 arms teaching it. Every rule below is one of those lessons.
+
+── THE WALL IS AN INSPECTION POINT, NOT A KILL ──────────────────────
+TIER_RUBRIC v2 §2, ruled 2026-12-12: "With the peek funcrionality the
+protocol should shift from a hard wall to simple inspection and report for
+judgement." When an arm reaches its wall (grinders `--wall`, contemplators
+CONTEMPLATOR_WALL) the runner inspects it (agent/tier/inspection.py: two peeks
+a minute apart, the server's health, the mission's records), writes a report
+beside the run's logs, and lets it run on. The operator answers with `tier
+judge continue` or `tier judge stop`; with no answer the arm is inspected again
+every INSPECT_EVERY_S. The one end the runner still takes alone is the jam
+bound: a generation that shows no new character across JAM_INSPECTIONS
+consecutive inspections. The rule exists because the wall cut three of MiMo's
+build turns while they were still generating (697 minutes, December audit).
 
 ── THE SERVER COMES DOWN AFTER RUNS ─────────────────────────────────
 Default, not an option you remember to pass. A tier batch is a scheduled block
@@ -25,7 +40,7 @@ a bad arm, ending the chain after the current arm finishes, and getting out NOW
 are different intentions with different costs:
 
     skip        this arm is a write-off; stage whatever exists, go to the next
-    stop        this arm is fine; let it reach its backstop, then end the chain
+    stop        this arm is fine; let it run to its end, then end the chain
     force-stop  end the arm and the chain immediately
 
 `stop` is the one the shell version lacked, and the one most often wanted — on
@@ -45,10 +60,11 @@ mid-generation, so pause cannot reproduce the abandoned-generation block that
 `skip` caused on 2026-07-29. **Prefer pause over skip whenever the arm is worth
 keeping** — skip exists for write-offs.
 
-Resuming re-boots that arm's model, `mission resume`s it, and gives it only the
-wall clock it had left: an arm paused 40 minutes into a 2h backstop resumes with
-80 minutes, not a fresh two hours. Without that the per-arm budget would inflate
-by one full backstop every pause, and arms would stop being comparable.
+Resuming re-boots that arm's model, `mission resume`s it, and keeps its place
+on the arm clock: an arm paused 40 minutes into a 2h wall reaches that wall (its
+first inspection) 80 minutes after the resume, not two hours after. Without that
+every pause would push the inspection back by the time already run, and arms
+would stop being comparable.
 
 ── ABANDONING AN ARM DOES NOT FREE THE SERVER ───────────────────────
 Cancelling the agent leaves the generation decoding server-side, and uvicorn's
@@ -57,8 +73,8 @@ On 2026-07-29 a 70k-token unbounded generation blocked shutdown past the 900s
 stop timeout and the next arm never booted. So `_stop_server` escalates: SIGTERM,
 then SIGKILL after `KILL_AFTER_S`. The escalation is deliberate and was ratified
 after a hard kill left the next model booting clean 91 seconds later. Bounded
-generations do not need it — arms that reach their backstop naturally hand the
-server over in about a second.
+generations do not need it — arms that park cleanly hand the server over in
+about a second.
 """
 
 from __future__ import annotations
@@ -80,6 +96,14 @@ from agent.fsio import atomic_write_json
 from agent.mission_config import parse_duration
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root, runs_root
 from agent.persistence.manager import mission_path
+from agent.tier import inspection
+from agent.tier.inspection import (
+    JUDGEMENTS,
+    PEEK_GAP_S,
+    REPEAT_WINDOW_CHARS,
+    Inspection,
+    next_inspection_s,
+)
 
 ROOT = Path(repo_root())
 #: The blind-panel staging script (strip, identifier scan, per-judge copies).
@@ -89,13 +113,13 @@ STAGE_SCRIPT = Path(__file__).resolve().with_name("stage.py")
 # ── League run protocol (TIER_RUBRIC v2 §2, epoch v2.0) ──────────────
 # Contemplators (<20 cyc/h measured) get a HARD 30-work-cycle cap — the
 # budget is the model's central-tendency work allotment, not its clock —
-# plus a 4h SAFETY wall that never binds a healthy arm (jam protection:
-# gemma-4-31b has jammed a generation indefinitely). Grinders keep the
-# stage wall. League lives in the model config's doc-only `tier:` block;
+# and a 4h wall. Grinders get the stage wall (`--wall`). Since 2026-12-12 a
+# wall is the arm's first INSPECTION point, not its end (module docstring).
+# League lives in the model config's doc-only `tier:` block;
 # absent/unreadable defaults to grinder, which preserves pre-league
 # behaviour for every existing config.
 CONTEMPLATOR_CYCLES = 30
-CONTEMPLATOR_SAFETY_WALL = "4h"
+CONTEMPLATOR_WALL = "4h"
 
 # Every arm's workspace. Keyed by LABEL alone, with nothing tying it to a
 # run — which is precisely why `tier extend` must verify mission identity
@@ -379,7 +403,7 @@ VERDICT_HELP = {
     "no_cycle_record": "its mission predates cycles_consumed, so the budget "
     "left is unknown — 30-0 would grant a full fresh run, not a top-up",
     "no_config": "no llmvp config by that name — renamed or removed",
-    "grinder": "ran GRINDER; a wall-bound finish is the contract, not a shortfall",
+    "grinder": "ran GRINDER; it has no cycle budget, so nothing is left unspent",
     "workspace_gone": "/tmp workspace was reaped — nothing left to resume",
     "workspace_reused": "workspace now holds a DIFFERENT mission (a later batch "
     "reused it) — extending would resume a stranger",
@@ -438,15 +462,17 @@ BOOT_TIMEOUT_S = 1200  # step-3.7/hy3-class weights load slowly
 TERM_WAIT_S = 240  # polite window before escalating
 KILL_AFTER_S = 240
 POLL_S = 30
-# Independent time-up enforcement. --max-wall-clock is handed to the agent,
-# which parks ITSELF at the next cycle boundary — so an arm whose cycle never
-# ends is never bounded by it at all. Live 2026-08-21: a PTY session orbited
-# to 335 turns with zero goal progress, the cycle never closed, and the runner
-# sat 40 MINUTES past the wall waiting for a park that could not come; the arm
-# had to be abandoned by hand. The grace is generous on purpose — an honest
-# cycle (a long session plus its evaluate turn) must be able to finish and
-# park cleanly, and only a genuinely wedged one should be killed.
-WALL_GRACE_S = 600
+# Stopping an arm (a `judge stop`, or the jam bound) is the mission's own pause
+# first: agent/loop.py parks at the next cycle boundary, so the mission stays
+# resumable and nothing is cancelled mid-generation. An arm whose cycle does
+# not end within this window is terminated, then killed. The window is the
+# grace the old wall kill gave an honest cycle (a long session plus its
+# evaluate turn) to finish; live 2026-08-21, a PTY session orbited to 335 turns
+# and its cycle never closed, which is what the terminate is for.
+STOP_GRACE_S = 600
+# `tier pause` waits longer for its clean drain: a paused arm is resumed later,
+# and a drain is worth more than a fast exit there.
+PAUSE_DRAIN_S = 1800
 
 # One event, not one line. The shell version grepped `degenerat|long-cycle|
 # repetition guard` and reported 5 for a single abort, because one event writes
@@ -493,15 +519,75 @@ def _degen_count(rlog: Path) -> int:
     return rlog.read_text(errors="ignore").count(DEGEN_MARKER) if rlog.exists() else 0
 
 
+#: How each status reads at the end of an arm's past-the-wall record.
+_ENDINGS = {
+    "completed": "then it ended on its own",
+    "jammed": "then the runner stopped it: the jam bound",
+    "skipped": "then the operator abandoned it (skip)",
+    "paused": "then the operator paused it",
+}
+
+
+def _past_wall_record(watch: "ArmWatch", status: str) -> str:
+    """The arm's record of its time past the wall: how long, every answer and
+    on whose word, and how it ended. "" for an arm that ended before its wall."""
+    if not watch.inspections:
+        return ""
+    answered = {j.get("inspection") for j in watch.judgements}
+    counts: dict[str, int] = {}
+    for j in watch.judgements:
+        word = f"{j.get('answer')} ({j.get('by')})"
+        counts[word] = counts.get(word, 0) + 1
+    unanswered = sum(1 for i in watch.inspections if i.get("n") not in answered)
+    if unanswered:
+        counts["no answer"] = unanswered
+    answers = ", ".join(f"{w} x{c}" for w, c in counts.items())
+    if status == "stopped_after_inspection":
+        stop = [j for j in watch.judgements if j.get("answer") == "stop"][-1]
+        end = f"then {stop.get('by')} stopped it (inspection {stop.get('inspection')})"
+    else:
+        end = _ENDINGS.get(status, f"then it ended {status}")
+    over = max(0, int((watch.leg_s() - watch.wall_s) / 60))
+    return (
+        f"ran {over}min past its {watch.wall} wall; {len(watch.inspections)} "
+        f"inspection(s), answers: {answers}; {end}"
+    )
+
+
 CONTROL_WORDS = ("skip", "stop", "force-stop", "pause")
 # Verbs that end the CHAIN, not merely the current arm.
 CHAIN_ENDING = ("stop", "force-stop", "pause")
+#: The operator's answer to an inspection, written by `tier judge` as JSON
+#: ({answer, arm, inspection, by, at}) and consumed by the runner. A file of
+#: its own so a chain verb written at the same moment cannot overwrite it.
+JUDGEMENT_FILE = "JUDGEMENT"
 
 
 @dataclass
 class ArmResult:
+    """One arm's record in STATE.json's ``results``.
+
+    ``status`` says how the arm ended:
+
+      completed                 it ended on its own: the mission completed, the
+                                contemplator cycle cap parked it, or the agent
+                                exited
+      stopped_after_inspection  the operator answered an inspection with
+                                `tier judge stop` (``judgements`` names who)
+      jammed                    the jam bound stopped it (inspection.py)
+      skipped                   `tier skip` / `tier force-stop` abandoned it
+      paused                    `tier pause` parked it; `tier resume` continues
+      unsupported | create_failed | resume_lost   it never ran (``detail``)
+
+    Rows written before 2026-12-12 may read ``wall_killed``: under the hard
+    wall the runner killed an arm that had not parked 10 minutes past its
+    wall, and the staged artifact is what existed at the kill. Those rows are
+    records and are not rewritten; read them as the old protocol's end, never
+    as one of today's statuses.
+    """
+
     config: str
-    status: str  # completed | skipped | wall_killed | unsupported | create_failed
+    status: str
     minutes: int = 0
     files: int = 0
     py_ok: int = 0
@@ -518,22 +604,62 @@ class ArmResult:
     # what revealed the mis-league.
     league: str = ""
     cycles: int = 0
+    # The arm's wall, and what happened past it: every inspection ({n, at,
+    # arm_min, report, headline, jammed, next_at}) and every answer ({answer,
+    # inspection, by, at, arm_min}). Empty for an arm that ended before its
+    # wall; an inspection with no answer recorded was left to run on.
+    wall: str = ""
+    inspections: list = field(default_factory=list)
+    judgements: list = field(default_factory=list)
+
+
+@dataclass
+class ArmWatch:
+    """The arm being watched: its clock, its wall, and what was seen past it.
+
+    ``started`` is the epoch second of leg minute 0. A resumed arm's leg clock
+    carries the time it had already run (``consumed_s``); an extended arm's
+    starts fresh and ``prior_elapsed_s`` carries the earlier legs, so
+    ``arm_min`` is always the whole arm."""
+
+    config: str
+    league: str
+    wall: str
+    started: float
+    prior_elapsed_s: float = 0.0
+    inspections: list = field(default_factory=list)
+    judgements: list = field(default_factory=list)
+    # Jam evidence carried between inspections (inspection.tracks), and the
+    # degeneration count at the last one.
+    tracks: dict = field(default_factory=dict)
+    degen_at_last: Optional[int] = None
+
+    @property
+    def wall_s(self) -> float:
+        return parse_duration(self.wall)
+
+    def leg_s(self) -> float:
+        return time.time() - self.started
+
+    def arm_min(self, leg_s: Optional[float] = None) -> int:
+        leg = self.leg_s() if leg_s is None else leg_s
+        return int((leg + self.prior_elapsed_s) / 60)
 
 
 @dataclass
 class TierRun:
     arms: list[str]
     mission: str = "game_challenge_tier"
+    # The grinder wall: a grinder arm's first inspection point.
     wall: str = "2h"
     top_phase: str = "quality"
     budget_h: float = 11.0
     leave_server_up: bool = False
-    # Per-run OVERRIDES of the contemplator protocol governors (None = use
-    # the TIER_RUBRIC v2 §2 defaults above). An arm that sets either is
-    # deliberately OFF-PROTOCOL and is not cycle-comparable to arms that
-    # ran under the standard 30/4h contract — the batch header says so out
-    # loud, and STATE.json records it, so a later reader cannot mistake a
-    # long arm for a normal one.
+    # Per-run OVERRIDES of the contemplator protocol (None = the TIER_RUBRIC
+    # v2 §2 defaults above). A cycle cap other than 30 is OFF-PROTOCOL: the arm
+    # is not cycle-comparable to arms run under the standard cap, and the batch
+    # header says so out loud. A wall other than 4h only moves the first
+    # inspection. STATE.json records both, so a later reader can tell.
     contemplator_cycles: Optional[int] = None
     contemplator_wall: Optional[str] = None
     base: Path = field(default_factory=Path)
@@ -548,9 +674,11 @@ class TierRun:
     def cyc_cap(self) -> int:
         return self.contemplator_cycles or CONTEMPLATOR_CYCLES
 
-    @property
-    def safety_wall(self) -> str:
-        return self.contemplator_wall or CONTEMPLATOR_SAFETY_WALL
+    def arm_wall(self, league: str) -> str:
+        """The wall of an arm in ``league``: its first inspection point."""
+        if league == "contemplator":
+            return self.contemplator_wall or CONTEMPLATOR_WALL
+        return self.wall
 
     # Arms this base has EVER run, adopted from a prior STATE.json on
     # re-entry. `arms` narrows to the remaining queue on a resume, and
@@ -678,6 +806,38 @@ class TierRun:
         word = ctl.read_text().strip().lower()
         ctl.unlink(missing_ok=True)
         return word if word in CONTROL_WORDS else None
+
+    def _take_judgement(self, watch: ArmWatch) -> Optional[dict]:
+        """Read and CONSUME the operator's answer to an inspection of the arm
+        being watched; the record to append to its judgements, or None. An
+        answer that is unreadable, names another arm, or comes before the
+        arm's first inspection is logged and dropped: `tier judge` refuses
+        those, so one here is a race (the arm ended as it was given)."""
+        path = self.base / JUDGEMENT_FILE
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            data = None
+        path.unlink(missing_ok=True)
+        if not isinstance(data, dict) or data.get("answer") not in JUDGEMENTS:
+            self.log(f"  !! unreadable judgement dropped: {data!r:.120}")
+            return None
+        if data.get("arm") != watch.config or not watch.inspections:
+            self.log(
+                f"  !! judgement for {data.get('arm')!r} dropped: the arm being "
+                f"watched is {watch.config!r} with {len(watch.inspections)} "
+                f"inspection(s)"
+            )
+            return None
+        return {
+            "answer": data["answer"],
+            "inspection": data.get("inspection"),
+            "by": str(data.get("by") or "?"),
+            "at": data.get("at"),
+            "arm_min": watch.arm_min(),
+        }
 
     # ── server lifecycle ──────────────────────────────────────────
     @staticmethod
@@ -859,28 +1019,37 @@ class TierRun:
             fh.write(f"{dest}  {config}  {status}\n")
 
     # ── one arm ───────────────────────────────────────────────────
-    def _remaining_wall_s(
-        self, consumed_s: float, backstop: str | None = None
-    ) -> float:
-        """Wall clock this arm has LEFT, never a fresh backstop.
+    @staticmethod
+    def _terminate(proc: subprocess.Popen, wait_s: int = 60) -> None:
+        """SIGTERM the agent, then SIGKILL it if it has not exited in wait_s."""
+        proc.terminate()
+        try:
+            proc.wait(timeout=wait_s)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
-        A resumed arm that got the full window again would inflate the per-arm
-        budget by one backstop per pause, and arms tiered against a 2h stage
-        would no longer be comparable — an arm paused three times would have had
-        eight hours. Floored at 60s so a resume is never a no-op.
+    def _drain_arm(
+        self,
+        work: Path,
+        proc: subprocess.Popen,
+        started: float,
+        *,
+        why: str,
+        grace_s: int,
+        term_wait_s: int = 60,
+    ) -> None:
+        """End the arm through the mission's own pause, then terminate it if it
+        has not drained within ``grace_s``. The one stop path for `tier pause`,
+        a `judge stop` and the jam bound; they differ only in ``grace_s``.
 
-        ``backstop`` overrides the stage wall — contemplator arms compute
-        against their 4h SAFETY wall, not the grinder stage wall."""
-        return max(60.0, parse_duration(backstop or self.wall) - consumed_s)
-
-    def _pause_arm(self, work: Path, proc: subprocess.Popen, started: float) -> None:
-        """Park the arm via the mission's own pause, then wait for it to drain.
-
-        NOT proc.terminate(). `mission pause` pushes an event and agent/loop.py
-        drains at the next cycle boundary, so no generation is abandoned — which
-        is precisely what makes pause safe where skip is not."""
+        NOT proc.terminate() first. `mission pause` pushes an event and
+        agent/loop.py drains at the next cycle boundary, so no generation is
+        abandoned and the mission is left paused (resumable, extendable)."""
         mins = int((time.time() - started) / 60)
-        self.log(f"  pause at {mins}min — pushing mission pause, draining cleanly")
+        self.log(
+            f"  {why} at {mins}min — pushing mission pause, waiting up to "
+            f"{grace_s // 60}min for a clean park"
+        )
         subprocess.run(
             [
                 sys.executable,
@@ -895,18 +1064,194 @@ class TierRun:
             text=True,
             timeout=120,
         )
-        # A cycle can be long; the drain is worth waiting for, because the
-        # alternative is the abandoned-generation block.
-        deadline = time.time() + 1800
+        deadline = time.time() + grace_s
         while proc.poll() is None and time.time() < deadline:
             time.sleep(5)
         if proc.poll() is None:
-            self.log("  drain exceeded 30min — terminating (arm still resumable)")
-            proc.terminate()
+            self.log(f"  no clean park within {grace_s // 60}min — terminating")
+            self._terminate(proc, term_wait_s)
+
+    def _read_peek(self, tail: int) -> list[dict]:
+        """The server's peek; the evidence source a test replaces."""
+        return inspection.read_peek(ENDPOINT, tail)
+
+    def _read_health(self) -> dict:
+        return inspection.read_health(ENDPOINT)
+
+    def _inspect(self, idx: int, watch: ArmWatch, work: Path, rlog: Path) -> dict:
+        """One inspection of an arm past its wall: two peeks PEEK_GAP_S apart,
+        the server's health, the mission's records and the run log. Writes the
+        report beside the run's logs and returns its record (also appended to
+        ``watch.inspections``). Nothing here can raise into the runner: a
+        source that does not answer is reported as such."""
+        n = len(watch.inspections) + 1
+        first: list[dict] = []
+        second: Optional[list[dict]] = None
+        peek_error = ""
+        try:
+            first = self._read_peek(0)
+        except Exception as exc:  # noqa: BLE001 — reported, not raised
+            peek_error = f"{type(exc).__name__}: {exc}"[:200]
+        time.sleep(PEEK_GAP_S)
+        try:
+            second = self._read_peek(REPEAT_WINDOW_CHARS)
+        except Exception as exc:  # noqa: BLE001
+            peek_error = f"{type(exc).__name__}: {exc}"[:200]
+        gens, ended = [], []
+        if second is not None:
+            gens, ended = inspection.observe(first, second, watch.tracks)
+            # A peek that did not answer is no evidence either way: the stall
+            # chain carries over it to the next inspection that does read.
+            watch.tracks = inspection.tracks(gens)
+        health, health_error = {}, ""
+        try:
+            health = self._read_health()
+        except Exception as exc:  # noqa: BLE001
+            health_error = f"{type(exc).__name__}: {exc}"[:200]
+        files = self._authored(work)
+        newest: Optional[tuple[str, float]] = None
+        for p in files:
             try:
-                proc.wait(timeout=120)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+                mtime = p.stat().st_mtime
+            except OSError:
+                continue  # removed by the arm since the walk
+            if newest is None or mtime > newest[1]:
+                newest = (str(p.relative_to(work)), mtime)
+        degen = _degen_count(rlog)
+        tail = ""
+        if rlog.exists():
+            tail = "\n".join(rlog.read_text(errors="ignore").splitlines()[-5:])
+        leg = watch.leg_s()
+        nxt = next_inspection_s(leg, watch.wall_s)
+        now = time.time()
+        insp = Inspection(
+            n=n,
+            at=now,
+            arm_min=watch.arm_min(leg),
+            over_min=int((leg - watch.wall_s) / 60),
+            wall=watch.wall,
+            next_at=now + (nxt - leg),
+            next_arm_min=watch.arm_min(nxt),
+            generations=gens,
+            ended=ended,
+            peek_error=peek_error,
+            health=health,
+            health_error=health_error,
+            mission=inspection.mission_evidence(work, _mission_doc(work)),
+            files=len(files),
+            newest_file=newest,
+            degen_total=degen,
+            degen_since=(
+                None if watch.degen_at_last is None else degen - watch.degen_at_last
+            ),
+            run_log_tail=tail,
+        )
+        watch.degen_at_last = degen
+        report = self.base / f"{watch.config}_inspection_{n:02d}.txt"
+        report.write_text(
+            inspection.render_report(
+                insp,
+                arm=watch.config,
+                league=watch.league,
+                position=f"{idx}/{len(self.arms)}",
+                run_dir=self.base,
+                judgements=watch.judgements,
+                stop_grace_s=STOP_GRACE_S,
+            )
+        )
+        head = inspection.headline(insp)
+        record = {
+            "n": n,
+            "at": inspection.stamp(now),
+            "arm_min": insp.arm_min,
+            "report": str(report),
+            "headline": head,
+            "jammed": bool(insp.jammed),
+            "next_at": None if insp.jammed else inspection.stamp(insp.next_at),
+            "next_arm_min": None if insp.jammed else insp.next_arm_min,
+        }
+        watch.inspections.append(record)
+        self.log(f"  INSPECTION {n} at {insp.arm_min}min: {head}")
+        self.log(f"     report: {report}")
+        if not insp.jammed:
+            self.log(
+                "     answer: ouroboros.py tier judge continue | stop "
+                f"(no answer: next inspection at {insp.next_arm_min}min)"
+            )
+        return record
+
+    def _watch_arm(
+        self,
+        idx: int,
+        watch: ArmWatch,
+        proc: subprocess.Popen,
+        work: Path,
+        slog: Path,
+        rlog: Path,
+    ) -> tuple[Optional[str], Optional[str]]:
+        """Poll a running arm until it ends: (the control word that ended it,
+        the status the runner ended it with), each None when not that.
+
+        Past its wall the arm is inspected at every inspection point and runs
+        on until it is answered; `judge stop` and the jam bound end it through
+        the mission's pause (``_drain_arm``)."""
+        control = None
+        due = next_inspection_s(watch.leg_s(), watch.wall_s)
+        while proc.poll() is None:
+            self._heartbeat(idx, watch, work, slog, rlog, due)
+            if watch.leg_s() >= due:
+                record = self._inspect(idx, watch, work, rlog)
+                due = next_inspection_s(watch.leg_s(), watch.wall_s)
+                self._heartbeat(idx, watch, work, slog, rlog, due)
+                if record["jammed"]:
+                    self._drain_arm(
+                        work,
+                        proc,
+                        watch.started,
+                        why="JAMMED (the jam bound)",
+                        grace_s=STOP_GRACE_S,
+                    )
+                    return None, "jammed"
+                if proc.poll() is not None:
+                    break
+            answer = self._take_judgement(watch)
+            if answer:
+                watch.judgements.append(answer)
+                self.log(
+                    f"  judgement on inspection {answer['inspection']}: "
+                    f"{answer['answer']} ({answer['by']}) at {answer['arm_min']}min"
+                )
+                self._heartbeat(idx, watch, work, slog, rlog, due)
+                if answer["answer"] == "stop":
+                    self._drain_arm(
+                        work,
+                        proc,
+                        watch.started,
+                        why=f"stop judged by {answer['by']}",
+                        grace_s=STOP_GRACE_S,
+                    )
+                    return None, "stopped_after_inspection"
+            word = self._take_control()
+            if word:
+                control = word
+                if word == "pause":
+                    self._drain_arm(
+                        work,
+                        proc,
+                        watch.started,
+                        why="pause",
+                        grace_s=PAUSE_DRAIN_S,
+                        term_wait_s=120,
+                    )
+                    break
+                if word in ("skip", "force-stop"):
+                    mins = int(watch.leg_s() / 60)
+                    self.log(f"  {word} at {mins}min — ending this arm")
+                    self._terminate(proc)
+                    break
+                self.log("  stop requested — the chain ends when this arm ends")
+            time.sleep(POLL_S)
+        return control, None
 
     def _run_arm(
         self, idx: int, config: str, resume: Optional[dict] = None
@@ -922,8 +1267,8 @@ class TierRun:
             work.mkdir(parents=True, exist_ok=True)
         elif not (work / ".agent").is_dir():
             # /tmp is not durable. If the workspace is gone the arm cannot be
-            # resumed, and silently starting it over would mis-report a
-            # part-consumed backstop as a full one.
+            # resumed, and silently starting it over would mis-report an arm
+            # part-way through its clock as a fresh one.
             self.log(f"  CANNOT RESUME — {work}/.agent is gone (/tmp was cleared)")
             return (
                 ArmResult(
@@ -972,9 +1317,9 @@ class TierRun:
         self.log("  server up")
 
         consumed = float(resume["consumed_s"]) if resume else 0.0
-        # Elapsed the RECORD should show, kept separate from the elapsed the
-        # BUDGET counts. An extend deliberately gets consumed_s=0 (a fresh
-        # safety wall) but must still report total arm time — cyc/h drives
+        # Elapsed the RECORD should show, kept separate from the leg clock the
+        # inspections count on. An extend deliberately gets consumed_s=0 (a
+        # fresh wall) but must still report total arm time — cyc/h drives
         # league placement, and a number covering only the last leg would
         # inflate the rate of exactly the arms whose rate is in question.
         prior_elapsed = float((resume or {}).get("prior_elapsed_s", 0.0) or 0.0)
@@ -1020,36 +1365,50 @@ class TierRun:
                 timeout=120,
             )
 
-        if league == "contemplator":
-            backstop = self.safety_wall
-            remaining_cycles = max(1, self.cyc_cap - cycles_consumed(work))
-        else:
-            backstop = self.wall
-            remaining_cycles = None
-        remaining = self._remaining_wall_s(consumed, backstop)
+        wall = self.arm_wall(league)
+        remaining_cycles = (
+            max(1, self.cyc_cap - cycles_consumed(work))
+            if league == "contemplator"
+            else None
+        )
+        # The leg clock: a resumed arm carries the time it already ran, so it
+        # keeps its place on the inspection schedule; an extend starts it at 0.
+        watch = ArmWatch(
+            config=config,
+            league=league,
+            wall=wall,
+            started=time.time() - consumed,
+            prior_elapsed_s=prior_elapsed,
+        )
+        if resume is not None:
+            # The arm's earlier legs: their inspections and answers stay in
+            # its record (the re-entry result replaces the earlier one).
+            prior = next((r for r in self.results if r.config == config), None)
+            if prior is not None:
+                watch.inspections = list(prior.inspections)
+                watch.judgements = list(prior.judgements)
+        due = next_inspection_s(consumed, watch.wall_s)
+        cap = (
+            f", {remaining_cycles}/{self.cyc_cap} cycles left"
+            if remaining_cycles is not None
+            else ""
+        )
         if resume:
             self.log(
-                f"  resuming at {int(consumed/60)}min consumed — "
-                f"{int(remaining/60)}min of the {backstop} backstop left"
-                + (
-                    f", {remaining_cycles}/{self.cyc_cap} cycles left"
-                    if remaining_cycles is not None
-                    else ""
-                )
+                f"  resuming at {int(consumed/60)}min consumed — next inspection "
+                f"in {int((due - consumed) / 60)}min (wall {wall}){cap}"
             )
         else:
             self.log(
-                "  mission running"
-                + (
-                    f" (league={league}, cap {self.cyc_cap} cycles, "
-                    f"safety wall {backstop})"
-                    if league == "contemplator"
-                    else f" (league={league}, wall {backstop})"
-                )
+                f"  mission running (league={league}, wall {wall} = first "
+                f"inspection"
+                + (f", cap {self.cyc_cap} cycles" if remaining_cycles else "")
+                + ")"
             )
 
         env = {**os.environ, "OURO_LLMVP": ENDPOINT}
-        started = time.time() - consumed  # so elapsed reads as total arm time
+        # No --max-wall-clock: the agent would park itself at the wall, and the
+        # wall is an inspection point, not the arm's end (TIER_RUBRIC v2 §2).
         with open(rlog, "a" if resume else "w") as fh:
             proc = subprocess.Popen(
                 [
@@ -1058,8 +1417,6 @@ class TierRun:
                     "start",
                     "--working-dir",
                     str(work),
-                    "--max-wall-clock",
-                    str(int(remaining)),
                 ]
                 + (
                     ["--max-cycles", str(remaining_cycles)]
@@ -1072,55 +1429,16 @@ class TierRun:
                 stderr=subprocess.STDOUT,
             )
 
-        control = None
-        wall_s = parse_duration(backstop or self.wall)
-        overrun_killed = False
-        while proc.poll() is None:
-            self._heartbeat(idx, config, work, slog, rlog, started)
-            # Time-up backstop: the agent parks itself at a CYCLE boundary, so
-            # a wedged cycle can outlive its wall indefinitely. Past wall +
-            # grace, take the arm down and stage what it built.
-            if wall_s and (time.time() - started) > wall_s + WALL_GRACE_S:
-                over = int((time.time() - started - wall_s) / 60)
-                self.log(
-                    f"  !! TIME-UP KILL — {over}min past the {backstop} wall "
-                    f"(grace {WALL_GRACE_S // 60}min); the agent never parked, "
-                    f"so the cycle is wedged. Staging what exists."
-                )
-                overrun_killed = True
-                proc.terminate()
-                try:
-                    proc.wait(timeout=60)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                break
-            word = self._take_control()
-            if word:
-                control = word
-                if word == "pause":
-                    self._pause_arm(work, proc, started)
-                    break
-                if word in ("skip", "force-stop"):
-                    mins = int((time.time() - started) / 60)
-                    self.log(f"  {word} at {mins}min — ending this arm")
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=60)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                    break
-                self.log("  stop requested — letting this arm finish first")
-            time.sleep(POLL_S)
+        control, ended_by = self._watch_arm(idx, watch, proc, work, slog, rlog)
         proc.wait()
 
-        elapsed_s = (time.time() - started) + prior_elapsed
+        elapsed_s = watch.leg_s() + prior_elapsed
         if control == "pause":
             # A paused arm is NOT staged: it is unfinished on purpose and will
-            # be judged only once it has spent its full backstop.
-            # consumed_s is the BUDGET clock and must stay the leg only —
-            # `tier resume` subtracts it from the backstop. Folding prior
-            # elapsed in would hand the next resume a budget already spent
-            # and strand it on _remaining_wall_s's 60-second floor.
+            # be judged only once it has ended.
+            # consumed_s is the LEG clock and must stay the leg only — `tier
+            # resume` restarts the clock from it, so folding prior elapsed in
+            # would move the arm's inspection points by the earlier legs.
             # prior_elapsed rides separately so the RECORD stays total.
             self._paused_state = {
                 "config": config,
@@ -1131,23 +1449,25 @@ class TierRun:
             }
             return (
                 ArmResult(
-                    config, "paused", int(elapsed_s / 60), len(self._authored(work))
+                    config,
+                    "paused",
+                    int(elapsed_s / 60),
+                    len(self._authored(work)),
+                    wall=wall,
+                    inspections=watch.inspections,
+                    judgements=watch.judgements,
                 ),
                 control,
             )
 
         res = self._tally(config, work, rlog, int(elapsed_s / 60))
-        res.status = "skipped" if control in ("skip", "force-stop") else "completed"
-        if overrun_killed:
-            # The arm is staged (it built what it built) but the record must
-            # say the wall did not stop it cleanly — a reader comparing cyc/h
-            # or goals against a normally-parked arm needs to know this one
-            # was cut out of a wedged cycle.
-            res.status = "wall_killed"
-            res.detail = (
-                f"time-up kill: never parked within "
-                f"{WALL_GRACE_S // 60}min grace past the wall"
-            )
+        res.status = ended_by or (
+            "skipped" if control in ("skip", "force-stop") else "completed"
+        )
+        res.wall = wall
+        res.inspections = watch.inspections
+        res.judgements = watch.judgements
+        res.detail = _past_wall_record(watch, res.status)
         res.league = league
         res.cycles = cycles_consumed(work)
         rate = (res.cycles / (res.minutes / 60)) if res.minutes else 0.0
@@ -1161,12 +1481,12 @@ class TierRun:
             and res.cycles < self.cyc_cap
             and res.status != "completed"
         ):
-            # The 4h safety wall bound this arm, not its cycle budget — so
-            # there is unspent budget an extend can finish. Say it here, at
-            # the moment it happens, with the command already written.
+            # Something other than its cycle budget ended this arm, so there
+            # is unspent budget an extend can finish (if the mission parked).
+            # Say it here, at the moment it happens, with the command written.
             self.log(
                 f"  !! SHORT FINISH — {res.cycles}/{self.cyc_cap} cycles; "
-                f"the safety wall bound this arm, not its cycle budget"
+                f"ended {res.status}, not by its cycle budget"
             )
             self.log(
                 f"     ouroboros.py tier extend --run {self.base.name} "
@@ -1253,30 +1573,54 @@ class TierRun:
         )
 
     def _heartbeat(
-        self, idx: int, config: str, work: Path, slog: Path, rlog: Path, started: float
+        self,
+        idx: int,
+        watch: ArmWatch,
+        work: Path,
+        slog: Path,
+        rlog: Path,
+        due_s: float,
     ) -> None:
+        """HEARTBEAT.txt and STATE.json for the arm being watched; ``due_s`` is
+        the leg time of its next inspection."""
         files = self._authored(work)
         degen = _degen_count(rlog)
         tail = ""
         if rlog.exists():
             tail = "\n".join(rlog.read_text(errors="ignore").splitlines()[-5:])
+        leg = watch.leg_s()
+        latest = watch.inspections[-1] if watch.inspections else None
+        judge = (
+            f"judgement      : ouroboros.py tier judge continue | stop   "
+            f"(inspection {latest['n']}: {latest['report']})\n"
+            if latest
+            else ""
+        )
         body = (
-            f"arm            : {idx}/{len(self.arms)}  {config}\n"
-            f"elapsed_min    : {int((time.time()-started)/60)}   (backstop {self.wall})\n"
+            f"arm            : {idx}/{len(self.arms)}  {watch.config}\n"
+            f"elapsed_min    : {watch.arm_min(leg)}   (wall {watch.wall}; next "
+            f"inspection at {watch.arm_min(due_s)}min)\n"
             f"authored_files : {len(files)}  "
             f"(py {sum(1 for f in files if f.suffix == '.py')})\n"
             f"degenerations  : {degen}   (events, not log lines)\n"
             f"server_healthy : {self._healthy()}\n"
-            f"control        : ouroboros.py tier skip | stop | force-stop\n"
+            f"control        : ouroboros.py tier skip | stop | force-stop | pause\n"
+            f"{judge}"
             f"--- run.log tail ---\n{tail}\n"
         )
         (self.base / "HEARTBEAT.txt").write_text(body)
         self._write_state(
-            current_arm=config,
+            current_arm=watch.config,
             index=idx,
-            elapsed_min=int((time.time() - started) / 60),
+            elapsed_min=watch.arm_min(leg),
             files=len(files),
             degenerations=degen,
+            arm_wall=watch.wall,
+            next_inspection_min=watch.arm_min(due_s),
+            next_inspection_at=inspection.stamp(time.time() + due_s - leg),
+            inspection=latest,
+            inspections=watch.inspections,
+            judgements=watch.judgements,
         )
 
     # ── the chain ─────────────────────────────────────────────────
@@ -1289,20 +1633,24 @@ class TierRun:
             return 1
         self._adopt_prior_state()
         self.log(
-            f"=== tier batch · {len(self.arms)} arms · {self.wall} each "
+            f"=== tier batch · {len(self.arms)} arms · wall {self.wall} "
+            f"(contemplators {self.arm_wall('contemplator')}), then an "
+            f"inspection every {inspection.INSPECT_EVERY_S // 60}min until judged "
             f"· budget {self.budget_h}h ==="
         )
-        if self.contemplator_cycles or self.contemplator_wall:
-            # Loud on purpose. A contemplator arm run off the 30-cycle /
-            # 4h contract is not cycle-comparable to the arms already in
-            # TIER_JUDGEMENTS, and the batch log is where a later reader
-            # looks first.
+        if self.contemplator_cycles:
+            # Loud on purpose. A contemplator arm run off the 30-cycle cap is
+            # not cycle-comparable to the arms already in TIER_JUDGEMENTS, and
+            # the batch log is where a later reader looks first.
             self.log(
-                f"    !! OFF-PROTOCOL contemplator governors — "
-                f"cap {self.cyc_cap} cycles, safety wall {self.safety_wall} "
-                f"(protocol: {CONTEMPLATOR_CYCLES} / "
-                f"{CONTEMPLATOR_SAFETY_WALL}) — NOT cycle-comparable to "
+                f"    !! OFF-PROTOCOL contemplator cap — {self.cyc_cap} cycles "
+                f"(protocol: {CONTEMPLATOR_CYCLES}) — NOT cycle-comparable to "
                 f"standard arms"
+            )
+        if self.contemplator_wall:
+            self.log(
+                f"    contemplator wall {self.contemplator_wall} (protocol "
+                f"{CONTEMPLATOR_WALL}): moves the first inspection only"
             )
         # THE PHASE CEILING IS PROVENANCE. An arm stopped at `structural` did
         # not attempt the phases that exercise what it built, so its artifact is
@@ -1369,7 +1717,7 @@ class TierRun:
         for r in self.results:
             rate = f"{r.cycles / (r.minutes / 60):.1f}" if r.minutes else "-"
             self.log(
-                f"  {r.config:<30} {r.status:<12} {r.minutes:>3}min "
+                f"  {r.config:<30} {r.status:<24} {r.minutes:>3}min "
                 f"files={r.files:<3} py_fail={r.py_fail} degen={r.degenerations} "
                 f"cyc={r.cycles:<3} {rate:>5} cyc/h "
                 f"{'-> ' + r.staged if r.staged else ''}"
@@ -1379,9 +1727,9 @@ class TierRun:
             f"(the map lives HERE, never inside staged/)"
         )
 
-        # Contemplators the safety wall bound before their cycle budget ran
-        # out. Listed at the moment of the finish so it lands in batch.log,
-        # rather than being discovered weeks later from a YAML comment.
+        # Contemplators that ended before their cycle budget ran out. Listed
+        # at the moment of the finish so it lands in batch.log, rather than
+        # being discovered weeks later from a YAML comment.
         short = [
             r
             for r in self.results
@@ -1400,10 +1748,9 @@ class TierRun:
 
         remaining = getattr(self, "_remaining", [])
         if paused:
-            left = int((parse_duration(self.wall) - paused["consumed_s"]) / 60)
             self.log(
                 f"\nPAUSED on {paused['config']} after "
-                f"{int(paused['consumed_s']/60)}min ({left}min of backstop left)"
+                f"{int(paused['consumed_s']/60)}min (its clock resumes there)"
             )
             self.log(f"queue: {', '.join(remaining) or '(none)'}")
             self.log("resume with:  ouroboros.py tier resume")
