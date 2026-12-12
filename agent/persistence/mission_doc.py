@@ -36,7 +36,7 @@ Field census → container routing (mirrors MissionState):
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -209,22 +209,3 @@ class LoroMissionDoc:
 
     def export_snapshot(self) -> bytes:
         return bytes(self._doc.export(self._loro.ExportMode.Snapshot()))
-
-    @property
-    def version(self) -> Any:
-        """Opaque version vector for export_updates(since=...)."""
-        return self._doc.oplog_vv
-
-    def export_updates(self, since: Any = None) -> bytes:
-        """Incremental updates since a version — the multi-process /
-        multi-machine exchange primitive (carried over a socket, the
-        events mailbox, git, or a USB stick; import on the other side)."""
-        vv = since if since is not None else self._loro.VersionVector()
-        return bytes(self._doc.export(self._loro.ExportMode.Updates(from_=vv)))
-
-    def import_updates(self, blob: bytes) -> None:
-        self._doc.import_(blob)
-
-    @property
-    def peer_id(self) -> int:
-        return self._doc.peer_id

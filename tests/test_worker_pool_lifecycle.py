@@ -1,7 +1,8 @@
 """The pool's lifecycle around a mission run.
 
 The pool is opt-in by flow set: a mission on a set outside POOLED_FLOW_SETS
-gets no pool, no capacity feed, and no behavioural change whatsoever.
+gets no pool, no capacity feed, and no behavioural change whatsoever. A
+pooled mission runs its fleet block's lanes and does not start without one.
 """
 
 from __future__ import annotations
@@ -9,14 +10,17 @@ from __future__ import annotations
 
 import pytest
 
+from agent.scheduler.fleet import FleetError, derive_fleet
 from agent.scheduler.lifecycle import POOLED_FLOW_SETS, worker_pool_for
 
 
 class _Fx:
-    """Minimal effects: a flow set, and a record of what got started."""
+    """Minimal effects: a flow set, its fleet block (derived from no routes
+    and no env knobs), and a record of what got started."""
 
-    def __init__(self, flow_set):
+    def __init__(self, flow_set, fleet=None):
         self._flow_set = flow_set
+        self._fleet = derive_fleet({}, {}) if fleet is None else fleet
         self.capacity_started = False
         self.capacity_stopped = False
         self.working_directory = "/tmp/wd"
@@ -102,6 +106,17 @@ async def test_a_pooled_mission_starts_lanes_and_stops_them_cleanly():
         assert pool.inputs["working_directory"] == "/tmp/wd"
     assert pool.stopping, "the pool must be stopped on the way out"
     assert fx.capacity_stopped
+
+
+@pytest.mark.asyncio
+async def test_a_pooled_mission_without_a_fleet_block_does_not_start():
+    """Its lanes are the fleet's: without a block the mission stops with a
+    message naming what to add, before any feed opens."""
+    fx = _Fx("scraper_v3", fleet={})
+    with pytest.raises(FleetError, match="no fleet block.*tools/fleet.py"):
+        async with worker_pool_for(fx, flows_dir="flows"):
+            pass
+    assert not fx.capacity_started
 
 
 @pytest.mark.asyncio

@@ -2,13 +2,12 @@
 
 WHY A CONTEXTVAR AND NOT AN ARGUMENT. A lane's work runs as a FLOW, through
 `execute_flow`, and threading a scheduler object down to an action would put
-the dispatcher into every action signature it passes. The two alternatives
-were worse: `_build_step_input` filters the accumulator to declared keys plus
-`_AMBIENT_CONTEXT_KEYS`, so an undeclared extra input never reaches
-`step_input.context`; and declaring one in the `.cue` changes the flow hash
-pinned by `tests/test_scraper_v1_frozen.py`. A ContextVar set inside the
-lane's task is inherited by everything that task awaits and by nothing else,
-which is exactly the isolation four concurrent lanes need.
+the dispatcher into every action signature it passes. And
+`_build_step_input` filters the accumulator to declared keys plus
+`agent.models.AMBIENT_CONTEXT_KEYS`, so an undeclared extra input never
+reaches `step_input.context`. A ContextVar set inside the lane's task is
+inherited by everything that task awaits and by nothing else, which is
+exactly the isolation four concurrent lanes need.
 
 WHY IT CARRIES `resize`. A lane is admitted against whatever was free and
 claims all of it, because the alternative is a fixed estimate that is wrong

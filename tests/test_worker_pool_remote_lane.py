@@ -13,25 +13,40 @@ inference call without the action knowing.
 
 from __future__ import annotations
 
+import os
+
 from agent.effects.child import ChildEffects
-from agent.scheduler.worker_pool import DEFAULT_LANE_MAX_INFLIGHT, lanes_for_scraper
+from agent.scheduler import fleet as F
 
 #: the route the curate_r lanes need (2026-10-08: built only when routed)
 ROUTED = {"curate_remote": {"endpoint": "http://mac:8008/graphql", "model": "m"}}
 
 
+def _plan(domains=None):
+    """The plan of a fleet derived from this environment and these routes."""
+    fleet = F.derive_fleet(dict(os.environ), domains or {})
+    return F.desired_lanes(fleet, local_endpoint="http://localhost:8008/graphql")
+
+
+def lanes_for(domains=None):
+    """The lanes that plan runs, minus OUROBOROS_DISABLE_LANES."""
+    off = F.disabled_lanes()
+    return [
+        ln for ln in _plan(domains).lanes if not F.lane_disabled(ln.name, ln.flow, off)
+    ]
+
+
 def _lanes():
-    return {ln.name: ln for ln in lanes_for_scraper(ROUTED)}
+    return {ln.name: ln for ln in lanes_for(ROUTED)}
 
 
 def test_no_route_builds_no_remote_curate_lane():
     """Without the route _get_inference falls back to the LOCAL server while
     the lane skips local admission: unrouted curate_r lanes were four
     unadmitted lanes on local muse."""
-    assert not [ln for ln in lanes_for_scraper() if ln.name.startswith("curate_r")]
-    assert not [
-        ln for ln in lanes_for_scraper({"ocr": {}}) if ln.name.startswith("curate_r")
-    ]
+    assert not [ln for ln in lanes_for() if ln.name.startswith("curate_r")]
+    ocr_only = {"ocr": {"endpoint": "http://box:8008/graphql"}}
+    assert not [ln for ln in lanes_for(ocr_only) if ln.name.startswith("curate_r")]
 
 
 def test_remote_curate_lanes_exist_and_are_additive():
@@ -55,11 +70,11 @@ def test_a_remote_lane_draws_NO_local_capacity():
 
 
 def test_remote_lanes_are_capped_by_their_own_resource():
-    lanes = _lanes()
-    remote = [ln for ln in lanes.values() if ln.name.startswith("curate_r")]
+    plan = _plan(ROUTED)
+    remote = [ln for ln in plan.lanes if ln.name.startswith("curate_r")]
     res = {ln.resource for ln in remote}
     assert len(res) == 1
-    assert res.pop() in DEFAULT_LANE_MAX_INFLIGHT, "remote resource has no inflight cap"
+    assert res.pop() in plan.caps, "remote resource has no inflight cap"
 
 
 def test_local_curate_lanes_stay_local():
@@ -149,7 +164,7 @@ def test_a_remote_lane_is_never_gated_by_the_local_capacity_model(monkeypatch):
     remote = Lane(
         name="curate_r1",
         flow="curate_drain",
-        resource="remote_text_seat",
+        resource="text@mac",
         est_kv=0,
         seats=0,
         domain="curate_remote",
@@ -162,7 +177,7 @@ def test_a_remote_lane_is_never_gated_by_the_local_capacity_model(monkeypatch):
         lanes=[remote, local],
         capacity_model=_Refuses(),
         flow_registry={},
-        max_inflight={"remote_text_seat": 4, "text_seat": 7},
+        max_inflight={"text@mac": 4, "text_seat": 7},
     )
     ran = []
 
@@ -178,38 +193,20 @@ def test_a_remote_lane_is_never_gated_by_the_local_capacity_model(monkeypatch):
     assert ran == ["curate_r1"]
 
 
-def test_every_remote_lane_may_dispatch():
-    """A lane that can never run is dead weight: the cap must admit as many
-    remote lanes as exist. (Aggregate throughput is flat in concurrency on a
-    prefill-saturated engine -- corrected bench, 2026-09-01 -- so extra
-    concurrency costs nothing and covers booking/gate gaps.)"""
-    lanes = _lanes()
-    remote = [ln for ln in lanes.values() if ln.name.startswith("curate_r")]
-    assert DEFAULT_LANE_MAX_INFLIGHT[remote[0].resource] >= len(remote)
-
-
 def test_remote_lane_count_follows_the_environment(monkeypatch):
     """The remote engine's seat count is invisible to the pool: muse's swarm
     serves many streams, qwen3-next's 256k config serves ONE. Four lanes on a
     single seat refuse three rounds in four and book them idle."""
     monkeypatch.delenv("OUROBOROS_REMOTE_CURATE_LANES", raising=False)
-    assert (
-        len([ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")])
-        == 4
-    )
+    assert len([ln for ln in lanes_for(ROUTED) if ln.name.startswith("curate_r")]) == 4
     monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "1")
-    remote = [ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")]
+    remote = [ln for ln in lanes_for(ROUTED) if ln.name.startswith("curate_r")]
     assert [ln.name for ln in remote] == ["curate_r1"]
     assert remote[0].domain == "curate_remote" and remote[0].est_kv == 0
     monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "0")
-    assert not [
-        ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")
-    ]
+    assert not [ln for ln in lanes_for(ROUTED) if ln.name.startswith("curate_r")]
     monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "junk")
-    assert (
-        len([ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")])
-        == 4
-    )
+    assert len([ln for ln in lanes_for(ROUTED) if ln.name.startswith("curate_r")]) == 4
 
 
 def test_disable_lanes_env_removes_named_lanes_only(monkeypatch):
@@ -220,17 +217,17 @@ def test_disable_lanes_env_removes_named_lanes_only(monkeypatch):
     hold it off was editing code. Everything else must be untouched.
     """
     monkeypatch.delenv("OUROBOROS_DISABLE_LANES", raising=False)
-    before = {ln.name for ln in lanes_for_scraper()}
+    before = {ln.name for ln in lanes_for()}
     assert "ocr" in before
 
     monkeypatch.setenv("OUROBOROS_DISABLE_LANES", "ocr")
-    after = {ln.name for ln in lanes_for_scraper()}
+    after = {ln.name for ln in lanes_for()}
     assert "ocr" not in after
     assert after == before - {"ocr"}
 
 
 def test_disable_lanes_env_tolerates_spaces_and_unknown_names(monkeypatch):
     monkeypatch.setenv("OUROBOROS_DISABLE_LANES", " ocr , not_a_lane ,")
-    names = {ln.name for ln in lanes_for_scraper()}
+    names = {ln.name for ln in lanes_for()}
     assert "ocr" not in names
     assert "figtext" in names and "curate" in names

@@ -347,16 +347,13 @@ class MockEffects:
             result,
         )
 
-        from agent.trace import CommandRun, _truncate_preview, get_step_context
+        from agent.trace import CommandRun, _truncate_preview, step_fields
 
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 CommandRun(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     command=cmd_str,
                     return_code=result.return_code,
                     timed_out=getattr(result, "timed_out", False),
@@ -485,24 +482,18 @@ class MockEffects:
     async def start_inference_session(
         self,
         config: dict | None = None,
-        static_prefix: str | None = None,
-        flow_key: str | None = None,
         from_snapshot: str | None = None,
         domain: str = "",
     ) -> str:
         """Start a mock session — returns a sequential session ID.
 
-        Accepts (and records) the optional ``static_prefix``/``flow_key``
-        cross-session-cache opt-in for test parity with LocalEffects; mock
-        behavior is unchanged. ``from_snapshot`` seeds the new session's
-        turn list from the snapshot's (deterministic fork parity) and
-        raises KeyError on unknown keys like the server does.
+        ``from_snapshot`` seeds the new session's turn list from the
+        snapshot's (deterministic fork parity) and raises KeyError on
+        unknown keys like the server does.
 
         Emits :class:`SessionStart` when inside a step context for test
         parity with LocalEffects.
         """
-        self._last_session_flow_key = flow_key
-        self._last_session_static_prefix = static_prefix
         self._last_session_domain = domain
         # Ensure instance-level state
         if not hasattr(self, "_mock_sessions"):
@@ -527,16 +518,13 @@ class MockEffects:
             session_id,
         )
 
-        from agent.trace import SessionStart, get_step_context
+        from agent.trace import SessionStart, step_fields
 
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 SessionStart(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     session_id=session_id,
                     config=dict(config) if config else {},
                     from_snapshot=from_snapshot or "",
@@ -621,16 +609,13 @@ class MockEffects:
             self._mock_active_sessions.discard(session_id)
         self._record("end_inference_session", {"session_id": session_id}, found)
 
-        from agent.trace import SessionEnd, get_step_context
+        from agent.trace import SessionEnd, step_fields
 
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 SessionEnd(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     session_id=session_id,
                     success=found,
                 )
@@ -665,16 +650,13 @@ class MockEffects:
         }
         self._record("session_snapshot", {"session_id": session_id, "key": key}, info)
 
-        from agent.trace import SessionSnapshot, get_step_context
+        from agent.trace import SessionSnapshot, step_fields
 
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 SessionSnapshot(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     session_id=session_id,
                     key=key,
                     tokens=info["tokens"],
@@ -743,9 +725,11 @@ class MockEffects:
         self._record("push_event", {"type": getattr(event, "type", "?")}, True)
         return True
 
-    async def clear_events(self) -> bool:
-        self._state["events"] = []
-        self._record("clear_events", {}, True)
+    async def ack_events(self, ids) -> bool:
+        ids = set(ids)
+        events = self._state.get("events", [])
+        self._state["events"] = [e for e in events if getattr(e, "id", None) not in ids]
+        self._record("ack_events", {"n": len(ids)}, True)
         return True
 
     async def archive_overflow(self, mission: Any) -> None:
@@ -787,17 +771,14 @@ class MockEffects:
             NotePushed,
             _NOTE_PREVIEW_CHARS,
             _truncate_preview,
-            get_step_context,
+            step_fields,
         )
 
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 NotePushed(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     category=category,
                     tags=list(tags or []),
                     source_flow=source_flow,
@@ -905,10 +886,10 @@ class MockEffects:
 
             self._record("mcp_call_tool", {"tool": tool_name, **args}, result)
 
-        from agent.trace import McpToolCall, _truncate_preview, get_step_context
+        from agent.trace import McpToolCall, _truncate_preview, step_fields
 
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             connections = self._state.get("mcp_connections", {})
             entry = connections.get(connection_id, {})
             server_name = entry.get("server_name") if isinstance(entry, dict) else ""
@@ -916,10 +897,7 @@ class MockEffects:
                 server_name = connection_id
             await self.emit_trace(
                 McpToolCall(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     server=server_name,
                     tool=tool_name,
                     arg_keys=list(args.keys()),

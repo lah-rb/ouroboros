@@ -12,8 +12,7 @@ from __future__ import annotations
 import fnmatch
 
 # Directory NAMES pruned wherever they appear in the tree. Entries may be
-# fnmatch patterns (``*.egg-info`` — the old literal entry in
-# LocalEffects._EXCLUDE_DIRS could never match anything).
+# fnmatch patterns (``*.egg-info``).
 EXCLUDED_DIR_PATTERNS: tuple[str, ...] = (
     ".venv",
     "venv",

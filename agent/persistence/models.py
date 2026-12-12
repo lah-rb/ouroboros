@@ -10,11 +10,34 @@ Every persisted JSON file includes schema_version for future migrations.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, field_validator
+
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
+
+#: How much of each turn the history store records (agent/history/store.py):
+#: the full content, metrics with the content blanked, or nothing.
+HistoryMode = Literal["full", "metrics", "off"]
+HISTORY_MODES: tuple[str, ...] = get_args(HistoryMode)
+
+
+def _llm_str(v: Any) -> str:
+    """A model-written value for a string field as a string: None -> "", a
+    list joined with ", ", a mapping as JSON, anything else str()."""
+    if v is None:
+        return ""
+    if isinstance(v, list):
+        return ", ".join(str(x) for x in v) if v else ""
+    if isinstance(v, dict):
+        try:
+            return json.dumps(v, default=str)
+        except Exception:
+            return str(v)
+    return str(v)
 
 
 def _now_iso() -> str:
@@ -56,7 +79,7 @@ class MissionConfig(BaseModel):
     effects_profile: Literal["local", "git_managed", "dry_run"] = "local"
     escalation_budget_usd: float | None = None
     escalation_tokens_used: int = 0
-    llmvp_endpoint: str = "http://localhost:8008/graphql"
+    llmvp_endpoint: str = DEFAULT_LLMVP_ENDPOINT
     # Per-domain inference routing, e.g.
     #   {"curate_remote": {"endpoint": "http://10.0.0.9:8008/graphql",
     #                      "model": "muse-glimmer-30b-swarm"},
@@ -68,9 +91,9 @@ class MissionConfig(BaseModel):
     # built as a remote lane and the OCR tool is handed that url + model.
     llmvp_domains: dict = Field(default_factory=dict)
     # The FLEET (agent/scheduler/fleet.py): which drains run on which hosts,
-    # {"hosts": {...}, "lanes": {drain: {host: n}}}. Empty = the legacy lane
-    # builders (env knobs + llmvp_domains), byte for byte as before; present =
-    # the single source of the lane set. Written by tools/fleet.py.
+    # {"hosts": {...}, "lanes": {drain: {host: n}}}: the single source of the
+    # lane set. Empty = no lanes (a pooled mission does not start without it).
+    # Written by tools/fleet.py.
     fleet: dict = Field(default_factory=dict)
     # `synth` flow-set knobs (see MissionYAMLConfig.synth); {} = defaults.
     synth: dict = Field(default_factory=dict)
@@ -131,7 +154,7 @@ class MissionConfig(BaseModel):
     # the 2026-09-22/23 APEX runs could only be reconstructed by cross-
     # matching a server-global log by timestamp because capture was opt-in
     # and nobody had opted in.
-    history: Literal["full", "metrics", "off"] = "full"
+    history: HistoryMode = "full"
     # Extra directory names / fnmatch patterns the workspace snapshotter
     # prunes, on top of agent/history/excludes.py (large generated trees a
     # particular project keeps in-tree).
@@ -510,7 +533,7 @@ class GoalRecord(BaseModel):
     search_findings_source: str = ""
     # Repair test loop (Phase B.5): for a repair-profile functional goal, the
     # repo's OWN failing tests are the goal's ground truth. Derived once
-    # (action_derive_repair_tests): {command, test_files, failing_nodes,
+    # (pipeline_actions.derive_repair_tests): {command, test_files, failing_nodes,
     # collect_ok, derived}. command is the pytest invocation dispatched
     # deterministically (interact run_command); failing_nodes seed the diagnose
     # "how the code is called" section; collect_ok is the collection-floor
@@ -738,8 +761,8 @@ class DataShapeContract(BaseModel):
     # A literal MINIMAL VALID INSTANCE of the file (one element per list,
     # every key at every nesting level). Prose structure descriptions go
     # vague exactly where bugs live — nested keys, list-vs-dict choices,
-    # internal references — so the exemplar is the checkable contract:
-    # validate_data_shapes diffs the real file against it path by path.
+    # internal references — so the exemplar is the checkable contract the
+    # data file is written and checked against.
     example: str = ""
     # The design phase's CREATIVE CANON for this file — the hot-temp content
     # brief (entity names, places, relationships) generated in
@@ -758,23 +781,9 @@ class DataShapeContract(BaseModel):
     )
     @classmethod
     def _coerce_to_str(cls, v: Any) -> str:
-        """Coerce non-string values to strings.
-
-        The architecture LLM sometimes returns lists, dicts, or nested
-        structures for fields that should be simple strings.
-        """
-        if v is None:
-            return ""
-        if isinstance(v, list):
-            return ", ".join(str(x) for x in v) if v else ""
-        if isinstance(v, dict):
-            import json as _json
-
-            try:
-                return _json.dumps(v, default=str)
-            except Exception:
-                return str(v)
-        return str(v)
+        """The architecture LLM sometimes returns lists, dicts, or nested
+        structures for fields that should be simple strings."""
+        return _llm_str(v)
 
     @classmethod
     def from_llm_dict(cls, d: dict) -> "DataShapeContract":
@@ -788,10 +797,8 @@ class DataShapeContract(BaseModel):
         if isinstance(example, (dict, list)):
             # The model emitted the exemplar as structured data rather
             # than a literal snippet — serialize it; YAML parses JSON.
-            import json as _json
-
             try:
-                example = _json.dumps(example, indent=2, default=str)
+                example = json.dumps(example, indent=2, default=str)
             except Exception:
                 example = str(example)
         return cls(
@@ -831,18 +838,7 @@ class StateShapeContract(BaseModel):
     @field_validator("name", "owner", "consumed_by", "structure", mode="before")
     @classmethod
     def _coerce_to_str(cls, v: Any) -> str:
-        if v is None:
-            return ""
-        if isinstance(v, list):
-            return ", ".join(str(x) for x in v) if v else ""
-        if isinstance(v, dict):
-            import json as _json
-
-            try:
-                return _json.dumps(v, default=str)
-            except Exception:
-                return str(v)
-        return str(v)
+        return _llm_str(v)
 
     @classmethod
     def from_llm_dict(cls, d: dict) -> "StateShapeContract":

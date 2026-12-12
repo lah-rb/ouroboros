@@ -3,7 +3,7 @@
 # Heavyweight, GPU-adjacent dependencies (PaddlePaddle, MLX) that must
 # NEVER enter the main ouroboros venv. The agent invokes extract_batch.py
 # through this package's own venv (tools/pdf_extract/.venv) via
-# run_command — see dev/setup_pdf_tools.sh for provisioning and
+# run_command — see tools/setup_pdf_tools.sh for provisioning and
 # agent/actions/extraction_actions.py for the caller.
 #
 # Engine choice (live bake-off, June 2026): PaddleOCR-VL-1.6 with the

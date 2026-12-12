@@ -15,7 +15,9 @@ import re
 import sys
 
 from agent import languages
+from agent.actions.check_result import check_line, check_result
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +192,7 @@ async def _baseline(
         # (0.1 x deadline = ~100s) — a longer exec straddling the deadline gets
         # its container torn down mid-flight (the b5c 404 teardown race).
         base = await effects.run_command(["/bin/sh", "-c", command], timeout=90)
-        out = (getattr(base, "stdout", "") or "") + (getattr(base, "stderr", "") or "")
+        out = command_output(base)
         failing_nodes, collect_ok = _parse_pytest_output(out)
     except Exception as e:  # noqa: BLE001 — baseline is best-effort
         logger.warning("repair-tests: baseline run failed (%s)", e)
@@ -795,21 +797,18 @@ async def action_run_validation_checks_from_env(
                     "R", (), {"stdout": "", "stderr": str(e), "return_code": 1}
                 )()
                 passed = False
-            results.append(
-                {
-                    "name": f"smoke_boot: {smoke_cmd}",
-                    "passed": passed,
-                    "tier": "smoke",
-                    "required": True,
-                    "stdout": (getattr(smoke, "stdout", "")),
-                    "stderr": (getattr(smoke, "stderr", "")),
-                }
+            row = check_result(
+                f"smoke_boot: {smoke_cmd}",
+                "",
+                passed,
+                stdout=getattr(smoke, "stdout", ""),
+                stderr=getattr(smoke, "stderr", ""),
+                tier="smoke",
             )
+            results.append(row)
             if not passed:
                 smoke_failed = True
-                output_lines.append(f"[FAIL] smoke_boot: {smoke_cmd}")
-                if getattr(smoke, "stderr", ""):
-                    output_lines.append(f"  stderr: {(smoke.stderr)}")
+                output_lines.append(check_line(row))
                 output_lines.append(
                     "  The program no longer starts after this edit — the edit "
                     "must be corrected."
@@ -870,33 +869,15 @@ async def action_run_validation_checks_from_env(
 
 
 def _parse_data_file(ext: str, content: str) -> tuple[bool, str]:
-    """Return (parses_ok, detail) — parse-only validity for one data file.
+    """Return (parses_ok, detail) — parse-only validity for one data file
+    (agent.data_trace.parse_data); an unrecognized extension passes with a
+    note."""
+    from agent.data_trace import DATA_EXTS, parse_data
 
-    JSON/TOML use the stdlib; YAML needs PyYAML, and if it's not importable we
-    degrade gracefully (pass with a note) rather than false-fail a project that
-    doesn't ship a YAML parser.
-    """
-    try:
-        if ext == "json":
-            json.loads(content)
-            return True, ""
-        if ext == "toml":
-            try:
-                import tomllib
-            except ModuleNotFoundError:  # <3.11 — can't validate; don't false-fail
-                return True, "tomllib unavailable — parse check skipped"
-            tomllib.loads(content)
-            return True, ""
-        if ext in ("yaml", "yml"):
-            try:
-                import yaml
-            except ImportError:  # PyYAML not installed — degrade gracefully
-                return True, "PyYAML unavailable — parse check skipped"
-            yaml.safe_load(content)
-            return True, ""
-    except Exception as e:  # noqa: BLE001 - any parse error → malformed file
-        return False, f"{type(e).__name__}: {e}"
-    return True, f"unrecognized data ext '{ext}' — skipped"
+    if ext not in DATA_EXTS:
+        return True, f"unrecognized data ext '{ext}' — skipped"
+    _, err = parse_data(ext, content)
+    return not err, err
 
 
 async def action_check_data_file(step_input: StepInput) -> StepOutput:
@@ -928,18 +909,11 @@ async def action_check_data_file(step_input: StepInput) -> StepOutput:
         else:
             ok, detail = _parse_data_file(ext, content)
 
-    check = {
-        "name": f"syntax: {target}",
-        "passed": ok,
-        "tier": "syntax",
-        "required": True,
-        "stdout": "",
-        "stderr": "" if ok else detail,
-    }
+    check = check_result(
+        f"syntax: {target}", "", ok, stderr="" if ok else detail, tier="syntax"
+    )
     status = "PASS" if ok else "FAIL"
-    validation_output = f"[{status}] {check['name']}"
-    if not ok and detail:
-        validation_output += f"\n  stderr: {detail}"
+    validation_output = check_line(check)
     return StepOutput(
         result={
             "all_passing": ok,
@@ -2304,9 +2278,7 @@ async def _run_authored_checks(effects, checks: list[dict]) -> dict:
             lines.append(f"$ {command}\n(could not be run: {e})")
             continue
         rc = getattr(res, "return_code", 1)
-        out = (
-            (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
-        ).strip()
+        out = command_output(res).strip()
         if rc != 0:
             passed = False
         lines.append(f"$ {command}\nexit {rc}\n{out}".rstrip())

@@ -1,28 +1,21 @@
 #!/usr/bin/env python3
-"""The mission's fleet block: preview, derive, diff, write, remove.
+"""The mission's fleet block: preview, derive, write, balance.
 
-The fleet (agent/scheduler/fleet.py) assigns any drain to any inference host.
-This tool moves a mission between the legacy lane builders and fleet mode
-without a lane changing under it:
+The fleet (agent/scheduler/fleet.py) assigns any drain to any inference host,
+and a mission runs only the lanes its fleet block (config.fleet) assigns:
 
     python tools/fleet.py plan                 # the lanes the mission would start
-    python tools/fleet.py derive --union       # the full intent, every profile x Mac role
-    python tools/fleet.py diff                 # legacy vs fleet lanes now (exit 1 on a delta)
-    python tools/fleet.py write --union        # switch to fleet mode (mission STOPPED)
+    python tools/fleet.py derive               # a block for a mission that has none
+    python tools/fleet.py write --union        # write that derived block (mission STOPPED)
     python tools/fleet.py write --file F.json  # write an edited fleet (mission STOPPED)
-    python tools/fleet.py remove               # back to the legacy builders (STOPPED)
     python tools/fleet.py balance [--profile P] [--json]
                                                # what the makespan balancer would do now
                                                # (queues, rates, lanes now vs best plan)
 
-THE UNION. Legacy roles came from env knobs that changed with each host's
-loaded model (transition_3060 PROFILES, mac_role_env). A fleet holds the
-INTENT for every model at once -- ocr x2, repack x1 and translate x1 on the
-box; curate, translate and table triage on the Mac -- and the host's loaded
-model decides which run (its catalog `drains`). `derive --union` takes the
-largest count each (drain, host) gets in any profile and Mac role, with the
-hosts' models as loaded now; `diff` then checks that against the legacy set.
-A transition in fleet mode only records the loaded models (sync_fleet_models).
+`derive` builds the block from the mission's llmvp_domains, the lane-count env
+knobs in this shell (agent/scheduler/fleet.py derive_fleet) and the hosts'
+models as loaded now. A transition only records the loaded models
+(transition_3060.sync_fleet_models).
 """
 
 from __future__ import annotations
@@ -38,18 +31,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
 import tools.transition_3060 as T  # noqa: E402
+from agent.fsio import atomic_write_json  # noqa: E402
+from agent.paths import DEFAULT_LLMVP_ENDPOINT  # noqa: E402
+from agent.persistence.manager import mission_path  # noqa: E402
 from agent.scheduler import fleet as F  # noqa: E402
-
-MAC_ROLES = (
-    "qwen3-next-80b-a3-batched",
-    "qwen3-next-80b-a3",
-    "muse-glimmer-30b-mac",
-    None,
-)
-
-
-def mission_path(workdir: str) -> str:
-    return os.path.join(workdir, ".agent", "mission.json")
 
 
 def load(workdir: str) -> dict:
@@ -57,149 +42,69 @@ def load(workdir: str) -> dict:
         return json.load(fh)
 
 
-def start_env(profile: str, mac_model: str | None) -> dict:
-    """The env transition_3060.start_mission would start the mission with."""
-    env = {
-        **os.environ,
-        **T.COMMON_ENV,
-        **T.PROFILES[profile]["env"],
-        **T.mac_role_env_for(mac_model),
-    }
-    for k in ("OUROBOROS_DISABLE_LANES", "OUROBOROS_OCR_LANES"):
-        if k not in T.PROFILES[profile]["env"]:
-            env.pop(k, None)
-    off = {x for x in env.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}
-    env["OUROBOROS_DISABLE_LANES"] = ",".join(sorted(off | set(T.STANDING_OFF)))
-    return env
+def host_endpoint(workdir: str, host: str, default: str = "") -> str:
+    """The GraphQL endpoint the mission's fleet block gives `host`
+    (config.fleet.hosts.<host>.endpoint), else `default`."""
+    try:
+        hosts = ((load(workdir).get("config") or {}).get("fleet") or {}).get("hosts")
+    except (OSError, ValueError):
+        return default
+    return str(((hosts or {}).get(host) or {}).get("endpoint") or default)
 
 
-def role_domains(domains: dict, mac_model: str | None) -> dict:
-    """llmvp_domains as a transition leaves them for this Mac role."""
-    d = {k: dict(v) for k, v in (domains or {}).items()}
-    if mac_model and "curate_remote" in d:
-        d["curate_remote"]["model"] = mac_model
-        d["curate_remote"]["seat_tokens"] = (
-            T.MAC_REVIEW_SEAT if mac_model == T.MAC_REVIEW_MODEL else T.MAC_MUSE_SEAT
-        )
-    return d
-
-
-def live_models() -> dict:
+def live_models(workdir: str) -> dict:
+    """{host: the model it has loaded now, or None if it does not answer}."""
     out = {}
-    for host, ep in (("mac", T.MAC), ("box", T.BOX)):
+    for host, default in (("mac", T.MAC), ("box", T.BOX)):
         try:
-            out[host] = T.box_active(ep)
+            out[host] = T.box_active(host_endpoint(workdir, host, default))
         except Exception:  # noqa: BLE001
             out[host] = None
     return out
 
 
-def union_fleet(domains: dict, models: dict) -> dict:
-    """Every (drain, host) at the largest count any profile x Mac role gives
-    it; hosts carry the catalog (policy drains) and the models loaded now."""
-    lanes: dict[str, dict[str, int]] = {}
-    hosts: dict = {}
-    for profile in T.PROFILES:
-        for mac in MAC_ROLES:
-            env = start_env(profile, mac)
-            f = F.derive_fleet(env, role_domains(domains, mac))
-            for drain, per in f["lanes"].items():
-                for host, n in per.items():
-                    lanes.setdefault(drain, {})[host] = max(
-                        n, lanes.get(drain, {}).get(host, 0)
-                    )
-            for name, h in f["hosts"].items():
-                if name not in hosts:
-                    hosts[name] = h
-                else:  # merge catalogs (derive may have widened a model's drains)
-                    for m, spec in (h.get("models") or {}).items():
-                        cur = (
-                            hosts[name]
-                            .setdefault("models", {})
-                            .setdefault(m, dict(spec))
-                        )
-                        cur["drains"] = sorted(
-                            set(cur.get("drains") or []) | set(spec.get("drains") or [])
-                        )
+def derived_fleet(domains: dict, models: dict) -> dict:
+    """A fleet block for a mission that has none: derive_fleet over this
+    shell's lane-count knobs and the mission's llmvp_domains, with each host's
+    model as loaded now."""
+    fleet = F.derive_fleet(dict(os.environ), domains)
     for host, model in models.items():
-        if model and host in hosts:
-            hosts[host]["model"] = model
-    return {"hosts": hosts, "lanes": lanes}
+        if model and host in fleet["hosts"]:
+            fleet["hosts"][host]["model"] = model
+    return fleet
 
 
-def _lanes_now(profile: str, domains: dict, mac_model: str | None):
-    from agent.scheduler.worker_pool import lanes_for_scraper
+def edit_mission_config(workdir: str, mutate) -> str | None:
+    """Edit mission.json while the mission is STOPPED.
 
-    env = start_env(profile, mac_model)
-    saved = {k: v for k, v in os.environ.items() if k.startswith("OUROBOROS_")}
-    for k in saved:
-        del os.environ[k]
-    os.environ.update({k: v for k, v in env.items() if k.startswith("OUROBOROS_")})
-    try:
-        return lanes_for_scraper(role_domains(domains, mac_model))
-    finally:
-        for k in [k for k in os.environ if k.startswith("OUROBOROS_")]:
-            del os.environ[k]
-        os.environ.update(saved)
-
-
-def _shape(ln) -> tuple:
-    return (
-        ln.name,
-        ln.flow,
-        ln.est_kv,
-        ln.seats,
-        ln.dynamic_kv,
-        ln.idle_backoff_s,
-        ln.domain,
-    )
-
-
-def diff(
-    fleet: dict, profile: str, domains: dict, mac_model: str | None, endpoint: str
-) -> list[str]:
-    legacy = _lanes_now(profile, domains, mac_model)
-    plan = F.desired_lanes(fleet, local_endpoint=endpoint)
-    off = {
-        x
-        for x in start_env(profile, mac_model)
-        .get("OUROBOROS_DISABLE_LANES", "")
-        .split(",")
-        if x
-    }
-    fl = [
-        ln
-        for ln in plan.lanes
-        if ln.name not in off and not ("ocr" in off and ln.flow == "ocr_drain")
-    ]
-    a, b = set(map(_shape, legacy)), set(map(_shape, fl))
-    return [f"- legacy only: {x}" for x in sorted(a - b)] + [
-        f"+ fleet only:  {x}" for x in sorted(b - a)
-    ]
-
-
-def _write(workdir: str, fleet: dict | None) -> None:
+    `mutate(m)` changes the loaded document in place and returns what it did,
+    or None to leave the file as it is. Refuses while the mission runs; keeps a
+    .bak-<stamp> copy and replaces the file atomically. Returns the
+    description with the backup's name, or None when nothing was written.
+    """
     if T.loop_pids():
         raise SystemExit("the mission is running; stop it before editing mission.json")
     path = mission_path(workdir)
     m = load(workdir)
-    cfg = m.setdefault("config", {})
-    if fleet is None:
-        cfg.pop("fleet", None)
-    else:
-        errs = F.validate(fleet)
-        if errs:
-            raise SystemExit("invalid fleet: " + "; ".join(errs))
-        cfg["fleet"] = fleet
+    what = mutate(m)
+    if what is None:
+        return None
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     shutil.copy2(path, f"{path}.bak-{stamp}")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(m, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
-    print(
-        f"{'removed' if fleet is None else 'wrote'} config.fleet; backup {os.path.basename(path)}.bak-{stamp}"
-    )
+    atomic_write_json(path, m, indent=1, ensure_ascii=False)
+    return f"{what}; backup {os.path.basename(path)}.bak-{stamp}"
+
+
+def _write(workdir: str, fleet: dict) -> None:
+    errs = F.validate(fleet)
+    if errs:
+        raise SystemExit("invalid fleet: " + "; ".join(errs))
+
+    def mutate(m: dict) -> str:
+        m.setdefault("config", {})["fleet"] = fleet
+        return "wrote config.fleet"
+
+    print(edit_mission_config(workdir, mutate))
 
 
 def balance(
@@ -226,7 +131,6 @@ def balance(
         explain,
         measure_queues,
     )
-    from agent.scheduler.worker_pool import _disabled_lanes
 
     if not fleet:
         print("no fleet block: nothing to balance")
@@ -242,7 +146,7 @@ def balance(
         fleet,
         raw,
         rates,
-        disabled=set(_disabled_lanes()),
+        disabled=F.disabled_lanes(),
         profile=profile,
         simulate_ocr=simulate,
         intake=intake,
@@ -309,16 +213,11 @@ def main() -> int:
     ap.add_argument("--workdir", default=T.WORKDIR)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("plan")
-    d = sub.add_parser("derive")
-    d.add_argument("--union", action="store_true")
-    d.add_argument("--profile", default="repack", choices=sorted(T.PROFILES))
-    df = sub.add_parser("diff")
-    df.add_argument("--profile", default="repack", choices=sorted(T.PROFILES))
+    sub.add_parser("derive")
     w = sub.add_parser("write")
     g = w.add_mutually_exclusive_group(required=True)
-    g.add_argument("--union", action="store_true")
+    g.add_argument("--union", action="store_true", help="the block `derive` prints")
     g.add_argument("--file")
-    sub.add_parser("remove")
     b = sub.add_parser("balance")
     b.add_argument("--profile", default="", help="override the fleet's profile")
     b.add_argument("--json", action="store_true", help="the whole decision row")
@@ -340,12 +239,12 @@ def main() -> int:
     m = load(a.workdir)
     cfg = m.get("config") or {}
     domains = cfg.get("llmvp_domains") or {}
-    endpoint = cfg.get("llmvp_endpoint") or "http://localhost:8008/graphql"
+    endpoint = cfg.get("llmvp_endpoint") or DEFAULT_LLMVP_ENDPOINT
     if a.cmd == "plan":
         fleet = cfg.get("fleet") or {}
         if not fleet:
-            print("no fleet block: the legacy builders decide the lanes")
-            return 0
+            print(F.NO_FLEET_MESSAGE)
+            return 1
         plan = F.desired_lanes(fleet, local_endpoint=endpoint)
         for ln in plan.lanes:
             print(
@@ -366,37 +265,17 @@ def main() -> int:
         return balance(
             a.workdir, fleet, a.profile, a.json, a.simulate_intake, not a.no_intake
         )
-    models = live_models()
     if a.cmd == "derive":
-        fleet = (
-            union_fleet(domains, models)
-            if a.union
-            else F.derive_fleet(
-                start_env(a.profile, models.get("mac")),
-                role_domains(domains, models.get("mac")),
-            )
-        )
+        fleet = derived_fleet(domains, live_models(a.workdir))
         print(json.dumps(fleet, indent=1, ensure_ascii=False))
         return 0
-    if a.cmd == "diff":
-        fleet = cfg.get("fleet") or union_fleet(domains, models)
-        delta = diff(fleet, a.profile, domains, models.get("mac"), endpoint)
-        src = "mission fleet" if cfg.get("fleet") else "derived union"
-        print(f"legacy ({a.profile}, mac={models.get('mac')}) vs {src}: "
-              + ("NO lane delta" if not delta else f"{len(delta)} differences"))  # fmt: skip
-        for line in delta:
-            print(line)
-        return 1 if delta else 0
     if a.cmd == "write":
         if a.union:
-            fleet = union_fleet(domains, models)
+            fleet = derived_fleet(domains, live_models(a.workdir))
         else:
             with open(a.file, encoding="utf-8") as fh:
                 fleet = json.load(fh)
         _write(a.workdir, fleet)
-        return 0
-    if a.cmd == "remove":
-        _write(a.workdir, None)
         return 0
     return 2
 

@@ -1,22 +1,19 @@
 """The fleet (symmetric lanes P2): one table assigns any drain to any host.
 
-The load-bearing test is the EQUIVALENCE MATRIX: for every transition profile
-and every Mac role, the fleet derived from today's env + llmvp_domains must
-build exactly the lanes the legacy builders build -- same names, flows,
-admission shape, backoff and domain, and the same route for every domain a
-lane uses. Only then can a mission switch to fleet mode without a lane
-changing under it.
+The load-bearing test is the DERIVATION MATRIX: for every transition profile
+and every Mac role, the fleet derived from that state's env + llmvp_domains
+builds exactly the lanes in LANES_BY_STATE (the lane set the hand-built
+builders produced before the fleet became the only lane source) -- same names,
+flows, admission shape, backoff and domain -- and the same route for every
+domain a lane uses.
 """
 
 from __future__ import annotations
-
-import os
 
 import pytest
 
 import tools.transition_3060 as t
 from agent.scheduler import fleet as F
-from agent.scheduler.worker_pool import lanes_for_scraper
 
 LOCAL = "http://localhost:8008/graphql"
 MAC = t.MAC
@@ -39,22 +36,40 @@ def _domains(mac_model: str, box_profile: str) -> dict:
     return d
 
 
-def _start_env(profile: str) -> dict:
-    env = t.mission_env(profile)
+#: The lane-count env each transition state started with before the fleet
+#: block decided the lanes (tools/transition_3060.py's retired env profiles:
+#: COMMON_ENV, PROFILES[...]["env"], mac_role_env_for, STANDING_OFF).
+_COMMON_ENV = {
+    "OUROBOROS_REMOTE_CURATE_LANES": "0",
+    "OUROBOROS_REMOTE_TRANSLATE_LANES": "1",
+    "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "1",
+    "OUROBOROS_FIGTEXT_LANES": "3",
+    "OUROBOROS_TABLE_TRIAGE_LANES": "2",
+}
+_PROFILE_ENV = {
+    "repack": {"OUROBOROS_DISABLE_LANES": "ocr", "OUROBOROS_REMOTE_REPACK_LANES": "1",
+               "OUROBOROS_BOX_TRANSLATE_LANES": "0"},
+    "ocr": {"OUROBOROS_OCR_LANES": "2", "OUROBOROS_REMOTE_REPACK_LANES": "0",
+            "OUROBOROS_BOX_TRANSLATE_LANES": "0"},
+    "translate": {"OUROBOROS_DISABLE_LANES": "ocr", "OUROBOROS_REMOTE_REPACK_LANES": "0",
+                  "OUROBOROS_BOX_TRANSLATE_LANES": "1"},
+}  # fmt: skip
+_MAC_ENV = {
+    "qwen3-next-80b-a3": {"OUROBOROS_REMOTE_CURATE_LANES": "1", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
+                          "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"},
+    "muse-glimmer-30b-mac": {},
+    None: {"OUROBOROS_REMOTE_CURATE_LANES": "0", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
+           "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"},
+}  # fmt: skip
+_STANDING_OFF = ("translate", "translate2", "translate3", "translate4")
+
+
+def _start_env(profile: str, mac_model: str | None) -> dict:
+    env = {**_COMMON_ENV, **_PROFILE_ENV[profile], **_MAC_ENV[mac_model]}
     off = {x for x in env.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}
-    off |= set(t.STANDING_OFF)
+    off |= set(_STANDING_OFF)
     env["OUROBOROS_DISABLE_LANES"] = ",".join(sorted(off))
     return env
-
-
-def _legacy(env: dict, domains: dict, monkeypatch) -> list:
-    for k in list(os.environ):
-        if k.startswith("OUROBOROS_"):
-            monkeypatch.delenv(k, raising=False)
-    for k, v in env.items():
-        if k.startswith("OUROBOROS_"):
-            monkeypatch.setenv(k, v)
-    return lanes_for_scraper(domains)
 
 
 def _shape(ln) -> tuple:
@@ -72,31 +87,56 @@ def _shape(ln) -> tuple:
 ROLE = {"qwen3-next-80b-a3": "qwen3-next-80b-a3", "muse-glimmer-30b-mac": "muse-glimmer-30b-mac",
         "unreachable": None}  # fmt: skip
 
+#: lane -> (flow, est_kv, seats, dynamic_kv, idle_backoff_s, domain)
+LANE_SHAPES = {
+    "biblio": ("biblio_drain", 0, 0, False, 600.0, ""),
+    "recover": ("oa_recover_drain", 0, 0, False, 300.0, ""),
+    **{n: ("curate_drain", 18000, 1, True, 30.0, "")
+       for n in ("curate", "curate2", "curate3", "curate4", "curate5")},
+    "curate_r1": ("curate_drain", 0, 0, False, 30.0, "curate_remote"),
+    **{n: ("figtext_drain", 0, 0, False, 20.0, "") for n in ("figtext", "figtext2", "figtext3")},
+    **{n: ("table_triage_drain", 0, 0, False, 20.0, "") for n in ("table_triage", "table_triage2")},
+    "table_triage_r1": ("table_triage_drain", 0, 0, False, 60.0, "table_triage_remote"),
+    **{n: ("ocr_drain", 0, 0, False, 20.0, "ocr") for n in ("ocr", "ocr2")},
+    "repack_r1": ("repack_drain", 0, 0, False, 60.0, "repack_remote"),
+    "translate_b1": ("translate_drain", 0, 0, False, 60.0, "translate_3060"),
+    "translate_r1": ("translate_drain", 0, 0, False, 60.0, "curate_remote"),
+}  # fmt: skip
+_COMMON = ["biblio", "recover", "curate", "curate2", "curate3", "curate4", "curate5",
+           "figtext", "figtext2", "figtext3", "table_triage", "table_triage2"]  # fmt: skip
+_MAC = {"qwen3-next-80b-a3": ["curate_r1"],
+        "muse-glimmer-30b-mac": ["table_triage_r1", "translate_r1"], "unreachable": []}  # fmt: skip
+_BOX = {"ocr": ["ocr", "ocr2"], "repack": ["repack_r1"], "translate": ["translate_b1"]}
+#: (profile, mac role) -> the lanes that state runs
+LANES_BY_STATE = {
+    (profile, mac): _COMMON + _MAC[mac] + _BOX[profile]
+    for profile in _BOX
+    for mac in _MAC
+}
+
+
+def test_the_matrix_covers_every_transition_state():
+    assert set(LANES_BY_STATE) == {(p, m) for p in t.PROFILES for m in ROLE}
+
 
 @pytest.mark.parametrize("profile", sorted(t.PROFILES))
 @pytest.mark.parametrize("mac", sorted(ROLE))
-def test_the_derived_fleet_builds_exactly_the_legacy_lanes(monkeypatch, profile, mac):
-    def active(endpoint=t.BOX):
-        if ROLE[mac] is None:
-            raise OSError("unreachable")
-        return ROLE[mac]
-
-    monkeypatch.setattr(t, "box_active", active)
-    env = _start_env(profile)
+def test_the_derived_fleet_builds_each_states_lanes(profile, mac):
+    env = _start_env(profile, ROLE[mac])
     domains = _domains(ROLE[mac] or "qwen3-next-80b-a3", profile)
-    legacy = _legacy(env, domains, monkeypatch)
     fleet = F.derive_fleet(env, domains)
     plan = F.desired_lanes(fleet, local_endpoint=LOCAL)
-    assert sorted(map(_shape, plan.lanes)) == sorted(map(_shape, legacy))
-    for ln in legacy:
+    want = sorted((n, *LANE_SHAPES[n]) for n in LANES_BY_STATE[(profile, mac)])
+    assert sorted(map(_shape, plan.lanes)) == want
+    for ln in plan.lanes:
         if not ln.domain:
             continue
         want = {k: v for k, v in domains[ln.domain].items()}
         got = plan.routes[ln.domain]
         # the fields that lane's drain READS: seats only by translate
         # (_lane_seats), layout only by the OCR tool. One route per host and
-        # model gives every Mac route the same seats; the legacy
-        # table_triage_remote entry simply omitted a field nothing reads.
+        # model gives every Mac route the same seats; the
+        # table_triage_remote route omits a field nothing reads.
         keys = ["endpoint", "model", "seat_tokens"]
         keys += ["seats"] if ln.flow == "translate_drain" else []
         keys += ["layout_endpoint"] if ln.flow == "ocr_drain" else []

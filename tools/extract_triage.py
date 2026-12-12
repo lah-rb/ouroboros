@@ -29,12 +29,15 @@ Usage:
     python tools/extract_triage.py --working-dir ... --promote KEY [KEY ...]
     python tools/extract_triage.py --working-dir ... --promote-file keys.txt
 
-Stdlib only.
+A promotion is booked through the agent's sidecar appender
+(agent/databank.py append_extraction_records), which keeps the sidecar to its
+own fields, promoted_* included.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import collections
 import json
 import os
@@ -49,10 +52,10 @@ REJECTED = ("extract_failed", "extract_unverified", "extract_oversize")
 
 # Read from the gate rather than restated, so a recalibration cannot leave this
 # tool bucketing failures against thresholds the pipeline no longer uses.
-try:
-    from agent.actions.extraction_actions import MIN_NUMERIC_RATE, MIN_SPAN_RATE
-except Exception:  # noqa: BLE001 — stdlib-only fallback, keep the tool runnable
-    MIN_NUMERIC_RATE, MIN_SPAN_RATE = 0.75, 0.70
+from agent.actions.extraction_actions import (  # noqa: E402
+    MIN_NUMERIC_RATE,
+    MIN_SPAN_RATE,
+)
 
 
 def read_extraction(databank: Path) -> dict:
@@ -200,7 +203,8 @@ def cmd_promote(W: Path, recs: dict, keys: list) -> int:
     if mission_is_running(W):
         print(
             "REFUSING: a mission is running on this workspace.\n"
-            "  extraction.jsonl is appended by the extractor; writing now races it.\n"
+            "  Each promotion appends the paper's full sidecar row as read now; the\n"
+            "  last row wins, so whatever the mission books in between would be lost.\n"
             "  Pause the mission and re-run."
         )
         return 2
@@ -228,9 +232,10 @@ def cmd_promote(W: Path, recs: dict, keys: list) -> int:
         r["promoted_reason"] = recs[k].get("failure_reason") or ""
         updates.append(r)
     if updates:
-        with (W / "databank" / "extraction.jsonl").open("a", encoding="utf-8") as fh:
-            for r in updates:
-                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+        from agent.databank import append_extraction_records
+        from agent.effects.local import LocalEffects
+
+        asyncio.run(append_extraction_records(LocalEffects(str(W)), updates))
     print(f"promoted {len(updates)} record(s) to `extracted`")
     for k, reason in skipped:
         print(f"  skipped {k}: {reason}")

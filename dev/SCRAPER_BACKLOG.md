@@ -98,7 +98,8 @@ OpenAlex already said have no OA location. Two levels:
 
 ### 4. Manual worklist + ingest — SHIPPED 2026-08-13
 `tools/oa_triage.py`. Classifies the buckets above, emits a host-grouped TSV
-of the 207 navigable rows, and ingests hand-downloaded PDFs back into the
+of the 207 navigable rows, and (until 2026-12-11, when `tools/manual_intake.py
+ingest` took the job) ingested hand-downloaded PDFs back into the
 workspace (`<paper_key>.pdf` → filed, `access_status: oa_pdf`,
 `retrieval_method: manual`). Ingest REFUSES while a mission is running,
 because `append_records` rewrites papers.jsonl wholesale and a concurrent

@@ -9,6 +9,6 @@ if [ ! -d .venv ]; then
 fi
 uv pip install --python .venv/bin/python -e .
 echo "fig_review venv ready: tools/fig_review/.venv"
-echo "Pass --model an MLX model dir OR an HF repo id (auto-downloads to"
-echo "the HF cache), e.g.:  mlx-community/Qwen3-VL-8B-Instruct-8bit"
-echo "(NOTE: the ~/.lmstudio Qwen3-VL MLX dirs are empty placeholders.)"
+echo "The default backend is llmvp (the fleet's GraphQL; nothing to pass)."
+echo "--vl-backend mlx spawns a private mlx_vlm.server and needs --model: an MLX"
+echo "model dir or an HF repo id (auto-downloads to the HF cache)."

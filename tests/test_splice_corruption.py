@@ -18,7 +18,7 @@ import ast as stdlib_ast
 import textwrap
 
 from agent.actions.ast_actions import _get_indentation, _reindent
-from agent.actions.refinement_actions import extract_code_from_response
+from agent.markdown_fence import extract_code
 
 # Minimal but realistic class with decorated methods — matches the
 # structural shape of the cycle 15 loader.py.
@@ -63,19 +63,19 @@ def _splice(file_content: str, new_body: str, start_line: int, end_line: int) ->
     return "".join(before) + new_body + "".join(after)
 
 
-# ── Fix 1: extract_code_from_response preserves leading whitespace ────
+# ── Fix 1: extract_code preserves leading whitespace ────
 
 
 def test_extract_code_preserves_leading_indent_in_fenced_block():
     """Leading whitespace within a fenced block must survive extraction.
 
     The cycle 15 bug: the LLM correctly emitted a method at column 4
-    inside a class, but ``extract_code_from_response`` called ``.strip()``
+    inside a class, but ``extract_code`` called ``.strip()``
     on the fenced block contents and de-indented the first line only,
     leaving body lines still at column 4 — a decorator/def indent mismatch.
     """
     response = "```python\n    @staticmethod\n    def f(x):\n        return x\n```"
-    extracted = extract_code_from_response(response)
+    extracted = extract_code(response)
     assert extracted.startswith(
         "    @staticmethod"
     ), f"Expected leading col-4 indent preserved, got: {extracted!r}"
@@ -95,7 +95,7 @@ def test_extract_code_preserves_indent_in_multi_fence_response():
         "        return x\n"
         "```\n"
     )
-    extracted = extract_code_from_response(response)
+    extracted = extract_code(response)
     assert extracted.startswith(
         "    @staticmethod"
     ), f"Expected leading col-4 indent preserved, got: {extracted!r}"
@@ -104,7 +104,7 @@ def test_extract_code_preserves_indent_in_multi_fence_response():
 def test_extract_code_still_trims_trailing_whitespace():
     """rstrip is still desirable — trailing blank lines add splice noise."""
     response = "```python\ndef f():\n    return 1\n\n\n```"
-    extracted = extract_code_from_response(response)
+    extracted = extract_code(response)
     assert not extracted.endswith(
         "\n\n\n"
     ), "Trailing whitespace should still be trimmed"
@@ -186,7 +186,7 @@ def test_valid_splice_produces_parseable_file():
 
     # LLM returns correctly at col 4 (via fix-1 extraction preserving indent)
     good_response = "```python\n    @staticmethod\n    def _build_rooms(raw_rooms):\n        return list(raw_rooms)\n```"
-    new_body = extract_code_from_response(good_response)
+    new_body = extract_code(good_response)
     new_body = _reindent(new_body, target_indent)
 
     spliced = _splice(_SAMPLE_CLASS, new_body, start, end)
@@ -245,7 +245,7 @@ def test_fixed_pipeline_produces_valid_file_for_cycle15_input():
     content_lines = _SAMPLE_CLASS.splitlines(keepends=True)
     target_indent = _get_indentation(content_lines[start - 1])
 
-    new_body = extract_code_from_response(llm_response)
+    new_body = extract_code(llm_response)
     new_body = _reindent(new_body, target_indent)
     spliced = _splice(_SAMPLE_CLASS, new_body, start, end)
 

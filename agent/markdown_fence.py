@@ -750,3 +750,85 @@ def _extract_with_regex(text: str) -> list[FencedBlock]:
         if content.strip():
             blocks.append(FencedBlock(language=lang, content=content))
     return blocks
+
+
+def extract_code(text: str) -> str:
+    """Extract code from an LLM response, handling multiple wrapper formats.
+
+    Tries multiple extraction strategies in priority order:
+    1. Strip markdown wrapper (single fenced block)
+    2. Find the largest fenced code block if multiple exist
+    3. Remove obvious non-code lines (explanations, commentary)
+    4. Fall back to raw response
+
+    Returns the best-effort extracted code.
+
+    Whitespace handling is deliberate: we strip wrapper/outer whitespace
+    (e.g., blank lines before the fence) but NEVER leading whitespace
+    within a code block. The first line of an extracted block may be
+    indented — most commonly a decorator or method inside a class body —
+    and that indentation carries meaning for downstream splice logic.
+    Only trailing whitespace is safe to remove.
+    """
+    text = str(text).strip()
+
+    # Strip model ending tokens
+    for token in (
+        "<|im_end|>",
+        "<|im_end|",
+        "<|im_end",
+        "<|endoftext|>",
+        "<|endoftext|",
+        "<|endoftext",
+        "<|end|>",
+        "<|end|",
+        "<|end",
+        "<|eot_id|>",
+        "<|eot_id|",
+    ):
+        text = text.replace(token, "").strip()
+
+    # Strategy 1: Single clean fenced block
+    single_match = re.match(r"^```(?:\w+)?\s*\n([\s\S]*?)```\s*$", text)
+    if single_match:
+        return single_match.group(1).rstrip()
+
+    # Strategy 2: Find the largest fenced code block
+    blocks = re.findall(r"```(?:\w+)?\s*\n([\s\S]*?)```", text)
+    if blocks:
+        largest = max(blocks, key=len)
+        return largest.rstrip()
+
+    # Strategy 3: Remove obvious non-code lines
+    lines = text.splitlines()
+    code_lines = []
+    skip_prefixes = (
+        "here is",
+        "here's",
+        "i've ",
+        "i have ",
+        "the following",
+        "this code",
+        "this implementation",
+        "below is",
+        "note:",
+        "explanation:",
+        "i changed",
+        "i fixed",
+        "i modified",
+        "i added",
+        "i updated",
+        "i structured",
+    )
+    for line in lines:
+        stripped_lower = line.strip().lower()
+        if stripped_lower and any(stripped_lower.startswith(p) for p in skip_prefixes):
+            continue
+        code_lines.append(line)
+
+    # If we stripped lines, return the cleaned version
+    if len(code_lines) < len(lines):
+        return "\n".join(code_lines).rstrip()
+
+    # Strategy 4: Return as-is
+    return text

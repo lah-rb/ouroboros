@@ -106,31 +106,6 @@ def test_vision_request_carries_exactly_the_declared_fields(server):
     assert "topP" not in req and "requestId" not in req
 
 
-def test_a_server_before_the_effort_line_is_asked_again_without_it(server, monkeypatch):
-    """The Mac's paddle runs an LLMVP that refuses `effort` at validation. The
-    read goes again with NO field -- never a `reasoning` name, which on an old
-    vision path opens thinking -- and the route is not asked with it again."""
-    monkeypatch.setattr(_MOD, "_NO_EFFORT_URLS", set())
-
-    def respond(body):
-        if "effort" in body["variables"]["request"]:
-            return {"errors": [{"message": (
-                "Variable '$request' got invalid value {'prompt': 'OCR:'}; Field "
-                "'effort' is not defined by type 'VisionCompletionRequest'."
-            )}]}  # fmt: skip
-        return _vision_ok("hello")
-
-    server["respond"] = respond
-    for _ in range(2):
-        text, _served = _MOD._vision_completion(
-            _URL, _MODEL, "data:image/png;base64,AAAA", "OCR:", 1, 0
-        )
-        assert text == "hello"
-    sent = [body["variables"]["request"] for _url, body in server["seen"]]
-    assert [r.get("effort") for r in sent] == [0, None, None]
-    assert all("reasoning" not in r for r in sent)
-
-
 def test_a_different_served_model_is_an_error_not_an_answer(server):
     """STRICT on both ends: LLMVP refuses a cold name; the client refuses an
     answer from anyone but the model it asked for."""

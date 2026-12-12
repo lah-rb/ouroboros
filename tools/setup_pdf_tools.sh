@@ -1,5 +1,5 @@
 #!/bin/bash
-# Provision the isolated PDF-extraction toolchain (scraper v2).
+# Provision the isolated PDF-extraction toolchain (the OCR tool's own venv).
 #
 # Creates tools/pdf_extract/.venv and converts PaddleOCR-VL-1.6 to MLX
 # 8-bit if the model directory is absent. Idempotent; re-run safely.
@@ -14,10 +14,8 @@ MODEL="$TOOL/models/PaddleOCR-VL-1.6-MLX-8bit"
 
 echo "── venv ──"
 uv venv "$VENV" --python 3.12 --allow-existing
-uv pip install --python "$VENV/bin/python" \
-    "paddlepaddle>=3.2.1" "paddleocr[doc-parser]>=3.0" \
-    "paddlex[ocr,genai-client]" "mlx-vlm>=0.3.11" \
-    "pymupdf>=1.24" "pillow>=10.0"
+# The dependencies are tools/pdf_extract/pyproject.toml's, read from there.
+uv pip install --python "$VENV/bin/python" -r "$TOOL/pyproject.toml"
 
 if [ ! -d "$MODEL" ]; then
   echo "── converting PaddleOCR-VL-1.6 → MLX 8-bit ──"

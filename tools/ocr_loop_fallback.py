@@ -8,9 +8,10 @@ while the mission runs with it on: the lane's claim is in-process.
 
   status                 documents by hold state and group
   mark [--apply]         hold every document whose markdown carries a marker (the 10-15 backlog)
-  repair [--group G] [--key K ...] [--from-quarantine] [--limit N] [--apply] [--no-judge]
+  repair [--group G] [--key K ...] [--from-quarantine] [--limit N] [--apply] [--no-judge] [--spend]
                          re-read each held document's marked pages, splice, have Sonnet judge each place
-                         against the page image, then book (ocr_loop_actions.repair_one):
+                         against the page image (paid: needs --spend, or --no-judge), then book
+                         (ocr_loop_actions.repair_one):
                            every place complete   -> released: the repaired markdown written (the original
                                                      kept under databank/_ocr_loop_repair/<stamp>/), an
                                                      extraction_damage denial re-armed for review, a packed
@@ -25,8 +26,9 @@ while the mission runs with it on: the lane's claim is in-process.
                          queue them needs_repack
 
 AFTER QUARANTINE (agent/actions/ocr_loop_quarantine.py; dev/ocr_loop_arbiter and dev/denial_check hold the
-2026-10-16 runs). These call Claude through `claude -p` and cost money on EVERY run: without --apply the
-models still run and their verdicts are logged, only the booking is skipped.
+2026-10-16 runs). These call Claude through `claude -p`, which costs money: only with --spend (without it
+they print what they would call, and how many calls, and stop). --apply books the verdicts; with --spend
+and without --apply the models run and their verdicts are logged, nothing is booked.
   restore --key K ... [--apply]
                          Opus (boss-opus) writes what the page image shows at each marker of a quarantined
                          document; the lane's Sonnet judge rules; every page complete -> released
@@ -40,10 +42,10 @@ models still run and their verdicts are logged, only the booking is skipped.
 
     .venv/bin/python tools/ocr_loop_fallback.py status
     .venv/bin/python tools/ocr_loop_fallback.py requeue --reason "shares no stretch" --apply
-    .venv/bin/python tools/ocr_loop_fallback.py repair --group unreviewed --apply
-    .venv/bin/python tools/ocr_loop_fallback.py restore --key K1 K2 [--apply]
-    .venv/bin/python tools/ocr_loop_fallback.py arbitrate --spots spots.json [--apply]
-    .venv/bin/python tools/ocr_loop_fallback.py denial-check [--key K ...] [--apply]
+    .venv/bin/python tools/ocr_loop_fallback.py repair --group unreviewed --spend --apply
+    .venv/bin/python tools/ocr_loop_fallback.py restore --key K1 K2 --spend [--apply]
+    .venv/bin/python tools/ocr_loop_fallback.py arbitrate --spots spots.json --spend [--apply]
+    .venv/bin/python tools/ocr_loop_fallback.py denial-check [--key K ...] --spend [--apply]
 """
 
 from __future__ import annotations
@@ -57,18 +59,33 @@ import sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 from agent import ocr_loops as O  # noqa: E402
 from agent.actions import ocr_loop_actions as M  # noqa: E402
+from agent.databank import USABLE_EXTRACTION  # noqa: E402
+from agent.persistence.manager import mission_path  # noqa: E402
+from tools.spend import add_spend_flag, spend_refused  # noqa: E402
 
-CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
+CORPUS = str(DEFAULT_CORPUS)
+
+
+def _mission(root: str) -> dict:
+    """The mission's mission.json ({} when the corpus has none)."""
+    try:
+        with open(mission_path(root), encoding="utf-8") as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return {}
 
 
 async def _bank(root: str):
-    from agent.actions.scholarly_actions import read_databank
+    """Effects that see the mission's fleet block (the lane's view: the re-read
+    goes to the fleet's box), and the databank."""
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
-    fx = LocalEffects(root)
+    fx = LocalEffects(root, fleet=(_mission(root).get("config") or {}).get("fleet"))
     return fx, await read_databank(fx)
 
 
@@ -92,18 +109,14 @@ async def cmd_status(root: str) -> int:
 
 
 async def cmd_mark(root: str, apply: bool) -> int:
-    from agent.actions.scholarly_actions import append_extraction_records
+    from agent.databank import append_extraction_records
 
     fx, db = await _bank(root)
     rows, groups = [], collections.Counter()
     for k, r in db.items():
         if (r.get("ocr_loops") or {}).get("status") or r.get("duplicate_of"):
             continue
-        if r.get("extraction_status") not in (
-            "extracted",
-            "extract_unverified",
-            "extract_lingual",
-        ):
+        if r.get("extraction_status") not in USABLE_EXTRACTION:
             continue
         md = _source_md(root, k, r)
         st = O.hold_state(md) if md else None
@@ -118,7 +131,7 @@ async def cmd_mark(root: str, apply: bool) -> int:
 
 
 async def cmd_requeue(root: str, reason: str, keys: list[str], apply: bool) -> int:
-    from agent.actions.scholarly_actions import append_extraction_records
+    from agent.databank import append_extraction_records
 
     if not reason and not keys:
         print("requeue needs --reason or --key")
@@ -146,10 +159,7 @@ async def cmd_requeue(root: str, reason: str, keys: list[str], apply: bool) -> i
 
 
 async def cmd_queue_repacks(root: str, apply: bool) -> int:
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
+    from agent.databank import append_extraction_records, append_records
 
     fx, db = await _bank(root)
     now = datetime.now(timezone.utc).isoformat()
@@ -172,7 +182,7 @@ async def cmd_queue_repacks(root: str, apply: bool) -> int:
     return 0
 
 
-async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: bool, judge: bool,from_quarantine: bool = False) -> int:  # fmt: skip
+async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: bool, judge: bool,from_quarantine: bool = False, spend: bool = True) -> int:  # fmt: skip
     fx, db = await _bank(root)
     ok = ("held", "quarantined") if from_quarantine and keys else ("held",)
     todo = [(k, r) for k, r in sorted(db.items())
@@ -186,10 +196,14 @@ async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: 
                                  "requeued_from": str(r["ocr_loops"].get("reason") or "")[:300]}})
             for k, r in todo]  # fmt: skip
     todo = todo[: limit or None]
-    endpoint = M.reader_endpoint()
+    endpoint = M.reader_endpoint(fx)
     print(f"{len(todo)} held document(s) [{group}] -> {M.MODEL} at {endpoint}; judge {'on' if judge else 'OFF'}"
           f"{'' if apply else ' (dry run: nothing booked)'}", flush=True)  # fmt: skip
     if not todo:
+        return 0
+    if judge and spend_refused(
+        spend, f"the Sonnet judge ({M.JUDGE_PURPOSE})", len(todo), "document"
+    ):
         return 0
     M.ensure_reader(endpoint)
     tally = collections.Counter()
@@ -207,10 +221,24 @@ async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: 
 # ── after quarantine (agent/actions/ocr_loop_quarantine.py) ─────────────────
 
 
-async def cmd_restore(root: str, keys: list[str], apply: bool) -> int:
+async def cmd_restore(
+    root: str, keys: list[str], apply: bool, spend: bool = True
+) -> int:
     from agent.actions import ocr_loop_quarantine as Q
 
     fx, db = await _bank(root)
+    n = sum(
+        1
+        for k in keys
+        if ((db.get(k) or {}).get("ocr_loops") or {}).get("status") == "quarantined"
+    )
+    if n and spend_refused(
+        spend,
+        f"{Q.RESTORE_BOSS} ({Q.RESTORE_PURPOSE}) and the Sonnet judge",
+        2 * n,
+        "model per quarantined document",
+    ):
+        return 0
     for key in keys:
         rec = db.get(key) or {}
         if (rec.get("ocr_loops") or {}).get("status") != "quarantined":
@@ -221,12 +249,21 @@ async def cmd_restore(root: str, keys: list[str], apply: bool) -> int:
     return 0
 
 
-async def cmd_arbitrate(root: str, spots: str, apply: bool) -> int:
+async def cmd_arbitrate(root: str, spots: str, apply: bool, spend: bool = True) -> int:
     from agent.actions import ocr_loop_quarantine as Q
 
     fx, db = await _bank(root)
     with open(spots, encoding="utf-8") as fh:
         keys = sorted({s["key"] for s in json.load(fh)})
+    n = sum(
+        1
+        for k in keys
+        if ((db.get(k) or {}).get("ocr_loops") or {}).get("status") == "quarantined"
+    )
+    if n and spend_refused(
+        spend, f"{Q.ARBITER_BOSS} ({Q.ARBITER_PURPOSE})", n, "quarantined document"
+    ):
+        return 0
     for key in keys:
         rec = db.get(key) or {}
         if (rec.get("ocr_loops") or {}).get("status") != "quarantined":
@@ -238,14 +275,20 @@ async def cmd_arbitrate(root: str, spots: str, apply: bool) -> int:
     return 0
 
 
-async def cmd_denial_check(root: str, keys: list[str], apply: bool) -> int:
+async def cmd_denial_check(
+    root: str, keys: list[str], apply: bool, spend: bool = True
+) -> int:
     from agent.actions import ocr_loop_quarantine as Q
 
     fx, db = await _bank(root)
-    with open(os.path.join(root, ".agent", "mission.json"), encoding="utf-8") as fh:
-        objective = json.load(fh)["objective"]
+    objective = _mission(root)["objective"]
     keys = keys or sorted(k for k, r in db.items() if Q.denial_check_candidate(r))
     print(f"{len(keys)} denied quarantined paper(s)", flush=True)
+    n = sum(1 for k in keys if Q.denial_check_candidate(db.get(k) or {}))
+    if n and spend_refused(
+        spend, f"the Sonnet reader ({Q.DENIAL_PURPOSE})", n, "paper"
+    ):
+        return 0
     for key in keys:
         rec = db.get(key) or {}
         if not Q.denial_check_candidate(rec):
@@ -292,6 +335,7 @@ _LANE_DEFAULTS = {
     "apply": False,
     "no_judge": False,
     "from_quarantine": False,
+    "spend": False,
 }
 _LANE_COMMANDS = {
     "status": "documents by hold state and group",
@@ -301,8 +345,9 @@ _LANE_COMMANDS = {
     "queue-repacks": "queue released packed papers owed a repack",
 }
 _COST = """
-Calls Claude (`claude -p`): every run costs money, with or without --apply;
-without --apply the models still run and nothing is booked."""
+Calls Claude (`claude -p`), which costs money: only with --spend; without it
+the command prints what it would call and how many calls, and stops. With
+--spend and without --apply the models run and nothing is booked."""
 _RESTORE_HELP = """\
 Opus (boss-opus) writes what the page image shows at each marker of a
 quarantined document (the lost passage, the whole table, nothing, or the whole
@@ -347,6 +392,7 @@ def _lane_flags(p: argparse.ArgumentParser) -> None:
         default=s,
         help="with --key: re-run quarantined documents",
     )
+    add_spend_flag(p, default=s)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -366,6 +412,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--root", default=argparse.SUPPRESS, help=root_help)
     p.add_argument("--key", "--keys", dest="key", nargs="+", required=True)
     p.add_argument("--apply", action="store_true", help="book the outcome")
+    add_spend_flag(p, default=argparse.SUPPRESS)
     p = sub.add_parser(
         "arbitrate",
         formatter_class=raw,
@@ -377,6 +424,7 @@ def _parser() -> argparse.ArgumentParser:
         "--spots", required=True, help='a JSON list of {"key": ...} (dev: spots.json)'
     )
     p.add_argument("--apply", action="store_true", help="book the outcome")
+    add_spend_flag(p, default=argparse.SUPPRESS)
     p = sub.add_parser(
         "denial-check",
         formatter_class=raw,
@@ -386,6 +434,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--root", default=argparse.SUPPRESS, help=root_help)
     p.add_argument("--key", "--keys", dest="key", nargs="*", default=argparse.SUPPRESS)
     p.add_argument("--apply", action="store_true", help="book the verdicts")
+    add_spend_flag(p, default=argparse.SUPPRESS)
     return ap
 
 
@@ -400,11 +449,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     a = parse_args(argv)
     if a.command == "restore":
-        return asyncio.run(cmd_restore(a.root, a.key, a.apply))
+        return asyncio.run(cmd_restore(a.root, a.key, a.apply, a.spend))
     if a.command == "arbitrate":
-        return asyncio.run(cmd_arbitrate(a.root, a.spots, a.apply))
+        return asyncio.run(cmd_arbitrate(a.root, a.spots, a.apply, a.spend))
     if a.command == "denial-check":
-        return asyncio.run(cmd_denial_check(a.root, a.key, a.apply))
+        return asyncio.run(cmd_denial_check(a.root, a.key, a.apply, a.spend))
     if a.command == "status":
         return asyncio.run(cmd_status(a.root))
     if a.command == "mark":
@@ -415,7 +464,14 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(cmd_queue_repacks(a.root, a.apply))
     return asyncio.run(
         cmd_repair(
-            a.root, a.group, a.key, a.limit, a.apply, not a.no_judge, a.from_quarantine
+            a.root,
+            a.group,
+            a.key,
+            a.limit,
+            a.apply,
+            not a.no_judge,
+            a.from_quarantine,
+            a.spend,
         )
     )
 

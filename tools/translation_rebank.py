@@ -53,10 +53,11 @@ file touched in the last 10 minutes is skipped: the drain may be on it.
   role and constraints; each answer passes the drain's per-chunk check or is
   never banked; reference-list chunks ride through untranslated, as the drain
   does. With --apply the chunks are banked at the paper's epoch and the patch
-  is re-armed for the drain. CALLS CLAUDE unless --list: without --apply the
-  reader still runs and nothing is written to the databank.
-    .venv/bin/python tools/translation_rebank.py fill-gaps --list
-    .venv/bin/python tools/translation_rebank.py fill-gaps [--keys K ...] [--apply]
+  is re-armed for the drain. CALLS CLAUDE only with --spend (without it: the
+  missing chunks and the calls they would take); with --spend and without
+  --apply the reader runs and nothing is written to the databank.
+    .venv/bin/python tools/translation_rebank.py fill-gaps [--list]
+    .venv/bin/python tools/translation_rebank.py fill-gaps [--keys K ...] --spend [--apply]
 """
 
 from __future__ import annotations
@@ -64,7 +65,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import re
 import shutil
 import sys
@@ -74,11 +74,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
-from agent.actions.scholarly_actions import (  # noqa: E402
-    append_extraction_records,
-    read_databank,
-)
+from agent.databank import append_extraction_records, read_databank  # noqa: E402
 from agent.actions.translation_actions import (  # noqa: E402
     chunk_markdown,
     collapse_source_loops,
@@ -86,6 +84,9 @@ from agent.actions.translation_actions import (  # noqa: E402
     table_problem,
 )
 from agent.effects.local import LocalEffects  # noqa: E402
+from agent.fsio import atomic_write_text  # noqa: E402
+from agent.language import foreign_blocks, foreign_label_problem  # noqa: E402
+from tools.spend import add_spend_flag, spend_refused  # noqa: E402
 from agent.translation_rebank import (  # noqa: E402
     chunks_from_plan,
     plan_fits,
@@ -99,8 +100,10 @@ from agent.translation_rebank import (  # noqa: E402
     units_from_translation,
 )
 
-DEFAULT_WORKSPACE = os.path.expanduser("~/corpora/ouroboros-spectra")
+DEFAULT_WORKSPACE = str(DEFAULT_CORPUS)
 BUSY_SECONDS = 600
+#: The OLD sources: the backups the 2026-09/10 Paddle loop and injection repairs
+#: left in the databank (data on disk; the tools that wrote them are retired).
 BACKUP_DIRS = ("_injection_repair/backup", "_loop_repair/backup")
 
 
@@ -150,9 +153,7 @@ def _write_bank(
                 ensure_ascii=False,
             )
         )
-    tmp = path.with_suffix(".jsonl.tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write_text(str(path), "\n".join(lines) + "\n")
 
 
 def rebank_finished(
@@ -187,81 +188,58 @@ def _tables(text: str) -> str:
     return strip_table_decoration(text)
 
 
-def rebank_tables(ws: Path, key: str, rec: dict) -> dict:
-    """FINISHED translation, SAME source: patch the units whose tables broke."""
-    md = ws / "databank" / "markdown" / f"{key}.md"
-    en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
-    src, en_md = _read(md), _read(en)
-    if not (src and en_md):
-        return {"key": key, "skip": "no source or no English"}
-    whole = table_problem(_tables(src), _tables(en_md))
-    if not whole:
-        return {"key": key, "skip": "tables intact"}
-    units, stats = units_from_translation(src, en_md, judge=tables_only)
-    if not units:
-        return {"key": key, "skip": stats.get("error", "no units"), "tables": whole}
-    if all(u[2] is not None for u in units):
-        return {"key": key, "skip": f"no unit to blame ({whole})", "align": stats}
-    res = plan_rebank(src, src, units)
-    if "error" in res:
-        return {"key": key, "skip": res["error"], "align": stats}
-    return {"key": key, "mode": "table_audit", "old": "same source", "src": src,
-            "align": stats, "tables": whole, **res}  # fmt: skip
-
-
-def rebank_labels(ws: Path, key: str, rec: dict) -> dict:
-    """FINISHED translation, SAME source: patch the units whose English still
-    carries foreign table labels (2026-10-07). The paper stays translated
-    with its current English until the patch books."""
-    from agent.actions.translation_actions import foreign_label_problem
-
-    md = ws / "databank" / "markdown" / f"{key}.md"
-    en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
-    src, en_md = _read(md), _read(en)
-    if not (src and en_md):
-        return {"key": key, "skip": "no source or no English"}
-    whole = foreign_label_problem(
-        en_md, min_distinct=UNIT_LABEL_MIN_DISTINCT, min_hits=UNIT_LABEL_MIN_HITS
-    )
-    if not whole:
-        return {"key": key, "skip": "labels English"}
-    units, stats = units_from_translation(src, en_md, judge=labels_only)
-    if not units:
-        return {"key": key, "skip": stats.get("error", "no units"), "labels": whole}
-    if all(u[2] is not None for u in units):
-        return {"key": key, "skip": f"no unit to blame ({whole})", "align": stats}
-    res = plan_rebank(src, src, units)
-    if "error" in res:
-        return {"key": key, "skip": res["error"], "align": stats}
-    return {"key": key, "mode": "label_audit", "old": "same source", "src": src,
-            "align": stats, "labels": whole, **res}  # fmt: skip
-
-
-def rebank_language(ws: Path, key: str, rec: dict) -> dict:
-    """FINISHED translation, SAME source: patch the units whose English still
-    carries a source-language passage (2026-10-08). The paper stays
-    translated with its current English until the patch books."""
-    from agent.actions.translation_actions import foreign_blocks
-
-    md = ws / "databank" / "markdown" / f"{key}.md"
-    en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
-    src, en_md = _read(md), _read(en)
-    if not (src and en_md):
-        return {"key": key, "skip": "no source or no English"}
+def _language_problem(src: str, en_md: str) -> str:
     runs = foreign_blocks(en_md)
-    if not runs:
-        return {"key": key, "skip": "language English"}
-    whole = f"{len(runs)} passage(s), {sum(e - s for s, e, _ in runs)} chars"
-    units, stats = units_from_translation(src, en_md, judge=language_only)
+    return (
+        f"{len(runs)} passage(s), {sum(e - s for s, e, _ in runs)} chars"
+        if runs
+        else ""
+    )
+
+
+#: The same-source audits by mode: the whole-document problem test (src, en),
+#: the unit judge, the patch's mode name, its result key and the clean skip.
+_SAME_SOURCE = {
+    "tables": (
+        lambda src, en_md: table_problem(_tables(src), _tables(en_md)),
+        tables_only, "table_audit", "tables", "tables intact",
+    ),
+    "labels": (
+        lambda src, en_md: foreign_label_problem(
+            en_md, min_distinct=UNIT_LABEL_MIN_DISTINCT, min_hits=UNIT_LABEL_MIN_HITS
+        ),
+        labels_only, "label_audit", "labels", "labels English",
+    ),
+    "language": (
+        _language_problem, language_only, "language_audit", "language", "language English",
+    ),
+}  # fmt: skip
+
+
+def rebank_same_source(ws: Path, key: str, rec: dict, kind: str) -> dict:
+    """FINISHED translation, SAME source: patch the units the `kind` audit
+    blames -- broken tables ("tables"), foreign table labels ("labels",
+    2026-10-07), a source-language passage ("language", 2026-10-08). The paper
+    stays translated with its current English until the patch books."""
+    problem, judge, mode, field, clean = _SAME_SOURCE[kind]
+    md = ws / "databank" / "markdown" / f"{key}.md"
+    en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
+    src, en_md = _read(md), _read(en)
+    if not (src and en_md):
+        return {"key": key, "skip": "no source or no English"}
+    whole = problem(src, en_md)
+    if not whole:
+        return {"key": key, "skip": clean}
+    units, stats = units_from_translation(src, en_md, judge=judge)
     if not units:
-        return {"key": key, "skip": stats.get("error", "no units"), "language": whole}
+        return {"key": key, "skip": stats.get("error", "no units"), field: whole}
     if all(u[2] is not None for u in units):
         return {"key": key, "skip": f"no unit to blame ({whole})", "align": stats}
     res = plan_rebank(src, src, units)
     if "error" in res:
         return {"key": key, "skip": res["error"], "align": stats}
-    return {"key": key, "mode": "language_audit", "old": "same source", "src": src,
-            "align": stats, "language": whole, **res}  # fmt: skip
+    return {"key": key, "mode": mode, "old": "same source", "src": src,
+            "align": stats, field: whole, **res}  # fmt: skip
 
 
 def audit_bank_tables(ws: Path, key: str, rec: dict, dry_run: bool) -> dict:
@@ -313,9 +291,7 @@ def audit_bank_tables(ws: Path, key: str, rec: dict, dry_run: bool) -> dict:
                     and int(d.get("n", -1)) == n)  # fmt: skip
             if not drop:
                 keep.append(x)
-        tmp = path.with_suffix(".jsonl.tmp")
-        tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write_text(str(path), "\n".join(keep) + "\n")
     return {
         "key": key,
         "mode": "bank_table_audit",
@@ -423,32 +399,16 @@ async def main_async(a) -> int:
                     "bank_chunks_dropped", 0
                 ) + len(res["dropped"])
             continue
-        res = (
-            rebank_finished(ws, key, rec, a.backup_dir)
-            if mode == "finished"
-            else (
-                rebank_tables(ws, key, rec)
-                if mode == "tables"
-                else (
-                    rebank_labels(ws, key, rec)
-                    if mode == "labels"
-                    else (
-                        rebank_language(ws, key, rec)
-                        if mode == "language"
-                        else rebank_stale(ws, key, rec)
-                    )
-                )
-            )
-        )
+        if mode == "finished":
+            res = rebank_finished(ws, key, rec, a.backup_dir)
+        elif mode in _SAME_SOURCE:
+            res = rebank_same_source(ws, key, rec, mode)
+        else:
+            res = rebank_stale(ws, key, rec)
         if "skip" in res:
             if not res["skip"].startswith(
-                (
-                    "source unchanged",
-                    "bank already valid",
-                    "tables intact",
-                    "labels English",
-                    "language English",
-                )
+                ("source unchanged", "bank already valid")
+                + tuple(spec[-1] for spec in _SAME_SOURCE.values())
             ):
                 report.append(res)
                 totals["skipped"] += 1
@@ -567,6 +527,21 @@ def _gap_bank_state(ws: Path, key: str, src: str) -> tuple[list[int], int] | Non
     return plan["plan"], len(plan["plan"])
 
 
+def _gap_groups(sizes: dict[int, int]) -> list[list[int]]:
+    """The missing chunks (index -> characters, in order) as the reader's
+    calls: consecutive chunks up to GAP_FILL_GROUP_CHARS per call."""
+    groups, cur, size = [], [], 0
+    for i, n in sizes.items():
+        if cur and size + n > GAP_FILL_GROUP_CHARS:
+            groups.append(cur)
+            cur, size = [], 0
+        cur.append(i)
+        size += n
+    if cur:
+        groups.append(cur)
+    return groups
+
+
 async def fill_gaps(
     fx, key: str, rec: dict, apply: bool, listing: bool = False
 ) -> dict:
@@ -599,15 +574,7 @@ async def fill_gaps(
                 "missing": {i: len(chunks[i]) for i in missing}}  # fmt: skip
     stage = ws / GAP_FILL_DIR / key[:120]
     stage.mkdir(parents=True, exist_ok=True)
-    groups, cur, size = [], [], 0
-    for i in missing:
-        if cur and size + len(chunks[i]) > GAP_FILL_GROUP_CHARS:
-            groups.append(cur)
-            cur, size = [], 0
-        cur.append(i)
-        size += len(chunks[i])
-    if cur:
-        groups.append(cur)
+    groups = _gap_groups({i: len(chunks[i]) for i in missing})
     answers: dict[int, str] = {}
     notes = []
     for g in groups:
@@ -723,10 +690,14 @@ def _retired_gap_patches(db: dict) -> list[str]:
 
 
 async def fill_gaps_async(a) -> int:
+    """Without --spend (or with --list) every paper is only listed: its missing
+    chunks and the reader calls they would take."""
     fx = LocalEffects(str(Path(a.workspace)))
     db = await read_databank(fx)
     keys = a.keys or _retired_gap_patches(db)
     sem = asyncio.Semaphore(3)
+    listing = a.list or not a.spend
+    calls = []
 
     async def one(key: str) -> None:
         async with sem:
@@ -734,10 +705,18 @@ async def fill_gaps_async(a) -> int:
             if rec.get("retranslate") or not rec.get("translated"):
                 res = {"key": key, "skip": "not a retired patch"}
             else:
-                res = await fill_gaps(fx, key, rec, a.apply, a.list)
+                res = await fill_gaps(fx, key, rec, a.apply, listing)
+            calls.append(len(_gap_groups(res.get("missing") or {})))
             print(json.dumps(res, ensure_ascii=False)[:700], flush=True)
 
     await asyncio.gather(*(one(k) for k in keys))
+    if not a.list and sum(calls):
+        spend_refused(
+            a.spend,
+            f"the Sonnet reader ({GAP_FILL_PURPOSE})",
+            sum(calls),
+            "chunk group",
+        )
     return 0
 
 
@@ -758,8 +737,9 @@ failure cleared, `retranslate_info.gap_fill`); the drain assembles, gates and
 books it, and the repack follows. Default papers: every retired patch of an
 OCR-loop repair. Rows: <workspace>/.agent/translation_gaps/results.jsonl.
 
-Calls Claude unless --list: every run costs money, with or without --apply;
-without --apply nothing is banked or re-armed.""",
+Calls Claude, which costs money: only with --spend (without it every paper is
+listed with its missing chunks and the calls they would take, and nothing is
+called). With --spend and without --apply nothing is banked or re-armed.""",
     )
     ap.add_argument(
         "--workspace",
@@ -773,6 +753,7 @@ without --apply nothing is banked or re-armed.""",
     ap.add_argument(
         "--list", action="store_true", help="show the missing chunks; call nothing"
     )
+    add_spend_flag(ap)
     return ap
 
 

@@ -11,15 +11,16 @@ Two engines behind one entrypoint, so mission objective notes never change:
   pymupdf — the raw text layer (fitz get_text), seconds-fast comparator and
           fallback. Pages with no text layer are flagged, never silent.
 
-The paddle engine serves its per-region VLM calls from EITHER backend —
---vl-backend llamacpp (default, a GGUF pair) or mlx (the bundled 8-bit, a
-station-dependent speed opt-in). Same layout pipeline, same crops, same
-prompts, measurably identical fidelity; only the engine differs.
+The paddle engine serves its per-region VLM calls from --vl-backend llmvp
+(default: the fleet's GraphQL), or from a private server it spawns:
+llamacpp (a GGUF pair) or mlx (the bundled 8-bit, a station-dependent speed
+opt-in). Same layout pipeline, same crops, same prompts, measurably identical
+fidelity; only the engine differs.
 
 Usage:
   .venv/bin/python pdf_extract_one.py --pdf doc.pdf [--out doc.pdf.md]
       [--engine paddle|pymupdf] [--dpi 160] [--port 0]
-      [--vl-backend llamacpp|mlx] [--model <gguf | mlx dir>]
+      [--vl-backend llmvp|llamacpp|mlx] [--model <gguf | mlx dir>]
       [--mmproj mmproj.gguf] [--vl-parallel 4]
 
 stdout = the markdown/text (or a one-line JSON report with --out); errors to
@@ -42,13 +43,13 @@ from extract_batch import (
     _DEFAULT_MMPROJ,
     _DEFAULT_VL_BACKEND,
     _LLMVP_URL,
+    _SPAWNED_HEALTH_WAIT_S,
     _VL_BACKENDS,
     _build_pipe,
     _default_vl_model,
-    _free_port,
     _spawn_vl_server,
-    _wait_health,
 )
+from llmvp_wire import free_port, wait_health
 
 _NO_TEXT_MARKER = "[no text layer on this page — try vl_inspect on a rendered page]"
 
@@ -155,7 +156,7 @@ def main() -> int:
         if args.engine == "pymupdf":
             text = extract_pymupdf(args.pdf)
         else:
-            port = args.port or _free_port()
+            port = args.port or free_port()
             if not args.port:
                 server = _spawn_vl_server(
                     args.vl_backend,
@@ -164,7 +165,7 @@ def main() -> int:
                     port,
                     args.vl_parallel,
                 )
-            if not _wait_health(port):
+            if not wait_health(port, _SPAWNED_HEALTH_WAIT_S):
                 print(
                     f"pdf_extract_one: {args.vl_backend} server failed to start",
                     file=sys.stderr,

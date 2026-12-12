@@ -73,11 +73,15 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
+from agent.effects.inference import DEGENERATE_ABORT_LOG
+from agent.fsio import atomic_write_json
 from agent.mission_config import parse_duration
+from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
+from agent.persistence.manager import mission_path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(repo_root())
 #: The blind-panel staging script (strip, identifier scan, per-judge copies).
 #: Run by its path, so it needs neither the package nor a working directory.
 STAGE_SCRIPT = Path(__file__).resolve().with_name("stage.py")
@@ -181,7 +185,7 @@ def arm_league(arm: str) -> tuple[str, str]:
 
 def _mission_doc(work: Path) -> dict:
     try:
-        return json.loads((work / ".agent" / "mission.json").read_text())
+        return json.loads(Path(mission_path(str(work))).read_text())
     except Exception:  # noqa: BLE001 — fresh arm / unreadable
         return {}
 
@@ -305,9 +309,8 @@ def extend_candidates(base: Path) -> list[dict]:
                        extended into a cited artifact slot.
     """
     out: list[dict] = []
-    try:
-        state = json.loads((base / "STATE.json").read_text())
-    except Exception:  # noqa: BLE001 — unreadable run
+    state = read_state(base)
+    if state is None:
         return out
 
     epoch, today = run_epoch(base), _rubric_epoch_today()
@@ -386,7 +389,7 @@ VERDICT_HELP = {
 
 
 RUNS = Path.home() / "ouroboros-runs"
-ENDPOINT = "http://localhost:8008/graphql"
+ENDPOINT = DEFAULT_LLMVP_ENDPOINT
 PRODUCTION_CONFIG = (
     "gpt-oss-120b-a5-swarm-524k"  # fallback only: see _production_config
 )
@@ -456,7 +459,41 @@ WALL_GRACE_S = 600
 # until 2026-07-30, which made `degen` a dead signal: every tier arm ever
 # recorded degen=0, including one whose long-cycle guard demonstrably fired
 # and wrote a runaway capture. A counter that cannot go up reads as "clean".
-DEGEN_MARKER = "aborted the generation as degenerate"
+# The sentence is the agent's own warning (agent/effects/inference.py).
+DEGEN_MARKER = DEGENERATE_ABORT_LOG
+
+
+#: A run's record of itself, rewritten whole by every write (_write_state).
+STATE_FILE = "STATE.json"
+
+
+def read_state(base: Path) -> Optional[dict]:
+    """A run's STATE.json, or None when it is missing or unreadable."""
+    try:
+        data = json.loads((base / STATE_FILE).read_text())
+    except Exception:  # noqa: BLE001 -- a fresh or corrupt run
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def pid_alive(pid: Any) -> bool:
+    """Does this pid name a live process? A process we may not signal is
+    alive (it exists; it is just not ours)."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _degen_count(rlog: Path) -> int:
+    """Degenerate aborts recorded in an arm's run log."""
+    return rlog.read_text(errors="ignore").count(DEGEN_MARKER) if rlog.exists() else 0
+
 
 CONTROL_WORDS = ("skip", "stop", "force-stop", "pause")
 # Verbs that end the CHAIN, not merely the current arm.
@@ -503,7 +540,8 @@ class TierRun:
     contemplator_wall: Optional[str] = None
     base: Path = field(default_factory=Path)
     results: list[ArmResult] = field(default_factory=list)
-    # Set when this run continues a paused one: {"config", "work", "consumed_s"}.
+    # Set when this run continues a paused one: {"config", "consumed_s",
+    # "prior_elapsed_s"} (an extension adds the snapshot's "mission_id").
     # The first arm is then RESUMED (mission resume, remaining wall) rather than
     # created, and its working directory must survive.
     resume_from: Optional[dict] = None
@@ -562,19 +600,12 @@ class TierRun:
         would vanish from the record. Uses the pid the state already carries —
         no new lock file.
         """
-        try:
-            prior = json.loads((self.base / "STATE.json").read_text())
-        except Exception:  # noqa: BLE001 — fresh base
-            return True
+        prior = read_state(self.base)
+        if prior is None:
+            return True  # fresh base
         pid = prior.get("pid")
-        if not isinstance(pid, int) or pid == os.getpid():
-            return True
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True  # dead owner — the base is ours
-        except PermissionError:
-            pass  # alive, just not ours to signal — still an owner
+        if not isinstance(pid, int) or pid == os.getpid() or not pid_alive(pid):
+            return True  # ours, or a dead owner's — the base is ours
         self.log(
             f"!! base {self.base.name} is owned by live worker pid {pid} — refusing"
         )
@@ -587,10 +618,9 @@ class TierRun:
         first write replaces the batch's entire per-arm record with a
         one-element list. That is live today for `tier resume`.
         """
-        try:
-            prior = json.loads((self.base / "STATE.json").read_text())
-        except Exception:  # noqa: BLE001 — fresh base, nothing to adopt
-            return
+        prior = read_state(self.base)
+        if prior is None:
+            return  # fresh base, nothing to adopt
         known = {f.name for f in dataclasses.fields(ArmResult)}
         adopted: list[ArmResult] = []
         for row in prior.get("results") or []:
@@ -639,9 +669,7 @@ class TierRun:
             "results": [r.__dict__ for r in self.results],
             **kw,
         }
-        tmp = self.base / "STATE.json.tmp"
-        tmp.write_text(json.dumps(state, indent=2))
-        tmp.replace(self.base / "STATE.json")
+        atomic_write_json(str(self.base / STATE_FILE), state, indent=2)
 
     def _take_control(self) -> Optional[str]:
         """Read and CONSUME a control word. Consuming matters: a `skip` left in
@@ -663,18 +691,13 @@ class TierRun:
 
     @staticmethod
     def _healthy() -> bool:
-        try:
-            import urllib.request
+        from agent.effects.inference import graphql_sync
 
-            req = urllib.request.Request(
-                ENDPOINT,
-                data=b'{"query":"{ health { status } }"}',
-                headers={"Content-Type": "application/json"},
-            )
-            with urllib.request.urlopen(req, timeout=5) as r:
-                return '"ok"' in r.read().decode()
+        try:
+            env = graphql_sync(ENDPOINT, "{ health { status } }", timeout=5)
         except Exception:  # noqa: BLE001 — unreachable is simply not-healthy
             return False
+        return ((env.get("data") or {}).get("health") or {}).get("status") == "ok"
 
     def _stop_server(self) -> bool:
         pids = self._server_pids()
@@ -728,13 +751,15 @@ class TierRun:
     def _authored(work: Path) -> list[Path]:
         """Authored files only. The first tier run reported 622 files for one
         model and 80 for another — a 7x 'productivity gap' that was .venv,
-        __pycache__ and .ruff_cache. Real counts were 9 and 11."""
-        skip = {".agent", ".venv", "__pycache__", ".ruff_cache", ".git"}
+        __pycache__ and .ruff_cache. Real counts were 9 and 11. Skips the
+        directories staging strips, so the count matches the staged tree."""
+        from agent.tier.stage import STRIP_DIRS
+
         return [
             p
             for p in work.rglob("*")
             if p.is_file()
-            and not skip & set(p.relative_to(work).parts)
+            and not STRIP_DIRS & set(p.relative_to(work).parts)
             and p.name != "OUTCOME"
         ]
 
@@ -1222,9 +1247,7 @@ class TierRun:
             )
         except Exception:  # noqa: BLE001 — a status hang must not lose the arm
             goals = "(status unavailable)"
-        degen = (
-            rlog.read_text(errors="ignore").count(DEGEN_MARKER) if rlog.exists() else 0
-        )
+        degen = _degen_count(rlog)
         return ArmResult(
             config, "completed", minutes, len(files), ok, bad, goals, degen
         )
@@ -1233,9 +1256,7 @@ class TierRun:
         self, idx: int, config: str, work: Path, slog: Path, rlog: Path, started: float
     ) -> None:
         files = self._authored(work)
-        degen = (
-            rlog.read_text(errors="ignore").count(DEGEN_MARKER) if rlog.exists() else 0
-        )
+        degen = _degen_count(rlog)
         tail = ""
         if rlog.exists():
             tail = "\n".join(rlog.read_text(errors="ignore").splitlines()[-5:])

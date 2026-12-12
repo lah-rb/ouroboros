@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 
 
 def working_dir_parser(default: str | None = None) -> argparse.ArgumentParser:
@@ -37,3 +38,23 @@ def resolve_working_dir(raw: str | None) -> str:
     and cost 99 papers (see manager._rebind_working_directory).
     """
     return os.path.realpath(os.path.expanduser(raw or os.getcwd()))
+
+
+def load_mission_or_exit(args: argparse.Namespace, hint: str = ""):
+    """Open the mission at --working-dir (or cwd); exit 1 when none exists,
+    printing ``hint`` under the message when given.
+
+    The shared front door for `start` and every mission-management
+    subcommand. Returns (PersistenceManager, MissionState).
+    """
+    from agent.persistence.manager import PersistenceManager
+
+    pm = PersistenceManager(resolve_working_dir(args.working_dir))
+    mission = pm.load_mission()
+    if mission is None:
+        print("No active mission found.")
+        print(f"  (looked in {pm.agent_dir}/)")
+        if hint:
+            print(f"  {hint}")
+        sys.exit(1)
+    return pm, mission

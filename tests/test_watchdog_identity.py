@@ -110,7 +110,6 @@ def _gen(**kw):
         "elapsedSeconds": 5,
         "requestId": MINE,
         "thinkingComplete": False,
-        "decodeMode": "pool",
         "engineActiveStreams": 1,
     }
     base.update(kw)
@@ -247,7 +246,7 @@ async def test_my_slow_but_advancing_generation_survives():
 
 @pytest.mark.asyncio
 async def test_batched_blend_is_not_treated_as_mine():
-    """Under decode_mode: batched every interleaved start() resets the shared
+    """Every interleaved start() resets the shared
     status, so with >1 stream live the counter belongs to no one request (see
     GenerationTracker.finish's quiet=True note). The batched engine owns
     per-stream abandonment and force-windowing, so staying quiet loses nothing
@@ -255,7 +254,6 @@ async def test_batched_blend_is_not_treated_as_mine():
     blended = _gen(
         tokensGenerated=42,
         secondsSinceLastToken=600,
-        decodeMode="batched",
         engineActiveStreams=4,
     )
     fx = _effects([blended, blended, blended])
@@ -269,7 +267,6 @@ async def test_batched_with_a_single_stream_is_still_mine():
     stalled = _gen(
         tokensGenerated=42,
         secondsSinceLastToken=600,
-        decodeMode="batched",
         engineActiveStreams=1,
     )
     fx = _effects([stalled, stalled])
@@ -277,23 +274,6 @@ async def test_batched_with_a_single_stream_is_still_mine():
 
 
 # ── fallback: no identity available means the old heuristic ──────────────
-
-
-@pytest.mark.asyncio
-async def test_a_server_without_identity_keeps_the_token_ceiling():
-    """An older LLMVP, or a remote-provider passthrough that never touches the
-    tracker. No verdict is available, so the blind ceiling is still the best
-    bound there is — retiring it everywhere would leave that path unguarded."""
-    legacy = {
-        "generationActive": True,
-        "tokensGenerated": 60_000,
-        "secondsSinceLastToken": 0,
-        "generationPhase": "generating",
-        "promptTokens": 100,
-        "elapsedSeconds": 5,
-    }
-    fx = _effects([legacy])
-    assert await _run_watchdog(fx, ceiling=49_152, request_id=MINE) is True
 
 
 @pytest.mark.asyncio

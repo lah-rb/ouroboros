@@ -8,8 +8,8 @@ serving format's own settings.
 
 Pinned here, in the order a request travels:
 
-* the table (agent/effort.py) — LLMVP's fixed names, the inverse an old server
-  needs, and that a bad value is refused rather than defaulted;
+* the table (agent/effort.py) — LLMVP's fixed names, and that a bad value is
+  refused rather than defaulted;
 * the flows — every compiled step carries an integer in range, no level name
   survives, a turn step's effort sits where the runtime reads it, and the CUE
   schema itself refuses a level name or an out-of-range number;
@@ -17,10 +17,6 @@ Pinned here, in the order a request travels:
   absence);
 * the effect — `effort` goes on the wire for completions, session turns and
   vision; nothing is sent when nothing is asked;
-* fleet compatibility — an LLMVP that predates `effort` (the Mac's own line, a
-  fleet server not yet restarted) rejects the field at validation; the effect
-  re-sends the legacy `reasoning` name derived by the same table, remembers it
-  for that route only, and asks once;
 * the record — the trace and history carry the effort, and replay of a row
   from before the line asks for the same thing.
 """
@@ -36,19 +32,11 @@ import pytest
 
 from agent.effects.inference import InferenceEffect, InferenceError
 from agent.effects.protocol import InferenceResult
-from agent.effort import LEGACY_NAMES, coerce_effort, legacy_reasoning_name
+from agent.effort import LEGACY_NAMES, coerce_effort
 from agent.history.replay import _config
 from agent.trace import build_inference_call
 
 _REPO = Path(__file__).resolve().parent.parent
-
-# What an LLMVP without the field answers (graphql-core 3.2.8, verified
-# 2026-12-04 against a strawberry input type lacking `effort`).
-_NO_EFFORT = (
-    "GraphQL errors: Variable '$request' got invalid value {{'prompt': 'p', "
-    "'effort': 75}}; Field 'effort' is not defined by type '{type}'."
-)
-
 
 # ── the table ─────────────────────────────────────────────────────────
 
@@ -105,36 +93,6 @@ def test_a_bad_effort_is_refused_not_defaulted(bad):
     missing silently before; an unreadable effort is a bug at the call site."""
     with pytest.raises(ValueError):
         coerce_effort(bad)
-
-
-@pytest.mark.parametrize(
-    "effort, name",
-    [
-        (0, "none"),
-        (10, "low"),
-        (50, "medium"),
-        (75, "high"),
-        (100, "xhigh"),
-        # nearest; ties go to the HIGHER name (the caller asked for at least that)
-        (5, "low"),
-        (30, "medium"),
-        (62, "medium"),
-        (63, "high"),
-        (88, "xhigh"),
-        (87, "high"),
-        (4, "none"),
-    ],
-)
-def test_the_name_an_old_server_gets_is_the_nearest_ties_higher(effort, name):
-    assert legacy_reasoning_name(effort) == name
-
-
-def test_every_value_the_flows_use_maps_back_to_the_level_it_replaced():
-    for name in ("none", "low", "medium", "high", "xhigh"):
-        assert legacy_reasoning_name(LEGACY_NAMES[name]) == name
-    # "max" is parsed, never sent: an old server ranks only none..xhigh and an
-    # unranked name falls to a membership test that closes every think gate.
-    assert all(legacy_reasoning_name(e) != "max" for e in range(101))
 
 
 # ── the flows ─────────────────────────────────────────────────────────
@@ -379,139 +337,6 @@ async def test_a_bad_effort_fails_the_call_like_a_bad_temperature():
     with pytest.raises(InferenceError):
         await eff.run_vision("a", "/nonexistent.png", effort="banana")
     assert sent == []  # refused before anything went out
-
-
-# ── fleet compatibility ───────────────────────────────────────────────
-
-
-def _old_llmvp(type_name: str):
-    """An LLMVP that predates `effort`: refuses the field at validation."""
-
-    def answer(req):
-        if "effort" in req:
-            return _NO_EFFORT.format(type=type_name)
-        return None
-
-    return answer
-
-
-@pytest.mark.asyncio
-async def test_an_old_server_gets_the_legacy_name_and_is_asked_once():
-    eff = InferenceEffect(endpoint="http://192.168.1.209:8008/graphql")
-    sent = _capture(eff, _old_llmvp("CompletionRequest"))
-    r1 = await eff.run_inference("a", {"effort": 75})
-    r2 = await eff.run_inference("b", {"effort": 0})
-    r3 = await eff.run_inference("c", {"effort": 30})
-    assert (r1.text, r2.text, r3.text) == ("ok", "ok", "ok")
-    assert eff._effort_field_supported is False
-    # one refused request, then the name on every call — never asked again
-    assert [(r.get("effort"), r.get("reasoning")) for r in sent] == [
-        (75, None),
-        (None, "high"),
-        (None, "none"),
-        (None, "medium"),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_the_downgrade_is_per_route_not_global():
-    """The Mac's line lacks the field; the box's own server has it. Learning
-    one route's age must not change what another route is sent."""
-    mac = InferenceEffect(endpoint="http://192.168.1.209:8008/graphql")
-    local = InferenceEffect(endpoint="http://localhost:8008/graphql")
-    mac_sent = _capture(mac, _old_llmvp("CompletionRequest"))
-    local_sent = _capture(local)
-    await mac.run_inference("a", {"effort": 50})
-    await local.run_inference("a", {"effort": 50})
-    assert mac_sent[-1]["reasoning"] == "medium" and "effort" not in mac_sent[-1]
-    assert local_sent[-1]["effort"] == 50 and "reasoning" not in local_sent[-1]
-    assert local._effort_field_supported is None
-
-
-@pytest.mark.asyncio
-async def test_session_turns_and_vision_downgrade_too(tmp_path):
-    """Table triage reads pages on the Mac's muse over the vision path; a
-    fleet server's sessions take turns over the session path."""
-    eff = InferenceEffect(endpoint="http://192.168.1.209:8008/graphql")
-    sent = _capture(eff, _old_llmvp("SessionTurnRequest"))
-    assert (await eff.session_turn("s1", "p", {"effort": 75})).text == "ok"
-    assert sent[-1]["reasoning"] == "high" and "effort" not in sent[-1]
-
-    img = tmp_path / "p.png"
-    img.write_bytes(b"png")
-    vis = InferenceEffect(endpoint="http://192.168.1.209:8008/graphql")
-    vsent = _capture(vis, _old_llmvp("VisionCompletionRequest"))
-    assert (await vis.run_vision("judge", str(img), effort=50)).text == "ok"
-    assert [(r.get("effort"), r.get("reasoning")) for r in vsent] == [
-        (50, None),
-        (None, "medium"),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_a_fully_old_server_loses_temperature_then_effort():
-    """graphql-core validates the query document before it coerces variables,
-    so a server lacking both the response's temperature field and the
-    request's effort refuses them one at a time: two downgrades, three sends."""
-    eff = InferenceEffect(endpoint="http://unused")
-    queries: list[str] = []
-    sent: list[dict] = []
-
-    async def fake(client, body, **kw):
-        queries.append(body["query"])
-        req = dict(body["variables"]["request"])
-        sent.append(req)
-        if "        temperature" in body["query"]:
-            return InferenceResult(
-                text="",
-                tokens_generated=0,
-                error="GraphQL errors: Cannot query field 'temperature' on type "
-                "'CompletionResponse'.",
-            )
-        if "effort" in req:
-            return InferenceResult(
-                text="",
-                tokens_generated=0,
-                error=_NO_EFFORT.format(type="CompletionRequest"),
-            )
-        return InferenceResult(text="ok", tokens_generated=1)
-
-    eff._request_with_health_watchdog = fake  # type: ignore[method-assign]
-    eff._get_client = _no_client  # type: ignore[method-assign]
-    assert (await eff.run_inference("a", {"effort": 100})).text == "ok"
-    assert len(sent) == 3
-    assert sent[-1]["reasoning"] == "xhigh" and "effort" not in sent[-1]
-    assert eff._temperature_field_supported is False
-    assert eff._effort_field_supported is False
-
-
-@pytest.mark.asyncio
-async def test_other_errors_are_not_mistaken_for_an_old_server():
-    eff = InferenceEffect(endpoint="http://unused")
-    sent = _capture(eff, lambda req: "GraphQL errors: run-length 64 of token 13")
-    r = await eff.run_inference("a", {"effort": 75})
-    assert r.error and len(sent) == 1
-    assert eff._effort_field_supported is None
-
-
-@pytest.mark.asyncio
-async def test_an_error_after_the_downgrade_is_returned_not_retried():
-    """The downgrade re-sends ONCE: if the named request then fails for
-    another reason, that error is the caller's, and nothing loops."""
-    eff = InferenceEffect(endpoint="http://unused")
-
-    def answer(req):
-        if "effort" in req:
-            return _NO_EFFORT.format(type="CompletionRequest")
-        return "GraphQL errors: run-length 64 of token 13"
-
-    sent = _capture(eff, answer)
-    r = await eff.run_inference("a", {"effort": 75})
-    assert r.error == "GraphQL errors: run-length 64 of token 13"
-    assert [(q.get("effort"), q.get("reasoning")) for q in sent] == [
-        (75, None),
-        (None, "high"),
-    ]
 
 
 # ── the record ────────────────────────────────────────────────────────

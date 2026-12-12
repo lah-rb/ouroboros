@@ -2,7 +2,6 @@
 mode, intake closing and reopening, the mission YAML `charters` key."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -254,39 +253,6 @@ async def test_no_charter_file_or_no_milestones_is_the_legacy_path(tmp_path):
 
 
 # ── gate admission and the gate's milestone mode ─────────────────────
-
-
-@pytest.mark.asyncio
-async def test_short_milestones_admit_the_gate_once_per_corpus_change(tmp_path):
-    from agent.actions import curation_actions as ca
-    from agent import databank as sa
-    from agent.models import StepInput
-
-    sa._JSONL_INDEX.clear()
-    ca._LAST_SHORT_GATE.clear()
-    cs, text = _cs(total=5, per=1, n=1)
-    _workspace(tmp_path, text, [_acc("p1", cs.charters[0].aspect)])
-    fx, m = _fx(tmp_path), _Mission(fleet=FLEET)
-
-    async def run():
-        return (
-            await ca.action_check_drain_backlog(
-                StepInput(effects=fx, context={"mission": m})
-            )
-        ).result
-
-    first = await run()
-    assert (
-        first["backlog"] == 0
-        and first["admitted"] is True
-        and first["milestones"]["all_met"] is False
-    )
-    assert (await run())["admitted"] is False, "unchanged corpus: the gate stands down"
-    with open(tmp_path / "databank" / "papers.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(_acc("p2")) + "\n")
-    assert (await run())["admitted"] is True, "the corpus changed: one more gate"
-    sa._JSONL_INDEX.clear()
-    ca._LAST_SHORT_GATE.clear()
 
 
 @pytest.mark.asyncio

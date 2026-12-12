@@ -43,11 +43,12 @@ import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+from tools.publisher_supplements import SUPP_DIR, safe_file_name  # noqa: E402
 
 BUCKET = "https://pmc-oa-opendata.s3.amazonaws.com"
 UA = "Ouroboros-corpus-builder/1.0 (research corpus; AWS Open Data)"
 MIN_PDF_BYTES = 10_000
-SUPP_DIR = "supplements"
 # Terminal extraction states: a paper there does not want another PDF.
 SKIP_EXTRACTION = {
     "extracted",
@@ -243,7 +244,7 @@ async def fetch_one(
 
 def _safe_name(name: str) -> str:
     """A supplement's own filename, stripped of anything path-like."""
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name.rsplit("/", 1)[-1])[:120]
+    return safe_file_name(name.rsplit("/", 1)[-1])
 
 
 async def fetch_supplements(
@@ -298,9 +299,7 @@ async def fetch_supplements(
 async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ids", required=True, help="S2 scan output: rows with doi + pmc")
-    ap.add_argument(
-        "--working-dir", default=os.path.expanduser("~/corpora/ouroboros-spectra")
-    )
+    ap.add_argument("--working-dir", default=str(DEFAULT_CORPUS))
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--concurrency", type=int, default=6)
     ap.add_argument(
@@ -323,7 +322,7 @@ async def main() -> int:
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
     from agent.effects.local import LocalEffects
 
     base = os.path.realpath(os.path.expanduser(args.working_dir))

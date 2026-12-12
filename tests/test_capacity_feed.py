@@ -24,7 +24,6 @@ from agent.effects.capacity import CapacityFeed, Snapshot
 CAP_PAYLOAD = {
     "seq": 7,
     "serving": True,
-    "decodeMode": "batched",
     "seatsTotal": 4,
     "seatsFree": 3,
     "kvPoolTokens": 65536,
@@ -163,7 +162,7 @@ async def test_open_but_silent_link_forces_a_reconnect():
 
 
 @pytest.mark.asyncio
-async def test_falls_back_to_polling_then_to_legacy():
+async def test_falls_back_to_polling():
     polled = {"n": 0}
 
     async def post(query):
@@ -176,20 +175,6 @@ async def test_falls_back_to_polling_then_to_legacy():
     assert snap.source == "poll" and snap.free_cells == 100
     assert polled["n"] == 1
 
-    # Now the poll path stops answering; legacy pool_health carries seats.
-    async def dead_post(query):
-        raise ConnectionError("down")
-
-    async def pool_health():
-        return {"kvPoolTokens": 65536, "poolSize": 4, "availableInstances": 2}
-
-    feed2 = _feed(post_fn=dead_post, pool_health_fn=pool_health)
-    await feed2._fallback_once()
-    snap2 = feed2.snapshot()
-    assert snap2.source == "legacy"
-    assert snap2.seats_free == 2
-    assert not snap2.knows_kv, "legacy cannot know free cells and must say so"
-
 
 @pytest.mark.asyncio
 async def test_total_failure_leaves_no_snapshot_rather_than_zeros():
@@ -199,7 +184,7 @@ async def test_total_failure_leaves_no_snapshot_rather_than_zeros():
     async def dead(*a, **k):
         raise ConnectionError("down")
 
-    feed = _feed(post_fn=dead, pool_health_fn=dead)
+    feed = _feed(post_fn=dead)
     await feed._fallback_once()
     assert feed.snapshot() is None
 

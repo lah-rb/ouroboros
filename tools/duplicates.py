@@ -22,11 +22,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 from agent import duplicates as D  # noqa: E402
 from agent import identity as I  # noqa: E402
 
-CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
+CORPUS = str(DEFAULT_CORPUS)
 
 
 def _effects(root: str):
@@ -36,7 +37,7 @@ def _effects(root: str):
 
 
 async def _bank(root: str) -> dict:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     return await read_databank(_effects(root))
 

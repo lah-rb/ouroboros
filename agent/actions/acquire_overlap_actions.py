@@ -236,7 +236,7 @@ def _render_tag_prompt(mission: object, sub_batch: list) -> str:
             "aspects_block": format_aspect_definitions({"source": plan}, {}),
             "papers_block": format_catalog_batch({"source": sub_batch}, {}),
         },
-        "meta": {"flow_name": "acquire_catalog", "step_id": "acquire.tag_lane"},
+        "meta": {"flow_name": "catalog_drain", "step_id": "acquire.tag_lane"},
     }
     static_prefix, dynamic = _get_prompt_renderer().render_with_cache_split(
         "scraper/tag_paper", namespaces

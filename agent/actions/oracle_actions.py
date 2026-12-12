@@ -32,6 +32,7 @@ import re
 from agent.actions.check_result import check_result
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 
 logger = logging.getLogger(__name__)
 
@@ -645,7 +646,7 @@ def _alive(res) -> bool | None:
     run (unknown — caller must not treat None as failure)."""
     if res is None:
         return None
-    out = (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+    out = command_output(res)
     if liveness_scan(out) or _DEAD_RE.search(out):
         return False
     return getattr(res, "return_code", 1) == 0
@@ -746,9 +747,7 @@ async def _check_regression(effects, criteria, objective) -> str | None:
     res = await _run(effects, "python -m pytest --co -q 2>&1 | tail -40", timeout=60)
     if res is None:
         return None
-    out = (
-        (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
-    ).lower()
+    out = command_output(res).lower()
     if "no module named pytest" in out or "no tests ran" in out or not out.strip():
         return None  # pytest absent / no suite — not a fix-induced break
     if re.search(

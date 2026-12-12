@@ -89,12 +89,9 @@ _TRIAGE_CLAIMS: set[str] = set()
 def table_triage_enabled() -> bool:
     if os.environ.get("OUROBOROS_TABLE_TRIAGE", "1").strip() == "0":
         return False
-    off = {
-        x.strip()
-        for x in os.environ.get("OUROBOROS_DISABLE_LANES", "").split(",")
-        if x.strip()
-    }
-    return LANE not in off
+    from agent.scheduler.fleet import disabled_lanes
+
+    return LANE not in disabled_lanes()
 
 
 def awaiting_table_triage(rec: dict) -> bool:

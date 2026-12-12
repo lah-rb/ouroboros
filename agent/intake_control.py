@@ -38,12 +38,13 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 from agent.fsio import atomic_write_json
+from agent.persistence.manager import AGENT_DIR, INTAKE_STATE_FILE
 
 logger = logging.getLogger(__name__)
 
 INTAKE_LANES = ("discover", "catalog", "recover", "biblio")
 HOST = "network"
-STATE_PATH = ".agent/intake_state.json"
+STATE_PATH = os.path.join(AGENT_DIR, INTAKE_STATE_FILE)
 DISCOVERY_PATH = ".agent/discovery_state.json"
 DEFAULTS = {
     "runway_hours": 12.0,
@@ -140,14 +141,10 @@ def record_round(
 def runway_hours(root: str, stale_s: float) -> float | None:
     """The downstream lanes' projected hours of owed + expected work, from the balancer's latest cycle; None
     when there is no recent cycle (balancer off or stale)."""
-    p = os.path.join(root, ".agent", "balancer.jsonl")
-    try:
-        with open(p, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 200_000))
-            last = f.read().splitlines()[-1]
-        row = json.loads(last)
-    except (OSError, ValueError, IndexError):
+    from agent.scheduler.balancer import last_row
+
+    row = last_row(root)
+    if row is None:
         return None
     if time.time() - float(row.get("at") or 0) > stale_s:
         return None
@@ -214,29 +211,16 @@ def decide(cfg: dict, measures: list[dict], runway_h: (
 
 
 async def _push(effects, drain: str, n: int) -> None:
-    from agent.persistence.models import Event
+    from agent.scheduler.fleet import assign_patch, push_fleet
 
-    push = getattr(effects, "push_event", None)
-    if push is not None:
-        await push(
-            Event(
-                type="fleet",
-                payload={
-                    "op": "assign",
-                    "drain": drain,
-                    "host": HOST,
-                    "n": int(n),
-                    "by": "intake",
-                },
-            )
-        )
+    await push_fleet(effects, assign_patch(drain, HOST, n, by="intake"))
 
 
 async def cycle(
     effects, mission, cs, measures: list[dict], databank: dict
 ) -> IntakeDecision | None:
     """Decide and apply the intake lanes for this cycle (controller-owned). None for a mission without fleet
-    lanes (legacy lane knobs: nothing to steer)."""
+    lanes (nothing to steer)."""
     from agent.actions.research_plan_actions import catalog_worklist
 
     fleet = dict(getattr(getattr(mission, "config", None), "fleet", None) or {})

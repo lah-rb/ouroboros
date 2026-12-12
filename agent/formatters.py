@@ -7,7 +7,7 @@ Signature: (params: dict, namespaces: dict) -> str
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 # ══════════════════════════════════════════════════════════════════════
 # Pre-compute formatters
@@ -508,13 +508,26 @@ def format_questionnaire_report(params: dict, namespaces: dict) -> str:
     return "\n\n".join(blocks) if blocks else "(The consumer answered no questions.)"
 
 
+#: What a stored search_findings holds when there is nothing to show: the
+#: one-shot markers written on zero results (operations_actions.
+#: action_store_search_findings) and on an escalation that returned no summary
+#: (diagnosis_session_actions.action_store_goal_search_findings).
+NO_FINDINGS = ("(no relevant", "(escalation produced no summary)")
+
+
+def has_findings(text: str) -> bool:
+    """Does a stored search_findings hold findings, not a no-findings marker?"""
+    text = (text or "").strip()
+    return bool(text) and not text.startswith(NO_FINDINGS)
+
+
 def format_search_findings(params: dict, namespaces: dict) -> str:
     """Render stored exa findings (TaskState.search_findings) as an Observation
     block for the stuck-task charter. Empty/sentinel -> '' (section is when:-gated)."""
     mission = params.get("source")
     td = getattr(mission, "task_definition", None) if mission else None
     text = str(getattr(td, "search_findings", "") or "").strip() if td else ""
-    if not text or text.startswith("(no relevant"):
+    if not has_findings(text):
         return ""
     return (
         "Observation (web search results for this stuck task — use them to find "
@@ -646,25 +659,34 @@ _REQUERY_HINT = (
 )
 
 
+def bound_head_tail(text: str, keep: int, marker: Callable[[int], str]) -> str:
+    """``text`` cut to ``keep`` characters: the first 60 % and the last 40 %,
+    with ``marker(omitted chars)`` between them. Errors and banners sit at the
+    top of most output and the final status at the bottom, so both ends stay.
+    The caller decides whether the text needs cutting at all."""
+    keep = max(0, keep)
+    head = int(keep * 0.6)
+    tail = keep - head
+    return text[:head] + marker(len(text) - keep) + (text[-tail:] if tail else "")
+
+
 def _bound_output(output: str, limit: int, saved_path: str | None = None) -> str:
     """Bound a single turn's output to head+tail with a re-query hint (G3). When
     the full output was persisted (interactive_actions._save_full_output), point
     the agent's shell straight at the file instead of the generic hint."""
     if not output or len(output) <= limit:
         return output
-    head = int(limit * 0.6)
-    tail = limit - head
-    omitted = len(output) - head - tail
     approx_lines = output.count("\n") + 1
     hint = (
         f"full output saved to {saved_path} — `grep PATTERN {saved_path}` / `less {saved_path}`"
         if saved_path
         else _REQUERY_HINT
     )
-    return (
-        output[:head]
-        + f"\n\n… [{omitted} chars of ~{approx_lines} lines bounded — {hint}] …\n\n"
-        + output[-tail:]
+    return bound_head_tail(
+        output,
+        limit,
+        lambda omitted: f"\n\n… [{omitted} chars of ~{approx_lines} lines bounded — "
+        f"{hint}] …\n\n",
     )
 
 

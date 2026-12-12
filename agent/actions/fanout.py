@@ -9,15 +9,15 @@ reusable, domain-free pieces of that pattern:
     its real KV budget (health ``kvPoolTokens``; the caller's static value
     is a loud fallback), and sizes the wave width so estimated draws fit
     80% of the pool.
-  - ``estimate_draw()`` — the chars/4 x 1.3 code-calibrated token estimate
-    plus a generation margin (no tokenize endpoint; actuals are recorded
-    post-hoc from InferenceResult fields).
+  - ``estimate_draw()`` — the fitted chars x 13/40 token estimate
+    (context_fit.estimate_tokens) plus a generation margin; actuals are
+    recorded post-hoc from InferenceResult fields.
   - ``FanoutPerf`` — the ``.agent/swarm_perf.jsonl`` sidecar writer
     (read by dev/plot_swarm_perf.py; tracking failures are never fatal).
 
 Per-domain concerns (prompt building, output validation, retry policy) stay
-with the caller; the swarm bursts (contract_swarm_actions) and deep_research
-build on these.
+with the caller; all three contract-swarm bursts (contract_swarm_actions) and
+deep_research build on these.
 """
 
 from __future__ import annotations
@@ -37,7 +37,9 @@ GEN_MARGIN = (
 
 def estimate_draw(prompt: str, gen_margin: int = GEN_MARGIN) -> int:
     """Estimated KV draw (tokens) for one stateless completion."""
-    return (len(prompt) * 13) // 40 + gen_margin
+    from agent.context_fit import estimate_tokens
+
+    return estimate_tokens(prompt) + gen_margin
 
 
 @dataclass
@@ -87,12 +89,7 @@ async def pool_fit_width(
         if kv_tokens > 0:
             pool_budget = kv_tokens
             budget_source = "server"
-            logger.info(
-                "%s pool-fit: server reports kvPoolTokens=%d (decodeMode=%s)",
-                label,
-                kv_tokens,
-                health.get("decodeMode") or "?",
-            )
+            logger.info("%s pool-fit: server reports kvPoolTokens=%d", label, kv_tokens)
     if budget_source == "fallback":
         logger.warning(
             "%s pool-fit: server does not report kvPoolTokens — falling back "

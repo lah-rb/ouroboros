@@ -376,7 +376,7 @@ async def test_a_disabled_balancer_learns_but_never_acts(tmp_path, monkeypatch):
 def test_the_cli_queues_balancer_changes(tmp_path, capsys):
     import argparse
 
-    from ouroboros import cmd_mission_fleet
+    from agent.scheduler.fleet_cli import cmd_mission_fleet
 
     from agent.persistence.manager import PersistenceManager
     from agent.persistence.models import MissionConfig, MissionState
@@ -577,7 +577,7 @@ def test_owed_work_with_no_lane_reads_never():
 def test_the_cli_reports_the_eta(tmp_path, capsys):
     import argparse
 
-    from ouroboros import cmd_mission_fleet
+    from agent.scheduler.fleet_cli import cmd_mission_fleet
 
     from agent.persistence.manager import PersistenceManager
     from agent.persistence.models import MissionConfig, MissionState

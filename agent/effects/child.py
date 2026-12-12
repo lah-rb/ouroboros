@@ -5,7 +5,7 @@ branches are share-nothing workers. They may read everything, do HTTP /
 inference / file work, and append through merge-safe paths — but the
 mission document has ONE owner, the parent flow. Concretely:
 
-  RAISE   save_mission / push_event / clear_events — whole-document writes.
+  RAISE   save_mission / push_event / ack_events — mission-owner writes.
           Loud and at the offending step: a branch that needs them is a
           design error, not a race to paper over.
   REWRITE push_note → mission_apply([NoteAppendOp]) — the commonest
@@ -29,7 +29,7 @@ from agent.trace import branch_context
 
 logger = logging.getLogger(__name__)
 
-_BLOCKED = ("save_mission", "push_event", "clear_events")
+_BLOCKED = ("save_mission", "push_event", "ack_events")
 
 #: HOST-SCOPED reads (symmetric lanes P1, 2026-10-08). These fell through to
 #: the parent WITHOUT the lane's domain, so a routed lane's liveness probe,

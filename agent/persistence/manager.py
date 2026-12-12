@@ -20,10 +20,10 @@ import fcntl
 import json
 import logging
 import os
-import tempfile
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from agent.fsio import atomic_write_bytes, atomic_write_text
 
 from agent.persistence.models import (
     Event,
@@ -44,9 +44,22 @@ MISSION_DOC_FILE = "mission.loro"
 MISSION_DOC_STAT_FILE = "mission.loro.stat"
 EVENTS_FILE = "events.json"
 CONFIG_FILE = "config.json"
-# The per-turn history store (agent/history) lives here: parquet tables and
-# the bare dulwich object store. Created empty; the store fills it.
-HISTORY_DIR = "history"
+# The worker pool's controllers keep their own records here: the balancer's
+# cycle log and state (agent/scheduler/balancer.py) and the intake
+# controller's last decision (agent/intake_control.py).
+BALANCER_LOG_FILE = "balancer.jsonl"
+BALANCER_STATE_FILE = "balancer_state.json"
+INTAKE_STATE_FILE = "intake_state.json"
+
+
+def agent_dir_path(working_dir: str) -> str:
+    """The mission's state directory inside ``working_dir`` (.agent)."""
+    return os.path.join(working_dir, AGENT_DIR)
+
+
+def mission_path(working_dir: str) -> str:
+    """The mission's canonical state file (.agent/mission.json)."""
+    return os.path.join(working_dir, AGENT_DIR, MISSION_FILE)
 
 
 class PersistenceError(Exception):
@@ -67,7 +80,7 @@ class PersistenceManager:
 
     def __init__(self, working_directory: str) -> None:
         self._working_dir = os.path.realpath(working_directory)
-        self._agent_dir = os.path.join(self._working_dir, AGENT_DIR)
+        self._agent_dir = agent_dir_path(self._working_dir)
         # load_mission parse cache: ((mtime_ns, size), MissionState).
         self._mission_cache: tuple[tuple[int, int], MissionState] | None = None
         # In-memory CRDT doc handle (persistence/mission_doc.py); rebuilt
@@ -91,38 +104,17 @@ class PersistenceManager:
     # ── Initialization ────────────────────────────────────────────
 
     def init_agent_dir(self) -> None:
-        """Create the .agent/ directory structure if it doesn't exist."""
+        """Create the .agent/ directory if it doesn't exist."""
         os.makedirs(self._agent_dir, exist_ok=True)
-        os.makedirs(os.path.join(self._agent_dir, HISTORY_DIR), exist_ok=True)
         logger.debug("Initialized agent directory at %s", self._agent_dir)
-
-    def agent_dir_exists(self) -> bool:
-        """Check if the .agent/ directory exists."""
-        return os.path.isdir(self._agent_dir)
 
     # ── Atomic Write ──────────────────────────────────────────────
 
-    def _atomic_write(self, path: str, data: str) -> None:
-        """Write data to a file atomically via temp file + rename.
-
-        Rename is atomic on POSIX — a crash mid-write leaves the
-        previous valid file intact.
-        """
-        dir_path = os.path.dirname(path)
-        os.makedirs(dir_path, exist_ok=True)
-
-        fd, tmp_path = tempfile.mkstemp(dir=dir_path, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(data)
-            os.rename(tmp_path, path)
-        except Exception:
-            # Clean up temp file on failure
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+    @staticmethod
+    def _atomic_write(path: str, data: str) -> None:
+        """Write data to a file atomically (agent/fsio.py), owner-only
+        (0600): a crash mid-write leaves the previous valid file intact."""
+        atomic_write_text(path, data, mode=0o600)
 
     def _file_path(self, filename: str) -> str:
         """Get full path to a file in .agent/."""
@@ -314,20 +306,9 @@ class PersistenceManager:
         except Exception as e:  # never fail a save over the journal
             logger.warning("mission doc journal failed (owner write): %s", e)
 
-    def _atomic_write_bytes(self, path: str, data: bytes) -> None:
-        dir_path = os.path.dirname(path)
-        os.makedirs(dir_path, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(dir=dir_path, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.rename(tmp_path, path)
-        except Exception:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+    @staticmethod
+    def _atomic_write_bytes(path: str, data: bytes) -> None:
+        atomic_write_bytes(path, data, mode=0o600)
 
     def apply_ops(self, ops: list) -> MissionState | None:
         """Apply typed MissionOps (see models.MissionOp) — the migrated
@@ -510,12 +491,14 @@ class PersistenceManager:
             logger.error("Failed to push event: %s", e)
             return False
 
-    def drop_events(self, types: set[str]) -> Optional[int]:
-        """Remove the queued events of the given types, keeping the rest.
+    def _drop_events_where(self, drop, what: str) -> Optional[int]:
+        """Remove the queued events for which ``drop(event_dict)`` is true,
+        keeping the rest.
 
         Under the same exclusive flock as push_event, and serialized before
-        the truncate, so a failure leaves the queue intact. Returns how many
-        were dropped (0 when there is no queue), or None on failure.
+        the truncate, so a failure leaves the queue intact and an event
+        pushed meanwhile is never lost. Returns how many were dropped (0
+        when there is no queue), or None on failure.
         """
         path = self._file_path(EVENTS_FILE)
         if not os.path.isfile(path):
@@ -529,7 +512,7 @@ class PersistenceManager:
                         return 0
                     data = json.loads(content)
                     events = data.get("events", [])
-                    kept = [e for e in events if e.get("type") not in types]
+                    kept = [e for e in events if not drop(e)]
                     dropped = len(events) - len(kept)
                     if dropped:
                         data["events"] = kept
@@ -540,28 +523,22 @@ class PersistenceManager:
                 finally:
                     self._unlock_events_file(f.fileno())
             if dropped:
-                logger.debug("Dropped %d queued event(s) of %s", dropped, types)
+                logger.debug("Dropped %d queued event(s) (%s)", dropped, what)
             return dropped
         except Exception as e:
             logger.error("Failed to drop events: %s", e)
             return None
 
-    def clear_events(self) -> bool:
-        """Clear all events from .agent/events.json.
+    def drop_events(self, types: set[str]) -> Optional[int]:
+        """Remove the queued events of the given types, keeping the rest."""
+        return self._drop_events_where(lambda e: e.get("type") in types, str(types))
 
-        Returns:
-            True on success.
-        """
-        path = self._file_path(EVENTS_FILE)
-        try:
-            self._atomic_write(
-                path, json.dumps({"events": [], "schema_version": 1}, indent=2)
-            )
-            logger.debug("Cleared events")
-            return True
-        except Exception as e:
-            logger.error("Failed to clear events: %s", e)
-            return False
+    def drop_events_by_id(self, ids: set[str]) -> Optional[int]:
+        """Remove the queued events with the given ids (the ones a reader
+        has processed), keeping every other event, including any pushed
+        after the read."""
+        ids = set(ids)
+        return self._drop_events_where(lambda e: e.get("id") in ids, "processed")
 
     # ── Generic Key-Value State ───────────────────────────────────
 

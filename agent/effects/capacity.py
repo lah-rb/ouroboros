@@ -18,7 +18,7 @@ error is necessary when the server can simply push.
 
 DEGRADATION, NOT STALLING. Everything below has a rung under it:
 
-    subscription  ->  poll health { capacity }  ->  legacy pool_health
+    subscription  ->  poll health { capacity }
                   ->  no signal at all (caller falls back to width 1)
 
 The last rung is exactly today's behaviour, so the worst case of this
@@ -46,40 +46,29 @@ logger = logging.getLogger(__name__)
 # of this codebase does (agent/effects/inference.py): there is no schema
 # client here, and adding one to send six lines of GraphQL is not a trade
 # worth making.
-CAPACITY_SUBSCRIPTION = """
-subscription Capacity {
-  capacity {
-    seq serving decodeMode
+_CAPACITY_FIELDS = """
+    seq serving
     seatsTotal seatsFree seatsCheckedOut
     kvPoolTokens freeCells liveOccupancy pinnedOccupancy
     poolSlack minAdmitBudget nCtxSeq staticPrefixTokens
-    activeStreams waiting prefillBudget engineFatal
-  }
-}
-"""
+    activeStreams waiting prefillBudget engineFatal"""
 
-CAPACITY_HEALTH_QUERY = """
-query CapacityHealth {
-  health {
-    status
-    capacity {
-      seq serving decodeMode
-      seatsTotal seatsFree seatsCheckedOut
-      kvPoolTokens freeCells liveOccupancy pinnedOccupancy
-      poolSlack minAdmitBudget nCtxSeq staticPrefixTokens
-      activeStreams waiting prefillBudget engineFatal
-    }
-  }
-}
-"""
+CAPACITY_SUBSCRIPTION = (
+    "\nsubscription Capacity {\n  capacity {" + _CAPACITY_FIELDS + "\n  }\n}\n"
+)
+
+CAPACITY_HEALTH_QUERY = (
+    "\nquery CapacityHealth {\n  health {\n    status\n    capacity {"
+    + _CAPACITY_FIELDS
+    + "\n    }\n  }\n}\n"
+)
 
 # Where batched vision requests spend their time (LLMVP
 # inference/vision_phases.py, 2026-10-06): integrated request-seconds per
 # phase, so the difference between two reads over the wall time between them
 # is the AVERAGE number of requests in each phase. A SEPARATE best-effort
-# query, never part of the subscription: a server that predates these fields
-# answers with an error, and the capacity feed must not lose its push channel
-# over telemetry.
+# query, never part of the subscription: the capacity feed must not lose its
+# push channel over telemetry.
 VISION_PHASES_QUERY = """
 query VisionPhases {
   health {
@@ -133,7 +122,6 @@ class Snapshot:
 
     seq: int = 0
     serving: bool = True
-    decode_mode: str = ""
     seats_total: int = 0
     seats_free: int = 0
     seats_checked_out: int = 0
@@ -150,7 +138,7 @@ class Snapshot:
     prefill_budget: int = 0
     engine_fatal: Optional[str] = None
 
-    source: str = "none"  # "ws" | "poll" | "legacy" | "none"
+    source: str = "none"  # "ws" | "poll" | "none"
     received_at: float = 0.0
 
     @classmethod
@@ -164,7 +152,6 @@ class Snapshot:
         return cls(
             seq=i("seq"),
             serving=bool(payload.get("serving", True)),
-            decode_mode=str(payload.get("decodeMode") or ""),
             seats_total=i("seatsTotal"),
             seats_free=i("seatsFree"),
             seats_checked_out=i("seatsCheckedOut"),
@@ -184,33 +171,10 @@ class Snapshot:
             received_at=now,
         )
 
-    @classmethod
-    def from_legacy_pool_health(cls, health: dict, now: float) -> "Snapshot":
-        """A server that predates the capacity type still reports seats and
-        the pool size. free_cells is UNKNOWABLE from those, so it is left
-        at 0 and `source` says why — a caller must treat legacy as
-        seats-only and not read 0 free cells as "server full"."""
-        try:
-            pool = int(health.get("kvPoolTokens") or 0)
-        except (TypeError, ValueError):
-            pool = 0
-        try:
-            seats = int(health.get("poolSize") or 0)
-            free = int(health.get("availableInstances") or 0)
-        except (TypeError, ValueError):
-            seats = free = 0
-        return cls(
-            serving=str(health.get("status") or "") in ("ok", "healthy", ""),
-            seats_total=seats,
-            seats_free=free,
-            kv_pool_tokens=pool,
-            source="legacy",
-            received_at=now,
-        )
-
     @property
     def knows_kv(self) -> bool:
-        """Whether free_cells is a real measurement. False for legacy."""
+        """Whether free_cells is a real measurement (a ws or poll snapshot
+        from a server that reports its pool)."""
         return self.source in ("ws", "poll") and self.kv_pool_tokens > 0
 
 
@@ -221,14 +185,12 @@ class CapacityFeed:
         self,
         graphql_url: str,
         *,
-        pool_health_fn: Optional[Callable[[], Any]] = None,
         post_fn: Optional[Callable[[str], Any]] = None,
     ) -> None:
         self.graphql_url = graphql_url
         # Injected rather than imported so tests need no server and no
-        # HTTP: the fallback rungs are the part most likely to be wrong,
-        # so they have to be the easiest part to exercise.
-        self._pool_health_fn = pool_health_fn
+        # HTTP: the fallback rung is the part most likely to be wrong, so it
+        # has to be the easiest part to exercise.
         self._post_fn = post_fn
 
         self._snapshot: Optional[Snapshot] = None
@@ -341,10 +303,9 @@ class CapacityFeed:
         if snap.source == "ws" and self._connected:
             return snap if age <= self._absolute_stale_s else None
 
-        # A PULLED frame (poll or legacy) has no such guarantee — nobody
-        # promised to tell us about the next change, so its freshness is
-        # simply its age.
-        if snap.source in ("poll", "legacy"):
+        # A PULLED frame has no such guarantee — nobody promised to tell us
+        # about the next change, so its freshness is simply its age.
+        if snap.source == "poll":
             return snap if age <= self._snapshot_stale_s else None
 
         # A pushed frame whose link has since dropped: we stopped learning
@@ -511,9 +472,8 @@ class CapacityFeed:
                             Snapshot.from_graphql(data, "ws", time.monotonic())
                         )
                 elif kind == "error":
-                    # A schema error means this server has no capacity
-                    # field — a version gap, not a transient. Drop straight
-                    # to the fallback rung instead of reconnecting forever.
+                    # A subscription error is not a transient: drop straight
+                    # to the poll rung instead of reconnecting forever.
                     raise RuntimeError(f"subscription error: {msg.get('payload')}")
                 elif kind == "complete":
                     return
@@ -531,7 +491,7 @@ class CapacityFeed:
                 pass
 
     async def _fallback_once(self) -> None:
-        """Rung 2 then rung 3. Never raises — this IS the failure path."""
+        """The poll rung. Never raises — this IS the failure path."""
         if self._post_fn is not None:
             try:
                 data = await self._post_fn(CAPACITY_HEALTH_QUERY)
@@ -543,18 +503,7 @@ class CapacityFeed:
                     return
             except Exception as exc:  # noqa: BLE001
                 logger.debug("capacity poll failed: %s", exc)
-
-        if self._pool_health_fn is not None:
-            try:
-                health = await self._pool_health_fn()
-                if health:
-                    self._publish(
-                        Snapshot.from_legacy_pool_health(health, time.monotonic())
-                    )
-                    return
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("legacy pool health failed: %s", exc)
-        # Rung 4: nothing. snapshot() will go stale and return None, which
+        # Last rung: nothing. snapshot() will go stale and return None, which
         # is the caller's signal to use its conservative default -- and the
         # link is DOWN (link_state) until a rung works again.
         self._last_fail = time.monotonic()

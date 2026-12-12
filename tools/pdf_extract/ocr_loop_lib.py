@@ -1,8 +1,8 @@
 """Degenerate-OCR-loop detection, collapse and page splicing — stdlib only.
 
-Shared by the OCR tool (its own venv), the loop repair driver, the booking
-script (root venv) and the root test suite, so every side measures a loop
-the same way.
+Shared by the OCR tool (its own venv), the agent's OCR-loop stage
+(agent/ocr_loops.py loads it by path) and the root test suite, so every side
+measures a loop the same way.
 
 WHAT A LOOP IS. paddle's decode occasionally falls into a cycle and emits one
 phrase dozens of times back to back. Its output never passes the server's
@@ -51,9 +51,7 @@ MAX_PERIOD = 24  # longest word phrase treated as a loop unit (extraction's valu
 _CHAR_LOOP_RE = re.compile(
     r"(.{%d,80}?)(?:\1){%d,}" % (LOOP_CHARS, LOOP_CHAR_REPS - 1), re.S
 )
-_IMG_RE = re.compile(r"<img\b[^>]*>", re.I)
 _TAG_RE = re.compile(r"<[^>]+>")
-_MD_NOISE_RE = re.compile(r"[#*_`>|\-]+")
 _MARKER_RE = re.compile(r"\*\[degenerate OCR run collapsed:.*?\]\*", re.S)
 _FIG_REMOVED = "*[figure removed by extraction filter]*"
 
@@ -67,10 +65,6 @@ def prose_unit(unit: str) -> bool:
 
 def split_pages(md: str) -> list[str]:
     return md.split(PAGE_SEP)
-
-
-def join_pages(pages: list[str]) -> str:
-    return PAGE_SEP.join(pages)
 
 
 def _merge(spans: list[dict]) -> list[dict]:
@@ -397,64 +391,3 @@ def collapse_loops(text: str) -> tuple[str, dict]:
         "chars": sum(s["chars"] for s in spans),
         "spans": len(spans),
     }
-
-
-def img_tags(text: str) -> list[str]:
-    return _IMG_RE.findall(text)
-
-
-def remap_imgs(new_text: str, old_tags: list[str]) -> tuple[str, str]:
-    """Carry the OLD page's figure references into the re-OCR'd page.
-
-    A re-OCR into a scratch databank numbers its crops from fig_01, so its
-    <img> tags point nowhere in the real figures directory. Same count →
-    substitute in order (the layout found the same figures). Different count
-    → drop the new tags and append the old ones, so no figure reference is
-    lost and none dangles."""
-    new_tags = _IMG_RE.findall(new_text)
-    if len(new_tags) == len(old_tags):
-        it = iter(old_tags)
-        return _IMG_RE.sub(lambda _m: next(it), new_text), "mapped"
-    stripped = _IMG_RE.sub(_FIG_REMOVED, new_text)
-    if old_tags:
-        stripped = stripped.rstrip() + "\n\n" + "\n\n".join(old_tags) + "\n"
-    return stripped, f"kept_old_tags({len(old_tags)} old, {len(new_tags)} new)"
-
-
-def clean_for_compare(text: str) -> str:
-    """Prose of a page with loops collapsed, markup and markdown noise
-    removed, lower-cased, whitespace squeezed."""
-    text, _ = collapse_loops(text)
-    text = _MARKER_RE.sub(" ", text)
-    text = text.replace(_FIG_REMOVED, " ")
-    text = _TAG_RE.sub(" ", text)
-    text = _MD_NOISE_RE.sub(" ", text)
-    return re.sub(r"\s+", " ", text).strip().lower()
-
-
-def _word_shingles(clean: str, k: int = 4) -> set:
-    words = clean.split()
-    return {" ".join(words[i : i + k]) for i in range(0, max(0, len(words) - k + 1))}
-
-
-def _char_shingles(clean: str, k: int = 8) -> set:
-    s = clean.replace(" ", "")
-    return {s[i : i + k] for i in range(0, max(0, len(s) - k))}
-
-
-def similarity(old_page: str, new_page: str) -> float:
-    """Recall of the OLD page's clean content in the NEW page — the guard
-    that a re-OCR is the same page and not garbage. The better of word
-    4-gram recall and character 8-gram recall: CJK pages have no spaces,
-    table-heavy pages have few prose words, and a wrong page scores near
-    zero on both. 1.0 when the old page has nothing clean to compare (the
-    loop ate it)."""
-    oc, nc = clean_for_compare(old_page), clean_for_compare(new_page)
-    if len(oc.split()) < 20 and len(oc) < 80:
-        return 1.0  # the loop ate the page: nothing left to judge against
-    scores = []
-    for fn in (_word_shingles, _char_shingles):
-        old = fn(oc)
-        if old:
-            scores.append(len(old & fn(nc)) / len(old))
-    return max(scores) if scores else 1.0

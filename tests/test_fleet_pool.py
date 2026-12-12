@@ -1,8 +1,9 @@
 """Fleet wiring into the worker pool (symmetric lanes P2).
 
-- lanes_for_mission: no fleet -> the legacy builders; a fleet -> its plan,
-  with routes merged into the effects' llmvp_domains; an invalid fleet runs
-  NO lanes and says why; OUROBOROS_DISABLE_LANES stays the emergency switch.
+- lanes_for_mission: no fleet -> refused, naming what to add; a fleet -> its
+  plan, with routes merged into the effects' llmvp_domains; an invalid fleet
+  runs NO lanes and says why; OUROBOROS_DISABLE_LANES stays the emergency
+  switch.
 - WorkerPool.reconcile: starts missing lanes, retires extra ones
   cooperatively -- a busy lane finishes the unit in hand, an idle lane leaves
   without sleeping out its backoff.
@@ -27,16 +28,10 @@ class _Fx:
         self._llmvp_endpoint = "http://localhost:8008/graphql"
 
 
-def test_no_fleet_is_the_legacy_lane_set(monkeypatch):
-    from agent.scheduler.worker_pool import lanes_for_scraper
-
-    monkeypatch.delenv("OUROBOROS_DISABLE_LANES", raising=False)
+def test_no_fleet_block_is_refused_with_what_to_add():
     fx = _Fx(domains=_domains("qwen3-next-80b-a3", "repack"))
-    lanes, caps = F.lanes_for_mission(fx)
-    assert caps is None
-    assert [ln.name for ln in lanes] == [
-        ln.name for ln in lanes_for_scraper(fx._llmvp_domains)
-    ]
+    with pytest.raises(F.FleetError, match="no fleet block.*tools/fleet.py"):
+        F.lanes_for_mission(fx)
 
 
 def test_a_fleet_supplies_lanes_caps_and_routes(monkeypatch, caplog):

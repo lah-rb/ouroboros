@@ -19,6 +19,7 @@ import re
 from agent.llm_json import parse_llm_json
 from agent.actions.check_result import check_result
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 from agent.trace import get_step_context
 
 
@@ -167,7 +168,7 @@ async def action_run_property_probe(step_input: StepInput) -> StepOutput:
             ["python3", test_name], working_dir=wd, timeout=30
         )
         passed = res.return_code == 0
-        detail = ((res.stdout or "") + (res.stderr or "")).strip()
+        detail = command_output(res).strip()
         # Clean up so the probe artifact never pollutes the graded workspace.
         await effects.run_command(["rm", "-f", test_name], working_dir=wd, timeout=10)
     except Exception as exc:  # never crash the cycle on a probe error

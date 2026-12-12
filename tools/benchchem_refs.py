@@ -57,11 +57,17 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # agent.* (the booking)
+from tools.corpus import (  # noqa: E402
+    DEFAULT_CORPUS,
+    OPENALEX_IDENTITY_DB,
+    OPENALEX_META_DB,
+)
+
 OUT = Path(os.path.expanduser("~/corpora/benchchem_hubs"))
-WS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
+WS = DEFAULT_CORPUS
 IMA = Path(os.path.expanduser("~/corpora/mineral-refs/mindat/minerals_ima.jsonl"))
-IDENTITY_DB = Path(os.path.expanduser("~/corpora/openalex_identity.duckdb"))
-META_DB = Path(os.path.expanduser("~/corpora/openalex_meta.duckdb"))
+IDENTITY_DB = OPENALEX_IDENTITY_DB
+META_DB = OPENALEX_META_DB
 HUB_URL = "https://www.benchchem.com/product/{pid}/docs"
 UA = "Mozilla/5.0 (X11; Linux x86_64) ouroboros-scholarly (research corpus discovery; 10+ s crawl delay)"
 DELAY_S = 10.0  # robots.txt Crawl-delay for AI crawlers (2026-09-24); --delay raises it
@@ -670,16 +676,11 @@ def candidate_works(out: Path) -> dict[str, dict]:
     return works
 
 
-def deinvert(inv: dict | None) -> str:
-    if not inv:
-        return ""
-    pos = sorted((i, w) for w, idx in inv.items() for i in idx)
-    return " ".join(w for _, w in pos)
-
-
 def cmd_abstracts(a) -> int:
     """Title, venue, abstract for every candidate work from the OpenAlex API
     (50 DOIs per request, 1 credit each; works.jsonl, resumable)."""
+    from agent.actions.scholarly_actions import _deinvert_abstract
+
     out = Path(a.out)
     path = out / "works.jsonl"
     have = set()
@@ -708,7 +709,7 @@ def cmd_abstracts(a) -> int:
             d = str(x.get("doi") or "").lower().removeprefix("https://doi.org/")
             src = (x.get("primary_location") or {}).get("source") or {}
             got[d] = {"openalex_id": x.get("id"), "title": x.get("title") or "",
-                      "abstract": deinvert(x.get("abstract_inverted_index")),
+                      "abstract": _deinvert_abstract(x.get("abstract_inverted_index")),
                       "year": x.get("publication_year"), "venue": src.get("display_name") or "",
                       "language": x.get("language") or "", "type": x.get("type") or ""}  # fmt: skip
         with open(path, "a", encoding="utf-8") as fh:

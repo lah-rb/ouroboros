@@ -25,9 +25,9 @@ from typing import Any, Callable, Optional
 from agent.effort import coerce_effort
 from agent.history import reader
 from agent.history.store import HistoryStore, cli_lock, new_run_id
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.persistence.manager import agent_dir_path
 from agent.trace import annotate_turn, build_inference_call, step_context
-
-DEFAULT_ENDPOINT = "http://localhost:8008/graphql"
 
 
 @dataclass
@@ -256,11 +256,11 @@ def replay(
 ) -> list[ReplayResult]:
     """Replay one recorded turn ``n`` times; returns one result per replay."""
     working_dir = os.path.realpath(working_dir)
-    agent_dir = os.path.join(working_dir, ".agent")
+    agent_dir = agent_dir_path(working_dir)
     plan = plan_replay(agent_dir, ref, flatten_session=flatten_session)
     turn = plan["turn"]
     cfg = _config(turn, model, temperature, max_tokens)
-    ep = endpoint or turn.get("endpoint") or DEFAULT_ENDPOINT
+    ep = endpoint or turn.get("endpoint") or DEFAULT_LLMVP_ENDPOINT
     if inference_factory is None:
         from agent.effects.inference import InferenceEffect
 

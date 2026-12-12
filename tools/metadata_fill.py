@@ -41,7 +41,6 @@ import asyncio
 import datetime as dt
 import html
 import json
-import os
 import re
 import sys
 import unicodedata
@@ -50,8 +49,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
-DEFAULT_ROOT = os.path.expanduser("~/corpora/ouroboros-spectra")
+DEFAULT_ROOT = str(DEFAULT_CORPUS)
 PLAN_FILE = "databank/metadata_fill_plan.json"
 PROGRESS_FILE = "databank/metadata_fill_progress.jsonl"
 BOOK_FIELDS = ("title", "authors", "year", "edition", "publisher", "isbn")
@@ -413,7 +413,7 @@ def _in_scope(rec: dict, scope: str) -> bool:
 
 
 async def cmd_plan(a) -> int:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     root = Path(a.root).expanduser()
@@ -478,7 +478,7 @@ async def cmd_plan(a) -> int:
 
 
 async def cmd_apply(a) -> int:
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
     from agent.effects.local import LocalEffects
 
     root = Path(a.root).expanduser()

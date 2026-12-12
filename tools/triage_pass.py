@@ -30,19 +30,21 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 from agent.actions import preocr_triage as pt  # noqa: E402
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 
-BOX = "http://192.168.1.76:8008/graphql"
-
 
 async def main_async(a) -> dict:
+    import tools.fleet as fleet_tool
+
     wd = os.path.expanduser(a.working_dir)
-    cfg = json.load(open(os.path.join(wd, ".agent", "mission.json")))["config"]
+    cfg = fleet_tool.load(wd)["config"]
     domains = dict(cfg.get("llmvp_domains") or {})
-    domains["triage"] = {"endpoint": a.endpoint, "model": a.model}
+    endpoint = a.endpoint or fleet_tool.host_endpoint(wd, "box", fleet_tool.T.BOX)
+    domains["triage"] = {"endpoint": endpoint, "model": a.model}
     parent = LocalEffects(wd, llmvp_domains=domains)
     fx = ChildEffects(parent, branch="triage_pass", inference_domain="triage")
     return await pt.run_triage_pass(
@@ -60,8 +62,10 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--model", required=True, help="the box's VL config name")
-    ap.add_argument("--endpoint", default=BOX)
-    ap.add_argument("--working-dir", default="~/corpora/ouroboros-spectra")
+    ap.add_argument(
+        "--endpoint", default="", help="default: the fleet block's box endpoint"
+    )
+    ap.add_argument("--working-dir", default=str(DEFAULT_CORPUS))
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--max-minutes", type=float, default=0.0)
     ap.add_argument("--dry-run", action="store_true", help="judge, book nothing")

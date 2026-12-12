@@ -3,7 +3,7 @@
 # Stage two of the corpus pipeline: operates on the EXISTING databank
 # in the shared working_dir — discovery and catalog are not re-run.
 # NO workspace wipe: the corpus (259 records, 101 OA PDFs) is the
-# input. Requires the toolchain: bash dev/setup_pdf_tools.sh
+# input. Requires the toolchain: bash tools/setup_pdf_tools.sh
 #
 # Run:
 #   uv run ouroboros.py mission create --mission_config extract_hea

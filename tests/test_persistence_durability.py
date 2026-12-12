@@ -45,7 +45,7 @@ def test_atomic_write_leaves_no_temp_file_when_rename_fails(tmp_path, monkeypatc
     target = os.path.join(str(tmp_path), ".agent", "thing.json")
 
     monkeypatch.setattr(
-        os, "rename", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
     )
     with pytest.raises(OSError):
         pm._atomic_write(target, '{"a": 1}')
@@ -64,7 +64,7 @@ def test_atomic_write_preserves_the_previous_file_when_rename_fails(
     pm._atomic_write(target, '{"generation": 1}')
 
     monkeypatch.setattr(
-        os, "rename", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
     )
     with pytest.raises(OSError):
         pm._atomic_write(target, '{"generation": 2}')
@@ -133,6 +133,54 @@ def test_push_event_reports_failure_rather_than_raising(tmp_path, monkeypatch):
 
 def test_read_events_on_a_missing_file_is_empty_not_an_error(tmp_path):
     assert _pm(tmp_path).read_events() == []
+
+
+# ── acknowledging processed events ──────────────────────────────────────
+
+
+def test_drop_events_by_id_keeps_an_event_pushed_after_the_read(tmp_path):
+    pm = _pm(tmp_path)
+    pm.push_event(Event(type="user_message", payload={"text": "read"}))
+    seen = pm.read_events()
+    pm.push_event(Event(type="pause", payload={}))
+
+    assert pm.drop_events_by_id({e.id for e in seen}) == 1
+    assert [e.type for e in pm.read_events()] == ["pause"]
+
+
+def test_handle_events_keeps_an_event_pushed_between_load_and_handle(tmp_path):
+    """mission_control reads the queue in one step (load_mission_state) and
+    acknowledges it in a later one (handle_events). An event pushed in
+    between (a CLI verb, the balancer's fleet event) must survive for the
+    next cycle, not be wiped with the processed ones."""
+    import asyncio
+
+    from agent.actions.mission_actions import (
+        action_handle_events,
+        action_load_mission_state,
+    )
+    from agent.effects.local import LocalEffects
+    from agent.models import StepInput
+    from agent.persistence.models import MissionConfig, MissionState
+
+    pm = _pm(tmp_path)
+    pm.save_mission(
+        MissionState(
+            objective="o", config=MissionConfig(working_directory=str(tmp_path))
+        )
+    )
+    pm.push_event(Event(type="user_message", payload={"message": "first"}))
+    fx = LocalEffects(str(tmp_path), history_mode="off")
+
+    async def cycle():
+        loaded = await action_load_mission_state(StepInput(effects=fx))
+        pm.push_event(Event(type="pause", payload={}))
+        await action_handle_events(
+            StepInput(effects=fx, context=dict(loaded.context_updates))
+        )
+
+    asyncio.run(cycle())
+    assert [e.type for e in pm.read_events()] == ["pause"]
 
 
 # ── portability ───────────────────────────────────────────────────────

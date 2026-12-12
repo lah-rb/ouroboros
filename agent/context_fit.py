@@ -151,18 +151,28 @@ def estimate_tokens(text: str) -> int:
     return (len(text or "") * 13) // 40
 
 
+async def engine_counts(effects: Any, texts: list[str]) -> list[int]:
+    """The lane engine's raw token counts for ``texts`` (effects.token_count),
+    or [] when it will not say: no counter, nothing to count, a failure, or
+    a short answer. Callers keep their estimate on []."""
+    counter = getattr(effects, "token_count", None)
+    if counter is None or not texts:
+        return []
+    try:
+        counts = await counter(list(texts))
+    except Exception:  # noqa: BLE001 -- sizing never fails a caller
+        return []
+    if not counts or len(counts) != len(texts):
+        return []
+    return [int(c) for c in counts]
+
+
 async def measure(effects: Any, texts: list[str]) -> tuple[list[int], str]:
     """Token counts from the serving model's own tokenizer (with the
     chat-template margin), or the estimate when the server will not say."""
     from agent.scheduler.capacity_model import TOKENIZE_MARGIN
 
-    counter = getattr(effects, "token_count", None)
-    counts: list[int] = []
-    if counter is not None:
-        try:
-            counts = await counter(list(texts))
-        except Exception:  # noqa: BLE001
-            counts = []
+    counts = await engine_counts(effects, texts)
     if len(counts) == len(texts):
         return [int(c * TOKENIZE_MARGIN) for c in counts], "exact"
     return [estimate_tokens(t) for t in texts], "estimated"
@@ -539,7 +549,7 @@ async def tail_view(
         window, reported = await serving_window(effects)
         window_how = window_how or ("reported" if reported else "assumed")
     (content_tok,), how = await measure(effects, [content])
-    marker_tok = (len(FIT_MARKER) * 13) // 40 + 16
+    marker_tok = estimate_tokens(FIT_MARKER) + 16
     budget = window - used - reserve
     if content_tok <= budget:
         logger.info(

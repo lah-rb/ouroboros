@@ -17,13 +17,17 @@ import re
 import signal
 import sys
 import time
-import warnings
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent.effects.capacity import CapacityFeed
 from agent.effects.inference import InferenceEffect
+from agent.effects.route import DEFAULT_DOMAIN, lane_route
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.persistence.manager import mission_path
+from agent.history.excludes import is_excluded_dir
 from agent.history.store import HISTORY_MODES, HistoryStore
 from agent.trace import (
     build_inference_call,
@@ -45,6 +49,7 @@ from agent.trace import (
     get_step_context,
     ledger_add_ms,
     new_ledger,
+    step_fields,
 )
 from agent.effects.protocol import (
     CommandResult,
@@ -91,7 +96,7 @@ def workspace_history_mode(working_dir: str) -> str:
 
     configured = None
     try:
-        with open(os.path.join(working_dir, ".agent", "mission.json")) as fh:
+        with open(mission_path(working_dir)) as fh:
             configured = (json.load(fh).get("config") or {}).get("history")
     except (OSError, ValueError, AttributeError):
         configured = None
@@ -108,7 +113,7 @@ class LocalEffects:
 
     # Files live on the real filesystem under working_directory (resolved by
     # _resolve_path): readers that keep an incremental index of an append-only
-    # file (scholarly_actions._read_jsonl_records) may read the disk directly.
+    # file (agent.databank._read_jsonl_records) may read the disk directly.
     disk_backed = True
 
     # Host-tool capability: run_command executes on the HOST here, so actions
@@ -122,8 +127,6 @@ class LocalEffects:
         working_directory: str,
         llmvp_endpoint: str | None = None,
         model_default_temperature: float = 0.7,
-        trace_thinking: bool | None = None,
-        trace_prompts: bool | None = None,
         http_transport=None,
         llmvp_domains: dict | None = None,
         fleet: dict | None = None,
@@ -143,7 +146,7 @@ class LocalEffects:
         self._inference: InferenceEffect | None = None
         # Persistence manager — lazy-initialized only when persistence methods are called
         self._persistence = None
-        self._llmvp_endpoint = llmvp_endpoint or "http://localhost:8008/graphql"
+        self._llmvp_endpoint = llmvp_endpoint or DEFAULT_LLMVP_ENDPOINT
         # Per-DOMAIN inference routing: {"curate": {"endpoint": ..., "model": ...}}.
         #
         # One mission is one PROCESS (drain_lane.ClaimSet is in-process only, so
@@ -154,7 +157,7 @@ class LocalEffects:
         # host-local: the same weights are "muse-glimmer-30b-cuda" here and
         # "muse-glimmer-30b-swarm" on the mac.
         self._llmvp_domains: dict = dict(llmvp_domains or {})
-        # The mission's fleet block (agent/scheduler/fleet.py); {} = legacy
+        # The mission's fleet block (agent/scheduler/fleet.py); {} = no fleet
         # lanes. The worker pool reads it at start and merges its routes in.
         self._fleet: dict = dict(fleet or {})
         # One client per endpoint, not per domain: two domains pointed at the
@@ -217,16 +220,12 @@ class LocalEffects:
         self._session_started_at: dict[str, float] = {}
         # session id -> the routed domain it was opened on (absent = default)
         self._session_domain: dict[str, str] = {}
-        # --trace-thinking / --trace-prompts are retired: full capture is the
-        # default and history_mode is the opt-out. Accepted for one epoch so
-        # old constructors keep working; they change nothing.
-        if trace_thinking is not None or trace_prompts is not None:
-            warnings.warn(
-                "LocalEffects(trace_thinking=, trace_prompts=) are retired — "
-                "recording is on by default; use history_mode='metrics'|'off'",
-                DeprecationWarning,
-                stacklevel=2,
-            )
+        # The capacity feed on the default server (_get_capacity) and one per
+        # routed host (capacity_host_feed), both started lazily.
+        self._capacity: CapacityFeed | None = None
+        self._host_feeds: dict[str, CapacityFeed] = {}
+        # Unrouted domains already warned about (_get_inference).
+        self._unknown_domains_warned: set[str] = set()
 
     # ── History store ─────────────────────────────────────────────
 
@@ -340,7 +339,7 @@ class LocalEffects:
                 # local server, got nothing for its id, then took the local
                 # server's most recent generation -- another request's thinking.
                 key = session_id or str(getattr(result, "request_id", "") or "")
-                routed = bool(domain) and domain != "default"
+                routed = bool(domain) and domain != DEFAULT_DOMAIN
                 thinking = await self.fetch_thinking(key, domain=domain) if key else ""
                 if not thinking and not session_id and not routed:
                     thinking = await self.fetch_thinking()
@@ -606,30 +605,6 @@ class LocalEffects:
             self._log_entry("append_file", f"path={path!r}", f"error: {e}", start)
             return WriteResult(success=False, path=path, error=str(e))
 
-    # Directories to skip during recursive walks — virtual environments,
-    # caches, build artifacts, and version control. These are never project
-    # source code and can contain thousands of files that pollute cross-file
-    # checks, repo maps, and token budgets.
-    _EXCLUDE_DIRS: set[str] = {
-        ".venv",
-        "venv",
-        "env",
-        ".env",
-        "__pycache__",
-        ".mypy_cache",
-        ".pytest_cache",
-        ".ruff_cache",
-        "node_modules",
-        ".git",
-        ".agent",
-        "dist",
-        "build",
-        ".eggs",
-        "*.egg-info",
-        ".tox",
-        ".nox",
-    }
-
     async def list_directory(
         self, path: str = ".", recursive: bool = False
     ) -> DirListing:
@@ -646,8 +621,11 @@ class LocalEffects:
             if recursive:
                 for root, dirs, files in os.walk(resolved):
                     # Prune excluded directories in-place so os.walk
-                    # doesn't descend into them at all
-                    dirs[:] = [d for d in dirs if d not in self._EXCLUDE_DIRS]
+                    # doesn't descend into them at all: virtual environments,
+                    # caches, build output, version control and .agent are
+                    # never project source (agent/history/excludes.py, the
+                    # list the history snapshotter shares)
+                    dirs[:] = [d for d in dirs if not is_excluded_dir(d)]
                     for name in dirs + files:
                         full = os.path.join(root, name)
                         rel = os.path.relpath(full, self._working_dir)
@@ -1229,15 +1207,12 @@ class LocalEffects:
         path traversal block, generic exception) all route through the
         same truncation + emission logic without duplication.
         """
-        ctx = get_step_context()
-        if ctx is None:
+        fields = step_fields()
+        if fields is None:
             return
         await self.emit_trace(
             CommandRun(
-                mission_id=ctx.get("mission_id", ""),
-                cycle=ctx.get("cycle", 0),
-                flow=ctx.get("flow", ""),
-                step=ctx.get("step", ""),
+                **fields,
                 command=cmd_str,
                 return_code=return_code,
                 timed_out=timed_out,
@@ -1489,8 +1464,8 @@ class LocalEffects:
         and truncate for a bounded preview. When an error occurred,
         ``result`` is ignored and ``error`` is used instead.
         """
-        ctx = get_step_context()
-        if ctx is None:
+        fields = step_fields()
+        if fields is None:
             return
         if error:
             result_preview = ""
@@ -1501,10 +1476,7 @@ class LocalEffects:
                 result_preview = "<unreprable result>"
         await self.emit_trace(
             McpToolCall(
-                mission_id=ctx.get("mission_id", ""),
-                cycle=ctx.get("cycle", 0),
-                flow=ctx.get("flow", ""),
-                step=ctx.get("step", ""),
+                **fields,
                 server=server,
                 tool=tool,
                 arg_keys=list((arguments or {}).keys()),
@@ -1552,6 +1524,15 @@ class LocalEffects:
 
     # ── Inference (via LLMVP GraphQL API) ─────────────────────────
 
+    def _route(self, domain: str) -> dict:
+        """`domain`'s route, or {} for the default server (no domain,
+        DEFAULT_DOMAIN, or a domain the mission does not route)."""
+        return lane_route(self, domain)
+
+    def _endpoint_for(self, domain: str) -> str:
+        """The endpoint `domain`'s calls go to."""
+        return str(self._route(domain).get("endpoint") or self._llmvp_endpoint)
+
     def _get_inference(self, domain: str = "") -> InferenceEffect:
         """Lazy-initialize the inference client for a domain.
 
@@ -1559,14 +1540,11 @@ class LocalEffects:
         endpoint, so a lane that never declares one is unaffected and a
         typo'd domain degrades to local rather than failing the round.
         """
-        # DEFAULT_DOMAIN ("default") is never a route key: it names this.
-        route = (
-            self._llmvp_domains.get(domain) if domain and domain != "default" else None
-        )
-        if not route and domain and domain != "default":
+        route = self._route(domain)
+        if not route and domain and domain != DEFAULT_DOMAIN:
             # The fallback stays (a typo must not fail a round), but it is a
             # lane meant for another host running HERE, so say so once.
-            warned = self.__dict__.setdefault("_unknown_domains_warned", set())
+            warned = self._unknown_domains_warned
             if domain not in warned:
                 warned.add(domain)
                 logger.warning(
@@ -1601,8 +1579,6 @@ class LocalEffects:
     async def _record_backstop(self, fields: dict) -> None:
         """A PromptBackstop row: the last-resort prompt guard fired, so an
         upstream fit missed. Attributed to the step it fired in."""
-        from agent.trace import get_step_context
-
         ctx = get_step_context() or {}
         await self.emit_trace(
             PromptBackstop(
@@ -1623,7 +1599,7 @@ class LocalEffects:
 
     async def cache_health(self, domain: str = "") -> dict:
         """The serving model's cache/feature register (``health``: nCtxSeq,
-        decodeMode, …), or {} when the server will not say.
+        sessionStrategy, …), or {} when the server will not say.
 
         interact's evaluation-mode probe asked the effects for this from
         2026-08-07, but only InferenceEffect had it: the probe read "unknown"
@@ -1647,8 +1623,7 @@ class LocalEffects:
         ``domain`` counts on THAT lane's server (2026-10-05): the remote
         translate lane sized qwen3-next's output with muse's tokenizer
         (~10-20 % fewer tokens on the same text). Leave ``model`` empty for
-        a routed server -- it counts with its primary, and an older LLMVP
-        rejects the primary's own name in tokenCount.
+        a routed server -- it counts with its primary.
         """
         try:
             return await self._get_inference(domain).token_count(texts, model)
@@ -1664,14 +1639,9 @@ class LocalEffects:
         is a process-lifetime subscription. Callers reach it through
         `capacity_snapshot()` so no action ever imports the client.
         """
-        if getattr(self, "_capacity", None) is None:
-            from agent.effects.capacity import CapacityFeed
-
-            inference = self._get_inference()
+        if self._capacity is None:
             self._capacity = CapacityFeed(
-                self._llmvp_endpoint,
-                pool_health_fn=inference.pool_health,
-                post_fn=inference.raw_graphql,
+                self._llmvp_endpoint, post_fn=self._get_inference().raw_graphql
             )
         return self._capacity
 
@@ -1683,11 +1653,11 @@ class LocalEffects:
         A ROUTED domain answers None: the one feed watches the default server,
         and its numbers say nothing about another host (per-host feeds are
         symmetric-lanes P3)."""
-        if domain and domain != "default" and domain in (self._llmvp_domains or {}):
+        route = self._route(domain)
+        if route:
             # a routed domain reads its HOST's feed when per-host admission
             # started one (P3); else there is no signal for it
-            endpoint = str(self._llmvp_domains[domain].get("endpoint") or "")
-            feed = (self.__dict__.get("_host_feeds") or {}).get(endpoint)
+            feed = self._host_feeds.get(str(route.get("endpoint") or ""))
             return feed.snapshot() if feed is not None else None
         try:
             return self._get_capacity().snapshot()
@@ -1746,20 +1716,15 @@ class LocalEffects:
         """A started capacity feed on `domain`'s server (symmetric lanes P3):
         one per endpoint, built on that route's own client, so per-host
         admission reads THAT host. None for an unrouted domain."""
-        route = self._llmvp_domains.get(domain) if domain else None
-        if not route:
+        if not self._route(domain):
             return None
-        from agent.effects.capacity import CapacityFeed
-
-        endpoint = str(route.get("endpoint") or self._llmvp_endpoint)
-        feeds = self.__dict__.setdefault("_host_feeds", {})
-        feed = feeds.get(endpoint)
+        endpoint = self._endpoint_for(domain)
+        feed = self._host_feeds.get(endpoint)
         if feed is None:
-            client = self._get_inference(domain)
             feed = CapacityFeed(
-                endpoint, pool_health_fn=client.pool_health, post_fn=client.raw_graphql
+                endpoint, post_fn=self._get_inference(domain).raw_graphql
             )
-            feeds[endpoint] = feed
+            self._host_feeds[endpoint] = feed
             try:
                 feed.start()
             except Exception as e:  # noqa: BLE001 -- a feed never fails a start
@@ -1767,10 +1732,9 @@ class LocalEffects:
         return feed
 
     async def capacity_stop(self) -> None:
-        feed = getattr(self, "_capacity", None)
-        if feed is not None:
-            await feed.stop()
-        for host_feed in (self.__dict__.get("_host_feeds") or {}).values():
+        if self._capacity is not None:
+            await self._capacity.stop()
+        for host_feed in self._host_feeds.values():
             await host_feed.stop()
 
     async def run_inference(
@@ -1818,9 +1782,9 @@ class LocalEffects:
                 start,
             )
 
-        if not domain or domain == "default":
-            # the register sampled is the DEFAULT server's: a routed call says
-            # nothing about it (and used to sample it anyway)
+        if domain in ("", DEFAULT_DOMAIN):
+            # the register sampled is the DEFAULT server's: a call on another
+            # domain says nothing about it
             await self._maybe_sample_server_health()
         await self._record_turn(
             result,
@@ -1828,10 +1792,7 @@ class LocalEffects:
             wall_ms=wall_ms,
             config_overrides=config_overrides,
             purpose="action_inference",
-            endpoint=str(
-                (self._llmvp_domains.get(domain) or {}).get("endpoint")
-                or self._llmvp_endpoint
-            ),
+            endpoint=self._endpoint_for(domain),
             domain=domain,
             static_prefix=static_prefix,
             flow_key=flow_key,
@@ -1888,18 +1849,13 @@ class LocalEffects:
     async def inference_pool_health(self, domain: str = "") -> dict:
         """Pool-sizing facts from the LLMVP health endpoint of `domain`'s
         server (default: the mission's) -- {} when the server is unreachable
-        or predates the fields."""
+        or will not say."""
         start = time.monotonic()
         health = await self._get_inference(domain).pool_health()
         self._log_entry(
             "inference_pool_health",
             f"domain={domain}" if domain else "",
-            (
-                f"kvPoolTokens={health.get('kvPoolTokens')} "
-                f"decodeMode={health.get('decodeMode')}"
-                if health
-                else "unavailable"
-            ),
+            (f"kvPoolTokens={health.get('kvPoolTokens')}" if health else "unavailable"),
             start,
         )
         return health
@@ -1941,8 +1897,6 @@ class LocalEffects:
     async def start_inference_session(
         self,
         config: dict | None = None,
-        static_prefix: str | None = None,
-        flow_key: str | None = None,
         from_snapshot: str | None = None,
         domain: str = "",
     ) -> str:
@@ -1951,9 +1905,6 @@ class LocalEffects:
         ``domain`` opens it on that lane's server; every later call on the
         session follows it (a session lives on ONE server).
 
-        ``static_prefix`` + ``flow_key`` opt the session into the resident
-        cross-session flow-fork (pins the invariant persona head so later
-        same-flow sessions skip re-prefilling it). Absent → plain session.
         ``from_snapshot`` forks from a pinned semi-permanent snapshot.
 
         Emits :class:`SessionStart` when called inside a bound step
@@ -1963,16 +1914,11 @@ class LocalEffects:
         """
         start = time.monotonic()
         inference = self._get_inference(domain)
-        session_id = await inference.start_session(
-            config,
-            static_prefix=static_prefix,
-            flow_key=flow_key,
-            from_snapshot=from_snapshot,
-        )
+        session_id = await inference.start_session(config, from_snapshot=from_snapshot)
         # Record the span start so SessionEnd can report the session lifetime
         # (its wall_ms is only the close RPC — see SessionEnd.span_ms).
         self._session_started_at[session_id] = time.monotonic()
-        if domain and domain != "default":
+        if domain and domain != DEFAULT_DOMAIN:
             self._session_domain[session_id] = domain
         self._log_entry(
             "start_inference_session",
@@ -1980,14 +1926,11 @@ class LocalEffects:
             f"session={session_id}",
             start,
         )
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 SessionStart(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     session_id=session_id,
                     config=dict(config) if config else {},
                     from_snapshot=from_snapshot or "",
@@ -2050,10 +1993,7 @@ class LocalEffects:
             config_overrides=config_overrides,
             purpose="session_inference",
             session_id=session_id,
-            endpoint=str(
-                (self._llmvp_domains.get(domain) or {}).get("endpoint")
-                or self._llmvp_endpoint
-            ),
+            endpoint=self._endpoint_for(domain),
             domain=domain,
         )
         return result
@@ -2065,11 +2005,7 @@ class LocalEffects:
         as session_inference — the server that holds the session."""
         start = time.monotonic()
         inference = self._get_inference(self._session_domain.get(session_id, ""))
-        rewind = getattr(inference, "rewind_session_turn", None)
-        if rewind is None:
-            result = {"ok": False, "reason": "client has no rewind"}
-        else:
-            result = await rewind(session_id, turn_id)
+        result = await inference.rewind_session_turn(session_id, turn_id)
         self._log_entry(
             "rewind_inference_session_turn",
             f"session={session_id}, turn={turn_id}",
@@ -2104,14 +2040,11 @@ class LocalEffects:
         # RPC. Pop so the dict doesn't grow across a long run.
         started = self._session_started_at.pop(session_id, None)
         span_ms = (time.monotonic() - started) * 1000 if started is not None else 0.0
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 SessionEnd(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     session_id=session_id,
                     success=success,
                     wall_ms=(time.monotonic() - start) * 1000,
@@ -2126,8 +2059,8 @@ class LocalEffects:
 
         `_session_started_at` holds exactly the still-open sessions (added on
         start, popped on end). A wall-clock park or a hard cancel can leave a
-        session pinned on the single-instance LLMVP pool; the next mission's
-        first session open then waits backend_timeout (180s) and raises "busy".
+        session holding an LLMVP seat; the next mission's first session open
+        then waits backend_timeout (180s) and raises "busy".
         Called best-effort from every run_agent call site (the CLI + the tb/swe
         adapters) so a mission never strands a session for the next one.
         Returns the count closed.
@@ -2162,14 +2095,11 @@ class LocalEffects:
             f"tokens={info.get('tokens')} resident={info.get('resident')}",
             start,
         )
-        ctx = get_step_context()
-        if ctx is not None:
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 SessionSnapshot(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     session_id=session_id,
                     key=key,
                     tokens=int(info.get("tokens") or 0),
@@ -2244,11 +2174,11 @@ class LocalEffects:
         ledger_add_ms(self._ledger, "persistence", (time.monotonic() - start) * 1000)
         return success
 
-    async def clear_events(self) -> bool:
+    async def ack_events(self, ids) -> bool:
         start = time.monotonic()
         pm = self._get_persistence()
-        success = pm.clear_events()
-        self._log_entry("clear_events", "", str(success), start)
+        success = pm.drop_events_by_id(set(ids)) is not None
+        self._log_entry("ack_events", f"n={len(ids)}", str(success), start)
         return success
 
     async def archive_overflow(self, mission: Any) -> None:
@@ -2287,45 +2217,28 @@ class LocalEffects:
             self._log_entry(
                 "push_note", f"category={category}", "no mission loaded", start
             )
-            ctx = get_step_context()
-            if ctx is not None:
-                await self.emit_trace(
-                    NotePushed(
-                        mission_id=ctx.get("mission_id", ""),
-                        cycle=ctx.get("cycle", 0),
-                        flow=ctx.get("flow", ""),
-                        step=ctx.get("step", ""),
-                        category=category,
-                        tags=list(tags or []),
-                        source_flow=source_flow,
-                        content_preview=_truncate_preview(content, _NOTE_PREVIEW_CHARS),
-                        success=False,
-                    )
+            success = False
+        else:
+            mission.notes.append(
+                NoteRecord(
+                    content=content,
+                    category=category,
+                    tags=tags or [],
+                    source_flow=source_flow,
                 )
-            return False
-
-        note = NoteRecord(
-            content=content,
-            category=category,
-            tags=tags or [],
-            source_flow=source_flow,
-        )
-        mission.notes.append(note)
-        success = await self.save_mission(mission)
-        self._log_entry(
-            "push_note",
-            f"category={category}, tags={tags}",
-            f"saved={success}, notes={len(mission.notes)}",
-            start,
-        )
-        ctx = get_step_context()
-        if ctx is not None:
+            )
+            success = await self.save_mission(mission)
+            self._log_entry(
+                "push_note",
+                f"category={category}, tags={tags}",
+                f"saved={success}, notes={len(mission.notes)}",
+                start,
+            )
+        fields = step_fields()
+        if fields is not None:
             await self.emit_trace(
                 NotePushed(
-                    mission_id=ctx.get("mission_id", ""),
-                    cycle=ctx.get("cycle", 0),
-                    flow=ctx.get("flow", ""),
-                    step=ctx.get("step", ""),
+                    **fields,
                     category=category,
                     tags=list(tags or []),
                     source_flow=source_flow,

@@ -33,7 +33,7 @@ import fcntl
 import json
 import logging
 import os
-from typing import Any, Iterator
+from typing import Any
 from agent.persistence.models import _now_iso
 
 logger = logging.getLogger(__name__)
@@ -92,44 +92,6 @@ def append_overflow(agent_dir: str, name: str, kind: str, records: list[Any]) ->
     lines = _record_lines(kind, records)
     _append_jsonl(path, lines)
     return len(lines)
-
-
-def iter_archive(
-    agent_dir: str, goal_id: str | None = None, kind: str | None = None
-) -> Iterator[dict]:
-    """Yield archived records in file order — the miner's entry point.
-
-    goal_id filters to one goal's file; kind filters record kinds
-    ("report", "failed_attempt", "note", "dispatch"). Plain JSONL means
-    jq/pandas work directly too; this is the convenience wrapper.
-    """
-    root = _archive_root(agent_dir)
-    paths: list[str] = []
-    goals_dir = os.path.join(root, GOALS_SUBDIR)
-    if goal_id is not None:
-        paths.append(os.path.join(goals_dir, f"{goal_id}.jsonl"))
-    else:
-        if os.path.isdir(goals_dir):
-            paths.extend(
-                os.path.join(goals_dir, f) for f in sorted(os.listdir(goals_dir))
-            )
-        for name in ("notes.jsonl", "dispatch.jsonl"):
-            paths.append(os.path.join(root, name))
-    for path in paths:
-        if not os.path.isfile(path):
-            continue
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    logger.warning("unparseable archive line in %s", path)
-                    continue
-                if kind is None or rec.get("kind") == kind:
-                    yield rec
 
 
 def archive_mission_overflow(agent_dir: str, mission: Any) -> bool:

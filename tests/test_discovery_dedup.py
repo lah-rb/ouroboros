@@ -139,21 +139,13 @@ async def test_short_titled_papers_are_never_collapsed():
 
 
 @pytest.mark.asyncio
-async def test_flagged_duplicates_are_never_dispatched_for_acquisition():
+async def test_flagged_duplicates_are_never_selected_for_acquisition():
     """The flag has to suppress SPENDING — fetch, OCR, translation — or it is
-    decoration. Exercised through the real sweep, not a re-implementation of
-    its filter."""
-    from agent.actions.research_plan_actions import action_catalog_sweep_next
-    from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+    decoration. Exercised through the catalog lane's worklist, not a
+    re-implementation of its filter."""
+    from agent.actions.research_plan_actions import catalog_worklist
+    from agent.databank import read_databank
 
-    mission = MissionState(
-        objective="corpus",
-        status="active",
-        config=MissionConfig(working_directory="/tmp/x", flow_set="scraper_v3"),
-        goals=[
-            GoalRecord(description="acquire", type="extraction", status="incomplete")
-        ],
-    )
     fx = _bank(
         {"paper_key": "keep", "status": "candidate", "title": _LONG},
         {
@@ -163,20 +155,9 @@ async def test_flagged_duplicates_are_never_dispatched_for_acquisition():
             "duplicate_of": "keep",
         },
     )
-    fx._mission = mission
-    si = StepInput(
-        context={"mission": mission},
-        inputs={},
-        params={},
-        meta=FlowMeta(flow_name="research_control", step_id="t"),
-        effects=fx,
-    )
-    out = await action_catalog_sweep_next(si)
-    dispatched = (out.context_updates.get("dispatch_config") or {}).get(
-        "paper_keys", []
-    )
-    assert "keep" in dispatched
-    assert "dupe" not in dispatched
+    batch = catalog_worklist(await read_databank(fx), 10)
+    assert "keep" in batch
+    assert "dupe" not in batch
 
 
 # ── page extent enrichment at acquisition ─────────────────────────────

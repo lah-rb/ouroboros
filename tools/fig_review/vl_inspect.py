@@ -53,11 +53,11 @@ import urllib.request
 from fig_review import (
     _DEFAULT_VL_BACKEND,
     _LLMVP_URL,
+    _SPAWNED_HEALTH_WAIT_S,
     _VL_BACKENDS,
-    _free_port,
     _graphql_vision,
     _llmvp_ready,
-    _wait_health,
+    llmvp_wire,
 )
 
 # NO DEFAULT MODEL. This was "mlx-community/Qwen3-VL-8B-Instruct-8bit" until
@@ -182,14 +182,14 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 2
-        port = args.port or _free_port()
+        port = args.port or llmvp_wire.free_port()
         if not args.port:
             server = subprocess.Popen(
                 [sys.executable, "-m", "mlx_vlm.server", "--port", str(port)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        if not _wait_health(port):
+        if not llmvp_wire.wait_health(port, _SPAWNED_HEALTH_WAIT_S):
             print("vl_inspect: mlx server failed to start", file=sys.stderr)
             return 3
         # A SPAWNED mlx_vlm.server speaks its own OpenAI API — this is not the

@@ -8,46 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent.scheduler import worker_pool as wp
-
-
-def _vision_names():
-    return [ln.name for ln in wp._all_scraper_lanes({}) if ln.resource == "vision_ctx"]
-
-
-def test_defaults_keep_four_figtext_and_three_table_triage_lanes(monkeypatch):
-    monkeypatch.delenv("OUROBOROS_FIGTEXT_LANES", raising=False)
-    monkeypatch.delenv("OUROBOROS_TABLE_TRIAGE_LANES", raising=False)
-    assert _vision_names() == [
-        "figtext", "figtext2", "figtext3", "figtext4",
-        "table_triage", "table_triage2", "table_triage3",
-    ]  # fmt: skip
-
-
-def test_the_env_rebalances_the_vision_lanes(monkeypatch):
-    monkeypatch.setenv("OUROBOROS_FIGTEXT_LANES", "2")
-    monkeypatch.setenv("OUROBOROS_TABLE_TRIAGE_LANES", "5")
-    names = _vision_names()
-    assert [n for n in names if n.startswith("figtext")] == ["figtext", "figtext2"]
-    assert [n for n in names if n.startswith("table_triage")] == [
-        "table_triage", "table_triage2", "table_triage3", "table_triage4", "table_triage5",
-    ]  # fmt: skip
-    lanes = {ln.name: ln for ln in wp._all_scraper_lanes({})}
-    assert lanes["table_triage5"].flow == "table_triage_drain"
-    monkeypatch.setenv("OUROBOROS_FIGTEXT_LANES", "nonsense")
-    assert sum(n.startswith("figtext") for n in _vision_names()) == 4
-
-
-def test_the_drain_profiles_favour_figure_reading_once_triage_cleared():
-    """2026-10-06 the split favoured table triage (2 + 5) until its backlog
-    cleared; it cleared 2026-10-07 and figure reading is the critical path:
-    one figtext lane per vision stream, one table-triage lane for new accepts."""
-    from tools.transition_3060 import COMMON_ENV
-
-    # 4 + 1 starved triage (refused while the vision queue is non-empty): 3 + 2
-    assert COMMON_ENV["OUROBOROS_FIGTEXT_LANES"] == "3"
-    assert COMMON_ENV["OUROBOROS_TABLE_TRIAGE_LANES"] == "2"
-
 
 def test_the_vision_brief_reports_average_requests_per_phase():
     """Integrated request-seconds differenced over wall time are the

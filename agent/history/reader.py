@@ -14,7 +14,7 @@ from __future__ import annotations
 import glob
 import json
 import os
-from typing import Iterator, Optional
+from typing import Optional
 
 import pyarrow as pa
 import pyarrow.dataset as ds
@@ -23,7 +23,6 @@ from agent.history.schema import (
     PRIMARY_KEY,
     RUNS_SCHEMA,
     TABLES,
-    TURNS_SCHEMA,
     event_dict_from_row,
     turn_dict_from_row,
 )
@@ -193,19 +192,6 @@ def load_events(
     return events
 
 
-def iter_events(agent_dir: str, run_id: Optional[str] = None) -> Iterator[dict]:
-    yield from load_events(agent_dir, run_id)
-
-
-def iter_turns(agent_dir: str, run_id: Optional[str] = None) -> Iterator[dict]:
-    yield from load_turns(agent_dir, run_id)
-
-
-def turns_table(agent_dir: str, run_id: Optional[str] = None) -> pa.Table:
-    """The raw turns table for analysts (pyarrow)."""
-    return _read_table(_files(agent_dir, "turns", run_id), TURNS_SCHEMA)
-
-
 def get_turn(agent_dir: str, ref: str) -> Optional[dict]:
     """A turn by ``turn_id``, ``<run_id>:<seq>``, or a bare ``seq`` in the
     latest run."""
@@ -283,27 +269,13 @@ def token_totals(agent_dir: str) -> tuple[int, int]:
     return tin, tout
 
 
-def find_agent_dirs(root_glob: str) -> list[str]:
-    """``.agent`` directories with a history store under a glob of
-    workspaces (``~/ouroboros-runs/tier_work/*``)."""
-    out = []
-    for w in sorted(glob.glob(os.path.expanduser(root_glob))):
-        a = os.path.join(w, ".agent")
-        if has_history(a):
-            out.append(a)
-    return out
-
-
 __all__ = [
-    "find_agent_dirs",
     "legacy_jsonl_events",
     "legacy_trace_files",
     "load_events_any",
     "load_summary_any",
     "get_turn",
     "has_history",
-    "iter_events",
-    "iter_turns",
     "latest_run_id",
     "list_runs",
     "load_commits",
@@ -311,7 +283,6 @@ __all__ = [
     "load_summary",
     "load_turns",
     "token_totals",
-    "turns_table",
 ]
 
 

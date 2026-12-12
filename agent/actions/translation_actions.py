@@ -165,7 +165,7 @@ _CHUNK_MIN_NUMERIC = 0.95
 # with the reason, so a human can clear it, and never re-selected.
 TRANSLATE_MAX_ATTEMPTS = 3
 # Output budget per source TOKEN, applied when the server's tokenizer
-# answers (effects.token_count — the size_request idiom). The honest
+# answers (context_fit.engine_counts). The honest
 # expectation for a translation is ~1.0x source tokens across this
 # corpus's scripts; the one large stream observed running to completion
 # (2026-08-19) generated 0.70x. 1.5 covers both with real headroom, and
@@ -468,15 +468,9 @@ async def span_budgets(effects, spans: list[str], hint: str) -> list[tuple[int, 
               curate and figure flows already size with (2026-10-05).
     """
     from agent.actions.curation_actions import _estimate_doc_tokens
-    from agent.context_fit import lane_window
+    from agent.context_fit import engine_counts, lane_window
 
-    counts: list[int] = []
-    counter = getattr(effects, "token_count", None)
-    if counter is not None and spans:
-        try:
-            counts = await counter(list(spans))
-        except Exception:  # noqa: BLE001 — sizing never fails the round
-            counts = []
+    counts = await engine_counts(effects, list(spans))
     exact = len(counts) == len(spans)
     window, _how = await lane_window(effects)
     overhead = _estimate_doc_tokens(_render_translate_prompt("", hint))

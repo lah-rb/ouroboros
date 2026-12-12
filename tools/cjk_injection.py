@@ -43,7 +43,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import re
 import shutil
 import sys
@@ -53,11 +52,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 from agent import ocr_loops as O  # noqa: E402
 from agent.actions import ocr_loop_actions as M  # noqa: E402
+from agent.fsio import atomic_write_text  # noqa: E402
+from agent.llm_json import decode_braced  # noqa: E402
+from tools.spend import add_spend_flag, spend_refused  # noqa: E402
 
-CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
+CORPUS = str(DEFAULT_CORPUS)
 #: The work directory under the corpus: runs.jsonl, verified.jsonl, vision.jsonl, marked.jsonl.
 WORK_DIR = Path(".agent") / "cjk_injection"
 
@@ -106,7 +109,7 @@ def kind(run: dict) -> str:
 
 
 async def cmd_scan(root: Path, work: Path) -> int:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     db = await read_databank(LocalEffects(str(root)))
@@ -166,7 +169,7 @@ def _shingles(s: str) -> set[str]:
 async def cmd_verify(root: Path, work: Path) -> int:
     import pymupdf
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     db = await read_databank(LocalEffects(str(root)))
@@ -298,17 +301,10 @@ async def vision_check(fx, key: str, rec: dict, runs: list[dict]) -> list[dict]:
             }
             for r in runs
         ]
-    m = re.search(r"\{.*\}", esc.text or "", re.S)
+    reply = decode_braced(esc.text or "", strict=False)
     try:
-        got = (
-            {
-                int(x["run"]): x
-                for x in json.JSONDecoder(strict=False).decode(m.group())["runs"]
-            }
-            if m
-            else {}
-        )
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        got = {int(x["run"]): x for x in reply["runs"]} if reply is not None else {}
+    except (KeyError, TypeError, ValueError):
         got = {}
     if not got:
         (stage / "reply.txt").write_text(esc.text or "", encoding="utf-8")
@@ -318,8 +314,8 @@ async def vision_check(fx, key: str, rec: dict, runs: list[dict]) -> list[dict]:
     ]  # fmt: skip
 
 
-async def cmd_vision(root: Path, work: Path, runs_file: str) -> int:
-    from agent.actions.scholarly_actions import read_databank
+async def cmd_vision(root: Path, work: Path, runs_file: str, spend: bool = True) -> int:
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     fx = LocalEffects(str(root))
@@ -327,6 +323,10 @@ async def cmd_vision(root: Path, work: Path, runs_file: str) -> int:
     by_doc = defaultdict(list)
     for r in json.loads(Path(runs_file).read_text(encoding="utf-8")):
         by_doc[r["key"]].append(r)
+    if by_doc and spend_refused(
+        spend, f"the Sonnet reader ({VISION_PURPOSE})", len(by_doc), "document"
+    ):
+        return 0
     sem = asyncio.Semaphore(3)
     work.mkdir(parents=True, exist_ok=True)
 
@@ -364,7 +364,7 @@ HOLD_REASON = "paddle CJK injection (dev/cjk_injection_scan)"
 async def mark(fx, key: str, rec: dict, runs: list[dict], apply: bool) -> dict:
     """Replace one document's chosen runs with collapse markers and hold it for the OCR-loop lane (on
     `apply`; otherwise only what would be marked). A held document is skipped."""
-    from agent.actions.scholarly_actions import append_extraction_records
+    from agent.databank import append_extraction_records
 
     root = Path(getattr(fx, "working_directory", "") or ".")
     st = dict(rec.get("ocr_loops") or {})
@@ -407,9 +407,7 @@ async def mark(fx, key: str, rec: dict, runs: list[dict], apply: bool) -> dict:
     shutil.copy2(md_path, backup / md_path.name)
     # HOLD FIRST: out of every lane before the markdown changes
     await append_extraction_records(fx, [{**rec, "ocr_loops": hold}])
-    tmp = md_path.with_suffix(".md.tmp")
-    tmp.write_text(new_md, encoding="utf-8")
-    os.replace(tmp, md_path)
+    atomic_write_text(str(md_path), new_md)
     out.update(
         held=hold["pages"],
         backup=str(backup.relative_to(root)),
@@ -421,7 +419,7 @@ async def mark(fx, key: str, rec: dict, runs: list[dict], apply: bool) -> dict:
 async def cmd_mark(
     root: Path, work: Path, keys: list[str], vision: bool, apply: bool
 ) -> int:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     fx = LocalEffects(str(root))
@@ -486,7 +484,8 @@ def _parser() -> argparse.ArgumentParser:
         help="Sonnet judges chosen runs against the page image -> vision.jsonl (costs money)",
         description="The reader (boss-sonnet-reader, read-only `claude -p`) judges each run in\n"
         "--runs against its page image: yes / different / no. Appends\n"
-        "<dir>/vision.jsonl. Calls Claude: every run costs money (no dry run).",
+        "<dir>/vision.jsonl. Calls Claude, which costs money: only with --spend\n"
+        "(without it: how many calls it would make, and nothing is called).",
         formatter_class=raw,
     )
     p.add_argument(
@@ -494,6 +493,7 @@ def _parser() -> argparse.ArgumentParser:
         required=True,
         help="a JSON list of verified rows to check (dev/cjk_injection_scan: look.json)",
     )
+    add_spend_flag(p)
     p = sub.add_parser(
         "mark",
         parents=[common],
@@ -524,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.command == "verify":
         return asyncio.run(cmd_verify(root, work))
     if a.command == "vision":
-        return asyncio.run(cmd_vision(root, work, a.runs))
+        return asyncio.run(cmd_vision(root, work, a.runs, a.spend))
     return asyncio.run(cmd_mark(root, work, a.keys, a.vision, a.apply))
 
 

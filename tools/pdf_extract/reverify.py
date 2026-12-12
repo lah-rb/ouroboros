@@ -15,17 +15,22 @@ extraction, thresholds, and corpus weighting are identical.
 
 Reads the MERGED view (papers.jsonl with extraction.jsonl overlaid, exactly as
 read_databank does) and appends its verdicts to extraction.jsonl — the
-extractor's own file. Manual promotions are preserved: a human who read the
-markdown against its PDF outranks this, and rescoring must refresh their
-numbers without revoking their verdict.
+extractor's own file — holding only the sidecar's own fields
+(EXTRACTION_OWNED_FIELDS): read_databank lays the sidecar over papers.jsonl, so
+a scraper-side field copied into it would shadow every later papers.jsonl
+booking. Manual promotions are preserved: a human who read the markdown against
+its PDF outranks this, and rescoring must refresh their numbers without revoking
+their verdict.
 
-Runs in the tool venv (no agent imports):
+Runs in the tool venv, which cannot import the agent package; the field set is
+read from agent/databank.py by path (that module is stdlib-only):
     tools/pdf_extract/.venv/bin/python tools/pdf_extract/reverify.py \
         /tmp/ouroboros-hea-scrape [--dry-run]
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -37,45 +42,30 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import fitz  # noqa: E402
 from extract_batch import (  # noqa: E402
-    _NUM_RE,
     _largest_table_rows,
-    _max_repeat_words,
-    _norm,
     _prose_text,
     _SPAN_WORDS,
     _SPANS_PER_PAGE,
     _TABLE_TOKEN_LEAK,
     load_ignored_regions,
 )
-
-# Mirrors agent/actions/extraction_actions.py (tool venv can't import
-# agent code); keep in sync.
-MIN_NUMERIC_RATE = 0.75
-MIN_SPAN_RATE = 0.70
-MAX_REPEAT_WORDS = 200
-_TRUNCATED_FRACTION = 0.5
-
-
-def _expected_page_extent(rec: dict) -> int:
-    """Mirror of extraction_actions.expected_page_extent — keep in sync.
-
-    Only a clean numeric pair is an extent. Article numbers ("e01505",
-    "153904"), roman front matter and supplement pages all appear in
-    OpenAlex biblio and none of them is a page count.
-    """
-    first = str(rec.get("first_page") or "").strip()
-    last = str(rec.get("last_page") or "").strip()
-    if not (first.isdigit() and last.isdigit()):
-        return 0
-    extent = int(last) - int(first) + 1
-    return extent if 1 <= extent <= 200 else 0
+from extraction_lib import (  # noqa: E402  (the gate's thresholds and measures)
+    MAX_REPEAT_WORDS,
+    MIN_NUMERIC_RATE,
+    MIN_SPAN_RATE,
+    NUM_RE,
+    TRUNCATED_FRACTION,
+    expected_page_extent,
+    max_repeat_words,
+    norm,
+)
 
 
 def _is_truncated(rec: dict, pdf_pages: int) -> bool:
-    expected = _expected_page_extent(rec)
+    expected = expected_page_extent(rec)
     if not expected or pdf_pages <= 0:
         return False
-    return pdf_pages <= expected * _TRUNCATED_FRACTION
+    return pdf_pages <= expected * TRUNCATED_FRACTION
 
 
 def _rates(
@@ -85,19 +75,19 @@ def _rates(
     (load_ignored_regions) — the blocks the pipeline left out by label, so the
     rescore excludes exactly what the extraction excluded."""
     regions = regions or {}
-    md_n = _norm(md)
+    md_n = norm(md)
     md_compact = re.sub(r"\s", "", md_n)
     md_words = set(md_n.split())
     num_hit = num_total = span_hit = span_total = 0
     verified = unverified = 0
     doc = fitz.open(pdf_path)
     for page in doc:
-        truth = _norm(_prose_text(page, exclude=regions.get(page.number)))
+        truth = norm(_prose_text(page, exclude=regions.get(page.number)))
         if len(truth.strip()) < 200:
             unverified += 1
             continue
         verified += 1
-        for n in _NUM_RE.findall(truth):
+        for n in NUM_RE.findall(truth):
             num_total += 1
             if n in md_compact or n in md_n:
                 num_hit += 1
@@ -115,6 +105,20 @@ def _rates(
     num_rate = num_hit / num_total if num_total else 1.0
     span_rate = span_hit / span_total if span_total else 1.0
     return num_rate, span_rate, verified, unverified
+
+
+def _extraction_owned_fields() -> frozenset[str]:
+    """agent/databank.py's EXTRACTION_OWNED_FIELDS, the one definition of what
+    the sidecar holds, loaded by path (stdlib-only at import)."""
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "agent",
+        "databank.py",
+    )
+    spec = importlib.util.spec_from_file_location("_ouroboros_databank", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.EXTRACTION_OWNED_FIELDS
 
 
 def _read_jsonl(path: str) -> dict:
@@ -167,8 +171,9 @@ def main() -> None:
     if not dry_run and _mission_is_running(working_dir):
         sys.exit(
             "REFUSING: a mission is running on this workspace.\n"
-            "  extraction.jsonl is appended by the extractor; writing now "
-            "races it.\n  Pause the mission, or pass --dry-run."
+            "  Each verdict appends the paper's full sidecar row as read now; the "
+            "last row\n  wins, so whatever the mission books in between would be "
+            "lost.\n  Pause the mission, or pass --dry-run."
         )
 
     updates = []
@@ -188,7 +193,7 @@ def main() -> None:
         num, span, verified, unverified = _rates(
             pdf_path, md, load_ignored_regions(databank, key)
         )
-        repeat = _max_repeat_words(md)
+        repeat = max_repeat_words(md)
         truncated = _is_truncated(rec, verified + unverified)
         old_status = rec["extraction_status"]
         # verified_pages > 0 is part of the shipping gate: with nothing
@@ -243,7 +248,7 @@ def main() -> None:
             rec["failure_reason"] = (
                 f"extraction: truncated acquisition — the PDF holds "
                 f"{verified + unverified} page(s) of an article published "
-                f"across {_expected_page_extent(rec)} "
+                f"across {expected_page_extent(rec)} "
                 f"(pp. {rec.get('first_page')}-{rec.get('last_page')}); "
                 f"the extraction is faithful to a fragment"
             )
@@ -275,9 +280,11 @@ def main() -> None:
     if dry_run:
         print("\n--dry-run: nothing written")
     else:
+        owned = _extraction_owned_fields()
         with open(os.path.join(databank, "extraction.jsonl"), "a") as f:
             for rec in updates:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                row = {k: v for k, v in rec.items() if k in owned}
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
     if promotions_kept:
         print(f"{promotions_kept} manual promotion(s) preserved, scores refreshed")
     n_ok = sum(1 for r in updates if r["extraction_status"] == "extracted")

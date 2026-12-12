@@ -12,7 +12,8 @@ WHERE THE NUMBERS LIVE. In the mission's charter file (`milestones:`; agent/acti
 prompt. A port supplies its own file: `accepted_total` and `per_charter_min` are the two kinds today, and
 `specs` is the one place a new kind is added.
 
-HOW IT RUNS. `cycle` is called by the controller's gate admission (check_drain_backlog) every cycle: it syncs one
+HOW IT RUNS. `cycle` is called by the controller's supervision step (intake_actions.supervise_corpus) every
+cycle: it syncs one
 `milestone` goal per spec (finding_signature `milestone:...`), measures, sets each goal's status, and opens or
 closes intake through the same fleet events the operator's `mission fleet assign` uses. The research gate's
 coverage check reads the same measures (research_gate_actions.action_check_aspect_coverage): a short charter, or
@@ -209,12 +210,9 @@ def intake_hold(root: str) -> dict | None:
 
 
 async def _push(effects, drain: str, host: str, n: int) -> None:
-    from agent.persistence.models import Event
+    from agent.scheduler.fleet import assign_patch, push_fleet
 
-    push = getattr(effects, "push_event", None)
-    if push is not None:
-        await push(Event(type="fleet", payload={"op": "assign", "drain": drain, "host": host, "n": n,
-                                                 "by": "milestones"}))  # fmt: skip
+    await push_fleet(effects, assign_patch(drain, host, n, by="milestones"))
 
 
 async def close_intake(effects, fleet: dict) -> dict:
@@ -256,7 +254,7 @@ async def cycle(effects, mission, manage_intake: bool = True) -> dict | None:
     active charter file or it declares no milestones (the legacy gate then runs unchanged).
     """
     from agent.actions.charters import CharterFileError, active_charters
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     try:
         cs = await active_charters(effects)
@@ -293,7 +291,7 @@ async def cycle(effects, mission, manage_intake: bool = True) -> dict | None:
             )
         else:
             logger.warning(
-                "milestones met but this mission has no fleet lanes to retire (legacy lanes)"
+                "milestones met but this mission has no fleet lanes to retire"
             )
     elif not all_met and hold is not None:
         restored = await open_intake(effects)

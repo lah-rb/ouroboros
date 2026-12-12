@@ -22,36 +22,17 @@ from typing import Any
 import httpx
 
 from agent.effects.protocol import InferenceResult
-from agent.effort import (
-    coerce_effort,
-    legacy_reasoning_name,
-    legacy_vision_reasoning_name,
-)
+from agent.effort import coerce_effort, reasoning_off
+from agent.formatters import bound_head_tail
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
 
 logger = logging.getLogger(__name__)
 
 
-def _reasoning_off() -> bool:
-    """Global reasoning kill-switch, enforced at the effect choke point.
-
-    OURO_REASONING_OFF=1 must restore pre-feature behavior EXACTLY. The
-    router honors it, but action-level config dicts (e.g. deep_search's
-    _CONDENSE_CFG) reach here without passing through resolve_effort —
-    without this guard they leak efforts (formerly levels) into baseline A/B
-    arms. Since 2026-12-04 it drops `effort` (and any legacy `reasoning`).
-    """
-    return os.environ.get("OURO_REASONING_OFF", "") == "1"
-
-
-# The sampling temperature LLMVP ACTUALLY used (llmvp 2026-09-26). LLMVP owns
-# the model's parameters — it floors, deepens and re-drives — so the number a
-# turn record should carry is the server's, not the one this client asked for.
-# A server that predates the field fails the whole query on it, so each call
-# path drops it once and remembers (InferenceEffect._temperature_field_supported),
-# independently of the session turn-id fields.
-_TEMPERATURE_FIELD = """
-        temperature"""
-
+# The response fields of a completion and of a session turn. `temperature` is
+# the sampling temperature LLMVP ACTUALLY used: LLMVP owns the model's
+# parameters (it floors, deepens and re-drives), so the number a turn record
+# carries is the server's, not the one this client asked for.
 _COMPLETION_FIELDS = """
         text
         tokensGenerated
@@ -65,23 +46,14 @@ _COMPLETION_FIELDS = """
         cacheHit
         flowKey
         prefillMs
-        decodeMs"""
+        decodeMs
+        temperature"""
 
-
-def _completion_query(temperature: bool = True) -> str:
-    """The non-streaming completion query, with or without the temperature
-    field (an older LLMVP rejects it)."""
-    return (
-        "query Completion($request: CompletionRequest!) {\n"
-        "    completion(request: $request) {"
-        + _COMPLETION_FIELDS
-        + (_TEMPERATURE_FIELD if temperature else "")
-        + "\n    }\n}\n"
-    )
-
-
-# GraphQL query for non-streaming completion
-COMPLETION_QUERY = _completion_query()
+# Non-streaming completion
+COMPLETION_QUERY = (
+    "query Completion($request: CompletionRequest!) {\n"
+    "    completion(request: $request) {" + _COMPLETION_FIELDS + "\n    }\n}\n"
+)
 
 # Vision completion. A MUTATION, not a query, and a separate pipeline from
 # `completion`: the mtmd handler builds its own prompt from the model's chat
@@ -108,38 +80,13 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
 }
 """
 
-# GraphQL query for health check (includes generation progress + diagnostics)
-HEALTH_QUERY = """
-query Health {
-    health {
-        status
-        poolSize
-        availableInstances
-        generationActive
-        tokensGenerated
-        elapsedSeconds
-        secondsSinceLastToken
-        generationPhase
-        promptTokens
-        evalDuration
-    }
-}
-"""
-
-# Watchdog variant: adds the fields that let the watchdog know WHOSE generation
-# it is looking at, plus the server's advisory expectedEvalSeconds (worst-case
-# prefill estimate for the in-flight prompt). Kept SEPARATE from HEALTH_QUERY
-# because an older server rejects unknown fields with an empty ``data`` — the
-# watchdog detects that and downgrades to HEALTH_QUERY; other health consumers
-# never need the fields and stay on the legacy query. That downgrade is also
-# what selects fallback mode: a server that cannot name the request is a server
-# whose verdicts we cannot use, so the old heuristic takes over.
+# The watchdog's health poll: generation progress, WHOSE generation it is
+# (requestId), how many streams the numbers span (engineActiveStreams), and the
+# server's advisory expectedEvalSeconds (worst-case prefill estimate for the
+# in-flight prompt).
 HEALTH_QUERY_WATCHDOG = """
 query Health {
     health {
-        status
-        poolSize
-        availableInstances
         generationActive
         tokensGenerated
         elapsedSeconds
@@ -150,23 +97,18 @@ query Health {
         expectedEvalSeconds
         requestId
         thinkingComplete
-        decodeMode
         engineActiveStreams
     }
 }
 """
 
-# Pool-sizing variant: the facts the swarm admission gate needs
-# (kvPoolTokens = the server's real KV token budget; decodeMode tells
-# shared-pool from per-instance semantics). Kept SEPARATE from HEALTH_QUERY
-# for the same reason as HEALTH_QUERY_WATCHDOG: an older server rejects
-# unknown fields with GraphQL errors — pool_health() treats that as "server
+# Pool-sizing facts the swarm admission gate needs (kvPoolTokens = the
+# server's real KV token budget). pool_health() reads any failure as "server
 # doesn't report" and callers fall back to their static budget.
 POOL_HEALTH_QUERY = """
 query Health {
     health {
         status
-        decodeMode
         kvPoolTokens
         poolSize
         availableInstances
@@ -184,9 +126,6 @@ query Health {
 # REQUEST that memory_can_shift() can refuse, so the effective strategy is
 # knowable only from here — which is exactly what OPEN_TASKS §12 needs to tag
 # a tier arm with the substrate it actually ran on.
-#
-# SEPARATE query for the same reason as the two above: an older server rejects
-# unknown fields outright, and a telemetry nicety must never fail a run.
 CACHE_HEALTH_QUERY = """
 query Health {
     health {
@@ -246,31 +185,15 @@ mutation PurgeSnapshot($key: String!) {
 }
 """
 
-_SESSION_COMPLETION_FIELDS = _COMPLETION_FIELDS
-# Turn identity + commit state (llmvp 2026-09-22). A server that predates them
-# fails the whole query on the unknown fields, so session_turn falls back to
-# the legacy field set once and remembers.
-_SESSION_TURN_FIELDS = """
+# A session turn: the completion fields plus the turn's identity and commit
+# state.
+SESSION_COMPLETION_QUERY = (
+    "query SessionCompletion($request: SessionTurnRequest!) {\n"
+    "    sessionCompletion(request: $request) {" + _COMPLETION_FIELDS + """
         sessionTurnId
         turnCommitted
-        endReason"""
-
-
-def _session_query(turn_fields: bool = True, temperature: bool = True) -> str:
-    """The session-turn query. The turn-id fields and the temperature field
-    are dropped independently: an LLMVP can know one and not the other."""
-    return (
-        "query SessionCompletion($request: SessionTurnRequest!) {\n"
-        "    sessionCompletion(request: $request) {"
-        + _SESSION_COMPLETION_FIELDS
-        + (_SESSION_TURN_FIELDS if turn_fields else "")
-        + (_TEMPERATURE_FIELD if temperature else "")
-        + "\n    }\n}\n"
-    )
-
-
-SESSION_COMPLETION_QUERY = _session_query()
-SESSION_COMPLETION_QUERY_LEGACY = _session_query(turn_fields=False)
+        endReason""" + "\n    }\n}\n"
+)
 
 REWIND_SESSION_TURN_MUTATION = """
 mutation RewindSessionTurn($sessionId: String!, $turnId: Int!) {
@@ -313,6 +236,52 @@ class InferenceError(Exception):
     """Raised when an inference call fails."""
 
     pass
+
+
+# graphql-core quotes the offending request value inside a variable-coercion
+# error ("Variable '$input' got invalid value {...}; Field 'x' is not
+# defined"), so one refused request can echo a whole prompt or a base64 image
+# into the logs. A message longer than this keeps its head and its tail (where
+# the reason is) and says how much was cut.
+_ERROR_MESSAGE_MAX = 600
+_ERROR_MESSAGE_HEAD = 200
+
+
+def _bounded(message: str) -> str:
+    if len(message) <= _ERROR_MESSAGE_MAX:
+        return message
+    tail = _ERROR_MESSAGE_MAX - _ERROR_MESSAGE_HEAD
+    cut = len(message) - _ERROR_MESSAGE_MAX
+    return (
+        f"{message[:_ERROR_MESSAGE_HEAD]} [... {cut} chars cut ...] {message[-tail:]}"
+    )
+
+
+def _join_errors(errors: list) -> str:
+    """A GraphQL ``errors`` list as one line of messages, each bounded."""
+    return "; ".join(_bounded(str(e.get("message", e))) for e in errors)
+
+
+def graphql_sync(
+    endpoint: str,
+    query: str,
+    variables: dict | None = None,
+    timeout: float | None = None,
+) -> dict:
+    """POST one GraphQL request synchronously; the decoded envelope verbatim
+    (``data`` and/or ``errors``). HTTP status and transport errors raise
+    (httpx.HTTPError). ``timeout`` None waits as long as the server takes (a
+    model swap holds the request open while weights load)."""
+    resp = httpx.post(
+        endpoint, json={"query": query, "variables": variables or {}}, timeout=timeout
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+#: The warning logged when LLMVP aborts a generation as degenerate. The tier
+#: runner counts these lines in an arm's log (agent/tier/runner.py).
+DEGENERATE_ABORT_LOG = "Server aborted the generation as degenerate"
 
 
 def resolve_temperature(
@@ -441,39 +410,9 @@ def _degenerate_reason(error_msg: str) -> str:
 # abort. Those tokens were really produced and really cost wall clock, but the
 # call returns no text, so without recovering N the trace records the whole
 # generation as 0 and every tokens-per-output figure flatters the models that
-# degenerate most. Absent on an older server → None, never 0: "we did not
-# measure" and "nothing was generated" are the two readings this must not merge.
+# degenerate most. Absent → None, never 0: "we did not measure" and "nothing
+# was generated" are the two readings this must not merge.
 _DEGENERATE_TOKENS = re.compile(r"aborted after (\d+) generated tokens")
-
-
-def _unknown_turn_fields(error: str | None) -> bool:
-    """A GraphQL validation error naming one of the session-turn fields — the
-    signature of an LLMVP that predates them."""
-    if not error or "Cannot query field" not in error:
-        return False
-    return any(f in error for f in ("sessionTurnId", "turnCommitted", "endReason"))
-
-
-def _unknown_temperature_field(error: str | None) -> bool:
-    """A GraphQL validation error naming the response's temperature field —
-    an LLMVP that predates reporting it."""
-    return bool(error) and "Cannot query field 'temperature'" in error
-
-
-# The REQUEST-side twin of the fields above (2026-12-04, dev/effort_line): an
-# LLMVP that predates `effort` rejects the whole request at variable coercion,
-# before anything runs — verified against graphql-core 3.2.8, the message is
-# "Variable '$request' got invalid value {...}; Field 'effort' is not defined by
-# type 'CompletionRequest'." (SessionTurnRequest / VisionCompletionRequest the
-# same). The Mac runs its own LLMVP line that will not take the field, and a
-# fleet server keeps serving its old checkout until it is restarted.
-_UNKNOWN_EFFORT = re.compile(r"Field 'effort' is not defined by type '\w+'")
-
-
-def _unknown_effort_field(error: str | None) -> bool:
-    """A GraphQL validation error naming the request's effort field — an LLMVP
-    that predates the effort line and still takes only `reasoning` names."""
-    return bool(error) and _UNKNOWN_EFFORT.search(error) is not None
 
 
 def _requested_effort(config_overrides: dict | None) -> int | None:
@@ -484,7 +423,7 @@ def _requested_effort(config_overrides: dict | None) -> int | None:
     fixed table LLMVP uses for its deprecated alias, so the request goes out
     in one form. OURO_REASONING_OFF=1 drops it either way.
     """
-    if not config_overrides or _reasoning_off():
+    if not config_overrides or reasoning_off():
         return None
     value = config_overrides.get("effort")
     if value is None:
@@ -525,8 +464,8 @@ def _degenerate_tokens(error_msg: str) -> int | None:
 #
 # So when health names the request (LLMVP, tracker-served) the server owns the
 # degeneration verdict and these are advisory only. They still CANCEL where no
-# verdict is available — an older server, or a remote-provider passthrough that
-# never touches the tracker — which is the case they were written for anyway.
+# verdict is available — a remote-provider passthrough that never touches the
+# tracker, or a call that carries no id to match on.
 SESSION_RUNAWAY_TOKEN_CEILING = 32768
 COMPLETION_RUNAWAY_TOKEN_CEILING = 49152
 # Guard G1 — last-resort prompt-size backstop. The per-source fits
@@ -584,7 +523,7 @@ class InferenceEffect:
 
     def __init__(
         self,
-        endpoint: str = "http://localhost:8008/graphql",
+        endpoint: str = DEFAULT_LLMVP_ENDPOINT,
         model_default_temperature: float = 0.7,
         model: str | None = None,
     ) -> None:
@@ -620,20 +559,6 @@ class InferenceEffect:
         # side, as _is_self_deadlock explains.
         self._claim_live_until: dict[str, float] = {}
         self._claim_bound_s: dict[str, float] = {}
-        # Whether the server answers the session query's turn fields
-        # (sessionTurnId/turnCommitted/endReason). None = not yet known; False
-        # = an older LLMVP, so session_turn sends the legacy field set.
-        self._session_turn_fields_supported: bool | None = None
-        # Whether the server reports the temperature it actually used. None =
-        # not yet known; False = an older LLMVP, so both query paths omit it.
-        self._temperature_field_supported: bool | None = None
-        # Whether the server takes the request's `effort` (the effort line,
-        # 2026-12-04). None = not yet known; False = an LLMVP that predates it
-        # (the Mac's own line, a fleet server not yet restarted), so every
-        # path sends the legacy `reasoning` name derived from the effort by
-        # LLMVP's fixed table (agent/effort.py). Learned per client, i.e. per
-        # endpoint|model route, from the server's own validation error.
-        self._effort_field_supported: bool | None = None
         # Health-watchdog timing. INSTANCE attributes, not function-local
         # constants, so tests can shrink them (TESTING.md: "timing knobs used
         # by drains/settles should be instance attributes"). The watchdog is
@@ -655,59 +580,65 @@ class InferenceEffect:
         )
 
     @staticmethod
-    def _legacy_name(effort: int, vision: bool) -> str | None:
-        """The legacy ``reasoning`` name for an old server, or None = send no
-        field. On VISION an effort that maps to "none" goes out as nothing: an
-        old server's absent effort is its no-thinking shape (muse's content
-        channel forced), and any name -- "none" too -- opens thinking there
-        (agent/effort.py legacy_vision_reasoning_name)."""
-        if vision:
-            return legacy_vision_reasoning_name(effort)
-        return legacy_reasoning_name(effort)
-
-    def _put_effort(
-        self, request_vars: dict, effort: int | None, *, vision: bool = False
-    ) -> None:
-        """Put ``effort`` on the request in the form this server takes.
-
-        None sends nothing (LLMVP applies the serving config's
-        default_effort). 0 is a real request — "no thinking where the model
-        can switch it off" — so never test it for truth. A server known to
-        predate the field gets the legacy ``reasoning`` name instead (on
-        ``vision``, nothing for 0: see _legacy_name).
-        """
-        if effort is None:
-            return
-        if self._effort_field_supported is False:
-            name = self._legacy_name(effort, vision)
-            if name is not None:
-                request_vars["reasoning"] = name
-        else:
+    def _put_effort(request_vars: dict, effort: int | None) -> None:
+        """Put ``effort`` on the request. None sends nothing (LLMVP applies
+        the serving config's default_effort). 0 is a real request — "no
+        thinking where the model can switch it off" — so never test it for
+        truth."""
+        if effort is not None:
             request_vars["effort"] = int(effort)
 
-    def _effort_rejected(
-        self, request_vars: dict, error: str | None, *, vision: bool = False
-    ) -> bool:
-        """After a rejection naming ``effort``: remember this server predates
-        it and move the request to the legacy name (on ``vision``, no field
-        for 0: see _legacy_name). True if the request changed (re-sending is
-        then safe — validation refused it before anything ran)."""
-        if "effort" not in request_vars or not _unknown_effort_field(error):
-            return False
-        effort = request_vars.pop("effort")
-        name = self._legacy_name(effort, vision)
-        if self._effort_field_supported is not False:
-            logger.warning(
-                "LLMVP at %s predates the effort line — sending legacy "
-                "reasoning names (effort %s -> %s) on this route",
-                self._endpoint,
-                effort,
-                repr(name) if name is not None else "no field (vision, no thinking)",
+    def _sampling_vars(self, config_overrides: dict | None) -> dict[str, Any]:
+        """The request variables a call's config asks for: temperature
+        (relative values resolved against the model default), maxTokens,
+        grammar and the reasoning effort."""
+        out: dict[str, Any] = {}
+        overrides = config_overrides or {}
+        if "temperature" in overrides:
+            temp = resolve_temperature(
+                overrides["temperature"], self._model_default_temperature
             )
-        self._effort_field_supported = False
-        if name is not None:
-            request_vars["reasoning"] = name
-        return True
+            if temp is not None:
+                out["temperature"] = temp
+        if overrides.get("max_tokens") is not None:
+            out["maxTokens"] = int(overrides["max_tokens"])
+        if overrides.get("grammar") is not None:
+            out["grammar"] = overrides["grammar"]
+        # Reasoning EFFORT (0-100, the effort line): the server resolves it to
+        # the serving format's nearest setting for this request only -- a
+        # pinned head on head-swap families (spliced mid-session), the think
+        # gate on gate families. None/absent -> the config's default_effort.
+        self._put_effort(out, _requested_effort(config_overrides))
+        return out
+
+    async def _post(
+        self, query: str, variables: dict | None, timeout: float | None
+    ) -> dict:
+        """POST one GraphQL operation on the shared client; the decoded
+        envelope. ``timeout`` None = the client's (none: the watchdog bounds
+        inference). HTTP status and transport errors raise."""
+        client = await self._get_client()
+        body: dict[str, Any] = {"query": query}
+        if variables is not None:
+            body["variables"] = variables
+        kw = {} if timeout is None else {"timeout": timeout}
+        response = await client.post(self._endpoint, json=body, **kw)
+        response.raise_for_status()
+        return response.json()
+
+    async def _graphql(
+        self,
+        query: str,
+        variables: dict | None = None,
+        *,
+        timeout: float | None = 10.0,
+    ) -> tuple[dict, str]:
+        """(the ``data`` object or {}, the joined error messages or "") of
+        one operation. HTTP status and transport errors raise; each caller
+        keeps its own policy for them and for an ``errors`` envelope."""
+        envelope = await self._post(query, variables, timeout)
+        errors = envelope.get("errors")
+        return envelope.get("data") or {}, _join_errors(errors) if errors else ""
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Lazy-initialize the HTTP client.
@@ -729,81 +660,30 @@ class InferenceEffect:
     async def cache_health(self) -> dict:
         """The cache/feature register, or {} if the server does not report it.
 
-        Best-effort by construction: an older server rejects the unknown
-        fields with GraphQL errors, and a timeout or a transport blip must
-        never fail a run for a telemetry read. Callers treat {} as "not
-        reported" and record nothing rather than recording a zero — a zero
-        here would be indistinguishable from "the flow cache never fired",
-        which is the exact question this exists to answer.
+        Best-effort by construction: GraphQL errors, a timeout or a transport
+        blip must never fail a run for a telemetry read. Callers treat {} as
+        "not reported" and record nothing rather than recording a zero — a
+        zero here would be indistinguishable from "the flow cache never
+        fired", which is the exact question this exists to answer.
         """
         try:
-            client = await self._get_client()
-            response = await client.post(
-                self._endpoint,
-                json={"query": CACHE_HEALTH_QUERY},
-                timeout=10.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-            if "errors" in data:
-                return {}
-            return data.get("data", {}).get("health", {}) or {}
+            data, err = await self._graphql(CACHE_HEALTH_QUERY)
         except Exception:  # noqa: BLE001 — telemetry never breaks a run
             return {}
-
-    async def health_check(self) -> dict:
-        """Check LLMVP backend health.
-
-        Returns:
-            Health status dict with 'status', 'poolSize', 'availableInstances'.
-
-        Raises:
-            InferenceError: If the health check fails.
-        """
-        client = await self._get_client()
-        try:
-            response = await client.post(
-                self._endpoint,
-                json={"query": HEALTH_QUERY},
-            )
-            response.raise_for_status()
-            data = response.json()
-
-            if "errors" in data:
-                raise InferenceError(f"GraphQL health check errors: {data['errors']}")
-
-            return data["data"]["health"]
-
-        except httpx.ConnectError as e:
-            raise InferenceError(
-                f"Cannot connect to LLMVP at {self._endpoint}: {e}"
-            ) from e
-        except httpx.HTTPStatusError as e:
-            raise InferenceError(f"LLMVP health check HTTP error: {e}") from e
+        return {} if err else data.get("health") or {}
 
     async def pool_health(self) -> dict:
-        """Fetch the pool-sizing health facts (kvPoolTokens, decodeMode,
-        poolSize).
+        """Fetch the pool-sizing health facts (kvPoolTokens, poolSize).
 
-        Returns {} on ANY failure — connection error, GraphQL errors (an
-        older server rejects the unknown fields with errors), or empty
-        data — so callers fall back to their static budget without
+        Returns {} on ANY failure — connection error, GraphQL errors, or
+        empty data — so callers fall back to their static budget without
         exception handling. A sizing hint must never fail a fan-out.
         """
         try:
-            client = await self._get_client()
-            response = await client.post(
-                self._endpoint,
-                json={"query": POOL_HEALTH_QUERY},
-                timeout=10.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-            if "errors" in data:
-                return {}
-            return (data.get("data") or {}).get("health") or {}
+            data, err = await self._graphql(POOL_HEALTH_QUERY)
         except Exception:  # noqa: BLE001 — downgrade to "not reported"
             return {}
+        return {} if err else data.get("health") or {}
 
     async def token_count(
         self, texts: list[str], model: str = "", timeout: float = 15.0
@@ -821,20 +701,12 @@ class InferenceEffect:
             "{ counts total nVocab error } }"
         )
         try:
-            client = await self._get_client()
-            response = await client.post(
-                self._endpoint,
-                json={
-                    "query": query,
-                    "variables": {"texts": list(texts), "model": model},
-                },
-                timeout=timeout,
+            data, err = await self._graphql(
+                query, {"texts": list(texts), "model": model}, timeout=timeout
             )
-            response.raise_for_status()
-            data = response.json()
-            if "errors" in data:
+            if err:
                 return []
-            tc = (data.get("data") or {}).get("tokenCount") or {}
+            tc = data.get("tokenCount") or {}
             if tc.get("error"):
                 logger.debug("token_count server error: %s", tc["error"])
                 return []
@@ -848,17 +720,11 @@ class InferenceEffect:
         """POST a query and return the decoded envelope verbatim.
 
         Unlike pool_health this does NOT swallow `errors`: a caller that
-        needs to tell "the server refused this field" (a version gap worth
-        degrading over) from "the server is unreachable" (a transient worth
-        retrying) cannot do it from an empty dict. Raises on transport
-        failure for the same reason.
+        needs to tell "the server refused this" from "the server is
+        unreachable" (a transient worth retrying) cannot do it from an empty
+        dict. Raises on transport failure for the same reason.
         """
-        client = await self._get_client()
-        response = await client.post(
-            self._endpoint, json={"query": query}, timeout=timeout
-        )
-        response.raise_for_status()
-        return response.json()
+        return await self._post(query, None, timeout)
 
     async def fetch_thinking(self, request_id: str = "") -> str:
         """Fetch chain-of-thought content from the last inference call.
@@ -873,31 +739,16 @@ class InferenceEffect:
         Returns:
             The thinking content string, or empty string if unavailable.
         """
-        client = await self._get_client()
+        variables = {"requestId": request_id} if request_id else {}
         try:
-            variables = {}
-            if request_id:
-                variables["requestId"] = request_id
-
-            response = await client.post(
-                self._endpoint,
-                json={"query": THINKING_QUERY, "variables": variables},
-                timeout=5.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-
-            if "errors" in data:
-                logger.debug("Thinking query errors: %s", data["errors"])
-                return ""
-
-            thinking = data.get("data", {}).get("thinking", {})
-            content = thinking.get("content", "")
-            return content
-
+            data, err = await self._graphql(THINKING_QUERY, variables, timeout=5.0)
         except Exception as e:
             logger.debug("Failed to fetch thinking: %s", e)
             return ""
+        if err:
+            logger.debug("Thinking query errors: %s", err)
+            return ""
+        return (data.get("thinking") or {}).get("content", "")
 
     async def fetch_runaway_capture(self, request_id: str) -> dict | None:
         """Fetch the server's partial-text capture of an aborted generation.
@@ -909,8 +760,8 @@ class InferenceEffect:
         instead of regenerating everything serially.
 
         Returns {"response", "text", "reason", "tokens_generated",
-        "elided_bytes"} or None when no capture matched (older server,
-        capture rotation, or a dump that failed server-side). Never raises.
+        "elided_bytes"} or None when no capture matched (capture rotation, or
+        a dump that failed server-side). Never raises.
 
         "response" is the part of the capture OUTSIDE the model's reasoning,
         and the only part to salvage from: a code block inside reasoning is a
@@ -918,28 +769,18 @@ class InferenceEffect:
         sliced out of a batch turn that never left its think block, two of
         them sketches abbreviated with ``...``). It is "" when the generation
         never left its reasoning and None when the server could not tell the
-        two apart. "text" is the whole raw stream, for logs only. A server
-        that predates ``responseText`` rejects the query, which reads as no
-        capture: no salvage rather than a salvage from reasoning.
+        two apart. "text" is the whole raw stream, for logs only.
         """
         if not request_id:
             return None
-        client = await self._get_client()
         try:
-            response = await client.post(
-                self._endpoint,
-                json={
-                    "query": RUNAWAY_CAPTURE_QUERY,
-                    "variables": {"requestId": request_id},
-                },
-                timeout=15.0,
+            data, err = await self._graphql(
+                RUNAWAY_CAPTURE_QUERY, {"requestId": request_id}, timeout=15.0
             )
-            response.raise_for_status()
-            data = response.json()
-            if "errors" in data:
-                logger.debug("Runaway capture query errors: %s", data["errors"])
+            if err:
+                logger.debug("Runaway capture query errors: %s", err)
                 return None
-            cap = (data.get("data") or {}).get("runawayCapture") or {}
+            cap = data.get("runawayCapture") or {}
             if not cap.get("found"):
                 return None
             return {
@@ -971,13 +812,11 @@ class InferenceEffect:
             len(prompt),
             PROMPT_CHAR_CEILING,
         )
-        head = int(budget * 0.6)
-        tail = budget - head
-        omitted = len(prompt) - head - tail
-        return (
-            prompt[:head]
-            + f"\n\n… [BACKSTOP: {omitted} chars bounded — an upstream guard missed "
-            "this; re-query a narrower slice] …\n\n" + prompt[-tail:]
+        return bound_head_tail(
+            prompt,
+            budget,
+            lambda omitted: f"\n\n… [BACKSTOP: {omitted} chars bounded — an "
+            "upstream guard missed this; re-query a narrower slice] …\n\n",
         )
 
     async def _serving_window(self) -> int:
@@ -1018,11 +857,7 @@ class InferenceEffect:
         the tokenizers served, so a prompt with fewer characters (x the
         chat-template margin) than free tokens fits without asking the
         server to count."""
-        from agent.context_fit import (
-            OUTPUT_RESERVE,
-            UNKNOWN_WINDOW,
-            estimate_tokens,
-        )
+        from agent.context_fit import OUTPUT_RESERVE, UNKNOWN_WINDOW, measure
         from agent.scheduler.capacity_model import TOKENIZE_MARGIN
 
         overrides = config_overrides or {}
@@ -1040,14 +875,7 @@ class InferenceEffect:
         free = window - int(used or 0) - reserve
         if upper <= free:
             return prompt
-        counts = await self.token_count([static, prompt])
-        if len(counts) == 2:
-            static_tok = int(counts[0] * TOKENIZE_MARGIN)
-            prompt_tok = int(counts[1] * TOKENIZE_MARGIN)
-            how = "exact"
-        else:
-            static_tok, prompt_tok = estimate_tokens(static), estimate_tokens(prompt)
-            how = "estimated"
+        (static_tok, prompt_tok), how = await measure(self, [static, prompt])
         if static_tok + prompt_tok <= free:
             return prompt
         report = {
@@ -1079,9 +907,7 @@ class InferenceEffect:
             return prompt
         marker_chars = 200
         keep = max(0, int(len(prompt) * budget_tok / max(prompt_tok, 1)) - marker_chars)
-        head = int(keep * 0.6)
-        tail = keep - head
-        omitted = len(prompt) - head - tail
+        omitted = len(prompt) - keep
         logger.warning(
             "PROMPT-SIZE BACKSTOP fired: a %d-token prompt (%s) beside %d used, "
             "%d static and %d reserve in a %d window — bounding %d chars of the "
@@ -1094,14 +920,13 @@ class InferenceEffect:
             window,
             omitted,
         )
-        bounded = prompt[
-            :head
-        ] + f"\n\n… [BACKSTOP: {omitted} chars bounded to fit the {window:,}-token " "window — an upstream fit missed this; re-query a narrower slice] …\n\n" + (
-            prompt[-tail:] if tail else ""
+        bounded = bound_head_tail(
+            prompt,
+            keep,
+            lambda n: f"\n\n… [BACKSTOP: {n} chars bounded to fit the {window:,}-token "
+            "window — an upstream fit missed this; re-query a narrower slice] …\n\n",
         )
-        await self._report_backstop(
-            {**report, "kept_chars": head + tail, "bounded": True}
-        )
+        await self._report_backstop({**report, "kept_chars": keep, "bounded": True})
         return bounded
 
     async def _report_backstop(self, fields: dict) -> None:
@@ -1157,31 +982,7 @@ class InferenceEffect:
         if static_prefix and flow_key:
             request_vars["staticPrefix"] = static_prefix
             request_vars["flowCacheKey"] = flow_key
-
-        if config_overrides:
-            if "temperature" in config_overrides:
-                temp = resolve_temperature(
-                    config_overrides["temperature"],
-                    self._model_default_temperature,
-                )
-                if temp is not None:
-                    request_vars["temperature"] = temp
-
-            if "max_tokens" in config_overrides:
-                mt = config_overrides["max_tokens"]
-                if mt is not None:
-                    request_vars["maxTokens"] = int(mt)
-
-            if "grammar" in config_overrides:
-                grammar = config_overrides["grammar"]
-                if grammar is not None:
-                    request_vars["grammar"] = grammar
-        # Reasoning EFFORT for stateless completions (0-100, the effort line,
-        # 2026-12-04; formerly a named HEAD-SWAP level). The server resolves it
-        # to the serving format's nearest setting for this request only — a
-        # pinned head on head-swap families, the think gate on gate families.
-        # None/absent → the config's default_effort.
-        self._put_effort(request_vars, _requested_effort(config_overrides))
+        request_vars.update(self._sampling_vars(config_overrides))
 
         # Registry model routing (multi-model Phase 4): per-call override
         # beats the effect-level default; absent -> the server's resident
@@ -1190,45 +991,20 @@ class InferenceEffect:
         if model:
             request_vars["model"] = str(model)
 
-        with_temperature = self._temperature_field_supported is not False
         request_body = {
-            "query": _completion_query(with_temperature),
+            "query": COMPLETION_QUERY,
             "variables": {"request": request_vars},
         }
 
         # Use the watchdog-backed request for non-session inference. The
-        # completion ceiling is the FALLBACK bound for servers that cannot name
-        # the request; where LLMVP can, its repetition and long-cycle guards
-        # own runaways and the watchdog only checks liveness.
+        # completion ceiling is the FALLBACK bound for calls the server cannot
+        # name; where LLMVP can, its repetition and long-cycle guards own
+        # runaways and the watchdog only checks liveness.
         result = await self._request_with_health_watchdog(
             client,
             request_body,
             runaway_token_ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING,
         )
-        # An older server rejects what it does not know, one validation stage
-        # at a time (the query's response fields first, then the request's
-        # variables), so a fully old server can take two downgrades.
-        # Validation rejected the request before anything ran, so re-sending
-        # without the field is safe.
-        for _ in range(2):
-            drop_temperature = with_temperature and _unknown_temperature_field(
-                result.error
-            )
-            if drop_temperature:
-                logger.warning(
-                    "LLMVP predates reporting the temperature it used — not asking"
-                )
-                self._temperature_field_supported = False
-                with_temperature = False
-                request_body["query"] = _completion_query(False)
-            drop_effort = self._effort_rejected(request_vars, result.error)
-            if not (drop_temperature or drop_effort):
-                break
-            result = await self._request_with_health_watchdog(
-                client,
-                request_body,
-                runaway_token_ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING,
-            )
         result.temperature_sent = request_vars.get("temperature")
         return result
 
@@ -1264,9 +1040,6 @@ class InferenceEffect:
             channel only (the text path's FSM; LLMVP 2026-10-02): judging.
           * None -- the serving config's default_effort (muse rests at 10,
             which thinks).
-        A server from before the effort line gets no field for 0, never
-        "none": there ANY name opens thinking and absence is the no-thinking
-        shape (_legacy_name).
         """
         client = await self._get_client()
         request_vars: dict[str, Any] = {
@@ -1287,25 +1060,16 @@ class InferenceEffect:
             request_vars["model"] = str(model)
         # `is not None`, never truth: 0 is a real request (no thinking).
         try:
-            self._put_effort(request_vars, coerce_effort(effort), vision=True)
+            self._put_effort(request_vars, coerce_effort(effort))
         except ValueError as e:
             raise InferenceError(str(e)) from e
         request_body = {
             "query": VISION_MUTATION,
             "variables": {"request": request_vars},
         }
-        result = await self._request_with_health_watchdog(
+        return await self._request_with_health_watchdog(
             client, request_body, response_key="visionCompletion"
         )
-        # The table-triage lanes read pages on the Mac's muse, whose LLMVP
-        # line predates `effort`: validation refused the request before
-        # anything ran, so it goes again with the legacy name -- or, for 0,
-        # with no field (that server's no-thinking shape).
-        if self._effort_rejected(request_vars, result.error, vision=True):
-            result = await self._request_with_health_watchdog(
-                client, request_body, response_key="visionCompletion"
-            )
-        return result
 
     # Errors that mean "the infrastructure could not take this request right
     # now", as opposed to "the model produced nothing". ONLY these retry.
@@ -1498,7 +1262,7 @@ class InferenceEffect:
            reason and dump the specimen; the watchdog relays that verdict
            instead of guessing at it from a token count.
         6. Fall back to the historical token-ceiling behavior only where no
-           identity is available (older server, remote-provider passthrough).
+           identity is available (a vision call, remote-provider passthrough).
 
         ``response_key`` selects the GraphQL payload field — "completion" for
         normal completions, "sessionCompletion" for memoryful session turns.
@@ -1514,32 +1278,14 @@ class InferenceEffect:
                 data = response.json()
 
                 if "errors" in data:
-                    error_msg = "; ".join(
-                        e.get("message", str(e)) for e in data["errors"]
-                    )
+                    error_msg = _join_errors(data["errors"])
                     reason = _degenerate_reason(error_msg)
                     if reason:
                         # The server caught a loop and named it. This is the
                         # verdict the watchdog used to approximate with a token
                         # ceiling; log it as such rather than burying it in the
                         # generic GraphQL-error line.
-                        logger.warning(
-                            "Server aborted the generation as degenerate: %s",
-                            reason,
-                        )
-                    elif _unknown_effort_field(error_msg):
-                        # An LLMVP from before the effort line (#34, accepted
-                        # 2026-12-04). graphql-core's message echoes the WHOLE
-                        # request value -- the prompt, and on vision the base64
-                        # image -- so only the route and the refusal itself are
-                        # logged. The caller re-sends at once (_effort_rejected),
-                        # and the route then sends legacy names: once per route.
-                        logger.warning(
-                            "LLMVP at %s (model %s) refused the request: %s",
-                            self._endpoint,
-                            self._model or "primary",
-                            _UNKNOWN_EFFORT.search(error_msg).group(0),
-                        )
+                        logger.warning(DEGENERATE_ABORT_LOG + ": %s", reason)
                     else:
                         logger.error("GraphQL inference errors: %s", error_msg)
                     return InferenceResult(
@@ -1632,8 +1378,8 @@ class InferenceEffect:
         import asyncio
 
         # Label this request so health can tell the watchdog whether the numbers
-        # it is reading are ours. A server that ignores the label simply reports
-        # no id, and the watchdog runs in fallback mode.
+        # it is reading are ours. A call with no id (vision) runs the watchdog
+        # in fallback mode.
         request_id = _request_identity(request_body)
 
         # Run the request with the watchdog
@@ -1680,13 +1426,8 @@ class InferenceEffect:
         """One health poll. Its own method so tests can drive the watchdog's
         DECISIONS with scripted payloads instead of standing up an HTTP
         server — the health JSON is the only input the loop reads."""
-        health_client = httpx.AsyncClient(timeout=10.0)
-        try:
-            resp = await health_client.post(self._endpoint, json={"query": query})
-            body = resp.json()
-            return (body.get("data") or {}).get("health") or {}
-        finally:
-            await health_client.aclose()
+        envelope = await self._post(query, None, 10.0)
+        return (envelope.get("data") or {}).get("health") or {}
 
     def _identify(self, health: dict, request_id: str) -> tuple[bool, str]:
         """Whose generation does this health snapshot describe?
@@ -1694,32 +1435,25 @@ class InferenceEffect:
         Returns ``(usable, why)``:
 
         * ``(True, "mine")`` — health names our request. Its numbers are ours.
-        * ``(True, "unidentified")`` — the server cannot attribute generations
-          at all (no ``requestId`` field, or we never got an id to match on).
-          Usable only in the historical, heuristic sense: this is the
-          older-server / remote-passthrough case, and the caller keeps the
-          token ceiling for it.
+        * ``(True, "unidentified")`` — we never got an id to match on (a vision
+          call carries none). Usable only in the historical, heuristic sense,
+          and the caller keeps the token ceiling for it.
         * ``(False, …)`` — the snapshot is someone else's, or is a blend. Not
           evidence about our request.
 
-        The blend case is real: under ``decode_mode: batched`` the tracker's
-        single status slot is reset by every interleaved ``start()``, so with
-        more than one stream live the token count belongs to no single request
-        (see GenerationTracker.finish's note on ``quiet=True``). The batched
-        engine reports truthful per-stream numbers at retirement, and owns
-        abandonment and force-windowing per stream — so staying quiet there
-        loses nothing.
+        The blend case is real: the tracker's single status slot is reset by
+        every interleaved ``start()``, so with more than one stream live the
+        token count belongs to no single request (see GenerationTracker.finish's
+        note on ``quiet=True``). The batched engine reports truthful per-stream
+        numbers at retirement, and owns abandonment and force-windowing per
+        stream — so staying quiet there loses nothing.
         """
-        if "requestId" not in health:
-            return True, "unidentified"  # server predates identity — heuristic
         if not request_id:
             return True, "unidentified"  # nothing to match on — heuristic
         reported = health.get("requestId") or ""
         if reported != request_id:
             return False, f"requestId={reported or '(none)'}"
-        if (health.get("decodeMode") or "") == "batched" and (
-            health.get("engineActiveStreams") or 0
-        ) > 1:
+        if (health.get("engineActiveStreams") or 0) > 1:
             return False, "batched blend (numbers span multiple streams)"
         return True, "mine"
 
@@ -1742,7 +1476,7 @@ class InferenceEffect:
         a busy instance used to burn its grace period waiting and then judge
         itself on the first poll (the 60,027 ms cancels in that same run).
 
-        When no identity is available — an older server, or a remote-provider
+        When no identity is available — a vision call, or a remote-provider
         passthrough that never touches the tracker — the loop falls back to the
         historical behavior including ``runaway_token_ceiling``.
         """
@@ -1756,26 +1490,9 @@ class InferenceEffect:
         last_token_count = -1
         advisory_logged = False
 
-        # Prefer the enriched health query: requestId (whose generation this
-        # is), thinkingComplete, and the server's advisory expectedEvalSeconds
-        # worst-case prefill estimate — model-speed knowledge stays server-side.
-        # An older server rejects the unknown fields, which surfaces as an empty
-        # ``data`` — downgrade to the legacy query ONCE rather than silently
-        # polling a dead query for the whole run. That downgrade also SELECTS
-        # fallback mode: no identity means no server verdict to trust.
-        watchdog_query = HEALTH_QUERY_WATCHDOG
-
         while not request_task.done():
             try:
-                health = await self._poll_health(watchdog_query)
-
-                if not health and watchdog_query is not HEALTH_QUERY:
-                    logger.info(
-                        "Health watchdog: server lacks the enriched health "
-                        "fields — falling back to legacy query (heuristic mode)"
-                    )
-                    watchdog_query = HEALTH_QUERY
-                    continue
+                health = await self._poll_health(HEALTH_QUERY_WATCHDOG)
 
                 gen_active = health.get("generationActive", False)
                 tokens = health.get("tokensGenerated", 0)
@@ -1903,20 +1620,6 @@ class InferenceEffect:
                         )
                         request_task.cancel()
                         return
-                    elif (
-                        tokens == 0
-                        and stall_secs is not None
-                        and stall_secs > stall_threshold
-                    ):
-                        # 0 tokens generated and stalled — model never started
-                        logger.warning(
-                            "Health watchdog: 0 tokens after %.0fs "
-                            "(phase=%s) — cancelling request",
-                            elapsed or 0,
-                            phase,
-                        )
-                        request_task.cancel()
-                        return
                 elif not gen_active and last_token_count > 0:
                     # Generation ended — request should complete soon
                     logger.info("Health watchdog: generation finished")
@@ -1933,18 +1636,9 @@ class InferenceEffect:
     async def start_session(
         self,
         config: dict | None = None,
-        static_prefix: str | None = None,
-        flow_key: str | None = None,
         from_snapshot: str | None = None,
     ) -> str:
         """Start a memoryful session via GraphQL mutation.
-
-        ``static_prefix`` + ``flow_key`` opt the session into the resident
-        cross-session flow-fork (server flag ``resident_session_flow_fork``): the
-        invariant persona head named by ``flow_key`` is pinned once per instance
-        and reused on every later session of the same flow, so only the first
-        user message prefills instead of re-prefilling the preamble. Both must be
-        present to take effect; absent → today's plain session (no-op).
 
         ``from_snapshot`` forks the session from a pinned semi-permanent
         snapshot (see session_snapshot) — unknown keys error server-side
@@ -1956,9 +1650,6 @@ class InferenceEffect:
         client = await self._get_client()
         ttl = (config or {}).get("ttl_seconds", 300)
         cfg: dict[str, Any] = {"ttlSeconds": ttl}
-        if static_prefix and flow_key:
-            cfg["staticPrefix"] = static_prefix
-            cfg["flowCacheKey"] = flow_key
         if from_snapshot:
             cfg["fromSnapshot"] = from_snapshot
         # Named persona (multi-persona pooling): the session pins a seat
@@ -1986,8 +1677,9 @@ class InferenceEffect:
             data = response.json()
 
             if "errors" in data:
-                error_msg = "; ".join(e.get("message", str(e)) for e in data["errors"])
-                raise InferenceError(f"Start session failed: {error_msg}")
+                raise InferenceError(
+                    f"Start session failed: {_join_errors(data['errors'])}"
+                )
 
             session_id = data["data"]["startSession"]["sessionId"]
             self._open_sessions.add(session_id)
@@ -2056,35 +1748,9 @@ class InferenceEffect:
             "sessionId": session_id,
             "prompt": prompt,
         }
-
-        if config_overrides:
-            if "temperature" in config_overrides:
-                temp = resolve_temperature(
-                    config_overrides["temperature"],
-                    self._model_default_temperature,
-                )
-                if temp is not None:
-                    request_vars["temperature"] = temp
-            if "max_tokens" in config_overrides:
-                mt = config_overrides["max_tokens"]
-                if mt is not None:
-                    request_vars["maxTokens"] = int(mt)
-            if "grammar" in config_overrides:
-                grammar = config_overrides["grammar"]
-                if grammar is not None:
-                    request_vars["grammar"] = grammar
-        # Reasoning EFFORT (0-100; formerly the HEAD-SWAP level low/medium/high)
-        # — the server resolves it to the format's nearest setting: head-swap
-        # families install that setting's pinned head at turn 0 and SPLICE it
-        # mid-session (config.model.reasoning_head_swap), gate families open or
-        # close the per-turn think gate. Stateless completions carry the same
-        # field (see the completion builder above). None/absent → default.
-        self._put_effort(request_vars, _requested_effort(config_overrides))
-
-        legacy = self._session_turn_fields_supported is False
-        with_temperature = self._temperature_field_supported is not False
+        request_vars.update(self._sampling_vars(config_overrides))
         request_body = {
-            "query": _session_query(not legacy, with_temperature),
+            "query": SESSION_COMPLETION_QUERY,
             "variables": {"request": request_vars},
         }
 
@@ -2093,8 +1759,8 @@ class InferenceEffect:
         # guard, so a stuck or runaway turn (e.g. the Qwen3-Next long-context
         # decay-clamp repetition loop) could hang the agent indefinitely until
         # an external kill. Stall detection bounds stuck instances; the ceiling
-        # is the fallback bound where the server cannot name the request (see
-        # its definition) — LLMVP's own guards own runaways otherwise. The
+        # is the fallback bound where the request cannot be matched (see its
+        # definition) — LLMVP's own guards own runaways otherwise. The
         # session id is what health publishes for these turns, so the watchdog
         # matches on it without anything extra being sent.
         self._stamp_claim(session_id, in_flight=True)
@@ -2104,41 +1770,6 @@ class InferenceEffect:
             response_key="sessionCompletion",
             runaway_token_ceiling=SESSION_RUNAWAY_TOKEN_CEILING,
         )
-        # An older server rejects what it does not know one validation stage
-        # at a time — the query's response fields, then (2026-12-04) the
-        # request's `effort` — so a fully old server can take two rounds.
-        for _ in range(2):
-            drop_turn = not legacy and _unknown_turn_fields(result.error)
-            drop_temperature = with_temperature and _unknown_temperature_field(
-                result.error
-            )
-            drop_effort = self._effort_rejected(request_vars, result.error)
-            if not (drop_turn or drop_temperature or drop_effort):
-                break
-            # An older server: GraphQL validation rejected the query before
-            # anything ran, so re-sending without the unknown fields is safe.
-            if drop_turn:
-                logger.warning(
-                    "LLMVP predates session turn ids — using the legacy session query"
-                )
-                self._session_turn_fields_supported = False
-                legacy = True
-            if drop_temperature:
-                logger.warning(
-                    "LLMVP predates reporting the temperature it used — not asking"
-                )
-                self._temperature_field_supported = False
-                with_temperature = False
-            request_body["query"] = _session_query(
-                self._session_turn_fields_supported is not False,
-                self._temperature_field_supported is not False,
-            )
-            result = await self._request_with_health_watchdog(
-                client,
-                request_body,
-                response_key="sessionCompletion",
-                runaway_token_ceiling=SESSION_RUNAWAY_TOKEN_CEILING,
-            )
         result.temperature_sent = request_vars.get("temperature")
         # The turn is over: the server's idle clock starts now, and so does
         # the claim's (see _claim_live_until).
@@ -2157,24 +1788,18 @@ class InferenceEffect:
     async def rewind_session_turn(self, session_id: str, turn_id: int) -> dict:
         """Take back the session's last turn (by the id the turn returned).
 
-        Best-effort by contract: any failure — including a server without the
-        mutation — comes back as ``{"ok": False, "reason": ...}``, never an
-        exception, so a caller's retry proceeds exactly as it did before
-        rewinds existed."""
-        client = await self._get_client()
+        Best-effort by contract: any failure comes back as
+        ``{"ok": False, "reason": ...}``, never an exception, so a caller's
+        retry proceeds as if no rewind had been asked for."""
         try:
-            response = await client.post(
-                self._endpoint,
-                json={
-                    "query": REWIND_SESSION_TURN_MUTATION,
-                    "variables": {"sessionId": session_id, "turnId": int(turn_id)},
-                },
+            data, err = await self._graphql(
+                REWIND_SESSION_TURN_MUTATION,
+                {"sessionId": session_id, "turnId": int(turn_id)},
+                timeout=None,
             )
-            response.raise_for_status()
-            data = response.json()
-            if "errors" in data:
-                return {"ok": False, "reason": f"errors: {data['errors']}"[:300]}
-            r = data["data"]["rewindSessionTurn"]
+            if err:
+                return {"ok": False, "reason": f"errors: {err}"[:300]}
+            r = data["rewindSessionTurn"]
             return {
                 "ok": bool(r.get("ok")),
                 "reason": str(r.get("reason", "")),
@@ -2186,8 +1811,6 @@ class InferenceEffect:
 
     async def end_session(self, session_id: str) -> bool:
         """End a memoryful session via GraphQL mutation."""
-        client = await self._get_client()
-
         # Drop the seat claim FIRST and unconditionally. If the mutation fails
         # we no longer know that we hold it, and a stale claim would make
         # _is_self_deadlock fail-fast every later stateless call for the rest
@@ -2197,22 +1820,13 @@ class InferenceEffect:
         self._drop_claim(session_id)
 
         try:
-            response = await client.post(
-                self._endpoint,
-                json={
-                    "query": END_SESSION_MUTATION,
-                    "variables": {"sessionId": session_id},
-                },
+            data, err = await self._graphql(
+                END_SESSION_MUTATION, {"sessionId": session_id}, timeout=None
             )
-            response.raise_for_status()
-            data = response.json()
-
-            if "errors" in data:
-                logger.error("End session errors: %s", data["errors"])
+            if err:
+                logger.error("End session errors: %s", err)
                 return False
-
-            return data["data"]["endSession"]
-
+            return data["endSession"]
         except Exception as e:
             logger.error("End session error: %s", e)
             return False
@@ -2224,20 +1838,14 @@ class InferenceEffect:
         — the caller must know the snapshot does NOT exist rather than
         proceeding to fork from a phantom.
         """
-        client = await self._get_client()
-        response = await client.post(
-            self._endpoint,
-            json={
-                "query": SESSION_SNAPSHOT_MUTATION,
-                "variables": {"sessionId": session_id, "key": key},
-            },
+        data, err = await self._graphql(
+            SESSION_SNAPSHOT_MUTATION,
+            {"sessionId": session_id, "key": key},
+            timeout=None,
         )
-        response.raise_for_status()
-        data = response.json()
-        if "errors" in data:
-            error_msg = "; ".join(e.get("message", str(e)) for e in data["errors"])
-            raise InferenceError(f"Session snapshot failed: {error_msg}")
-        snap = data["data"]["sessionSnapshot"]
+        if err:
+            raise InferenceError(f"Session snapshot failed: {err}")
+        snap = data["sessionSnapshot"]
         return {
             "key": snap["key"],
             "tokens": snap["tokens"],
@@ -2247,21 +1855,14 @@ class InferenceEffect:
 
     async def purge_snapshot(self, key: str) -> bool:
         """Free a pinned semi-permanent snapshot. False = didn't exist."""
-        client = await self._get_client()
         try:
-            response = await client.post(
-                self._endpoint,
-                json={
-                    "query": PURGE_SNAPSHOT_MUTATION,
-                    "variables": {"key": key},
-                },
+            data, err = await self._graphql(
+                PURGE_SNAPSHOT_MUTATION, {"key": key}, timeout=None
             )
-            response.raise_for_status()
-            data = response.json()
-            if "errors" in data:
-                logger.error("Purge snapshot errors: %s", data["errors"])
+            if err:
+                logger.error("Purge snapshot errors: %s", err)
                 return False
-            return bool(data["data"]["purgeSnapshot"])
+            return bool(data["purgeSnapshot"])
         except Exception as e:
             logger.error("Purge snapshot error: %s", e)
             return False

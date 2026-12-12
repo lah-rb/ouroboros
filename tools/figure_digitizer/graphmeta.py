@@ -21,7 +21,16 @@ import dataclasses
 import json
 import os
 import re
-import urllib.request
+import sys
+
+# LLMVP's GraphQL wire, shared with the OCR tool (stdlib only).
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pdf_extract"
+    ),
+)
+import llmvp_wire  # noqa: E402
 
 # Spectral x-axis units. A figure that names none of these is not a spectrum
 # plot, whatever else it may be.
@@ -144,18 +153,6 @@ def hints(working_dir: str, key: str) -> list[FigtextHint]:
 # LLMVP's GraphQL endpoint, not the optional OpenAI shim.
 LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008").rstrip("/")
 VISION_URL = f"{LLMVP_URL}/graphql"
-_VISION_MUTATION = """
-mutation VisionCompletion($request: VisionCompletionRequest!) {
-    visionCompletion(request: $request) {
-        text
-        generatedTokens
-        promptTokens
-        imageCount
-        visionModel
-        decodeMs
-    }
-}
-"""
 
 # No bare count appears anywhere in this prompt. A number the task can
 # contradict ("list 5-9 ticks") outranks the prose beside it, and the model
@@ -194,11 +191,6 @@ STRUCTURED_PROMPT = (
 #: and the shape this ask had when it sent nothing (an absent effort is now the
 #: serving config's default_effort; muse rests at 10, which thinks).
 AXES_EFFORT = 0
-#: An LLMVP from before the effort line refuses the field at validation
-#: (agent/effects/inference.py _UNKNOWN_EFFORT); it is asked again WITHOUT the
-#: field, never with a `reasoning` name (any name opens thinking there).
-_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
-_NO_EFFORT_URLS: set[str] = set()
 
 _JSON_BLOCK = re.compile(r"\{.*\}", re.S)
 
@@ -263,37 +255,10 @@ def ask_structured(
         "maxTokens": max_tokens,
         "temperature": 0.1,
     }
-    if url not in _NO_EFFORT_URLS:
-        request["effort"] = AXES_EFFORT
-
-    def _post() -> dict | None:
-        payload = json.dumps(
-            {"query": _VISION_MUTATION, "variables": {"request": request}}
-        ).encode()
-        req = urllib.request.Request(
-            url, data=payload, headers={"Content-Type": "application/json"}
+    try:
+        res = llmvp_wire.vision_completion(
+            url, request, effort=AXES_EFFORT, timeout=timeout
         )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode())
-        except Exception:  # noqa: BLE001 — an unreachable server is a datum
-            return None
-
-    body = _post()
-    if (
-        isinstance(body, dict)
-        and body.get("errors")
-        and "effort" in request
-        and _NO_EFFORT_FIELD.search(json.dumps(body["errors"]))
-    ):
-        _NO_EFFORT_URLS.add(url)
-        request.pop("effort")
-        body = _post()  # refused at validation: nothing ran
-    if body is None:
+    except Exception:  # noqa: BLE001 — an unreachable server or a refusal is a datum
         return None
-    text = ""
-    if isinstance(body, dict) and not body.get("errors"):
-        text = ((body.get("data") or {}).get("visionCompletion") or {}).get(
-            "text"
-        ) or ""
-    return parse_structured(text)
+    return parse_structured(res.get("text") or "")

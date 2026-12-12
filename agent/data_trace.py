@@ -161,7 +161,7 @@ async def _connected_evidence(
             blocks.append(_format_note(path, via, "referenced but not found on disk"))
             continue
         ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-        obj, err = _parse_data_object(ext, content)
+        obj, err = parse_data(ext, content)
         if obj is None:
             blocks.append(
                 _format_note(
@@ -335,26 +335,24 @@ async def _read_data_content(path: str, file_context: dict | None, effects: Any)
     return ""
 
 
-def _parse_data_object(ext: str, content: str) -> tuple[Any | None, str]:
-    """Parse a data file to a Python object → (obj_or_None, error_detail).
+#: The data formats parse_data reads (by extension, no dot).
+DATA_EXTS = ("json", "toml", "yaml", "yml")
 
-    Mirrors pipeline_actions._parse_data_file's graceful import handling, but
-    returns the object so we can surface it (or the parse error, which is itself
-    the diagnosis)."""
+
+def parse_data(ext: str, content: str) -> tuple[Any | None, str]:
+    """Parse a data file to a Python object → (obj, "") or (None, the parse
+    error, which is itself the diagnosis); an extension outside DATA_EXTS →
+    (None, "unrecognized ext '<ext>'")."""
+    import tomllib
+
+    import yaml
+
     try:
         if ext == "json":
             return json.loads(content), ""
         if ext == "toml":
-            try:
-                import tomllib
-            except ModuleNotFoundError:
-                return None, "tomllib unavailable"
             return tomllib.loads(content), ""
         if ext in ("yaml", "yml"):
-            try:
-                import yaml
-            except ImportError:
-                return None, "PyYAML unavailable"
             return yaml.safe_load(content), ""
     except Exception as e:  # noqa: BLE001 - any parse error IS the diagnosis
         return None, f"{type(e).__name__}: {e}"
@@ -419,7 +417,7 @@ async def _build_model_trace_evidence(
     parsed: dict[str, tuple[Any, str]] = {}
     for path, content in _iter_data_files(file_context):
         ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-        obj, _ = _parse_data_object(ext, content)
+        obj, _ = parse_data(ext, content)
         if obj is not None:
             parsed[path] = (obj, content)
     if not parsed:

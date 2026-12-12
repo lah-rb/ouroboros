@@ -247,11 +247,8 @@ async def test_off_mode_keeps_only_the_ledger(tmp_path):
     assert not reader.has_history(_agent(tmp_path))
 
 
-def test_the_retired_trace_flags_warn_and_change_nothing(tmp_path):
+def test_an_unknown_history_mode_is_refused(tmp_path):
     (tmp_path / ".agent").mkdir()
-    with pytest.warns(DeprecationWarning):
-        eff = LocalEffects(str(tmp_path), trace_prompts=True, trace_thinking=False)
-    assert eff.history_mode == "full" and eff.capture_thinking is True
     with pytest.raises(ValueError):
         LocalEffects(str(tmp_path), history_mode="verbose")
 

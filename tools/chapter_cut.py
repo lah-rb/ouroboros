@@ -73,8 +73,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+from agent.fsio import atomic_write_json, atomic_write_text  # noqa: E402
 
-WORKSPACE = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
+WORKSPACE = DEFAULT_CORPUS
 MAX_UNITS = 80
 MIN_UNIT_CHARS = 15000
 CHARS_PER_TOKEN = 3.3
@@ -486,12 +488,7 @@ def prune_figtext(ws: Path, key: str, moved: list[str]) -> int:
     aside.parent.mkdir(parents=True, exist_ok=True)
     if not aside.exists():  # the FIRST original is the one kept
         shutil.copy2(path, aside)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(
-        json.dumps({**data, "figs": keep}, ensure_ascii=False, indent=1),
-        encoding="utf-8",
-    )
-    os.replace(tmp, path)
+    atomic_write_json(str(path), {**data, "figs": keep}, indent=1, ensure_ascii=False)
     return len(figs) - len(keep)
 
 
@@ -505,16 +502,13 @@ async def apply_plan(
     """`effects`: the caller's (a mission lane passes its own; the CLI makes one). `book`: extra fields for
     the extraction row the apply appends (agent/actions/oversize_cut.py books its verdict there).
     """
-    from agent.actions.scholarly_actions import (
+    from agent.databank import (
         EXTRACTION_PATH,
         _read_jsonl_records,
         append_extraction_records,
         read_databank,
     )
-    from agent.actions.translation_actions import (
-        _output_language_problem,
-        foreign_label_problem,
-    )
+    from agent.language import _output_language_problem, foreign_label_problem
     from agent.effects.local import LocalEffects
 
     key = plan["paper_key"]
@@ -649,9 +643,7 @@ async def apply_plan(
     prov_path.write_text(
         json.dumps(prov, ensure_ascii=False, indent=1), encoding="utf-8"
     )
-    tmp = md_path.with_suffix(".md.tmp")
-    tmp.write_text(reduced, encoding="utf-8")
-    os.replace(tmp, md_path)
+    atomic_write_text(str(md_path), reduced)
     if sidecar:
         aside_side = ws / SIDECAR_DIR / "_chapter_cut" / f"{key}.json"
         aside_side.parent.mkdir(parents=True, exist_ok=True)
@@ -750,7 +742,7 @@ async def recut(
     unit split that no longer matches the record, and a source cut whose
     translation was made from the damaged text."""
     from agent.actions import curation_actions as ca
-    from agent.actions.scholarly_actions import (
+    from agent.databank import (
         EXTRACTION_PATH,
         _read_jsonl_records,
         append_extraction_records,
@@ -838,9 +830,7 @@ async def recut(
         f"{key}.recut-{now:%Y%m%dT%H%M%S}" + (".en.md" if target == "en" else ".md")
     )
     shutil.copy2(live_path, backup)
-    tmp = live_path.with_suffix(".md.tmp")
-    tmp.write_text(reduced, encoding="utf-8")
-    os.replace(tmp, live_path)
+    atomic_write_text(str(live_path), reduced)
     aside = ws / SIDECAR_DIR / "_chapter_cut" / f"{key}.json"
     side_path = ws / SIDECAR_DIR / f"{key}.json"
     if aside.exists():

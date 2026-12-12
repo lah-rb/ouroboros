@@ -24,7 +24,7 @@ import logging
 import re
 
 from agent import languages
-from agent.actions.refinement_actions import extract_code_from_response
+from agent.markdown_fence import extract_code
 from agent.models import StepInput, StepOutput
 from agent.repomap import extract_file_symbols
 from agent.loader import load_prompt_text
@@ -400,7 +400,7 @@ async def action_rewrite_frame_turn(step_input: StepInput) -> StepOutput:
             )
             if getattr(result, "error", None):
                 logger.warning("rewrite_frame_turn inference error: %s", result.error)
-            model_frame = extract_code_from_response(result.text or "")
+            model_frame = extract_code(result.text or "")
         except Exception as e:  # noqa: BLE001
             logger.warning("rewrite_frame_turn failed: %s", e)
 

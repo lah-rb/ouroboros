@@ -21,7 +21,7 @@ Every document with a PDF in `pdfs/` and markdown in `databank/markdown/`, 7,134
 
 **Prevention.**
 - `tools/pdf_extract/extract_batch.py` writes any bare dash line inside a page as "—" before joining the pages.
-- `tools/pdf_extract/ocr_loop_repair.py` collapses residual loops page by page, never over the joined document.
+- `tools/pdf_extract/ocr_loop_repair.py` collapsed residual loops page by page, never over the joined document (the tool was retired 2026-12-11; the OCR-loop stage, `agent/ocr_loops.py`, works page by page too).
 - The OCR-loop splice does the same to inserted text, because OvisOCR2 writes horizontal rules as `---`.
 - None of today's 455 repaired files changed its page count.
 

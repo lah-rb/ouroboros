@@ -33,12 +33,12 @@ file_ops.self_correct.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 
 from agent.actions.web_search import web_research_enabled
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 from agent.session_injections import queue as queue_injection
 from agent.session_loop import correction, observe, tool_budget
 from agent.loader import load_prompt_text
@@ -52,17 +52,10 @@ logger = logging.getLogger(__name__)
 # _escalate_correction_limit), enforced by its tool_loop_gate step; the
 # seed states the budget from params.tool_budget (agent/session_loop.py).
 
-# Static session head (the flow-fork pattern: invariant persona pinned once
-# per instance; key changes iff the text changes).
+# The session's persona: the head of its seed turn.
 SYSTEM_PROMPT = load_prompt_text("personas/escalation_seed")
 
 CONCLUDE_PROMPT = load_prompt_text("escalate/conclude")
-
-
-def _flow_key() -> str:
-    return (
-        f"escalate:start:{hashlib.md5(SYSTEM_PROMPT.encode('utf-8')).hexdigest()[:10]}"
-    )
 
 
 async def _session_used(step_input: StepInput) -> int:
@@ -110,9 +103,7 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
             context_updates={"escalation_started": False},
         )
     try:
-        session_id = await effects.start_inference_session(
-            {"ttl_seconds": 600}, static_prefix=SYSTEM_PROMPT, flow_key=_flow_key()
-        )
+        session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to start escalation session: %s", e)
         # escalation_started: False is the POSITIVE signal that no session
@@ -255,7 +246,7 @@ async def action_escalation_run(step_input: StepInput) -> StepOutput:
         out = _correction(step_input, f"command failed to run: {e}")
         out.context_updates["escalation_last_exit"] = None
         return out
-    out = (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+    out = command_output(res)
     rc = getattr(res, "return_code", None)
     shown = await _sized(step_input, out, "run", "the command output")
     return _observe(

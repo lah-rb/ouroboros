@@ -120,8 +120,7 @@ def run_mission_isolated(
 
         try:
             # Continuous lane workers, for flow sets that use them. A
-            # non-pooled mission (every v1 mission, including the live
-            # corpus run) gets None and behaves exactly as before. The
+            # non-pooled mission gets None and behaves exactly as before. The
             # pool is created HERE so it lives on this thread's own event
             # loop — the reason the mission runs on its own thread at all
             # is that anyio cancel scopes are task-bound.

@@ -18,6 +18,7 @@ from typing import Optional
 
 from agent.history import reader
 from agent.history.store import HistoryStore, cli_lock
+from agent.persistence.manager import agent_dir_path
 
 _TS = re.compile(r"_(\d{8}T\d{6})\.jsonl$")
 
@@ -62,7 +63,7 @@ def import_trace_file(working_dir: str, path: str, *, mission_id: str = "") -> d
     skipped). Caller holds the CLI lock."""
     import asyncio
 
-    agent_dir = os.path.join(working_dir, ".agent")
+    agent_dir = agent_dir_path(working_dir)
     run_id = _run_id_for(path)
     if any(r["run_id"] == run_id for r in reader.list_runs(agent_dir)):
         return {
@@ -124,7 +125,7 @@ def import_traces(working_dir: str, paths: Optional[list[str]] = None) -> list[d
     given paths) into the workspace's history store."""
     if not paths:
         paths = sorted(
-            glob.glob(os.path.join(working_dir, ".agent", "traces", "*.jsonl"))
+            glob.glob(os.path.join(agent_dir_path(working_dir), "traces", "*.jsonl"))
         )
     reports = []
     with cli_lock(working_dir):

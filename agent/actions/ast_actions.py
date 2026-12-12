@@ -16,7 +16,7 @@ from typing import Any
 from agent import languages
 from agent.models import StepInput, StepOutput
 from agent.repomap import extract_file_symbols, is_tree_sitter_available
-from agent.actions.refinement_actions import extract_code_from_response
+from agent.markdown_fence import extract_code
 
 logger = logging.getLogger(__name__)
 
@@ -1036,12 +1036,7 @@ def _render_wrapper_turn(
     merged = {**(step_input.config or {})}
     if turn is not None and turn.config:
         merged.update(turn.config)
-    effort = resolve_effort(
-        step_name=step_input.meta.step_id,
-        step_config=merged,
-        prompt=prompt,
-        session=True,
-    )
+    effort = resolve_effort(step_name=step_input.meta.step_id, step_config=merged)
     config: dict[str, Any] = {"temperature": temperature}
     if effort is not None:  # 0 is a request ("no thinking"), not an absence
         config["effort"] = effort
@@ -1194,7 +1189,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
         )
 
     # Extract code from response
-    new_body = extract_code_from_response(response)
+    new_body = extract_code(response)
 
     if not new_body.strip():
         logger.warning("Empty rewrite response for %s", name)
@@ -1236,7 +1231,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
 
         try:
             retry_response = await _do_inference(correction_prompt)
-            new_body = extract_code_from_response(retry_response)
+            new_body = extract_code(retry_response)
             kind_ok = (
                 _validate_symbol_kind(new_body, kind) if new_body.strip() else False
             )
@@ -1305,7 +1300,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             )
             try:
                 retry_response = await _do_inference(scope_prompt)
-                retry_body = extract_code_from_response(retry_response)
+                retry_body = extract_code(retry_response)
                 retry_count = (
                     _count_top_level_defs(retry_body) if retry_body.strip() else 0
                 )
@@ -2185,7 +2180,7 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
       file_path, file_content, symbol_table, target_symbol, inference_response
 
     The inference_response is the model's generated source for the new
-    symbol — we run it through ``extract_code_from_response`` to strip
+    symbol — we run it through ``extract_code`` to strip
     fences and any surrounding commentary the model may have produced
     despite instruction. Placement is inferred from target_symbol.
 
@@ -2215,7 +2210,7 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
         )
 
     # Strip code fences / commentary from the model's response.
-    symbol_code = extract_code_from_response(inference_response).strip()
+    symbol_code = extract_code(inference_response).strip()
     if not symbol_code:
         return StepOutput(
             result={"inserted": False},

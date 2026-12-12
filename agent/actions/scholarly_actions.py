@@ -65,12 +65,10 @@ from agent.databank import (
 )
 from agent.models import StepInput, StepOutput
 
-# TEMPORARY re-exports: modules outside the corpus actions (agent/duplicates.py,
-# agent/milestones.py, agent/scheduler/balancer.py, the research_*_actions,
-# tools/ and dev/ scripts) still import the databank's names from here (these
-# three, and the ones imported above for this module's own use). They belong
-# to agent/databank.py; once every importer reads them from there, this block
-# goes.
+# TEMPORARY re-exports: tools/ and dev/ scripts still import the databank's
+# names from here (these three, and the ones imported above for this module's
+# own use). They belong to agent/databank.py; once every importer reads them
+# from there, this block goes.
 from agent.databank import (  # noqa: E402,F401
     EXTRACTION_OWNED_FIELDS,
     EXTRACTION_PATH,
@@ -1791,7 +1789,7 @@ async def action_merge_candidates(step_input: StepInput) -> StepOutput:
 async def action_catalog_batch_next(step_input: StepInput) -> StepOutput:
     """Load the dispatch's paper records from the databank.
 
-    Params: paper_keys (list[str], chosen by catalog_sweep_next)
+    Params: paper_keys (list[str], chosen by the catalog lane's selection)
     Result: batch_size; Publishes: catalog_batch
     """
     effects = step_input.effects

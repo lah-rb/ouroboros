@@ -13,12 +13,13 @@ import json
 import threading
 
 from agent.persistence.archive import (
+    ARCHIVE_DIR,
     DISPATCH_CAP,
+    GOALS_SUBDIR,
     NOTES_CAP,
     append_goal_records,
     append_overflow,
     archive_mission_overflow,
-    iter_archive,
 )
 from agent.persistence.models import (
     DirectiveReport,
@@ -29,6 +30,30 @@ from agent.persistence.models import (
     MissionState,
     NoteRecord,
 )
+
+
+def iter_archive(agent_dir: str, goal_id: str | None = None, kind: str | None = None):
+    """The archived records in file order (one goal's file, or every goal
+    file then notes and dispatch), optionally of one kind."""
+    import os
+
+    root = os.path.join(agent_dir, ARCHIVE_DIR)
+    goals_dir = os.path.join(root, GOALS_SUBDIR)
+    if goal_id is not None:
+        paths = [os.path.join(goals_dir, f"{goal_id}.jsonl")]
+    else:
+        paths = [
+            os.path.join(goals_dir, f)
+            for f in (sorted(os.listdir(goals_dir)) if os.path.isdir(goals_dir) else [])
+        ] + [os.path.join(root, "notes.jsonl"), os.path.join(root, "dispatch.jsonl")]
+    for path in paths:
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        rec = json.loads(line)
+                        if kind is None or rec.get("kind") == kind:
+                            yield rec
 
 
 def _mission(goals=None) -> MissionState:

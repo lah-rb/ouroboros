@@ -30,23 +30,19 @@ import os
 import re
 import sys
 import time
-import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+
+# LLMVP's GraphQL wire, shared with the OCR tool (stdlib only).
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pdf_extract")
+)
+import llmvp_wire  # noqa: E402
 
 # LLMVP's GraphQL, not the optional OpenAI shim: this tool runs on the fleet
 # host, so the crop is sent as a PATH (it resolves under a vision_image_root).
 LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008").rstrip("/")
-_VISION_MUTATION = """
-mutation VisionCompletion($request: VisionCompletionRequest!) {
-    visionCompletion(request: $request) {
-        text
-        generatedTokens
-        promptTokens
-        imageCount
-        visionModel
-        decodeMs
-    }
-}
-"""
 CAPTION_RE = re.compile(
     r"^\s*(?:Figure|Fig\.?|Figura|Abbildung|Abb\.?|Рис(?:унок)?\.?|图|図)\s*\.?\s*\d+",
     re.IGNORECASE,
@@ -74,45 +70,19 @@ PROMPT = (
 #: forced -- the shape this pass had when it sent nothing (an absent effort is
 #: now the serving config's default_effort; muse rests at 10, which thinks).
 CAPTION_EFFORT = 0
-#: An LLMVP from before the effort line refuses the field at validation
-#: (agent/effects/inference.py _UNKNOWN_EFFORT); it is asked again WITHOUT the
-#: field, never with a `reasoning` name (any name opens thinking there).
-_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
-_effort_unsupported = False
-
-
-def _post(request: dict) -> dict:
-    payload = json.dumps(
-        {"query": _VISION_MUTATION, "variables": {"request": request}}
-    ).encode()
-    req = urllib.request.Request(
-        f"{LLMVP_URL}/graphql",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=300) as r:
-        return json.loads(r.read())
 
 
 def ask(img_path: str) -> str:
-    global _effort_unsupported
     request = {
         "prompt": PROMPT,
         "images": [{"path": os.path.abspath(img_path)}],
         "maxTokens": 700,
         "temperature": 0.1,
     }
-    if not _effort_unsupported:
-        request["effort"] = CAPTION_EFFORT
-    d = _post(request)
-    if d.get("errors") and "effort" in request:
-        if _NO_EFFORT_FIELD.search(json.dumps(d["errors"])):
-            _effort_unsupported = True
-            request.pop("effort")
-            d = _post(request)  # refused at validation: nothing ran
-    if d.get("errors"):
-        raise RuntimeError(str(d["errors"][0].get("message") or d["errors"][0]))
-    text = ((d.get("data") or {}).get("visionCompletion") or {}).get("text") or ""
+    res = llmvp_wire.vision_completion(
+        f"{LLMVP_URL}/graphql", request, effort=CAPTION_EFFORT, timeout=300
+    )
+    text = res.get("text") or ""
     text = re.sub(r"<\|[^|]{1,30}\|>", "", text)
     # SINGLE-TURN SEAL GUARD: the vision endpoint can continue past the
     # answer into a fabricated "USER:" turn (known defect) — the real
@@ -170,7 +140,7 @@ def extract_caption(reply: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=os.path.expanduser("~/corpora/ouroboros-spectra"))
+    ap.add_argument("--root", default=str(DEFAULT_CORPUS))
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--verbose", action="store_true")

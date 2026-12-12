@@ -39,7 +39,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime as _dt
-import hashlib
 import json
 import os
 import re
@@ -50,8 +49,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from agent.persistence.manager import mission_path  # noqa: E402
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+from tools.supplement_records import sha256_file  # noqa: E402
 
-OPEN_ROOT = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
+OPEN_ROOT = DEFAULT_CORPUS
 CLOSED_ROOT = Path(
     os.path.expanduser(
         os.environ.get("OUROBOROS_CLOSED_ROOT", "~/corpora/ouroboros-closed")
@@ -65,8 +67,6 @@ PREAPPROVAL = (
     "curation. Derived data stays in the closed workspace and is excluded from "
     "open builds and from any published artefact."
 )
-TOOL_PY = REPO / "tools" / "pdf_extract" / ".venv" / "bin" / "python"
-TOOL_SCRIPT = REPO / "tools" / "pdf_extract" / "extract_batch.py"
 MARKER_TEXT = f"""# CLOSED MATERIAL — do not publish, redistribute, or train an open model on this
 
 This workspace holds owned copies of books that are NOT openly licensed, and
@@ -115,14 +115,6 @@ def _title_from_stem(stem: str) -> str:
         w if any(c.isdigit() for c in w) or w.isupper() else w.capitalize()
         for w in _words(stem)
     )
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _pdf_pages(path: Path) -> int:
@@ -194,7 +186,7 @@ def book_record(
         "status": "acquired",
         "pdf_path": f"pdfs/{key}.pdf",
         "source_file": pdf.name,
-        "sha256": _sha256(pdf),
+        "sha256": sha256_file(pdf),
         "pages": _pdf_pages(pdf),
         "review_status": "accepted",
         "review_summary": PREAPPROVAL,
@@ -208,7 +200,7 @@ def book_record(
 
 
 async def cmd_ingest(root: Path, pdfs: list[Path]) -> None:
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
 
     _require_shelf(root)
     fx = _effects(root)
@@ -240,7 +232,7 @@ def _ocr_route(args) -> list[str]:
     endpoint, model, layout = args.endpoint, args.model, args.layout_url
     if not endpoint:
         try:
-            cfg = json.load(open(OPEN_ROOT / ".agent" / "mission.json"))["config"]
+            cfg = json.load(open(mission_path(str(OPEN_ROOT))))["config"]
             route = (cfg.get("llmvp_domains") or {}).get("ocr") or {}
             endpoint = route.get("endpoint", "")
             model = model or route.get("model", "")
@@ -287,7 +279,7 @@ class _Lock:
 async def ocr_book(root: Path, rec: dict, route: list[str], pages: int) -> dict:
     """OCR one book segment by segment, banking each part; assemble at the end."""
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import append_extraction_records
+    from agent.databank import append_extraction_records
 
     fx = _effects(root)
     key = rec["paper_key"]
@@ -298,30 +290,17 @@ async def ocr_book(root: Path, rec: dict, route: list[str], pages: int) -> dict:
         total = int(progress.get("total_pages") or rec.get("pages") or 0)
         if total and start >= total:
             break
-        argv = [
-            str(TOOL_PY),
-            str(TOOL_SCRIPT),
-            "--pdfs",
+        argv = ea.ocr_tool_argv(
             str(pdf),
-            "--keys",
             key,
-            "--databank-dir",
             str(root / "databank"),
-            "--vl-backend",
-            "llmvp",
-            *route,
-            "--page-range",
-            f"{start}:{start + pages}",
-        ]
+            start,
+            start + pages,
+            route,
+            vl_backend="llmvp",
+        )
         res = _run_tool(argv, timeout=pages * 12 + 300)
-        rep = None
-        for line in (res.stdout or "").splitlines():
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(r, dict) and r.get("paper_key") == key:
-                rep = r
+        rep = ea.report_for(res.stdout, key)
         if rep is None or rep.get("error"):
             why = (rep or {}).get(
                 "error"
@@ -367,7 +346,7 @@ async def ocr_book(root: Path, rec: dict, route: list[str], pages: int) -> dict:
 
 
 async def cmd_ocr(root: Path, args) -> None:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     _require_shelf(root)
     route = _ocr_route(args)
@@ -400,7 +379,7 @@ async def cmd_figtext(root: Path, args) -> None:
     """Read each book's figures on THIS machine's LLMVP (never remote).
     fig_review banks every figure as it lands, so a run can stop anywhere;
     --max-figures bounds one call."""
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
 
     _require_shelf(root)
     fx = _effects(root)
@@ -466,7 +445,7 @@ async def pack_book(root: Path, rec: dict) -> dict:
     path (envelope, registry fold + coinage guard -- into THIS shelf's registry)
     and re-stamps the preapproval the booking overwrites."""
     from agent.actions import curation_actions as ca
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
     from agent.models import StepInput
 
     fx = _effects(root)
@@ -530,7 +509,7 @@ async def pack_book(root: Path, rec: dict) -> dict:
 
 
 async def cmd_pack(root: Path, args) -> None:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     _require_shelf(root)
     bank = await read_databank(_effects(root))
@@ -554,7 +533,7 @@ async def cmd_pack(root: Path, args) -> None:
 
 
 async def cmd_status(root: Path) -> None:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     _require_shelf(root)
     bank = await read_databank(_effects(root))

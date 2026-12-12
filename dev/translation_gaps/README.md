@@ -1,6 +1,6 @@
 # Sonnet fills the gaps of retired translation patches (2026-10-16)
 
-`fill_gaps.py` is a host subcommand since 2026-12-10: `tools/translation_rebank.py fill-gaps [--keys K ...] [--list | --apply]`, with the same brief, model, cap and databank writes. Its rows now go to `<corpus>/.agent/translation_gaps/results.jsonl`. The script is in git history (last present at `48e9cafb`).
+`fill_gaps.py` is a host subcommand since 2026-12-10: `tools/translation_rebank.py fill-gaps [--keys K ...] [--list | --spend [--apply]]` (`--spend` since 12-11), with the same brief, model, cap and databank writes. Its rows now go to `<corpus>/.agent/translation_gaps/results.jsonl`. The script is in git history (last present at `48e9cafb`).
 
 ## Question
 

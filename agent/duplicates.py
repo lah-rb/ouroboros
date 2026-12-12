@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from agent import identity as I
+from agent.databank import USABLE_EXTRACTION
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,6 @@ PAPERS_POINTERS = ("pdf_path", "dataset_path", "figtext_path", "pack_status")
 EXTRACTION_POINTERS = ("md_path", "md_en_path", "extraction_status")
 JAILED_PACK_STATUS = "pack_skipped_duplicate"
 JAILED_EXTRACTION_STATUS = "duplicate"
-_USABLE = ("extracted", "extract_lingual", "extract_unverified")
 
 
 def title_fingerprint(title: Any) -> str:
@@ -82,7 +82,7 @@ def holding(rec: dict) -> int:
         return 3
     if accepted:
         return 2
-    if view.get("pdf_path") or view.get("extraction_status") in _USABLE:
+    if view.get("pdf_path") or view.get("extraction_status") in USABLE_EXTRACTION:
         return 1
     return 0
 
@@ -353,10 +353,7 @@ async def apply(
     """Flag what `plan` says to flag, then jail every flagged copy that still holds files. Rows go in the
     safe order: the flag first (no lane takes the copy once it lands), the files, then the extraction
     row, then the papers row."""
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
+    from agent.databank import append_extraction_records, append_records
 
     now = datetime.now(timezone.utc).isoformat()
     report = {"flagged": [], "jailed": [], "held": [], "files": 0}
@@ -411,11 +408,7 @@ async def release(effects: Any, key: str, by: str) -> dict:
     """Undo a wrong flag: move every jailed file back, restore the pointers, drop the flag, and record the
     pair as distinct so no sweep joins them again. Refuses (changes nothing) when a destination exists.
     """
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-        read_databank,
-    )
+    from agent.databank import append_extraction_records, append_records, read_databank
 
     root = str(getattr(effects, "working_directory", "") or "")
     rec = dict((await read_databank(effects)).get(key) or {})

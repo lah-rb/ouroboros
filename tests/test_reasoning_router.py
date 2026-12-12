@@ -34,41 +34,35 @@ def _on(monkeypatch, **env):
 def test_dormant_without_flag(monkeypatch):
     # the ADAPTIVE machinery (the high-steps list) is flag-gated...
     monkeypatch.setenv("OURO_REASONING_HIGH_STEPS", "judge_step")
-    assert rr.resolve_effort("plan_interaction", {}, "omega omega", True) is None
-    assert rr.resolve_effort("judge_step", {}, "x", True) is None
+    assert rr.resolve_effort("plan_interaction", {}) is None
+    assert rr.resolve_effort("judge_step", {}) is None
 
 
 def test_kill_switch_overrides_everything(monkeypatch):
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="judge_step")
     monkeypatch.setenv("OURO_REASONING_OFF", "1")
-    assert rr.resolve_effort("verify_completion", {"effort": 75}, "x", True) is None
-    assert rr.resolve_effort("judge_step", {}, "x", True) is None
+    assert rr.resolve_effort("verify_completion", {"effort": 75}) is None
+    assert rr.resolve_effort("judge_step", {}) is None
 
 
 def test_explicit_config_works_without_flag(monkeypatch):
     # ...but explicit cue-authored effort is static config, honored always —
     # on sessions AND stateless completions (server carries the field on both)
-    assert rr.resolve_effort("verify_completion", {"effort": 75}, "x", True) == 75
-    assert rr.resolve_effort("verify_completion", {"effort": 75}, "x", False) == 75
+    assert rr.resolve_effort("verify_completion", {"effort": 75}) == 75
 
 
 def test_high_steps_work_stateless(monkeypatch):
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="design_gate")
     # explicit + high-steps rungs work stateless (completion head-swap)
-    assert rr.resolve_effort("design_gate", {}, "anything", False) == 75
+    assert rr.resolve_effort("design_gate", {}) == 75
 
 
 def test_explicit_step_config_wins(monkeypatch):
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="plan_interaction")
     # explicit config outranks even the high-steps list
-    assert rr.resolve_effort("plan_interaction", {"effort": 10}, "x", True) == 10
+    assert rr.resolve_effort("plan_interaction", {"effort": 10}) == 10
     # an unreadable value is ignored (loudly) and the ladder carries on
-    assert (
-        rr.resolve_effort(
-            "plan_interaction", {"effort": 150}, "omega omega omega", True
-        )
-        == 75
-    )
+    assert rr.resolve_effort("plan_interaction", {"effort": 150}) == 75
 
 
 def test_explicit_zero_is_a_request_not_an_absence(monkeypatch):
@@ -76,14 +70,13 @@ def test_explicit_zero_is_a_request_not_an_absence(monkeypatch):
     authored" and let the high-steps list replace the author's choice — the
     mechanical steps that ask 0 would then think."""
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="plan_interaction")
-    assert rr.resolve_effort("plan_interaction", {"effort": 0}, "omega", True) == 0
-    assert rr.resolve_effort("plan_interaction", {"effort": 0}, "x", False) == 0
+    assert rr.resolve_effort("plan_interaction", {"effort": 0}) == 0
 
 
 def test_high_steps_sprinkle(monkeypatch):
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="write_charter,design_gate")
-    assert rr.resolve_effort("write_charter", {}, "trivial text", True) == 75
-    assert rr.resolve_effort("design_gate", None, "trivial text", True) == 75
+    assert rr.resolve_effort("write_charter", {}) == 75
+    assert rr.resolve_effort("design_gate", None) == 75
 
 
 def test_a_step_outside_rules_1_and_2_gets_none(monkeypatch):
@@ -93,6 +86,5 @@ def test_a_step_outside_rules_1_and_2_gets_none(monkeypatch):
     learned router used to answer for, included."""
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="design_gate")
     for step in ("plan_interaction", "execute_interaction"):
-        for session in (True, False):
-            assert rr.resolve_effort(step, {}, "omega omega", session) is None
-            assert rr.resolve_effort(step, None, "omega omega", session) is None
+        assert rr.resolve_effort(step, {}) is None
+        assert rr.resolve_effort(step, None) is None

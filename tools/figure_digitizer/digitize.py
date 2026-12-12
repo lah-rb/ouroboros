@@ -25,6 +25,7 @@ import time
 import fitz  # pymupdf
 
 from . import graphmeta, schema, source
+from tools.corpus import DEFAULT_CORPUS
 
 
 def _hints_by_fig(working_dir: str, key: str) -> dict:
@@ -167,7 +168,7 @@ def _cohort(working_dir: str, technique: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=os.path.expanduser("~/corpora/ouroboros-spectra"))
+    ap.add_argument("--root", default=str(DEFAULT_CORPUS))
     ap.add_argument("--key", help="digitise one paper")
     ap.add_argument("--survey", action="store_true", help="measure a cohort")
     ap.add_argument("--technique", default="libs")

@@ -316,7 +316,7 @@ async def test_a_failing_idle_wait_does_not_silently_kill_the_lane():
 async def test_the_report_loop_survives_a_failing_snapshot():
     """Telemetry that dies silently is worse than none: the resulting
     quiet is indistinguishable from a healthy idle pool."""
-    pool = _pool([Lane(name="x", flow="f", resource="paddle")], lambda l: _true())
+    pool = _pool([Lane(name="x", flow="f", resource="paddle")], lambda _ln: _true())
     pool._report_every_s = 0.01
     boom = {"n": 0}
 
@@ -549,12 +549,11 @@ async def test_a_network_lane_waits_its_full_backoff_whatever_the_feed_does():
         )
         return WorkerPool(effects=None, lanes=[lane], capacity_model=model)
 
-    # remote = has a domain (2026-10-08): the box translate lane's resource has
-    # no "remote_" prefix and used to wake on the LOCAL feed
+    # remote = has a domain (2026-10-08), whatever its resource is named
     for resource, domain, slow in (
         ("network", "", True),
-        ("remote_text_seat", "curate_remote", True),
-        ("box_translate_seat", "translate_3060", True),
+        ("text@mac", "curate_remote", True),
+        ("any@box", "translate_3060", True),
         ("text_seat", "", False),
     ):
         pool = pool_with(resource, domain)

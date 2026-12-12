@@ -909,7 +909,7 @@ async def _execute_parallel_action(
     The ownership contract (mission-state study, 2026-08-15): children are
     share-nothing and stateless — ambient session keys are stripped, and
     each child runs behind ChildEffects, where whole-document mission
-    writes (save_mission/push_event/clear_events) RAISE, push_note is
+    writes (save_mission/push_event/ack_events) RAISE, push_note is
     rewritten as a merge-safe mission op, and trace events carry the
     branch name. A failed branch fills its result slot with
     {status: "failed", error} and never sinks siblings. Merging branch
@@ -1149,12 +1149,7 @@ async def _execute_inference_action(
     # do_consult's 100 now reaches the boss. It used to be dropped here as
     # "head-swap is resident-local machinery"; the route is still stateless
     # (no session, no head swap: actually_session is False under an override).
-    _effort = resolve_effort(
-        step_name=_step_name,
-        step_config=dict(step_input.config),
-        prompt=rendered_prompt,
-        session=actually_session,
-    )
+    _effort = resolve_effort(step_name=_step_name, step_config=dict(step_input.config))
     if _effort is not None:
         config_overrides["effort"] = _effort
 
@@ -1623,12 +1618,7 @@ async def _execute_turn_inference(
     # always, on both paths; the high-steps list only with
     # OURO_ADAPTIVE_REASONING=1. `is not None`: 0 is a request ("no
     # thinking"), not an absence.
-    _effort = resolve_effort(
-        step_name=_step_name,
-        step_config=merged_config,
-        prompt=rendered_prompt,
-        session=actually_session,
-    )
+    _effort = resolve_effort(step_name=_step_name, step_config=merged_config)
     if _effort is not None:
         config_overrides["effort"] = _effort
 

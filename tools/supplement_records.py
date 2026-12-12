@@ -76,11 +76,16 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agent.identity import latin_ratio  # noqa: E402
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
-from tools.publisher_supplements import is_article_pdf  # noqa: E402
+from tools.publisher_supplements import (  # noqa: E402
+    SUPP_DIR,
+    is_article_pdf,
+    safe_file_name,
+)
 
-CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
-SUPP_DIR = "supplements"
+CORPUS = str(DEFAULT_CORPUS)
 CHILD_SUFFIX = "__supp"
 CHILD_RE = re.compile(r"__supp(\d+)$")
 MIN_FIGURE_PX = 64
@@ -247,7 +252,7 @@ def mark_entries(rec: dict, root: str, *, refresh: bool = False) -> bool:
 
 def safe_member_name(member: str) -> str:
     base = member.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    return re.sub(r"[^A-Za-z0-9._-]", "_", base)[:120] or "member"
+    return safe_file_name(base, "member")
 
 
 def expand_zip(zip_path: Path, parent_key: str, root: str) -> list[dict]:
@@ -394,13 +399,6 @@ def rewrite_images(md: str, child_key: str) -> tuple[str, list[str]]:
     md = IMG_TAG_RE.sub(repl, md)
     md = IMG_MD_RE.sub(repl, md)
     return md, order
-
-
-def latin_ratio(text: str) -> float:
-    letters = [c for c in text if c.isalpha()]
-    if not letters:
-        return 1.0
-    return sum(1 for c in letters if ord(c) < 0x250) / len(letters)
 
 
 def soffice_convert(
@@ -561,10 +559,7 @@ def last_rows(path: Path) -> dict[str, dict]:
 
 
 async def write_rows(root: str, papers: list[dict], extraction: list[dict]) -> None:
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
+    from agent.databank import append_extraction_records, append_records
     from agent.effects.local import LocalEffects
 
     fx = LocalEffects(root)

@@ -27,7 +27,7 @@ under manual_intake/browser_fetch_failures/ so a later LLM fallback can be
 designed from real cases.
 
     tools/browser_fetch/.venv/bin/python tools/browser_fetch.py \\
-        --list dev/manual_intake/lists/fetch_<stamp>_n<N>.md [--start 1] [--max 200]
+        --list <corpus>/manual_intake/lists/fetch_<stamp>_n<N>.md [--start 1] [--max 200]
 """
 
 from __future__ import annotations
@@ -47,15 +47,17 @@ from urllib.parse import urljoin
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 from agent.acquisition_routes import (  # noqa: E402
     BROWSER_FETCH_LOG,
     REPOSITORIES,
     acquirer,
     browser_exhausted,
+    read_browser_log,
     route_row,
 )
 
-CORPUS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
+CORPUS = DEFAULT_CORPUS
 LOG = CORPUS / BROWSER_FETCH_LOG
 FAIL_DIR = CORPUS / "manual_intake" / "browser_fetch_failures"
 PROFILE = Path(os.path.expanduser("~/.cache/ouroboros/browser_fetch_profile"))
@@ -144,18 +146,6 @@ def landing_url(rec: dict, strategy: str = "mdpi") -> tuple[str, str]:
 
 
 # ── log + caps ────────────────────────────────────────────────────────
-
-
-def read_log() -> list[dict]:
-    if not LOG.exists():
-        return []
-    out = []
-    for line in LOG.read_text(encoding="utf-8").splitlines():
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass
-    return out
 
 
 def append_log(entry: dict) -> None:
@@ -311,7 +301,7 @@ async def run(args) -> int:
     list_path = Path(args.list)
     items = [(p, k) for p, k in parse_list(list_path) if p >= args.start]
     papers = last_rows(CORPUS / "databank" / "papers.jsonl")
-    log = read_log()
+    log = read_browser_log(CORPUS)
     done = {e["key"] for e in log if e.get("outcome") == "ok"}
     exhausted = browser_exhausted(log)
     bundle = Path(args.bundle).expanduser()

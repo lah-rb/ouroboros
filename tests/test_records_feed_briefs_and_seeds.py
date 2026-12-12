@@ -554,3 +554,40 @@ def test_the_signature_and_the_signal_reach_the_store_step(flow):
     assert "escalation_started" in steps["dispatch_env_escalation"]["publishes"]
     optional = steps["store_env_escalation"]["context"]["optional"]
     assert "escalation_started" in optional and "env_common_cause_signature" in optional
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "findings, shown",
+    [
+        ("The weakness check runs after the heal; swap them.", True),
+        ("(escalation produced no summary)", False),
+        ("(no relevant web results found)", False),
+    ],
+    ids=["a-summary", "no-summary-marker", "no-results-marker"],
+)
+async def test_a_no_findings_marker_is_not_shown_as_an_escalations_conclusion(
+    findings, shown
+):
+    """An escalation that returned no summary stores a marker so the gate stays
+    one-shot; the seed must not present that marker as what the escalation
+    concluded."""
+    goal = GoalRecord(
+        id="g1",
+        description="x",
+        type="functional",
+        status="incomplete",
+        search_findings=findings,
+        search_findings_source="stuck-goal escalation",
+    )
+    out = await action_start_diagnosis_session(
+        _step(
+            MockEffects(mission=_mission(goal)),
+            "diagnose_issue",
+            "start_session",
+            goal_description="x",
+        )
+    )
+    seed = "\n".join(str(x) for x in out.context_updates["session_injections"])
+    assert ("## Earlier escalation" in seed) is shown
+    assert (findings in seed) is shown

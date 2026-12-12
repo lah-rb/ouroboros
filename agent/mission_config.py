@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agent.flow_sets import DEFAULT_FLOW_SET
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
-from agent.persistence.models import MissionConfig
+from agent.persistence.models import HISTORY_MODES, HistoryMode, MissionConfig
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ class MissionYAMLConfig(BaseModel):
     # The history store's recording mode (see MissionConfig.history): full
     # prompt/response/thinking + workspace snapshots by default; "metrics"
     # drops the text; "off" keeps only the in-memory ledger.
-    history: Literal["full", "metrics", "off"] = "full"
+    history: HistoryMode = "full"
     history_snapshot_excludes: list[str] = Field(default_factory=list)
     principles: list[str] = Field(default_factory=list)
     tasks: list[str] = Field(default_factory=list)
@@ -171,11 +171,13 @@ class MissionYAMLConfig(BaseModel):
     @model_validator(mode="after")
     def validate_flow_set_registered(self) -> "MissionYAMLConfig":
         # Fail fast at create time; runtime lookups fall back instead.
-        from agent.flow_sets import FLOW_SETS
+        from agent.flow_sets import FLOW_SETS, retired_flow_set_message
 
         if self.flow_set not in FLOW_SETS:
             raise ValueError(
-                f"unknown flow_set {self.flow_set!r} — known sets: {sorted(FLOW_SETS)}"
+                retired_flow_set_message(self.flow_set)
+                or f"unknown flow_set {self.flow_set!r} — known sets: "
+                f"{sorted(FLOW_SETS)}"
             )
         return self
 
@@ -412,8 +414,6 @@ def resolve_history_mode(
     """The recording mode a run uses: ``OURO_HISTORY`` env (hard override,
     the OURO_FLOW_SET shape) > CLI flag > mission config > "full"."""
     import os as _os
-
-    from agent.history.store import HISTORY_MODES
 
     env = _os.environ if env is None else env
     for candidate in (env.get("OURO_HISTORY"), cli_value, config_value, "full"):

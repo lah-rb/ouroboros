@@ -1,4 +1,5 @@
-"""Bookkeeping for a memoryful tool loop — the escalation and router sessions.
+"""Bookkeeping for a memoryful tool loop — the escalation, router and
+deep-search sessions.
 
 A tool action that ran is a TURN; one that failed (a missing file, a
 malformed argument) is a CORRECTION, queued back into the session so the

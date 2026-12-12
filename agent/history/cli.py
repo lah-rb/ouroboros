@@ -23,6 +23,7 @@ from typing import Any
 
 from agent.history import reader
 from agent.history.store import HistoryLocked, HistoryStore, cli_lock
+from agent.persistence.manager import agent_dir_path
 
 
 def _working_dir(args: argparse.Namespace) -> str:
@@ -30,7 +31,7 @@ def _working_dir(args: argparse.Namespace) -> str:
 
 
 def _agent_dir(args: argparse.Namespace) -> str:
-    return os.path.join(_working_dir(args), ".agent")
+    return agent_dir_path(_working_dir(args))
 
 
 def _short(s: Any, n: int) -> str:

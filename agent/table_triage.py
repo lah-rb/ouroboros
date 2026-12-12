@@ -43,8 +43,7 @@ import re
 
 #: Reasoning effort (0-100, the effort line) for the triage read. It was the
 #: level "medium" in muse's own vocabulary, measured as v2 above; 50 is that
-#: level by LLMVP's fixed table, and an LLMVP that predates `effort` (the
-#: Mac's muse) is sent "medium" again (agent/effort.py).
+#: level by LLMVP's fixed table (agent/effort.py).
 TRIAGE_EFFORT = 50
 
 TRIAGE_PROMPT = """The image is one page of a scientific paper. Below is an HTML transcription of ONE table on this page, made by an OCR model.

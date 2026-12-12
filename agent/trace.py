@@ -120,6 +120,20 @@ def get_step_context() -> dict | None:
     return _step_context.get()
 
 
+def step_fields() -> dict | None:
+    """The bound step's attribution for a trace event (mission_id, cycle,
+    flow, step), or None outside a step."""
+    ctx = get_step_context()
+    if ctx is None:
+        return None
+    return {
+        "mission_id": ctx.get("mission_id", ""),
+        "cycle": ctx.get("cycle", 0),
+        "flow": ctx.get("flow", ""),
+        "step": ctx.get("step", ""),
+    }
+
+
 # ── Branch and turn annotations ──────────────────────────────────────
 #
 # Two more contextvars in the same shape. ``branch_context`` is set by
@@ -335,10 +349,8 @@ class InferenceCall(TraceEvent):
     # config_overrides["reasoning"] (cue-authored or adaptive router) so token
     # breakdowns can attribute decode cost to reasoning effort per step.
     # 2026-12-04 (dev/effort_line): the level became `effort`, the integer
-    # 0-100 the call ASKED for (None = server default; 0 = no thinking). An
-    # LLMVP that predates the field is sent the legacy name derived from it,
-    # so this stays the request, whichever form went on the wire. History
-    # rows written before then carry the old name in `reasoning`.
+    # 0-100 the call ASKED for (None = server default; 0 = no thinking).
+    # History rows written before then carry the old name in `reasoning`.
     effort: int | None = None
     # ── Identity and outcome (history store columns) ──────────────────
     # Where in the run this call sat: the step's visit count, the retry
@@ -742,7 +754,7 @@ class CapacitySample(TraceEvent):
     active_streams: int = 0
     waiting: int = 0
     serving: bool = True
-    source: str = ""  # "ws" | "poll" | "legacy" | "none"
+    source: str = ""  # "ws" | "poll" | "none"
     seq: int = 0
     # Entitled cells / pool. >1.0 means oversubscribed by entitlement,
     # which is the state that idles seats while nothing is wrong.

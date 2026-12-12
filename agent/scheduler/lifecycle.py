@@ -49,16 +49,21 @@ async def worker_pool_for(
 ) -> AsyncIterator[Any]:
     """Run continuous lane workers for the duration of a pooled mission.
 
-    Yields the pool, or None when this mission is not pooled. Every
-    failure path yields None: a scheduler that cannot start must not stop
-    a mission from running, because the controller alone is still a
-    working pipeline — just a slower one.
+    Yields the pool, or None when this mission is not pooled. A pooled
+    mission without a fleet block does not start: FleetError names what to
+    add (its lanes are the fleet's). Every other failure path yields None: a
+    scheduler that cannot start must not stop a mission from running,
+    because the controller alone is still a working pipeline — just a
+    slower one.
     """
     flow_set = await _mission_flow_set(effects)
     if flow_set not in POOLED_FLOW_SETS:
         yield None
         return
 
+    from agent.scheduler.fleet import host_models_for, lanes_for_mission
+
+    lanes, caps = lanes_for_mission(effects)
     pool = None
     started_feed = False
     # STARTUP ONLY. The yield must sit OUTSIDE this guard: wrapping it
@@ -83,12 +88,6 @@ async def worker_pool_for(
             started_feed = True
             feed = getattr(effects, "_capacity", None)
 
-        # The lane set: the mission's FLEET when it has one (any drain on any
-        # host, agent/scheduler/fleet.py), else the legacy builders reading
-        # llmvp_domains off the effects, where LocalEffects already holds it.
-        from agent.scheduler.fleet import host_models_for, lanes_for_mission
-
-        lanes, caps = lanes_for_mission(effects)
         pool = WorkerPool(
             effects=effects,
             lanes=lanes,

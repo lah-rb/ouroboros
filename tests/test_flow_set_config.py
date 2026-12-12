@@ -84,5 +84,6 @@ def test_retired_flow_sets_are_not_registered_and_their_successors_are():
     for name, (_, successor) in RETIRED_FLOW_SETS.items():
         assert name not in FLOW_SETS
         assert successor in FLOW_SETS
-    with pytest.raises(ValueError, match="unknown flow_set 'scraper'"):
+    # creating a mission on a retired name names the successor
+    with pytest.raises(ValueError, match="flow set 'scraper' was retired on"):
         MissionYAMLConfig(objective="x", flow_set="scraper")

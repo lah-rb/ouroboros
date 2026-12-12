@@ -75,7 +75,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -87,17 +86,23 @@ from typing import Optional
 import fitz  # pymupdf
 from PIL import Image
 
-# The loop detector shared with ocr_loop_repair.py and the root tests lives
-# beside this file; the tool runs as a script, so put its own directory first.
+# The loop detector shared with the agent's OCR-loop stage and the root tests
+# lives beside this file; the tool runs as a script, so put its own directory first.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import llmvp_wire  # noqa: E402  (LLMVP's GraphQL, shared with the other host tools)
+
+# The verdict's measures, shared with reverify.py and fig_review (stdlib only).
+from extraction_lib import (  # noqa: E402
+    MAX_REPEAT_WORDS,
+    NUM_RE as _NUM_RE,
+    collapse_degenerate_runs as _collapse_degenerate_runs,
+    max_repeat_words as _max_repeat_words,
+    norm as _norm,
+    script_profile as _script_profile,
+)
 import ocr_loop_lib as _loops  # noqa: E402
 
 # ── Verification constants ────────────────────────────────────────────
-
-# Numeric tokens: integers/decimals incl. signs and exponents. Single
-# digits are excluded — they collide with list markers and footnote
-# labels the engine legitimately restructures.
-_NUM_RE = re.compile(r"-?\d+\.\d+(?:[eE][+-]?\d+)?|-?\d{2,}")
 
 _SPAN_WORDS = 5  # n-gram length for sampled span checks
 _SPANS_PER_PAGE = 8
@@ -184,9 +189,6 @@ _FURNITURE = re.compile(
 # re-admits it.
 _MAX_EXTRACT_PAGES = int(os.environ.get("OUROBOROS_MAX_EXTRACT_PAGES", "300"))
 
-# Degenerate-decode detection — see _max_repeat_words.
-_REPEAT_MAX_PERIOD = 24  # longest phrase treated as a loop unit
-
 # PaddleOCR's internal table-cell tokens. They mark cell boundaries inside the
 # model's table representation and must never reach output; when they do, a
 # table was emitted as raw token soup instead of markup. Measured on the audit
@@ -250,34 +252,24 @@ _DHASH_CONFIRM_SIZE = 16
 _DHASH_CONFIRM_DIST = int(os.environ.get("OUROBOROS_DHASH_CONFIRM_DIST", "8"))
 
 
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-# ── VL backend: llama.cpp (default) or MLX ───────────────────────────
+# ── VL backend: llmvp (default), or a private llama.cpp / MLX server ──
 # The layout pipeline is PaddleOCR-VL's own either way. What changes is
-# only which engine answers the per-region VLM calls, and paddleocr 3.7
-# supports both natively (_SUPPORTED_VL_BACKENDS) over one OpenAI-shaped
-# client. The two wire differences it applies are PNG-vs-JPEG crop
-# encoding and the max_tokens field name; crops, prompts and ordering are
-# identical. So this is a true either/or, not two pipelines.
+# only which engine answers the per-region VLM calls. LLMVP (the fleet's
+# GraphQL, the paddle config held hot) is the default and the one the agent
+# passes; llamacpp and mlx spawn a private server per batch, which paddleocr
+# 3.7 supports natively (_SUPPORTED_VL_BACKENDS) over one OpenAI-shaped
+# client. The two wire differences it applies are PNG-vs-JPEG crop encoding
+# and the max_tokens field name; crops, prompts and ordering are identical.
 #
-# LLAMA.CPP IS THE DEFAULT, and that is a PORTABILITY choice made with the
-# speed cost known. MLX is measurably faster here — 75-80s against 88s on a
-# 10-page paper (2026-08-12, llama.cpp b10360, 4 slots) — but it exists on
-# exactly one machine in the fleet, and pinning the OCR stage to Apple
-# Silicon pins the whole scrape pipeline with it. llama.cpp is the runtime
-# everything else already runs on, so the default is the one that travels
-# and MLX is the station-dependent opt-in.
+# The private-server measurements (2026-08-12): MLX was faster -- 75-80s
+# against 88s on a 10-page paper (llama.cpp b10360, 4 slots) -- but exists
+# on exactly one machine in the fleet, so llama.cpp was the portable choice
+# until the fleet server took the OCR model.
 #
-# THE 1.15x IS THE WHOLE COST. Fidelity is IDENTICAL between the two:
-# numeric recall 0.935, span recall 0.900 against the publisher's own text
-# layer, on every run, both backends, BF16 and Q8_0 alike. Precision is not
-# the gap either — Q8_0 vs BF16 sits inside run-to-run noise.
+# Between the two private servers THE 1.15x IS THE WHOLE COST. Fidelity is
+# IDENTICAL: numeric recall 0.935, span recall 0.900 against the publisher's
+# own text layer, on every run, both backends, BF16 and Q8_0 alike. Precision
+# is not the gap either — Q8_0 vs BF16 sits inside run-to-run noise.
 #
 # The original "MLX, because llama.cpp is considerably slower" verdict was
 # taken on llama-server b9910 against b10360 stable, on a model whose
@@ -307,22 +299,6 @@ _LLMVP_MODEL = os.environ.get("OUROBOROS_LLMVP_VL_MODEL", "paddle-ocr-vl")
 # the first crop would refuse loudly here instead of quietly going to a shim.
 _PLACEHOLDER_VL_URL = "http://127.0.0.1:1/"
 
-# Verbatim copy of agent/effects/inference.py VISION_MUTATION — this venv
-# cannot import the agent package, and the two must not drift: the selected
-# fields are what LLMVP's VisionCompletionResponse offers. `visionModel` is
-# the STRICT check (which model actually answered), not a nicety.
-_VISION_MUTATION = """
-mutation VisionCompletion($request: VisionCompletionRequest!) {
-    visionCompletion(request: $request) {
-        text
-        generatedTokens
-        promptTokens
-        imageCount
-        visionModel
-        decodeMs
-    }
-}
-"""
 #: The page reads' EFFORT (0-100, the effort line), declared by the caller
 #: (D1, operator 2026-12-04: "have the callers set the effort they expect and
 #: leave default_effort the global default"). 0 = no thinking: paddle cannot
@@ -330,11 +306,8 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
 #: keeps its content channel forced -- an absent effort is now the serving
 #: config's default_effort (muse rests at 10, which thinks).
 _VISION_EFFORT = 0
-#: An LLMVP from before the effort line refuses the field at validation; the
-#: message, verbatim (agent/effects/inference.py _UNKNOWN_EFFORT).
-_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
-#: Servers seen to predate the effort line: asked without the field from then on.
-_NO_EFFORT_URLS: set[str] = set()
+#: How long a SPAWNED llama-server / mlx_vlm.server gets to answer /health.
+_SPAWNED_HEALTH_WAIT_S = 120.0
 _MODELS_QUERY = "{ models { name state } }"
 _LOAD_MUTATION = (
     "mutation($n:String!){ loadModel(name:$n){ ok state footprintGb detail } }"
@@ -443,29 +416,15 @@ def _vl_pipe_kwargs(backend: str, model: str, port: int, concurrency: int = 0) -
 
 
 def _graphql(base_url: str, query: str, variables: dict | None, timeout: float) -> dict:
-    """One GraphQL POST to the fleet server; returns the `data` object.
+    """One GraphQL POST to the fleet server at ``base_url``; returns the `data` object.
 
-    THE TOOL'S ONLY TRANSPORT to LLMVP. A GraphQL error is raised as a
-    RuntimeError carrying the server's message verbatim, because the message
-    IS the routing verdict ("model 'x' is a local config but is not hot",
-    "unknown model 'y'") and callers branch on it.
+    THE TOOL'S ONLY TRANSPORT to LLMVP (llmvp_wire.post_graphql): a GraphQL error
+    is a RuntimeError carrying the server's message verbatim, the routing verdict
+    callers branch on.
     """
-    body = {"query": query}
-    if variables is not None:
-        body["variables"] = variables
-    req = urllib.request.Request(
-        f"{base_url.rstrip('/')}/graphql",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
+    return llmvp_wire.post_graphql(
+        llmvp_wire.graphql_url(base_url), query, variables, timeout
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        out = json.loads(resp.read())
-    errors = out.get("errors") if isinstance(out, dict) else None
-    if errors:
-        first = errors[0] if isinstance(errors, list) and errors else errors
-        msg = first.get("message") if isinstance(first, dict) else str(first)
-        raise RuntimeError(str(msg or "GraphQL error"))
-    return (out.get("data") or {}) if isinstance(out, dict) else {}
 
 
 def _llmvp_models(base_url: str, timeout: float = 3.0) -> Optional[dict]:
@@ -537,22 +496,6 @@ def _ensure_llmvp_model(base_url: str, model: str) -> tuple[bool, str]:
     return True, "loaded"
 
 
-def _wait_health(port: int, timeout: float = 120.0) -> bool:
-    """Readiness for a SPAWNED server (llama-server / mlx_vlm.server).
-
-    Not usable for the fleet server: /health is a llama-server route and
-    LLMVP answers 404 there (it is GraphQL-first). See _ensure_llmvp_model.
-    """
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3)
-            return True
-        except Exception:
-            time.sleep(2)
-    return False
-
-
 # ── VL recognition over GraphQL (the llmvp backend) ──────────────────
 #
 # paddlex's PaddleOCR-VL pipeline is two models: PP-DocLayoutV3 finds the
@@ -600,7 +543,7 @@ def _vision_completion(
     """One `visionCompletion` for one image. Returns (text, served model).
 
     Fields are exactly LLMVP's VisionCompletionRequest: prompt, images, model,
-    maxTokens, temperature, effort (dropped for a server that predates it).
+    maxTokens, temperature, effort.
     NO topP and NO requestId — GraphQL rejects the
     WHOLE request for one undeclared field, and top_p was never transported
     on the vision path anyway (the REST shim dropped it on the floor).
@@ -627,19 +570,13 @@ def _vision_completion(
         "temperature": float(temperature),
     }
     # EFFORT 0 (_VISION_EFFORT): no thinking, as the page reads had when they
-    # sent nothing. A server that predates the field is asked again WITHOUT
-    # it, never with a `reasoning` name (any name opens thinking there).
-    if base_url not in _NO_EFFORT_URLS:
-        request["effort"] = _VISION_EFFORT
-    try:
-        data = _graphql(base_url, _VISION_MUTATION, {"request": request}, timeout)
-    except RuntimeError as exc:
-        if "effort" not in request or not _NO_EFFORT_FIELD.search(str(exc)):
-            raise
-        _NO_EFFORT_URLS.add(base_url)
-        request.pop("effort")
-        data = _graphql(base_url, _VISION_MUTATION, {"request": request}, timeout)
-    res = data.get("visionCompletion") or {}
+    # sent nothing.
+    res = llmvp_wire.vision_completion(
+        llmvp_wire.graphql_url(base_url),
+        request,
+        effort=_VISION_EFFORT,
+        timeout=timeout,
+    )
     served = str(res.get("visionModel") or "")
     if strict and served and served != model:
         raise RuntimeError(f"vision request for {model!r} was served by {served!r}")
@@ -990,14 +927,6 @@ def _build_pipe(
     return pipe
 
 
-# ── Text normalization (shared by all verification checks) ───────────
-
-
-def _norm(s: str) -> str:
-    s = re.sub(r"[#*_`|\[\]()>~\-]", " ", s.lower())
-    return re.sub(r"\s+", " ", s).strip()
-
-
 def _figure_regions(page) -> list:
     """Rectangles on this page that are figures — vector art or raster.
 
@@ -1266,51 +1195,6 @@ def _prose_text(page, exclude: list | None = None) -> str:
     return "\n".join(parts)
 
 
-# Script census over the produced markdown. The span metric is an
-# English-prose instrument (CJK is stripped before sampling above), so the
-# VERDICT layer needs to know when a low span score means "non-Latin paper"
-# rather than "unfaithful extraction" — numerics are the language-invariant
-# anchor either way. Mirrored in agent/actions/extraction_actions.py
-# (separate venvs — keep in sync).
-_SCRIPT_RANGES = (
-    ("latin", ((0x0041, 0x024F),)),
-    ("cyrillic", ((0x0400, 0x04FF),)),
-    ("greek", ((0x0370, 0x03FF),)),
-    # Han + kana + CJK punctuation/fullwidth, matching _CJK_RE's spirit.
-    ("cjk", ((0x3000, 0x30FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xFF00, 0xFFEF))),
-    ("hangul", ((0xAC00, 0xD7AF), (0x1100, 0x11FF))),
-    (
-        "arabic",
-        ((0x0600, 0x06FF), (0x0750, 0x077F), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF)),
-    ),
-    ("hebrew", ((0x0590, 0x05FF),)),
-    ("thai", ((0x0E00, 0x0E7F),)),
-    ("devanagari", ((0x0900, 0x097F),)),
-)
-
-
-def _script_profile(text: str) -> dict:
-    """Letter-class fractions of ``text`` (digits/punct/space excluded).
-
-    Returns {"latin": f, "cyrillic": f, ..., "nonlatin": f} rounded to 3
-    places; all zeros for text with no classified letters.
-    """
-    counts = {name: 0 for name, _ in _SCRIPT_RANGES}
-    total = 0
-    for ch in text:
-        cp = ord(ch)
-        for name, ranges in _SCRIPT_RANGES:
-            if any(lo <= cp <= hi for lo, hi in ranges):
-                counts[name] += 1
-                total += 1
-                break
-    if not total:
-        return {**{k: 0.0 for k in counts}, "nonlatin": 0.0}
-    out = {k: round(v / total, 3) for k, v in counts.items()}
-    out["nonlatin"] = round(1.0 - counts["latin"] / total, 3)
-    return out
-
-
 # ── Page-shape text mode (EXPERIMENT — challenged canonical and LOST) ─
 #
 # WHY IT EXISTS. The region pipeline sends ~25-30 tiny crops per page, and
@@ -1423,85 +1307,6 @@ def _harvest_page_figures(page, out_dir: str, dpi: int) -> int:
     except Exception:  # noqa: BLE001
         return n
     return n
-
-
-# Collapse threshold mirrors extraction_actions.MAX_REPEAT_WORDS (the
-# verdict's degen limit): runs the verdict would condemn get collapsed to
-# one unit + an explicit marker instead, because the degen census
-# (2026-08-16) showed faithful documents condemned wholesale for one
-# looping region. Mirrored in agent/actions/extraction_actions.py
-# (separate venvs — keep in sync).
-_DEGEN_COLLAPSE_LIMIT = 200
-
-
-def _collapse_degenerate_runs(
-    text: str, limit: int = _DEGEN_COLLAPSE_LIMIT, max_period: int = _REPEAT_MAX_PERIOD
-) -> tuple:
-    toks = list(re.finditer(r"\S+", text))
-    if len(toks) < limit:
-        return text, 0
-    words = [t.group() for t in toks]
-    spans = []
-    for period in range(1, max_period + 1):
-        run = 0
-        for i in range(period, len(words) + 1):
-            if i < len(words) and words[i] == words[i - period]:
-                run += 1
-            else:
-                if run + period > limit:
-                    spans.append((i - run, i, period))
-                run = 0
-    if not spans:
-        return text, 0
-    spans.sort()
-    merged = [list(spans[0])]
-    for a, b, pp in spans[1:]:
-        if a <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], b)
-        else:
-            merged.append([a, b, pp])
-    collapsed = 0
-    out = text
-    for a, b, pp in reversed(merged):
-        unit = " ".join(words[a : a + pp])
-        marker = (
-            f"*[degenerate OCR run collapsed: {b - a} repeated words of "
-            f"{unit[:40]!r} — content at this location was not read]*"
-        )
-        out = out[: toks[a].start()] + marker + out[toks[b - 1].end() :]
-        collapsed += b - a
-    return out, collapsed
-
-
-def _max_repeat_words(md: str, max_period: int = _REPEAT_MAX_PERIOD) -> int:
-    """Words spanned by the longest back-to-back repeated block.
-
-    The gate's rate metrics are RECALL — "does this number appear anywhere on
-    the page" — so they are blind to the VLM's worst failure mode: a decode
-    that falls into a loop and emits the same clause hundreds of times. Every
-    number is still present, so the rates stay clean while the document is
-    ruined. Measured on the audit sample: the longest repeat across all 19
-    papers judged fit to train was 19 words; the two degenerate documents
-    scored 675 and 1598.
-
-    For a period p, a run of L consecutive positions with w[i] == w[i+p] means
-    a p-word block repeats; the repeated region spans L + p words. L >= p is
-    required so one coincidental match cannot register as a loop.
-    """
-    words = re.findall(r"\S+", md)
-    best = 0
-    for p in range(1, max_period + 1):
-        if len(words) <= p:
-            break
-        run = 0
-        for i in range(len(words) - p):
-            if words[i] == words[i + p]:
-                run += 1
-                if run >= p:
-                    best = max(best, run + p)
-            else:
-                run = 0
-    return best
 
 
 def _verify_page(md: str, truth: str) -> tuple[int, int, int, int]:
@@ -1874,7 +1679,7 @@ def extract_paper(
         # list's ditto dash "———, Yezerskii" became "---" lines and split their
         # pages in two). Written as the dash it stands for.
         page_mds = [_BARE_DASH_LINE.sub("—", p) for p in page_mds]
-        joined = "\n\n---\n\n".join(page_mds)
+        joined = _loops.PAGE_SEP.join(page_mds)
         # Rewrite image refs the pipeline emitted to our relative layout.
         for old, new in renames.items():
             joined = joined.replace(old, f"../figures/{key}/{new}")
@@ -1924,7 +1729,9 @@ def extract_paper(
         # Measured on the joined document: a loop can straddle a page boundary,
         # and the rates above cannot see one at all.
         report["max_repeat_words"] = _max_repeat_words(joined)
-        if report["max_repeat_words"] > _DEGEN_COLLAPSE_LIMIT:
+        # Collapse at the verdict's own degen limit: a run it would condemn
+        # becomes one unit + a marker (the 2026-08-16 degen census).
+        if report["max_repeat_words"] > MAX_REPEAT_WORDS:
             joined, ncol = _collapse_degenerate_runs(joined)
             report["degen_collapsed_words"] = ncol
             report["max_repeat_words"] = _max_repeat_words(joined)
@@ -2118,7 +1925,7 @@ def main() -> int:
             )
             return 3
     else:
-        port = _free_port()
+        port = llmvp_wire.free_port()
         try:
             server = _spawn_vl_server(
                 args.vl_backend, args.model, args.mmproj, port, args.vl_parallel
@@ -2127,7 +1934,9 @@ def main() -> int:
             print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}))
             return 2
     try:
-        if server is not None and not _wait_health(port):
+        if server is not None and not llmvp_wire.wait_health(
+            port, _SPAWNED_HEALTH_WAIT_S
+        ):
             print(json.dumps({"error": f"{args.vl_backend} server failed to start"}))
             return 3
         # The fleet server's parallelism is its OWN vision_pool_size, not a

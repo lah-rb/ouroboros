@@ -51,14 +51,22 @@ import base64
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
 import urllib.request
 
-# Mirrors tools/pdf_extract/extract_batch.py (separate venvs — keep in sync).
-_NUM_RE = re.compile(r"-?\d+\.\d+(?:[eE][+-]?\d+)?|-?\d{2,}")
+# LLMVP's GraphQL wire and the numeric tokenizer, shared with the OCR tool
+# (tools/pdf_extract/llmvp_wire.py, extraction_lib.py; stdlib only like this
+# module's own imports).
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pdf_extract"
+    ),
+)
+import llmvp_wire  # noqa: E402
+from extraction_lib import NUM_RE as _NUM_RE  # noqa: E402  (the OCR verdict's tokens)
 
 _MAX_CAPTION_CHARS = 1400
 _MAX_FIGTEXT_TOKENS = 800
@@ -162,26 +170,8 @@ def numeric_overlap(figtext: str, md: str) -> float:
     return sum(1 for t in tokens if t in md or t in compact) / len(tokens)
 
 
-# ── Server plumbing (mirrors extract_batch.py) ────────────────────────
-
-
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-def _wait_health(port: int, timeout: float = 180.0) -> bool:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3)
-            return True
-        except Exception:
-            time.sleep(2)
-    return False
+#: How long a SPAWNED mlx_vlm.server gets to answer /health.
+_SPAWNED_HEALTH_WAIT_S = 180.0
 
 
 # ── Which VLM reads the figure ────────────────────────────────────────
@@ -206,23 +196,6 @@ _DEFAULT_VL_BACKEND = os.environ.get("OUROBOROS_FIG_BACKEND", "llmvp")
 _LLMVP_URL = os.environ.get("OUROBOROS_LLMVP_URL", "http://127.0.0.1:8008").rstrip("/")
 
 
-# Verbatim copy of agent/effects/inference.py VISION_MUTATION (this venv
-# cannot import the agent package). `visionModel` names the model that
-# actually answered — the served-model provenance figtext records per paper.
-_VISION_MUTATION = """
-mutation VisionCompletion($request: VisionCompletionRequest!) {
-    visionCompletion(request: $request) {
-        text
-        generatedTokens
-        promptTokens
-        imageCount
-        visionModel
-        decodeMs
-    }
-}
-"""
-
-
 #: The figure reading's EFFORT (0-100, the effort line), declared by the caller
 #: (D1, operator 2026-12-04: "have the callers set the effort they expect and
 #: leave default_effort the global default"). 0 = no thinking: muse's content
@@ -230,13 +203,6 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
 #: effort is now the serving config's default_effort (muse rests at 10, which
 #: thinks inside the 800-token cap).
 _FIG_EFFORT = 0
-#: An LLMVP from before the effort line refuses the field at validation; the
-#: message, verbatim (agent/effects/inference.py _UNKNOWN_EFFORT -- this venv
-#: cannot import the agent package).
-_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
-#: Servers seen to predate the effort line (the Mac's own LLMVP line, a fleet
-#: checkout before the weekend sync): asked without the field from then on.
-_NO_EFFORT_URLS: set[str] = set()
 
 
 def _graphql_vision(
@@ -256,11 +222,9 @@ def _graphql_vision(
 
     Fields are exactly VisionCompletionRequest's; `model` is sent only when
     given (the figtext default is the fleet's PRIMARY — muse vision — which
-    is what an unnamed request routes to). `effort` is _FIG_EFFORT (0), and
-    a server that predates the field is asked again WITHOUT it -- never with
-    a `reasoning` name: on its vision path any name ("none" too) opens
-    thinking, and its absent effort is the no-thinking shape. GraphQL errors
-    are raised with the server's message verbatim.
+    is what an unnamed request routes to). `effort` is _FIG_EFFORT (0).
+    `served` is `visionModel`, the provenance figtext records per paper.
+    GraphQL errors are raised with the server's message verbatim.
     """
     request: dict = {
         "prompt": prompt,
@@ -270,33 +234,9 @@ def _graphql_vision(
     }
     if model:
         request["model"] = model
-    if url not in _NO_EFFORT_URLS:
-        request["effort"] = _FIG_EFFORT
-
-    def _post() -> dict:
-        req = urllib.request.Request(
-            f"{url}/graphql",
-            data=json.dumps(
-                {"query": _VISION_MUTATION, "variables": {"request": request}}
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read())
-
-    def _message(out: dict) -> str:
-        first = out["errors"][0]
-        return str(first.get("message") if isinstance(first, dict) else first)
-
-    out = _post()
-    if out.get("errors") and "effort" in request:
-        if _NO_EFFORT_FIELD.search(_message(out)):
-            _NO_EFFORT_URLS.add(url)
-            request.pop("effort")
-            out = _post()  # refused at validation: nothing ran
-    if out.get("errors"):
-        raise RuntimeError(_message(out))
-    res = (out.get("data") or {}).get("visionCompletion") or {}
+    res = llmvp_wire.vision_completion(
+        f"{url}/graphql", request, effort=_FIG_EFFORT, timeout=timeout
+    )
     return str(res.get("text") or "").strip(), str(res.get("visionModel") or "")
 
 
@@ -306,17 +246,13 @@ def _llmvp_ready(url: str, timeout: float = 5.0) -> bool:
     Probed ONCE rather than waited on: we do not own this server, so an
     absent one is an operator error to report, not a race to sleep through.
     """
-    req = urllib.request.Request(
-        f"{url}/graphql",
-        data=json.dumps({"query": "{ health { status } }"}).encode(),
-        headers={"Content-Type": "application/json"},
-    )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read())
-        return ((data.get("data") or {}).get("health") or {}).get("status") == "ok"
+        data = llmvp_wire.post_graphql(
+            f"{url}/graphql", "{ health { status } }", None, timeout
+        )
     except Exception:
         return False
+    return (data.get("health") or {}).get("status") == "ok"
 
 
 def upscale_factor(width: int, height: int) -> float:
@@ -669,14 +605,14 @@ def main() -> int:
         if not args.model:
             print(json.dumps({"error": "--model is required for --vl-backend mlx"}))
             return 2
-        port = args.port or _free_port()
+        port = args.port or llmvp_wire.free_port()
         if not args.port:
             server = subprocess.Popen(
                 [sys.executable, "-m", "mlx_vlm.server", "--port", str(port)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        if not _wait_health(port):
+        if not llmvp_wire.wait_health(port, _SPAWNED_HEALTH_WAIT_S):
             print(json.dumps({"error": "mlx server failed to start"}))
             return 3
         # A SPAWNED mlx_vlm.server speaks its own OpenAI API — this is not the

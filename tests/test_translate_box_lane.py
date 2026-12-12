@@ -11,7 +11,6 @@ from __future__ import annotations
 import types
 
 from agent.actions.translation_actions import _TRANSLATE_SEATS, _lane_seats
-from agent.scheduler import worker_pool as wp
 
 ROUTE = {
     "endpoint": "http://192.168.1.76:8008/graphql",
@@ -19,19 +18,6 @@ ROUTE = {
     "seat_tokens": 49152,
     "seats": 1,
 }
-
-
-def test_the_box_lane_needs_the_route_and_the_opt_in(monkeypatch):
-    monkeypatch.setenv("OUROBOROS_BOX_TRANSLATE_LANES", "1")
-    assert wp._translate_box_lanes({}) == []
-    lanes = wp._translate_box_lanes({wp.BOX_TRANSLATE_DOMAIN: ROUTE})
-    assert [ln.name for ln in lanes] == ["translate_b1"]
-    lane = lanes[0]
-    assert lane.flow == "translate_drain" and lane.domain == wp.BOX_TRANSLATE_DOMAIN
-    assert lane.resource == "box_translate_seat"
-    assert wp.DEFAULT_LANE_MAX_INFLIGHT["box_translate_seat"] == 1
-    monkeypatch.setenv("OUROBOROS_BOX_TRANSLATE_LANES", "0")
-    assert wp._translate_box_lanes({wp.BOX_TRANSLATE_DOMAIN: ROUTE}) == []
 
 
 def test_a_round_sends_as_many_chunks_as_the_route_has_seats():
@@ -47,14 +33,11 @@ def test_a_round_sends_as_many_chunks_as_the_route_has_seats():
     assert _lane_seats(types.SimpleNamespace()) == _TRANSLATE_SEATS
 
 
-def test_only_the_translate_profile_turns_the_box_lane_on():
+def test_the_translate_profile_serves_the_batched_qwen():
     from tools.transition_3060 import PROFILES
 
     # batched since 2026-10-11 (dev/caching/HYBRID.md): 4 seats in one context
-    assert PROFILES["translate"]["model"] == "qwen3.5-9b-3060-batched"
-    assert PROFILES["translate"]["env"]["OUROBOROS_BOX_TRANSLATE_LANES"] == "1"
-    for other in ("ocr", "repack"):
-        assert PROFILES[other]["env"]["OUROBOROS_BOX_TRANSLATE_LANES"] == "0"
+    assert PROFILES["translate"] == "qwen3.5-9b-3060-batched"
 
 
 def test_the_ocr_switch_waits_for_two_quiet_polls(monkeypatch):
@@ -74,14 +57,3 @@ def test_the_ocr_switch_waits_for_two_quiet_polls(monkeypatch):
     monkeypatch.setattr(t, "log", lambda m: None)
     t.wait_translate_drained(poll_s=0)
     assert len(calls) == 5  # a lone quiet poll between two owed ones resets
-
-
-def test_remote_table_triage_lanes_need_the_route_and_the_opt_in(monkeypatch):
-    monkeypatch.setenv("OUROBOROS_REMOTE_TABLE_TRIAGE_LANES", "1")
-    assert wp._table_triage_remote_lanes({}) == []
-    route = {"endpoint": "http://192.168.1.209:8008/graphql", "seat_tokens": 32768}
-    lanes = wp._table_triage_remote_lanes({wp.TABLE_TRIAGE_REMOTE_DOMAIN: route})
-    assert [ln.name for ln in lanes] == ["table_triage_r1"]
-    assert lanes[0].flow == "table_triage_drain"
-    assert lanes[0].domain == wp.TABLE_TRIAGE_REMOTE_DOMAIN
-    assert wp.DEFAULT_LANE_MAX_INFLIGHT["remote_table_triage_seat"] == 1

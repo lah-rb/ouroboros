@@ -221,10 +221,12 @@ def q(query: str, timeout: int = 10) -> dict:
 
 
 def healthy() -> bool:
+    """The server answers and reports health status "ok"."""
     try:
-        return "ok" in json.dumps(q("{ health { status } }", 5))
+        d = q("{ health { status } }", 5)
     except Exception:  # noqa: BLE001
         return False
+    return ((d.get("data") or {}).get("health") or {}).get("status") == "ok"
 
 
 def health_flags() -> dict:
@@ -571,18 +573,19 @@ class Probe:
         # HEALTHY IS NOT THE SAME AS SOUND — and the difference is what
         # rebooted the machine (hy3 @ 40960, 2026-07-30). That rung OOMed at
         # its FIRST compute (Metal status 5), which latched the context; the
-        # backend logged "Warm-up failed for pool slot #0" and then went on to
-        # log "Server initialized successfully", so healthy() said yes. The
-        # probe generated into it anyway. Every generation hit the latch and
+        # backend logged the failed warm-up and then went on to log "Server
+        # initialized successfully", so healthy() said yes. The probe
+        # generated into it anyway. Every generation hit the latch and
         # triggered a heal — and a context rebuild allocates a fresh KV
         # alongside the one it is replacing, so the transient footprint jumped
         # by a whole KV against a machine already near physical. That is what
         # ran the box out of RAM, not the rung's steady-state size.
         #
-        # So: a boot that already produced a decode code or a failed warm-up
-        # is a FAILING rung, full stop. Report it and stop the server without
-        # ever asking it to generate.
-        if saw_code or "Warm-up failed" in txt:
+        # So: a boot that already produced a decode code is a FAILING rung,
+        # full stop. The batched warm-up's fatal decode logs its code
+        # ("llama_decode failed (code N)"), which saw_code catches. Report it
+        # and stop the server without ever asking it to generate.
+        if saw_code:
             r = Rung(
                 n,
                 "decode_code",

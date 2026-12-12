@@ -200,6 +200,10 @@ async def read_databank(effects: Any) -> dict[str, dict]:
 # booking for ~40 papers — figtext_done bookings vanished on read and the
 # figtext drain re-described the same paper forever. Filtering here makes
 # the contract structural: no caller can cross the ownership line again.
+#
+# tools/pdf_extract/reverify.py runs in the OCR tool's venv and reads this set
+# by loading this module by path, so the module's imports stay stdlib-only
+# (tests/test_pdf_extract_reverify.py checks it).
 EXTRACTION_OWNED_FIELDS = frozenset(
     {
         "paper_key",
@@ -270,6 +274,13 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         # extraction's own output (paddle's collapsed loops); dropped on write it
         # would never hold anything.
         "ocr_loops",
+        # tools/extract_triage.py --promote: a human read the markdown against
+        # its PDF and overrode the gate. reverify keeps a promoted paper's
+        # verdict on `promoted_by`; dropped on write, the next rescore would
+        # treat the paper as a machine verdict again.
+        "promoted_by",
+        "promoted_from",
+        "promoted_reason",
     }
 )
 

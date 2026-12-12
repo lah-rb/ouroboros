@@ -53,10 +53,18 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
+from agent.persistence.manager import (
+    AGENT_DIR,
+    BALANCER_LOG_FILE,
+    BALANCER_STATE_FILE,
+    INTAKE_STATE_FILE,
+    agent_dir_path,
+)
+
 logger = logging.getLogger(__name__)
 
-BALANCER_LOG = ".agent/balancer.jsonl"
-BALANCER_STATE = ".agent/balancer_state.json"
+BALANCER_LOG = os.path.join(AGENT_DIR, BALANCER_LOG_FILE)
+BALANCER_STATE = os.path.join(AGENT_DIR, BALANCER_STATE_FILE)
 #: Which projection logic wrote a row: the ETA's trend compares like for like,
 #: so a change of estimator never reads as progress or slippage.
 ESTIMATOR = (
@@ -456,7 +464,7 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
         _pages_remaining,
         _translation_pending,
     )
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import USABLE_EXTRACTION, read_databank
     from agent.actions.table_triage_actions import (
         awaiting_table_triage,
         doc_tables,
@@ -542,14 +550,11 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
         undercounted: an OCR-loop re-bank wrote no `dirty_chars`, so 67 patches (3.2M characters, one
         thesis 94 chunks) were sized at 10 % of their source, 2.6M before progress (2026-10-16).
         """
+        from agent.actions.translation_actions import _parts_path, parse_parts
         from agent.translation_rebank import chunks_from_plan, plan_fits
 
         plan, banked = None, set()
-        for line in _read(f"databank/translations/{key}.parts.jsonl").splitlines():
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for row in parse_parts(_read(_parts_path(key))):
             if "plan" in row:
                 plan = row
             elif row.get("text"):
@@ -571,13 +576,9 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
 
     def _parts_done(key: str) -> tuple[int, int]:
         """(banked chunks, chunks) of the paper's current translation bank."""
-        rows = []
-        for line in _read(f"databank/translations/{key}.parts.jsonl").splitlines():
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        banked = [r for r in rows if r.get("text")]
+        from agent.actions.translation_actions import _parts_path, parse_parts
+
+        banked = [r for r in parse_parts(_read(_parts_path(key))) if r.get("text")]
         if not banked:
             return 0, 0
         n = int(banked[-1].get("n") or 0)
@@ -657,7 +658,7 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
             if r.get("table_triage_status") in ("done", "no_tables", "skipped"):
                 side = await load_sidecar(effects, key)
                 tables_acc.append(len(side.get("tables") or []))
-        if r.get("extraction_status") in ca._EXTRACTION_USABLE:
+        if r.get("extraction_status") in USABLE_EXTRACTION:
             f = int(r.get("figure_count") or 0)
             figs_new.append(
                 float(f) if f < heavy_min else -float(f)
@@ -802,7 +803,7 @@ def intake_is_open(root: str) -> bool:
     brings new PDFs (.agent/intake_state.json `lanes`); an unreadable or absent
     state is OPEN -- the holds then behave as before."""
     try:
-        with open(os.path.join(root, ".agent", "intake_state.json")) as fh:
+        with open(os.path.join(agent_dir_path(root), INTAKE_STATE_FILE)) as fh:
             lanes = (json.load(fh) or {}).get("lanes")
     except (OSError, ValueError):
         return True
@@ -904,13 +905,12 @@ def _enabled_prefix(drain: str, host: str, disabled: set[str]) -> int:
     """How many lanes of (drain, host) can start under OUROBOROS_DISABLE_LANES:
     the names are a family (curate, curate2, ...), so the first disabled name
     ends what can run."""
-    from agent.scheduler.fleet import MAX_LANES, lane_names
+    from agent.scheduler.fleet import DRAIN_SPECS, MAX_LANES, lane_disabled, lane_names
 
-    if "ocr" in disabled and drain == "ocr":
-        return 0
+    flow = DRAIN_SPECS[drain].flow if drain in DRAIN_SPECS else ""
     n = 0
     for name in lane_names(drain, host, MAX_LANES):
-        if name in disabled:
+        if lane_disabled(name, flow, disabled):
             break
         n += 1
     return n
@@ -926,7 +926,13 @@ def options_for(
 ) -> tuple[list[Option], dict[str, int]]:
     """The (drain, host) pairs staffable under `models`, and the shared
     resource caps (the model's tested concurrency)."""
-    from agent.scheduler.fleet import DRAIN_SPECS, LOCAL, MAX_LANES, NETWORK
+    from agent.scheduler.fleet import (
+        DRAIN_SPECS,
+        LOCAL,
+        LOCAL_POOL_DEFAULT_CAP,
+        MAX_LANES,
+        NETWORK,
+    )
 
     opts: list[Option] = []
     groups: dict[str, int] = {}
@@ -954,7 +960,7 @@ def options_for(
             elif pools.get(pool) == "lanes":
                 group, gcap = "", 0
             else:
-                default = {"text": 9, "vision": 8, "ocr": 1}.get(pool, 1)
+                default = LOCAL_POOL_DEFAULT_CAP.get(pool, 1)
                 raw = pools.get(pool, default if host == LOCAL else 1)
                 group, gcap = f"{pool}@{host}", int(raw)
             if group:
@@ -1692,7 +1698,7 @@ def actions_for(plan: Plan, fleet: dict, fixed: dict) -> list[dict]:
     """Fleet patches that turn today's fleet into `plan`: the swap first,
     then the counts of every pair the plan's models serve (pairs the model
     does not serve are left as they are -- inert)."""
-    from agent.scheduler.fleet import NETWORK, _host_drains
+    from agent.scheduler.fleet import NETWORK, _host_drains, assign_patch
 
     acts = []
     hosts = fleet.get("hosts") or {}
@@ -1717,15 +1723,7 @@ def actions_for(plan: Plan, fleet: dict, fixed: dict) -> list[dict]:
             want = plan.lanes.get((d, host), 0)
             have = int((assigned.get(d) or {}).get(host) or 0)
             if want != have:
-                acts.append(
-                    {
-                        "op": "assign",
-                        "drain": d,
-                        "host": host,
-                        "n": want,
-                        "by": "balancer",
-                    }
-                )
+                acts.append(assign_patch(d, host, want, by="balancer"))
     return acts
 
 
@@ -2125,12 +2123,10 @@ class Balancer:
             "last_swap": self.last_swap,
             "loans": self.loans,
         }
-        path = os.path.join(self._root(), BALANCER_STATE)
-        tmp = path + ".tmp"
+        from agent.fsio import atomic_write_json
+
         try:
-            with open(tmp, "w") as fh:
-                json.dump(st, fh, indent=1)
-            os.replace(tmp, path)
+            atomic_write_json(os.path.join(self._root(), BALANCER_STATE), st, indent=1)
         except OSError:
             logger.exception("balancer: could not save its state")
 
@@ -2230,7 +2226,7 @@ class Balancer:
         if now < self._next and not force:
             return None
         self._next = now + float(cfg["period_s"])
-        from agent.scheduler.worker_pool import _disabled_lanes
+        from agent.scheduler.fleet import disabled_lanes
 
         try:
             raw = await measure_queues(self.effects)  # its own _fleet: the local seat
@@ -2246,7 +2242,7 @@ class Balancer:
             fleet,
             raw,
             self.rates,
-            disabled=set(_disabled_lanes()),
+            disabled=disabled_lanes(),
             last_change=self.last_change,
             last_swap=self.last_swap,
             swappable=self._swappable(fleet),
@@ -2298,16 +2294,14 @@ class Balancer:
         return row
 
     async def _act(self, acts: list[dict], now: float) -> None:
-        from agent.persistence.models import Event
+        from agent.scheduler.fleet import push_fleet
 
-        push = getattr(self.effects, "push_event", None)
         for a in acts:
             if a["op"] == "set_model":
                 self.last_swap[a["host"]] = now
             else:
                 self.last_change[f"{a['drain']}|{a['host']}"] = now
-            if push is not None:
-                await push(Event(type="fleet", payload=a))
+            await push_fleet(self.effects, a)
         logger.info("⚖️  balancer: %s", "; ".join(_say(a) for a in acts))
 
 
@@ -2342,6 +2336,19 @@ def bursts(prev: dict, raw: dict) -> list[str]:
         if b - a >= max(floor, 0.25 * a):
             out.append(f"{k} {a:,.0f} -> {b:,.0f}")
     return out
+
+
+def last_row(root: str) -> Optional[dict]:
+    """The balancer's latest logged cycle (projection or not), read from the
+    end of the log; None when there is none or it does not decode."""
+    try:
+        with open(os.path.join(root, BALANCER_LOG), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 200_000))
+            row = json.loads(f.read().splitlines()[-1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return row if isinstance(row, dict) else None
 
 
 def read_log(root: str, limit: int = 200) -> list[dict]:

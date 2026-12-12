@@ -45,7 +45,9 @@ from agent import ocr_loops
 from agent.actions.identifiers import envelope_identity
 from agent.paths import prompts_dir
 from agent.paths import repo_root as _repo_root
+from agent.context_fit import engine_counts
 from agent.scheduler.capacity_claim import current_claim
+from agent.scheduler.fleet import CURATE_MIN_DOC_TOKENS, CURATE_TURN_OVERHEAD_TOKENS
 from agent.actions.drain_lane import (
     ClaimSet,
     decline,
@@ -1400,12 +1402,12 @@ def _pack_waiting(record: dict) -> bool:
     return awaiting_table_triage(record)
 
 
-# ── Drain backlog: the gate's admission check ─────────────────────────
+# ── Drain backlog: owed downstream work ───────────────────────────────
 
 
 def drain_backlog(databank: dict) -> dict[str, int]:
     """Owed downstream work by stage, by the drains' OWN pending predicates
-    (gate admission in v2, supervise_corpus in v3)."""
+    (intake_actions.supervise_corpus admits the research gate on it)."""
     from agent.actions.extraction_actions import (
         _extraction_pending,
         _translation_pending,
@@ -1422,94 +1424,6 @@ def drain_backlog(databank: dict) -> dict[str, int]:
         if _translation_pending(rec):
             by_stage["translate"] += 1
     return by_stage
-
-
-#: The corpus fingerprint (accepted, records) at the last gate run made short of a
-#: milestone; the gate is not re-admitted until it changes (action_check_drain_backlog).
-_LAST_SHORT_GATE: dict = {}
-
-
-async def action_check_drain_backlog(step_input):
-    """How much unfinished pipeline work is waiting, by stage.
-
-    WHY THE GATE NEEDS THIS. The research gate asks "is the corpus
-    covered?" — a question whose answer is only stable once the pipeline
-    has drained. Asked while thousands of papers are still queued it
-    reports a shortfall, `harvest_research_findings` reopens the aspect,
-    discovery finds nothing new (its queries are exhausted), the gate is
-    re-asked, and the controller spins. Measured 2026-09-01: 1,479
-    gate_fails against 96 curate rounds, both engines idle, two packs in
-    six hours — the lanes had 1,548 papers ready and could not get the
-    event loop.
-
-    So the gate is treated as a JOB that must be ADMITTED, exactly as a
-    worker lane is admitted against free seats (scheduler/capacity_model).
-    A lane waits for capacity; the gate waits for the backlog to clear.
-    The difference from a plain retry cap is that this is not a guess
-    about how many failures are too many — it is the actual condition
-    under which the gate's answer means anything.
-
-    Counts reuse the drains' OWN pending predicates rather than
-    re-deriving them, so "pending" cannot drift between the lane that
-    does the work and the gate that waits for it.
-
-    Context: none. Result: backlog, by_stage, admitted.
-    """
-    from agent.models import StepOutput
-
-    effects = step_input.effects
-    try:
-        databank = await read_databank(effects)
-    except Exception as e:  # noqa: BLE001 — an unreadable databank must not
-        # wedge the controller; admit the gate and let it decide.
-        logger.warning("drain backlog unreadable (%s) — admitting the gate", e)
-        return StepOutput(
-            result={"backlog": 0, "by_stage": {}, "admitted": True},
-            observations="drain backlog unreadable; gate admitted",
-        )
-
-    by_stage = drain_backlog(databank)
-    backlog = sum(by_stage.values())
-    admitted = backlog == 0
-    detail = ", ".join(f"{k} {v}" for k, v in by_stage.items() if v)
-    # CORPUS-SHAPE MILESTONES (agent/milestones.py, 2026-10-10): measured every
-    # cycle, goals kept in step, intake closed once every milestone is met.
-    # Short of a milestone, a drained pipeline re-admits the gate only after
-    # the corpus changed since its last failed run: the gate's harvest sends
-    # the short charters back to discovery, and an exhausted search must
-    # stand down rather than spin the gate.
-    from agent import milestones
-
-    ms = None
-    try:
-        ms = await milestones.cycle(effects, step_input.context.get("mission"))
-    except Exception:  # noqa: BLE001 -- milestones must never wedge the controller
-        logger.exception("milestone cycle failed; gate admission unchanged")
-    if ms is not None and admitted and not ms["all_met"]:
-        fingerprint = (ms["accepted"], len(databank))
-        if _LAST_SHORT_GATE.get("fp") == fingerprint:
-            admitted = False
-            detail = "milestones short and the corpus unchanged since the last gate"
-        else:
-            _LAST_SHORT_GATE["fp"] = fingerprint
-    shape = ""
-    if ms is not None:
-        shape = (
-            f"; milestones {'met' if ms['all_met'] else 'short'}, intake {ms['intake']}"
-        )
-    return StepOutput(
-        result={
-            "backlog": backlog,
-            "by_stage": by_stage,
-            "admitted": admitted,
-            "milestones": ms,
-        },
-        observations=(
-            f"drain backlog {backlog} ({detail}) — gate stands down{shape}"
-            if not admitted
-            else f"pipeline drained — gate admitted{shape}"
-        ),
-    )
 
 
 async def _load_registry(effects) -> dict:
@@ -2025,16 +1939,14 @@ def _effective_chars(text: str) -> int:
     return int(_estimate_doc_tokens(text) * _CURATE_CHARS_PER_TOKEN)
 
 
-# Non-doc cost of ONE curate turn, in tokens. The review and pack turns are
-# SEQUENTIAL and stateless, so the peak is one of them: the pack answer
-# (8,192 — the ENGINE charges max_tokens at admission, not what is actually
-# generated), the pack prompt with its key-registry block, and the tokenizer
-# margin the client cannot measure.
-_CURATE_TURN_OVERHEAD_TOKENS = 14_000
+# Non-doc cost of ONE curate turn and the smallest doc worth curating, in
+# tokens (agent/scheduler/fleet.py: together they are a curate lane's
+# admission unit).
+_CURATE_TURN_OVERHEAD_TOKENS = CURATE_TURN_OVERHEAD_TOKENS
+_CURATE_MIN_DOC_TOKENS = CURATE_MIN_DOC_TOKENS
 #: Papers one selection may route away as over-seat before the round gives up
 #: (each costs a doc build and an engine token count).
 _CURATE_OVER_SEAT_TRIES = 3
-_CURATE_MIN_DOC_TOKENS = 4_000
 
 
 class _CurateTransportFault(Exception):
@@ -2254,15 +2166,14 @@ async def _engine_floor_chars(effects, paper_key: str, rec: dict) -> int:
     key = (paper_key, _doc_fingerprint(rec or {}), lane_domain(effects))
     if key in _ENGINE_FLOOR:
         return _ENGINE_FLOOR[key]
-    counter = getattr(effects, "token_count", None)
     exact = 0
-    if counter is not None:
+    if getattr(effects, "token_count", None) is not None:
         try:
             doc = await _build_doc_for(effects, paper_key, 1)
-            counts = await counter([doc])
-            exact = int(counts[0] * _CURATE_CHARS_PER_TOKEN) if counts else 0
         except Exception:  # noqa: BLE001 -- sizing never fails a selection
-            exact = 0
+            doc = ""
+        counts = await engine_counts(effects, [doc]) if doc else []
+        exact = int(counts[0] * _CURATE_CHARS_PER_TOKEN) if counts else 0
     if exact:
         _ENGINE_FLOOR[key] = exact
     return exact
@@ -2304,25 +2215,10 @@ async def _curate_doc_sizes(effects, paper_key: str) -> tuple[int, int]:
     # doc it under-counts is selected, built, and either refused or admitted
     # beside the seat with its answer clamped. Comparisons stay in char units:
     # tokens x 3.3, so a count and an estimate are interchangeable downstream.
-    counts = await _engine_counts(effects, [raw_doc, floor_doc])
+    counts = await engine_counts(effects, [raw_doc, floor_doc])
     if counts:
         raw, floor = (int(c * _CURATE_CHARS_PER_TOKEN) for c in counts)
     return raw, min(raw, floor)
-
-
-async def _engine_counts(effects, docs: list[str]) -> list[int]:
-    """The lane engine's token counts for `docs`, or [] when it will not say
-    (no counter, a failure, or a short answer) -- callers keep the estimate."""
-    counter = getattr(effects, "token_count", None)
-    if counter is None:
-        return []
-    try:
-        counts = await counter(docs)
-    except Exception:  # noqa: BLE001 -- sizing never fails a selection
-        return []
-    if not counts or len(counts) != len(docs):
-        return []
-    return [int(c) for c in counts]
 
 
 def _doc_fingerprint(rec: dict) -> tuple:
@@ -2714,10 +2610,7 @@ async def select_curate_paper(
             # 131k seat, twice in a day). Route it like a refusal; next paper.
             release_curate_keys([key])
             _CURATE_DOC_CACHE.pop(key, None)
-            try:
-                counts = await effects.token_count([doc])
-            except Exception:  # noqa: BLE001 -- the engine already said "over"
-                counts = []
+            counts = await engine_counts(effects, [doc])
             # The engine's count, else "just over this lane's budget": never 0,
             # which would read as "no seat anywhere" and park the paper.
             need = (
@@ -5595,14 +5488,9 @@ async def _rung_fits(effects, doc: str, budget_chars: int) -> bool:
     eff = _effective_chars(doc)
     if eff > _RUNG_ENGINE_CHECK_FACTOR * budget_chars:
         return False
-    counter = getattr(effects, "token_count", None)
-    if counter is not None:
-        try:
-            counts = await counter([doc])
-        except Exception:  # noqa: BLE001 -- sizing never fails a selection
-            counts = []
-        if counts:
-            return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
+    counts = await engine_counts(effects, [doc])
+    if counts:
+        return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
     return eff <= budget_chars
 
 

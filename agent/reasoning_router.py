@@ -88,15 +88,10 @@ def _explicit_effort(step_name: str, step_config: dict[str, Any]) -> Optional[in
 def resolve_effort(
     step_name: str,
     step_config: Optional[dict[str, Any]],
-    prompt: str,
-    session: bool,
 ) -> Optional[int]:
     """Return the reasoning effort (0-100) for this turn, or None for the
     server default. 0 is a real answer ("no thinking"): test with
     ``is not None``.
-
-    ``prompt`` and ``session`` fed rule 3 (retired 2026-12-10) and are no
-    longer read; the call sites still pass them.
     """
     # Global kill-switch (every rung, including cue-authored highs) — the
     # baseline arm of A/B runs, and the operational escape hatch.

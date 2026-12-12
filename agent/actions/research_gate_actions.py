@@ -76,7 +76,7 @@ async def action_check_aspect_coverage(step_input: StepInput) -> StepOutput:
     Context: mission
     Result: all_covered; Publishes: coverage_report
     """
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -164,7 +164,7 @@ async def action_finalize_crosslinks(step_input: StepInput) -> StepOutput:
 
     Result: edge_count, papers_linked
     """
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     effects = step_input.effects
     databank = await read_databank(effects)
@@ -241,7 +241,7 @@ async def action_prepare_tag_grounding(step_input: StepInput) -> StepOutput:
     Result: has_next, grounded, queued
     Publishes: grounding_queue, grounded_tags, ungrounded_tags, probe_* keys
     """
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -358,13 +358,13 @@ async def action_apply_research_gate_results(step_input: StepInput) -> StepOutpu
     """DERIVED verdict: pass iff no coverage issues AND no ungrounded tags.
 
     Builds gate_results {verdict, blocking_issues, stats} and pushes
-    telemetry notes per issue (research_control's harvest freshens
-    notes before saving — the lost-update guard).
+    telemetry notes per issue (the controller's harvest freshens notes
+    before saving — the lost-update guard).
 
     Context: mission, coverage_report, ungrounded_tags
     Result: all_passing; Publishes: gate_results
     """
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     effects = step_input.effects
     coverage = list(step_input.context.get("coverage_report") or [])

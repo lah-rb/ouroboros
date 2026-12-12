@@ -3,8 +3,9 @@
 Strips CSI sequences, color codes, cursor movement, and other terminal
 control sequences to produce clean text suitable for LLM consumption.
 
-This is a regex-based first pass. For full VT100 emulation (handling
-cursor positioning, screen clearing, etc.), pyte can be added later.
+It cleans the drained output stream. The cursor-resolved view (cursor
+positioning, screen clearing, \r overwrites) is the pyte screen's, rendered by
+pty_session.PTYSessionManager._render_screen.
 """
 
 from __future__ import annotations

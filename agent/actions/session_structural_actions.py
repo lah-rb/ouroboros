@@ -292,7 +292,7 @@ async def action_open_structural_session(step_input: StepInput) -> StepOutput:
     open_search_session, open_escalation_session). This follows that contract:
 
       * the SAME id is published under two keys. `inference_session_id` is
-        ambient (`runtime._AMBIENT_CONTEXT_KEYS`) so turn steps route into the
+        ambient (`agent.models.AMBIENT_CONTEXT_KEYS`) so turn steps route into the
         session without declaring it — the filter that once made diagnose
         turns silently stateless. `structural_session_id` is the flow-scoped
         alias that steps DO declare, which is what keeps the dependency
@@ -590,7 +590,7 @@ async def action_rewind_session_turn(step_input: StepInput) -> StepOutput:
     disk; an abandoned attempt left in the context is neither, and each one
     the walk keeps is paid for again by every turn after it. Skipped when the
     turn never entered the context (the server rolls an answerless turn out at
-    commit) or the server predates turn ids. Always continues the walk.
+    commit) or carries no turn id. Always continues the walk.
 
     Result: rewound.
     """

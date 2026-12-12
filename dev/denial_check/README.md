@@ -28,4 +28,4 @@ The end state after all quarantine stages, 52 known damage, is in `dev/ocr_loop_
 
 ## Tool
 
-`check.py` is now `tools/ocr_loop_fallback.py denial-check [--key K ...] [--apply]` (2026-12-10). Its logic is in `agent/actions/ocr_loop_quarantine.py` and the status is `agent/ocr_loops.KNOWN_DAMAGE`. The brief, model, cap and databank writes are unchanged. Rows now go to `<corpus>/.agent/denial_check/results.jsonl`. The script is in git history (last present at `48e9cafb`).
+`check.py` is now `tools/ocr_loop_fallback.py denial-check [--key K ...] --spend [--apply]` (2026-12-10; `--spend` since 12-11). Its logic is in `agent/actions/ocr_loop_quarantine.py` and the status is `agent/ocr_loops.KNOWN_DAMAGE`. The brief, model, cap and databank writes are unchanged. Rows now go to `<corpus>/.agent/denial_check/results.jsonl`. The script is in git history (last present at `48e9cafb`).

@@ -39,12 +39,15 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Iterator, Literal, Optional
+from typing import Any, Iterator, Optional
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from agent.fsio import atomic_path, atomic_write_json
 from agent.history import redact as _redact
+from agent.persistence.manager import agent_dir_path
+from agent.persistence.models import HISTORY_MODES, HistoryMode
 from agent.history.schema import (
     CONTENT_COLUMNS,
     COMMITS_SCHEMA,
@@ -63,8 +66,6 @@ logger = logging.getLogger(__name__)
 HISTORY_DIR = "history"
 LOCK_FILE = "LOCK"
 REPO_DIR = "repo.git"
-HistoryMode = Literal["full", "metrics", "off"]
-HISTORY_MODES: tuple[str, ...] = ("full", "metrics", "off")
 
 # Ingesting one of these flushes the events buffer: they close a unit of work,
 # and the loop's own flush_traces lands at cycle_end anyway.
@@ -99,7 +100,7 @@ class SnapshotResult:
 
 
 def history_dir(working_dir: str) -> str:
-    return os.path.join(working_dir, ".agent", HISTORY_DIR)
+    return os.path.join(agent_dir_path(working_dir), HISTORY_DIR)
 
 
 def new_run_id(prefix: str = "") -> str:
@@ -164,27 +165,12 @@ def cli_lock(working_dir: str) -> Iterator[None]:
 
 
 def _atomic_json(path: str, record: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{uuid.uuid4().hex[:6]}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(record, f, indent=2, default=str)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    atomic_write_json(path, record, indent=2, default=str, mode=0o600)
 
 
 def _write_parquet_atomic(table: pa.Table, path: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{uuid.uuid4().hex[:6]}.tmp"
-    try:
+    with atomic_path(path, mode=0o600) as tmp:
         pq.write_table(table, tmp, compression="zstd")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 _PART_NAME = re.compile(r"^part-(\d+)-(\d+)-[0-9a-f]+$")
@@ -210,20 +196,10 @@ def merge_parquet_files(inputs: list[str], output: str, schema: pa.Schema) -> No
     then unlink the inputs. Memory is bounded by the largest input."""
     if not inputs:
         return
-    os.makedirs(os.path.dirname(output), exist_ok=True)
-    tmp = f"{output}.{uuid.uuid4().hex[:6]}.tmp"
-    try:
+    with atomic_path(output, mode=0o600) as tmp:
         with pq.ParquetWriter(tmp, schema, compression="zstd") as writer:
             for f in inputs:
                 writer.write_table(pq.read_table(f, schema=schema))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, output)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
     for f in inputs:
         try:
             os.unlink(f)

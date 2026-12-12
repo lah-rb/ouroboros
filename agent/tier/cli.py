@@ -20,16 +20,15 @@ any shell without knowing a pid.
 
 from __future__ import annotations
 
-import json
-import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Optional
 
+from agent.paths import repo_root
 from agent.tier import runner as tier_runner
-from agent.tier.runner import RUNS, TierRun
+from agent.tier.runner import RUNS, STATE_FILE, TierRun, pid_alive, read_state
 
 CONTROL_HELP = {
     "pause": "park the current arm cleanly and free the machine (resumable)",
@@ -37,14 +36,6 @@ CONTROL_HELP = {
     "stop": "let the current arm finish, then end the chain",
     "force-stop": "abandon the current arm AND end the chain",
 }
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except (ProcessLookupError, PermissionError, TypeError):
-        return False
 
 
 def _run_dirs() -> list[Path]:
@@ -58,16 +49,10 @@ def _active_run() -> Optional[Path]:
     """Newest run whose worker is still alive. Finished runs are skipped so a
     control verb can never land on yesterday's directory."""
     for base in _run_dirs():
-        state = base / "STATE.json"
-        if not state.exists():
+        data = read_state(base)
+        if data is None or data.get("finished"):
             continue
-        try:
-            data = json.loads(state.read_text())
-        except json.JSONDecodeError:
-            continue
-        if data.get("finished"):
-            continue
-        if _alive(data.get("pid", -1)):
+        if pid_alive(data.get("pid")):
             return base
     return None
 
@@ -80,16 +65,54 @@ def _paused_runs() -> list[tuple[Path, dict]]:
     batch."""
     out = []
     for base in _run_dirs():
-        state = base / "STATE.json"
-        if not state.exists():
-            continue
-        try:
-            data = json.loads(state.read_text())
-        except json.JSONDecodeError:
-            continue
-        if data.get("paused") and not data.get("finished"):
+        data = read_state(base)
+        if data and data.get("paused") and not data.get("finished"):
             out.append((base, data))
     return out
+
+
+def _worker_argv(
+    base: Path, arms: list[str], *, mission: str, wall: str, extra: list[str] = ()
+) -> list[str]:
+    """The detached worker's command line: `ouroboros.py tier run --_worker`
+    over ``arms`` in ``base``, then ``extra`` flags."""
+    return [
+        sys.executable,
+        "ouroboros.py",
+        "tier",
+        "run",
+        "--_worker",
+        "--models",
+        ",".join(arms),
+        "--base",
+        str(base),
+        "--mission",
+        mission,
+        "--wall",
+        wall,
+        *extra,
+    ]
+
+
+def _spawn_worker(cmd: list[str], base: Path, mode: str) -> subprocess.Popen:
+    """Start the worker in its own session (it outlives this shell), its
+    output to the run's driver.log (``mode`` "w" for a new run, "a" to
+    continue one)."""
+    with open(base / "driver.log", mode) as fh:
+        return subprocess.Popen(
+            cmd,
+            cwd=repo_root(),
+            stdout=fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+
+def _contemplator_flags(cycles, wall) -> list[str]:
+    """The per-run contemplator overrides as worker flags (none when unset)."""
+    return (["--contemplator-cycles", str(cycles)] if cycles else []) + (
+        ["--contemplator-wall", str(wall)] if wall else []
+    )
 
 
 def cmd_tier(args) -> None:
@@ -120,13 +143,11 @@ def _list() -> None:
     active = _active_run()
     print(f"{'run':<28}{'state':<12}{'detail'}")
     for base in dirs[:15]:
-        state = base / "STATE.json"
-        if not state.exists():
+        if not (base / STATE_FILE).exists():
             print(f"{base.name:<28}{'legacy':<12}(pre-STATE.json; shell runner)")
             continue
-        try:
-            data = json.loads(state.read_text())
-        except json.JSONDecodeError:
+        data = read_state(base)
+        if data is None:
             print(f"{base.name:<28}{'corrupt':<12}STATE.json unreadable")
             continue
         if base == active:
@@ -174,49 +195,45 @@ def _resume(args) -> None:
 
     # Continue INTO THE SAME run directory: one batch, one record, so the
     # manifest and logs stay contiguous across the interruption.
-    with open(base / "driver.log", "a") as fh:
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                "ouroboros.py",
-                "tier",
-                "run",
-                "--_worker",
-                "--models",
-                ",".join(queue),
-                "--base",
-                str(base),
-                "--mission",
-                data.get("mission", "game_challenge_tier"),
-                "--wall",
-                data.get("wall", "2h"),
-                "--top-phase",
-                getattr(args, "top_phase", None) or "quality",
-                "--budget-h",
-                str(getattr(args, "budget_h", None) or 11.0),
-            ]
-            + (
-                ["--contemplator-cycles", str(data["contemplator_cycles"])]
-                if data.get("contemplator_cycles")
-                else []
-            )
-            + (
-                ["--contemplator-wall", str(data["contemplator_wall"])]
-                if data.get("contemplator_wall")
-                else []
-            )
-            + [
-                "--resume-consumed-s",
-                str(arm["consumed_s"]),
-                "--resume-prior-elapsed-s",
-                str(arm.get("prior_elapsed_s", 0.0) or 0.0),
-            ],
-            cwd=Path(__file__).resolve().parents[2],
-            stdout=fh,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    cmd = _worker_argv(
+        base,
+        queue,
+        mission=data.get("mission", "game_challenge_tier"),
+        wall=data.get("wall", "2h"),
+        extra=[
+            "--top-phase",
+            getattr(args, "top_phase", None) or "quality",
+            "--budget-h",
+            str(getattr(args, "budget_h", None) or 11.0),
+            *_contemplator_flags(
+                data.get("contemplator_cycles"), data.get("contemplator_wall")
+            ),
+            "--resume-consumed-s",
+            str(arm["consumed_s"]),
+            "--resume-prior-elapsed-s",
+            str(arm.get("prior_elapsed_s", 0.0) or 0.0),
+        ],
+    )
+    proc = _spawn_worker(cmd, base, "a")
     print(f"\nresumed (pid {proc.pid}, detached) — ouroboros.py tier status")
+
+
+def _tier_run(
+    args, arms: list[str], base: Path, resume: Optional[dict] = None
+) -> TierRun:
+    """The TierRun a `tier run` invocation describes."""
+    return TierRun(
+        arms=arms,
+        mission=args.mission,
+        wall=args.wall,
+        top_phase=args.top_phase,
+        budget_h=args.budget_h,
+        leave_server_up=args.leave_server_up,
+        contemplator_cycles=getattr(args, "contemplator_cycles", None),
+        contemplator_wall=getattr(args, "contemplator_wall", None),
+        base=base,
+        resume_from=resume,
+    )
 
 
 def _run(args) -> None:
@@ -250,7 +267,6 @@ def _run(args) -> None:
             # keyed by config name, the same as when it started.
             resume = {
                 "config": arms[0],
-                "work": str(Path("/tmp/tier") / arms[0]),
                 "consumed_s": consumed,
                 "prior_elapsed_s": float(
                     getattr(args, "resume_prior_elapsed_s", 0.0) or 0.0
@@ -276,24 +292,11 @@ def _run(args) -> None:
             )
             resume = {
                 "config": label,
-                "work": str(Path("/tmp/tier") / label),
                 "consumed_s": 0.0,
                 "prior_elapsed_s": float(prior.get("minutes", 0) or 0) * 60.0,
                 "mission_id": tier_runner.snapshot_mission_id(base_dir, label),
             }
-        run = TierRun(
-            arms=arms,
-            mission=args.mission,
-            wall=args.wall,
-            top_phase=args.top_phase,
-            budget_h=args.budget_h,
-            leave_server_up=args.leave_server_up,
-            contemplator_cycles=getattr(args, "contemplator_cycles", None),
-            contemplator_wall=getattr(args, "contemplator_wall", None),
-            base=Path(args.base),
-            resume_from=resume,
-        )
-        raise SystemExit(run.execute())
+        raise SystemExit(_tier_run(args, arms, Path(args.base), resume).execute())
 
     if (existing := _active_run()) is not None:
         print(f"a tier batch is already running: {existing}")
@@ -303,57 +306,26 @@ def _run(args) -> None:
     base = RUNS / f"tier_{time.strftime('%Y%m%d-%H%M%S')}"
     base.mkdir(parents=True, exist_ok=True)
     if args.foreground:
-        run = TierRun(
-            arms=arms,
-            mission=args.mission,
-            wall=args.wall,
-            top_phase=args.top_phase,
-            budget_h=args.budget_h,
-            leave_server_up=args.leave_server_up,
-            contemplator_cycles=getattr(args, "contemplator_cycles", None),
-            contemplator_wall=getattr(args, "contemplator_wall", None),
-            base=base,
-        )
-        raise SystemExit(run.execute())
+        raise SystemExit(_tier_run(args, arms, base).execute())
 
-    driver = base / "driver.log"
-    with open(driver, "w") as fh:
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                "ouroboros.py",
-                "tier",
-                "run",
-                "--_worker",
-                "--models",
-                ",".join(arms),
-                "--base",
-                str(base),
-                "--mission",
-                args.mission,
-                "--wall",
-                args.wall,
-                "--top-phase",
-                args.top_phase,
-                "--budget-h",
-                str(args.budget_h),
-            ]
-            + (
-                ["--contemplator-cycles", str(args.contemplator_cycles)]
-                if getattr(args, "contemplator_cycles", None)
-                else []
-            )
-            + (
-                ["--contemplator-wall", str(args.contemplator_wall)]
-                if getattr(args, "contemplator_wall", None)
-                else []
-            )
-            + (["--leave-server-up"] if args.leave_server_up else []),
-            cwd=Path(__file__).resolve().parents[2],
-            stdout=fh,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    cmd = _worker_argv(
+        base,
+        arms,
+        mission=args.mission,
+        wall=args.wall,
+        extra=[
+            "--top-phase",
+            args.top_phase,
+            "--budget-h",
+            str(args.budget_h),
+            *_contemplator_flags(
+                getattr(args, "contemplator_cycles", None),
+                getattr(args, "contemplator_wall", None),
+            ),
+            *(["--leave-server-up"] if args.leave_server_up else []),
+        ],
+    )
+    proc = _spawn_worker(cmd, base, "w")
 
     print(f"tier batch started (pid {proc.pid}, detached)")
     print(f"  arms   : {len(arms)} — {', '.join(arms)}")
@@ -413,11 +385,8 @@ def _resolve_extend_run(args) -> Optional[Path]:
             return None
         return base
     for base in _run_dirs():
-        try:
-            data = json.loads((base / "STATE.json").read_text())
-        except Exception:  # noqa: BLE001
-            continue
-        if not data.get("finished"):
+        data = read_state(base)
+        if data is None or not data.get("finished"):
             continue
         if any(c["verdict"] == "eligible" for c in tier_runner.extend_candidates(base)):
             print(f"(newest finished run with an extendable arm: {base.name})")
@@ -473,9 +442,8 @@ def _extend(args) -> None:
     if base is None:
         raise SystemExit(1)
 
-    try:
-        state = json.loads((base / "STATE.json").read_text())
-    except Exception:  # noqa: BLE001
+    state = read_state(base)
+    if state is None:
         print(f"{base.name}: STATE.json unreadable")
         raise SystemExit(1)
     if not state.get("finished"):
@@ -537,29 +505,16 @@ def _extend(args) -> None:
     print(f"  prior  : {cand['minutes']}min (carried into the record; wall is fresh)")
     print(f"  stages : {target}")
 
-    cmd = [
-        sys.executable,
-        "ouroboros.py",
-        "tier",
-        "run",
-        "--_worker",
-        "--_extend",
-        "--models",
-        cand["arm"],
-        "--base",
-        str(base),
-        "--mission",
-        state.get("mission", "game_challenge_tier"),
-        "--wall",
-        state.get("wall", "2h"),
-    ]
-    root = Path(__file__).resolve().parents[2]
+    cmd = _worker_argv(
+        base,
+        [cand["arm"]],
+        mission=state.get("mission", "game_challenge_tier"),
+        wall=state.get("wall", "2h"),
+        extra=["--_extend"],
+    )
     if getattr(args, "foreground", False):
-        raise SystemExit(subprocess.run(cmd, cwd=root).returncode)
-    with open(base / "driver.log", "a") as fh:
-        proc = subprocess.Popen(
-            cmd, cwd=root, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True
-        )
+        raise SystemExit(subprocess.run(cmd, cwd=repo_root()).returncode)
+    proc = _spawn_worker(cmd, base, "a")
     print(f"\nextending (pid {proc.pid}, detached) — ouroboros.py tier status")
 
 

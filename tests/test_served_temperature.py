@@ -28,11 +28,6 @@ from agent.history.replay import _config
 from agent.history.store import HistoryStore
 from agent.trace import InferenceCall, build_inference_call, step_context
 
-_OLD_SERVER = (
-    "GraphQL errors: Cannot query field 'temperature' on type 'CompletionResponse'."
-)
-
-
 # ── the client reads and asks for it ─────────────────────────────────
 
 
@@ -83,81 +78,6 @@ async def test_a_completion_asks_for_it_and_records_what_it_sent():
     assert "temperature" in bodies[0]["query"]
     assert result.temperature == 0.7
     assert result.temperature_sent == pytest.approx(0.07)
-
-
-def _old_server(bodies: list[str], *, knows_turn_fields: bool = True):
-    async def fake(client, body, **kw):
-        bodies.append(body["query"])
-        if "        temperature" in body["query"]:
-            return InferenceResult(text="", tokens_generated=0, error=_OLD_SERVER)
-        if not knows_turn_fields and "sessionTurnId" in body["query"]:
-            return InferenceResult(
-                text="",
-                tokens_generated=0,
-                error="GraphQL errors: Cannot query field 'sessionTurnId' on type",
-            )
-        return InferenceResult(text="ok", tokens_generated=1)
-
-    return fake
-
-
-async def _no_client():
-    return object()
-
-
-@pytest.mark.asyncio
-async def test_an_older_server_is_asked_once_then_never_again():
-    eff = InferenceEffect(endpoint="http://unused")
-    bodies: list[str] = []
-    eff._request_with_health_watchdog = _old_server(bodies)
-    eff._get_client = _no_client
-    assert (await eff.run_inference("a")).text == "ok"
-    assert (await eff.run_inference("b")).text == "ok"
-    assert eff._temperature_field_supported is False
-    assert ["        temperature" in q for q in bodies] == [True, False, False]
-
-
-@pytest.mark.asyncio
-async def test_a_session_drops_only_the_field_the_server_lacks():
-    """A server that knows turn ids but not temperature (the one serving the
-    09-24 run) must keep turn ids — rewind depends on them."""
-    eff = InferenceEffect(endpoint="http://unused")
-    bodies: list[str] = []
-    eff._request_with_health_watchdog = _old_server(bodies)
-    eff._get_client = _no_client
-    assert (await eff.session_turn("s1", "p")).text == "ok"
-    assert eff._temperature_field_supported is False
-    assert eff._session_turn_fields_supported is not False
-    assert "sessionTurnId" in bodies[-1] and "        temperature" not in bodies[-1]
-
-
-@pytest.mark.asyncio
-async def test_a_server_lacking_both_loses_both_in_one_retry():
-    eff = InferenceEffect(endpoint="http://unused")
-    bodies: list[str] = []
-
-    async def fake(client, body, **kw):
-        bodies.append(body["query"])
-        missing = [
-            f for f in ("sessionTurnId", "        temperature") if f in body["query"]
-        ]
-        if missing:
-            return InferenceResult(
-                text="",
-                tokens_generated=0,
-                error="GraphQL errors: "
-                + " ".join(
-                    f"Cannot query field '{m.strip()}' on type" for m in missing
-                ),
-            )
-        return InferenceResult(text="ok", tokens_generated=1)
-
-    eff._request_with_health_watchdog = fake
-    eff._get_client = _no_client
-    assert (await eff.session_turn("s1", "p")).text == "ok"
-    assert len(bodies) == 2
-    assert eff._temperature_field_supported is False
-    assert eff._session_turn_fields_supported is False
 
 
 # ── the row records it ───────────────────────────────────────────────

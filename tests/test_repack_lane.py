@@ -261,25 +261,6 @@ async def test_a_transport_fault_ends_the_round_and_the_paper_stays_eligible(
     assert (await read_databank(fx))["p"]["pack_status"] == "needs_repack"
 
 
-def test_lanes_exist_only_when_routed_and_asked_for(monkeypatch):
-    from agent.scheduler import worker_pool as wp
-
-    monkeypatch.setenv("OUROBOROS_REMOTE_REPACK_LANES", "1")
-    assert wp._repack_lanes({}) == []
-    assert wp._repack_lanes(None) == []
-    (lane,) = wp._repack_lanes(_route())
-    assert (lane.name, lane.flow, lane.resource, lane.domain) == (
-        "repack_r1",
-        "repack_drain",
-        "remote_repack_seat",
-        "repack_remote",
-    )
-    assert lane.est_kv == 0 and lane.seats == 0
-    assert "repack_r1" in [x.name for x in wp._all_scraper_lanes(_route())]
-    monkeypatch.setenv("OUROBOROS_REMOTE_REPACK_LANES", "0")
-    assert wp._repack_lanes(_route()) == []
-
-
 @pytest.mark.asyncio
 async def test_a_decline_outlives_the_process_until_the_doc_changes():
     """Each restart used to re-run every declined paper first (~2.5 h a time)."""

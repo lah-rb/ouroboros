@@ -1170,7 +1170,6 @@ async def action_pdf_extract_sweep_next(step_input: StepInput) -> StepOutput:
 
     needs_reextract records (one prior below-threshold attempt) take
     priority over fresh ones. Empty worklist completes the corpus goal.
-    Mirrors catalog_sweep_next.
     """
 
     effects = step_input.effects

@@ -16,14 +16,12 @@ themselves: each validates its own splice before writing.
 from __future__ import annotations
 
 import configparser
-import json
 import logging
 import os
 import re
 import tomllib
 from typing import Any
 
-import yaml
 
 from agent.markdown_fence import parse_file_blocks
 from agent.models import StepInput, StepOutput
@@ -46,20 +44,18 @@ logger = logging.getLogger(__name__)
 def _parse_config(path: str, content: str) -> str | None:
     """Parse `content` per the file's format. Returns an error string, or
     None when it parses / the format isn't one we validate."""
+    from agent.data_trace import DATA_EXTS, parse_data
+
     name = os.path.basename(path).lower()
     ext = name.rsplit(".", 1)[-1] if "." in name else ""
-    try:
-        if ext == "toml":
-            tomllib.loads(content)
-        elif ext == "json":
-            json.loads(content)
-        elif ext in ("yaml", "yml"):
-            yaml.safe_load(content)
-        elif ext == "ini" or name == "setup.cfg":
+    if ext in DATA_EXTS:
+        return parse_data(ext, content)[1] or None
+    if ext == "ini" or name == "setup.cfg":
+        try:
             configparser.ConfigParser().read_string(content)
-        return None
-    except Exception as e:
-        return f"{type(e).__name__}: {e}"
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
+    return None
 
 
 # One prefix, applied once. Callers that want to name the file themselves must

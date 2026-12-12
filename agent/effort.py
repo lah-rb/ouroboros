@@ -21,16 +21,8 @@ format's business, never the caller's):
 
 ``LEGACY_NAMES`` mirrors the ONE fixed table LLMVP parses its deprecated
 ``reasoning`` names through (Ouroboros imports nothing from LLMVP, so the
-table is restated here, not shared). It serves two directions:
-
-* names -> effort: a history row or a caller that still carries a name;
-* effort -> name: an LLMVP that predates ``effort`` (the Mac runs its own
-  checkout, a fleet server may not be restarted yet) still takes the old
-  ``reasoning`` name, and the agent derives it from the effort by this same
-  table (``legacy_reasoning_name``) instead of guessing a model's vocabulary.
-  On the VISION path "none" is never sent (``legacy_vision_reasoning_name``):
-  an old server's absent effort is its no-thinking shape, and any name opens
-  thinking there.
+table is restated here, not shared): a history row or a caller that still
+carries a name is read as the effort the name stands for.
 
 Standard library only.
 """
@@ -44,9 +36,7 @@ EFFORT_MIN = 0
 EFFORT_MAX = 100
 
 #: LLMVP's fixed table for the deprecated ``reasoning`` names (DESIGN.md, LLMVP
-#: API). ``max`` parses to 100 but is never SENT: an LLMVP old enough to need a
-#: name ranks only none < low < medium < high < xhigh, and an unranked name
-#: falls to its membership test, which closes every thinking gate.
+#: API).
 LEGACY_NAMES: dict[str, int] = {
     "none": 0,
     "low": 10,
@@ -55,15 +45,6 @@ LEGACY_NAMES: dict[str, int] = {
     "xhigh": 100,
     "max": 100,
 }
-
-# The names an old server can rank, lowest first (no "max", see above).
-_SENDABLE_NAMES: tuple[tuple[str, int], ...] = (
-    ("none", 0),
-    ("low", 10),
-    ("medium", 50),
-    ("high", 75),
-    ("xhigh", 100),
-)
 
 
 def coerce_effort(value: Any) -> int | None:
@@ -104,44 +85,6 @@ def coerce_effort(value: Any) -> int | None:
             f"effort must lie on the line {EFFORT_MIN}-{EFFORT_MAX}, got {effort}"
         )
     return effort
-
-
-def legacy_reasoning_name(effort: int) -> str:
-    """The deprecated ``reasoning`` name for ``effort``, for an LLMVP that
-    predates the ``effort`` field.
-
-    The nearest name of the fixed table by |effort - value|; ties go to the
-    HIGHER name, the same tie rule the new LLMVP applies to a family's points
-    (the caller asked for at least that much). Every value the flows use
-    today maps back to the name it replaced: 10 low, 50 medium, 75 high,
-    100 xhigh, 0 none.
-    """
-    effort = coerce_effort(effort)
-    if effort is None:
-        raise ValueError("legacy_reasoning_name needs an effort, got None")
-    best_name, best_at = _SENDABLE_NAMES[0]
-    for name, at in _SENDABLE_NAMES[1:]:
-        if abs(effort - at) <= abs(effort - best_at):
-            best_name, best_at = name, at
-    return best_name
-
-
-def legacy_vision_reasoning_name(effort: int) -> str | None:
-    """The deprecated ``reasoning`` name for a VISION request to an LLMVP that
-    predates ``effort``, or None: send NO reasoning field at all.
-
-    THE OLD-SERVER TRAP (2026-12-04, D1). On an old server's vision path ANY
-    name -- "none" included -- counts as "an effort was asked for": it renders
-    the family's reasoning head and stops forcing muse's content channel, so
-    muse thinks at its lowest level (low) inside a figure or OCR budget. That
-    server's ABSENT effort is its no-thinking shape (the content channel
-    forced, a gate family's cheapest point). So every effort that maps to
-    "none" (0-4) goes out as nothing; the others map as on text. The new
-    LLMVP needs no such care: it takes ``effort`` 0 and forces the channel
-    itself.
-    """
-    name = legacy_reasoning_name(effort)
-    return None if name == "none" else name
 
 
 def reasoning_off() -> bool:

@@ -297,7 +297,7 @@ async def test_a_model_changed_outside_the_pool_is_adopted_or_idles_its_host():
 def test_the_cli_queues_a_valid_change_and_refuses_an_invalid_one(tmp_path, capsys):
     import argparse
 
-    from ouroboros import cmd_mission_fleet
+    from agent.scheduler.fleet_cli import cmd_mission_fleet
 
     from agent.persistence.manager import PersistenceManager
     from agent.persistence.models import MissionConfig, MissionState
@@ -381,9 +381,9 @@ def test_provenance_names_the_fleets_local_model():
 
 
 def test_a_fleet_mode_start_injects_no_lane_disables(monkeypatch, tmp_path):
-    """Lanes are the fleet's (and the balancer's) to decide: STANDING_OFF and a
-    profile's OUROBOROS_DISABLE_LANES silently vetoed local translate and box
-    OCR (2026-10-08). Only the operator's own shell value passes through."""
+    """Lanes are the fleet's (and the balancer's) to decide: a start's own
+    disables silently vetoed local translate and box OCR (2026-10-08). Only the
+    operator's own shell value passes through."""
     import subprocess
 
     import tools.transition_3060 as T
@@ -396,7 +396,6 @@ def test_a_fleet_mode_start_injects_no_lane_disables(monkeypatch, tmp_path):
 
     monkeypatch.setattr(subprocess, "Popen", _Popen)
     monkeypatch.setattr(T, "mission", lambda *a: "")
-    monkeypatch.setattr(T, "mac_role_env", lambda: {})
     monkeypatch.setattr(T, "log", lambda msg: None)
     monkeypatch.setattr(T.os.path, "expanduser", lambda p: str(tmp_path / "run.log"))
     monkeypatch.delenv("OUROBOROS_DISABLE_LANES", raising=False)
@@ -406,7 +405,3 @@ def test_a_fleet_mode_start_injects_no_lane_disables(monkeypatch, tmp_path):
     monkeypatch.setenv("OUROBOROS_DISABLE_LANES", "curate5")
     T.start_mission("repack")
     assert seen["env"]["OUROBOROS_DISABLE_LANES"] == "curate5", "the emergency switch"
-    monkeypatch.delenv("OUROBOROS_DISABLE_LANES")
-    monkeypatch.setattr(T, "fleet_mode", lambda: False)
-    T.start_mission("repack")
-    assert "translate" in seen["env"]["OUROBOROS_DISABLE_LANES"].split(","), "legacy"

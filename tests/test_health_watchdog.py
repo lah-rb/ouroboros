@@ -221,11 +221,9 @@ async def test_a_failing_health_poll_never_kills_the_request():
 
 
 @pytest.mark.asyncio
-async def test_empty_health_downgrades_the_query_once_then_keeps_polling():
-    """An older server rejects expectedEvalSeconds, which surfaces as empty
-    data. The watchdog must fall back to the legacy query rather than poll a
-    dead one for the whole run — a silent no-op watchdog is an unbounded
-    request."""
+async def test_empty_health_keeps_the_watchdog_polling():
+    """An empty health payload is no verdict: the watchdog keeps polling — a
+    silent no-op watchdog is an unbounded request."""
     fx = _effects([{}, {}, _gen(tokensGenerated=5)])
     await _run_watchdog(fx, timeout=0.5)
     assert fx.polls >= 2, "watchdog stopped polling after an empty health payload"

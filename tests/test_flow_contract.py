@@ -350,14 +350,7 @@ def test_lint_maps_every_registered_action_to_its_function():
 
 # Registered actions that no flow step names, each kept on purpose, with why.
 # Empty means every registration is reached from a flow.
-_RETIRED_SCRAPER = (
-    "left by the scraper v1/v2 retirement; un-register in the hand-over sweep"
-)
-_UNUSED_REGISTRATIONS_ALLOWED: dict[str, str] = {
-    "catalog_sweep_next": _RETIRED_SCRAPER,
-    "check_drain_backlog": _RETIRED_SCRAPER,
-    "discovery_sweep_next": _RETIRED_SCRAPER,
-}
+_UNUSED_REGISTRATIONS_ALLOWED: dict[str, str] = {}
 
 
 def _step_action_sites() -> dict[str, list[str]]:

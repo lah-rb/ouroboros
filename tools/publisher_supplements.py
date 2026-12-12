@@ -39,11 +39,14 @@ import time
 from urllib.parse import urljoin, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
 
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) Ouroboros-corpus-builder/1.0 "
     "(academic corpus; polite, low rate)"
 )
+#: <corpus>/supplements/<paper_key>/: every supplement tool's files
+#: (pmc_acquire, supplement_records read and write the same layout).
 SUPP_DIR = "supplements"
 HOST_DELAY_S = 1.5
 MAX_LINKS_PER_PAPER = 4
@@ -141,9 +144,16 @@ def elsevier_urls(page_url: str, html: str) -> list[str]:
     ]
 
 
+def safe_file_name(base: str, fallback: str = "") -> str:
+    """A file name kept to letters, digits and ._- (at most 120 characters), or
+    `fallback` when nothing is left: the supplement tools' on-disk names under
+    SUPP_DIR (pmc_acquire, supplement_records)."""
+    return re.sub(r"[^A-Za-z0-9._-]", "_", base)[:120] or fallback
+
+
 def safe_name(url: str) -> str:
-    name = urlparse(url).path.rsplit("/", 1)[-1] or "supplement"
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:120]
+    """A supplement URL's file name."""
+    return safe_file_name(urlparse(url).path.rsplit("/", 1)[-1], "supplement")
 
 
 class Hosts:
@@ -227,9 +237,7 @@ async def fetch_for(
 
 async def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--working-dir", default=os.path.expanduser("~/corpora/ouroboros-spectra")
-    )
+    ap.add_argument("--working-dir", default=str(DEFAULT_CORPUS))
     ap.add_argument(
         "--publishers", default="all", help="comma list, or 'all' for the reachable set"
     )
@@ -239,7 +247,7 @@ async def main() -> int:
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
     from agent.effects.local import LocalEffects
 
     base = os.path.realpath(os.path.expanduser(args.working_dir))

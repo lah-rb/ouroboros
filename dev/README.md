@@ -102,6 +102,18 @@ at `48e9cafb`).
 - `set_ocr_domain.py` — point the mission's ocr lane at another fleet by setting `llmvp_domains["ocr"]` in `.agent/mission.json` (stopped mission only, backup, dry-run default). Preflights the target fleet's registry and REFUSES unless the named paddle is hot/active — a lane pointed at a cold model fails every round at the tool's own preflight. `--remove` returns the lane to local paddle.
 - `ingest_reading_list.py` — hand-ingest of the operator's foundational reading lists (`~/Downloads/ResearchDocs` + a second sweep for FTIR/EDS/XPS, 2026-09-06). `--stage pdfs` books already-fetched PDFs as `status=acquired` + `access_status=oa_pdf` (all `_extraction_pending` needs); `--stage pending` books the ones no sanctioned location would serve as candidates with the location recorded AND burnt in `oa_attempted`, routing them to the recovery lane instead of a proven wall, and re-arms records wrongly parked at `access_status="closed"` (which **no stage ever re-works**). Every row carries **`binder: true`** unless marked otherwise — that flag is the BINDER SET: `rock_olmo/emit.py` relabels a flagged paper's pack prose and markdown to `binder_text`/`binder_markdown` (weight 4, same as the reference datasets; `emit_corpus(..., binder_weight=N)` overrides per call). Title keys are the first 80 title characters, so two reports with a shared title stem (the Lyon NASA pair) need the report number FIRST. Dry-run default; appends in ONE atomic O_APPEND write because the mission's append lock is in-process only.
 - `repair_econ.py` — regenerate-vs-diagnose economics from production notes.
+- **Host one-offs retired 2026-12-11** (git history keeps them; last present at `ca339719`):
+  `tools/backfill_biblio.py` (08-14, page-extent / licence backfill from OpenAlex; the acquisition flow's
+  `enrich_paper_metadata` does it for every paper), `tools/pdf_extract/ocr_loop_repair.py` +
+  `tools/ocr_loop_repair_book.py` (09-18 to 10-16, Paddle re-OCR of looped pages and its booking; superseded by
+  the OCR-loop stage, `agent/ocr_loops.py` + `tools/ocr_loop_fallback.py`; their backups under
+  `databank/_loop_repair/` and `_injection_repair/` are still read by `tools/translation_rebank.py`),
+  `tools/seed_papers.py` (08-29, the foundations seeding), `tools/monograph_discovery.py` (08-21, the IA / USGS
+  monograph shelf), `tools/doi_header_check.py` (09-11, a read-only mis-serve audit; `agent/identity.py` owns
+  identity) and `tools/oa_triage.py --ingest` (08-13; hand-fetched files are booked by
+  `tools/manual_intake.py ingest`). `tools/ingest_local_pdf.py` (09-16, one hand-supplied PDF booked from its
+  metadata) folded into `tools/manual_intake.py ingest --title ...` the same day, so every hand-supplied file
+  goes through the identity matcher.
 
 - **Corpus repair records (October 2026), their tools now in the host (2026-12-10):**
   `ocr_loop_arbiter/` (37 of 40 quarantined documents restored, 14 of 14 near-miss rejections released) →
@@ -109,7 +121,7 @@ at `48e9cafb`).
   `tools/ocr_loop_fallback.py denial-check`; `cjk_injection_scan/` (78 documents with invented CJK) →
   `tools/cjk_injection.py scan | verify | vision | mark`; `translation_gaps/` (20 of 21 gap chunks banked) →
   `tools/translation_rebank.py fill-gaps`. Each directory keeps its README and result files. These tools
-  call paid models even without `--apply` (it only gates the databank write).
+  call paid models only with `--spend` (2026-12-11; `--apply` gates the databank write).
 
 ## Adaptive-reasoning provenance (the learned router: demoted 2026-07-25, RETIRED 2026-12-10)
 

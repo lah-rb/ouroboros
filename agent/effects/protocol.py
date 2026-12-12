@@ -175,7 +175,7 @@ class InferenceResult:
     # degenerate most (laguna-s-2.1-apex traced 2,883 for a run whose single
     # capture held 45,056). Recovered from the server's error message.
     #
-    # None = NOT REPORTED (older server), never 0. "We did not measure" and
+    # None = NOT REPORTED, never 0. "We did not measure" and
     # "nothing was generated" are the two readings this exists to keep apart.
     degenerate_tokens: int | None = None
     # The correlation id the client minted for this request ("ouro-<hex>").
@@ -185,12 +185,12 @@ class InferenceResult:
     # and salvage completed FILE blocks out of an aborted mega-turn
     # (bartowski laguna 2026-08-02: all 8 files complete in the first 42%
     # of a 45k-token orbit, discarded whole). Empty = no id was minted
-    # (remote passthrough or older path).
+    # (a vision call).
     request_id: str = ""
     # Session turns only. The server's id for this turn — what
     # rewind_inference_session_turn takes back — and whether the turn entered
     # the session's context (False: it produced no answer and the server rolled
-    # it out at commit). None = not a session turn, or an older server.
+    # it out at commit). None = not a session turn.
     session_turn_id: int | None = None
     turn_committed: bool = True
     # Why generation stopped, as the server saw it ("length" = the budget or
@@ -198,61 +198,18 @@ class InferenceResult:
     end_reason: str = ""
     # The sampling temperature LLMVP ACTUALLY used, after its per-model floor,
     # session-depth floor and degenerate-retry recipe. LLMVP owns the model's
-    # parameters; the client only requests one. None = not reported (an
-    # older server, a remote provider, or a failed call).
+    # parameters; the client only requests one. None = not reported (a
+    # remote provider, or a failed call).
     temperature: float | None = None
     # What this client asked for — the resolved number it sent (a "t*0.1"
     # spec resolved against the client's base). None = no temperature sent.
     temperature_sent: float | None = None
 
 
-# ── Terminal output limits ────────────────────────────────────────────
-#
-# Single authoritative constant for terminal output truncation.
-# When output exceeds this limit, it is truncated to preserve the
-# first and last portions (head + tail), since errors typically
-# appear at the top (import failures, syntax errors) or the bottom
-# (stack traces, exit messages) of command output.
-#
-# The split is 60% head / 40% tail — the head usually contains the
-# command echo and initial output, while the tail captures the final
-# error or exit status.
-
-TERMINAL_OUTPUT_MAX_CHARS = 8000
-"""Maximum characters to retain from a single terminal command's output.
-
-When output exceeds this limit, it is split into head (first 60%) and
-tail (last 40%), with a marker indicating how many characters were
-omitted. This preserves:
-  - Import errors, warnings, and banners at the top
-  - Stack traces, exit codes, and final status at the bottom
-"""
-
-
-def truncate_terminal_output(
-    output: str, limit: int = TERMINAL_OUTPUT_MAX_CHARS
-) -> str:
-    """Truncate terminal output preserving head and tail.
-
-    Args:
-        output: Raw terminal output string.
-        limit: Maximum total characters to retain.
-
-    Returns:
-        Original output if under limit, otherwise head + marker + tail.
-    """
-    if len(output) <= limit:
-        return output
-
-    head_size = int(limit * 0.6)
-    tail_size = limit - head_size
-    omitted = len(output) - head_size - tail_size
-
-    return (
-        output[:head_size]
-        + f"\n\n... [{omitted} chars omitted] ...\n\n"
-        + output[-tail_size:]
-    )
+def command_output(res: Any) -> str:
+    """A command result's stdout then stderr, as one text ("" for a missing
+    or None stream)."""
+    return (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
 
 
 @dataclass
@@ -466,11 +423,10 @@ class Effects(Protocol):
 
     async def inference_pool_health(self, domain: str = "") -> dict:
         """Pool-sizing facts from the inference server's health endpoint
-        (kvPoolTokens, decodeMode, poolSize) -- `domain`'s server, default
-        the mission's.
+        (kvPoolTokens, poolSize) -- `domain`'s server, default the mission's.
 
-        Returns {} when the server is unreachable or predates the fields —
-        callers (the swarm pool-fit gate) fall back to their static budget.
+        Returns {} when the server is unreachable or will not say — callers
+        (the swarm pool-fit gate) fall back to their static budget.
         """
         ...
 
@@ -479,8 +435,6 @@ class Effects(Protocol):
     async def start_inference_session(
         self,
         config: dict | None = None,
-        static_prefix: str | None = None,
-        flow_key: str | None = None,
         from_snapshot: str | None = None,
         domain: str = "",
     ) -> str:
@@ -490,9 +444,6 @@ class Effects(Protocol):
 
         Args:
             config: Optional dict with 'ttl_seconds' (default 300).
-            static_prefix: Optional invariant persona head to pin for
-                cross-session reuse (with flow_key). Absent → plain session.
-            flow_key: Optional stable key naming the pinned persona head.
             from_snapshot: Optional semi-permanent snapshot key to fork
                 from (see session_snapshot) — the session starts with the
                 snapshot's full context at ~zero prefill cost.
@@ -653,8 +604,9 @@ class Effects(Protocol):
         """
         ...
 
-    async def clear_events(self) -> bool:
-        """Clear all events from the event queue.
+    async def ack_events(self, ids) -> bool:
+        """Remove the processed events (by id) from the event queue; events
+        pushed after they were read stay queued.
 
         Returns:
             True on success.

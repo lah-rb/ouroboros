@@ -31,13 +31,14 @@ Session uses ---ACT AS--- persona framing per PROMPTING_CONVENTIONS.md §7.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 from typing import Any
 
 from agent import languages
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
+from agent.formatters import has_findings
 from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
@@ -215,14 +216,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         )
 
     try:
-        # Opt this session into the resident cross-session flow-fork: the diagnose
-        # SYSTEM_PROMPT persona leads every diagnose seed, so pin it once per
-        # instance and skip re-prefilling it on every later diagnose session. Key
-        # is stable (md5 of the persona) and changes iff the persona changes.
-        _diag_key = f"diagnose:start:{hashlib.md5(SYSTEM_PROMPT.encode('utf-8')).hexdigest()[:10]}"
-        session_id = await effects.start_inference_session(
-            {"ttl_seconds": 600}, static_prefix=SYSTEM_PROMPT, flow_key=_diag_key
-        )
+        session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:
         logger.error("Failed to start diagnosis session: %s", e)
         return StepOutput(
@@ -609,7 +603,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             parts.append(test_block)
             parts.append("")
         findings = (getattr(goal, "search_findings", "") or "").strip()
-        if findings and not findings.startswith("(no relevant"):
+        if has_findings(findings):
             # The heading names WHO concluded this. "(web search)" was the
             # label for every value long after the field stopped holding web
             # hits, so an escalation built on a false brief ("each session
@@ -1330,9 +1324,7 @@ async def _refute_cited_tests(effects: Any, text: str) -> list[tuple[str, str]]:
         except Exception:  # noqa: BLE001
             logger.info("conclude: `%s` unjudged — it could not be run", target)
             continue
-        out = (
-            (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
-        ).strip()
+        out = command_output(res).strip()
         if getattr(res, "return_code", 1) == 0 and _PASSED_RE.search(out):
             refuted.append((name, f"`{name}` passes when run:\n$ {cmd}\n{out}"))
         # red, or nothing ran: the premise holds or cannot be judged

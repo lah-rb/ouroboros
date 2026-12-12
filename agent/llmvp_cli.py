@@ -62,20 +62,15 @@ def _llmvp_graphql(endpoint: str, query: str, variables: dict | None = None) -> 
     for minutes while weights load."""
     import httpx
 
+    from agent.effects.inference import _join_errors, graphql_sync
+
     try:
-        resp = httpx.post(
-            endpoint,
-            json={"query": query, "variables": variables or {}},
-            timeout=None,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        data = graphql_sync(endpoint, query, variables)
     except httpx.HTTPError as exc:
         print(f"Error: cannot reach LLMVP at {endpoint}: {exc}")
         sys.exit(1)
     if data.get("errors"):
-        msgs = "; ".join(e.get("message", str(e)) for e in data["errors"])
-        print(f"Error from LLMVP: {msgs}")
+        print(f"Error from LLMVP: {_join_errors(data['errors'])}")
         sys.exit(1)
     return data["data"]
 

@@ -1,9 +1,5 @@
-"""Mission state on Loro: round-trip fidelity, op semantics, convergence.
-
-The gate for the CRDT engine bet (2026-08-15 plan): if two forked docs
-exchanging updates don't converge to counter=sum / logs=union / valid LWW
-fields, the engine goes back behind a pure-Python apply. Everything here is
-also the contract the pilot call-site migration relies on.
+"""Mission state on Loro: round-trip fidelity and op semantics — the contract
+the call sites that save through ops rely on.
 """
 
 from __future__ import annotations
@@ -111,54 +107,6 @@ def test_unknown_goal_and_bad_counter_are_skipped(tmp_path):
     view = doc.to_mission_state()
     assert view.goals[0].status == "incomplete"
     assert view.objective == "test the doc"
-
-
-# ── convergence (the point of the engine) ─────────────────────────────
-
-
-def test_forked_docs_converge(tmp_path):
-    a = LoroMissionDoc.bootstrap(_mission(tmp_path))
-    b = LoroMissionDoc.from_snapshot(a.export_snapshot())
-    va, vb = a.version, b.version
-
-    a.apply(
-        [
-            CounterIncOp(field="cycles_consumed", n=5),
-            NoteAppendOp(entry=NoteRecord(content="from-a").model_dump()),
-            GoalStatusOp(goal_id="g1", status="complete"),
-        ]
-    )
-    b.apply(
-        [
-            CounterIncOp(field="cycles_consumed", n=2),
-            NoteAppendOp(entry=NoteRecord(content="from-b").model_dump()),
-        ]
-    )
-
-    b.import_updates(a.export_updates(since=vb))
-    a.import_updates(b.export_updates(since=va))
-
-    sa, sb = a.to_mission_state(), b.to_mission_state()
-    assert sa.model_dump(mode="json") == sb.model_dump(mode="json")
-    assert sa.cycles_consumed == 7 + 5 + 2
-    assert {n.content for n in sa.notes} == {"n1", "from-a", "from-b"}
-    assert sa.goals[0].status == "complete"
-    assert a.peer_id != b.peer_id
-
-
-def test_concurrent_same_field_is_deterministic_lww(tmp_path):
-    """Concurrent writes to ONE field don't merge — they pick one winner,
-    identically on both replicas. Corruption-free, ownership still matters."""
-    a = LoroMissionDoc.bootstrap(_mission(tmp_path))
-    b = LoroMissionDoc.from_snapshot(a.export_snapshot())
-    va, vb = a.version, b.version
-    a.apply([FieldSetOp(key="pending_directive", value="from-a")])
-    b.apply([FieldSetOp(key="pending_directive", value="from-b")])
-    b.import_updates(a.export_updates(since=vb))
-    a.import_updates(b.export_updates(since=va))
-    sa, sb = a.to_mission_state(), b.to_mission_state()
-    assert sa.pending_directive == sb.pending_directive
-    assert sa.pending_directive in ("from-a", "from-b")
 
 
 # ── manager integration ───────────────────────────────────────────────

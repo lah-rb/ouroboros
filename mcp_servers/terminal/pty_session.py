@@ -973,10 +973,6 @@ class PTYSessionManager:
             return False
         return fg != session.shell_pgid
 
-    def list_sessions(self) -> list[str]:
-        """Return IDs of all active sessions."""
-        return list(self._sessions.keys())
-
     @staticmethod
     def _render_screen(session: SessionInfo) -> str:
         """Render a session's pyte screen to text (trailing blanks trimmed).
@@ -996,17 +992,6 @@ class PTYSessionManager:
         while lines and not lines[-1]:
             lines.pop()
         return "\n".join(lines)
-
-    def read_screen(self, session_id: str) -> str:
-        """Return the current cursor-resolved screen (pyte) as text.
-
-        "What the terminal shows right now" — \\r overwrites, cursor moves, line
-        wrap and ANSI already applied. Empty string if the session is gone.
-        """
-        session = self._sessions.get(session_id)
-        if not session:
-            return ""
-        return self._render_screen(session)
 
     # ── Internal ──────────────────────────────────────────────────
 
@@ -1432,8 +1417,8 @@ class PTYSessionManager:
         clean = strip_ansi(text)
         # The slave tty runs in cooked output mode (OPOST|ONLCR), so newlines
         # arrive as \r\n and lone \r is a carriage return. Normalize to \n for
-        # clean capture. (The hand-rolled predecessor used a raw slave, so it
-        # never saw \r; pyte will model \r as a real cursor move in phase 2.)
+        # clean capture. The cursor-resolved view (\r as a real cursor move) is
+        # the pyte screen's: _render_screen.
         clean = clean.replace("\r\n", "\n").replace("\r", "\n")
 
         # Truncate if needed

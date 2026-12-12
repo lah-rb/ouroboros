@@ -15,14 +15,6 @@ from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
 
-# Absolute backstop only. The REAL stop is yield-based (DRY_ROUNDS_TO_STOP
-# below): an aspect keeps going while rounds still add papers. A fixed cap
-# of 3 was the binding constraint on the first corpus run — discovery
-# returned ~136 candidates against a target of 10, so every aspect stopped
-# after one round with the literature nowhere near exhausted.
-MAX_DISCOVERY_ROUNDS = 40
-# Consecutive no-new-papers rounds that mean the queries are spent.
-DRY_ROUNDS_TO_STOP = 2
 CORPUS_GOAL_SIGNATURE = "corpus-catalog"
 
 
@@ -184,119 +176,6 @@ async def action_derive_research_goals(step_input: StepInput) -> StepOutput:
     )
 
 
-async def action_discovery_sweep_next(step_input: StepInput) -> StepOutput:
-    """Dispatch the next incomplete aspect's discovery, or complete them.
-
-    Completion check FIRST (candidate count ≥ target, or the goal has
-    burned MAX_DISCOVERY_ROUNDS dispatches — thin literature must not
-    loop forever; the gate reports residual under-coverage).
-
-    Context: mission
-    Result: needs_discover (+ dispatch_config) | sweep_complete
-    """
-    from agent.actions.scholarly_actions import read_databank
-
-    effects = step_input.effects
-    mission = step_input.context.get("mission")
-    plan = getattr(mission, "research_plan", None) if mission else None
-    if not mission or not plan:
-        return StepOutput(result={"sweep_complete": True}, observations="No plan")
-
-    aspects_by_sig = {_discovery_signature(a.name): a for a in plan.aspects}
-    databank = await read_databank(effects)
-
-    def _aspect_count(name: str) -> int:
-        return sum(
-            1 for rec in databank.values() if name in (rec.get("source_aspects") or [])
-        )
-
-    changed = False
-    for goal in mission.goals:
-        if goal.type != "discovery" or goal.status != "incomplete":
-            continue
-        aspect = aspects_by_sig.get(goal.finding_signature)
-        if aspect is None:
-            goal.status = "complete"  # plan drifted; don't strand the mission
-            changed = True
-            continue
-        have = _aspect_count(aspect.name)
-        # A round that added nothing is the signal the queries are spent.
-        # Count it BEFORE deciding, so a dispatched-but-barren round is
-        # visible on the next pass.
-        if goal.reports:
-            if have <= aspect.last_have:
-                aspect.dry_rounds += 1
-            else:
-                aspect.dry_rounds = 0
-            changed = True
-        exhausted = aspect.dry_rounds >= DRY_ROUNDS_TO_STOP
-        # A GATE-REOPENED GOAL MUST RUN AT LEAST ONE ROUND. The gate's
-        # coverage metric is TAGGED papers; this sweep's target counts RAW
-        # candidates — after a reopen (harvest empties goal.reports) the
-        # candidate count usually already exceeds the target, and completing
-        # on it re-closes the goal with "0 round(s)" without ever searching.
-        # Live: a 200-cycle gate↔harvest spin, zero discover dispatches,
-        # while four aspects sat at 149-797/833 TAGGED. With reports empty,
-        # the candidate target is not a reason to complete; only exhaustion
-        # or the round cap is. New rounds now also run with the seeded
-        # corpus_languages, which the exhaustion verdict predates.
-        target_met = have >= aspect.coverage_target and bool(goal.reports)
-        if target_met or exhausted or len(goal.reports) >= MAX_DISCOVERY_ROUNDS:
-            goal.status = "complete"
-            changed = True
-            logger.info(
-                "Discovery complete for '%s': %d/%d candidates (%d round(s)%s)",
-                aspect.name,
-                have,
-                aspect.coverage_target,
-                len(goal.reports),
-                ", queries exhausted" if exhausted else "",
-            )
-            continue
-        aspect.last_have = have
-        if changed and effects:
-            await effects.save_mission(mission)
-        return StepOutput(
-            result={"needs_discover": True},
-            observations=(
-                f"Discovery sweep: '{aspect.name}' at {have}/"
-                f"{aspect.coverage_target} — dispatching round "
-                f"{len(goal.reports) + 1}"
-            ),
-            context_updates={
-                "dispatch_config": {
-                    "goal_id": goal.id,
-                    "goal_description": goal.description,
-                    "flow": "discover",
-                    "aspect_name": aspect.name,
-                    "aspect_description": aspect.description,
-                    "seed_queries": list(aspect.seed_queries),
-                    "coverage_target": aspect.coverage_target,
-                    "have_count": have,
-                    # Carried into the query-refinement prompt so the model can
-                    # emit native-language phrasings, not translations of the
-                    # English wording. Empty for an English-only mission, and
-                    # the prompt section is `when`-gated on it.
-                    "corpus_languages": list(
-                        getattr(mission.config, "corpus_languages", None) or []
-                    ),
-                    "flow_directive": (
-                        f"Find candidate papers for the aspect '{aspect.name}' "
-                        f"({aspect.description or 'no description'}). The aspect "
-                        f"has {have} of {aspect.coverage_target} candidates."
-                    ),
-                }
-            },
-        )
-
-    if changed and effects:
-        await effects.save_mission(mission)
-    return StepOutput(
-        result={"sweep_complete": True},
-        observations="Discovery sweep: all aspects complete",
-    )
-
-
 # How many of a 5-record batch may be stale re-arms. Small on purpose: the
 # repair lane must never starve new acquisition.
 _STALE_RETRY_PER_BATCH = 2
@@ -387,97 +266,6 @@ def catalog_worklist(
     return batch + stale[:stale_slots]
 
 
-async def action_catalog_sweep_next(step_input: StepInput) -> StepOutput:
-    """Dispatch the next acquire+catalog batch from the worklist.
-
-    needs_retag records (gate grounding failures) take priority over
-    fresh candidates, which are themselves ordered OA-likely-first. A capped
-    tail of STALE re-arms repairs old acquisition failures without starving
-    new work. Empty worklist completes the corpus goal.
-
-    Context: mission
-    Result: needs_catalog (+ dispatch_config) | sweep_complete
-    """
-    from agent.actions.scholarly_actions import CATALOG_BATCH_SIZE, read_databank
-
-    effects = step_input.effects
-    mission = step_input.context.get("mission")
-    if not mission:
-        return StepOutput(result={"sweep_complete": True}, observations="No mission")
-
-    goal = next(
-        (
-            g
-            for g in mission.goals
-            if g.type == "extraction" and g.status == "incomplete"
-        ),
-        None,
-    )
-    if goal is None:
-        return StepOutput(
-            result={"sweep_complete": True},
-            observations="Catalog sweep: corpus goal complete",
-        )
-
-    # A SPENT BUDGET MUST END THE PHASE, NOT SPIN IT. The sweep completes
-    # the corpus goal only when the worklist empties — but with the request
-    # budget exhausted no record can ever be processed, so records stay
-    # "candidate" and the same batch redispatches forever. Measured: 296
-    # budget-exhausted warnings across 121 cycles, zero progress possible,
-    # and it would have burned the full 8h wall. Same shape as a gate that
-    # cannot fail: an exhausted resource has to be a terminal state.
-    from agent.actions.scholarly_actions import _HTTP_STATE_KEY, _request_budget
-
-    budget = _request_budget()
-    if budget and effects:
-        http_state = await effects.read_state(_HTTP_STATE_KEY) or {}
-        used = int(http_state.get("total_requests") or 0)
-        if used >= budget:
-            # Mission-ops pilot: an idempotent status set — mirrored on the
-            # cycle's shared in-memory object AND persisted as an op (safe to
-            # double-apply, unlike counters).
-            goal.status = "complete"
-            await _set_goal_status(effects, mission, goal)
-            return StepOutput(
-                result={"sweep_complete": True, "budget_exhausted": True},
-                observations=(
-                    f"Catalog sweep: request budget exhausted ({used}/{budget}) — "
-                    f"corpus goal closed as PARTIAL. Raise or unset "
-                    f"OUROBOROS_SCRAPER_HTTP_BUDGET and re-run to continue "
-                    f"acquiring; the databank is preserved."
-                ),
-            )
-
-    databank = await read_databank(effects)
-    batch = catalog_worklist(databank, CATALOG_BATCH_SIZE)
-
-    if not batch:
-        goal.status = "complete"
-        if effects:
-            await _set_goal_status(effects, mission, goal)
-        return StepOutput(
-            result={"sweep_complete": True},
-            observations="Catalog sweep: worklist empty — corpus goal complete",
-        )
-
-    return StepOutput(
-        result={"needs_catalog": True},
-        observations=f"Catalog sweep: dispatching batch of {len(batch)}",
-        context_updates={
-            "dispatch_config": {
-                "goal_id": goal.id,
-                "goal_description": goal.description,
-                "flow": "acquire_catalog",
-                "paper_keys": batch,
-                "flow_directive": (
-                    f"Acquire and catalog {len(batch)} paper(s) from the "
-                    f"candidate worklist."
-                ),
-            }
-        },
-    )
-
-
 async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
     """Turn research-gate findings into reopened goals / retag marks.
 
@@ -493,7 +281,7 @@ async def action_harvest_research_findings(step_input: StepInput) -> StepOutput:
     Context: mission; optional gate_results
     Result: harvested | done
     """
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
 
     effects = step_input.effects
     mission = step_input.context.get("mission")

@@ -319,17 +319,6 @@ def extract_trace(ink: np.ndarray) -> Trace | None:
     )
 
 
-def to_values(trace: Trace, x_cal, y_cal, x_offset_px: float, y_offset_px: float):
-    """Map an extracted trace into data coordinates.
-
-    Offsets convert interior-local pixels back to whole-image pixels, which is
-    the frame the calibrations were fitted in.
-    """
-    xs = x_cal.to_value(trace.x_px + x_offset_px)
-    ys = y_cal.to_value(trace.y_px + y_offset_px) if y_cal else trace.y_px
-    return np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
-
-
 def relative_intensity(y: np.ndarray) -> np.ndarray:
     """Normalise a trace to 0-1 without asserting a continuum model.
 

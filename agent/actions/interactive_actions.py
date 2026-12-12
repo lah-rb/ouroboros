@@ -13,7 +13,6 @@ Actions:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 
@@ -184,13 +183,8 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     inference_session_id = ""
     if hasattr(effects, "start_inference_session"):
         try:
-            # Pin the interact OPERATOR_PERSONA head across sessions (it leads
-            # every charter seed) — later interact sessions skip re-prefilling it.
-            _interact_key = f"interact:plan:{hashlib.md5(_persona_text.encode('utf-8')).hexdigest()[:10]}"
             inference_session_id = await effects.start_inference_session(
-                {"ttl_seconds": 300},
-                static_prefix=_persona_text,
-                flow_key=_interact_key,
+                {"ttl_seconds": 300}
             )
         except Exception:
             inference_session_id = ""
@@ -1181,7 +1175,7 @@ async def action_end_inference_session(step_input: StepInput) -> StepOutput:
         await effects.end_inference_session(session_id)
         # Clear the ambient inference_session_id so DOWNSTREAM inference steps
         # don't route through the now-dead session. inference_session_id is on
-        # the ambient-context whitelist (runtime _AMBIENT_CONTEXT_KEYS), so it
+        # the ambient-context whitelist (agent.models.AMBIENT_CONTEXT_KEYS), so it
         # flows into every later step automatically; without this, the quality
         # gate's `summarize` step (which runs right after end_ux_session) was
         # inheriting the released UX session and getting an instant empty

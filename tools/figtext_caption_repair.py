@@ -34,6 +34,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.corpus import DEFAULT_CORPUS  # noqa: E402
+
 IMG_RE = re.compile(r'<img[^>]*?src="[^"]*?(fig_\d+\.png)"[^>]*>')
 CAPTION_RE = re.compile(
     r"^\s*(?:\*+)?\s*(?:Figure|Fig\.?|Figura|Abbildung|Abb\.?|Рис(?:унок)?\.?|图|図)\s*\.?\s*\d+",
@@ -132,7 +135,7 @@ def index_fallback(figs: list, md: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=os.path.expanduser("~/corpora/ouroboros-spectra"))
+    ap.add_argument("--root", default=str(DEFAULT_CORPUS))
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     root = args.root

@@ -12,18 +12,22 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 
-def atomic_write_bytes(path: str, data: bytes, *, mode: int | None = None) -> None:
-    """Write ``data`` to ``path`` atomically, creating its directory."""
+@contextmanager
+def atomic_path(path: str, *, mode: int | None = None) -> Iterator[str]:
+    """A temp path beside ``path`` for a writer that creates its own file
+    (a parquet writer): on a clean exit it is chmod'ed (``mode``) and
+    os.replace()d onto ``path``; on an exception it is removed. Creates the
+    directory."""
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
     tmp = f"{path}.{uuid.uuid4().hex[:12]}.tmp"
     try:
-        with open(tmp, "xb") as f:
-            f.write(data)
+        yield tmp
         if mode is not None:
             os.chmod(tmp, mode)
         os.replace(tmp, path)
@@ -33,6 +37,13 @@ def atomic_write_bytes(path: str, data: bytes, *, mode: int | None = None) -> No
         except OSError:
             pass
         raise
+
+
+def atomic_write_bytes(path: str, data: bytes, *, mode: int | None = None) -> None:
+    """Write ``data`` to ``path`` atomically, creating its directory."""
+    with atomic_path(path, mode=mode) as tmp:
+        with open(tmp, "xb") as f:
+            f.write(data)
 
 
 def atomic_write_text(

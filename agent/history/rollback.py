@@ -26,6 +26,7 @@ from typing import Optional
 
 from agent.history import reader
 from agent.history.snapshot import RestoreReport, WorkspaceSnapshotter
+from agent.persistence.manager import agent_dir_path, mission_path
 from agent.history.store import (
     REPO_DIR,
     HistoryStore,
@@ -48,7 +49,7 @@ class RollbackReport:
 
 
 def _mission_status(working_dir: str) -> str:
-    path = os.path.join(working_dir, ".agent", "mission.json")
+    path = mission_path(working_dir)
     try:
         with open(path, encoding="utf-8") as f:
             return str(json.load(f).get("status") or "")
@@ -93,7 +94,7 @@ def rollback(
     keep_mission_state: bool = False,
 ) -> RollbackReport:
     working_dir = os.path.realpath(working_dir)
-    agent_dir = os.path.join(working_dir, ".agent")
+    agent_dir = agent_dir_path(working_dir)
     with cli_lock(working_dir):
         target, turn_id = resolve_target(agent_dir, to, to_commit)
         report = RollbackReport(target_commit=target, turn_id=turn_id, dry_run=dry_run)

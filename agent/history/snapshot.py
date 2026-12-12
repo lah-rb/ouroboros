@@ -38,6 +38,7 @@ from dulwich.object_store import iter_tree_contents
 from dulwich.objects import Blob, Commit
 from dulwich.repo import Repo
 
+from agent.fsio import atomic_write_bytes, atomic_write_json
 from agent.history.excludes import (
     AGENT_STATE_FILES,
     is_excluded_dir,
@@ -131,12 +132,10 @@ class WorkspaceSnapshotter:
         """Persist the stat cache so a resumed run does not re-hash the tree."""
         if self._repo is None:
             return
-        path = os.path.join(self.repo_dir, STATCACHE_FILE)
-        tmp = path + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self._cache, f)
-            os.replace(tmp, path)
+            atomic_write_json(
+                os.path.join(self.repo_dir, STATCACHE_FILE), self._cache, indent=None
+            )
         except OSError:
             logger.debug("statcache write skipped", exc_info=True)
 
@@ -352,10 +351,6 @@ class WorkspaceSnapshotter:
             )
         return out
 
-    def commit_tree_sha(self, commit_sha: str) -> bytes:
-        repo = self._open()
-        return repo[commit_sha.encode()].tree
-
     def tree_entries(self, commit_sha: str) -> list[tuple[str, int, str]]:
         """(path, mode, blob sha) for every file in a commit's tree."""
         repo = self._open()
@@ -435,11 +430,9 @@ class WorkspaceSnapshotter:
             if ch["new_mode"] == MODE_LINK:
                 os.symlink(data.decode("utf-8", "surrogateescape"), path)
             else:
-                tmp = f"{path}.{os.getpid()}.restore"
-                with open(tmp, "wb") as f:
-                    f.write(data)
-                os.chmod(tmp, 0o755 if ch["new_mode"] == MODE_EXEC else 0o644)
-                os.replace(tmp, path)
+                atomic_write_bytes(
+                    path, data, mode=0o755 if ch["new_mode"] == MODE_EXEC else 0o644
+                )
             self._cache.pop(rel, None)
         report.unchanged = len(self.tree_entries(target_commit_sha)) - len(
             report.restored

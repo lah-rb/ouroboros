@@ -5,8 +5,8 @@ retry, a refused write, a truncated turn — and the next turn stacked on top of
 it. The server can now take the LAST turn back by id (one level of undo); the
 agent uses it (a) before a turn retry when the step opts in
 (#Turn.rewind_on_retry) and (b) in the structural session walk before moving
-past a file turn that left nothing usable. Both are best-effort: an older
-server, or a turn the server already rolled out at commit, leaves the flow
+past a file turn that left nothing usable. Both are best-effort: a turn
+without an id, or one the server already rolled out at commit, leaves the flow
 exactly as it was.
 """
 
@@ -128,7 +128,7 @@ async def test_rewind_is_opt_in():
 
 
 @pytest.mark.asyncio
-async def test_an_older_server_without_turn_ids_just_retries():
+async def test_a_turn_without_an_id_just_retries():
     fx = SessionEffects([_r("", None), _r("the file", None)])
     await _run(_turn(rewind=True), fx)
     assert [c[0] for c in fx.calls] == ["turn", "turn"]
@@ -207,46 +207,3 @@ async def test_the_manifest_reports_truncation_instead_of_hardcoding_false():
     manifest = out.context_updates["batch_manifest"]
     assert manifest["truncated"] is True
     assert manifest["truncated_files"] == ["engine.py"]
-
-
-# ── the client: an older server must not break session turns ──────────
-
-
-def test_unknown_turn_field_errors_are_recognised():
-    from agent.effects.inference import _unknown_turn_fields
-
-    assert _unknown_turn_fields(
-        "GraphQL errors: Cannot query field 'sessionTurnId' on type 'CompletionResponse'."
-    )
-    assert not _unknown_turn_fields("GraphQL errors: Session s1 not found")
-    assert not _unknown_turn_fields(None)
-
-
-@pytest.mark.asyncio
-async def test_session_turn_falls_back_to_the_legacy_query_once():
-    from agent.effects import inference as inf
-
-    client = inf.InferenceEffect()
-    sent: list[str] = []
-
-    async def fake_request(_client, body, **kw):
-        sent.append(body["query"])
-        if "sessionTurnId" in body["query"]:
-            return InferenceResult(
-                text="",
-                tokens_generated=0,
-                error="GraphQL errors: Cannot query field 'sessionTurnId' on type",
-            )
-        return InferenceResult(text="ok", tokens_generated=1)
-
-    async def fake_get_client():
-        return object()
-
-    client._request_with_health_watchdog = fake_request
-    client._get_client = fake_get_client
-    r = await client.session_turn("s1", "p")
-    assert r.text == "ok"
-    assert client._session_turn_fields_supported is False
-    r = await client.session_turn("s1", "p")
-    assert r.text == "ok"
-    assert ["sessionTurnId" in q for q in sent] == [True, False, False]

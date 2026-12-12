@@ -22,7 +22,6 @@ import asyncio
 import logging
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 from agent import languages
@@ -42,17 +41,16 @@ from agent.actions.batch_structural_actions import (
 )
 from agent.actions.file_ops_actions import guarded_write_file
 from agent.actions.frame_actions import build_frame, splice_frame
-from agent.actions.refinement_actions import extract_code_from_response
+from agent.markdown_fence import extract_code
 from agent.llm_json import parse_llm_json
 from agent.markdown_fence import parse_file_blocks
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
 MAX_CONTRACT_REVISIONS = 2
-
-_PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 
 
 # _load_prompt lived here until 2026-08-05. It swallowed every error and
@@ -1016,7 +1014,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                         f"(ramble?) — {tokens} tokens"
                     )
                     break
-                body = extract_code_from_response(result.text or "")
+                body = extract_code(result.text or "")
                 reason = _validate_worker_body(body, name, meta)
                 if reason is None:
                     return (
@@ -1198,7 +1196,7 @@ async def action_run_contract_doctests(step_input: StepInput) -> StepOutput:
                 ["python", "-m", "doctest", f], timeout=60
             )
             passed = result.return_code == 0
-            output = (result.stdout or "") + (result.stderr or "")
+            output = command_output(result)
         except Exception as e:  # noqa: BLE001 — a broken runner fails the check, loudly
             passed = False
             output = str(e)

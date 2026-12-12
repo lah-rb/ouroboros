@@ -5,10 +5,10 @@
   the intake lanes (agent/intake_control.py), and the completion admission -- every milestone met and nothing
   owed downstream (retags included) admits the research gate, whose tag-grounding audit is the last check.
 - `discover_lane_select` / `discover_lane_record` (discover_drain): pick the charter to search for -- below its
-  minimum first, then the thinnest, skipping dry ones -- run the discover_v2 steps for its aspect, book the
-  round in the lane-owned discovery state.
+  minimum first, then the thinnest, skipping dry ones -- run a discovery round (discover_round) for its aspect,
+  book the round in the lane-owned discovery state.
 - `catalog_lane_select` / `catalog_lane_release` (catalog_drain): claim the next acquire+catalog batch from the
-  shared worklist (research_plan_actions.catalog_worklist), run the acquire_catalog_v2 steps, release.
+  shared worklist (research_plan_actions.catalog_worklist), run the acquire + catalog steps, release.
 Lanes never write the mission: their state lives in workspace files.
 """
 

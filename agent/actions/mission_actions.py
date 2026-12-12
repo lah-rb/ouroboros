@@ -247,8 +247,9 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
             goals_added += 1
             logger.info("Operator goal added via message: %s", msg[:80])
 
-    # Clear processed events
-    await effects.clear_events()
+    # Remove the processed events only: one pushed since load_mission_state
+    # read the queue stays for the next cycle.
+    await effects.ack_events({e.id for e in events})
     await effects.save_mission(mission)
 
     return StepOutput(

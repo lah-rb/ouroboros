@@ -19,11 +19,11 @@ inference, no post-hoc override.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 from agent.session_injections import queue as queue_injection
 from agent.session_loop import correction, observe, tool_budget
 from agent.loader import load_prompt_text
@@ -51,12 +51,6 @@ VALID_PROFILES = (
 SYSTEM_PROMPT = load_prompt_text("personas/router")
 
 CONCLUDE_ROUTE_PROMPT = load_prompt_text("classify/conclude_route")
-
-
-def _flow_key() -> str:
-    return (
-        f"classify:route:{hashlib.md5(SYSTEM_PROMPT.encode('utf-8')).hexdigest()[:10]}"
-    )
 
 
 async def _session_used(step_input: StepInput) -> int:
@@ -104,9 +98,7 @@ async def action_open_router_session(step_input: StepInput) -> StepOutput:
     # called from every run_agent call site). On the rare genuine failure we
     # fall to the (ops, plain) default (session_started=False).
     try:
-        session_id = await effects.start_inference_session(
-            {"ttl_seconds": 600}, static_prefix=SYSTEM_PROMPT, flow_key=_flow_key()
-        )
+        session_id = await effects.start_inference_session({"ttl_seconds": 600})
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to start router session: %s", e)
         return StepOutput(
@@ -178,7 +170,7 @@ async def action_router_run(step_input: StepInput) -> StepOutput:
         res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=30)
     except Exception as e:  # noqa: BLE001
         return _correction(step_input, f"command failed to run: {e}")
-    out = (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+    out = command_output(res)
     rc = getattr(res, "return_code", None)
     from agent.context_fit import output_view
 

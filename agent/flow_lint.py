@@ -132,11 +132,7 @@ def _action_name_map() -> dict[str, str]:
     """
     from agent.actions.registry import build_action_registry
 
-    registry = build_action_registry()
-    return {
-        name: getattr(registry.get(name), "__name__", "")
-        for name in registry.registered_actions
-    }
+    return build_action_registry().name_map()
 
 
 # ── Check 1: Action contract violations ──────────────────────────────
@@ -498,8 +494,6 @@ MISSION_MUTATING_ACTIONS = frozenset(
     {
         "derive_research_goals",
         "parse_and_store_research_plan",
-        "catalog_sweep_next",
-        "discovery_sweep_next",
         "harvest_research_findings",
         "derive_extraction_goals",
         "pdf_extract_sweep_next",

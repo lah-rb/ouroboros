@@ -17,6 +17,10 @@ verifies what comes back.
   ingest  match every PDF / HTML file in the bundle to its record by its FIRST
           PAGE, then book the matches. --through N records items 1..N of the
           list that got no file as misses; misses are not listed again.
+          --title (with --doi, --authors, --year, --venue, --aspect, --license,
+          --url, --source, --binder) hands over a document no record holds yet
+          (an agency report, a thesis): the record is built from that metadata
+          and the file must still match it, or be --assign'ed to its key.
   requeue undo a miss so a later list carries the paper again, with the
           reason shown on its item; --partial keeps an incomplete copy.
 
@@ -70,7 +74,7 @@ Files are COPIED; the bundle is left as it was. The ledger
 (<corpus>/manual_intake/ledger.jsonl) keeps every export, hit and miss.
 
   .venv/bin/python tools/manual_intake.py export --n 80
-  .venv/bin/python tools/manual_intake.py ingest --list dev/manual_intake/lists/<list>.md --through 60
+  .venv/bin/python tools/manual_intake.py ingest --list <corpus>/manual_intake/lists/<list>.md --through 60
   .venv/bin/python tools/manual_intake.py ingest --list ... --through 60 --apply
 """
 
@@ -80,8 +84,6 @@ import argparse
 import asyncio
 import collections
 import datetime as dt
-import glob
-import hashlib
 import html
 import json
 import math
@@ -96,14 +98,15 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+from agent.persistence.manager import mission_path  # noqa: E402
+from tools.corpus import DEFAULT_CORPUS, OPENALEX_META_DB  # noqa: E402
+from tools.supplement_records import sha256_file  # noqa: E402
 
 from agent import identity as _identity  # noqa: E402
 from agent.identity import (  # noqa: E402  (one matcher for intake and the pipeline)
     DOC_DERIVED_FIELDS,
-    DOI_RE,
     EN_WORDS,
     OTHER_WORDS,
-    STOP,
     TitleIndex,
     clean_title,
     compact,
@@ -118,19 +121,18 @@ from agent.acquisition_routes import (  # noqa: E402
     read_browser_log,
 )
 
-CORPUS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
+CORPUS = DEFAULT_CORPUS
 DATABANK = CORPUS / "databank"
 INTAKE = CORPUS / "manual_intake"
 LEDGER = INTAKE / "ledger.jsonl"
-#: The fetch lists stay with the operator's intake records (some are untracked
-#: working files): every export writes there and every ledger row cites that path.
-LISTS = REPO / "dev" / "manual_intake" / "lists"
+#: The fetch lists, beside the ledger whose export rows cite them (corpus-relative).
+LISTS = INTAKE / "lists"
 BUNDLE = Path(os.path.expanduser("~/Downloads/paper_bundle"))
 
 TIERS = ((0.75, "high"), (0.60, "good"), (0.45, "fair"), (0.0, "low"))
 #: Tiers on EXPECTED YIELD = p(accept) x p(fetch) (operator, 2026-10-08).
 YIELD_TIERS = ((0.60, "high"), (0.45, "good"), (0.30, "fair"), (0.0, "low"))
-OA_META_DB = Path(os.path.expanduser("~/corpora/openalex_meta.duckdb"))
+OA_META_DB = OPENALEX_META_DB
 DOMAIN_TERMS = re.compile(
     r"raman|laser[- ]induced breakdown|\blibs\b|spectroscop|spectrometr|spectra\b|spectrum|"
     r"x-ray diffraction|\bxrd\b|x-ray fluorescence|\bxrf\b|\bftir\b|infrared|reflectance|mineral|"
@@ -823,7 +825,7 @@ def cmd_export(args) -> int:
         f"Save each hit to `{BUNDLE}` under any name. When you stop, note the number of the last item you tried "
         "and ingest with `--through` that number:",
         "",
-        f"    .venv/bin/python tools/manual_intake.py ingest --list {out.relative_to(REPO)} --through N",
+        f"    .venv/bin/python tools/manual_intake.py ingest --list {out} --through N",
         "",
     ]
     for i, it in enumerate(chosen, 1):
@@ -882,7 +884,7 @@ def cmd_export(args) -> int:
             {
                 "event": "export",
                 "at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                "list": str(out.relative_to(REPO)),
+                "list": str(out.relative_to(CORPUS)),
                 "keys": [it["rec"]["paper_key"] for it in chosen],
                 "pool": len(pool),
                 "fit": fit,
@@ -1278,14 +1280,6 @@ def convert_html(src: Path, key: str, record_title: str) -> dict:
 # ── ingest ─────────────────────────────────────────────────────────────
 
 
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def bundle_files(paths: list[Path]) -> list[Path]:
     out = []
     for p in paths:
@@ -1337,7 +1331,7 @@ def plan_ingest(
         ) as exc:  # noqa: BLE001 — one unreadable file must not sink the bundle
             plans.append({**p, "action": "SKIP", "why": f"unreadable: {exc}"[:120]})
             continue
-        p["sha256"] = sha256(f)
+        p["sha256"] = sha256_file(f)
         # A file's identity is its title page: page 1 first; pages 1-2 only for cover pages,
         # and then not when the document carries a DOI that is not the matched record's
         # (a title on page 2 of a paper with its own DOI is a citation).
@@ -1472,6 +1466,74 @@ def paper_row(rec: dict, p: dict, batch: str, now: str) -> dict:
     return row
 
 
+def hand_off_record(
+    base: dict | None,
+    *,
+    key: str,
+    title: str,
+    doi: str,
+    arxiv: str,
+    authors: list[str],
+    year: int | None,
+    venue: str,
+    aspects: list[str],
+    license_: str,
+    url: str,
+    source: str,
+    binder: bool,
+) -> dict:
+    """The record for a document the operator hands over with its metadata
+    (`ingest --title ...`): agency reports, theses, society proceedings that no
+    discovery lane reaches. A new key starts from the acquisition skeleton
+    (scholarly_actions._candidate_base) plus the metadata; an existing row keeps
+    everything it knew and gains the hand-off's location, licence, aspects and
+    any of title / venue / year / DOI / authors it lacked. The ingest then
+    matches the file to it and books it like any other hit (paper_row)."""
+    from agent.actions.scholarly_actions import _candidate_base
+
+    rec = (
+        dict(base)
+        if base
+        else {
+            **_candidate_base(""),
+            "source_aspects": list(aspects),
+            "title": title,
+            "abstract": "",
+            "year": year,
+            "venue": venue,
+            "authors": list(authors),
+            "doi": doi,
+            "arxiv_id": arxiv,
+            "s2_id": "",
+            "openalex_id": "",
+        }
+    )
+    rec["paper_key"] = key
+    rec["oa_pdf_url"] = url
+    # A document with no DOI and no recorded URL (a society volume handed over
+    # as a file) must not leave "" in the URL lists.
+    rec["oa_pdf_urls"] = [
+        u for u in dict.fromkeys([url] + list(rec.get("oa_pdf_urls") or [])) if u
+    ]
+    rec["oa_attempted"] = [
+        u for u in dict.fromkeys(list(rec.get("oa_attempted") or []) + [url]) if u
+    ]
+    rec["ingest_source"] = source
+    if license_:
+        rec["license"] = license_
+    for k, v in (("title", title), ("venue", venue), ("year", year), ("doi", doi)):
+        if v and not rec.get(k):
+            rec[k] = v
+    if authors and not rec.get("authors"):
+        rec["authors"] = list(authors)
+    rec["source_aspects"] = list(
+        dict.fromkeys(list(rec.get("source_aspects") or []) + aspects)
+    )
+    if binder:
+        rec["binder"] = True
+    return rec
+
+
 def extraction_html_row(key: str, rep: dict) -> dict:
     return {
         "paper_key": key,
@@ -1579,7 +1641,7 @@ def cmd_labels_prep(args) -> int:
             "\n".join(L), encoding="utf-8"
         )
     shutil.copy(BRIEF, out / "brief.md")
-    mission = json.load(open(CORPUS / ".agent" / "mission.json"))
+    mission = json.load(open(mission_path(str(CORPUS))))
     (out / "charter.md").write_text(
         str(mission.get("objective") or ""), encoding="utf-8"
     )
@@ -1690,6 +1752,30 @@ def cmd_labels_merge(args) -> int:
 def cmd_ingest(args) -> int:
     papers = last_rows(DATABANK / "papers.jsonl")
     ext = last_rows(DATABANK / "extraction.jsonl")
+    if args.title:
+        from agent.databank import paper_key
+
+        doi = args.doi.strip().lower()
+        key = paper_key(
+            {"doi": doi, "arxiv_id": args.arxiv, "s2_id": "", "title": args.title}
+        )
+        base = papers.get(key)
+        papers[key] = hand_off_record(
+            base,
+            key=key,
+            title=args.title,
+            doi=doi,
+            arxiv=args.arxiv,
+            authors=[s.strip() for s in args.authors.split(";") if s.strip()],
+            year=args.year,
+            venue=args.venue,
+            aspects=args.aspect,
+            license_=args.license_,
+            url=args.url or (f"https://doi.org/{doi}" if doi else ""),
+            source=args.source,
+            binder=args.binder,
+        )
+        print(f"hand-off {'UPDATE' if base else 'NEW'} {key}: {args.title[:90]}")
     listed = {k: pos for pos, k in parse_list(Path(args.list))} if args.list else {}
     batch = str(Path(args.list).name) if args.list else "unlisted"
     files = bundle_files(
@@ -1753,10 +1839,7 @@ def cmd_ingest(args) -> int:
 
 
 def apply_ingest(book, papers, ext, batch, misses, n_hit, through, hits) -> int:
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
+    from agent.databank import append_extraction_records, append_records
     from agent.effects.local import LocalEffects
 
     for f in ("papers.jsonl", "extraction.jsonl"):
@@ -1898,7 +1981,7 @@ def cmd_requeue(args) -> int:
         shutil.move(str(src), dest)
     reopened = reopen_row(rec)
     if reopened is not None:
-        from agent.actions.scholarly_actions import append_records
+        from agent.databank import append_records
         from agent.effects.local import LocalEffects
 
         asyncio.run(append_records(LocalEffects(str(CORPUS)), [reopened]))
@@ -1941,7 +2024,7 @@ def cmd_close_misses(args) -> int:
         print("DRY RUN — pass --apply to write.")
         return 0
     if rows:
-        from agent.actions.scholarly_actions import append_records
+        from agent.databank import append_records
         from agent.effects.local import LocalEffects
 
         for f in ("papers.jsonl", "extraction.jsonl"):
@@ -2033,6 +2116,25 @@ def main() -> int:
         help="book FILE (a bundle file name) as list item ITEM (a position or a paper key) "
         "when no text check can match it, e.g. a scan with no text layer",
     )
+    h = i.add_argument_group(
+        "a document handed over with its metadata",
+        "builds (or completes) the record the bundle's file must then match, e.g. "
+        "--bundle ~/Downloads/report.pdf --title '...' --doi 10.21079/11681/38061 "
+        "--authors 'R. S. Harmon; R. R. Hark' --year 2020 --venue 'ERDC/CRREL CR-20-1' "
+        "--aspect 'multi technique paired spectra' --license public-domain "
+        "--source 'operator hand-off 2026-09-16'",
+    )
+    h.add_argument("--title", default="", help="the document's title")
+    h.add_argument("--doi", default="")
+    h.add_argument("--arxiv", default="")
+    h.add_argument("--authors", default="", help="semicolon-separated")
+    h.add_argument("--year", type=int, default=None)
+    h.add_argument("--venue", default="")
+    h.add_argument("--aspect", action="append", default=[], help="repeatable")
+    h.add_argument("--license", dest="license_", default="")
+    h.add_argument("--url", default="", help="where the operator found it")
+    h.add_argument("--source", default="operator hand-off")
+    h.add_argument("--binder", action="store_true", help="the foundations shelf")
     i.add_argument("--apply", action="store_true")
     q = sub.add_parser("requeue", help="put a missed paper back in the export pool")
     q.add_argument("key", help="the record's paper key")

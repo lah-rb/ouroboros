@@ -62,6 +62,7 @@ import time
 
 from agent.loader import load_prompt_text
 from agent.models import StepInput, StepOutput
+from agent.effects.protocol import command_output
 
 logger = logging.getLogger(__name__)
 
@@ -324,7 +325,7 @@ async def _run_once(
     except Exception as exc:  # noqa: BLE001 - an infra miss is not a red test
         return "broken", [], "", time.monotonic() - started, f"run failed: {exc}"
     elapsed = time.monotonic() - started
-    out = (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+    out = command_output(res)
     verdict, nodes, detail = _classify(
         int(getattr(res, "return_code", 1) or 0),
         out,

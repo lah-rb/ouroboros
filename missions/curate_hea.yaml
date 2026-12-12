@@ -2,7 +2,7 @@
 #
 # Stage three: operates on the EXISTING databank in the shared
 # working_dir — scrape and extract are not re-run. NO workspace wipe.
-# Requires: tools/fig_review venv (dev/setup_fig_tools.sh), an LLMVP
+# Requires: tools/fig_review venv (tools/setup_fig_tools.sh), an LLMVP
 # server on the model chosen by the M6 bake-off, and the snapshot tier
 # (llmvp resident cache active for ~zero-prefill pack retries; replay
 # fallback otherwise).

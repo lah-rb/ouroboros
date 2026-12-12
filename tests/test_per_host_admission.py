@@ -91,9 +91,7 @@ def test_each_lane_is_admitted_on_its_own_host():
         is None
     )
     assert (
-        pool._model_for(
-            Lane("curate_r1", "f", "remote_text_seat", domain="curate_remote")
-        )
+        pool._model_for(Lane("curate_r1", "f", "text@mac", domain="curate_remote"))
         is None
     )
 

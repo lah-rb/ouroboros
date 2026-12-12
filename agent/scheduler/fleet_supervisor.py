@@ -220,8 +220,7 @@ class FleetSupervisor:
     async def _adopt(self, host: str, model: str) -> None:
         """Record the model the host really serves -- through the event queue,
         so the controller persists it (the pool never writes the mission)."""
-        from agent.persistence.models import Event
-        from agent.scheduler.fleet import FleetError, apply_patch
+        from agent.scheduler.fleet import FleetError, apply_patch, push_fleet
 
         fleet = getattr(self.effects, "_fleet", None) or {}
         patch = {"op": "adopt_model", "host": host, "model": model}
@@ -241,9 +240,7 @@ class FleetSupervisor:
         self.effects._fleet_version = (
             int(getattr(self.effects, "_fleet_version", 0) or 0) + 1
         )
-        push = getattr(self.effects, "push_event", None)
-        if push is not None:
-            await push(Event(type="fleet", payload=patch))
+        await push_fleet(self.effects, patch)
 
     async def check_live_models(self) -> None:
         fleet = getattr(self.effects, "_fleet", None) or {}

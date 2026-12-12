@@ -77,6 +77,11 @@ class ActionRegistry:
         """List all registered action names."""
         return list(self._actions.keys())
 
+    def name_map(self) -> dict[str, str]:
+        """Registered action name -> the name of the function that runs it
+        (an alias maps to the function it names)."""
+        return {name: getattr(fn, "__name__", "") for name, fn in self._actions.items()}
+
 
 # ── Built-in Actions ──────────────────────────────────────────────────
 
@@ -276,7 +281,6 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "curation_actions",
         (
             "derive_curation_goals",
-            "check_drain_backlog",
             "fig_review_sweep_next",
             "fig_review_batch",
             "figtext_drain_batch",
@@ -372,8 +376,6 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "parse_and_store_research_plan",
             "derive_research_goals",
-            "discovery_sweep_next",
-            "catalog_sweep_next",
         ),
     ),
     (

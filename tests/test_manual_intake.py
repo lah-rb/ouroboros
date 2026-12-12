@@ -11,12 +11,12 @@ import pytest
 import tools.manual_intake as intake
 
 
-def test_the_fetch_lists_stay_in_dev_and_the_brief_ships_with_the_tool():
-    """The tool moved out of dev/manual_intake/; its fetch lists did not (some
-    are untracked working files, and every ledger row cites that path)."""
+def test_the_fetch_lists_live_beside_the_ledger_and_the_brief_ships_with_the_tool():
+    """The fetch lists are the corpus's own intake records: they sit in
+    <corpus>/manual_intake/lists/, beside the ledger whose export rows cite them."""
     root = Path(__file__).resolve().parents[1]
     assert intake.REPO == root
-    assert intake.LISTS == root / "dev" / "manual_intake" / "lists"
+    assert intake.LISTS == intake.INTAKE / "lists"
     assert intake.BRIEF.is_file()
 
 
