@@ -46,7 +46,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import curation_actions as ca  # noqa: E402
-from agent.actions.scholarly_actions import read_databank  # noqa: E402
+from agent.databank import read_databank  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.effects.protocol import InferenceResult  # noqa: E402
 from agent.models import FlowMeta, StepInput  # noqa: E402

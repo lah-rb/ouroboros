@@ -48,7 +48,7 @@ os.environ.setdefault(
 import pack_binder_sonnet as pbs  # noqa: E402
 
 from agent.actions import curation_actions as ca  # noqa: E402
-from agent.actions.scholarly_actions import read_databank  # noqa: E402
+from agent.databank import read_databank  # noqa: E402
 from agent.models import FlowMeta, StepInput  # noqa: E402
 
 pbs.SYSTEM = (
@@ -179,7 +179,7 @@ async def pack_one(eff, key: str, rec: dict, lock: asyncio.Lock, log_path: str) 
     if out.get("status") == "packed":
         # VERIFIED ENGLISH: a later translation of the paper (success or
         # failure) must not knock this pack to needs_repack / pack_failed.
-        from agent.actions.scholarly_actions import append_records
+        from agent.databank import append_records
 
         async with lock:
             cur = dict((await read_databank(eff)).get(key) or {})

@@ -67,9 +67,10 @@ MAX_TOKENS = 1024
 
 async def build_prompts() -> list[dict]:
     from agent.actions import curation_actions as ca
+    from agent.actions import curate_doc as cd
     from agent.actions import translation_actions as ta
     from agent.actions.pack_windows import window_sections
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     sys.path.insert(0, str(REPO / "llmvp"))
@@ -96,7 +97,7 @@ async def build_prompts() -> list[dict]:
     for key in packed[::97]:  # spread across the corpus, deterministic
         if sum(p["workload"] == "pack" for p in out) >= 2:
             break
-        doc = await ca._raw_curator_doc(fx, key)
+        doc = await cd.raw_curator_doc(fx, key)
         ws = window_sections(doc, target, cap)
         w = next((w for w in ws if 6000 <= w.tokens <= 11000), None)
         if w is None:
@@ -122,7 +123,7 @@ async def build_prompts() -> list[dict]:
     for key in packed[::131]:
         if sum(p["workload"] == "review" for p in out) >= 2:
             break
-        doc = await ca._raw_curator_doc(fx, key)
+        doc = await cd.raw_curator_doc(fx, key)
         if not 15000 <= len(doc) <= 40000:
             continue
         out.append({"id": f"review-{key[:40]}", "workload": "review",
@@ -320,8 +321,9 @@ def run_sweep(
 async def build_pack_prompts(n: int) -> list[dict]:
     """n pack windows from n different papers (6-11k tokens), production-framed."""
     from agent.actions import curation_actions as ca
+    from agent.actions import curate_doc as cd
     from agent.actions.pack_windows import window_sections
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     sys.path.insert(0, str(REPO / "llmvp"))
@@ -344,7 +346,7 @@ async def build_pack_prompts(n: int) -> list[dict]:
     for key in keys[13::61]:
         if len(out) >= n:
             break
-        doc = await ca._raw_curator_doc(fx, key)
+        doc = await cd.raw_curator_doc(fx, key)
         ws = window_sections(doc, target, cap)
         w = next((w for w in ws if 4000 <= w.tokens <= 11000), None)
         if w is None:

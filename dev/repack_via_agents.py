@@ -73,6 +73,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from agent.actions import curation_actions as ca  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
 from agent.actions import pack_windows as pw  # noqa: E402
 from agent.actions.identifiers import envelope_identity  # noqa: E402
 from agent.actions.pack_windows import (  # noqa: E402
@@ -81,7 +82,7 @@ from agent.actions.pack_windows import (  # noqa: E402
     repair_shapes,
     window_sections,
 )
-from agent.actions.scholarly_actions import (  # noqa: E402
+from agent.databank import (  # noqa: E402
     DATABANK_PATH,
     _read_jsonl_records,
     append_records,
@@ -445,7 +446,7 @@ async def _missed_cut(fx, key: str, rec: dict):
     }
     owed = {int(o["window"]) for o in ca.missed_windows_owed(rec)}
     for corrected in (True, False):
-        doc = await ca._raw_curator_doc(fx, key, corrected=corrected)
+        doc = await cd.raw_curator_doc(fx, key, corrected=corrected)
         ws = window_sections(doc, target, cap)
         if len(ws) == int(q.get("windows") or 0) and all(
             recorded.get(w.index) == w.tokens for w in ws
@@ -725,7 +726,7 @@ async def prepare_full(a) -> int:
     jobs = json.load(open(jpath)) if os.path.exists(jpath) else []
     flat = []
     for key in a.keys:
-        doc = await ca._raw_curator_doc(fx, key)
+        doc = await cd.raw_curator_doc(fx, key)
         windows = window_sections(doc, target, cap)
         bib = pw.bibliography_windows(doc, windows)
         comma = ca.comma_convention(doc)
@@ -819,7 +820,7 @@ async def book_full(a) -> int:
         if not graded:
             print(f"  pending {key[:56]}")
             continue
-        if _sha(await ca._raw_curator_doc(fx, key)) != m["doc_sha"]:
+        if _sha(await cd.raw_curator_doc(fx, key)) != m["doc_sha"]:
             print(f"  skip {key[:56]}: document changed since prepare")
             continue
         rec = (await read_databank(fx)).get(key) or {}

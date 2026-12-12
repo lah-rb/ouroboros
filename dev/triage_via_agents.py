@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from agent.actions import curation_actions as ca  # noqa: E402
-from agent.actions.scholarly_actions import (  # noqa: E402
+from agent.databank import (  # noqa: E402
     DATABANK_PATH,
     _read_jsonl_records,
     append_records,

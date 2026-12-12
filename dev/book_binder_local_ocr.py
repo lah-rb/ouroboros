@@ -42,10 +42,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import extraction_actions as ea  # noqa: E402
-from agent.actions.scholarly_actions import (  # noqa: E402
-    append_extraction_records,
-    append_records,
-)
+from agent.databank import append_extraction_records, append_records  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 
 CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")

@@ -32,8 +32,9 @@ sys.path.insert(
 
 from agent.actions import charters as ch  # noqa: E402
 from agent.actions import curation_actions as ca  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
 from agent.actions.doc_compression import compress_rung  # noqa: E402
-from agent.actions.scholarly_actions import read_databank  # noqa: E402
+from agent.databank import read_databank  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.llm_json import parse_llm_json  # noqa: E402
 
@@ -98,7 +99,7 @@ async def main() -> int:
         src = f"{ROOT}/databank/markdown/{key}.en.md"
         src = src if os.path.exists(src) else f"{ROOT}/databank/markdown/{key}.md"
         md = open(src, encoding="utf-8", errors="replace").read()
-        doc = ca.build_curator_doc(compress_rung(md, rung), await ca._load_figtext(fx, key))
+        doc = cd.build_curator_doc(compress_rung(md, rung), await cd.load_figtext(fx, key))
         for run in range(a.runs):
             jobs.append((side, key, rung, run, doc, rec))
     sem = asyncio.Semaphore(a.concurrency)

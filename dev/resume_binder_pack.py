@@ -46,13 +46,14 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import curation_actions as ca  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
 from agent.actions.pack_windows import (  # noqa: E402
     MergeReport,
     merge_packs,
     repair_shapes,
     window_sections,
 )
-from agent.actions.scholarly_actions import read_databank  # noqa: E402
+from agent.databank import read_databank  # noqa: E402
 from agent.llm_json import parse_llm_json  # noqa: E402
 from agent.models import FlowMeta, StepInput  # noqa: E402
 
@@ -94,7 +95,7 @@ async def resume_one(
     out: dict = {"paper_key": key, "started": datetime.now(timezone.utc).isoformat()}
     q = rec.get("pack_quality") or {}
 
-    doc = await ca._raw_curator_doc(eff, key)
+    doc = await cd.raw_curator_doc(eff, key)
     target, cap = ca._pack_window_sizes()
     windows = window_sections(doc, target, cap)
     booked_n = q.get("windows")

@@ -71,9 +71,9 @@ def items() -> list[dict]:
 async def run(concurrency: int) -> None:
     """The AGENT arm: the lane's own reader (oversize_cut.plan_cut) on each pre-cut original, under its own
     purpose so a bench never spends the lane's daily cap."""
-    from agent.actions import curation_actions as ca
+    from agent.actions import curate_doc as cd
     from agent.actions import oversize_cut as oc
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     os.makedirs(OUT, exist_ok=True)
@@ -81,7 +81,7 @@ async def run(concurrency: int) -> None:
     db = await read_databank(fx)
     # the LIVE local seat (the fleet's muse, 131k), not the curator's env fallback (65k): the lane reads it
     # from the fleet view, and a halved target makes the planner cut for size (first run, 2026-10-12)
-    budget = ca._largest_seat_budget_chars(
+    budget = cd.largest_seat_budget_chars(
         int(os.environ.get("BENCH_LOCAL_SEAT", "131072"))
     )
     out_path = f"{OUT}/plans_agent.jsonl"
@@ -119,7 +119,7 @@ def _kept(plan: dict) -> dict[int, object]:
 
 
 def report(arm: str) -> None:
-    import tools.chapter_cut as cc
+    import agent.chapter_cut as cc
 
     rows = {
         r["key"]: r for r in (json.loads(x) for x in open(f"{OUT}/plans_{arm}.jsonl"))

@@ -39,16 +39,16 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agent.actions.curation_actions import (  # noqa: E402
-    _CURATE_OVERSIZE_PARK_MARGIN,
-    _CURATE_TURN_OVERHEAD_TOKENS,
-    _estimate_doc_tokens,
-    _prompts_dir,
+from agent.actions.curate_doc import (  # noqa: E402
+    OVERSIZE_PARK_MARGIN,
     build_curator_doc,
+    estimate_doc_tokens,
 )
 from agent.actions.doc_compression import LADDER, compress_rung  # noqa: E402
 from agent.llm_json import parse_llm_json  # noqa: E402
 from agent.loader import PromptRenderer  # noqa: E402
+from agent.paths import prompts_dir  # noqa: E402
+from agent.scheduler.fleet import CURATE_TURN_OVERHEAD_TOKENS  # noqa: E402
 
 WD = os.path.expanduser("~/corpora/ouroboros-spectra")
 D = f"{WD}/databank"
@@ -67,9 +67,7 @@ HEALTH = """{ health { inFlight generationActive modelMaxContext nCtxSeq kvPoolT
 def usable_tokens(seat_tokens: int) -> int:
     """The doc budget production would grant a lane with this seat: the seat
     less one turn's overhead, under the same margin the oversize park uses."""
-    return int(
-        (seat_tokens - _CURATE_TURN_OVERHEAD_TOKENS) / _CURATE_OVERSIZE_PARK_MARGIN
-    )
+    return int((seat_tokens - CURATE_TURN_OVERHEAD_TOKENS) / OVERSIZE_PARK_MARGIN)
 
 
 def sample_parked(n: int, seat_tokens: int) -> list[tuple[int, str]]:
@@ -124,7 +122,7 @@ def fitted_doc(key: str, usable: int) -> tuple[str, str, int] | None:
     for rung in LADDER:
         src = md if rung == "raw" else compress_rung(md, rung)
         doc = build_curator_doc(src, fx)
-        t = _estimate_doc_tokens(doc)
+        t = estimate_doc_tokens(doc)
         if t <= usable:
             return doc, rung, t
     return None
@@ -254,7 +252,7 @@ async def ask(client, url, prompt, temp, max_tokens=4096):
 
 async def main_async(a):
     subject = corpus_subject()
-    renderer = PromptRenderer(_prompts_dir())
+    renderer = PromptRenderer(prompts_dir())
     # Exactly production's namespace shape (curation_actions._render_prompt).
     # The template gates its corpus section on `context.corpus_subject`, so a
     # bare dict renders that section away SILENTLY and would test a different

@@ -44,10 +44,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agent.actions.scholarly_actions import (  # noqa: E402
-    EXTRACTION_OWNED_FIELDS,
-    paper_key,
-)
+from agent.databank import EXTRACTION_OWNED_FIELDS, paper_key  # noqa: E402
 
 CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
 DATABANK = os.path.join(CORPUS, "databank/papers.jsonl")

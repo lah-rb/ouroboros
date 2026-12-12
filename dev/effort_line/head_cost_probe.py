@@ -40,6 +40,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 LLMVP = HERE.parent.parent / "llmvp"
 sys.path.insert(0, str(LLMVP))
 
+from inference.load_options import context_options, model_options  # noqa: E402
 from ouro_llama.compat import OuroLlama  # noqa: E402
 
 GGUF = "/mnt/rockolmo2/inkling-2-mini/Inkling-2-Mini-APEX-I-Balanced.gguf"
@@ -64,10 +65,11 @@ def lcp(seqs: list[list[int]]) -> int:
 
 def main(persona_tokens: int, repeats: int) -> None:
     persona = (LLMVP / "knowledge" / "SOUL.md").read_text()
+    # the load's settings as a config's model section names them (inference/load_options.py)
+    m = {"n_gpu_layers": -1, "n_ctx": max(8192, persona_tokens + 4096), "n_batch": 2048, "n_ubatch": 512,
+         "flash_attn_type": "on", "kv_unified": True, "swa_full": True}  # fmt: skip
     ll = OuroLlama(
-        GGUF, bundle="moe-stream-ds41", n_ctx=max(8192, persona_tokens + 4096), n_seq_max=24,
-        n_gpu_layers=-1, n_batch=2048, n_ubatch=512, flash_attn_type=1, kv_unified=True, swa_full=True,
-        seed=1, verbose=False,
+        GGUF, model_options(m), context_options(m, n_seq_max=24), bundle="moe-stream-ds41", seed=1, verbose=False,
     )  # fmt: skip
 
     def tok(text: str) -> list[int]:

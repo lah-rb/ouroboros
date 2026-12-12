@@ -22,6 +22,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import curation_actions as ca  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
 from agent.actions.pack_windows import repair_shapes, window_sections  # noqa: E402
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
@@ -62,7 +63,7 @@ async def main() -> None:
         branch="bench:replay",
         inference_domain=args.domain,
     )
-    doc = await ca._raw_curator_doc(fx, args.key)
+    doc = await cd.raw_curator_doc(fx, args.key)
     target, cap = ca._pack_window_sizes()
     target, cap = args.target or target, max(args.cap or cap, args.target or 0)
     wins = window_sections(doc, target, cap)

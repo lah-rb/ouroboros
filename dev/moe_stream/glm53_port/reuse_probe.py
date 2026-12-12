@@ -40,14 +40,19 @@ def main() -> None:
     for k, v in (m.get("ouro_env") or {}).items():
         os.environ[str(k)] = str(v)
     os.environ["LLAMA_MOE_STREAM_RAM_CACHE_GB"] = "32"
+    from inference.load_options import context_options, model_options
     from ouro_llama.compat import OuroLlama
 
+    # the probe's own load settings, named as a config's model section names them (inference/load_options.py)
+    load = {
+        "n_ctx": 8192, "n_gpu_layers": -1, "split_mode": str(m.get("split_mode") or "tensor"),
+        "tensor_split": m.get("tensor_split", [1.0, 1.0]), "n_batch": 512, "n_ubatch": 512, "flash_attn_type": "on",
+        "swa_full": False, "kv_unified": True, "moe_stream": True, "moe_stream_slots": int(os.environ.get("PROBE_SLOTS", "24")),
+        "moe_stream_io_threads": int(m.get("moe_stream_io_threads", 8)), "moe_stream_direct": bool(m.get("moe_stream_direct")),
+    }  # fmt: skip
     ll = OuroLlama(
-        m["path"], bundle=m["ouro_bundle"], n_ctx=8192, n_seq_max=2, n_gpu_layers=-1,
-        split_mode={"layer": 1, "tensor": 3}[str(m.get("split_mode") or "tensor")], tensor_split=m.get("tensor_split", [1.0, 1.0]), n_batch=512, n_ubatch=512,
-        flash_attn_type=1, swa_full=False, kv_unified=True, seed=1, verbose=bool(os.environ.get("PROBE_VERBOSE")),
-        moe_stream=True, moe_stream_slots=int(os.environ.get("PROBE_SLOTS", "24")),
-        moe_stream_io_threads=int(m.get("moe_stream_io_threads", 8)), moe_stream_direct=bool(m.get("moe_stream_direct")),
+        m["path"], model_options(load), context_options(load, n_seq_max=2), bundle=m["ouro_bundle"], seed=1,
+        verbose=bool(os.environ.get("PROBE_VERBOSE")),
     )  # fmt: skip
     ctx, b = ll._ctx, ll._batch
     head = list(ll._model.tokenize(b"[gMASK]<sop><|system|>Reasoning Effort: Max<|system|>You are a careful assistant." * 6,

@@ -168,7 +168,7 @@ async def run(arm: str, concurrency: int) -> None:
         if os.path.exists(extra):
             items = items + json.load(open(extra))
         from agent.actions import preocr_triage as pt
-        from agent.actions.scholarly_actions import read_databank
+        from agent.databank import read_databank
 
         bank = await read_databank(parent)
         model = ROUTES[DOMAINS[arm]]["model"]

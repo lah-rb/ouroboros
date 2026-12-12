@@ -36,14 +36,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions.curation_actions import (  # noqa: E402
     _curate_turn,
-    _estimate_doc_tokens,
     _load_registry,
     _render_prompt,
     _run_pack_gates,
-    build_curator_doc,
     canonicalize_pack_keys,
     format_key_registry,
     load_key_aliases,
+)
+from agent.actions.curate_doc import (  # noqa: E402
+    build_curator_doc,
+    estimate_doc_tokens,
 )
 from agent.actions.pack_windows import (  # noqa: E402
     DEFAULT_MAX_TOKENS,
@@ -53,7 +55,7 @@ from agent.actions.pack_windows import (  # noqa: E402
     repair_shapes,
     window_sections,
 )
-from agent.actions.scholarly_actions import read_databank  # noqa: E402
+from agent.databank import read_databank  # noqa: E402
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.llm_json import parse_llm_json  # noqa: E402
@@ -200,7 +202,7 @@ async def main_async(a) -> int:
             rows.append(dict(key=key, outcome="no_doc"))
             continue
         wins = window_sections(doc, a.target, a.cap)
-        dtok = _estimate_doc_tokens(doc)
+        dtok = estimate_doc_tokens(doc)
         print(
             f"[{n:>2}/{len(todo)}] {key[:54]:<56} {dtok:>7,} tok -> {len(wins)} windows"
             f"{' (' + str(sum(w.oversize for w in wins)) + ' oversize)' if any(w.oversize for w in wins) else ''}",

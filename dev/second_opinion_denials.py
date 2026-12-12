@@ -25,7 +25,7 @@ async def main() -> None:
     working_dir = (
         sys.argv[1] if len(sys.argv) > 1 else "/Users/lah-rb/corpora/ouroboros-hea"
     )
-    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.databank import append_records, read_databank
     from agent.effects.local import LocalEffects
 
     effects = LocalEffects(working_directory=working_dir)

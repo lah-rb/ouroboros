@@ -181,7 +181,7 @@ Validation at load:
 - a hybrid without the flag still refuses batched;
 - the flag on a non-hybrid is refused (`llama_cpp_backend.py`, initialize).
 
-**The engine** (`inference/batched_engine.py`, `memory_profile="hybrid"`) [M]:
+**The engine** (`inference/batched_engine.py`, `profile=CacheProfile(restricted=True, ...)`) [M]:
 
 | engine op | full profile (S3) | hybrid profile (S4) |
 |---|---|---|

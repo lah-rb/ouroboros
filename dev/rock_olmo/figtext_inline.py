@@ -48,7 +48,7 @@ _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
-from agent.actions.curation_actions import build_curator_doc  # noqa: E402
+from agent.actions.curate_doc import build_curator_doc  # noqa: E402
 
 #: The vision caption pass's junk vocabulary WITHOUT `\bmap\b`, plus the
 #: figure digitizer's self-report classes. Kept as literal text here (not

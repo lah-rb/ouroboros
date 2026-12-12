@@ -30,7 +30,8 @@ yet run on a GPU then.
     python dev/llama_bindings/neutrality.py --worker --model-json ... --options-json ... --out ...   (internal)
 
 Runs on llmvp/.venv. The models are llmvp/onboarding/gate_models.py's (the Mac's on the Mac); each is built with
-the options LLMVP's backend gives it (ouro_llama.compat._fork_kwargs_to_options of the table's keyword arguments).
+the options LLMVP's backend would give it (gate_models.options: the table's settings through
+llmvp/inference/load_options.py).
 On Linux the CUDA runtime libraries come from $OURO_CUDA_LIBS (else ~/cuda-libs), as LLMVP loads them.
 """
 
@@ -58,7 +59,7 @@ PROMPT_FILE = Path(__file__).resolve().parent / "neutrality_prompt.txt"
 
 if str(LLMVP) not in sys.path:
     sys.path.insert(0, str(LLMVP))
-from onboarding.gate_models import MODELS  # noqa: E402  (one model table for the gates)
+from onboarding.gate_models import MODELS, N_SEQ_MAX  # noqa: E402  (one model table for the gates)
 
 
 def env_ouro(bundle: Path) -> dict:
@@ -91,12 +92,11 @@ CONTEXT_FIELDS = ["n_ctx", "n_batch", "n_ubatch", "n_seq_max", "n_rs_seq", "n_ou
                   "embeddings", "offload_kqv", "no_perf", "op_offload", "swa_full", "kv_unified"]
 
 
-def options_for(kw: dict) -> dict:
-    """A table entry's keyword arguments as the ouro model / context options LLMVP's backend builds from them."""
-    from ouro_llama.compat import _fork_kwargs_to_options
+def options_for(spec: dict) -> dict:
+    """A table entry's ouro model / context options, as LLMVP's backend builds them from its settings."""
+    from onboarding.gate_models import options
 
-    mo, co = _fork_kwargs_to_options(dict(kw))
-    return {"model": mo, "context": co}
+    return options(spec)
 
 
 def to_ouro_options(params: dict) -> tuple[dict, dict]:
@@ -407,7 +407,7 @@ def worker(a) -> None:
             for k in [k for k in o if not have.get(k, False)]:
                 dropped[k] = o.pop(k)
     t0 = time.time()
-    A = OuroAdapter(path, mo, co, int(spec["kw"]["n_seq_max"]))
+    A = OuroAdapter(path, mo, co, N_SEQ_MAX)
     t_load = time.time() - t0
     rec, rows = PROTOCOL(A, prompt)
     rec["readback"] = A.readback()
@@ -534,7 +534,7 @@ def main() -> None:
     for name in a.models:
         spec = MODELS[name]
         print(f"== {name}", flush=True)
-        options = run_options(against_run / name) if against_run else options_for(spec["kw"])
+        options = run_options(against_run / name) if against_run else options_for(spec)
         d_ouro = out / name / "ouro"
         launch(name, spec, d_ouro, bundle, options, drop_unsupported=against_run is not None)
         rec = json.loads((d_ouro / "record.json").read_text())

@@ -47,6 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import curation_actions as ca  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
 from agent.actions.pack_windows import window_sections  # noqa: E402
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
@@ -161,7 +162,7 @@ async def select() -> None:
     for k in keys:
         if all(len(picked[s]) >= want[s] for s in want):
             break
-        doc = await ca._raw_curator_doc(fx, k)
+        doc = await cd.raw_curator_doc(fx, k)
         wins = window_sections(doc, target, cap)
         if not 2 <= len(wins) <= 4 or max(w.tokens for w in wins) > 25_000:
             continue
@@ -200,7 +201,7 @@ async def run(arm: str) -> None:
     for p in papers:
         if p["key"] in done:
             continue
-        doc = await ca._raw_curator_doc(fx, p["key"])
+        doc = await cd.raw_curator_doc(fx, p["key"])
         t0 = time.time()
         pack, faults = None, []
         for _ in range(3):

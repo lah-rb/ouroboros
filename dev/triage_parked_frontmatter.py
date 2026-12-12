@@ -48,7 +48,7 @@ import httpx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agent.actions.scholarly_actions import (  # noqa: E402
+from agent.databank import (  # noqa: E402
     append_extraction_records,
     append_records,
     read_databank,

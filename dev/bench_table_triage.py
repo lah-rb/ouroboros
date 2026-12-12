@@ -483,15 +483,13 @@ def _reasoning(tt) -> str | None:
     returned only the reasoning with a level set -- the final never came.
 
     The production setting is an effort since 2026-12-04 (tt.TRIAGE_EFFORT,
-    the effort line). This bench posts the `reasoning` field itself, which an
-    old LLMVP (the Mac's muse) takes as a name and a new one takes as the
-    deprecated alias, so it sends the effort's legacy name ("medium" for 50)
-    by the same fixed table the agent uses for old servers."""
+    the effort line). This bench posts the `reasoning` field itself, which
+    LLMVP takes as the deprecated alias of `effort`: a digit string is the
+    effort, a legacy name ("medium") maps through LLMVP's table, so unset
+    sends the production effort as digits."""
     raw = os.environ.get("BENCH_REASONING", "").strip()
     if not raw:
-        from agent.effort import legacy_reasoning_name
-
-        return legacy_reasoning_name(tt.TRIAGE_EFFORT)
+        return str(tt.TRIAGE_EFFORT)
     return None if raw == "none" else raw
 
 
@@ -728,7 +726,7 @@ def cmd_sample(a) -> int:
     import asyncio
     import random
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     FRESH.mkdir(parents=True, exist_ok=True)

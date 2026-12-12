@@ -25,10 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import translation_actions as ta  # noqa: E402
 from agent.actions.extraction_actions import _translation_pending  # noqa: E402
-from agent.actions.scholarly_actions import (  # noqa: E402
-    append_extraction_records,
-    read_databank,
-)
+from agent.databank import append_extraction_records, read_databank  # noqa: E402
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.models import FlowMeta, StepInput  # noqa: E402

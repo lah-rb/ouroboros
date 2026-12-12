@@ -11,16 +11,17 @@ import shutil
 import subprocess
 import sys
 
-DEFAULT_LLMVP_ENDPOINT = "http://localhost:8008/graphql"
+from agent.knobs import knob
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
 
 
 def llmvp_endpoint() -> str:
-    """The LLMVP GraphQL endpoint: OURO_LLMVP env override, else the default.
+    """The LLMVP GraphQL endpoint: the OURO_LLMVP knob, else the default.
 
     Previously three adapters hardcoded the literal with no env fallback, so
     their runs could not be repointed at a non-default server.
     """
-    return os.environ.get("OURO_LLMVP", DEFAULT_LLMVP_ENDPOINT)
+    return knob("OURO_LLMVP") or DEFAULT_LLMVP_ENDPOINT
 
 
 def preserve_agent_dir(host_dir: str, dst: str) -> bool:

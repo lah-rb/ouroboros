@@ -85,12 +85,16 @@ def kl(p_logits: np.ndarray, q_logits: np.ndarray) -> float:
 class Engine:
     def __init__(self):
         from formats.registry import get_renderer
+        from inference.load_options import context_options, model_options
         from ouro_llama.compat import OuroLlama
 
         self.r = get_renderer("harmony")
+        # the load's settings as a config's model section names them (inference/load_options.py)
+        m = {"n_gpu_layers": -1, "n_ctx": 24576, "n_batch": 2048, "n_ubatch": 512, "flash_attn_type": "on",
+             "kv_unified": True, "swa_full": True}  # fmt: skip
         self.ll = OuroLlama(
-            GGUF, bundle="moe-stream-ds41", n_ctx=24576, n_seq_max=16, n_gpu_layers=-1, n_batch=2048,
-            n_ubatch=512, flash_attn_type=1, kv_unified=True, swa_full=True, seed=1, verbose=False,
+            GGUF, model_options(m), context_options(m, n_seq_max=16), bundle="moe-stream-ds41", seed=1,
+            verbose=False,
         )  # fmt: skip
         self.ctx = self.ll._ctx
         self.nv = self.ll._n_vocab

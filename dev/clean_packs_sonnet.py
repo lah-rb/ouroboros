@@ -49,7 +49,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import curation_actions as ca  # noqa: E402
-from agent.actions.scholarly_actions import append_records, read_databank  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
+from agent.databank import append_records, read_databank  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 
 CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
@@ -254,7 +255,7 @@ async def cmd_select(a) -> int:
             )
         except (OSError, ValueError):
             continue
-        doc = await ca._raw_curator_doc(fx, key)
+        doc = await cd.raw_curator_doc(fx, key)
         if not doc or not data:
             continue
         g = ca.grounding_check(data, doc, cap=None)
@@ -350,7 +351,7 @@ async def clean_one(fx, t: dict, *, apply: bool, lock: asyncio.Lock) -> dict:
     env_path = Path(CORPUS) / rec["dataset_path"]
     envelope = json.loads(env_path.read_text())
     data = envelope.get("data") or {}
-    doc = await ca._raw_curator_doc(fx, key)
+    doc = await cd.raw_curator_doc(fx, key)
     # A key ending in "." (doi_10.7907_0st8-5h98.) reads as a Windows path
     # pattern to Claude Code's permission check, which refused every read.
     wd = WORK / key.rstrip(". ")

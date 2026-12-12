@@ -110,12 +110,16 @@ SPECS = {"gemma12b": _gemma_spec, "qwen3_06b": _qwen3_spec}
 
 class Engine:
     def __init__(self, spec: dict):
+        from inference.load_options import context_options, model_options
         from ouro_llama.compat import OuroLlama
 
         self.spec = spec
+        # the load's settings as a config's model section names them (inference/load_options.py)
+        m = {"n_gpu_layers": -1, "n_ctx": 16384, "n_batch": 2048, "n_ubatch": 512, "flash_attn_type": "on",
+             "kv_unified": True, "swa_full": True}  # fmt: skip
         self.ll = OuroLlama(
-            spec["gguf"], bundle="moe-stream-ds41", n_ctx=16384, n_seq_max=16, n_gpu_layers=-1, n_batch=2048,
-            n_ubatch=512, flash_attn_type=1, kv_unified=True, swa_full=True, seed=1, verbose=False,
+            spec["gguf"], model_options(m), context_options(m, n_seq_max=16), bundle="moe-stream-ds41", seed=1,
+            verbose=False,
         )  # fmt: skip
         self.ctx, self.nv = self.ll._ctx, self.ll._n_vocab
         heads = dict(spec["heads"])

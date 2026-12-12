@@ -48,12 +48,11 @@ from agent.actions.identifiers import (  # noqa: E402
     openalex_id_short,
     record_identifier,
 )
-from agent.actions.scholarly_actions import (  # noqa: E402
+from agent.actions.scholarly_actions import _contact_email, polite_request  # noqa: E402
+from agent.databank import (  # noqa: E402
     DATABANK_PATH,
-    _contact_email,
     _read_jsonl_records,
     append_records,
-    polite_request,
     read_databank,
 )
 from agent.effects.local import LocalEffects  # noqa: E402

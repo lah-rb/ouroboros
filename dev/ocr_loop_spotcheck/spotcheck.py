@@ -173,7 +173,7 @@ async def check(fx, key: str, rec: dict, apply: bool) -> dict:
 
 
 async def main_async(a) -> int:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     fx = LocalEffects(str(CORPUS))

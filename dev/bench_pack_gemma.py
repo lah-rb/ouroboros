@@ -43,6 +43,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent.actions import curation_actions as ca  # noqa: E402
+from agent.actions import curate_doc as cd  # noqa: E402
 from agent.actions.pack_windows import window_sections  # noqa: E402
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
@@ -137,7 +138,7 @@ async def select() -> None:
     for k in keys:
         if all(len(v) >= PER_STRATUM for v in picked.values()):
             break
-        doc = await ca._raw_curator_doc(fx, k)
+        doc = await cd.raw_curator_doc(fx, k)
         wins = window_sections(doc, target, cap)
         if not wins or max(w.tokens for w in wins) > MAX_WINDOW_TOKENS:
             continue
@@ -172,7 +173,7 @@ async def run(arm: str) -> None:
         key = p["key"]
         if key in done:
             continue
-        doc = await ca._raw_curator_doc(fx, key)
+        doc = await cd.raw_curator_doc(fx, key)
         sha = hashlib.sha256(doc.encode()).hexdigest()[:16]
         t0 = time.time()
         pack, faults = None, []

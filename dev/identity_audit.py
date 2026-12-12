@@ -22,7 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from agent import identity as I  # noqa: E402
-from agent.actions.scholarly_actions import read_databank  # noqa: E402
+from agent.databank import read_databank  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
 
 WS = os.path.expanduser("~/corpora/ouroboros-spectra")
@@ -89,10 +89,7 @@ def repair(a) -> int:
     import shutil
 
     from agent.actions import identity_actions as IA
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
+    from agent.databank import append_extraction_records, append_records
 
     confirmed = {}
     for p in sorted(glob.glob(os.path.join(a.confirm_dir, "group_*_confirm.json"))):
