@@ -13,7 +13,10 @@ import os
 from collections import defaultdict
 from typing import Any
 
+from agent.blueprint.symbols import RESOLVER_SYMBOL, STEP_TYPE_SYMBOL
+from agent.cli_common import resolve_working_dir
 from agent.history import reader as history_reader
+from agent.persistence.manager import AGENT_DIR
 from agent.trace import summarize_events
 
 
@@ -106,12 +109,6 @@ def render_finite_breakdown(summary: dict) -> list[str]:
         )
     lines.append("")
     return lines
-
-
-def load_events(agent_dir: str, run_id: str | None = None) -> list[dict]:
-    """Every event of a run (latest run when unspecified), in order —
-    the history store's old-JSONL-shaped dicts."""
-    return history_reader.load_events(agent_dir, run_id)
 
 
 def render_summary(events: list[dict], label: str, summary: dict | None = None) -> str:
@@ -309,12 +306,7 @@ def render_detail(events: list[dict], label: str, summary: dict | None = None) -
             )
 
         elif et == "step_start":
-            action_sym = {
-                "inference": "▷",
-                "action": "□",
-                "flow": "↳",
-                "noop": "∅",
-            }.get(e.get("action_type", ""), "?")
+            action_sym = STEP_TYPE_SYMBOL.get(e.get("action_type", ""), "?")
             lines.append(
                 f"  {action_sym} {e.get('step', '')} " f"({e.get('action', '')})"
             )
@@ -440,7 +432,8 @@ def render_detail(events: list[dict], label: str, summary: dict | None = None) -
                     lines.append(f"      │ ... ({len(p_lines) - 6} more lines)")
 
         elif et == "step_end":
-            resolver_sym = {"rule": "⑂", "llm_menu": "☰"}.get(
+            # "llm_menu" appears in traces recorded before that resolver left.
+            resolver_sym = {**RESOLVER_SYMBOL, "llm_menu": "☰"}.get(
                 e.get("resolver_type", ""), "→"
             )
             lines.append(
@@ -480,13 +473,13 @@ def _derive_output_path(events: list[dict], output_override: str | None) -> str:
 
 def cmd_trace(args: argparse.Namespace) -> None:
     """Handle the `ouroboros.py trace` CLI command."""
-    working_dir = getattr(args, "working_dir", None) or "."
+    working_dir = resolve_working_dir(getattr(args, "working_dir", None))
     mission_id = getattr(args, "mission", None)
     run_id = getattr(args, "run", None)
     fmt = getattr(args, "format", "summary") or "summary"
     output_override = getattr(args, "output", None)
 
-    agent_dir = os.path.join(working_dir, ".agent")
+    agent_dir = os.path.join(working_dir, AGENT_DIR)
     runs = history_reader.list_runs(agent_dir)
     if mission_id:
         runs = [r for r in runs if mission_id in str(r.get("mission_id") or "")]

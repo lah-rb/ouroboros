@@ -275,9 +275,9 @@ async def test_an_authored_zero_reaches_the_effect():
     from agent.models import FlowMeta, StepInput
     from agent.runtime import _execute_inference_action
 
-    # catalog_work's tag_papers: a legacy-path step (config, no turn) authored
+    # catalog_drain's tag_papers: a legacy-path step (config, no turn) authored
     # at 0 (analyze_deps served here until it moved to 10 on 2026-12-04).
-    flow = _load_flows(str(_REPO / "flows"))["catalog_work"]
+    flow = _load_flows(str(_REPO / "flows"))["catalog_drain"]
     step_def = flow.steps["tag_papers"]
     assert step_def.config.get("effort") == 0
     effects = _Effects()
@@ -285,7 +285,7 @@ async def test_an_authored_zero_reaches_the_effect():
         context={"mission": {"objective": "x"}, "catalog_batch": []},
         params={},
         config=dict(step_def.config or {}),
-        meta=FlowMeta(flow_name="catalog_work", step_id="tag_papers"),
+        meta=FlowMeta(flow_name="catalog_drain", step_id="tag_papers"),
         effects=effects,
     )
     await _execute_inference_action(

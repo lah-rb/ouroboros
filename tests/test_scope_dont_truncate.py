@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 import agent.projections as pj
-from agent.data_trace import render_data_file
 from agent.renderers import render_dependency_excerpts
 
 UI_PY = (
@@ -221,33 +220,6 @@ class TestRendererSignatures:
         }
         out = render_dependency_excerpts({"source": ctx}, {})
         assert "x = 1" in out and "all other definitions" not in out
-
-
-WORLD_YAML = "rooms:\n" + "".join(
-    f"  room_{i}:\n    name: Room {i}\n    description: {'x' * 80}\n" for i in range(60)
-)
-
-
-class TestRenderDataFile:
-    def test_fits_verbatim(self):
-        assert render_data_file("rooms: []\n", "w.yaml", 4000) == "rooms: []\n"
-
-    def test_over_budget_samples_complete_entries(self):
-        out = render_data_file(WORLD_YAML, "w.yaml", 2000)
-        assert len(out) < len(WORLD_YAML)
-        assert "more items)" in out
-        # every shown entry is COMPLETE — no mid-entry cut
-        assert "room_0" in out and out.count("name: Room") == out.count("description:")
-        # the tail's SHAPE stays visible
-        assert "structure of the full file" in out
-
-    def test_broken_falls_to_skeleton_or_cap(self):
-        broken = "rooms: [unclosed\n" + "x" * 5000
-        out = render_data_file(broken, "w.yaml", 2000)
-        assert out  # never empty, never raises
-
-    def test_empty(self):
-        assert render_data_file("", "w.yaml", 100) == ""
 
 
 class TestInteractionMapIsWhole:

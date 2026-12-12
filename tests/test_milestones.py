@@ -197,7 +197,7 @@ FLEET = {
 
 @pytest.mark.asyncio
 async def test_cycle_closes_intake_when_met_and_reopens_when_short(tmp_path):
-    from agent.actions import scholarly_actions as sa
+    from agent import databank as sa
 
     sa._JSONL_INDEX.clear()
     cs, text = _cs(total=2, per=1, n=2)
@@ -259,7 +259,7 @@ async def test_no_charter_file_or_no_milestones_is_the_legacy_path(tmp_path):
 @pytest.mark.asyncio
 async def test_short_milestones_admit_the_gate_once_per_corpus_change(tmp_path):
     from agent.actions import curation_actions as ca
-    from agent.actions import scholarly_actions as sa
+    from agent import databank as sa
     from agent.models import StepInput
 
     sa._JSONL_INDEX.clear()
@@ -292,7 +292,7 @@ async def test_short_milestones_admit_the_gate_once_per_corpus_change(tmp_path):
 @pytest.mark.asyncio
 async def test_gate_coverage_in_milestone_mode(tmp_path):
     from agent.actions import research_gate_actions as rg
-    from agent.actions import scholarly_actions as sa
+    from agent import databank as sa
     from agent.models import StepInput
 
     sa._JSONL_INDEX.clear()

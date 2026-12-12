@@ -2,9 +2,9 @@
 
 Control inversion, minimal form: the boss GUIDES (emits work orders /
 episode control) and the framework EXECUTES. Decisions use the house JSON
-menu style — no GBNF (deliberately, per agent/resolvers/llm_menu.py: hard
-grammar fights harmony channel tokens), just prompt-asks-for-one-JSON-
-object → parse_llm_json → extract_choice, with a bounded retry loop and an
+menu style — no GBNF (hard grammar fights harmony channel tokens), just
+prompt-asks-for-one-JSON-object → parse_llm_json → extract_choice
+(agent/menu_choice.py), with a bounded retry loop and an
 always-safe default so the episode NEVER stalls on a parse failure.
 """
 
@@ -82,7 +82,7 @@ class MenuBoss:
         holds it thereafter); every turn carries the update delta + menu.
         """
         from agent.llm_json import parse_llm_json
-        from agent.resolvers.llm_menu import extract_choice
+        from agent.menu_choice import extract_choice
 
         header = ""
         if self.briefing and not self._briefed:

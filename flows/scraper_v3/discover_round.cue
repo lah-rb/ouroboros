@@ -1,12 +1,12 @@
 // discover_round.cue — ONE discovery round for one aspect, run by the
 // discover lane (discover_drain) as a sub-flow (flat scraper, 2026-10-10).
 //
-// The steps are discover_v2's, verbatim: the refine turn's template reads
-// its aspect from input.*, which a lane's own input (working_directory)
-// cannot carry, so the lane selects the aspect and hands it here through
-// input_map. Unlike discover_v2 this flow ENDS -- the lane owns the return,
-// not research_control -- and publishes discovery_stats for the lane's
-// booking step. Databank writes only (mission-clean, safe under a lane).
+// The refine turn's template reads its aspect from input.*, which a lane's
+// own input (working_directory) cannot carry, so the lane selects the
+// aspect and hands it here through input_map. The flow ENDS (the lane owns
+// the unit; nothing returns to a controller) and publishes discovery_stats
+// for the lane's booking step. Databank writes only (mission-clean, safe
+// under a lane).
 
 package ouroboros
 
@@ -71,7 +71,7 @@ discover_round: #FlowDefinition & {
 					"coverage_target", "have_count", "corpus_languages",
 				]
 			}
-			// See catalog_work's tag turn for why an explicit budget matters
+			// See catalog_drain's tag turn for why an explicit budget matters
 			// (unset = the server's 16384 default, reserved by entitlement).
 			// Measured over 90 live refine turns: p50 ~500, p95 940, max 940.
 			// 3072 is 3x the observed max — generous, and still 5x cheaper.

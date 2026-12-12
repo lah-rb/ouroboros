@@ -45,8 +45,8 @@ Mission-clean throughout: markdown + databank writes only.
 
 from __future__ import annotations
 
+import json
 import logging
-import os
 import re
 
 from agent.bibliography import (
@@ -57,30 +57,20 @@ from agent.bibliography import (
 
 from agent import ocr_loops
 from agent.models import StepInput, StepOutput
-from agent.language import (  # noqa: E402 -- the detectors live there
-    FOREIGN_BLOCK_MIN_CHARS,
-    TRANSLATE_MIN_EN_RATIO,
-    _BLOCK_RE,
-    _BLOCK_STOPWORDS,
-    _CELL_STYLE_RE,
-    _CITATION_LINE_RE,
-    _EN_FUNCTION_WORDS,
-    _GREEK_WORD_RE,
+from agent.language import (
     _IMG_TAG_RE,
-    _LABEL_WORDS,
-    _LATIN_ANY_WORD_RE,
-    _LATIN_WORD_RE,
-    _OTHER_SCRIPT_WORD_RE,
     _TABLE_BLOCK_RE,
-    _block_language,
     _output_language_problem,
-    _script_letters,
     _strip_img_tags,
-    foreign_blocks,
-    foreign_label_problem,
     foreign_passage,
     strip_table_decoration,
 )
+
+# Re-exported for tools/chapter_cut.py and tools/translation_rebank.py, which
+# still import them from here (they live in agent/language.py).
+from agent.language import foreign_blocks, foreign_label_problem  # noqa: F401
+from agent.actions.drain_lane import decline, drain_budget
+from agent.databank import append_extraction_records, append_records, read_databank
 
 logger = logging.getLogger(__name__)
 
@@ -197,19 +187,17 @@ _CHUNK_MAX_FAILURES = 3
 #: on sources with a median distinct-n-gram ratio of 0.30 vs 0.89 for banked
 #: chunks, and the 27B reproduced both of its failures on such sources. The
 #: OCR census leaves runs up to 200 words in the text by design (whole-
-#: document ruin was the question there). So collapse PROSE runs longer than
-#: this many words into the extraction marker before prompting, and judge
-#: the paper against the collapsed source. Chunk boundaries and the parts
-#: bank stay bound to the ORIGINAL text. Markup units are never collapsed:
+#: document ruin was the question there). So collapse_source_loops collapses
+#: PROSE runs longer than ocr_loop_lib.LOOP_WORDS (40) words into the
+#: extraction marker before prompting, and the paper is judged against the
+#: collapsed source. Chunk boundaries and the parts bank stay bound to the
+#: ORIGINAL text. Markup units are never collapsed (ocr_loop_lib.prose_unit):
 #: measured over the 2026-09-19 queue, 3,249 of 4,664 runs over 40 words were
 #: the repeated cell attribute of ordinary HTML tables and 81 the
-#: figure-removed marker.
-_SOURCE_LOOP_WORDS = 40
-#: Scripts without spaces (CJK) are invisible to the word census; a repeated
-#: substring of at least this many characters, at least this many times back
-#: to back, is the same loop in another alphabet.
-_SOURCE_LOOP_CHARS = 6
-_SOURCE_LOOP_CHAR_REPS = 8
+#: figure-removed marker. Scripts without spaces (CJK) are invisible to the
+#: word census; ocr_loop_lib's character pass (a unit of at least LOOP_CHARS
+#: characters, LOOP_CHAR_REPS times back to back) is the same loop in another
+#: alphabet.
 #: The salvage pass re-cuts a failing chunk into this many smaller pieces.
 _SALVAGE_PIECES = 3
 #: A paper whose gaps would exceed this share of its chunks is retired
@@ -253,47 +241,27 @@ _TRANSLATE_DEFERRED: set[str] = set()
 _TRANSLATE_UNREADABLE: set[str] = set()
 
 
-def _budget_chunks() -> int:
-    raw = os.environ.get("OUROBOROS_TRANSLATE_CHUNKS", "").strip()
-    try:
-        return max(0, int(raw)) if raw else 8
-    except ValueError:
-        return 8
-
-
-def _prose_unit(unit: str) -> bool:
-    """A repeated unit worth collapsing: it carries letters and no markup.
-    Table cells and the figure-removed marker repeat legitimately."""
-    if "<" in unit or ">" in unit or unit.count("|") >= 2:
-        return False
-    return re.search(r"[^\W\d_]{2,}", unit) is not None
-
-
-_CHAR_LOOP_RE = re.compile(
-    r"(.{%d,80}?)(?:\1){%d,}" % (_SOURCE_LOOP_CHARS, _SOURCE_LOOP_CHAR_REPS - 1),
-    re.S,
-)
-
-
 def collapse_source_loops(text: str) -> tuple[str, dict]:
     """Collapse degenerate OCR loops in a SOURCE chunk before translation.
 
     Two passes: the extraction census for word-periodic prose runs over
-    ``_SOURCE_LOOP_WORDS`` (markup excluded via ``_prose_unit``), then a
-    character-periodic pass for the runs the word census cannot see (CJK).
+    ocr_loop_lib.LOOP_WORDS (markup excluded via ocr_loop_lib.prose_unit),
+    then ocr_loop_lib's character-periodic pass for the runs the word census
+    cannot see (CJK).
     Returns (text, {"words": n, "chars": n}) — what was cut, for provenance.
     """
     from agent.actions.extraction_actions import collapse_degenerate_runs
 
+    L = ocr_loops.L
     out, words = collapse_degenerate_runs(
-        text, limit=_SOURCE_LOOP_WORDS, unit_filter=_prose_unit
+        text, limit=L.LOOP_WORDS, unit_filter=L.prose_unit
     )
     chars = 0
 
     def _sub(m: re.Match) -> str:
         nonlocal chars
         unit = m.group(1)
-        if not _prose_unit(unit):
+        if not L.prose_unit(unit):
             return m.group(0)
         reps = len(m.group(0)) // len(unit)
         chars += len(m.group(0)) - len(unit)
@@ -302,7 +270,7 @@ def collapse_source_loops(text: str) -> tuple[str, dict]:
             f"{unit[:40]!r} — content at this location was not read]*"
         )
 
-    out = _CHAR_LOOP_RE.sub(_sub, out)
+    out = L._CHAR_LOOP_RE.sub(_sub, out)
     return out, {"words": words, "chars": chars}
 
 
@@ -670,6 +638,30 @@ def _parts_path(key: str) -> str:
     return f"{_PARTS_DIR}/{key}.parts.jsonl"
 
 
+def parse_parts(text: str) -> list:
+    """The decoded rows of a parts bank, in file order: plan rows, part rows
+    {idx, n, src_len, attempt, text} and failure rows {failed: true, reason};
+    blank and undecodable lines skipped."""
+    rows = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+async def _parts_rows(effects, key: str) -> list:
+    """parse_parts over the paper's parts bank; [] when it has none."""
+    fc = await effects.read_file(_parts_path(key))
+    if not getattr(fc, "exists", False) or not fc.content.strip():
+        return []
+    return parse_parts(fc.content)
+
+
 async def _load_parts(
     effects, key: str, n_chunks: int, src_len: int, attempt: int
 ) -> dict[int, str]:
@@ -682,20 +674,8 @@ async def _load_parts(
     2026-09-04 attempt and epoch were the same number, and every part on
     disk carries that name.
     """
-    import json
-
-    fc = await effects.read_file(_parts_path(key))
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
     parts: dict[int, str] = {}
-    for line in fc.content.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for d in await _parts_rows(effects, key):
         try:
             n_ok = int(d.get("n", -1)) == n_chunks
             src_ok = int(d.get("src_len", -1)) == src_len
@@ -717,20 +697,11 @@ async def _load_plan(effects, key: str, src: str) -> list[int] | None:
     the carried parts were cut from, so only the changed spans are translated.
     A plan line has no idx/n, so every parts reader skips it. Valid only for
     the exact source it was made for (src_len) and when it tiles it."""
-    import json
-
     from agent.translation_rebank import plan_fits
 
-    fc = await effects.read_file(_parts_path(key))
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return None
     plan = None
-    for line in fc.content.splitlines():
-        if '"plan"' not in line:
-            continue
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
+    for d in await _parts_rows(effects, key):
+        if not isinstance(d, dict) or "plan" not in d:
             continue
         try:
             if int(d.get("src_len", -1)) == len(src) and plan_fits(src, d.get("plan")):
@@ -753,8 +724,7 @@ def _retranslation_pending(record: dict) -> bool:
             record.get("review_status") == "accepted"
             or ocr_loops.patch_before_review(record)  # a re-armed review reads it
         )
-        and not record.get("duplicate_of")  # its twin carries the paper
-        and not ocr_loops.held(record)  # waits for its OCR-loop repair
+        and ocr_loops.lane_may_take(record)  # not a duplicate, not held for OCR loops
     )
 
 
@@ -765,20 +735,8 @@ async def _load_all_parts(
     source (same n, same src_len) — the best-of-bank pass chooses among them
     per chunk. Epoch discipline still governs the normal assembly; this is
     the last look before a retirement."""
-    import json
-
-    fc = await effects.read_file(_parts_path(key))
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
     parts: dict[int, list[str]] = {}
-    for line in fc.content.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for d in await _parts_rows(effects, key):
         try:
             if int(d.get("n", -1)) != n_chunks or int(d.get("src_len", -1)) != src_len:
                 continue
@@ -794,8 +752,6 @@ async def _load_all_parts(
 async def _append_parts(
     effects, key: str, new: dict[int, str], n_chunks: int, src_len: int, attempt: int
 ) -> None:
-    import json
-
     lines = "".join(
         json.dumps(
             {
@@ -821,20 +777,8 @@ async def _load_failures(
 
     Failure lines share the parts file (`failed: true`, no text), so
     _load_parts ignores them and a pre-policy parts file reads unchanged."""
-    import json
-
-    fc = await effects.read_file(_parts_path(key))
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
     out: dict[int, list[str]] = {}
-    for line in fc.content.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for d in await _parts_rows(effects, key):
         if not d.get("failed"):
             continue
         try:
@@ -865,8 +809,6 @@ async def _append_failure(
     *,
     salvage: bool = False,
 ) -> None:
-    import json
-
     line = (
         json.dumps(
             {
@@ -967,20 +909,16 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
 
     Inputs: working_directory. Result: paper, chunks, gate, status, reason.
     """
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        read_databank,
-    )
 
     effects = step_input.effects
-    budget = _budget_chunks()
+    budget = drain_budget("OUROBOROS_TRANSLATE_CHUNKS", 8)
 
     def _decline(reason: str) -> StepOutput:
-        summary = {"paper": "", "chunks": 0, "reason": reason}
-        return StepOutput(
-            result=summary,
-            observations=f"translate drain idle ({reason})",
-            context_updates={"translate_summary": summary},
+        return decline(
+            reason,
+            summary_key="translate_summary",
+            counters={"paper": "", "chunks": 0},
+            label="translate",
         )
 
     if budget <= 0:
@@ -1027,7 +965,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         return _decline(f"patch for {key} has no plan for its current source")
     else:
         chunks = chunk_markdown(src)
-    # SOURCE-LOOP COLLAPSE (see _SOURCE_LOOP_WORDS) and TABLE DECORATION
+    # SOURCE-LOOP COLLAPSE (see collapse_source_loops) and TABLE DECORATION
     # (see _CELL_STYLE_RE): the prompt, the span checks, the salvage pieces
     # and the paper gate all see the cleaned chunk; n and len(src) — the
     # parts-file binding — stay on the original.
@@ -1640,7 +1578,6 @@ async def _book_pack_state_after_translation(
 
     Never raises -- a booking failure must not undo a translation.
     """
-    from agent.actions.scholarly_actions import append_records
 
     try:
         # A pack VERIFIED ENGLISH stands either way (2026-10-03): papers whose

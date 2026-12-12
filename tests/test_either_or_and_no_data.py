@@ -28,7 +28,7 @@ from agent.actions.curation_actions import (
     resolve_ambiguous_values,
 )
 from agent.actions.pack_windows import bibliography_windows, window_sections
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 
 COMMA = "Valeurs: 57,65 %, 12,30 eV, 45,3 emu/g, 33,12 nm, 21,55 K, 18,75 GPa. "

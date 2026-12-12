@@ -417,3 +417,37 @@ class TestEveryWayAFlowInputIsActuallyRead:
         elsewhere proves nothing about this flow."""
         res = self._res(self._flow({"a": {"action": "noop"}}, ["target_file_path"]))
         assert [r.check for r in res] == ["unused_optional_input"]
+
+
+# ── Duplicate class definitions (rule 10) ────────────────────────────
+
+
+def test_a_class_defined_in_two_agent_modules_is_flagged(tmp_path):
+    from agent.flow_lint import check_duplicate_class_defs
+
+    agent = tmp_path / "agent"
+    (agent / "sub").mkdir(parents=True)
+    (agent / "a.py").write_text("class FlowError(Exception):\n    pass\n")
+    (agent / "sub" / "b.py").write_text(
+        "class FlowError(Exception):\n    pass\n\n\nclass Only:\n"
+        "    class Nested:\n        pass\n"
+    )
+    (agent / "c.py").write_text("class Other:\n    class Nested:\n        pass\n")
+
+    res = check_duplicate_class_defs(agent)
+
+    assert [(r.level, r.check, r.flow) for r in res] == [
+        ("WARNING", "duplicate_class_def", "(agent)")
+    ]
+    assert "class 'FlowError' defined in 2 files: a.py, sub/b.py" in res[0].message
+
+
+def test_the_lint_run_includes_the_duplicate_class_rule(monkeypatch):
+    import agent.flow_lint as fl
+
+    seen = []
+    monkeypatch.setattr(
+        fl, "check_duplicate_class_defs", lambda d: seen.append(d) or []
+    )
+    fl.lint()
+    assert [p.name for p in seen] == ["agent"]

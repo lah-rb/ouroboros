@@ -1,5 +1,5 @@
 // oa_recover_drain.cue — recover oa_unresolved papers through archive
-// and aggregator routes (v2 lane; network resource, zero muse seats).
+// and aggregator routes (a worker-pool lane; network resource, zero muse seats).
 //
 // WHY. The unresolved pool (2,244 papers when built) is not retryable by
 // re-fetching: 44% are publisher bot-walls where a retry is the same

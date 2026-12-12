@@ -34,6 +34,11 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from agent.actions.long_doc_screen import TOC_RE
+from agent.databank import MARKDOWN_DIR
+from agent.llm_json import decode_braced
+from agent.ocr_loops import PAGE_SEP
+
 logger = logging.getLogger(__name__)
 
 SLICE_ON = os.environ.get("OUROBOROS_PDF_SLICE", "1") != "0"
@@ -44,7 +49,6 @@ DAILY_CAP = int(os.environ.get("OUROBOROS_PDF_SLICE_DAILY_CAP", "100"))
 MAX_KEEP_SHARE = 0.85
 PURPOSE = "pdf_slice"
 JUDGE = "boss-sonnet (pre-OCR slice)"
-PAGE_SEP = "\n\n---\n\n"
 PROVENANCE_DIR = "databank/pdf_slices"
 
 _HEAD = re.compile(
@@ -53,11 +57,6 @@ _HEAD = re.compile(
     r"schlussfolgerung\w*|abstract|r[ée]sum[ée]|zusammenfassung|resumen|summary|acknowledg\w*|remerciements|"
     r"danksagung|agradecimientos|contents|table des mati[èe]res|inhaltsverzeichnis|[ií]ndice)\b"
     r"|\d{1,2}(?:\.\d{1,2}){0,3}\.?\s+\S|[IVX]{1,4}\.\s+\S|第[0-9一二三四五六七八九十]+章)",
-    re.I,
-)
-_TOC = re.compile(
-    r"(table of contents|contents|índice|indice|sumario|содержание|оглавление|目次|目\s*次|"
-    r"table des matières|sommaire|inhaltsverzeichnis|indice generale|spis treści)",
     re.I,
 )
 
@@ -104,7 +103,7 @@ def page_map(pdf: str) -> tuple[str, int]:
             )
             if i < 3:
                 front.append(f"--- page {i + 1} ---\n{body[:1500]}")
-            if not toc and i < 25 and _TOC.search(body[:400]):
+            if not toc and i < 25 and TOC_RE.search(body[:400]):
                 nxt = (
                     re.sub(r"\s+", " ", doc[i + 1].get_text()).strip()[:3000]
                     if i + 1 < n
@@ -157,12 +156,8 @@ THIS DOCUMENT IS A COLLECTION (a journal issue, proceedings or abstract book) an
 
 def parse_slice(text: str) -> dict | None:
     """{verdict, keep: set, dataset: set, notes} (1-based PDF pages), or None when no JSON object parses."""
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        return None
-    try:
-        d = json.loads(m.group(0))
-    except json.JSONDecodeError:
+    d = decode_braced(text)
+    if not isinstance(d, dict):
         return None
 
     def pages(v) -> set[int]:
@@ -352,7 +347,7 @@ def assemble(
         if out_pages:
             out_pages[-1] += tail
     md = PAGE_SEP.join(out_pages)
-    md_dir = os.path.join(working_dir, "databank", "markdown")
+    md_dir = os.path.join(working_dir, MARKDOWN_DIR)
     os.makedirs(md_dir, exist_ok=True)
     with open(os.path.join(md_dir, f"{key}.md"), "w", encoding="utf-8") as fh:
         fh.write(md)

@@ -6,7 +6,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agent.actions.scholarly_actions import paper_key  # noqa: E402
+from agent.databank import paper_key
 from tools.ingest_local_pdf import build_record  # noqa: E402
 
 META = dict(

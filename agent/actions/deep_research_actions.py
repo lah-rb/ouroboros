@@ -55,7 +55,7 @@ import logging
 import time
 
 from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
-from agent.actions.refinement_actions import _extract_exa_hits
+from agent.actions.web_search import bounded, exa_search, web_research_enabled
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
 from agent.loader import load_prompt_text
@@ -106,11 +106,6 @@ MERGE_REFLECT_PROMPT = load_prompt_text("deep_research/merge_reflect")
 SYNTHESIZE_PROMPT = load_prompt_text("deep_research/synthesize")
 
 
-def _bounded(s: str, n: int) -> str:
-    s = (s or "").strip()
-    return s if len(s) <= n else s[:n] + " …[truncated]"
-
-
 def _ledger_block(
     ledger: list[dict], limit: int = 60, include_contradicted: bool = True
 ) -> str:
@@ -128,7 +123,7 @@ def _ledger_block(
             "contradicted": " [CONTRADICTED by its own source]",
         }.get(verdict, "")
         lines.append(
-            f"- [{f.get('query', '')}] {_bounded(f.get('fact', ''), 900)}{mark}"
+            f"- [{f.get('query', '')}] {bounded(f.get('fact', ''), 900)}{mark}"
         )
     return "\n".join(lines) if lines else "(none)"
 
@@ -154,12 +149,7 @@ async def action_research_decompose(step_input: StepInput) -> StepOutput:
             observations="No effects interface — cannot research",
             context_updates=dict(empty),
         )
-    try:
-        mission = await effects.load_mission()
-        web_ok = bool(getattr(getattr(mission, "config", None), "web_research", True))
-    except Exception:  # noqa: BLE001 — no mission → assume enabled, key backstop later
-        web_ok = True
-    if not web_ok:
+    if not await web_research_enabled(effects):
         return StepOutput(
             result={"research_started": False},
             observations="web_research disabled — deep_research unavailable",
@@ -180,7 +170,7 @@ async def action_research_decompose(step_input: StepInput) -> StepOutput:
         # Unset, it served default_effort (75–100 can think through the cap).
         res = await effects.run_inference(
             DECOMPOSE_PROMPT.format(
-                brief=_bounded(brief, 3000), max_angles=MAX_ANGLES_PER_WAVE
+                brief=bounded(brief, 3000), max_angles=MAX_ANGLES_PER_WAVE
             ),
             {"temperature": "t*0.4", "max_tokens": 1024, "effort": 10},
         )
@@ -194,14 +184,14 @@ async def action_research_decompose(step_input: StepInput) -> StepOutput:
     if not angles:
         # Degraded start: research the brief itself as a single angle rather
         # than dying on a parse miss.
-        angles = [_bounded(brief, 300)]
+        angles = [bounded(brief, 300)]
 
     logger.info("deep_research: decomposed into %d candidate angles", len(angles))
     return StepOutput(
         result={"research_started": True, "n_angles": len(angles)},
         observations=f"deep_research: {len(angles)} candidate angles",
         context_updates={
-            "research_brief": _bounded(brief, 3000),
+            "research_brief": bounded(brief, 3000),
             # Candidates for the select panel — not yet the wave's queries.
             "research_candidates": angles,
             "research_angles": [],
@@ -399,23 +389,10 @@ async def action_research_wave(step_input: StepInput) -> StepOutput:
     async def search(angle: str) -> tuple[str, list[dict], str]:
         try:
             async with exa_sem:
-                mcp_result = await effects.mcp_call_tool(
-                    conn_id,
-                    "web_search_exa",
-                    {"query": angle, "numResults": NUM_RESULTS},
-                )
-            hits = [
-                {
-                    "url": h.get("url", ""),
-                    "title": h.get("title", ""),
-                    "content": h.get("content", ""),
-                }
-                for h in _extract_exa_hits(mcp_result)
-                if h.get("content", "").strip()
-            ]
+                hits = await exa_search(effects, conn_id, angle, NUM_RESULTS)
             return angle, hits, ""
         except Exception as e:  # noqa: BLE001
-            return angle, [], f"(search failed: {_bounded(str(e), 200)})"
+            return angle, [], f"(search failed: {bounded(str(e), 200)})"
 
     searched = await asyncio.gather(*(search(a) for a in angles))
 
@@ -462,7 +439,7 @@ async def action_research_wave(step_input: StepInput) -> StepOutput:
 
     async def extract(angle: str, hit: dict) -> dict:
         t_submit = round(time.monotonic() - burst_t0, 2)
-        content = _bounded(hit["content"], 1500)
+        content = bounded(hit["content"], 1500)
         finding = {
             "query": angle,
             "url": hit["url"],
@@ -486,12 +463,12 @@ async def action_research_wave(step_input: StepInput) -> StepOutput:
             fact = (getattr(res, "text", None) or "").strip()
             tokens = int(getattr(res, "tokens_generated", 0) or 0)
             if fact:
-                finding["fact"] = _bounded(fact, 1200)
+                finding["fact"] = bounded(fact, 1200)
                 finding["ok"] = "INSUFFICIENT" not in fact[:64]
         except Exception as e:  # noqa: BLE001
             logger.warning("extract failed for %r/%s: %s", angle, hit["url"], e)
         if not finding["fact"]:
-            finding["fact"] = "(extract unavailable) " + _bounded(hit["content"], 400)
+            finding["fact"] = "(extract unavailable) " + bounded(hit["content"], 400)
         if finding["ok"]:
             wave_hits[f"{angle}\n{hit['url']}"] = content
         perf.row(
@@ -499,8 +476,8 @@ async def action_research_wave(step_input: StepInput) -> StepOutput:
                 "event": "worker",
                 "kind": "deep_research_hit",
                 "wave": wave_n,
-                "query": _bounded(angle, 120),
-                "url": _bounded(hit["url"], 120),
+                "query": bounded(angle, 120),
+                "url": bounded(hit["url"], 120),
                 "ok": finding["ok"],
                 "generated_tokens": tokens,
                 "t_submit": t_submit,
@@ -619,7 +596,7 @@ async def action_research_verify(step_input: StepInput) -> StepOutput:
                 v = str(parsed.get("verdict", "") or "").strip().lower()
                 if v in ("supported", "unsupported", "contradicted"):
                     verdict = v
-                    note = _bounded(str(parsed.get("note", "") or ""), 400)
+                    note = bounded(str(parsed.get("note", "") or ""), 400)
         except Exception as e:  # noqa: BLE001
             logger.warning("verify failed for %s: %s", finding.get("url", ""), e)
         finding["verdict"] = verdict
@@ -629,7 +606,7 @@ async def action_research_verify(step_input: StepInput) -> StepOutput:
                 "event": "worker",
                 "kind": "deep_research_verdict",
                 "wave": wave_n,
-                "url": _bounded(finding.get("url", ""), 120),
+                "url": bounded(finding.get("url", ""), 120),
                 "ok": verdict == "supported",
                 "verdict": verdict,
                 "t_done": round(time.monotonic() - burst_t0, 2),

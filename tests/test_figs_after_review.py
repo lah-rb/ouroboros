@@ -13,7 +13,7 @@ import json
 import pytest
 
 from agent.actions import curation_actions as ca
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import StepInput
 

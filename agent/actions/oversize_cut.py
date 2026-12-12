@@ -32,12 +32,20 @@ The reader's inputs stay under .agent/oversize_cut/<key>/ (brief.md, units.tsv, 
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+
+from agent.actions.drain_lane import outcomes_out, workspace_root
+from agent.databank import (
+    USABLE_EXTRACTION,
+    append_extraction_records,
+    append_records,
+    read_databank,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +63,7 @@ MAX_UNJUDGED_SHARE = 0.10
 REVIEWABLE_FACTOR = 2.1
 CATEGORIES = ("results", "methods", "technique_theory", "data_tables", "context", "background",
               "literature_review", "front_matter", "references", "raw_dump", "garbled", "off_scope", "other")  # fmt: skip
-OCR_STATUSES = ("extracted", "extract_unverified", "extract_lingual", "curate_oversize")
+OCR_STATUSES = USABLE_EXTRACTION + ("curate_oversize",)
 
 
 def _judge() -> str:
@@ -223,7 +231,7 @@ async def plan_cut(
     from agent.actions.long_doc_screen import charter_text
 
     cc = _cc()
-    root = Path(getattr(effects, "working_directory", "") or ".")
+    root = workspace_root(effects)
     md = (root / md_rel).read_text(encoding="utf-8")
     cs = await active_charters(effects)
     if cs is None:
@@ -329,7 +337,7 @@ async def select(effects, databank: dict, claims) -> tuple[str, int, int]:
     """(key, floor_chars, budget_chars) of the smallest eligible document over the local seat, or ('', 0, budget)."""
     from agent.actions import curation_actions as ca
 
-    root = Path(getattr(effects, "working_directory", "") or ".")
+    root = workspace_root(effects)
     budget = ca._largest_seat_budget_chars(ca._local_seat_tokens(effects))
     best: tuple[int, str] | None = None
     for key, rec in databank.items():
@@ -364,10 +372,9 @@ async def select(effects, databank: dict, claims) -> tuple[str, int, int]:
 async def cut_one(effects, key: str, rec: dict, *, budget_chars: int) -> dict:
     """Plan and book one document. {'outcome', ...}; outcome 'limited' books nothing."""
     from agent.actions import curation_actions as ca
-    from agent.actions.scholarly_actions import append_extraction_records
 
     cc = _cc()
-    root = Path(getattr(effects, "working_directory", "") or ".")
+    root = workspace_root(effects)
     p = await plan_cut(
         effects, key, rec, md_rel=str(rec.get("md_path")), budget_chars=budget_chars
     )
@@ -427,11 +434,6 @@ async def cut_one(effects, key: str, rec: dict, *, budget_chars: int) -> dict:
 
 async def _book_denial(effects, base: dict, plan: dict, verdict: dict) -> dict:
     """The sidecar verdict first, the activating papers row last (the databank two-file rule)."""
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
-
     verdict["outcome"] = "denied"
     await append_extraction_records(effects, [{**base, "oversize_cut": verdict}])
     row = {k: v for k, v in base.items() if k != "oversize_cut"}
@@ -487,22 +489,15 @@ async def action_oversize_cut_batch(step_input):
     """One document per round: the smallest undecided paper over the local seat is planned and cut.
     Inputs: working_directory."""
     from agent.actions import curation_actions as ca
-    from agent.actions.scholarly_actions import read_databank
-    from agent.models import StepOutput
 
     effects = step_input.effects
 
-    def _out(outcomes: list, reason: str = "") -> StepOutput:
-        summary: dict[str, Any] = {"attempted": len(outcomes), "outcomes": outcomes}
-        if reason:
-            summary["reason"] = reason
-        obs = ("oversize cut: " + "; ".join(f"{o['paper_key']} -> {o['outcome']}" for o in outcomes)
-               if outcomes else f"oversize cut idle ({reason})")  # fmt: skip
-        return StepOutput(
-            result=summary,
-            observations=obs,
-            context_updates={"oversize_cut_summary": summary},
-        )
+    _out = functools.partial(
+        outcomes_out,
+        label="oversize cut",
+        summary_key="oversize_cut_summary",
+        arrow="->",
+    )
 
     if effects is None:
         return _out([], "no effects")

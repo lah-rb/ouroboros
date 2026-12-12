@@ -37,6 +37,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
+from agent.fsio import atomic_write_json
+
 logger = logging.getLogger(__name__)
 
 INTAKE_LANES = ("discover", "catalog", "recover", "biblio")
@@ -64,7 +66,7 @@ class Signal:
 
 
 @dataclass
-class Decision:
+class IntakeDecision:
     lanes: dict[str, int]
     signals: list[Signal] = field(default_factory=list)
     runway_h: float | None = None
@@ -96,12 +98,7 @@ def _read(root: str, rel: str) -> dict:
 
 
 def _write(root: str, rel: str, data: dict) -> None:
-    p = os.path.join(root, rel)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, ensure_ascii=False)
-    os.replace(tmp, p)
+    atomic_write_json(os.path.join(root, rel), data, indent=1, ensure_ascii=False)
 
 
 def _today() -> str:
@@ -169,7 +166,7 @@ def steerable(measures: list[dict]) -> list[dict]:
 
 def decide(cfg: dict, measures: list[dict], runway_h: (
     float | None
-), dstate: dict, catalog_waiting: int,retag_waiting: int, baseline: dict[str, int]) -> Decision:  # fmt: skip
+), dstate: dict, catalog_waiting: int,retag_waiting: int, baseline: dict[str, int]) -> IntakeDecision:  # fmt: skip
     """The intake lane counts and the signals behind them. Pure."""
     signals: list[Signal] = []
     all_met = bool(measures) and all(m["met"] for m in measures)
@@ -179,7 +176,7 @@ def decide(cfg: dict, measures: list[dict], runway_h: (
         signals.append(Signal("milestones_met", ("discover", "recover", "biblio", "catalog"),
                               "every corpus milestone is met"))  # fmt: skip
         lanes.update(discover=0, recover=0, biblio=0, catalog=1 if retag_waiting else 0)
-        return Decision(lanes, signals, runway_h)
+        return IntakeDecision(lanes, signals, runway_h)
     order = steerable(measures)
     dry = int(cfg["dry_rounds_to_stop"])
     live = [
@@ -210,7 +207,7 @@ def decide(cfg: dict, measures: list[dict], runway_h: (
     if any("discover" in s.closes for s in signals):
         discover = 0
     lanes["discover"] = discover
-    return Decision(lanes, signals, runway_h)
+    return IntakeDecision(lanes, signals, runway_h)
 
 
 # ── the controller's cycle ───────────────────────────────────────────
@@ -237,7 +234,7 @@ async def _push(effects, drain: str, n: int) -> None:
 
 async def cycle(
     effects, mission, cs, measures: list[dict], databank: dict
-) -> Decision | None:
+) -> IntakeDecision | None:
     """Decide and apply the intake lanes for this cycle (controller-owned). None for a mission without fleet
     lanes (legacy lane knobs: nothing to steer)."""
     from agent.actions.research_plan_actions import catalog_worklist

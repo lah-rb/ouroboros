@@ -150,3 +150,62 @@ def test_short_judged_and_limited_papers_are_not_escalated(tmp_path):
     # one call only: k0 is short, k1 judged, k2 limited -> k3 is not tried this round
     assert len(fx.calls_to("run_inference")) == 1
     assert not _sidecar(fx)
+
+
+def test_the_acquisition_overlap_lane_screens_a_long_document_before_ocr(
+    tmp_path, monkeypatch
+):
+    """The acquire step's OCR lane claims from the same queue as the OCR drain, so it applies the same
+    gate: a long document the screen sends to the review queue is not OCR'd whole."""
+    from agent.actions import acquire_overlap_actions as ao
+    from agent.actions import extraction_actions as ea
+    from agent.models import StepInput, StepOutput
+
+    fx, db = _setup(
+        tmp_path, [REPLY.format(fit="no", conf="high", kind="single", record="same")]
+    )
+    fx._files["databank/papers.jsonl"] = json.dumps(db["k0"]) + "\n"
+    ocr_calls = []
+
+    async def fake_extract(step_input):
+        ocr_calls.append(list(step_input.inputs["paper_keys"]))
+        return StepOutput(result={"extracted": 0}, observations="ok")
+
+    monkeypatch.setattr(ea, "action_extract_pdf_batch", fake_extract)
+    ea._OCR_CLAIMS.clear()
+    try:
+        out = asyncio.run(
+            ao._ocr_lane(
+                StepInput(effects=fx, inputs={"working_directory": str(tmp_path)}), 1
+            )
+        )
+    finally:
+        ea._OCR_CLAIMS.clear()
+    assert ocr_calls == [], "the screened-out document must not reach OCR"
+    assert out["attempted"] == 0 and out["long_screen"]["off_topic"] == 1
+    assert _sidecar(fx)[-1]["extraction_status"] == "extract_off_topic"
+
+
+def test_the_ocr_drain_screens_its_claim_and_then_declines_an_empty_queue(
+    tmp_path, monkeypatch
+):
+    from agent.actions import extraction_actions as ea
+    from agent.models import StepInput
+
+    fx, db = _setup(
+        tmp_path, [REPLY.format(fit="no", conf="high", kind="single", record="same")]
+    )
+    fx._files["databank/papers.jsonl"] = json.dumps(db["k0"]) + "\n"
+    monkeypatch.setenv("OUROBOROS_OCR_DRAIN_PDFS", "4")
+    si = StepInput(effects=fx, inputs={"working_directory": str(tmp_path)})
+    ea._OCR_CLAIMS.clear()
+    try:
+        out = asyncio.run(ea.action_ocr_drain_batch(si))
+        again = asyncio.run(ea.action_ocr_drain_batch(si))
+    finally:
+        ea._OCR_CLAIMS.clear()
+    assert out.result["attempted"] == 0 and out.result["work_units"] == 0
+    assert out.result["long_screen"]["off_topic"] == 1
+    assert "screened out" in out.observations
+    assert again.result == {"attempted": 0, "reason": "nothing unclaimed pending"}
+    assert not ea._OCR_CLAIMS, "the drain releases its claim"

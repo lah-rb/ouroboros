@@ -32,6 +32,30 @@ logger = logging.getLogger(__name__)
 _INTERACT_RPC_TIMEOUT_S = 450.0
 
 
+async def _send_input(
+    effects, conn_id: str, session_id: str, text: str, *, settle_ms, timeout_ms
+) -> dict:
+    """send_input on the PTY server and wait for the response. The RPC
+    timeout is the long ceiling above, or longer when the server is told to
+    wait longer than that, so the client never gives up before the server."""
+    try:
+        server_wait_s = float(timeout_ms) / 1000
+    except (TypeError, ValueError):
+        server_wait_s = 0.0  # the server judges a malformed value itself
+    return await effects.mcp_call_tool(
+        conn_id,
+        "send_input",
+        {
+            "session_id": session_id,
+            "text": text,
+            "await_response": True,
+            "settle_ms": settle_ms,
+            "timeout_ms": timeout_ms,
+        },
+        timeout=max(_INTERACT_RPC_TIMEOUT_S, server_wait_s + 30),
+    )
+
+
 # Operator persona — hoisted into the session CHARTER (sent once, turn 1) rather
 # than re-rendered as a per-turn `role` section. The persona is invariant across
 # turns, so re-prefilling its ~370 tokens on every one of a session's turns was
@@ -195,17 +219,13 @@ async def action_start_interactive_session(step_input: StepInput) -> StepOutput:
     launch_command = str(params.get("launch_command", "") or "").strip()
     if launch_command and session_id:
         try:
-            launch_result = await effects.mcp_call_tool(
+            launch_result = await _send_input(
+                effects,
                 conn_id,
-                "send_input",
-                {
-                    "session_id": session_id,
-                    "text": launch_command + "\n",
-                    "await_response": True,
-                    "settle_ms": 1500,
-                    "timeout_ms": 30000,
-                },
-                timeout=_INTERACT_RPC_TIMEOUT_S,
+                session_id,
+                launch_command + "\n",
+                settle_ms=1500,
+                timeout_ms=30000,
             )
             context_updates["launch_command"] = launch_command
             context_updates["session_history"] = [
@@ -280,33 +300,6 @@ _STUCK_IDENTICAL_RUNS = 4  # 4 identical priors → the 5th send trips
 # N*_STUCK_IDENTICAL_RUNS turns of perfect periodicity before it can fire.
 _ORBIT_MAX_PERIOD = 24
 
-# ── Two bounds the identical-run check cannot provide ─────────────────
-# Measured live 2026-08-16 (muse win-screen charter): a playthrough session
-# reached turn 97 and kept going, oscillating north/south/north/south. The
-# check above requires the SAME input 4x consecutively with byte-identical
-# output, so an A-B-A-B cycle never matches it — and the code comment's
-# claim that "the turn budget bounds the rest" was false: no turn budget
-# existed anywhere in the repo. The session dropped its own context TWICE
-# (56k tokens each, at ~114k), losing the first ~44 turns of its own
-# playthrough mid-game, which plausibly CAUSED the disorientation rather
-# than merely following it. `tier pause` drains at a cycle boundary, so an
-# unbounded session also makes the run unpausable.
-#
-# Both bounds below are deliberately generous, matching the philosophy that
-# set _STUCK_IDENTICAL_RUNS: an over-eager detector killed every
-# post-prologue session on 2026-08-07, and that is the worse failure.
-
-# Hard ceiling on one PTY session. Observed legitimate sessions run 10-40
-# turns; the runaway was still climbing at 97. Sized UNDER the flow
-# engine's sub-flow ceiling (runtime.py: max_steps=200), which this budget
-# must beat to matter: a session turn costs ~2 steps (plan + execute), so
-# the original value of 120 (~250 steps) was unreachable dead code — the
-# engine CRASHED the sub-flow at ~100 turns first, killing the session
-# with no evaluate turn (live: the landing-test gate session died at step
-# 200 mid-explore, turn ~100, and summarize ran on a failed session). 90
-# turns ≈ 185 steps triggers the GRACEFUL close — evaluated on what it
-# reached — with margin for the close/evaluate chain before the engine
-# backstop.
 # NO SESSION TURN BUDGET — deliberate, and re-affirmed after a failure that
 # looked like an argument for one (operator, 2026-08-21).
 #
@@ -323,8 +316,10 @@ _ORBIT_MAX_PERIOD = 24
 # The fix belongs in the tier runner's time-up path (hard kill after the
 # grace period), not here. See agent/tier/runner.py.
 #
-# What still closes a session from in here: _STUCK_IDENTICAL_RUNS
-# byte-identical repeats, process_exited, and the model's own close.
+# What closes a session from in here: _STUCK_IDENTICAL_RUNS byte-identical
+# repeats, the period-N orbit check in action_send_interaction (the same bar
+# for A-B-A-B and longer replay cycles), process_exited, and the model's own
+# close. Beyond those, the tier runner's wall.
 
 # A screen-orbit cycle detector (≤3 distinct screens over a 12-turn window,
 # all previously seen → force-close) lived here for one day (58eb83c) and
@@ -333,9 +328,8 @@ _ORBIT_MAX_PERIOD = 24
 # the confirm_close gate entirely — on a `>`-only combat-screen orbit that
 # the session might have walked out of. It was a band-aid for the lost-model
 # orbit, and the real levers are upstream: charters that fit the session
-# (6d07d92), the close-notice budget below, and the turn budget above as
-# the one remaining hard bound. Do not reintroduce a mid-session
-# force-close without an operator decision.
+# (6d07d92), the close-notice budget below, and the bounds listed above. Do
+# not reintroduce a mid-session force-close without an operator decision.
 
 
 async def action_send_interaction(step_input: StepInput) -> StepOutput:
@@ -621,7 +615,8 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     # _STUCK_IDENTICAL_RUNS times producing byte-identical responses, and
     # the tester is sending it yet again. "At that point it really looks
     # like circling, not productive terminal time." Repeated input whose
-    # output changes is progress; the turn budget bounds the rest.
+    # output changes is progress; the orbit check below and the tier
+    # runner's wall bound the rest.
     if len(session_history) >= _STUCK_IDENTICAL_RUNS:
         tail = session_history[-_STUCK_IDENTICAL_RUNS:]
         outputs = {(e.get("output", "") or "").strip() for e in tail}
@@ -709,17 +704,13 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     # time to start producing output (e.g., Python interpreter init).
     default_settle = 1000 if action_type == "shell_command" else 500
     try:
-        result = await effects.mcp_call_tool(
+        result = await _send_input(
+            effects,
             conn_id,
-            "send_input",
-            {
-                "session_id": session_id,
-                "text": text,
-                "await_response": True,
-                "settle_ms": action_data.get("settle_ms", default_settle),
-                "timeout_ms": action_data.get("timeout_ms", 30000),
-            },
-            timeout=_INTERACT_RPC_TIMEOUT_S,
+            session_id,
+            text,
+            settle_ms=action_data.get("settle_ms", default_settle),
+            timeout_ms=action_data.get("timeout_ms", 30000),
         )
     except Exception as e:
         logger.error("send_input failed: %s", e)
@@ -1087,16 +1078,13 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
             continue
 
         try:
-            result = await effects.mcp_call_tool(
+            result = await _send_input(
+                effects,
                 conn_id,
-                "send_input",
-                {
-                    "session_id": session_id,
-                    "text": cmd + "\n",
-                    "await_response": True,
-                    "settle_ms": 500,
-                    "timeout_ms": timeout_ms,
-                },
+                session_id,
+                cmd + "\n",
+                settle_ms=500,
+                timeout_ms=timeout_ms,
             )
 
             output = result.get("output", "")
@@ -1167,7 +1155,7 @@ async def action_execute_commands_batch_mcp(step_input: StepInput) -> StepOutput
 
 
 async def action_end_inference_session(step_input: StepInput) -> StepOutput:
-    """End a memoryful inference session, releasing the pinned pool instance.
+    """End a memoryful inference session, releasing its seat.
 
     Used by interact after evaluation completes inside the session that
     was kept alive by run_session's close_session step.
@@ -1400,7 +1388,7 @@ async def action_note_lost_ux_assessment(step_input: StepInput) -> StepOutput:
 
     FIX_LIST tier_20260924 §6.2. The quality gate's summary includes the UX
     session's assessment only `when` it is non-empty, so a lost one — the
-    assessment turn refused at the window, a busy pool — simply dropped out
+    assessment turn refused at the window, no free seat — simply dropped out
     and the gate's verdict was formed without its UX half, with nothing
     saying so. The same rule as the curator's: a gate must not read "nothing
     was checked" as "nothing was wrong".

@@ -1,9 +1,9 @@
 """`synth` flow set — registration, compiled wiring, and the no-ladder contract.
 
 The synthetic-corpus template bank runs as its own controller loop beside
-scraper_v2/ops (operator ruling 2026-09-11): rounds until every spec cell
-meets its target, pause/abort through the shared event templates, and no
-phase ladder at all.
+the scraper and ops sets (operator ruling 2026-09-11): rounds until every
+spec cell meets its target, pause/abort through the shared event templates,
+and no phase ladder at all.
 """
 
 from __future__ import annotations

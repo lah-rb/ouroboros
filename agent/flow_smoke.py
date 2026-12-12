@@ -291,7 +291,7 @@ FLOW_INPUTS = {
         "flow_directive": "Run the TODO app and verify that adding and listing items works correctly.",
         "working_directory": "/tmp/test-project",
     },
-    # Extractor flow set (scraper v2)
+    # Extractor flow set
     "extract_control": {
         "mission_id": "test-mission-001",
     },
@@ -337,26 +337,11 @@ FLOW_INPUTS = {
         "working_directory": "/tmp/test-project",
     },
     # Scraper flow set
-    "research_control": {
+    "research_control_v3": {
         "mission_id": "test-mission-001",
     },
     "plan_research": {
         "mission_id": "test-mission-001",
-    },
-    "discover": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Find candidate papers for the aspect 'grain boundaries'.",
-        "aspect_name": "grain boundaries",
-        "seed_queries": ["grain boundary segregation"],
-        "working_directory": "/tmp/test-project",
-    },
-    "acquire_catalog": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Acquire and catalog 1 paper from the candidate worklist.",
-        "paper_keys": ["doi_10.1000_x"],
-        "working_directory": "/tmp/test-project",
     },
     "research_gate": {
         "mission_id": "test-mission-001",
@@ -423,28 +408,10 @@ FLOW_INPUTS = {
         "working_directory": "/tmp/test-project",
         "launch_command": "python main.py",
     },
-    # ── corpus lanes (scraper_v2 / scraper_v3) ──
-    "discover_v2": {
-        "mission_id": "test-mission-001",
-        "aspect_name": "grain boundaries",
-    },
-    "discover_work": {
-        "mission_id": "test-mission-001",
-        "aspect_name": "grain boundaries",
-    },
+    # ── corpus lanes (scraper_v3) ──
     "discover_round": {
         "mission_id": "test-mission-001",
         "aspect_name": "grain boundaries",
-        "working_directory": "/tmp/test-project",
-    },
-    "acquire_catalog_v2": {
-        "mission_id": "test-mission-001",
-        "paper_keys": ["doi_10.1000_x.1"],
-        "working_directory": "/tmp/test-project",
-    },
-    "catalog_work": {
-        "mission_id": "test-mission-001",
-        "paper_keys": ["doi_10.1000_x.1"],
         "working_directory": "/tmp/test-project",
     },
     "biblio_drain": {

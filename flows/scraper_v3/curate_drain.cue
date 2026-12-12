@@ -1,5 +1,6 @@
-// curate_drain.cue — whole-paper curation on an idle batched text seat,
-// built to ride as a parallel branch (v1).
+// curate_drain.cue — whole-paper curation on an idle batched text seat, one
+// round per run of its worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS
+// "curate").
 //
 // WHY. The 3090 idles through every network-bound stretch of discovery and
 // cataloging while hundreds of extracted+figtext-ready papers sit uncurated
@@ -21,46 +22,16 @@
 
 package ouroboros
 
-curate_drain: #FlowDefinition & {
-	flow:    "curate_drain"
-	version: 1
+curate_drain: #FlowDefinition & _drain_flow & {
+	flow: "curate_drain"
 	description: """
 		Review + pack one seat-sized extracted paper through the curator
-		gates on an idle batched text seat. Runs as a parallel branch
-		beside other work; mission-clean; returns an attempt summary.
+		gates on an idle batched text seat. Runs as a worker-pool lane;
+		mission-clean; returns an attempt summary.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		curate_drain_summary: {type: "dict", from: "context.curate_drain_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "curate_drain_batch"
-			description: "Claim + curate one paper that fits the live seat budget"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["curate_drain_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["curate_drain_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "curate_drain_batch"
+	_summary: "curate_drain_summary"
+	_what:    "Claim + curate one paper that fits the live seat budget"
+	_done:    "Drain complete"
 }

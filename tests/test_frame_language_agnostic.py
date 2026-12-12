@@ -84,12 +84,12 @@ def test_python_frame_still_validated_by_stdlib_ast():
 
 
 def test_frame_lang_label_and_fence():
-    from agent.actions.frame_actions import _frame_lang
+    from agent.languages import frame_label_and_fence
 
-    assert _frame_lang("x.sh") == ("shell script", "bash")
-    assert _frame_lang("x.go") == ("Go file", "go")
-    assert _frame_lang("x.py") == ("Python file", "python")
-    assert _frame_lang("x.zzz") == ("file", "")
+    assert frame_label_and_fence("x.sh") == ("shell script", "bash")
+    assert frame_label_and_fence("x.go") == ("Go file", "go")
+    assert frame_label_and_fence("x.py") == ("Python file", "python")
+    assert frame_label_and_fence("x.zzz") == ("file", "")
 
 
 def test_frame_sentinel_uses_language_comment_prefix():

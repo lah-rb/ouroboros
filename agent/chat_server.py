@@ -79,6 +79,8 @@ from strawberry.fastapi import GraphQLRouter
 from strawberry.subscriptions import GRAPHQL_TRANSPORT_WS_PROTOCOL
 import strawberry
 
+from agent import paths
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHAT_PORT = 8009
@@ -166,9 +168,8 @@ class ChatDriver:
         self.llmvp_endpoint = llmvp_endpoint
         self.charter = charter
         self._effects_factory = effects_factory or self._local_turn_effects
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.flows_dir = os.path.join(root, "flows")
-        self.prompts_dir = os.path.join(root, "prompts")
+        self.flows_dir = paths.flows_dir()
+        self.prompts_dir = paths.prompts_dir()
         self._turn_lock = asyncio.Lock()
         self._started = False
 
@@ -450,9 +451,7 @@ def build_app(driver: ChatDriver, port: int = DEFAULT_CHAT_PORT) -> FastAPI:
 
     @app.get("/")
     def index() -> FileResponse:
-        from agent.paths import repo_root
-
-        return FileResponse(os.path.join(repo_root(), "chat.html"))
+        return FileResponse(os.path.join(paths.repo_root(), "chat.html"))
 
     # Exposed for tests (schema execution without a live server).
     app.state.chat_schema = schema

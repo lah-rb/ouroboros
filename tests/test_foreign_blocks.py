@@ -14,9 +14,9 @@ import pytest
 
 from agent.actions.translation_actions import (
     _span_problem,
-    foreign_blocks,
     foreign_passage,
 )
+from agent.language import foreign_blocks
 from agent.translation_rebank import language_only
 
 EN = (

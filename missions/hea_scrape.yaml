@@ -1,8 +1,13 @@
 # High-entropy materials literature harvest — scraper flow set.
 #
+# UNVERIFIED on v3, 2026-12-11: this mission ran on the retired scraper v1
+# (flow_set: scraper) and has not been run on scraper_v3. v3 opens its
+# intake lanes by distance to corpus milestones (charters:, as in
+# missions/spectra_scrape.yaml), and this file names none.
+#
 # The objective IS the research abstract: plan_research decomposes it
 # into aspects, discovery queries Semantic Scholar + OpenAlex, and the
-# catalog phase downloads OA PDFs and tags every paper against the
+# catalog lane downloads OA PDFs and tags every paper against the
 # aspects (exact/close/adjacent). Edit the objective to steer the
 # corpus; set OUROBOROS_CONTACT_EMAIL for the polite API pools.
 #
@@ -24,7 +29,7 @@ objective: >
   potentials). Prioritize papers reporting measured properties on named
   compositions.
 
-flow_set: scraper
+flow_set: scraper_v3
 # Durable home — /tmp held the first corpus and macOS wiped it on reboot.
 working_dir: "~/corpora/ouroboros-hea"
 effects_profile: local

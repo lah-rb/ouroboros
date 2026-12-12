@@ -13,11 +13,12 @@ import time
 def cmd_blueprint(args: argparse.Namespace) -> None:
     """Generate the architectural blueprint from flow definitions.
 
-    Parses all YAML flows, action registry, and templates to produce
-    a comprehensive plan set in Markdown and/or PDF format.
+    Parses the compiled flows, the action registry and the CUE templates
+    to produce a plan set in Markdown and/or PDF format.
     """
     from agent.blueprint.analyzer import analyze
     from agent.blueprint.render_markdown import render_markdown
+    from agent.paths import agent_dir, flows_dir
 
     output_dir = args.output or os.getcwd()
     fmt = args.format  # "pdf", "md", or None (both)
@@ -25,21 +26,7 @@ def cmd_blueprint(args: argparse.Namespace) -> None:
     print("🏗  Analyzing flows, actions, and templates...")
     start = time.monotonic()
 
-    flows_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-        "flows",
-    )
-    agent_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-
-    # Use relative paths if running from the project root
-    if os.path.isdir("flows"):
-        flows_dir = "flows"
-    if os.path.isdir("agent"):
-        agent_dir = "agent"
-
-    ir = analyze(flows_dir=flows_dir, agent_dir=agent_dir)
+    ir = analyze(flows_dir=flows_dir(), agent_dir=agent_dir())
     elapsed = (time.monotonic() - start) * 1000
 
     print(

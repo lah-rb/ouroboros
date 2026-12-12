@@ -26,18 +26,11 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
     fix requires file_ops (code/data editing) or project_ops (dependency
     installation, environment setup). Defaults to file_ops if not specified.
 
-    Params:
-        include_rejected_hypotheses: bool — include rejected alternatives
-        mark_as_intractable: bool — flag diagnosis as intractable
-
     Publishes: diagnosis
     """
     error_analysis = step_input.context.get("error_analysis", "")
     hypotheses = step_input.context.get("hypotheses", "")
     error_description = step_input.context.get("error_description", "")
-
-    include_rejected = step_input.params.get("include_rejected_hypotheses", True)
-    is_intractable = step_input.params.get("mark_as_intractable", False)
 
     # Read recommended fix flow from context (set by classify_fix_type LLM menu).
     # Falls back to "file_ops" if the menu step was skipped or produced no result.
@@ -101,14 +94,9 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
     diagnosis = {
         "error_description": error_description,
         "root_cause": root_cause_struct or error_analysis,
-        "hypotheses": hypotheses if include_rejected else "",
+        "hypotheses": hypotheses,
         "selected_fix": change_spec or hypotheses,
-        "confidence": (
-            diagnosis_confidence.lower()
-            if diagnosis_confidence
-            else ("low" if is_intractable else "medium")
-        ),
-        "is_intractable": is_intractable,
+        "confidence": diagnosis_confidence.lower() or "medium",
         "recommended_flow": recommended_flow,
         # Structured operation spec — the dispatcher reads these to
         # route cleanly without regex parsing of the prose summary.
@@ -121,13 +109,9 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
         "test_guidance": test_guidance,
     }
 
-    status_msg = (
-        "intractable — escalation recommended" if is_intractable else "complete"
-    )
-
     return StepOutput(
-        result={"diagnosis_complete": True, "is_intractable": is_intractable},
-        observations=f"Diagnosis assembled: {status_msg} (recommended_flow={recommended_flow})",
+        result={"diagnosis_complete": True},
+        observations=f"Diagnosis assembled: complete (recommended_flow={recommended_flow})",
         context_updates={"diagnosis": diagnosis},
     )
 
@@ -150,14 +134,6 @@ async def action_create_fix_task_from_diagnosis(step_input: StepInput) -> StepOu
         return StepOutput(
             result={"fix_task_created": False},
             observations="No effects or diagnosis — cannot record fix",
-            context_updates={"fix_task_created": False},
-        )
-
-    # Skip if diagnosis is intractable
-    if diagnosis.get("is_intractable", False):
-        return StepOutput(
-            result={"fix_task_created": False},
-            observations="Diagnosis is intractable — not recording fix",
             context_updates={"fix_task_created": False},
         )
 

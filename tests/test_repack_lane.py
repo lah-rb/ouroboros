@@ -22,7 +22,7 @@ from agent.actions.curation_actions import (
     _select_repack_paper,
     action_repack_drain_batch,
 )
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput

@@ -199,11 +199,7 @@ async def test_reference_expansion_runs_when_the_budget_is_unlimited(monkeypatch
 
 @pytest.mark.asyncio
 async def test_extraction_writes_the_sidecar_not_the_scrapers_file():
-    from agent.actions.scholarly_actions import (
-        DATABANK_PATH,
-        EXTRACTION_PATH,
-        append_extraction_records,
-    )
+    from agent.databank import DATABANK_PATH, EXTRACTION_PATH, append_extraction_records
 
     fx = MockEffects(files={DATABANK_PATH: '{"paper_key": "a", "title": "A"}\n'})
     await append_extraction_records(
@@ -215,11 +211,7 @@ async def test_extraction_writes_the_sidecar_not_the_scrapers_file():
 
 @pytest.mark.asyncio
 async def test_the_merged_view_overlays_the_sidecar_onto_the_base_record():
-    from agent.actions.scholarly_actions import (
-        DATABANK_PATH,
-        EXTRACTION_PATH,
-        read_databank,
-    )
+    from agent.databank import DATABANK_PATH, EXTRACTION_PATH, read_databank
 
     fx = MockEffects(
         files={
@@ -237,7 +229,7 @@ async def test_the_merged_view_overlays_the_sidecar_onto_the_base_record():
 async def test_interleaved_writes_no_longer_lose_each_other():
     """THE REGRESSION. Both stages appending to one file lost whichever
     write landed first; disjoint files make the interleaving harmless."""
-    from agent.actions.scholarly_actions import (
+    from agent.databank import (
         DATABANK_PATH,
         append_extraction_records,
         append_records,
@@ -259,7 +251,7 @@ async def test_interleaved_writes_no_longer_lose_each_other():
 async def test_a_sidecar_orphan_stays_visible_rather_than_vanishing():
     """A sidecar key with no base record means something is out of step —
     surface it rather than dropping it silently."""
-    from agent.actions.scholarly_actions import EXTRACTION_PATH, read_databank
+    from agent.databank import EXTRACTION_PATH, read_databank
 
     fx = MockEffects(
         files={EXTRACTION_PATH: '{"paper_key": "ghost", "extraction_status": "x"}\n'}

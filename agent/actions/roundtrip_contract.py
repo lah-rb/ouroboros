@@ -223,12 +223,12 @@ def declared_persisted_contracts(mission: Any) -> list[PersistedContract]:
     """State shapes that name a persisted file or format, have a Python
     owner, and a brace schema. Everything else is out of this check's
     scope."""
-    from agent.actions.contract_swarm_actions import _state_contracts
+    from agent.actions.contract_digest import state_contracts
 
     arch = getattr(mission, "architecture", None) if mission else None
     transient = {str(t) for t in (getattr(arch, "transient_files", None) or [])}
     out: list[PersistedContract] = []
-    for sc in _state_contracts(mission):
+    for sc in state_contracts(mission):
         name = sc.get("name", "")
         if not (
             _PERSISTED_NAME.search(name)

@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import collections
+import functools
 import json
 import logging
 import os
@@ -43,6 +44,16 @@ from pathlib import Path
 from typing import Any
 
 from agent import ocr_loops as O
+from agent.actions.drain_lane import outcomes_out, workspace_root
+from agent.fsio import atomic_write_text
+from agent.databank import (
+    CHAPTER_CUT_DIR,
+    append_extraction_records,
+    append_records,
+    md_en_rel,
+    read_databank,
+    source_md_rel,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,10 +104,7 @@ def group_of(rec: dict) -> str:
 
 
 def is_translated(root: Path, key: str, rec: dict) -> bool:
-    return (
-        bool(rec.get("translated"))
-        or (root / "databank" / "markdown" / f"{key}.en.md").exists()
-    )
+    return bool(rec.get("translated")) or (root / md_en_rel(key)).exists()
 
 
 # ── the backup reader (OvisOCR2 on the 3060 box) ─────────────────────────
@@ -120,11 +128,7 @@ def _gql(endpoint: str, query: str, variables: dict, timeout: float = 900) -> di
     with urllib.request.urlopen(req, timeout=timeout) as fh:
         d = json.loads(fh.read())
     if d.get("errors"):
-        from agent.effects.inference import _UNKNOWN_EFFORT
-
-        m = _UNKNOWN_EFFORT.search(str(d["errors"]))
-        if m:  # the whole message would carry the request (page, base64)
-            raise _EffortFieldUnknown(m.group(0))
+        # cut: graphql-core echoes the whole request value (the page's base64)
         raise RuntimeError(str(d["errors"])[:300])
     return d.get("data") or {}
 
@@ -147,40 +151,13 @@ def ensure_reader(endpoint: str) -> None:
 #: default_effort the global default"): a page transcription, no thinking.
 #: (ovis-ocr2 runs thinking "off" today; 0 keeps that true if it ever does not.)
 READ_EFFORT = 0
-#: Readers seen to predate the effort line (the box until the weekend sync).
-_NO_EFFORT_ENDPOINTS: set[str] = set()
-
-
-class _EffortFieldUnknown(RuntimeError):
-    """The reader's LLMVP predates the effort line: it refused the field at
-    validation, before anything ran."""
-
-
-def _vision_gql(endpoint: str, query: str, r: dict) -> dict:
-    """_gql for the visionCompletion request ``r``, with ``effort`` on it unless
-    ``endpoint`` is known to predate the field. An old server is asked again
-    WITHOUT it, never with a `reasoning` name: on its vision path any name
-    ("none" too) opens thinking, and its absent effort is the no-thinking shape.
-    The refusal is checked on the FULL message: graphql-core echoes the whole
-    request value (this page's base64) ahead of the clause, past _gql's cut."""
-    r = dict(r)
-    if endpoint not in _NO_EFFORT_ENDPOINTS:
-        r["effort"] = READ_EFFORT
-    try:
-        return _gql(endpoint, query, {"r": r})
-    except _EffortFieldUnknown:
-        if "effort" not in r:
-            raise
-        _NO_EFFORT_ENDPOINTS.add(endpoint)
-        r.pop("effort", None)
-        return _gql(endpoint, query, {"r": r})
 
 
 def read_page(endpoint: str, png: bytes) -> str:
     q = "mutation V($r: VisionCompletionRequest!) { visionCompletion(request: $r) { text visionModel } }"
     r = {"prompt": PROMPT, "images": [{"url": "data:image/png;base64," + base64.b64encode(png).decode()}],
-         "model": MODEL, "maxTokens": 16000, "temperature": 0.0}  # fmt: skip
-    out = _vision_gql(endpoint, q, r)["visionCompletion"]
+         "model": MODEL, "maxTokens": 16000, "temperature": 0.0, "effort": READ_EFFORT}  # fmt: skip
+    out = _gql(endpoint, q, {"r": r})["visionCompletion"]
     if out.get("visionModel") and out["visionModel"] != MODEL:
         raise RuntimeError(f"served by {out['visionModel']!r}, not {MODEL!r}")
     return out.get("text") or ""
@@ -203,7 +180,7 @@ def plan_translation_rebank(
         units_from_translation,
     )
 
-    en_path = root / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
+    en_path = root / str(rec.get("md_en_path") or md_en_rel(key))
     en_md = en_path.read_text(encoding="utf-8") if en_path.is_file() else ""
     if not en_md:
         return {"skip": "no English on disk"}
@@ -306,7 +283,7 @@ def pdf_pages_for(
     """
     if doc.page_count == len(pages):
         return {i: i for i in marked}
-    orig_path = root / "databank" / "markdown" / "_chapter_cut" / f"{key}.md"
+    orig_path = root / CHAPTER_CUT_DIR / f"{key}.md"
     guesses = {i: round(i * doc.page_count / max(len(pages), 1)) for i in marked}
     texts = {i: pages[i] for i in marked}
     source = pages  # the pages `guesses` index: the markdown's, or the chapter cut original's
@@ -388,12 +365,11 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
     import pymupdf
 
     from agent.actions.cloud_escalation import escalate_agent
-    from agent.actions.scholarly_actions import append_extraction_records
 
-    root = Path(getattr(effects, "working_directory", "") or ".")
+    root = workspace_root(effects)
     endpoint = endpoint or reader_endpoint(effects)
     now = datetime.now(timezone.utc).isoformat()
-    rel = rec.get("md_path") or f"databank/markdown/{key}.md"
+    rel = source_md_rel(rec, key)
     md_path = root / rel
     md = (
         md_path.read_text(encoding="utf-8", errors="replace")
@@ -518,13 +494,9 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
     fields: {"outcome": "released", ...}, or {"outcome": "rebank_failed", "reason"} with nothing written
     (a translated document whose English cannot be carried onto the repaired source)."""
     from agent.actions import curation_actions as ca
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
 
-    root = Path(getattr(effects, "working_directory", "") or ".")
-    md_path = root / (rec.get("md_path") or f"databank/markdown/{key}.md")
+    root = workspace_root(effects)
+    md_path = root / source_md_rel(rec, key)
     now = datetime.now(timezone.utc).isoformat()
     out: dict[str, Any] = {}
     rebank = (
@@ -549,9 +521,7 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
     backup_dir = root / BACKUP_ROOT / datetime.now().strftime("%Y%m%dT%H%M%S")
     backup_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(md_path, backup_dir / md_path.name)
-    tmp = md_path.with_suffix(".md.tmp")
-    tmp.write_text(new_md, encoding="utf-8")
-    os.replace(tmp, md_path)
+    atomic_write_text(str(md_path), new_md)
     released = {"status": "released", "pages": marked, "repairs": summary, "at": now, "reader": MODEL,
                 "backup": str(backup_dir.relative_to(root)), **(provenance or {})}  # fmt: skip
     if prev := (rec.get("ocr_loops") or {}).get("previous"):
@@ -625,22 +595,16 @@ async def action_ocr_loop_batch(step_input):
     """One held document per round: re-read its marked pages, splice, judge, book.
     Inputs: working_directory."""
     from agent.actions.cloud_escalation import would_admit
-    from agent.actions.scholarly_actions import read_databank
-    from agent.models import StepOutput
 
     effects = step_input.effects
 
-    def _out(outcomes: list, reason: str = "") -> StepOutput:
-        summary: dict[str, Any] = {"attempted": len(outcomes), "outcomes": outcomes}
-        if reason:
-            summary["reason"] = reason
-        obs = ("ocr loops: " + "; ".join(f"{o['key']} -> {o['outcome']}" for o in outcomes)
-               if outcomes else f"ocr loops idle ({reason})")  # fmt: skip
-        return StepOutput(
-            result=summary,
-            observations=obs,
-            context_updates={"ocr_loop_summary": summary},
-        )
+    _out = functools.partial(
+        outcomes_out,
+        label="ocr loops",
+        summary_key="ocr_loop_summary",
+        key_field="key",
+        arrow="->",
+    )
 
     if effects is None:
         return _out([], "no effects")

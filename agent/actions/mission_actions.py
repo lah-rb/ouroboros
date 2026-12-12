@@ -1993,13 +1993,11 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                     "Structural sweep: content-batching %d data files",
                     len(missing_data),
                 )
-                return StepOutput(
-                    result={"sweep_complete": False, "needs_content_batch": True},
-                    observations=(
-                        f"Structural sweep: batch mode — fanning out all "
-                        f"{len(missing_data)} missing data files in one burst"
-                    ),
-                    context_updates={"dispatch_config": dispatch_config},
+                return _dispatch_out(
+                    dispatch_config,
+                    f"Structural sweep: batch mode — fanning out all "
+                    f"{len(missing_data)} missing data files in one burst",
+                    "needs_content_batch",
                 )
 
     # ── Batch mode: failed-goal diagnosis fan-out ─────────────────
@@ -2052,13 +2050,11 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 "Structural sweep: diagnose-batching %d gate-failed goals",
                 len(diag_candidates),
             )
-            return StepOutput(
-                result={"sweep_complete": False, "needs_diagnose_batch": True},
-                observations=(
-                    f"Structural sweep: batch mode — triaging all "
-                    f"{len(diag_candidates)} gate-failed goals in one burst"
-                ),
-                context_updates={"dispatch_config": dispatch_config},
+            return _dispatch_out(
+                dispatch_config,
+                f"Structural sweep: batch mode — triaging all "
+                f"{len(diag_candidates)} gate-failed goals in one burst",
+                "needs_diagnose_batch",
             )
 
     # ── §19 cadence: seam-gate every fileset change, not only phase exit ──
@@ -2109,21 +2105,20 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                     f"Create {file_path} according to the architecture specification."
                 )
 
-            dispatch_config = {
-                "goal_id": goal.id,
-                "goal_description": goal.description,
-                "goal_type": "structural",
-                "goal_files": [file_path],
-                "flow": "file_ops",
-                "target_file_path": file_path,
-                "flow_directive": directive,
-                "recent_reports": [],
-            }
+            dispatch_config = _goal_dispatch(
+                goal,
+                "file_ops",
+                directive,
+                goal_type="structural",
+                files=[file_path],
+                target=file_path,
+                recent_reports=[],
+            )
             logger.info("Structural sweep: creating %s", file_path)
-            return StepOutput(
-                result={"sweep_complete": False, "needs_create": True},
-                observations=f"Structural sweep: {file_path} does not exist — creating",
-                context_updates={"dispatch_config": dispatch_config},
+            return _dispatch_out(
+                dispatch_config,
+                f"Structural sweep: {file_path} does not exist — creating",
+                "needs_create",
             )
 
         # ── Verify-only rung (cheapest): deterministic re-certification ──
@@ -2234,32 +2229,26 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 # import failure and costing ~10 cycles of thrash.
                 if (getattr(last, "recommended_flow", "") or "") == "project_ops":
                     diag_summary = getattr(last, "summary", "") or "no details"
-                    dispatch_config = {
-                        "goal_id": goal.id,
-                        "goal_description": goal.description,
-                        "goal_type": "structural",
-                        "goal_files": [file_path],
-                        "flow": "project_ops",
-                        "target_file_path": "",
-                        "flow_directive": (
-                            f"Fix the environment/tooling issue blocking "
-                            f"{file_path}'s validation gate — the diagnosis "
-                            f"found no code defect.\n"
-                            f"Diagnosis: {diag_summary}"
-                        ),
-                        "recent_reports": [],
-                    }
+                    dispatch_config = _goal_dispatch(
+                        goal,
+                        "project_ops",
+                        f"Fix the environment/tooling issue blocking "
+                        f"{file_path}'s validation gate — the diagnosis "
+                        f"found no code defect.\n"
+                        f"Diagnosis: {diag_summary}",
+                        goal_type="structural",
+                        files=[file_path],
+                        recent_reports=[],
+                    )
                     logger.info(
                         "Structural sweep: dispatching project_ops from "
                         "diagnosis for %s (env/tooling, not code)",
                         file_path,
                     )
-                    return StepOutput(
-                        result={"sweep_complete": False, "needs_fix": True},
-                        observations=(
-                            f"Structural sweep: project_ops fix for {file_path}"
-                        ),
-                        context_updates={"dispatch_config": dispatch_config},
+                    return _dispatch_out(
+                        dispatch_config,
+                        f"Structural sweep: project_ops fix for {file_path}",
+                        "needs_fix",
                     )
                 fileops = _fileops_dispatch_from_quality_diagnosis(
                     last, goal_id=goal.id, goal_description=goal.description
@@ -2276,12 +2265,10 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                     logger.info(
                         "Structural sweep: patching %s from diagnosis", file_path
                     )
-                    return StepOutput(
-                        result={"sweep_complete": False, "needs_fix": True},
-                        observations=(
-                            f"Structural sweep: patching {file_path} from diagnosis"
-                        ),
-                        context_updates={"dispatch_config": fileops},
+                    return _dispatch_out(
+                        fileops,
+                        f"Structural sweep: patching {file_path} from diagnosis",
+                        "needs_fix",
                     )
                 # Diagnosis produced no actionable target — fall through
                 # to the generic file_ops fix directive below.
@@ -2293,35 +2280,32 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                     f"gate ({failed_checks or 'see output'})."
                 )
                 diag_siblings = _related_goal_context(mission, goal, [file_path])
-                dispatch_config = {
-                    "goal_id": goal.id,
-                    "goal_description": goal.description,
-                    "goal_type": "structural",
-                    "goal_files": [file_path],
-                    "flow": "diagnose_issue",
-                    "target_file_path": file_path,
-                    "flow_directive": (
-                        "A freshly created file failed its validation gate. "
-                        "Diagnose the root cause and identify the specific "
-                        f"file and symbol to change:\n{issue}"
-                        + (f"\n\n{diag_siblings}" if diag_siblings else "")
-                    ),
-                    "what_happened": issue,
-                    "error_headline": issue[:80],
+                dispatch_config = _goal_dispatch(
+                    goal,
+                    "diagnose_issue",
+                    "A freshly created file failed its validation gate. "
+                    "Diagnose the root cause and identify the specific "
+                    f"file and symbol to change:\n{issue}"
+                    + (f"\n\n{diag_siblings}" if diag_siblings else ""),
+                    goal_type="structural",
+                    files=[file_path],
+                    target=file_path,
+                    what_happened=issue,
+                    error_headline=issue[:80],
                     # Whole (2026-09-26): the diagnosis seed sizes its
                     # transcript to the window; an 800-char head kept
                     # the gate's banner and lost its finding.
-                    "error_output": error_output,
-                    "recent_reports": [],
-                }
+                    error_output=error_output,
+                    recent_reports=[],
+                )
                 await _note_repair_econ(
                     effects, mission, working_dir, file_path, "diagnose", last
                 )
                 logger.info("Structural sweep: diagnosing %s", file_path)
-                return StepOutput(
-                    result={"sweep_complete": False, "needs_fix": True},
-                    observations=f"Structural sweep: diagnosing {file_path}",
-                    context_updates={"dispatch_config": dispatch_config},
+                return _dispatch_out(
+                    dispatch_config,
+                    f"Structural sweep: diagnosing {file_path}",
+                    "needs_fix",
                 )
 
         # File exists, goal incomplete, needs fixing
@@ -2415,22 +2399,21 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         if siblings:
             fix_directive = f"{fix_directive}\n\n{siblings}"
 
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "structural",
-            "goal_files": [file_path],
-            "flow": "file_ops",
-            "target_file_path": file_path,
-            "flow_directive": fix_directive,
-            "error_output": gate_output,
-            "recent_reports": [],
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "file_ops",
+            fix_directive,
+            goal_type="structural",
+            files=[file_path],
+            target=file_path,
+            error_output=gate_output,
+            recent_reports=[],
+        )
         logger.info("Structural sweep: fixing %s", file_path)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Structural sweep: {file_path} needs fixing",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Structural sweep: {file_path} needs fixing",
+            "needs_fix",
         )
 
     # All structural goals are complete — phase-exit seam gate.
@@ -2820,10 +2803,10 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         attempts + 1,
         _SEAM_GATE_MAX_ATTEMPTS,
     )
-    return StepOutput(
-        result={"sweep_complete": False, "needs_fix": True},
-        observations=f"Seam gate: cross-module mismatch — fixing {target}",
-        context_updates={"dispatch_config": dispatch_config},
+    return _dispatch_out(
+        dispatch_config,
+        f"Seam gate: cross-module mismatch — fixing {target}",
+        "needs_fix",
     )
 
 
@@ -2881,33 +2864,24 @@ async def _sweep_first_test(
                 ]
             if effects:
                 await effects.save_mission(mission)
-            dispatch_config = {
-                "goal_id": goal.id,
-                "goal_description": goal.description,
-                "goal_type": "functional",
-                "goal_files": goal.associated_files or [],
-                "flow": "interact",
-                "target_file_path": "",
-                "flow_directive": (
-                    "Verify this repair against the repo's own tests:\n"
-                    + goal.description
-                ),
-                "interaction_mode": "deterministic",
-                "run_command": rt["command"],
-                "interactive_prompt": "",
-            }
+            dispatch_config = _goal_dispatch(
+                goal,
+                "interact",
+                "Verify this repair against the repo's own tests:\n" + goal.description,
+                interaction_mode="deterministic",
+                run_command=rt["command"],
+                interactive_prompt="",
+            )
             logger.info(
                 "Functional sweep: repair test-loop for %s → %s",
                 goal.description[:50],
                 rt["test_files"],
             )
-            return StepOutput(
-                result={"sweep_complete": False, "needs_test": True},
-                observations=(
-                    f"Functional sweep: repair suite {rt['test_files']} "
-                    f"for '{goal.description[:50]}'"
-                ),
-                context_updates={"dispatch_config": dispatch_config},
+            return _dispatch_out(
+                dispatch_config,
+                f"Functional sweep: repair suite {rt['test_files']} "
+                f"for '{goal.description[:50]}'",
+                "needs_test",
             )
         if effects:
             await effects.save_mission(mission)
@@ -2927,26 +2901,20 @@ async def _sweep_first_test(
             "and the code to find where it fits, then describe what to "
             "build:\n" + goal.description
         )
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "interact",
-            "target_file_path": "",
-            "flow_directive": directive,
-            "interaction_mode": "exploratory",
-            "charter_mode": "explore",
-            "run_command": "",
-            "interactive_prompt": interactive_prompt,
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "interact",
+            directive,
+            interaction_mode="exploratory",
+            charter_mode="explore",
+            run_command="",
+            interactive_prompt=interactive_prompt,
+        )
         logger.info("Functional sweep: exploring to build %s", goal.description[:50])
-        return StepOutput(
-            result={"sweep_complete": False, "needs_test": True},
-            observations=(
-                f"Functional sweep: exploring to build " f"'{goal.description[:50]}'"
-            ),
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: exploring to build " f"'{goal.description[:50]}'",
+            "needs_test",
         )
     # Repair-profile fix goals are ALREADY-CONFIRMED defects: the user
     # filed the bug (the problem statement IS the report) and a hidden
@@ -2961,32 +2929,13 @@ async def _sweep_first_test(
     # target). Only for non-capability_absent goals (a real fix, not a
     # feature to build).
     if is_repair_profile(mission) and not getattr(goal, "capability_absent", False):
-        directive = (
+        return _diagnose_confirmed_defect(
+            goal,
             "This is a confirmed defect reported against existing code "
             "(a hidden test pins it). Diagnose the root cause and name "
             "the specific existing file and symbol to change — make the "
-            "SMALLEST edit that fixes the reported behavior:\n" + goal.description
-        )
-        directive += _goal_repro_block(goal)
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "diagnose_issue",
-            "target_file_path": "",
-            "flow_directive": directive,
-            "what_happened": goal.description,
-            "error_headline": goal.description[:80],
-        }
-        logger.info(
-            "Functional sweep: diagnosing repair defect %s",
-            goal.description[:50],
-        )
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Functional sweep: diagnosing repair defect '{goal.description[:50]}'",
-            context_updates={"dispatch_config": dispatch_config},
+            "SMALLEST edit that fixes the reported behavior:\n",
+            "repair defect",
         )
     # quality_gate-origin goals are ALREADY-CONFIRMED defects (the gate
     # found them). Re-reproducing one via interact mis-frames a bug
@@ -2996,56 +2945,31 @@ async def _sweep_first_test(
     # ran). Go straight to diagnose -> file_ops; the post-fix interact
     # re-test (defect-resolution polarity) is the real verification.
     if getattr(goal, "origin", "design") == "quality_gate":
-        directive = (
+        return _diagnose_confirmed_defect(
+            goal,
             "A quality-gate review reported this defect. Diagnose the "
             "root cause and identify the specific file and symbol to "
-            "change:\n" + goal.description
-        )
-        directive += _goal_repro_block(goal)
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "diagnose_issue",
-            "target_file_path": "",
-            "flow_directive": directive,
-            "what_happened": goal.description,
-            "error_headline": goal.description[:80],
-        }
-        logger.info(
-            "Functional sweep: diagnosing reported defect %s",
-            goal.description[:50],
-        )
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Functional sweep: diagnosing reported defect '{goal.description[:50]}'",
-            context_updates={"dispatch_config": dispatch_config},
+            "change:\n",
+            "reported defect",
         )
     # design-origin: reproduce/verify the capability via interact
-    dispatch_config = {
-        "goal_id": goal.id,
-        "goal_description": goal.description,
-        "goal_type": "functional",
-        "goal_files": goal.associated_files or [],
-        "flow": "interact",
-        "target_file_path": "",
-        "flow_directive": (
-            f"Test this capability: {goal.description}\n"
-            f"Run the program and verify the described behavior works correctly — "
-            f"in its intended role: the response AND the consequence the "
-            f"feature exists to produce. The message is not the mechanic; "
-            f"after the action, check the world agrees with what it claims."
-        ),
-        "interaction_mode": goal_mode,
-        "run_command": run_command if goal_mode == "deterministic" else "",
-        "interactive_prompt": interactive_prompt,
-    }
+    dispatch_config = _goal_dispatch(
+        goal,
+        "interact",
+        f"Test this capability: {goal.description}\n"
+        f"Run the program and verify the described behavior works correctly — "
+        f"in its intended role: the response AND the consequence the "
+        f"feature exists to produce. The message is not the mechanic; "
+        f"after the action, check the world agrees with what it claims.",
+        interaction_mode=goal_mode,
+        run_command=run_command if goal_mode == "deterministic" else "",
+        interactive_prompt=interactive_prompt,
+    )
     logger.info("Functional sweep: testing %s", goal.description[:50])
-    return StepOutput(
-        result={"sweep_complete": False, "needs_test": True},
-        observations=f"Functional sweep: testing '{goal.description[:50]}'",
-        context_updates={"dispatch_config": dispatch_config},
+    return _dispatch_out(
+        dispatch_config,
+        f"Functional sweep: testing '{goal.description[:50]}'",
+        "needs_test",
     )
 
 
@@ -3057,28 +2981,21 @@ async def _sweep_capability_build(goal: Any, last_report: Any) -> StepOutput:
         "above. Diagnose what file and symbol to create or extend, and "
         "how it connects to the existing structure:\n" + goal.description
     )
-    dispatch_config = {
-        "goal_id": goal.id,
-        "goal_description": goal.description,
-        "goal_type": "functional",
-        "goal_files": goal.associated_files or [],
-        "flow": "diagnose_issue",
-        "target_file_path": "",
-        "flow_directive": directive,
-        "what_happened": getattr(last_report, "summary", ""),
-        "error_headline": getattr(last_report, "headline", "") or goal.description[:80],
-    }
+    dispatch_config = _goal_dispatch(
+        goal,
+        "diagnose_issue",
+        directive,
+        what_happened=getattr(last_report, "summary", ""),
+        error_headline=getattr(last_report, "headline", "") or goal.description[:80],
+    )
     logger.info(
         "Functional sweep: building explored capability %s",
         goal.description[:50],
     )
-    return StepOutput(
-        result={"sweep_complete": False, "needs_fix": True},
-        observations=(
-            f"Functional sweep: building explored capability "
-            f"'{goal.description[:50]}'"
-        ),
-        context_updates={"dispatch_config": dispatch_config},
+    return _dispatch_out(
+        dispatch_config,
+        f"Functional sweep: building explored capability " f"'{goal.description[:50]}'",
+        "needs_fix",
     )
 
 
@@ -3273,24 +3190,17 @@ async def _authored_test_at_landing(
             f"The fix regressed the authored test `{path}`: it was green before this "
             f"edit and is red after it. {state}"
         )
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "diagnose_issue",
-            "target_file_path": "",
-            "flow_directive": (
-                "The last edit broke the authored regression test that protects "
-                "this goal's behaviour (it was green before the edit). Diagnose "
-                "what the edit changed against what the test asserts:\n"
-                + goal.description
-            ),
-            "error_output": report,
-            "what_happened": what,
-            "error_headline": f"authored test {path} regressed by the fix",
-            "failed_attempts_context": _failed_attempts_context(goal),
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "diagnose_issue",
+            "The last edit broke the authored regression test that protects "
+            "this goal's behaviour (it was green before the edit). Diagnose "
+            "what the edit changed against what the test asserts:\n" + goal.description,
+            error_output=report,
+            what_happened=what,
+            error_headline=f"authored test {path} regressed by the fix",
+            failed_attempts_context=_failed_attempts_context(goal),
+        )
         logger.warning(
             "authored test at landing: %s REGRESSED by the fix for '%s' — %s; "
             "re-diagnosing",
@@ -3300,13 +3210,11 @@ async def _authored_test_at_landing(
         )
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=(
-                f"Functional sweep: the fix regressed authored test {path} on "
-                f"'{goal.description[:50]}' — re-diagnosing"
-            ),
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: the fix regressed authored test {path} on "
+            f"'{goal.description[:50]}' — re-diagnosing",
+            "needs_fix",
         )
     if rec.get("red_evidence") and _same_failure(str(rec.get("red_evidence")), report):
         # §1.1: red at the same assertion before and after the fix — the
@@ -3468,123 +3376,69 @@ async def _sweep_after_file_ops(
                         "%s — re-diagnosing",
                         goal.description[:50],
                     )
-                    dispatch_config = {
-                        "goal_id": goal.id,
-                        "goal_description": goal.description,
-                        "goal_type": "functional",
-                        "goal_files": goal.associated_files or [],
-                        "flow": "diagnose_issue",
-                        "target_file_path": "",
-                        "flow_directive": (
-                            "The last edit broke test COLLECTION — the "
-                            "suite no longer imports. Fix the import/"
-                            "syntax breakage (this is collateral damage, "
-                            "not the original bug):\n" + goal.description
-                        ),
-                        "error_output": cout,
-                        "what_happened": "the fix broke test collection",
-                        "error_headline": "test collection failed after edit",
-                        "failed_attempts_context": [
-                            {
-                                "target_file": a.target_file,
-                                "target_symbol": getattr(a, "target_symbol", ""),
-                                "flow": a.flow,
-                                "reason": a.reason,
-                                "diagnosis_summary": a.diagnosis_summary,
-                                "pre_headline": getattr(a, "pre_headline", ""),
-                                "prior_traced": list(
-                                    getattr(goal, "diagnosis_traced", []) or []
-                                ),
-                                "prior_unresolved": list(
-                                    getattr(goal, "diagnosis_unresolved", []) or []
-                                ),
-                            }
-                            for a in goal.failed_attempts
-                        ],
-                    }
+                    dispatch_config = _goal_dispatch(
+                        goal,
+                        "diagnose_issue",
+                        "The last edit broke test COLLECTION — the "
+                        "suite no longer imports. Fix the import/"
+                        "syntax breakage (this is collateral damage, "
+                        "not the original bug):\n" + goal.description,
+                        error_output=cout,
+                        what_happened="the fix broke test collection",
+                        error_headline="test collection failed after edit",
+                        failed_attempts_context=_failed_attempts_context(goal),
+                    )
                     if effects:
                         await effects.save_mission(mission)
-                    return StepOutput(
-                        result={"sweep_complete": False, "needs_fix": True},
-                        observations=(
-                            f"Functional sweep: fix broke collection for "
-                            f"'{goal.description[:50]}' — re-diagnosing"
-                        ),
-                        context_updates={"dispatch_config": dispatch_config},
+                    return _dispatch_out(
+                        dispatch_config,
+                        f"Functional sweep: fix broke collection for "
+                        f"'{goal.description[:50]}' — re-diagnosing",
+                        "needs_fix",
                     )
             # Collection clean (or baseline stood down) — re-test on the
             # repo's own suite, deterministically.
-            dispatch_config = {
-                "goal_id": goal.id,
-                "goal_description": goal.description,
-                "goal_type": "functional",
-                "goal_files": goal.associated_files or [],
-                "flow": "interact",
-                "target_file_path": "",
-                "flow_directive": _functional_retest_directive(goal, after="fix"),
-                "interaction_mode": "deterministic",
-                "run_command": rt["command"],
-                "interactive_prompt": "",
-            }
+            dispatch_config = _goal_dispatch(
+                goal,
+                "interact",
+                _functional_retest_directive(goal, after="fix"),
+                interaction_mode="deterministic",
+                run_command=rt["command"],
+                interactive_prompt="",
+            )
             logger.info(
                 "Functional sweep: re-testing %s after fix (repair suite)",
                 goal.description[:50],
             )
             if effects:
                 await effects.save_mission(mission)
-            return StepOutput(
-                result={"sweep_complete": False, "needs_test": True},
-                observations=(
-                    f"Functional sweep: re-testing '{goal.description[:50]}' "
-                    "after fix (repair suite)"
-                ),
-                context_updates={"dispatch_config": dispatch_config},
+            return _dispatch_out(
+                dispatch_config,
+                f"Functional sweep: re-testing '{goal.description[:50]}' "
+                "after fix (repair suite)",
+                "needs_test",
             )
         # Fix applied — re-test to see if it actually resolved
         # the functional failure
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "interact",
-            "target_file_path": "",
-            "flow_directive": _functional_retest_directive(goal, after="fix"),
-            "interaction_mode": goal_mode,
-            "run_command": run_command if goal_mode == "deterministic" else "",
-            "interactive_prompt": interactive_prompt,
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "interact",
+            _functional_retest_directive(goal, after="fix"),
+            interaction_mode=goal_mode,
+            run_command=run_command if goal_mode == "deterministic" else "",
+            interactive_prompt=interactive_prompt,
+        )
         logger.info("Functional sweep: re-testing %s after fix", goal.description[:50])
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_test": True},
-            observations=f"Functional sweep: re-testing '{goal.description[:50]}' after fix",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: re-testing '{goal.description[:50]}' after fix",
+            "needs_test",
         )
     else:
         # Fix failed (bail or error) — re-diagnose with
         # accumulated attempt context
-
-        # Serialize all attempts for the renderer
-        failed_attempts_data = [
-            {
-                "target_file": a.target_file,
-                "target_symbol": getattr(a, "target_symbol", ""),
-                "flow": a.flow,
-                "reason": a.reason,
-                "diagnosis_summary": a.diagnosis_summary,
-                "pre_headline": getattr(a, "pre_headline", ""),
-                # The goal-level cross-round trace ledger rides every attempt
-                # dict (same value) — the seed renderer reads it off the last
-                # one. Rides existing plumbing: no new flow input needed.
-                "prior_traced": list(getattr(goal, "diagnosis_traced", []) or []),
-                "prior_unresolved": list(
-                    getattr(goal, "diagnosis_unresolved", []) or []
-                ),
-            }
-            for a in goal.failed_attempts
-        ]
 
         terminal_output = getattr(last_report, "terminal_output", "")
         # This path triggers after a file_ops that bailed or
@@ -3598,19 +3452,16 @@ async def _sweep_after_file_ops(
             f"different approach or different file.\n"
         )
 
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": [],
-            "flow": "diagnose_issue",
-            "target_file_path": "",
-            "flow_directive": error_description,
-            "error_output": terminal_output,
-            "what_happened": getattr(last_report, "summary", ""),
-            "error_headline": getattr(last_report, "headline", ""),
-            "failed_attempts_context": failed_attempts_data,
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "diagnose_issue",
+            error_description,
+            files=[],
+            error_output=terminal_output,
+            what_happened=getattr(last_report, "summary", ""),
+            error_headline=getattr(last_report, "headline", ""),
+            failed_attempts_context=_failed_attempts_context(goal),
+        )
         logger.info(
             "Functional sweep: re-diagnosing '%s' after %d failed attempt(s)",
             goal.description[:50],
@@ -3618,10 +3469,10 @@ async def _sweep_after_file_ops(
         )
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Functional sweep: re-diagnosing '{goal.description[:50]}' after bail ({len(goal.failed_attempts)} failed attempts)",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: re-diagnosing '{goal.description[:50]}' after bail ({len(goal.failed_attempts)} failed attempts)",
+            "needs_fix",
         )
 
 
@@ -3698,28 +3549,22 @@ async def _sweep_after_project_ops(
 
     if report_status == "success":
         # Environment fix applied — re-test the goal
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "interact",
-            "target_file_path": "",
-            "flow_directive": _functional_retest_directive(
-                goal, after="environment fix"
-            ),
-            "interaction_mode": goal_mode,
-            "run_command": run_command if goal_mode == "deterministic" else "",
-            "interactive_prompt": interactive_prompt,
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "interact",
+            _functional_retest_directive(goal, after="environment fix"),
+            interaction_mode=goal_mode,
+            run_command=run_command if goal_mode == "deterministic" else "",
+            interactive_prompt=interactive_prompt,
+        )
         logger.info(
             "Functional sweep: re-testing %s after project_ops fix",
             goal.description[:50],
         )
-        return StepOutput(
-            result={"sweep_complete": False, "needs_test": True},
-            observations=f"Functional sweep: re-testing '{goal.description[:50]}' after project_ops",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: re-testing '{goal.description[:50]}' after project_ops",
+            "needs_test",
         )
     else:
         # project_ops failed — re-diagnose to find a different approach
@@ -3727,25 +3572,22 @@ async def _sweep_after_project_ops(
             f"Environment fix failed for: {goal.description}\n\n"
             f"project_ops reported: {getattr(last_report, 'summary', 'no details')}\n"
         )
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": [],
-            "flow": "diagnose_issue",
-            "target_file_path": "",
-            "flow_directive": error_description,
-            "what_happened": getattr(last_report, "summary", ""),
-            "error_headline": getattr(last_report, "headline", ""),
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "diagnose_issue",
+            error_description,
+            files=[],
+            what_happened=getattr(last_report, "summary", ""),
+            error_headline=getattr(last_report, "headline", ""),
+        )
         logger.info(
             "Functional sweep: re-diagnosing %s after project_ops failure",
             goal.description[:50],
         )
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Functional sweep: re-diagnosing '{goal.description[:50]}' after project_ops failure",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: re-diagnosing '{goal.description[:50]}' after project_ops failure",
+            "needs_fix",
         )
 
 
@@ -3844,24 +3686,20 @@ async def _sweep_after_diagnose(
             # intervening fix. The search gate escalates on it — see
             # GoalRecord.retest_streak.
             goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
-            dispatch_config = {
-                "goal_id": goal.id,
-                "goal_description": goal.description,
-                "goal_type": "functional",
-                "goal_files": goal.associated_files or [],
-                "flow": "interact",
-                "target_file_path": "",
+            dispatch_config = _goal_dispatch(
+                goal,
+                "interact",
                 # _functional_retest_directive appends the TEST GUIDANCE
                 # block from goal.test_guidance (persisted by conclude) —
                 # the charter prompt renders the directive verbatim as its
                 # problem section, so the steps arrive in-band.
-                "flow_directive": _functional_retest_directive(
+                _functional_retest_directive(
                     goal, after="diagnosis (no code was changed)"
                 ),
-                "interaction_mode": goal_mode,
-                "run_command": run_command if goal_mode == "deterministic" else "",
-                "interactive_prompt": interactive_prompt,
-            }
+                interaction_mode=goal_mode,
+                run_command=run_command if goal_mode == "deterministic" else "",
+                interactive_prompt=interactive_prompt,
+            )
             logger.info(
                 "Functional sweep: retest verdict for '%s' (retest #%d) — "
                 "re-testing with diagnosis guidance, no fix dispatched",
@@ -3870,14 +3708,12 @@ async def _sweep_after_diagnose(
             )
             if effects:
                 await effects.save_mission(mission)
-            return StepOutput(
-                result={"sweep_complete": False, "needs_test": True},
-                observations=(
-                    f"Functional sweep: diagnosis says the code is right and "
-                    f"the test never reached it — guided retest "
-                    f"#{goal.retest_count} for '{goal.description[:50]}'"
-                ),
-                context_updates={"dispatch_config": dispatch_config},
+            return _dispatch_out(
+                dispatch_config,
+                f"Functional sweep: diagnosis says the code is right and "
+                f"the test never reached it — guided retest "
+                f"#{goal.retest_count} for '{goal.description[:50]}'",
+                "needs_test",
             )
         # Guidance missing: an unguided retest would re-run the exact failed
         # session. Fall through to the normal fix path — with no target_file
@@ -3997,25 +3833,22 @@ async def _sweep_after_diagnose(
             f"Fix the environment/dependency issue that prevents: {goal.description}\n"
             f"Diagnosis: {diag_summary}"
         )
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": [],
-            "flow": "project_ops",
-            "target_file_path": "",
-            "flow_directive": fix_directive,
-        }
+        dispatch_config = _goal_dispatch(
+            goal,
+            "project_ops",
+            fix_directive,
+            files=[],
+        )
         logger.info(
             "Functional sweep: dispatching project_ops from diagnosis for '%s'",
             goal.description[:50],
         )
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Functional sweep: project_ops fix for '{goal.description[:50]}'",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: project_ops fix for '{goal.description[:50]}'",
+            "needs_fix",
         )
 
     # file_ops path. Prefer structured target_file from the
@@ -4037,23 +3870,21 @@ async def _sweep_after_diagnose(
             f"Fix the issue in {fix_target} that prevents: {goal.description}\n"
             f"Diagnosis: {diag_summary}"
         )
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": [fix_target],
-            "flow": "file_ops",
-            "target_file_path": fix_target,
-            "flow_directive": fix_directive,
+        dispatch_config = _goal_dispatch(
+            goal,
+            "file_ops",
+            fix_directive,
+            files=[fix_target],
+            target=fix_target,
             # Phase A / D — structured fields for file_ops
             # routing. target_symbol lets file_ops choose
             # patch (symbol exists in AST) vs add_symbol
             # (symbol missing from AST). change_spec feeds
             # each sub-flow's authoring prompt.
-            "target_symbol": struct_target_symbol,
-            "change_spec": struct_change_spec,
-            "diagnosis_kind": struct_kind,
-            "module_statement": struct_module_statement,
+            target_symbol=struct_target_symbol,
+            change_spec=struct_change_spec,
+            diagnosis_kind=struct_kind,
+            module_statement=struct_module_statement,
             # Multi-symbol patching (505 round). Passed
             # through file_ops input_map → patch input_map
             # → prepare_next_rewrite, which seeds the
@@ -4061,15 +3892,15 @@ async def _sweep_after_diagnose(
             # these related symbols so they're all
             # rewritten in one atomic batch with shared
             # context.
-            "related_symbols": struct_related_symbols,
-        }
+            related_symbols=struct_related_symbols,
+        )
         logger.info("Functional sweep: applying fix to %s from diagnosis", fix_target)
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_fix": True},
-            observations=f"Functional sweep: applying diagnosis fix to {fix_target}",
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: applying diagnosis fix to {fix_target}",
+            "needs_fix",
         )
     else:
         # No explicit file target — let LLM select from project files
@@ -4077,23 +3908,18 @@ async def _sweep_after_diagnose(
             "Functional sweep: diagnosis for '%s' needs target resolution via LLM menu",
             goal.description[:50],
         )
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": [],
-            "flow": "file_ops",
-            "target_file_path": "",
-            "flow_directive": (
-                f"Fix the issue that prevents: {goal.description}\n"
-                f"Diagnosis: {diag_summary}"
-            ),
-            "diagnosis_summary": diag_summary,
-        }
-        return StepOutput(
-            result={"sweep_complete": False, "needs_target_resolution": True},
-            observations=f"Functional sweep: needs LLM to select fix target for '{goal.description[:50]}'",
-            context_updates={"dispatch_config": dispatch_config},
+        dispatch_config = _goal_dispatch(
+            goal,
+            "file_ops",
+            f"Fix the issue that prevents: {goal.description}\n"
+            f"Diagnosis: {diag_summary}",
+            files=[],
+            diagnosis_summary=diag_summary,
+        )
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: needs LLM to select fix target for '{goal.description[:50]}'",
+            "needs_target_resolution",
         )
 
 
@@ -4157,13 +3983,11 @@ async def _sweep_interact_failure(
         )
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_test": True},
-            observations=(
-                f"Functional sweep: lost verdict on "
-                f"'{goal.description[:50]}' — direct retest, no diagnosis"
-            ),
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: lost verdict on "
+            f"'{goal.description[:50]}' — direct retest, no diagnosis",
+            "needs_test",
         )
 
     # Acceptance veto (operator, 2026-08-07): the checks were conceived as a
@@ -4193,13 +4017,11 @@ async def _sweep_interact_failure(
         )
         if effects:
             await effects.save_mission(mission)
-        return StepOutput(
-            result={"sweep_complete": False, "needs_test": True},
-            observations=(
-                f"Functional sweep: replay-check veto on "
-                f"'{goal.description[:50]}' — direct retest, no diagnosis"
-            ),
-            context_updates={"dispatch_config": dispatch_config},
+        return _dispatch_out(
+            dispatch_config,
+            f"Functional sweep: replay-check veto on "
+            f"'{goal.description[:50]}' — direct retest, no diagnosis",
+            "needs_test",
         )
 
     # interact failed — dispatch diagnose_issue to identify root cause
@@ -4214,45 +4036,25 @@ async def _sweep_interact_failure(
         f"Test summary: {summary}\n"
     )
 
-    dispatch_config = {
-        "goal_id": goal.id,
-        "goal_description": goal.description,
-        "goal_type": "functional",
-        "goal_files": [],
-        "flow": "diagnose_issue",
-        "target_file_path": "",
-        "flow_directive": error_description,
-        "error_output": terminal_output,
+    dispatch_config = _goal_dispatch(
+        goal,
+        "diagnose_issue",
+        error_description,
+        files=[],
+        error_output=terminal_output,
         # Structured fields for the new diagnose seed (Goal /
         # What happened / Prior attempts). The seed-building
         # action reads these directly instead of re-parsing
         # error_description.
-        "what_happened": summary,
-        "error_headline": headline,
-    }
+        what_happened=summary,
+        error_headline=headline,
+    )
 
     # Pass accumulated attempt history so the diagnosis model
     # knows what has already been tried (even if those attempts
     # reported "success" but didn't resolve the test failure).
     if goal.failed_attempts:
-        dispatch_config["failed_attempts_context"] = [
-            {
-                "target_file": a.target_file,
-                "target_symbol": getattr(a, "target_symbol", ""),
-                "flow": a.flow,
-                "reason": a.reason,
-                "diagnosis_summary": a.diagnosis_summary,
-                "pre_headline": getattr(a, "pre_headline", ""),
-                # The goal-level cross-round trace ledger rides every attempt
-                # dict (same value) — the seed renderer reads it off the last
-                # one. Rides existing plumbing: no new flow input needed.
-                "prior_traced": list(getattr(goal, "diagnosis_traced", []) or []),
-                "prior_unresolved": list(
-                    getattr(goal, "diagnosis_unresolved", []) or []
-                ),
-            }
-            for a in goal.failed_attempts
-        ]
+        dispatch_config["failed_attempts_context"] = _failed_attempts_context(goal)
 
     logger.info(
         "Functional sweep: diagnosing '%s' after interact failure",
@@ -4260,10 +4062,10 @@ async def _sweep_interact_failure(
     )
     if effects:
         await effects.save_mission(mission)
-    return StepOutput(
-        result={"sweep_complete": False, "needs_fix": True},
-        observations=f"Functional sweep: diagnosing '{goal.description[:50]}'",
-        context_updates={"dispatch_config": dispatch_config},
+    return _dispatch_out(
+        dispatch_config,
+        f"Functional sweep: diagnosing '{goal.description[:50]}'",
+        "needs_fix",
     )
 
 
@@ -4427,15 +4229,12 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
     # Load interactive_prompt from env config (set by set_env). Read via effects
     # so the path resolves against the mission working_directory, not the agent
     # process cwd (a bare relative Path read the repo's own .agent/).
-    interactive_prompt = ""
-    if effects is not None:
-        try:
-            fc = await effects.read_file(".agent/env.json")
-            if getattr(fc, "exists", False):
-                env_data = json.loads(getattr(fc, "content", "") or "") or {}
-                interactive_prompt = env_data.get("interactive_prompt", "")
-        except Exception:
-            pass  # Non-critical — prompt detection falls back to heuristics
+    from agent.actions.pipeline_actions import _load_env_config
+
+    env_config = await _load_env_config(effects)
+    interactive_prompt = (
+        env_config.get("interactive_prompt", "") if isinstance(env_config, dict) else ""
+    )
 
     # Track whether we can make progress on any goal
     made_progress = False
@@ -4707,6 +4506,60 @@ def _quality_finding_text(fix_task: Any) -> str:
     if isinstance(fix_task, dict):
         return str(fix_task.get("issue") or fix_task.get("description") or "").strip()
     return str(fix_task).strip()
+
+
+def _goal_dispatch(
+    goal: Any,
+    flow: str,
+    directive: str,
+    *,
+    goal_type: str = "functional",
+    target: str = "",
+    files: list | None = None,
+    **extra: Any,
+) -> dict:
+    """A goal's dispatch_config: the seven keys every dispatched flow reads
+    (`goal_files` defaults to the goal's associated files), then the flow's
+    own keys in `extra`."""
+    return {
+        "goal_id": goal.id,
+        "goal_description": goal.description,
+        "goal_type": goal_type,
+        "goal_files": (goal.associated_files or []) if files is None else files,
+        "flow": flow,
+        "target_file_path": target,
+        "flow_directive": directive,
+        **extra,
+    }
+
+
+def _dispatch_out(dispatch_config: dict, observations: str, flag: str) -> StepOutput:
+    """A sweep's dispatch: not complete, `flag` (the controller's route, e.g.
+    "needs_fix") raised, the config published for the dispatch step."""
+    return StepOutput(
+        result={"sweep_complete": False, flag: True},
+        observations=observations,
+        context_updates={"dispatch_config": dispatch_config},
+    )
+
+
+def _diagnose_confirmed_defect(goal: Any, preamble: str, label: str) -> StepOutput:
+    """Dispatch an ALREADY-CONFIRMED defect straight to diagnose_issue: the
+    directive is `preamble` + the goal's description + its repro block."""
+    directive = preamble + goal.description + _goal_repro_block(goal)
+    dispatch_config = _goal_dispatch(
+        goal,
+        "diagnose_issue",
+        directive,
+        what_happened=goal.description,
+        error_headline=goal.description[:80],
+    )
+    logger.info("Functional sweep: diagnosing %s %s", label, goal.description[:50])
+    return _dispatch_out(
+        dispatch_config,
+        f"Functional sweep: diagnosing {label} '{goal.description[:50]}'",
+        "needs_fix",
+    )
 
 
 def _goal_repro_block(goal: Any) -> str:

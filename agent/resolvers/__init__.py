@@ -1,7 +1,7 @@
-"""Resolver dispatch — routes resolver definitions to their implementations.
+"""Resolver dispatch: a step's resolver definition picks its next step.
 
-All resolvers are now async to support LLM-driven resolvers that need
-to call inference via the effects interface.
+The one resolver type is "rule" (agent/resolvers/rule.py). Menu turns
+route through their own `turn.transitions` in the runtime instead.
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 from agent.resolvers.rule import resolve_rule
-from agent.resolvers.llm_menu import resolve_llm_menu
 
 
 class ResolverError(Exception):
@@ -18,46 +17,26 @@ class ResolverError(Exception):
     pass
 
 
-async def resolve(
+def resolve(
     resolver_def: dict,
     step_output: Any,
     context: dict,
     meta: dict,
-    effects: Any = None,
 ) -> str:
-    """Dispatch to the appropriate resolver based on type.
+    """Return the name of the next step for a resolver definition.
 
     Args:
-        resolver_def: The resolver definition from the step (type, rules, etc.)
+        resolver_def: The resolver definition from the step (type, rules).
         step_output: The output from the step's action.
         context: The current context accumulator.
         meta: Flow execution metadata.
-        effects: Effects interface (required for llm_menu resolver).
-
-    Returns:
-        The name of the next step to transition to.
 
     Raises:
-        ResolverError: If no resolver matches or resolver type is unknown.
+        ResolverError: If the resolver type is not "rule".
     """
     resolver_type = resolver_def.get("type")
-
-    if resolver_type == "rule":
-        # Rule resolver is synchronous — just call it directly
-        return resolve_rule(resolver_def, step_output, context, meta)
-
-    elif resolver_type == "llm_menu":
-        # LLM menu resolver is async — needs effects for inference
-        if effects is None:
-            raise ResolverError(
-                "LLM menu resolver requires effects interface for inference."
-            )
-        return await resolve_llm_menu(
-            resolver_def, step_output, context, meta, effects=effects
-        )
-
-    else:
+    if resolver_type != "rule":
         raise ResolverError(
-            f"Unknown resolver type: {resolver_type!r}. "
-            f"Available: ['rule', 'llm_menu']"
+            f"Unknown resolver type: {resolver_type!r}. Available: ['rule']"
         )
+    return resolve_rule(resolver_def, step_output, context, meta)

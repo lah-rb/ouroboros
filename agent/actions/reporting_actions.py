@@ -125,12 +125,9 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # Build evidence string for inference
     evidence_parts = []
     if files_changed:
-        if isinstance(files_changed, list):
-            evidence_parts.append(
-                f"Files affected: {', '.join(str(f) for f in files_changed)}"
-            )
-        else:
-            evidence_parts.append(f"Files affected: {files_changed}")
+        evidence_parts.append(
+            f"Files affected: {', '.join(_coerce_files_list(files_changed))}"
+        )
     if edit_summary:
         evidence_parts.append(f"Edit summary: {edit_summary}")
     if session_summary:
@@ -222,7 +219,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     verdict_summary = str(ctx.get("summary", "") or "").strip()
     has_verdict = flow_name == "interact" and bool(verdict_headline and verdict_summary)
     # A LOST verdict: the evaluation turn produced no answer (an over-window
-    # prompt, a busy pool, a degenerate generation), so parse_evaluation
+    # prompt, no free seat, a degenerate generation), so parse_evaluation
     # never ran and neither key exists. The session's behaviour was never
     # judged — the report says so, names the cause from the turn's own
     # error, and the sweep retests instead of diagnosing.
@@ -419,10 +416,7 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     # Build mechanical summary
     parts = [f"{flow_name} completed with status: {status}"]
     if files_changed:
-        if isinstance(files_changed, list):
-            parts.append(f"Files: {', '.join(str(f) for f in files_changed)}")
-        else:
-            parts.append(f"Files: {files_changed}")
+        parts.append(f"Files: {', '.join(_coerce_files_list(files_changed))}")
 
     summary = ". ".join(parts)
 

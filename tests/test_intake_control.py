@@ -233,7 +233,7 @@ def _apply(m, fx):
 
 @pytest.fixture
 def clean_index():
-    from agent.actions import scholarly_actions as sa
+    from agent import databank as sa
 
     sa._JSONL_INDEX.clear()
     IA._DISCOVER_CLAIMS.clear()
@@ -599,6 +599,10 @@ async def test_plan_researchs_return_reaches_the_v3_controller():
     from agent.loop import _route_director_return
     from agent.tail_call import FlowTailCall
 
+    complete = _compiled()["plan_research"]["steps"]["complete"]
+    target = complete["tail_call"]["flow"]
+    assert target == "research_control_v3"
+
     class _Cfg:
         flow_set = "scraper_v3"
 
@@ -610,6 +614,6 @@ async def test_plan_researchs_return_reaches_the_v3_controller():
             return _Mission()
 
     out = await _route_director_return(
-        FlowTailCall(target_flow="research_control", inputs={}), _Fx()
+        FlowTailCall(target_flow=target, inputs={}), _Fx()
     )
     assert out.target_flow == "research_control_v3"

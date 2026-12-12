@@ -17,10 +17,10 @@ _templates: {
 
 	// ── Tool-loop budget gate ─────────────────────────────────
 	//
-	// One gate for a memoryful tool loop (escalate, classify). Every
-	// lap — a tool action (bumps _turn_key) or a correction (bumps
-	// _corrections_key) — routes here, and the loop concludes when
-	// either reaches its limit. The two numbers are the loop's own,
+	// One gate for a memoryful tool loop (escalate, classify,
+	// deep_search). Every lap — a tool action (bumps _turn_key) or a
+	// correction (bumps _corrections_key) — routes here, and the loop
+	// concludes when either reaches its limit. The two numbers are the loop's own,
 	// declared once in its flow and passed to the seed step as
 	// params.tool_budget for the prompt, so the rule, the prompt and
 	// the Python can no longer drift apart (the diagnose 8-vs-10 drift
@@ -72,35 +72,6 @@ _templates: {
 			category:    string
 			content_key: string
 			...
-		}
-		param_schema: {
-			category: {
-				type:        "string"
-				required:    false
-				default:     "general"
-				description: "Classification for retrieval filtering"
-				enum: [
-					"general",
-					"task_learning",
-					"codebase_observation",
-					"failure_analysis",
-					"requirement_discovered",
-					"approach_rejected",
-					"dependency_identified",
-				]
-			}
-			content_key: {
-				type:        "string"
-				required:    false
-				default:     "reflection"
-				description: "Context key containing the note content"
-			}
-			tags: {
-				type:        "list"
-				required:    false
-				description: "Freeform tags for cross-referencing"
-				items: {type: "string"}
-			}
 		}
 		...
 	}
@@ -293,13 +264,6 @@ _templates: {
 			target: {$ref: "input.target_file_path"}
 			...
 		}
-		param_schema: {
-			target: {
-				type:        "string"
-				required:    true
-				description: "File to read"
-			}
-		}
 		...
 	}
 
@@ -313,16 +277,6 @@ _templates: {
 			working_directory: {$ref: "input.working_directory"}
 			task_description:  {$ref: "input.flow_directive", default: ""}
 			target_file_path:  {$ref: "input.target_file_path", default: ""}
-		}
-		param_schema: {
-			context_budget: {
-				type:        "integer"
-				required:    false
-				default:     8
-				min:         1
-				max:         20
-				description: "Maximum files to include in context bundle"
-			}
 		}
 		...
 	}
@@ -480,14 +434,6 @@ _templates: {
 		params: {
 			root: string | *"."
 			...
-		}
-		param_schema: {
-			root: {
-				type:        "string"
-				required:    false
-				default:     "."
-				description: "Root directory to scan"
-			}
 		}
 		...
 	}

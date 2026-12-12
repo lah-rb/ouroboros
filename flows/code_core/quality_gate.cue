@@ -312,10 +312,6 @@ quality_gate: #FlowDefinition & {
 			description: "Run the project to verify it starts without errors"
 			flow:        "run_commands"
 			context: optional: ["project_manifest"]
-			// Note: formerly had a `format_run_context` pre_compute
-			// producing `run_context`, but nothing in this step or
-			// downstream ever consumed it (verified by orphan-
-			// pre_compute scan). Deleted 76d-round.
 			input_map: {
 				// The smoke command launches, exercises imports/setup, and
 				// exits on its own — the right semantics for a fast-fail

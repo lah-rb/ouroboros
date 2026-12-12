@@ -27,6 +27,8 @@ import logging
 import os
 from datetime import datetime, timezone
 
+from agent.fsio import atomic_write_json
+
 logger = logging.getLogger(__name__)
 
 SIGNATURE_PREFIX = "milestone:"
@@ -223,12 +225,7 @@ async def close_intake(effects, fleet: dict) -> dict:
         if d in INTAKE_DRAINS and v
     }
     hold = {"lanes": lanes, "at": datetime.now(timezone.utc).isoformat()}
-    path = _hold_path(effects)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(hold, f, indent=1)
-    os.replace(tmp, path)
+    atomic_write_json(_hold_path(effects), hold, indent=1)
     for d, hosts in lanes.items():
         for h, n in hosts.items():
             if n:

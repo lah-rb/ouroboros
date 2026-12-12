@@ -31,14 +31,17 @@ def check_result(
     stdout: str = "",
     stderr: str = "",
     return_code: int | None = None,
+    tier: str = "",
 ) -> dict:
     """Build a validation_results row in the shared contract shape.
 
     stdout/stderr are kept whole; ``return_code``
     defaults to ``0 if passed else 1`` when not given (the fail-only rungs rely
     on this — they pass only ``passed=False`` + a reason as ``stdout``).
+    ``tier`` (the structural gates' syntax / data_boundary / transfer_shape
+    rows) is added to the row only when given.
     """
-    return {
+    row = {
         "name": name,
         "command": command,
         "passed": passed,
@@ -47,3 +50,15 @@ def check_result(
         "stderr": stderr or "",
         "return_code": (0 if passed else 1) if return_code is None else return_code,
     }
+    if tier:
+        row["tier"] = tier
+    return row
+
+
+def check_line(row: dict) -> str:
+    """A row as the gates' output lines: ``[PASS|FAIL] <name>``, then its
+    stderr indented on the next line when it has any."""
+    line = f"[{'PASS' if row.get('passed') else 'FAIL'}] {row['name']}"
+    if row.get("stderr"):
+        line += f"\n  stderr: {row['stderr']}"
+    return line

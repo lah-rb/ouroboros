@@ -20,7 +20,7 @@ caller (``PythonBackend.references``), which falls back to the tree-sitter walk.
 
 from __future__ import annotations
 
-from agent.analysis_types import SymbolRef
+from agent.analysis_types import SymbolRef, keep_reference
 
 _JEDI_AVAILABLE = False
 try:
@@ -29,46 +29,6 @@ try:
     _JEDI_AVAILABLE = True
 except ImportError:  # optional dependency — fall back to tree-sitter
     jedi = None  # type: ignore[assignment]
-
-
-# Mirror agent.repomap._extract_references' builtin filter so the ref SET differs
-# from tree-sitter only by jedi's scoping, not by a different skip-list.
-_BUILTIN_NAMES = frozenset(
-    {
-        "self",
-        "cls",
-        "None",
-        "True",
-        "False",
-        "print",
-        "len",
-        "range",
-        "str",
-        "int",
-        "float",
-        "bool",
-        "list",
-        "dict",
-        "set",
-        "tuple",
-        "type",
-        "isinstance",
-        "issubclass",
-        "super",
-        "property",
-        "staticmethod",
-        "classmethod",
-        "abstractmethod",
-        "dataclass",
-        "field",
-        "Any",
-        "Optional",
-        "Union",
-        "Literal",
-        "Protocol",
-        "TypeVar",
-    }
-)
 
 
 def jedi_available() -> bool:
@@ -89,12 +49,7 @@ def references(file_path: str, content: str) -> list[SymbolRef]:
     seen: set[str] = set()
     for n in names:
         name = n.name
-        if (
-            name in seen
-            or name in _BUILTIN_NAMES
-            or len(name) <= 1
-            or name.startswith("_")
-        ):
+        if name in seen or not keep_reference(name):
             continue
         seen.add(name)
         out.append(SymbolRef(name=name, file_path=file_path, line=n.line))

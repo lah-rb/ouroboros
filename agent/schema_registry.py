@@ -23,6 +23,8 @@ import json
 from pathlib import Path
 from threading import Lock
 
+from agent.paths import repo_root
+
 
 class SchemaNotFoundError(KeyError):
     """Raised when a requested schema_id has no registered entry."""
@@ -108,14 +110,9 @@ _default_lock = Lock()
 
 
 def _resolve_schemas_dir() -> Path:
-    """Locate the schemas/ directory relative to the repo root.
-
-    This file is at agent/schema_registry.py, so schemas/ is two parents
-    up from __file__. Falls back to cwd-relative `schemas/` if that
-    doesn't exist (useful in some test setups).
-    """
-    repo_root = Path(__file__).resolve().parent.parent
-    repo_schemas = repo_root / "schemas"
+    """Locate the schemas/ directory: the repository's, else a cwd-relative
+    `schemas/` (useful in some test setups)."""
+    repo_schemas = Path(repo_root()) / "schemas"
     if repo_schemas.is_dir():
         return repo_schemas
     return Path("schemas")

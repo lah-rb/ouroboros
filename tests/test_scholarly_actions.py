@@ -23,9 +23,8 @@ from agent.actions.scholarly_actions import (
     action_resolve_oa_pdf,
     action_scholarly_search,
     action_snowball_expand,
-    paper_key,
-    read_databank,
 )
+from agent.databank import paper_key, read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import DownloadResult, HttpResult
 from agent.models import FlowMeta, StepInput

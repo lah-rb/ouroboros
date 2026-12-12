@@ -182,7 +182,7 @@ async def test_batch_pass_marks_extracted_with_quality_fields():
         _si(inputs=_batch_inputs(["good"]), effects=fx)
     )
     assert out.result["status"] == "success"
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     rec = bank["good"]
@@ -208,7 +208,7 @@ async def test_batch_below_threshold_retries_then_fails():
         _si(inputs=_batch_inputs(["shaky"]), effects=fx)
     )
     assert out.result["status"] == "failed"
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["shaky"]["extraction_status"] == "needs_reextract"
@@ -235,7 +235,7 @@ async def test_batch_tool_error_and_missing_report():
         command="x",
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["a", "b"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["a"]["extraction_status"] == "needs_reextract"
@@ -296,7 +296,7 @@ async def test_batch_degenerate_decode_fails_despite_clean_rates():
         command="x",
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["looped"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     rec = bank["looped"]
@@ -324,7 +324,7 @@ async def test_batch_report_without_repeat_field_still_passes():
         return_code=0, stdout=json.dumps(payload), stderr="", command="x"
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["legacy"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["legacy"]["extraction_status"] == "extracted"
@@ -350,7 +350,7 @@ async def test_batch_admits_the_recalibrated_band():
     )
     out = await action_extract_pdf_batch(_si(inputs=_batch_inputs(["mid"]), effects=fx))
     assert out.result["status"] == "success"
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["mid"]["extraction_status"] == "extracted"
@@ -389,7 +389,7 @@ async def test_batch_zero_verified_pages_never_passes():
     await action_extract_pdf_batch(
         _si(inputs=_batch_inputs(["jpeg_asset"]), effects=fx)
     )
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     # extract_unverified, NOT needs_reextract. The invariant this test exists
@@ -459,7 +459,7 @@ async def test_batch_rejects_a_faithful_extraction_of_a_fragment():
         return_code=0, stdout=json.dumps(payload), stderr="", command="x"
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["fragment"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     rec = bank["fragment"]
@@ -484,7 +484,7 @@ async def test_batch_without_page_metadata_is_unaffected():
         return_code=0, stdout=json.dumps(payload), stderr="", command="x"
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["nobiblio"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["nobiblio"]["extraction_status"] == "extracted"
@@ -528,7 +528,7 @@ async def test_a_long_document_is_segmented_rather_than_referred(tmp_path):
     inputs = dict(_batch_inputs(["book"]))
     inputs["working_directory"] = str(tmp_path)
     await action_extract_pdf_batch(_si(inputs=inputs, effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     rec = bank["book"]
@@ -578,7 +578,7 @@ async def test_a_batch_with_no_reports_at_all_leaves_every_paper_pending():
     out = await action_extract_pdf_batch(
         _si(inputs=_batch_inputs(["a", "b"]), effects=fx)
     )
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert not bank["a"].get("extraction_status")
@@ -612,7 +612,7 @@ async def test_a_server_fault_never_condemns_the_paper():
         command="x",
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["a"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert not bank["a"]["extraction_status"]  # pending, not terminal
@@ -639,7 +639,7 @@ async def test_a_server_fault_outranks_a_zero_verified_reading():
         return_code=0, stdout=json.dumps(rep), stderr="", command="x"
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["a"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["a"]["extraction_status"] != "extract_unverified"
@@ -661,7 +661,7 @@ async def test_a_second_server_fault_still_does_not_condemn():
         command="x",
     )
     await action_extract_pdf_batch(_si(inputs=_batch_inputs(["a"]), effects=fx))
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["a"]["extraction_status"] != "extract_failed"
@@ -723,7 +723,7 @@ async def test_a_crash_midway_keeps_the_papers_already_finished():
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     fx = _fx([_bank_line(k) for k in ("a", "b", "c", "d")])
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
@@ -761,7 +761,7 @@ async def test_one_bad_paper_no_longer_leaves_its_siblings_unjudged():
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     fx = _fx([_bank_line(k) for k in ("good", "silent")])
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
@@ -790,7 +790,7 @@ async def test_batch_deadline_leaves_unstarted_papers_pending(monkeypatch):
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     fx = _fx([_bank_line(k) for k in ("a", "b")])
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
@@ -834,7 +834,7 @@ async def test_a_pause_stops_at_a_page_boundary_with_progress_banked():
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     fx = _fx([_bank_line("thesis")])
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
@@ -885,7 +885,7 @@ async def test_a_resumed_paper_starts_at_its_cursor_not_at_page_zero():
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     rec = json.loads(_bank_line("thesis"))
     fx = MockEffects(
@@ -970,7 +970,7 @@ async def test_a_report_without_a_page_count_cannot_loop_forever():
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     fx = _fx([_bank_line("odd")])
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
@@ -1002,7 +1002,7 @@ async def test_a_clean_scan_with_no_text_layer_books_extracted(tmp_path):
     import json as _json
 
     from agent.actions.extraction_actions import action_extract_pdf_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
     from agent.effects.protocol import CommandResult
     from agent.models import FlowMeta, StepInput
@@ -1063,7 +1063,7 @@ async def test_a_degenerate_scan_still_fails(tmp_path):
     import json as _json
 
     from agent.actions.extraction_actions import action_extract_pdf_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
     from agent.effects.protocol import CommandResult
     from agent.models import FlowMeta, StepInput
@@ -1118,7 +1118,7 @@ async def test_a_table_dominant_doc_passes_on_numeric_alone(tmp_path):
     import json as _json
 
     from agent.actions.extraction_actions import action_extract_pdf_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
     from agent.effects.protocol import CommandResult
     from agent.models import FlowMeta, StepInput
@@ -1188,7 +1188,7 @@ async def test_a_prose_doc_with_low_span_still_fails(tmp_path):
     import json as _json
 
     from agent.actions.extraction_actions import action_extract_pdf_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
     from agent.effects.protocol import CommandResult
     from agent.models import FlowMeta, StepInput
@@ -1332,7 +1332,7 @@ async def _run_missing_pdf(tmp_path, make_pdf_dir: bool):
     import os
 
     from agent.actions import extraction_actions as ea
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     if make_pdf_dir:
         (tmp_path / "pdfs").mkdir()

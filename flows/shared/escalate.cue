@@ -49,7 +49,6 @@ escalate: #FlowDefinition & {
 	context_tier: "session_task"
 	returns: {
 		escalation_summary: {type: "string", from: "context.escalation_summary", optional: true}
-		files_changed:      {type: "list", from: "context.escalation_files", optional: true}
 		escalation_started: {type: "bool", from: "context.escalation_started", optional: true}
 	}
 
@@ -106,7 +105,7 @@ escalate: #FlowDefinition & {
 				// False when no session could open: the invoker un-books an
 				// escalation that never ran (FIX_LIST tier_20260924 §11.1).
 				"escalation_started",
-				"escalation_turn", "escalation_corrections", "escalation_files",
+				"escalation_turn", "escalation_corrections",
 				// The forced-consult question (only set when force_consult).
 				"escalation_choice_arg",
 			]
@@ -272,8 +271,7 @@ escalate: #FlowDefinition & {
 				// filters it out and each proposal overwrites the last.
 				optional: [
 					"escalation_choice_arg", "escalation_turn",
-					"escalation_corrections", "escalation_files",
-					"escalation_proposals",
+					"escalation_corrections", "escalation_proposals",
 				]
 			}
 			resolver: {
@@ -396,8 +394,8 @@ escalate: #FlowDefinition & {
 				// accepts when the escalation-specific key is absent.
 				// escalation_proposals: named in a guarded deferral's summary.
 				optional: [
-					"escalation_files", "inference_session_id",
-					"escalation_last_exit", "escalation_proposals",
+					"inference_session_id", "escalation_last_exit",
+					"escalation_proposals",
 				]
 			}
 			resolver: {
@@ -407,7 +405,7 @@ escalate: #FlowDefinition & {
 					{condition: "true", transition: "end_session_deferred"},
 				]
 			}
-			publishes: ["escalation_summary", "files_changed"]
+			publishes: ["escalation_summary"]
 		}
 
 		end_session_resolved: #StepDefinition & _templates.close_session & {
@@ -426,10 +424,10 @@ escalate: #FlowDefinition & {
 		resolved: #StepDefinition & {
 			action:      "noop"
 			description: "Escalation resolved — invoker re-validates and continues"
-			context: optional: ["escalation_summary", "files_changed"]
+			context: optional: ["escalation_summary"]
 			terminal: true
 			status:   "resolved"
-			publishes: ["files_changed", "escalation_summary"]
+			publishes: ["escalation_summary"]
 		}
 
 		deferred: #StepDefinition & {

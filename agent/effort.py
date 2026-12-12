@@ -37,6 +37,7 @@ Standard library only.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 EFFORT_MIN = 0
@@ -141,3 +142,10 @@ def legacy_vision_reasoning_name(effort: int) -> str | None:
     """
     name = legacy_reasoning_name(effort)
     return None if name == "none" else name
+
+
+def reasoning_off() -> bool:
+    """The global kill switch: OURO_REASONING_OFF=1 sends no effort anywhere
+    (the router resolves none and the effect layer drops any it is handed),
+    the baseline arm of A/B runs."""
+    return os.environ.get("OURO_REASONING_OFF", "") == "1"

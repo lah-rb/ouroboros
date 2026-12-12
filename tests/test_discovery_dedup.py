@@ -100,7 +100,7 @@ async def test_same_title_different_doi_is_flagged_not_dropped():
     out = await action_merge_candidates(_si([cand], fx))
     assert out.result["duplicates_flagged"] == 1
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert "doi_10.18359_rfcb.2030" in bank, "the record must survive"
@@ -120,7 +120,7 @@ async def test_a_genuinely_new_paper_is_not_flagged():
     }
     out = await action_merge_candidates(_si([cand], fx))
     assert out.result["duplicates_flagged"] == 0
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     assert "duplicate_of" not in (await read_databank(fx))["doi_b"]
 
@@ -149,7 +149,7 @@ async def test_flagged_duplicates_are_never_dispatched_for_acquisition():
     mission = MissionState(
         objective="corpus",
         status="active",
-        config=MissionConfig(working_directory="/tmp/x", flow_set="scraper"),
+        config=MissionConfig(working_directory="/tmp/x", flow_set="scraper_v3"),
         goals=[
             GoalRecord(description="acquire", type="extraction", status="incomplete")
         ],

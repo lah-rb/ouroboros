@@ -80,7 +80,7 @@ async def test_injection_cleared_on_failed_rewrite_too():
 # dev/effort_line/STEP_RECOMMENDATIONS.md §1: the wrapper sent temperature
 # alone, so patch.cue's `effort: 75` on rewrite_symbol never reached the
 # model (the runtime resolves an effort only on its own inference paths).
-# ast_actions._wrapper_turn_config now forwards it.
+# ast_actions._render_wrapper_turn now forwards it.
 
 
 def _si_with_config(effects, session_id, config) -> StepInput:

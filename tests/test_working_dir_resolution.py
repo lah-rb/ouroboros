@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import os
 
-from ouroboros import _resolve_working_dir
+import pytest
+
+import ouroboros
+from agent.cli_common import resolve_working_dir
 
 
 def test_a_tilde_from_yaml_resolves_to_the_home_directory():
-    resolved = _resolve_working_dir("~/corpora/ouroboros-spectra")
+    resolved = resolve_working_dir("~/corpora/ouroboros-spectra")
     assert resolved == os.path.realpath(
         os.path.join(os.path.expanduser("~"), "corpora/ouroboros-spectra")
     )
@@ -32,11 +35,11 @@ def test_a_tilde_from_yaml_resolves_to_the_home_directory():
 
 
 def test_an_absolute_path_is_unchanged(tmp_path):
-    assert _resolve_working_dir(str(tmp_path)) == os.path.realpath(str(tmp_path))
+    assert resolve_working_dir(str(tmp_path)) == os.path.realpath(str(tmp_path))
 
 
 def test_no_value_falls_back_to_cwd():
-    assert _resolve_working_dir(None) == os.path.realpath(os.getcwd())
+    assert resolve_working_dir(None) == os.path.realpath(os.getcwd())
 
 
 def test_every_committed_mission_names_a_corpus_without_a_machine():
@@ -57,3 +60,26 @@ def test_every_committed_mission_names_a_corpus_without_a_machine():
     assert (
         not offenders
     ), "absolute home paths in committed mission files:\n" + "\n".join(offenders)
+
+
+# ── --working-dir before a nested sub-command ──────────────────────────
+#
+# argparse copies every value a sub-command parses, defaults included, over
+# its parent's: with a plain default on `show`, `mission fleet --working-dir
+# X show` came out as working_dir=None and acted on the cwd's mission.
+
+
+@pytest.mark.parametrize(
+    "argv, expected",
+    [
+        (["mission", "fleet", "--working-dir", "/X", "show"], "/X"),
+        (["mission", "fleet", "show", "--working-dir", "/Y"], "/Y"),
+        (["mission", "fleet", "--working-dir", "/Z"], "/Z"),
+        (["mission", "fleet", "--working-dir", "/X", "eta", "--json"], "/X"),
+        (["mission", "fleet", "show"], None),
+        (["mission", "status", "--working-dir", "/S"], "/S"),
+    ],
+)
+def test_working_dir_survives_a_nested_sub_command(argv, expected):
+    args = ouroboros.build_parser().parse_args(argv)
+    assert getattr(args, "working_dir", None) == expected

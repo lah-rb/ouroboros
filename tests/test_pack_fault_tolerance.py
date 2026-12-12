@@ -103,7 +103,7 @@ def test_fault_backoff_doubles_and_caps(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_selectors_pass_over_a_paper_in_fault_backoff():
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from tests.test_curate_drain import _bank_files, _clear_state, _rec
 
     _clear_state()

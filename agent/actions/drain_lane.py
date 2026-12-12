@@ -44,21 +44,40 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
+from agent.databank import update_extraction_row
 
 logger = logging.getLogger(__name__)
+
+
+# ── workspace ────────────────────────────────────────────────────────
+
+
+def workspace_root(effects: Any) -> Path:
+    """The mission's workspace root, from its effects ("." when they carry
+    none)."""
+    return Path(getattr(effects, "working_directory", "") or ".")
+
+
+def workspace_dir(effects: Any) -> str:
+    """The workspace root as a string, "" when the effects carry none (a
+    relative path then joins as itself)."""
+    return str(getattr(effects, "working_directory", "") or "")
 
 
 # ── budget ───────────────────────────────────────────────────────────
 
 
-def drain_budget(env_name: str, default: int) -> int:
-    """Per-round budget from the environment. 0 (or negative) disables.
+def drain_budget(env_name: str, default: int, *, floor: int = 0) -> int:
+    """Per-round budget from the environment. 0 (or negative) disables;
+    `floor` raises a smaller value to it (1 for a knob that must be at least
+    one unit).
 
     READ AT CALL TIME, NOT IMPORT TIME. A station sets these vars when it
     launches a mission, long after this module is imported, and tests flip
-    them with monkeypatch.setenv between cases. The import-time variant
-    (preocr_triage.py's _PREOCR_PAPERS) silently ignores both.
+    them with monkeypatch.setenv between cases. An import-time read silently
+    ignores both.
 
     A malformed value falls back to the default rather than raising: a typo in
     an env var must not take a lane down, and the default is always a working
@@ -68,10 +87,25 @@ def drain_budget(env_name: str, default: int) -> int:
     if not raw:
         return default
     try:
-        return max(0, int(raw))
+        return max(floor, int(raw))
     except ValueError:
         logger.warning(
             "%s=%r is not an integer — falling back to %d", env_name, raw, default
+        )
+        return default
+
+
+def env_float(env_name: str, default: float) -> float:
+    """drain_budget for a fractional knob (days, say): read at call time,
+    floored at 0.0, the default when blank or malformed."""
+    raw = (os.environ.get(env_name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        logger.warning(
+            "%s=%r is not a number — falling back to %s", env_name, raw, default
         )
         return default
 
@@ -187,6 +221,35 @@ def decline(
         result=summary,
         observations=f"{name} drain idle ({reason})",
         context_updates={summary_key: summary},
+    )
+
+
+def outcomes_out(
+    outcomes: list,
+    reason: str = "",
+    *,
+    label: str,
+    summary_key: str,
+    key_field: str = "paper_key",
+    arrow: str = "→",
+):
+    """The StepOutput of a round that worked through per-item `outcomes`
+    (each {key_field: ..., "outcome": ...}): `attempted` and the outcomes, plus
+    `reason` when the round stood down (the contract `decline` describes).
+    Observation: "<label>: k → outcome; ..." or "<label> idle (<reason>)"."""
+    from agent.models import StepOutput
+
+    summary = {"attempted": len(outcomes), "outcomes": outcomes}
+    if reason:
+        summary["reason"] = reason
+    obs = (
+        f"{label}: "
+        + "; ".join(f"{o[key_field]} {arrow} {o['outcome']}" for o in outcomes)
+        if outcomes
+        else f"{label} idle ({reason})"
+    )
+    return StepOutput(
+        result=summary, observations=obs, context_updates={summary_key: summary}
     )
 
 
@@ -312,30 +375,13 @@ async def park(
     in-process caches to drop the key from, so a parked item does not keep
     occupying memory it will never use again.
     """
-    from agent.actions.scholarly_actions import (
-        EXTRACTION_PATH,
-        _read_jsonl_records,
-        append_extraction_records,
-    )
 
     try:
-        # FULL ROW, NOT A STUB. The sidecar is last-row-wins on read, so a
-        # three-field park row shadowed every extraction field the paper had --
-        # md_path, figure_count, extraction_quality, and translated/md_en_path on
-        # translated papers. Measured 2026-09-06 on curate parks; this shared
-        # idiom did the same for every drain. Read the key's current row and
-        # change only what the park owns.
-        try:
-            current = (await _read_jsonl_records(effects, EXTRACTION_PATH)).get(
-                paper_key
-            ) or {}
-        except Exception:  # noqa: BLE001 -- enrichment only; a park must still land
-            current = {}
-        row = dict(current)
-        row.update(
-            paper_key=paper_key, extraction_status=status, failure_reason=reason[:300]
+        # The paper's FULL extraction row with only the park's fields changed
+        # (a stub row would shadow md_path, figure_count, extraction_quality).
+        await update_extraction_row(
+            effects, paper_key, extraction_status=status, failure_reason=reason[:300]
         )
-        await append_extraction_records(effects, [row])
         logger.warning("%s: parked %s — %s", status, paper_key, reason[:160])
     except Exception:  # noqa: BLE001 — a park must not break the lane
         logger.exception("failed to book %s for %s", status, paper_key)

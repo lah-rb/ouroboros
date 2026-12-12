@@ -29,7 +29,7 @@ All inference requests go through LLMVP's GraphQL API over HTTP.
 Ouroboros is **unpublished**. There are no downstream users, no compatibility guarantees, and no migration windows to honor. This has direct implications for how changes should be made:
 
 - **Prefer clean-break, big-bang transitions over gradual migrations.** When a concept is being replaced, delete the old version in the same change that introduces the new one. Do not leave "kept for backward compatibility" shims, dual-path code, or feature flags guarding deprecated behavior — if the old path is dead, remove it fully. Comments marking code as "legacy" or "for migration" are an anti-pattern here; they become lies the moment the migration completes and noise that obscures what the code actually does.
-- **Expect cleanup as part of every feature change.** A feature change is not complete until its footprint is clean: unused imports are removed, superseded code paths are deleted, stale documentation is updated, orphan prompts/flows/actions are pruned, and lint categories pass cleanly. Lint, smoke, and the CLI smoke are the verification fence — if any of them regress, the change isn't done. The lint tooling (`ouroboros.py lint` and `ouroboros.py lint-flows`) is calibrated to surface this kind of drift; treat new warnings as defects to resolve, not noise to tolerate.
+- **Expect cleanup as part of every feature change.** A feature change is not complete until its footprint is clean: unused imports are removed, superseded code paths are deleted, stale documentation is updated, orphan prompts/flows/actions are pruned, and lint categories pass cleanly. Lint, smoke, and the CLI smoke are the verification fence — if any of them regress, the change isn't done. The flow linter (`ouroboros.py lint-flows`) is calibrated to surface this kind of drift; treat new warnings as defects to resolve, not noise to tolerate.
 - **Favor consolidation over proliferation.** When two pieces of code do similar things, collapse them rather than adding a third. When a concept has grown three call sites, extract it. When a helper is only used once and the caller is clear, inline it. The goal is a codebase that stays small enough for a single reader to hold in their head.
 
 These norms apply to AI-directed changes as much as to human ones. If a change appears to be "too large" because it spans feature code, flow definitions, prompts, and docs — that is usually the right size, not a red flag.
@@ -47,12 +47,12 @@ These norms apply to AI-directed changes as much as to human ones. If a change a
 | Step templates (reusable step configs) | `flows/shared/templates.cue` | `agent/loader.py` (merge logic) |
 | Data models or schemas | `agent/models.py` or `agent/persistence/models.py` | |
 | How flows are loaded/validated | `agent/loader.py` | |
-| Template rendering (Jinja2 for prompts) | `agent/template.py` | |
+| Prompt rendering | `agent/loader.py` (`PromptRenderer`), `agent/turn_renderer.py` (turns) | |
 | `$ref` resolution (structural fields) | `agent/loader.py` | `flows/shared/flow.cue` (`#Ref` schema) |
-| Pre-compute formatters / result formatters | `agent/formatters.py` | `flows/shared/prompt.cue` (formatter registry) |
+| Pre-compute formatters / result formatters | `agent/formatters.py`, `agent/renderers.py` | `flows/shared/flow.cue` (`#PreComputeStep`) |
 | LLMVP inference integration | `agent/effects/inference.py` | |
 | Mission state / persistence | `agent/persistence/` | |
-| Resolver logic (rule or LLM menu) | `agent/resolvers/` | |
+| Resolver logic (rule resolver) | `agent/resolvers/` | |
 | The agent loop / tail calls | `agent/loop.py`, `agent/tail_call.py` | |
 | Mission CLI commands | `ouroboros.py` | |
 | Mission YAML config | `agent/mission_config.py` | `ouroboros.py` |
@@ -62,7 +62,7 @@ These norms apply to AI-directed changes as much as to human ones. If a change a
 | Prompt quality / conventions | `PROMPTING_CONVENTIONS.md` | |
 | Static analysis of flow contracts | `agent/flow_lint.py` | `uv run ouroboros.py lint-flows` |
 | Smoke testing | `agent/flow_smoke.py` | `uv run ouroboros.py smoke` |
-| CLI import-rot gate | `agent/cli_smoke.py` | `uv run ouroboros.py cli-smoke` |
+| CLI import-rot gate (every command's help + every handler's imports) | `agent/cli_smoke.py` | `uv run ouroboros.py cli-smoke` |
 | Test philosophy / structure rules | `TESTING.md` | |
 | Deferred-work delegation brief | `OPEN_TASKS.md` | |
 
@@ -77,7 +77,7 @@ The CLI is the single entry point for all operations. Always invoke via `uv run 
 ```bash
 # Start the agent on an existing mission
 uv run ouroboros.py start --working-dir /path [--max-cycles 50] [-v]
-                         [--trace-thinking] [--trace-prompts]
+                         [--history full|metrics|off]
 
 # All-in-one: load YAML config, run pre_create hooks, create mission, run post_create hooks
 uv run ouroboros.py mission create --mission_config game_challenge
@@ -88,8 +88,7 @@ uv run ouroboros.py mission create --mission_config game_challenge
 | `--working-dir` | Project working directory (default: cwd) |
 | `--max-cycles` | Safety limit on flow executions (default: 50) |
 | `-v` / `--verbose` | Debug-level logging |
-| `--trace-thinking` | Capture chain-of-thought from LLMVP thinking endpoint |
-| `--trace-prompts` | Capture full rendered prompts and raw responses in traces |
+| `--history` | History recording: full (default; every prompt, response, thinking and workspace change), metrics, or off |
 
 ### Mission Management
 
@@ -145,11 +144,12 @@ serve port. CLI flags override YAML values:
 # Validate CUE schemas and compile flows to flows/compiled.json
 uv run ouroboros.py cue-compile
 
-# Structural lint (entry points, transition targets)
-uv run ouroboros.py lint [--flow <n>] [--verbose]
-
-# Comprehensive flow contract linter (action contracts, publish/consume, cycles)
+# Flow contract linter (action contracts, publish/consume, cycles, ...;
+# `lint` is an alias)
 uv run ouroboros.py lint-flows [--verbose] [--compiled <path>]
+
+# CLI smoke: every command's help formats, every handler imports
+uv run ouroboros.py cli-smoke
 
 # Smoke test: load all flows, execute first 3 steps with MockEffects
 uv run ouroboros.py smoke
@@ -324,10 +324,10 @@ This architecture means the soul is always present in every inference call with 
 For full architectural design, see `IMPLEMENTATION.md`. Key concepts:
 
 - **Flow engine** — Declarative CUE flow definitions compiled to JSON. Steps have typed I/O, explicit transitions, and context scoping.
-- **Context Contract Architecture** — Every flow declares a `context_tier` (mission_objective → project_goal → flow_directive → session_task), `returns` (structured output at termination), and `state_reads` (persistence paths loaded). The runtime enforces tier boundaries at dispatch time.
+- **Context Contract Architecture** — Every flow declares a `context_tier` (mission_objective → project_goal → flow_directive → session_task) and `returns` (structured output at termination). The runtime enforces tier boundaries at dispatch time.
 - **Context accumulator** — Data flows between steps via `publishes` + `context.required/optional`. Each step only sees what it declared.
 - **Goals** — Project-level objectives derived from architecture. The director reasons at the goal level, not the task level.
-- **Resolvers** — Rule-based (restricted `eval()`, no builtins) or LLM menu (GBNF grammar-constrained choice, supports `publish_selection`).
+- **Resolvers** — Rule-based (restricted `eval()`, no builtins). A choice the model makes is a menu turn (`menu_single` / `menu_compound`), routed by the turn's `transitions` and able to `publish_selection`.
 - **Tail calls** — Replace an external agent loop. Child flows tail-call back to `mission_control`, creating a continuous cycle. Structured returns (not prose) flow back as `last_result`.
 - **Effects interface** — All side effects (file I/O, subprocess, inference, persistence, terminal sessions, tracing) go through a swappable protocol. `LocalEffects` for production, `MockEffects` for testing.
 - **Circuit breakers** — Multiple targeted safety valves (dispatch-repeat detection, rework budgets, quality-gate exhaustion, cycle budget) limit runaway behavior. The per-task frustration counter has been deprecated; see `IMPLEMENTATION.md` §2.6 and §4.6 for the planned unified replacement.
@@ -355,7 +355,7 @@ The full inventory is derivable from the `flows/` set directories at any time. R
 - **Declarative CUE** for flow definitions — never Python code for flow structure. Compile with `uv run ouroboros.py cue-compile`.
 - **Async callables** with signature `(StepInput) -> StepOutput` for all actions.
 - **Effects interface** for all side effects — actions never directly touch filesystem/network.
-- **`$ref` references** for structural data plumbing in flows; **Jinja2** only in `agent/template.py` for prompt rendering.
+- **`$ref` references** for structural data plumbing in flows; prompts reference `{input.x}` / `{context.x}` (regex substitution in `agent/loader.py`).
 - **Restricted `eval()`** for resolver conditions — no builtins, only context namespace.
 - **Prompt conventions** — See `PROMPTING_CONVENTIONS.md` for runtime prompt standards.
 

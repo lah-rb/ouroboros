@@ -17,9 +17,9 @@ papers.jsonl by read_databank, so this stage never writes that file:
                        paper is later accepted — it is the only record that
                        the paper was admitted on curator judgement rather than
                        machine verification, and an audit needs it.)
-                     | "extract_oversize"    (a book: referred for a human
-                       decision instead of attempted, because a dispatch
-                       shares one timeout across its batch)
+                     | "extract_oversize"    (a book the extraction tool referred
+                       for a human decision; no call reaches that rule now,
+                       since every call passes --page-range)
   md_path, figure_count, extraction_method, extraction_quality{...}
 """
 
@@ -41,6 +41,14 @@ from agent.actions.drain_lane import (
     drain_budget,
     select_cost_bounded,
 )
+from agent.databank import (
+    DATABANK_PATH,
+    MARKDOWN_DIR,
+    current_row,
+    append_extraction_records,
+    append_records,
+    read_databank,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +58,9 @@ EXTRACT_BATCH_SIZE = 3  # ~33 pages/paper × ~7s/page ≈ 12 min/dispatch
 EXTRACT_TIMEOUT_S = 1800
 # PER-PAPER budget. Extraction runs one subprocess per paper (see
 # _extract_one), so the round budget above cannot also serve as the item
-# budget — reused directly it would silently become N x itself. A German
-# dissertation at ~4.3 s/page (measured on this rig) needs ~15 min for 200
-# pages; 600 s covers the sub-oversize population with margin, and anything
-# larger routes to the book lane instead.
+# budget — reused directly it would silently become N x itself. Each
+# subprocess reads one page segment (_extract_pages: 25 pages, ~110 s at the
+# ~4.3 s/page measured on this rig), so 600 s leaves wide margin.
 _EXTRACT_ITEM_TIMEOUT_S = int(os.environ.get("OUROBOROS_EXTRACT_ITEM_TIMEOUT_S", "600"))
 
 
@@ -89,9 +96,10 @@ _TERMINAL_EXTRACTION = (
     "extract_lingual",
     # Translation exhausted its retry — reasons recorded, human review.
     "translate_failed",
-    # A book, referred for a human decision rather than attempted. Terminal
-    # here so the sweep stops offering it; it is a REVIEW QUEUE, not a
-    # rejection — see the oversize branch below.
+    # A book the extraction tool referred for a human decision rather than
+    # attempted (its oversize rule, which no call reaches now: every call
+    # passes --page-range). Terminal so the sweep never offers such a row; a
+    # REVIEW QUEUE, not a rejection.
     "extract_oversize",
     # Pre-OCR triage read the first page and found no geological subject —
     # a polymer FTIR study, a sensor-network paper, a nuclear-institute
@@ -111,8 +119,7 @@ _TERMINAL_EXTRACTION = (
     # sweep never re-selects a paper whose markdown already exists — the
     # problem is curation geometry, not extraction. A REVIEW QUEUE like the
     # two above: reason recorded, clearable by hand. Distinct from
-    # extract_oversize (a PDF too big to OCR), which the book lane segments;
-    # this status must NOT be picked up by that lane.
+    # extract_oversize (a PDF referred before any OCR).
     "curate_oversize",
 )
 
@@ -170,9 +177,9 @@ def _table_fraction(text: str) -> float:
     if not text:
         return 0.0
     tbl = sum(
-        len(l)
-        for l in text.splitlines()
-        if "<td" in l or "<tr" in l or "<table" in l or l.count("|") >= 4
+        len(line)
+        for line in text.splitlines()
+        if "<td" in line or "<tr" in line or "<table" in line or line.count("|") >= 4
     )
     return tbl / max(1, len(text))
 
@@ -442,14 +449,8 @@ async def _send_back_to_acquisition(effects, key: str, pdf: str, reason: str) ->
     """
     from datetime import datetime, timezone
 
-    from agent.actions.scholarly_actions import (
-        DATABANK_PATH,
-        _read_jsonl_records,
-        append_records,
-    )
-
     try:
-        current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(key) or {}
+        current = await current_row(effects, DATABANK_PATH, key)
         row = dict(current)
         row.update(
             paper_key=key,
@@ -517,9 +518,8 @@ def ocr_route(effects) -> dict:
     and resolved against the mission's `llmvp_domains` — the same two reads
     curation makes to name the model a remote pack was produced on. Every
     reader of paddle on that lane takes the box AND the box's registry name
-    from here: the OCR tool (_ocr_route_argv) and the pre-OCR triage
-    (preocr_triage.ocr_model), which asked the 3060 for the local name
-    "paddle-ocr-vl" and judged nothing until 2026-10-04.
+    from here (the OCR tool: _ocr_route_argv). A reader that asked the 3060
+    for the local name "paddle-ocr-vl" judged nothing until 2026-10-04.
     """
     from agent.effects.route import lane_domain, lane_route
 
@@ -547,6 +547,48 @@ def _ocr_route_argv(effects) -> list[str]:
     # The layout model can sit on the same box (layout_server.py), so a page
     # never touches this host's CPU beyond rendering (2026-09-30).
     return route_argv(ocr_route(effects), layout=True)
+
+
+def ocr_tool_argv(
+    pdf_path: str,
+    key: str,
+    databank_dir: str,
+    a: int,
+    b: int,
+    route_argv: list[str],
+    vl_backend: str = _VL_BACKEND,
+) -> list[str]:
+    """The OCR tool's command for pages [a, b) of one paper. It prints one JSON
+    report line per paper on stdout (report_for)."""
+    root = _repo_root()
+    return [
+        os.path.join(root, _TOOL_PY),
+        os.path.join(root, _TOOL_SCRIPT),
+        "--pdfs",
+        pdf_path,
+        "--keys",
+        key,
+        "--databank-dir",
+        databank_dir,
+        "--vl-backend",
+        vl_backend,
+        *route_argv,
+        "--page-range",
+        f"{a}:{b}",
+    ]
+
+
+def report_for(stdout: str, key: str) -> dict | None:
+    """The first report line on the OCR tool's stdout whose paper_key is
+    `key`, or None when it printed none."""
+    for line in (stdout or "").splitlines():
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(r, dict) and r.get("paper_key") == key:
+            return r
+    return None
 
 
 _EXTRACTION_METHODS = {
@@ -634,8 +676,7 @@ def _translation_pending(record: dict) -> bool:
         record.get("extraction_status") == "extract_lingual"
         and bool(record.get("md_path"))
         and (record.get("review_status") == "accepted" or translate_first(record))
-        and not record.get("duplicate_of")  # its twin carries the paper
-        and not ocr_loops.held(record)  # waits for its OCR-loop repair
+        and ocr_loops.lane_may_take(record)  # not a duplicate, not held for OCR loops
     )
 
 
@@ -827,16 +868,12 @@ def release_ocr_keys(keys: list[str]) -> None:
     _OCR_CLAIMS.release(keys)
 
 
-# ── book segments (the oversize interleave) ───────────────────────────
+# ── page segments ─────────────────────────────────────────────────────
 #
-# The oversize referral exists because a book monopolizes a shared dispatch
-# timeout — NOT because paddle cannot read it: OCR is page-by-page, so a
-# 560-page volume stresses the model exactly as much as a 5-page paper.
-# The interleave therefore splits TEMPORALLY: with the regular queue empty,
-# each drain round extracts one ~OUROBOROS_BOOK_PAGES segment (default 40,
-# ~4 min; 0 disables) via the tool's --page-range mode, records progress on
-# the record (book_progress, extraction-owned), and on the final segment
-# assembles the part markdowns and applies the standard verdict.
+# Extraction runs a paper in page ranges via the tool's --page-range mode,
+# banks each range as a part file, and on the last range assembles the parts
+# and applies the standard verdict (action_extract_pdf_batch's _extract_one).
+# tools/closed_shelf.py drives the same helpers for a shelf's books.
 
 
 def _extract_pages() -> int:
@@ -853,11 +890,7 @@ def _extract_pages() -> int:
     pays nothing for the property; a 250-page dissertation becomes ten
     resumable pieces instead of one 18-minute all-or-nothing gamble.
     """
-    raw = os.environ.get("OUROBOROS_EXTRACT_PAGES", "").strip()
-    try:
-        return max(1, int(raw)) if raw else 25
-    except ValueError:
-        return 25
+    return drain_budget("OUROBOROS_EXTRACT_PAGES", 25, floor=1)
 
 
 async def _mission_paused(effects) -> bool:
@@ -896,38 +929,17 @@ def _assemble_segments(working_dir: str, key: str, parts: list[dict]) -> str:
     rather than by insertion, so a resumed run that re-banked a segment
     out of order still assembles the document in reading order.
     """
-    md_dir = os.path.join(working_dir, "databank", "markdown")
+    md_dir = os.path.join(working_dir, MARKDOWN_DIR)
     texts = []
     for p in sorted(parts, key=lambda q: int((q.get("range") or [0])[0])):
         pp = os.path.join(working_dir, "databank", p.get("md_path") or "")
         if os.path.isfile(pp):
             texts.append(open(pp, encoding="utf-8", errors="replace").read())
-    assembled = "\n\n---\n\n".join(texts)
+    assembled = ocr_loops.PAGE_SEP.join(texts)
     os.makedirs(md_dir, exist_ok=True)
     with open(os.path.join(md_dir, f"{key}.md"), "w", encoding="utf-8") as f:
         f.write(assembled)
     return assembled
-
-
-def _book_pages() -> int:
-    raw = os.environ.get("OUROBOROS_BOOK_PAGES", "").strip()
-    try:
-        return max(0, int(raw)) if raw else 40
-    except ValueError:
-        return 40
-
-
-def select_book(databank: dict) -> str | None:
-    """One unclaimed oversize book with a PDF on disk (deterministic order)."""
-    for key in sorted(databank):
-        r = databank[key]
-        if (
-            r.get("extraction_status") == "extract_oversize"
-            and r.get("pdf_path")
-            and key not in _OCR_CLAIMS
-        ):
-            return key
-    return None
 
 
 def aggregate_book_parts(parts: list[dict]) -> dict:
@@ -959,368 +971,6 @@ def aggregate_book_parts(parts: list[dict]) -> dict:
     }
 
 
-async def _book_segment_round(
-    step_input: StepInput, working_dir: str, seg_override: int | None = None
-) -> dict:
-    """Extract ONE segment of one claimed book; assemble + book on the
-    final segment. Returns a summary dict; never raises. ``seg_override``
-    shrinks the slice when the round also ran a regular batch — paddle is
-    shared, and a full 40-page segment under contention overran its
-    timeout every time (measured: zero in-run segments across 1.5 h while
-    a direct uncontended run finished 40 pages cleanly)."""
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        read_databank,
-    )
-
-    effects = step_input.effects
-    seg = seg_override if seg_override else _book_pages()
-    if seg <= 0:
-        return {"book": "", "reason": "disabled"}
-    databank = await read_databank(effects)
-    key = select_book(databank)
-    if key is None:
-        return {"book": "", "reason": "no unclaimed book"}
-    rec = dict(databank[key])
-    _OCR_CLAIMS.add(key)
-    try:
-        progress = dict(rec.get("book_progress") or {"next_page": 0, "parts": []})
-        start = int(progress.get("next_page") or 0)
-        root = _repo_root()
-        pdf = rec["pdf_path"]
-        if not os.path.isabs(pdf):
-            pdf = os.path.join(working_dir, pdf)
-        cmd = [
-            os.path.join(root, _TOOL_PY),
-            os.path.join(root, _TOOL_SCRIPT),
-            "--pdfs",
-            pdf,
-            "--keys",
-            key,
-            "--databank-dir",
-            os.path.join(working_dir, "databank"),
-            "--vl-backend",
-            _VL_BACKEND,
-            *_ocr_route_argv(effects),
-            "--page-range",
-            f"{start}:{start + seg}",
-        ]
-        result = await effects.run_command(cmd, timeout=seg * 12 + 300)
-        rep = None
-        for line in (result.stdout or "").splitlines():
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(r, dict) and r.get("paper_key") == key:
-                rep = r
-        if rep is None or rep.get("error"):
-            # Transport-shaped: leave progress untouched; the next round
-            # retries the same segment (mirrors the toolchain-fault rule).
-            return {
-                "book": key,
-                "segment": [start, start + seg],
-                "reason": (rep or {}).get("error") or "no report from tool",
-            }
-
-        total = int(rep.get("total_pages") or 0)
-        part = {
-            "range": rep.get("page_range") or [start, start + seg],
-            "md_path": rep.get("md_path") or "",
-            "verified_pages": rep.get("verified_pages", 0),
-            "unverified_pages": rep.get("unverified_pages", 0),
-            "numeric_match_rate": rep.get("numeric_match_rate", 0),
-            "span_pass_rate": rep.get("span_pass_rate", 0),
-            "max_repeat_words": rep.get("max_repeat_words", 0),
-            "figures_kept": rep.get("figures_kept", 0),
-        }
-        progress["parts"] = list(progress.get("parts") or []) + [part]
-        progress["next_page"] = min(start + seg, total)
-        progress["total_pages"] = total
-        rec["book_progress"] = progress
-
-        if progress["next_page"] < total:
-            await append_extraction_records(effects, [rec])
-            return {
-                "book": key,
-                "segment": [start, start + seg],
-                "done_pages": progress["next_page"],
-                "total_pages": total,
-            }
-
-        # FINAL SEGMENT — assemble parts and apply the standard verdict.
-        md_dir = os.path.join(working_dir, "databank", "markdown")
-        texts = []
-        for p in sorted(
-            progress["parts"], key=lambda q: int((q.get("range") or [0])[0])
-        ):
-            pp = os.path.join(working_dir, "databank", p.get("md_path") or "")
-            if os.path.isfile(pp):
-                texts.append(open(pp, encoding="utf-8", errors="replace").read())
-        assembled = "\n\n---\n\n".join(texts)
-        out_md = os.path.join(md_dir, f"{key}.md")
-        with open(out_md, "w", encoding="utf-8") as f:
-            f.write(assembled)
-        agg = aggregate_book_parts(progress["parts"])
-        profile = markdown_script_profile(assembled)
-        figures = 0
-        figdir = os.path.join(working_dir, "databank", "figures", key)
-        if os.path.isdir(figdir):
-            figures = sum(1 for f in os.listdir(figdir) if f.startswith("fig_"))
-
-        # UNVERIFIED-BUT-CLEAN SCANS PASS (operator policy, 2026-08-22):
-        # a scanned PDF has no embedded text to verify against, so its
-        # rates are vacuous — but paddle's track record earns trust when
-        # the DEGENERATION checks (the only ones that still measure
-        # anything on a scan) are clean. The curator judges content;
-        # `unverified_text_layer` rides in extraction_quality so the
-        # provenance is never laundered. 144 terminal "failures" (140
-        # strong-tagged) were sitting in this class when the policy
-        # changed.
-        unverified_clean = (
-            agg["verified_pages"] <= 0
-            and agg["pages"] > 0
-            and agg["max_repeat_words"] <= MAX_REPEAT_WORDS
-            and len(assembled) >= UNVERIFIED_MIN_MD_BYTES
-        )
-        table_dominant = (
-            agg["verified_pages"] > 0
-            and agg["numeric_match_rate"] >= MIN_NUMERIC_RATE
-            and agg["span_pass_rate"] < MIN_SPAN_RATE
-            and agg["max_repeat_words"] <= MAX_REPEAT_WORDS
-            and _table_fraction(assembled) >= TABLE_DOMINANT_MIN_FRAC
-        )
-        ok = (
-            unverified_clean
-            or table_dominant
-            or (
-                agg["verified_pages"] > 0
-                and agg["numeric_match_rate"] >= MIN_NUMERIC_RATE
-                and agg["span_pass_rate"] >= MIN_SPAN_RATE
-                and agg["max_repeat_words"] <= MAX_REPEAT_WORDS
-            )
-        )
-        # Latin-script language vote: an otherwise-clean Spanish book is
-        # translation work, not corpus text (see _LATIN_STOPWORDS).
-        latin_lang, latin_conf = ("", 0.0)
-        if ok and profile["nonlatin"] < LINGUAL_NONLATIN_MIN:
-            latin_lang, latin_conf = latin_language_vote(assembled)
-        latin_lingual = (
-            latin_lang not in ("", "en") and latin_conf >= LINGUAL_LATIN_MIN_CONF
-        )
-        # The page-one judge's read: a clean volume it read as non-English
-        # is translation work too (page_judged_language).
-        page_lang = (
-            page_judged_language(rec, (latin_lang, latin_conf))
-            if ok and not latin_lingual
-            else ""
-        )
-        ok = ok and not latin_lingual and not page_lang
-        lingual = (
-            latin_lingual
-            or bool(page_lang)
-            or (
-                not ok
-                and agg["verified_pages"] > 0
-                and agg["max_repeat_words"] <= MAX_REPEAT_WORDS
-                and agg["numeric_match_rate"] >= MIN_NUMERIC_RATE
-                and profile["nonlatin"] >= LINGUAL_NONLATIN_MIN
-            )
-        )
-        rec["md_path"] = os.path.join("databank", "markdown", f"{key}.md")
-        rec["figure_count"] = figures
-        rec["extraction_method"] = EXTRACTION_METHOD + "+book-segments"
-        rec["extraction_quality"] = {
-            **{
-                k: agg[k]
-                for k in (
-                    "numeric_match_rate",
-                    "span_pass_rate",
-                    "max_repeat_words",
-                    "verified_pages",
-                    "unverified_pages",
-                    "pages",
-                )
-            }
-        }
-        rec["script_profile"] = profile
-        if ok:
-            rec["extraction_status"] = "extracted"
-            rec["failure_reason"] = ""
-            if unverified_clean:
-                rec["extraction_quality"]["unverified_text_layer"] = True
-            if table_dominant:
-                rec["extraction_quality"]["table_dominant"] = True
-        elif agg["verified_pages"] <= 0 and not (latin_lingual or page_lang):
-            # (a clean volume routed by a language read is translation work)
-            rec["extraction_status"] = "extract_unverified"
-            rec["failure_reason"] = (
-                "extraction (book): no verifiable text layer across "
-                f"{agg['pages']} pages — rates vacuous, queued for triage"
-            )
-        elif lingual:
-            rec["extraction_status"] = "extract_lingual"
-            if latin_lingual and not rec.get("language"):
-                rec["language"] = latin_lang
-            rec["failure_reason"] = (
-                "extraction (book): lingual — numerics verified "
-                f"({agg['numeric_match_rate']:.2f}) on a "
-                + (
-                    f"Latin-script {latin_lang} volume ({latin_conf:.2f} vote); "
-                    if latin_lingual
-                    else (
-                        f"{page_lang} volume by its page-one read; "
-                        if page_lang
-                        else f"{int(100 * profile['nonlatin'])}% non-Latin volume; "
-                    )
-                )
-                + "queued for translation"
-            )
-        else:
-            rec["extraction_status"] = "extract_failed"
-            rec["failure_reason"] = (
-                "extraction (book): below quality threshold "
-                f"(numeric={agg['numeric_match_rate']:.2f}, "
-                f"span={agg['span_pass_rate']:.2f})"
-            )
-        rec["book_progress"] = None
-        # IDENTITY GATE (2026-10-10): a document that is not this work goes
-        # back to acquisition instead of into every lane (agent/identity.py).
-        from agent.actions.identity_actions import gate_extraction
-
-        identity_finish = await gate_extraction(effects, key, rec)
-        # OCR-LOOP HOLD (2026-10-16): paddle's collapsed loops wait for a re-read (agent/ocr_loops.py)
-        await ocr_loops.hold_on_booking(effects, rec)
-        await append_extraction_records(effects, [rec])
-        if identity_finish:
-            await identity_finish()
-        for p in progress["parts"]:
-            pp = os.path.join(working_dir, "databank", p.get("md_path") or "")
-            if pp.endswith(".md") and ".part_" in pp and os.path.isfile(pp):
-                os.unlink(pp)
-        return {
-            "book": key,
-            "segment": [start, start + seg],
-            "total_pages": total,
-            "assembled": True,
-            "status": rec["extraction_status"],
-            "pages": agg["pages"],
-            "figures": figures,
-        }
-    finally:
-        release_ocr_keys([key])
-
-
-async def _triage_claimed(step_input, effects, databank: dict, keys: list[str]) -> dict:
-    """Triage claimed papers; return {'keep': [...], 'counts': {...}}.
-
-    NEVER raises into the drain. Triage is an optimisation: if the vision
-    model is unreachable, the prompt changes, or anything else goes wrong,
-    every paper keeps its place and the round proceeds exactly as it did
-    before this existed. A triage outage must not become an OCR outage.
-
-    Books two fields to the sidecar for each paper it judges — `content_bin`
-    and `content_priority` — plus a terminal `extract_off_topic` for papers
-    whose first page is confidently not geological. That status is a REVIEW
-    QUEUE, not a rejection: distinct from extract_failed, reason recorded,
-    clearable by hand.
-    """
-    from agent.actions import preocr_triage as pt
-    from agent.actions.scholarly_actions import append_extraction_records
-
-    budget = pt.TRIAGE_BUDGET
-    counts = {"triaged": 0, "off_topic": 0, "unknown": 0, "corrupt": 0}
-    if budget <= 0 or not keys:
-        return {"keep": keys, "counts": counts}
-
-    keep: list[str] = []
-    records: list[dict] = []
-    for key in keys:
-        rec = databank.get(key) or {}
-        # A SUPPLEMENT CHILD inherits its parent's acceptance (record_kind ==
-        # "supplement", tools/supplement_records.py). Its first page is a
-        # title sheet, a table or a figure panel, so "is this geological?" is
-        # the wrong question — 2 of the first 15 children OCR'd were binned
-        # off-topic that way (2026-09-16). Never triage one.
-        if rec.get("record_kind") == "supplement":
-            keep.append(key)
-            continue
-        # Already judged in an earlier round — do not pay for it twice. A REAL
-        # verdict is a bin: a bare content_priority is what a failed read
-        # used to book, and it must not count as judged (pt.has_content_verdict).
-        if pt.has_content_verdict(rec):
-            keep.append(key)
-            continue
-        if counts["triaged"] >= budget:
-            keep.append(key)  # over budget this round; judge it next time
-            continue
-        pdf = rec.get("pdf_path")
-        if not pdf:
-            keep.append(key)
-            continue
-        try:
-            v = await pt.triage_one(effects, key, pdf)
-        except Exception:  # noqa: BLE001 — an optimisation must not break the lane
-            logger.exception("pre-OCR triage errored on %s — keeping it", key)
-            keep.append(key)
-            continue
-        counts["triaged"] += 1
-        verdict = v.get("verdict")
-        if verdict == "off_topic":
-            counts["off_topic"] += 1
-            logger.info("🚦 triage: %s -> off_topic (%s)", key, v.get("reason", ""))
-        elif verdict == "corrupt":
-            counts["corrupt"] += 1
-            logger.warning("🚦 triage: %s -> corrupt (%s)", key, v.get("reason", ""))
-        else:
-            if verdict == "unknown":
-                counts["unknown"] += 1
-            keep.append(key)
-        # The FULL merged record, never a 3-field row — the last sidecar row
-        # for a key replaces the earlier ones, and the 3-field form wiped 113
-        # papers' extraction state (cursors, statuses, paths; 2026-10-04). An
-        # `unknown` books nothing, so the paper is judged again next time.
-        row = pt.verdict_row(rec, key, v)
-        if row:
-            records.append(row)
-
-    # ALWAYS report, even when every paper was kept. A round that logs only
-    # its removals is indistinguishable from a round that never ran — which
-    # is precisely how this looked on its first live bounce: four papers had
-    # been judged and booked, and the log said nothing at all.
-    if counts["triaged"]:
-        logger.info(
-            "🚦 pre-OCR triage: %d judged — %d kept, %d off-topic, %d unreadable, "
-            "%d corrupt",
-            counts["triaged"],
-            counts["triaged"] - counts["off_topic"] - counts["corrupt"],
-            counts["off_topic"],
-            counts["unknown"],
-            counts["corrupt"],
-        )
-    if records:
-        try:
-            await append_extraction_records(effects, records)
-        except Exception:  # noqa: BLE001
-            logger.exception("pre-OCR triage could not book verdicts")
-            # The verdicts are lost but the papers are not: anything not kept
-            # was removed from THIS round only and is pending again next time.
-    return {"keep": keep, "counts": counts}
-
-
-def _book_round_pages(book: dict) -> int:
-    """Pages one book-segment round extracted (0 when it failed or idled)."""
-    if not isinstance(book, dict) or not book.get("book") or book.get("reason"):
-        return 0
-    seg = book.get("segment") or []
-    try:
-        a, b = int(seg[0]), int(seg[1])
-    except (IndexError, TypeError, ValueError):
-        return 0
-    total = int(book.get("total_pages") or 0)
-    return max(0, (min(b, total) if total else b) - a)
-
-
 async def _pages_cleared(effects, before: dict, working_dir: str) -> int:
     """Pages a round took off the OCR queue: what its papers owed before, less
     what they still owe (a paper the round booked owes nothing; a part-OCR'd
@@ -1328,7 +978,6 @@ async def _pages_cleared(effects, before: dict, working_dir: str) -> int:
     0 when the databank cannot be re-read."""
     if not before:
         return 0
-    from agent.actions.scholarly_actions import read_databank
 
     try:
         after = await read_databank(effects)
@@ -1343,6 +992,64 @@ async def _pages_cleared(effects, before: dict, working_dir: str) -> int:
     return cleared
 
 
+async def gated_ocr_round(
+    step_input: StepInput,
+    effects,
+    databank: dict,
+    keys: list[str],
+    working_dir: str,
+) -> tuple[dict, StepOutput | None]:
+    """Screen a round's CLAIMED papers, then OCR what is left: the gate every
+    lane that OCRs from the shared queue applies (the OCR drain and the
+    acquisition overlap lane). The caller owns the claim and releases it.
+
+    LONG documents (150+ pages) are escalated to the boss model before OCR: a
+    high-confidence off-topic verdict, or a collection without the record's
+    work, never spends the 15-50 minutes, and a booked slice plan narrows the
+    pages OCR reads (agent/actions/long_doc_screen.py, pdf_slice.py). Doubt
+    keeps a paper.
+
+    Returns (summary, out): `summary` carries attempted, the screen's counts
+    (`long_screen`), the extractor's result and `work_units` (the PAGES the
+    round cleared from the OCR queue: the balancer's unit, operator
+    2026-10-11); `out` is the extractor's StepOutput, None when the screen
+    left nothing to OCR.
+    """
+    from agent.actions.long_doc_screen import screen_claimed
+
+    screened = await screen_claimed(effects, databank, keys, working_dir)
+    keys = screened["keep"]
+    if screened["counts"].get("sliced"):
+        # a slice changes what a paper owes: the round's page accounting reads the booked plan
+        databank = await read_databank(effects)
+    if not keys:
+        return {
+            "attempted": 0,
+            "long_screen": screened["counts"],
+            "work_units": 0,
+        }, None
+    pages_before = {
+        k: _pages_remaining(databank.get(k) or {}, working_dir) for k in keys
+    }
+    sub = step_input.model_copy(
+        update={
+            "inputs": {
+                **dict(step_input.inputs or {}),
+                "paper_keys": keys,
+                "working_directory": working_dir,
+            }
+        }
+    )
+    out = await action_extract_pdf_batch(sub)
+    summary = {
+        "attempted": len(keys),
+        "long_screen": screened["counts"],
+        **dict(out.result or {}),
+    }
+    summary["work_units"] = await _pages_cleared(effects, pages_before, working_dir)
+    return summary, out
+
+
 async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     """Drain a bounded slice of the OCR backlog — the ocr_drain flow's one
     work step, built to run as a PARALLEL BRANCH beside discovery.
@@ -1354,12 +1061,11 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     Inputs: working_directory. The slice is bounded BOTH ways:
     OUROBOROS_OCR_DRAIN_PDFS caps papers (default 4; 0 disables) and
     OUROBOROS_OCR_DRAIN_PAGES caps the pages behind them (default 120), so a
-    round of long papers no longer runs ~20x a round of short ones.
+    round of long papers no longer runs ~20x a round of short ones. The
+    claimed papers pass the long-document screen first (gated_ocr_round).
     Result: attempted, extracted, reason, and `work_units`: the PAGES the
-    round cleared from the OCR queue (the balancer's unit, operator
-    2026-10-11), plus any book segment's pages.
+    round cleared from the OCR queue.
     """
-    from agent.actions.scholarly_actions import read_databank
 
     effects = step_input.effects
     max_pdfs = drain_budget("OUROBOROS_OCR_DRAIN_PDFS", 4)
@@ -1380,98 +1086,20 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     databank = await read_databank(effects)
     keys = select_ocr_batch(databank, max_pdfs, working_dir=working_dir)
     if not keys:
-        # Regular queue empty — spend the round on one BOOK SEGMENT instead
-        # (the oversize interleave; see _book_segment_round).
-        if working_dir:
-            book = await _book_segment_round(step_input, working_dir)
-            logger.info("📚 book lane: %s", book)
-            summary = {
-                "attempted": 0,
-                "book": book,
-                "work_units": _book_round_pages(book),
-            }
-            note = (
-                f"book segment: {book.get('book','')} "
-                f"{book.get('segment') or ''} "
-                f"{'ASSEMBLED ' + str(book.get('status')) if book.get('assembled') else ''}"
-                if book.get("book")
-                else f"idle ({book.get('reason')})"
-            )
-            return StepOutput(
-                result=summary,
-                observations=f"OCR drain: {note}",
-                context_updates={"ocr_summary": summary},
-            )
         return _decline("nothing unclaimed pending")
-    claimed = list(keys)
     try:
-        # PRE-OCR TRIAGE. Read each claimed paper's FIRST PAGE before spending
-        # ~290s of OCR on it: paddle transcribes the page (~3s), muse reads
-        # the TEXT (~13s) and returns a technique bin plus a priority.
-        #
-        # Inside the existing try/finally on purpose — the keys are already
-        # claimed, so a triage that books-and-drops costs the lane nothing
-        # extra and cannot leak a claim.
-        triaged = await _triage_claimed(step_input, effects, databank, keys)
-        keys = triaged["keep"]
-        # LONG documents (150+ pages) are escalated to the boss model before OCR: a high-confidence
-        # off-topic verdict, or a collection without the record's work, never spends the 15-50 minutes
-        # (agent/actions/long_doc_screen.py). Doubt keeps a paper; the counts ride with the triage's.
-        from agent.actions.long_doc_screen import screen_claimed
-
-        screened = await screen_claimed(effects, databank, keys, working_dir)
-        keys = screened["keep"]
-        triaged["counts"]["long_screen"] = screened["counts"]
-        if screened["counts"].get("sliced"):
-            # a slice changes what a paper owes: the round's page accounting reads the booked plan
-            databank = await read_databank(effects)
-        pages_before = {
-            k: _pages_remaining(databank.get(k) or {}, working_dir) for k in keys
-        }
-        if not keys:
-            summary = {"attempted": 0, "triage": triaged["counts"], "work_units": 0}
-            return StepOutput(
-                result=summary,
-                observations=(
-                    "OCR drain: every claimed paper was triaged out "
-                    f"({triaged['counts']})"
-                ),
-                context_updates={"ocr_summary": summary},
-            )
-        sub = step_input.model_copy(
-            update={"inputs": {**dict(step_input.inputs or {}), "paper_keys": keys}}
+        summary, out = await gated_ocr_round(
+            step_input, effects, databank, keys, working_dir
         )
-        out = await action_extract_pdf_batch(sub)
-        result = dict(out.result or {})
     finally:
-        release_ocr_keys(claimed)
-    summary = {"attempted": len(keys), "triage": triaged["counts"], **result}
-    summary["work_units"] = await _pages_cleared(effects, pages_before, working_dir)
-    obs = f"OCR drain: {len(keys)} pdf(s) — {out.observations}"
-    # UNDER-FILLED ROUND RIDES A BOOK SEGMENT TOO. The strict
-    # empty-queue-only gate starved the book lane: acquisition keeps the
-    # regular queue at 1-2, so drain rounds always found SOMETHING and the
-    # oversize pile never advanced (measured: 0 books started across a day
-    # of queue≈0 samples). A partial batch has budget to spare; spend it.
-    if len(keys) < max_pdfs:
-        if working_dir:
-            # Shared round: paddle is mid-batch, so take a quarter slice.
-            book = await _book_segment_round(
-                step_input, working_dir, seg_override=max(10, _book_pages() // 4)
-            )
-            summary["book"] = book
-            summary["work_units"] += _book_round_pages(book)
-            logger.info("📚 book lane: %s", book)
-            if book.get("book"):
-                obs += (
-                    f"; book segment {book.get('book')} "
-                    f"{book.get('segment') or ''}"
-                    + (
-                        f" ASSEMBLED {book.get('status')}"
-                        if book.get("assembled")
-                        else ""
-                    )
-                )
+        release_ocr_keys(keys)
+    if out is None:
+        obs = (
+            "OCR drain: every claimed paper was screened out "
+            f"({summary['long_screen']})"
+        )
+    else:
+        obs = f"OCR drain: {summary['attempted']} pdf(s) — {out.observations}"
     return StepOutput(
         result=summary,
         observations=obs,
@@ -1487,7 +1115,6 @@ async def action_derive_extraction_goals(step_input: StepInput) -> StepOutput:
     goal with the corpus signature exists. No planning turn — the
     databank itself is the plan.
     """
-    from agent.actions.scholarly_actions import read_databank
     from agent.persistence.models import GoalRecord
 
     effects = step_input.effects
@@ -1545,7 +1172,6 @@ async def action_pdf_extract_sweep_next(step_input: StepInput) -> StepOutput:
     priority over fresh ones. Empty worklist completes the corpus goal.
     Mirrors catalog_sweep_next.
     """
-    from agent.actions.scholarly_actions import read_databank
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -1618,10 +1244,6 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         → needs_reextract on the first attempt, extract_failed after
           (flagged, never silently included in the corpus).
     """
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        read_databank,
-    )
 
     effects = step_input.effects
     keys = list(step_input.inputs.get("paper_keys") or [])
@@ -1648,33 +1270,20 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             pdfs.append(os.path.join(working_dir, rel))
             resolved_keys.append(k)
 
-    root = _repo_root()
-
     async def _run_segment(pdf_path: str, key: str, a: int, b: int):
         """One page range through the toolchain. (report, failure detail)."""
-        cmd = [
-            os.path.join(root, _TOOL_PY),
-            os.path.join(root, _TOOL_SCRIPT),
-            "--pdfs",
+        cmd = ocr_tool_argv(
             pdf_path,
-            "--keys",
             key,
-            "--databank-dir",
             os.path.join(working_dir, "databank"),
-            "--vl-backend",
-            _VL_BACKEND,
-            *_ocr_route_argv(effects),
-            "--page-range",
-            f"{a}:{b}",
-        ]
+            a,
+            b,
+            _ocr_route_argv(effects),
+        )
         res = await effects.run_command(cmd, timeout=_EXTRACT_ITEM_TIMEOUT_S)
-        for line in (res.stdout or "").splitlines():
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(r, dict) and r.get("paper_key") == key:
-                return r, ""
+        rep = report_for(res.stdout, key)
+        if rep is not None:
+            return rep, ""
         detail = (
             "timed out"
             if res.timed_out
@@ -1705,10 +1314,6 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         which is also what lets a pause land promptly: the check happens
         between segments, at a boundary where everything before it is
         already on disk.
-
-        The machinery is the oversize book lane's, generalized — page
-        ranges, part files, and a `next_page` cursor were already proven
-        there on a 422-page volume.
         """
         progress = dict(rec.get("extract_progress") or {})
         parts = list(progress.get("parts") or [])
@@ -1821,7 +1426,6 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 "md_path": os.path.join("markdown", f"{key}.md"),
                 "figures_kept": figures,
                 "script_profile": profile,
-                "oversize": False,
                 "error": "",
                 **agg,
             },
@@ -1891,11 +1495,9 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             "pages", 0
         )
         truncated = bool(rep) and acquisition_is_truncated(rec, asset_pages)
-        oversize = bool(rep) and bool(rep.get("oversize"))
         ok = (
             rep is not None
             and not rep.get("error")
-            and not oversize
             # The asset is a fragment of the article. The extraction may be
             # flawless and still must not enter the corpus.
             and not truncated
@@ -2017,7 +1619,6 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 or (
                     bool(rep)
                     and not rep.get("error")
-                    and not oversize
                     and not truncated
                     and rep.get("verified_pages", 0) > 0
                     and rep.get("max_repeat_words", 0) <= MAX_REPEAT_WORDS
@@ -2029,12 +1630,6 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             )
             if rep and rep.get("error"):
                 reason = rep["error"]
-            elif oversize:
-                reason = (
-                    f"oversize — {rep.get('pages', 0)} pages, referred for "
-                    f"review before any OCR pass (a dispatch shares one "
-                    f"timeout, so a book takes its batch down with it)"
-                )
             elif truncated:
                 reason = (
                     f"truncated acquisition — the PDF holds {rep.get('pages', 0)} "
@@ -2200,13 +1795,6 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 )
                 reacquire = True
                 failed += 1
-            elif oversize:
-                # NOT a quality verdict. The document is intact and probably
-                # valuable; it is simply too large to feed a shared dispatch
-                # budget, and that is a decision for a person.
-                rec["extraction_status"] = "extract_oversize"
-                rec["failure_reason"] = f"extraction: {reason}"
-                failed += 1
             elif truncated:
                 # TERMINAL on the first attempt, and deliberately so: another
                 # OCR pass reads the same fragment and reaches the same
@@ -2357,7 +1945,6 @@ async def action_check_extraction_complete(step_input: StepInput) -> StepOutput:
     no record is still pending. Failure returns the pending list so the
     gate-fail path can reopen the corpus goal.
     """
-    from agent.actions.scholarly_actions import read_databank
 
     effects = step_input.effects
     if not effects:

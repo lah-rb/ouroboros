@@ -18,8 +18,8 @@ from agent.actions.scholarly_actions import (
     action_biblio_snowball,
     action_mine_bibliographies,
     extract_reference_dois,
-    read_databank,
 )
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import HttpResult
 from agent.models import FlowMeta, StepInput
@@ -385,7 +385,7 @@ async def test_mining_appends_the_records_current_state_not_the_round_snapshot()
     a file read per paper, then appended the round-start copy of each record
     -- last-row-replaces -- over whatever the curate lanes had booked since.
     The lane must re-read before it appends and change only its own fields."""
-    from agent.actions.scholarly_actions import append_records
+    from agent.databank import append_records
 
     rec = {
         "paper_key": "p1",
@@ -438,7 +438,7 @@ async def test_mining_appends_the_records_current_state_not_the_round_snapshot()
     # and the only place the pack booking's failure_reason exists. The merged
     # view shows the sidecar's copy of that field either way (pre-existing
     # overlay semantics), so asserting there cannot see this bug at all.
-    from agent.actions.scholarly_actions import DATABANK_PATH, _read_jsonl_records
+    from agent.databank import DATABANK_PATH, _read_jsonl_records
 
     after = (await _read_jsonl_records(fx, DATABANK_PATH))["p1"]
     assert after["biblio_mined_at"], "the lane must still stamp its own field"

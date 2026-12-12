@@ -12,7 +12,7 @@ import pytest
 
 from agent.actions import curation_actions as ca
 from agent.actions import table_triage_actions as tl
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 
@@ -86,7 +86,7 @@ def _pdf(root, pages: int) -> None:
 def _files(rec: dict) -> dict:
     """The databank as production splits it: extraction-owned fields live in
     extraction.jsonl (append_records keeps them out of papers.jsonl)."""
-    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+    from agent.databank import EXTRACTION_OWNED_FIELDS
 
     ext = {k: v for k, v in rec.items() if k in EXTRACTION_OWNED_FIELDS}
     pap = {k: v for k, v in rec.items() if k not in EXTRACTION_OWNED_FIELDS}

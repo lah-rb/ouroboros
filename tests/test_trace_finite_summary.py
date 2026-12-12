@@ -190,7 +190,8 @@ def test_render_head_from_events_and_recorded_summary(tmp_path):
 
     from agent.history import reader
     from agent.history.store import HistoryStore
-    from agent.trace_cli import load_events, render_summary
+    from agent.history.reader import load_events
+    from agent.trace_cli import render_summary
 
     (tmp_path / ".agent").mkdir()
     agent_dir = str(tmp_path / ".agent")

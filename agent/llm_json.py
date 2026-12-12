@@ -25,12 +25,18 @@ Usage:
     result = parse_llm_json(raw_llm_text, model=EvalResult)
     if result:
         print(result.goal_met)  # True/False, validated
+
+`decode_braced` is the strict counterpart for judgement replies that must be
+rejected rather than repaired: the text from the first `{` to the last `}`,
+decoded as-is or after a named repair, else None.
 """
 
 from __future__ import annotations
 
+import json
 import logging
-from typing import TypeVar, Type, overload
+import re
+from typing import Any, TypeVar, Type, overload
 
 import json_repair
 from pydantic import BaseModel
@@ -240,3 +246,33 @@ def _try_parse(text: str) -> dict | list | None:
         return None
     except (ValueError, TypeError):
         return None
+
+
+_BRACED = re.compile(r"\{.*\}", re.S)
+
+
+def decode_braced(
+    text: str,
+    *,
+    strict: bool = True,
+    repairs: tuple[tuple[str, str], ...] = (),
+) -> Any | None:
+    """The JSON object from the first ``{`` to the last ``}`` in ``text``.
+
+    Decodes that span as-is, then after each ``(pattern, replacement)``
+    repair in turn (``re.sub`` on the span), and returns the first that
+    decodes; None when there is no span or none decodes. ``strict=False``
+    admits control characters (a raw newline or tab) inside strings. No
+    json_repair leniency: a reply that does not decode is rejected.
+    """
+    m = _BRACED.search(text or "")
+    if not m:
+        return None
+    span = m.group()
+    decoder = json.JSONDecoder(strict=strict)
+    for candidate in (span, *(re.sub(p, r, span) for p, r in repairs)):
+        try:
+            return decoder.decode(candidate)
+        except json.JSONDecodeError:
+            continue
+    return None

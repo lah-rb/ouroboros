@@ -2347,7 +2347,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
     (The old web-search hop queried the goal's fictional nouns verbatim —
     the Persona 3 safari; escalation reads the actual repo.)
 
-    Inputs: goal_id.  Result: should_search (kept for flow compat).
+    Inputs: goal_id.  Result: should_search (the flow routes on it).
     Publishes: mission, search_brief (failure evidence), expected_outcome,
     force_consult (when firing).
     """
@@ -2866,7 +2866,7 @@ async def action_store_goal_search_findings(step_input: StepInput) -> StepOutput
     failed attempts, so each escalation's summary REPLACES the previous one:
     the freshest supervisor/self-recovery account wins.
 
-    Context: mission, escalation_summary (or legacy research_summary).
+    Context: mission, escalation_summary.
     Inputs: goal_id.  Publishes: mission.
     """
     effects = step_input.effects
@@ -2905,11 +2905,7 @@ async def action_store_goal_search_findings(step_input: StepInput) -> StepOutput
             observations="goal-search: the escalation never started — not counted",
             context_updates={"mission": mission},
         )
-    summary = str(
-        step_input.context.get("escalation_summary", "")
-        or step_input.context.get("research_summary", "")
-        or ""
-    ).strip()
+    summary = str(step_input.context.get("escalation_summary", "") or "").strip()
     goal.search_findings = summary or "(escalation produced no summary)"
     goal.search_findings_source = "stuck-goal escalation"
     if effects:

@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from agent.actions.cloud_limits import is_provider_limit
+from agent.paths import repo_root
 
 BOSS_MODEL = "boss-sonnet"
 #: The reader's LLMVP boss entry (llmvp/configs/boss/boss-sonnet-reader.yaml, which extends boss-sonnet).
@@ -47,8 +48,7 @@ BOSS_MODEL = "boss-sonnet"
 #: to 5.5). The TOOLS stay the reader's policy: read-only.
 BOSS_READER = os.environ.get("OUROBOROS_BOSS_READER", "boss-sonnet-reader")
 AGENT_TOOLS = ("Read", "Grep", "Glob")
-_LLMVP_CONFIGS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                              "llmvp", "configs")  # fmt: skip
+_LLMVP_CONFIGS = os.path.join(repo_root(), "llmvp", "configs")
 STATE_PATH = ".agent/cloud_escalation.json"
 LATCH_COOLDOWN_S = 3600
 
@@ -272,10 +272,8 @@ def reader_cli(boss: str = "") -> tuple[str, str, str]:
     """(CLI binary, model id, effort) of a reader's boss entry. The entry's claude_bin when it exists on
     this machine (boss entries carry the Mac's path), else OUROBOROS_CLAUDE_BIN / PATH / ~/.local/bin.
 
-    The effort is the entry's `default_effort` (an int on the effort line, since 2026-12-04:
-    llmvp/configs/boss/boss_reference.yaml) mapped to Claude's level. The deprecated `effort:` level
-    string is still passed through as written, and "medium" when the entry sets neither (the reader's
-    old default). Until 2026-12-04 only `effort:` was read, so a `default_effort` was ignored.
+    The effort is the entry's `default_effort` (an int on the effort line:
+    llmvp/configs/boss/boss_reference.yaml) mapped to Claude's level, "medium" when the entry sets none.
     """
     e = boss_entry(boss or BOSS_READER)
     configured = str(e.get("claude_bin") or "")
@@ -284,7 +282,7 @@ def reader_cli(boss: str = "") -> tuple[str, str, str]:
     if e.get("default_effort") is not None:
         effort = claude_effort_level(int(e["default_effort"]))
     else:
-        effort = str(e.get("effort") or "medium")
+        effort = "medium"
     return binary, str(e["model"]), effort
 
 

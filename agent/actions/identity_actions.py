@@ -19,6 +19,13 @@ import time
 from datetime import datetime, timezone
 
 from agent import identity as I
+from agent.actions.drain_lane import workspace_dir
+from agent.databank import (
+    USABLE_EXTRACTION,
+    append_extraction_records,
+    append_records,
+    read_databank,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,16 +35,10 @@ INDEX_TTL_S = 900.0
 
 async def title_index(effects) -> tuple[I.TitleIndex, dict]:
     """(TitleIndex, databank), rebuilt at most every INDEX_TTL_S (a new record's title joins within minutes)."""
-    from agent.actions.scholarly_actions import read_databank
-
     if _INDEX["index"] is None or time.time() - _INDEX["at"] > INDEX_TTL_S:
         db = await read_databank(effects)
         _INDEX.update(at=time.time(), index=I.TitleIndex(db), databank=db)
     return _INDEX["index"], _INDEX["databank"]
-
-
-def _root(effects) -> str:
-    return str(getattr(effects, "working_directory", "") or "")
 
 
 def _read_body(root: str, rel: str) -> str:
@@ -52,12 +53,7 @@ async def _finish(
     effects, rec: dict, result: dict, by: str, salvage_to: str, databank: dict
 ) -> dict:
     """Quarantine, salvage, and the papers-side rows (after the extraction row is written)."""
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
-
-    root = _root(effects)
+    root = workspace_dir(effects)
     key = str(rec.get("paper_key") or "")
     now = datetime.now(timezone.utc).isoformat()
     _, papers = I.wrong_document_rows(rec, result, by, now)
@@ -99,13 +95,9 @@ async def gate_extraction(effects, key: str, rec: dict):
     with its new md_path. Returns None (nothing routed) or a coroutine function to await after the append.
     Never raises: a failed check leaves the booking as it was."""
     try:
-        if rec.get("extraction_status") not in (
-            "extracted",
-            "extract_unverified",
-            "extract_lingual",
-        ):
+        if rec.get("extraction_status") not in USABLE_EXTRACTION:
             return None
-        root = _root(effects)
+        root = workspace_dir(effects)
         body = _read_body(root, str(rec.get("md_path") or ""))
         if not body:
             return None
@@ -145,8 +137,6 @@ async def route_wrong_document(
     effects, rec: dict, result: dict, by: str, *, salvage: bool = True
 ) -> dict:
     """The whole routing for a record already booked (layer 2 in the curator drain, layer 3 repairs)."""
-    from agent.actions.scholarly_actions import append_extraction_records
-
     key = str(rec.get("paper_key") or "")
     salvage_to = ""
     databank: dict = {}
@@ -154,7 +144,7 @@ async def route_wrong_document(
         index, databank = await title_index(effects)
         salvage_to = I.salvage_target(
             index,
-            _read_body(_root(effects), str(rec.get("md_path") or "")),
+            _read_body(workspace_dir(effects), str(rec.get("md_path") or "")),
             key,
             databank,
         )

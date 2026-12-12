@@ -113,12 +113,6 @@ def bibliography_spans(md: str) -> list[tuple[int, int]]:
     return spans
 
 
-def bibliography_start(md: str) -> int:
-    """Offset of the first reference-list heading, or -1 when there is none."""
-    spans = bibliography_spans(md)
-    return spans[0][0] if spans else -1
-
-
 def strip_bibliography(md: str) -> str:
     """The text without its reference-list sections; the whole text when no
     heading matches (over-stripping would blind a gate for real)."""

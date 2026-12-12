@@ -113,10 +113,6 @@ def skeleton_jaccard(a: str, b: str, n: int = 2) -> float:
     return len(ga & gb) / len(ga | gb)
 
 
-def trigram_jaccard(a: str, b: str) -> float:
-    return skeleton_jaccard(a, b, 3)
-
-
 def template_id(
     kind: str, family: str, direction: str, prompt: str, completion: str
 ) -> str:

@@ -35,7 +35,7 @@ def _run(records, monkeypatch, raises=False):
         return records
 
     monkeypatch.setattr(
-        "agent.actions.scholarly_actions.read_databank", _read, raising=True
+        "agent.actions.curation_actions.read_databank", _read, raising=True
     )
     import asyncio
 
@@ -107,20 +107,13 @@ def test_backlog_is_reported_per_stage(monkeypatch):
     assert out.result["backlog"] == sum(by.values())
 
 
-def test_the_controller_routes_the_gate_phase_through_admission():
-    """The wiring, not just the action: a gate phase must reach the
-    admission step, and the stand-down must yield the cycle with a delay."""
+def test_the_controllers_stand_down_yields_the_cycle_with_a_delay():
+    """While the lanes hold the work, the controller's stand-down must yield
+    the cycle with a delay, or it spins."""
     import json
 
     flows = json.load(open("flows/compiled.json"))
-    ctl = flows.get("research_control_v2") or flows["flows"]["research_control_v2"]
-    steps = ctl["steps"]
-    assert "gate_admission" in steps and "awaiting_drains" in steps
-
-    rules = json.dumps(steps["check_phase"]["resolver"]["rules"])
-    assert "gate_admission" in rules, "gate phase bypasses admission"
-
-    stand_down = steps["awaiting_drains"]
+    stand_down = flows["research_control_v3"]["steps"]["await_lanes"]
     assert (
         float(stand_down["tail_call"]["delay"]) > 0
     ), "stand-down without a delay still spins the controller"

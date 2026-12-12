@@ -131,7 +131,7 @@ def get_step_context() -> dict | None:
 # rendered prompt when only its dynamic tail was sent, the render/injection/
 # pre_compute time spent before the clock started, the retry index, and the
 # purpose. The effect reads both when it builds the InferenceCall, so every
-# path — runtime steps, llm_menu, actions calling run_inference directly —
+# path — runtime steps, actions calling run_inference directly —
 # produces exactly one row through the same builder.
 
 _current_branch: contextvars.ContextVar[str] = contextvars.ContextVar(
@@ -256,9 +256,8 @@ class StepEnd(TraceEvent):
     resolver_decision: str = ""  # Transition chosen
     options_available: list[str] = field(default_factory=list)
     step_duration_ms: float = 0.0
-    # Transition-resolver wall time (rule eval or llm_menu) — the span after
-    # the action returns and before this StepEnd. (An llm_menu resolve also
-    # emits its own InferenceCall; this is the resolver's own overhead.)
+    # Transition-resolver wall time (rule eval) — the span after the action
+    # returns and before this StepEnd.
     resolver_ms: float = 0.0
     # Bounded preview of the step's observations — the human-readable line an
     # action writes about what it just decided. It was captured NOWHERE:
@@ -298,7 +297,8 @@ class InferenceCall(TraceEvent):
     # What the step asked for, verbatim ("t*0.1", "0.3"); "" = nothing asked.
     temperature_requested: str = ""
     max_tokens: int = 0
-    purpose: str = ""  # "step_inference" | "llm_menu_resolve"
+    # "step_inference" | "session_inference" | "action_inference" | "replay"
+    purpose: str = ""
     thinking_content: str = ""  # Chain-of-thought from thinking models
     prompt_content: str = ""  # Full rendered prompt (when --trace-prompts)
     response_content: str = ""  # Raw model response (when --trace-prompts)
@@ -410,6 +410,19 @@ def _call_effort(cfg: dict) -> int | None:
         return None
 
 
+def prefix_digest(text: str) -> str:
+    """The short digest of a pinned static prompt head: the last part of its
+    LLMVP flow-cache key and the InferenceCall's static_prefix_hash, so a run
+    can be matched to its cache entries ("" for an empty head)."""
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:10] if text else ""
+
+
+def flow_cache_key(flow: str, step: str, prefix: str) -> str:
+    """The key LLMVP pins a static prompt head's KV under:
+    ``<flow>:<step>:<prefix_digest(prefix)>`` (distinct heads, distinct keys)."""
+    return f"{flow}:{step}:{prefix_digest(prefix)}"
+
+
 def _safe_int(value) -> int:
     try:
         return int(value or 0)
@@ -499,9 +512,7 @@ def build_inference_call(
         model=str(cfg.get("model", "") or ""),
         endpoint=endpoint or "",
         domain=domain or "",
-        static_prefix_hash=(
-            hashlib.md5(static.encode("utf-8")).hexdigest()[:10] if static else ""
-        ),
+        static_prefix_hash=prefix_digest(static),
         prompt_static=static,
         prompt_dynamic=dynamic,
     )

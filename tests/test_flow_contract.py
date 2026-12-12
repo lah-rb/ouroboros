@@ -280,12 +280,11 @@ def test_prompt_context_keys_must_be_delivered(step, flagged):
     assert bool(results) is flagged, results
 
 
-@pytest.mark.parametrize("flow_name", ["discover_v2", "discover_round"])
-def test_refine_queries_sees_the_query_history(flow_name):
+def test_refine_queries_sees_the_query_history():
     """load_history publishes prior_queries; the refine prompt must render it."""
     from agent.runtime import _build_step_input
 
-    flow = load_compiled_flow(flow_name)
+    flow = load_compiled_flow("discover_round")
     step = flow.steps["refine_queries"]
     history = "- grain boundary segregation (12 hits)"
     step_input = _build_step_input(
@@ -351,7 +350,14 @@ def test_lint_maps_every_registered_action_to_its_function():
 
 # Registered actions that no flow step names, each kept on purpose, with why.
 # Empty means every registration is reached from a flow.
-_UNUSED_REGISTRATIONS_ALLOWED: dict[str, str] = {}
+_RETIRED_SCRAPER = (
+    "left by the scraper v1/v2 retirement; un-register in the hand-over sweep"
+)
+_UNUSED_REGISTRATIONS_ALLOWED: dict[str, str] = {
+    "catalog_sweep_next": _RETIRED_SCRAPER,
+    "check_drain_backlog": _RETIRED_SCRAPER,
+    "discovery_sweep_next": _RETIRED_SCRAPER,
+}
 
 
 def _step_action_sites() -> dict[str, list[str]]:
@@ -405,3 +411,13 @@ def test_lint_mission_mutating_actions_are_registered():
 
     registry = build_action_registry()
     assert not [n for n in MISSION_MUTATING_ACTIONS if not registry.has(n)]
+
+
+def test_a_name_cannot_be_registered_twice():
+    """A second registration would silently replace the first (one action
+    name once ran a different function than its first registration named)."""
+    from agent.actions.registry import action_noop, build_action_registry
+
+    registry = build_action_registry()
+    with pytest.raises(ValueError, match="already registered"):
+        registry.register("noop", action_noop)

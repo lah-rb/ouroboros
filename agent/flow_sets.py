@@ -230,7 +230,8 @@ CODE_CORE_PHASES: tuple[PhaseRule, ...] = (
     # Terminal is "complete", not a gate name. The polish GATE is dispatched by
     # polish_pending above; by the time control reaches here every applicable
     # rule is satisfied and the entries are spent, so there is nothing left to
-    # dispatch. (Contrast the scraper sets below, whose terminal IS their gate.)
+    # dispatch. (Contrast the extractor and curator sets below, whose terminal
+    # IS their gate.)
     # Returning "polish" here re-dispatched the gate forever — caught by
     # test_spent_entries_fall_through_to_complete.
     PhaseRule(
@@ -242,32 +243,6 @@ CODE_CORE_PHASES: tuple[PhaseRule, ...] = (
 )
 
 DEFAULT_FLOW_SET = "code_core"
-
-# The scraper pipeline: research-paper harvesting. Goals are per-aspect
-# (discovery) plus one corpus-level catalog goal (type "extraction");
-# papers themselves live in the workspace databank worklist, never as
-# goals. Registered in FLOW_SETS by the scraper-flows commit — a set is
-# creatable only once its flows exist.
-SCRAPER_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(kind="requires_planning", phase="plan", attr="research_plan"),
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="discovery",
-        goal_type="discovery",
-        observation="Discovery phase: {incomplete}/{total} aspect(s) incomplete",
-    ),
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="catalog",
-        goal_type="extraction",
-        observation="Catalog phase: {incomplete}/{total} corpus goal(s) incomplete",
-    ),
-    PhaseRule(
-        kind="terminal",
-        phase="gate",
-        observation="All aspects discovered and cataloged — ready for research gate",
-    ),
-)
 
 # The FLAT scraper (scraper_v3, operator 2026-10-10): no phase ladder. Intake
 # is lanes (discover, catalog, recover, biblio) the controller opens and
@@ -283,7 +258,7 @@ SCRAPER_FLAT_PHASES: tuple[PhaseRule, ...] = (
     ),
 )
 
-# The extractor set: scraper v2's stage-pipeline sibling. Operates on an
+# The extractor set: the scraper's stage-pipeline sibling. Operates on an
 # EXISTING databank (working_dir shared with a completed scraper
 # mission): one corpus-level pdf_extract goal sweeps OA PDFs through the
 # PaddleOCR-VL toolchain in batches, then a fully deterministic gate
@@ -411,27 +386,11 @@ FLOW_SETS: dict[str, FlowSetSpec] = {
         entry_flow="mission_control_integrated",
         phases=CODE_CORE_PHASES,
     ),
-    "scraper": FlowSetSpec(
-        name="scraper",
-        entry_flow="research_control",
-        phases=SCRAPER_PHASES,
-    ),
-    # Scraper v2: the same pipeline WITHOUT the parallel barrier. The
-    # drains are not branches here — a WorkerPool runs them continuously
-    # against server-reported capacity — so the controller dispatches the
-    # work flows directly and there are no wrapper flows. Same phases:
-    # the pipeline's SHAPE is unchanged, only how work is scheduled.
-    #
-    # v1 stays registered and keeps running: flow_set is per-mission
-    # config, so an existing mission resolves v1 by name and cannot be
-    # altered by v2 work.
-    "scraper_v2": FlowSetSpec(
-        name="scraper_v2",
-        entry_flow="research_control_v2",
-        phases=SCRAPER_PHASES,
-    ),
-    # Scraper v3: v2's lanes with intake flattened into them (see
-    # SCRAPER_FLAT_PHASES). v2 stays registered for missions that name it.
+    # The scraper (research-paper harvesting): the controller plans once and
+    # then supervises; intake and every corpus stage run as worker-pool lanes
+    # (agent/scheduler/fleet.py DRAIN_SPECS). Its flows live in
+    # flows/scraper_v3/. The set keeps the name a completed mission's state
+    # names; RETIRED_FLOW_SETS lists the generations before it.
     "scraper_v3": FlowSetSpec(
         name="scraper_v3",
         entry_flow="research_control_v3",
@@ -454,7 +413,7 @@ FLOW_SETS: dict[str, FlowSetSpec] = {
     ),
     # Synthetic-corpus template bank (2026-09-11). A standalone set beside
     # the scraper by operator ruling: the work is different enough that it
-    # must not expand scraper_v2's lane roster; reuse happens through shared
+    # must not expand the scraper's lane roster; reuse happens through shared
     # modules (drain_lane, llm_json, cloud_limits) and the shared controller
     # templates. No phase ladder -- the controller loops rounds until the
     # bank meets its per-cell targets, and evaluate_phases on an empty spec
@@ -475,21 +434,45 @@ FLOW_SETS: dict[str, FlowSetSpec] = {
 }
 
 
+# Flow sets this build no longer has: name -> (date retired, the set to use).
+# A persisted mission naming one must not run as another set's pipeline, so
+# get_flow_set raises for these instead of falling back.
+RETIRED_FLOW_SETS: dict[str, tuple[str, str]] = {
+    "scraper": ("2026-12-11", "scraper_v3"),
+    "scraper_v2": ("2026-12-11", "scraper_v3"),
+}
+
+
+class RetiredFlowSetError(ValueError):
+    """A mission names a flow set listed in RETIRED_FLOW_SETS."""
+
+
+def retired_flow_set_message(name: str) -> str | None:
+    """The error text for a retired set name; None when ``name`` is not retired."""
+    if name not in RETIRED_FLOW_SETS:
+        return None
+    retired_on, successor = RETIRED_FLOW_SETS[name]
+    return f"flow set {name!r} was retired on {retired_on}; use {successor!r}"
+
+
 def get_flow_set(name: str) -> FlowSetSpec:
     """Look up a flow set; unknown names fall back to the default.
 
     Runtime resilience over strictness: a persisted mission referencing a
     set this build doesn't know should still run as the code pipeline
     rather than crash the loop. Creation-time validation (CLI/YAML) is
-    where unknown names fail fast.
+    where unknown names fail fast. A RETIRED name raises
+    RetiredFlowSetError instead: that mission's work is not code, and
+    running it as the code pipeline would rewrite its state.
     """
     spec = FLOW_SETS.get(name)
-    if spec is None:
-        logger.warning(
-            "Unknown flow set %r — falling back to %r", name, DEFAULT_FLOW_SET
-        )
-        return FLOW_SETS[DEFAULT_FLOW_SET]
-    return spec
+    if spec is not None:
+        return spec
+    retired = retired_flow_set_message(name)
+    if retired is not None:
+        raise RetiredFlowSetError(retired)
+    logger.warning("Unknown flow set %r — falling back to %r", name, DEFAULT_FLOW_SET)
+    return FLOW_SETS[DEFAULT_FLOW_SET]
 
 
 def flags_satisfied_at(completed_phase: str, spec: tuple) -> list[str]:
@@ -519,6 +502,30 @@ def flags_satisfied_at(completed_phase: str, spec: tuple) -> list[str]:
         for r in spec
         if r.kind == "flag_unset" and r.flag and 0 < r.rank <= done_rank
     ]
+
+
+def reopen_for_raised_ceiling(mission: Any) -> tuple[str, str, list[str]] | None:
+    """Reactivate a completed mission whose ceiling was raised above the
+    phase it completed at; None (mission unchanged) when the ceiling is not
+    higher.
+
+    Returns ``(completed_at, top_phase, seeded_flags)``: the flags the
+    mission already earned by completing at ``completed_at`` are set
+    (flags_satisfied_at), so the reopen does not re-verify the tiers below
+    the new ceiling. A phase left empty reads as "quality".
+    """
+    top = str(mission.config.top_phase or "quality")
+    done_at = str(mission.completed_at_phase or "quality")
+    if PHASE_RANKS.get(top, 0) <= PHASE_RANKS.get(done_at, 0):
+        return None
+    mission.status = "active"
+    phases = get_flow_set(mission.config.flow_set or DEFAULT_FLOW_SET).phases
+    seeded = [
+        f for f in flags_satisfied_at(done_at, phases) if not getattr(mission, f, False)
+    ]
+    for flag in seeded:
+        setattr(mission, flag, True)
+    return done_at, top, seeded
 
 
 def evaluate_phases(mission: Any, phases: tuple[PhaseRule, ...]) -> tuple[str, str]:

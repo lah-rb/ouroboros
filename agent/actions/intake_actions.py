@@ -18,6 +18,8 @@ import logging
 import time
 
 from agent.models import StepInput, StepOutput
+from agent.actions.drain_lane import workspace_dir
+from agent.databank import read_databank
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +39,6 @@ def _live(claims: dict[str, float]) -> set[str]:
     return set(claims)
 
 
-def _root(effects) -> str:
-    return str(getattr(effects, "working_directory", "") or "")
-
-
 # ── the controller ───────────────────────────────────────────────────
 
 
@@ -49,7 +47,6 @@ async def action_supervise_corpus(step_input: StepInput) -> StepOutput:
     from agent import intake_control, milestones
     from agent.actions.charters import active_charters
     from agent.actions.curation_actions import drain_backlog
-    from agent.actions.scholarly_actions import read_databank
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -110,7 +107,6 @@ async def action_discover_lane_select(step_input: StepInput) -> StepOutput:
     Publishes: discover_target. An idle round says why in `reason`."""
     from agent import intake_control, milestones
     from agent.actions.charters import active_charters
-    from agent.actions.scholarly_actions import read_databank
 
     effects = step_input.effects
     mission = step_input.context.get("mission")
@@ -121,7 +117,7 @@ async def action_discover_lane_select(step_input: StepInput) -> StepOutput:
             observations="discover: idle (no charters)",
         )
     cfg = intake_control.settings(cs.milestones)
-    root = _root(effects)
+    root = workspace_dir(effects)
     dstate = intake_control.discovery_state(root)
     today = int(dstate["days"].get(intake_control._today(), 0))
     if today >= int(cfg["discover_rounds_per_day"]):
@@ -202,7 +198,7 @@ async def action_discover_lane_record(step_input: StepInput) -> StepOutput:
         return StepOutput(result={"reason": f"round for {aspect!r} failed; released unbooked"},
                           observations=f"discover: {aspect!r} round failed before merge -- released, not booked")  # fmt: skip
     a = intake_control.record_round(
-        _root(effects), aspect, new, {"aspect_total": stats.get("total")}
+        workspace_dir(effects), aspect, new, {"aspect_total": stats.get("total")}
     )
     summary = {
         "done": 1,
@@ -224,7 +220,7 @@ async def action_discover_lane_record(step_input: StepInput) -> StepOutput:
 async def action_catalog_lane_select(step_input: StepInput) -> StepOutput:
     """Claim the next acquire+catalog batch. Publishes: catalog_keys. Result: batch_size (0 = idle)."""
     from agent.actions.research_plan_actions import catalog_worklist
-    from agent.actions.scholarly_actions import CATALOG_BATCH_SIZE, read_databank
+    from agent.actions.scholarly_actions import CATALOG_BATCH_SIZE
 
     databank = await read_databank(step_input.effects)
     batch = catalog_worklist(databank, CATALOG_BATCH_SIZE, skip=_live(_CATALOG_CLAIMS))

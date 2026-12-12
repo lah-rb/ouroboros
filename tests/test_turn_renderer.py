@@ -790,31 +790,29 @@ def test_menu_options_resolve_from_context_key(renderer: TurnRenderer) -> None:
     assert "- **beta** — Second option" in prompt
 
 
-def test_menu_options_embedded_with_stock_merge(renderer: TurnRenderer) -> None:
-    """Options declared inline via `response.options` dict plus stock
-    options append at the end. Dedup by key is honored."""
+def test_menu_options_sourced_then_embedded(renderer: TurnRenderer) -> None:
+    """Options from `options_from` render first, then the options declared
+    inline via `response.options`: the two sources are additive."""
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_single",
             "sections": [{"type": "options"}, {"type": "envelope"}],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
+                "options_from": {"source": "context", "context_key": "opts"},
                 "options": {
                     "proceed": {"key": "proceed", "description": "Continue"},
                     "revise": {"key": "revise", "description": "Rework the plan"},
                 },
-                "stock": [
-                    {"key": "__conclude__", "description": "End the session"},
-                ],
             },
         }
     )
-    prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    # Embedded options render first, stock after
+    ctx = {"opts": [{"key": "conclude", "description": "End the session"}]}
+    prompt = renderer.render(turn, namespaces={"input": {}, "context": ctx, "meta": {}})
+    conclude_idx = prompt.find("**conclude**")
     proceed_idx = prompt.find("**proceed**")
     revise_idx = prompt.find("**revise**")
-    conclude_idx = prompt.find("**__conclude__**")
-    assert proceed_idx < revise_idx < conclude_idx
+    assert -1 < conclude_idx < proceed_idx < revise_idx
 
 
 def test_menu_compound_arg_shown_in_options_and_envelope(
@@ -864,34 +862,33 @@ def test_menu_compound_arg_shown_in_options_and_envelope(
     assert '"command":' in prompt
 
 
-def test_menu_stock_option_dedup_by_key(renderer: TurnRenderer) -> None:
-    """If a stock option shares a key with an embedded or projection
-    option, it's skipped so the model doesn't see duplicates."""
+def test_menu_embedded_option_dedup_by_key(renderer: TurnRenderer) -> None:
+    """An embedded option that shares a key with a sourced option is
+    skipped, so the model doesn't see duplicates."""
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_single",
             "sections": [{"type": "options"}, {"type": "envelope"}],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
+                "options_from": {"source": "context", "context_key": "opts"},
                 "options": {
                     "my_option": {
                         "key": "my_option",
-                        "description": "Primary slot",
+                        "description": "Dup — should skip",
                     },
+                    "conclude": {"key": "conclude", "description": "End"},
                 },
-                "stock": [
-                    {"key": "my_option", "description": "Dup — should skip"},
-                    {"key": "__conclude__", "description": "End"},
-                ],
             },
         }
     )
-    prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    # Primary description wins, stock dup is suppressed
+    ctx = {"opts": [{"key": "my_option", "description": "Primary slot"}]}
+    prompt = renderer.render(turn, namespaces={"input": {}, "context": ctx, "meta": {}})
+    # The sourced description wins, the embedded dup is suppressed
     assert "Primary slot" in prompt
     assert "Dup — should skip" not in prompt
-    # Non-duplicate stock option still lands
-    assert "**__conclude__**" in prompt
+    # The non-duplicate embedded option still lands
+    assert "**conclude**" in prompt
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -963,126 +960,114 @@ def test_full_set_env_turn_renders_expected_structure(
 
 
 # ══════════════════════════════════════════════════════════════════════
-# Regression: menu_compound envelope must use stock options' arg names
-# when the flow-specific options don't declare one. b6c live-test bug.
+# Regression: the menu_compound envelope takes its arg name from the whole
+# merged option list, not only the embedded options. b6c live-test bug.
 # ══════════════════════════════════════════════════════════════════════
 
 
-def test_menu_compound_envelope_uses_stock_option_arg_name(
+def test_menu_compound_envelope_uses_sourced_option_arg_name(
     renderer: TurnRenderer,
 ) -> None:
-    """The b6c trace exposed this: pick_action's only flow-specific
-    option (examine_another_file) has no arg, but its stock list
-    includes __run_command__ with arg.name = "command". Pre-fix,
-    _render_menu_envelope only inspected response.options (embedded,
-    flow-specific) so the loop found nothing, and the example fell
-    through to the placeholder "argument": "value".
+    """The b6c trace exposed this: pick_action's only embedded option
+    (examine_another_file) had no arg, while the run-command option
+    (arg.name = "command") came from another source. The envelope only
+    inspected response.options, found no arg, and fell through to the
+    placeholder "argument": "value".
 
     Consequence: the model copied the placeholder and emitted
-    {"choice": "__run_command__", "argument": "grep ..."}. The
-    runtime's _extract_menu_arg looked up __run_command__'s declared
-    arg.name (which is "command") as the key to pull from the
-    response JSON, missed "command" because the model wrote
-    "argument" instead, returned None, and execute_investigation_tool
-    silently no-op'd for 6+ consecutive turns. Every diagnose cycle
-    was fundamentally broken.
+    {"choice": "run_command", "argument": "grep ..."}. The runtime's
+    _extract_menu_arg looked up the option's declared arg.name
+    ("command"), missed it, returned None, and execute_investigation_tool
+    silently no-op'd for 6+ consecutive turns.
 
-    Fix: envelope example consults resolve_options (which merges
-    stock + flow-specific consistently with what the model sees in
-    the Options section).
+    Fix: the envelope example consults resolve_options (the same merged
+    list the model sees in the Options section).
     """
-    from agent.models import MenuOption, OptionArg
-
-    stock_run_cmd = MenuOption(
-        key="__run_command__",
-        description="Run a shell command in the project directory",
-        arg=OptionArg(name="command", description="The command to run"),
-    )
-
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
             "sections": [{"type": "options"}, {"type": "envelope"}],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
-                # Flow-specific option has NO arg (mirrors pick_action's
-                # examine_another_file). Pre-fix, this would be the
-                # only source checked for an arg example, and the
-                # loop would find nothing.
+                "options_from": {"source": "context", "context_key": "opts"},
+                # The embedded option has NO arg (mirrors pick_action's
+                # examine_another_file).
                 "options": {
                     "examine_another_file": {
                         "key": "examine_another_file",
                         "description": "Switch to another file",
                     },
                 },
-                # Stock includes __run_command__ with an arg. The
-                # envelope MUST discover this.
-                "stock": [stock_run_cmd.model_dump(by_alias=True)],
             },
         }
     )
-    prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
+    ctx = {
+        "opts": [
+            {
+                "key": "run_command",
+                "description": "Run a shell command in the project directory",
+                "arg": {"name": "command", "description": "The command to run"},
+            }
+        ]
+    }
+    prompt = renderer.render(turn, namespaces={"input": {}, "context": ctx, "meta": {}})
 
-    # The example's arg key must be the stock option's declared arg name.
+    # The example's arg key must be the sourced option's declared arg name.
     # If the test reads "argument": "value" we have regressed.
     assert '"command":' in prompt, (
-        "Envelope must emit the schema's declared arg name "
-        '("command" from __run_command__ stock option), not the '
-        '"argument" placeholder. Pre-fix, the renderer only inspected '
-        "response.options (flow-specific embedded), missed the stock "
-        "option's arg, and fell through to a placeholder key name "
-        "that models then dutifully copied — leading to the b6c "
-        "regression where execute_investigation_tool silently no-op'd."
+        'Envelope must emit the declared arg name ("command" from the '
+        'sourced run_command option), not the "argument" placeholder.'
     )
     assert '"argument":' not in prompt, (
         "Envelope must not leak the placeholder arg name when a real "
-        "option with an arg is available (even via stock merge)."
+        "option with an arg is available."
     )
     # And the example's chosen key should be the option that had the arg
-    assert '"choice": "__run_command__"' in prompt
+    assert '"choice": "run_command"' in prompt
 
 
 def test_menu_compound_envelope_prefers_first_arg_bearing_option(
     renderer: TurnRenderer,
 ) -> None:
-    """When multiple options declare args, use the first in the
-    merged order (flow-specific embedded first, then stock).
+    """When multiple options declare args, use the first in the merged
+    order (sourced first, then embedded).
     """
-    from agent.models import MenuOption, OptionArg
-
-    stock_opt = MenuOption(
-        key="__stock_action__",
-        description="A stock action",
-        arg=OptionArg(name="payload", description="Stock arg"),
-    )
-
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
             "sections": [{"type": "options"}, {"type": "envelope"}],
             "transitions": {"default": "a", "no_answer": "b"},
             "response": {
+                "options_from": {"source": "context", "context_key": "opts"},
                 "options": {
-                    "first": {
-                        "key": "first",
-                        "description": "First option",
-                        "arg": {"name": "first_arg", "description": "d"},
-                    },
                     "second": {
                         "key": "second",
                         "description": "Second option",
                         "arg": {"name": "second_arg", "description": "d"},
                     },
+                    "third": {
+                        "key": "third",
+                        "description": "Third option",
+                        "arg": {"name": "third_arg", "description": "d"},
+                    },
                 },
-                "stock": [stock_opt.model_dump(by_alias=True)],
             },
         }
     )
-    prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    # Flow-specific "first" comes before stock — so its arg is used.
+    ctx = {
+        "opts": [
+            {
+                "key": "first",
+                "description": "First option",
+                "arg": {"name": "first_arg", "description": "d"},
+            }
+        ]
+    }
+    prompt = renderer.render(turn, namespaces={"input": {}, "context": ctx, "meta": {}})
+    # The sourced "first" comes before the embedded ones — so its arg is used.
     assert '"first_arg":' in prompt
     assert '"second_arg":' not in prompt
-    assert '"payload":' not in prompt
+    assert '"third_arg":' not in prompt
 
 
 def test_menu_envelopes_emit_one_block_directive(

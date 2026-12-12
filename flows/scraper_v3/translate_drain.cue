@@ -1,5 +1,5 @@
-// translate_drain.cue — a bounded lingual-translation drain, built to ride
-// as a parallel branch (v1).
+// translate_drain.cue — a bounded lingual-translation drain, one round per
+// run of its worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS "translate").
 //
 // WHY. The lingual verdict (extract_lingual) preserves faithful non-Latin
 // extractions whose numerics verified but whose span score measured
@@ -18,46 +18,16 @@
 
 package ouroboros
 
-translate_drain: #FlowDefinition & {
-	flow:    "translate_drain"
-	version: 1
+translate_drain: #FlowDefinition & _drain_flow & {
+	flow: "translate_drain"
 	description: """
 		Translate one claimed extract_lingual paper to English on muse
 		text seats, verify with the deterministic gate, and book it back
 		as extracted (md_en_path) or translate_failed with reasons.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		translate_summary: {type: "dict", from: "context.translate_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "translate_drain_batch"
-			description: "Claim + translate one lingual paper; gate; book"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["translate_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["translate_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "translate_drain_batch"
+	_summary: "translate_summary"
+	_what:    "Claim + translate one lingual paper; gate; book"
+	_done:    "Drain complete"
 }

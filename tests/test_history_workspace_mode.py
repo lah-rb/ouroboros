@@ -16,7 +16,7 @@ from agent.effects.local import LocalEffects, workspace_history_mode
 
 def _mission(tmp_path, history=None):
     (tmp_path / ".agent").mkdir()
-    config = {"flow_set": "scraper_v2"}
+    config = {"flow_set": "scraper_v3"}
     if history is not None:
         config["history"] = history
     (tmp_path / ".agent" / "mission.json").write_text(json.dumps({"config": config}))

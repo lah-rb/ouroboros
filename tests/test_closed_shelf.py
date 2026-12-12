@@ -39,7 +39,7 @@ def roots(tmp_path, monkeypatch):
 
 
 def _bank(root: Path) -> dict:
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     return asyncio.run(read_databank(cs._effects(root)))
 

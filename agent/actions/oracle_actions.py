@@ -36,9 +36,9 @@ from agent.models import StepInput, StepOutput
 logger = logging.getLogger(__name__)
 
 # ── Lifted liveness predicate (D3) ────────────────────────────────────────
-# Error-strings an exit-0 result (or a written artifact) can still hide. Kept in
-# sync with pipeline_actions._FAILURE_PATTERNS (interact's deterministic eval);
-# lifted here so any flow can reuse the predicate via liveness_scan().
+# Error-strings an exit-0 result (or a written artifact) can still hide. The one
+# list: pipeline_actions' deterministic eval (interact) imports it, and any flow
+# can reuse the predicate via liveness_scan().
 _FAILURE_PATTERNS = [
     "Traceback (most recent call last)",
     "ImportError:",

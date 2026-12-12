@@ -28,6 +28,7 @@ import logging
 import os
 import re
 from typing import Any
+from agent.databank import append_extraction_records
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,8 @@ LONG_DOC_PAGES = 150
 PURPOSE = "long_doc_screen"
 JUDGE = "boss-sonnet (long-document screen)"
 
-_TOC = re.compile(
+#: A table-of-contents heading, in the corpus's languages (pdf_slice reads it too).
+TOC_RE = re.compile(
     r"(table of contents|contents|índice|indice|sumario|содержание|оглавление|目次|目\s*次|"
     r"table des matières|sommaire|inhaltsverzeichnis|indice generale|spis treści)",
     re.I,
@@ -64,7 +66,7 @@ def packet_for(pdf_path: str) -> tuple[str, int]:
         toc_page, toc = None, ""
         for i in range(min(20, n)):
             t = txt(i, 3000)
-            if _TOC.search(t[:400]):
+            if TOC_RE.search(t[:400]):
                 toc_page, toc = i + 1, t
                 break
         samples = [(int(n * f) + 1, txt(int(n * f), 700)) for f in (0.25, 0.5, 0.75)]
@@ -225,7 +227,6 @@ async def screen_claimed(
     """
     from agent.actions.charters import active_charters
     from agent.actions.extraction_actions import _pdf_page_count
-    from agent.actions.scholarly_actions import append_extraction_records
 
     from agent.actions import pdf_slice
 
@@ -370,7 +371,6 @@ async def _book_slice(
     caller stops escalating for the round). A failed plan books the screen verdict alone.
     """
     from agent.actions import pdf_slice
-    from agent.actions.scholarly_actions import append_extraction_records
 
     base = row or {**rec, "paper_key": key}
     try:

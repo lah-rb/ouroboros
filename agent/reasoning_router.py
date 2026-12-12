@@ -29,9 +29,8 @@ the level head installed per request. Both rules steer both paths.
 Resolution order (first hit wins):
 
 1. Explicit ``effort`` in the step's config (cue-authored, e.g. a charter
-   step declaring ``effort: 75``; until 2026-12-04 ``reasoning: "high"``).
-   A leftover ``reasoning`` name in a Python-built config is read through
-   the fixed table with a warning (the CUE schema refuses it outright).
+   step declaring ``effort: 75``; the CUE schema refuses the retired
+   ``reasoning`` names).
 2. Step name listed in ``OURO_REASONING_HIGH_STEPS`` — the structural "high
    sprinkle" for important planning steps (comma-separated); asks 75.
 3. Otherwise None -> no effort is attached and the server's RESTING setting
@@ -50,16 +49,11 @@ import logging
 import os
 from typing import Any, Optional
 
-from agent.effort import LEGACY_NAMES, coerce_effort
+from agent.effort import LEGACY_NAMES, coerce_effort, reasoning_off
 
 logger = logging.getLogger(__name__)
 
-# xhigh added 2026-08-16 — increasingly common in the local space (muse's
-# card documents it; its head-swap port maps it). Families without an
-# xhigh mapping degrade to no-swap server-side (heads.get -> None).
-# 2026-12-04: the levels are retired for the effort line. The high-steps
-# list still produces a NAME and maps it through LLMVP's fixed table — one
-# table, no per-model guessing.
+# What the high-steps list asks: "high" in LLMVP's fixed table.
 HIGH_STEPS_EFFORT = LEGACY_NAMES["high"]  # 75
 
 
@@ -72,38 +66,23 @@ def _csv_env(name: str, default: str = "") -> set[str]:
 
 
 def _explicit_effort(step_name: str, step_config: dict[str, Any]) -> Optional[int]:
-    """The step's cue-authored effort, or None when it declares none.
-
-    A legacy ``reasoning`` name (a Python-built config; CUE refuses the key
-    since 2026-12-04) is read through the fixed table with a warning rather
-    than dropped: silently serving the default instead of a pinned level is
-    the failure this router's history keeps recording. An unreadable value is
-    ignored LOUDLY — the router must never sink a mission.
+    """The step's cue-authored effort, or None when it declares none. An
+    unreadable value is ignored LOUDLY — the router must never sink a
+    mission.
     """
-    key = "effort" if step_config.get("effort") is not None else "reasoning"
-    raw = step_config.get(key)
+    raw = step_config.get("effort")
     if raw is None:
         return None
     try:
-        effort = coerce_effort(raw)
+        return coerce_effort(raw)
     except ValueError as exc:
         logger.warning(
-            "reasoning_router: step=%s has an unreadable %s %r (%s) — ignored",
+            "reasoning_router: step=%s has an unreadable effort %r (%s) — ignored",
             step_name,
-            key,
             raw,
             exc,
         )
         return None
-    if key == "reasoning" and effort is not None:
-        logger.warning(
-            "reasoning_router: step=%s still declares reasoning %r — read as "
-            "effort %d; migrate it to `effort`",
-            step_name,
-            raw,
-            effort,
-        )
-    return effort
 
 
 def resolve_effort(
@@ -119,13 +98,12 @@ def resolve_effort(
     ``prompt`` and ``session`` fed rule 3 (retired 2026-12-10) and are no
     longer read; the call sites still pass them.
     """
-    # Global kill-switch: OURO_REASONING_OFF=1 restores pre-feature behavior
-    # exactly (every rung, including cue-authored highs) — the baseline arm of
-    # A/B runs, and the operational escape hatch.
-    if os.environ.get("OURO_REASONING_OFF", "") == "1":
+    # Global kill-switch (every rung, including cue-authored highs) — the
+    # baseline arm of A/B runs, and the operational escape hatch.
+    if reasoning_off():
         return None
 
-    # Explicit cue-authored ``effort`` (formerly ``reasoning``) is static step
+    # Explicit cue-authored ``effort`` is static step
     # config — honored like temperature, NOT gated behind the adaptive flag
     # (the flag gates the high-steps list below, not flow-author intent).
     # Works on BOTH paths: sessions swap/splice the head; stateless

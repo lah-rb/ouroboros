@@ -6,7 +6,7 @@
 // shapes), and where each possible outcome routes.
 //
 // The turn schema replaces the split between `prompt_template`,
-// `config`, and `#LLMMenuResolver` on inference `#StepDefinition`s.
+// `config`, and a resolver on inference `#StepDefinition`s.
 // Non-inference steps (noop, flow, terminal) are unaffected and
 // continue using the existing `#Resolver` field on `#StepDefinition`.
 //
@@ -17,8 +17,6 @@
 //     so KV-cache drift across shape transitions is loud, not silent
 //   - Dynamic option sources have three distinct patterns, each with a
 //     clear audit story
-//   - Stock options are cross-flow-stable; their semantics don't vary
-//     between sites that use them
 //   - Empty responses are routed to a mandatory `no_answer` transition,
 //     distinct from `default`. The "silent empty → first matching rule"
 //     failure mode is structurally impossible
@@ -39,8 +37,8 @@ package ouroboros
 // ══════════════════════════════════════════════════════════════════════
 //
 // Every inference turn falls into exactly one shape. The shape
-// determines the expected envelope, how the response is parsed, what
-// retry semantics apply, and whether stock options can be attached.
+// determines the expected envelope, how the response is parsed, and what
+// retry semantics apply.
 // The #Turn disjunction at the end of this file lists the shapes, each
 // paired with its response contract:
 //
@@ -59,8 +57,7 @@ package ouroboros
 // primes the model's expected environment. Banners are derived from
 // response_shape by default (per the table below). A turn may override
 // mode_banner explicitly, but that override is treated as a feature for
-// piloting new response shapes — not a general customization knob. The
-// linter flags overrides without a paired rationale comment.
+// piloting new response shapes — not a general customization knob.
 //
 // Banner catalog:
 //   menu_single    → "=== MENU CHOICE ==="
@@ -77,8 +74,7 @@ package ouroboros
 	"=== WRITING ==="
 
 // A custom banner for pilot shapes. Must match the triple-equals
-// convention so parsing and priming work consistently. Non-standard
-// banners are lint-flagged (see agent/flow_lint.py in Step C).
+// convention so parsing and priming work consistently.
 #CustomBanner: =~"^=== [A-Z][A-Z0-9 +]*[A-Z0-9] ===$"
 
 #ModeBanner: #StandardBanner | #CustomBanner
@@ -120,7 +116,7 @@ package ouroboros
 	"options" | // Menu choices — menu shapes only
 	"envelope" | // Response-shape declaration — always present
 	"raw" // Escape hatch: an arbitrary template partial rendered inline.
-	// Use sparingly; flagged by lint to encourage normalization.
+	// Use sparingly.
 
 // A section declaration. Exactly one of `ref` / `template` / `literal`
 // is required for content-bearing section types (everything except
@@ -170,9 +166,9 @@ package ouroboros
 // ══════════════════════════════════════════════════════════════════════
 //
 // Options power menu_single and menu_compound turns. Each option has a
-// key (shown to the model as the value to emit in `{"choice": "..."}`),
-// a human-readable description, and optionally a transition target and
-// terminal status.
+// key (shown to the model as the value to emit in `{"choice": "..."}`)
+// and a human-readable description. Where a choice leads is the turn's
+// `transitions.options` (see Transitions below).
 //
 // Compound options declare a single named argument. At most one arg
 // per option; the arg is a string at the menu level (consumer parses
@@ -184,97 +180,15 @@ package ouroboros
 }
 
 #MenuOption: {
-	// `key` is the JSON value the model emits. Default option keys are
-	// lowercase snake_case. Stock options use the __underscore__
-	// convention (see _stock_options below) for cross-flow stability
-	// and visual distinction.
-	key: string & =~"^[a-z_][a-z0-9_]*$|^__[a-z_]+__$"
+	// `key` is the JSON value the model emits: lowercase snake_case
+	// (a leading underscore is allowed).
+	key: string & =~"^[a-z_][a-z0-9_]*$"
 
 	description: string
 
 	// For menu_compound turns: the argument the option collects.
 	// Omitted for options that don't carry data.
 	arg?: #OptionArg
-
-	// Transition target. For non-terminal options, one of:
-	//   - a step name in the current flow
-	//   - omitted (falls back to transitions.default)
-	target?: string
-
-	// Terminal options end the flow. Their status becomes the flow's
-	// exit status. Common terminal statuses: "concluded", "done",
-	// "bail", "full_rewrite_requested".
-	terminal: bool | *false
-	status?:  string
-	if terminal == true {
-		status: string
-	}
-}
-
-// ══════════════════════════════════════════════════════════════════════
-// Stock options catalog
-// ══════════════════════════════════════════════════════════════════════
-//
-// Stock options have cross-flow-stable semantics. A flow that uses
-// `__run_command__` is entering the same contract as any other flow
-// that does. The linter enforces that stock option descriptions are
-// not overridden at the usage site.
-//
-// The catalog is deliberately short. Additions require:
-//   1. Two or more flow sites with demonstrably identical semantics
-//   2. A documented contract (what the option means, what the argument
-//      shape is, what terminal status it produces if terminal)
-//
-// Today's catalog (8 options):
-
-_stock_options: {
-	// ── Investigation / discovery ─────────────────────────────────
-	"__run_command__": #MenuOption & {
-		key:         "__run_command__"
-		description: "Fallback: run a shell command when runtime evidence is the only way to get the answer"
-		arg: {name: "command", description: "The command to run"}
-	}
-	"__all_symbols__": #MenuOption & {
-		key:         "__all_symbols__"
-		description: "Fallback: trace every symbol in this file at once (expensive; prefer a specific symbol)"
-	}
-
-	// ── Flow control (terminal) ───────────────────────────────────
-	"__conclude__": #MenuOption & {
-		key:         "__conclude__"
-		description: "I have enough information to produce a result"
-		terminal:    true
-		status:      "concluded"
-	}
-	"__done__": #MenuOption & {
-		key:         "__done__"
-		description: "Done — finish and proceed"
-		terminal:    true
-		status:      "done"
-	}
-	"__bail__": #MenuOption & {
-		key:         "__bail__"
-		description: "This file / task does not match the request"
-		terminal:    true
-		status:      "bail"
-	}
-
-	// ── Patch-specific escape hatch (terminal) ────────────────────
-	// Kept in the stock catalog because edit-session flows beyond
-	// `patch` will likely want it (e.g. a future `refactor` flow).
-	"__full_rewrite__": #MenuOption & {
-		key:         "__full_rewrite__"
-		description: "Fallback: regenerate the entire file from scratch (last resort; only when the change spans most of the file)"
-		terminal:    true
-		status:      "full_rewrite_requested"
-	}
-}
-
-// A stock option is a #MenuOption whose key matches the __underscore__
-// convention. Disjoint from flow-specific option keys (which must not
-// use double-underscore keys).
-#StockOption: #MenuOption & {
-	key: =~"^__[a-z_]+__$"
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -293,10 +207,10 @@ _stock_options: {
 //                 task-scoped dynamic options (symbols in the current
 //                 edit session, etc.).
 //
-//   projection  — Options come from a named projection slot. Optional
-//                 `description_from` names a separate projection slot
-//                 for descriptions. Use for mission-scoped dynamic
-//                 options (project files, goal IDs, etc.).
+//   projection  — Options come from a named projection slot, which
+//                 produces {key, description} dicts. Use for
+//                 mission-scoped dynamic options (project files, goal
+//                 IDs, etc.).
 //
 // Future: when the observations system lands, a fourth source value
 // `observation` will extend this union. No other schema changes needed.
@@ -310,10 +224,6 @@ _stock_options: {
 
 	if source == "projection" {
 		projection: string & =~"^[a-z][a-z0-9_]*$"
-		// Optional: descriptions from a separate projection slot.
-		// If omitted, descriptions come from the same projection
-		// (which must produce {key, description} dicts).
-		description_from?: string & =~"^[a-z][a-z0-9_]*$"
 	}
 }
 
@@ -322,23 +232,18 @@ _stock_options: {
 // ══════════════════════════════════════════════════════════════════════
 //
 // The declared shape of the response. Varies by response_shape:
-//   menu_single / menu_compound → options (embedded or sourced),
-//                                 plus stock options from the catalog
+//   menu_single / menu_compound → options (embedded and/or sourced)
 //   json_document                → a schema reference (schema_id)
 //   code                         → language tag for the fence
 //   prose                        → empty; prose has no declared shape
 
 #MenuResponse: close({
-	// Inline options — used when source is "embedded", or to layer
-	// stock options alongside dynamic options from other sources.
+	// Inline options — used when source is "embedded", or to add fixed
+	// options after the dynamic ones from another source.
 	options?: {[string]: #MenuOption}
 
 	// Dynamic option source (for non-embedded options).
 	options_from?: #OptionSource
-
-	// Stock options attached to this menu. Each entry must be a
-	// reference into _stock_options (e.g. _stock_options.__conclude__).
-	stock?: [...#StockOption]
 
 	// For menu turns: the key published to the context accumulator so
 	// downstream steps can read the selection as data. Required when
@@ -397,9 +302,9 @@ _stock_options: {
 //
 // Every turn declares three transitions:
 //
-//   default    — Where to go when the response parses cleanly but no
-//                per-option target matched (for menus), or when the
-//                response was non-empty for non-menu shapes.
+//   default    — Where to go when the response parses cleanly but the
+//                choice has no entry in `options` (for menus), or when
+//                the response was non-empty for non-menu shapes.
 //
 //   no_answer  — Where to go when the response is empty (zero tokens,
 //                or tokens but all FSM-stripped) OR when retries are
@@ -410,16 +315,12 @@ _stock_options: {
 //
 //   options    — For menu shapes: per-option-key transition targets.
 //                Option keys without an entry fall back to `default`.
-//                Terminal options don't need entries — they end the
-//                flow with their declared status.
 //
 // Resolution order (at runtime):
-//   1. Response is empty → no_answer
-//   2. Parse failed AND retries exhausted → no_answer
-//   3. Menu shape, choice matches a terminal option → flow terminates
-//   4. Menu shape, choice matches an entry in `options` → that step
-//   5. Menu shape, choice didn't match → default
-//   6. Non-menu shape, response non-empty → default
+//   1. Response is empty, or parse failed and retries are exhausted
+//      → no_answer
+//   2. Menu shape, choice has an entry in `options` → that step
+//   3. Otherwise → default
 
 #TurnTransitions: {
 	default:   string

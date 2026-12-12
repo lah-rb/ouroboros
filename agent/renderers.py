@@ -19,6 +19,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from agent.formatters import get_field
+
 # ══════════════════════════════════════════════════════════════════════
 # Renderers
 # ══════════════════════════════════════════════════════════════════════
@@ -248,70 +250,6 @@ def render_director_overview(params: dict, namespaces: dict) -> str:
         lines.append("\nRecent notes:")
         for note in recent_notes:
             lines.append(f"  [{note['category']}] {note['content']}")
-
-    return "\n".join(lines)
-
-
-def render_quality_overview(params: dict, namespaces: dict) -> str:
-    """Render the quality_overview projection for quality gate prompts.
-
-    Input: quality_overview projection dict.
-    Output key: quality_brief
-    """
-    ctx = params.get("source")
-    if not ctx or not isinstance(ctx, dict):
-        return ""
-
-    lines = []
-
-    objective = ctx.get("objective", "")
-    if objective:
-        lines.append(f"Objective: {objective}")
-
-    run_command = ctx.get("run_command", "")
-    if run_command:
-        lines.append(f"Run command: {run_command}")
-
-    import_scheme = ctx.get("import_scheme", "")
-    if import_scheme:
-        lines.append(f"Import scheme: {import_scheme}")
-
-    modules = ctx.get("modules", [])
-    if modules:
-        lines.append("\nArchitecture modules:")
-        for mod in modules:
-            defines = ", ".join(mod.get("defines", []))
-            lines.append(f"  {mod['file']}: defines {defines}")
-
-    interfaces = ctx.get("interfaces", [])
-    if interfaces:
-        lines.append("\nInterface contracts:")
-        for iface in interfaces:
-            sig = f"({iface['signature']})" if iface.get("signature") else ""
-            lines.append(
-                f"  {iface['caller']} → {iface['callee']}: " f"{iface['symbol']}{sig}"
-            )
-
-    data_shapes = ctx.get("data_shapes", [])
-    if data_shapes:
-        lines.append("\nData format contracts:")
-        for ds in data_shapes:
-            lines.append(
-                f"  {ds['file']} consumed by {ds['consumed_by']}: " f"{ds['structure']}"
-            )
-
-    state_shapes = ctx.get("state_shapes", [])
-    if state_shapes:
-        lines.append("\nState contracts:")
-        for ss in state_shapes:
-            lines.append(
-                f"  {ss['name']} (owner {ss['owner']}; consumers "
-                f"{ss['consumed_by']}): {ss['structure']}"
-            )
-
-    creation_order = ctx.get("creation_order", [])
-    if creation_order:
-        lines.append(f"\nCreation order: {', '.join(creation_order)}")
 
     return "\n".join(lines)
 
@@ -782,35 +720,30 @@ def render_batch_blueprint(params: dict, namespaces: dict) -> str:
     if not arch:
         return ""
 
-    def _get(obj: Any, key: str, default: Any = "") -> Any:
-        if isinstance(obj, dict):
-            return obj.get(key, default)
-        return getattr(obj, key, default)
-
     lines = ["---PROJECT BLUEPRINT---"]
-    lines.append(f"Import scheme: {_get(arch, 'import_scheme', 'flat')}")
-    lines.append(f"Run command: {_get(arch, 'run_command')}")
-    smoke = _get(arch, "smoke_command")
+    lines.append(f"Import scheme: {get_field(arch, 'import_scheme', 'flat')}")
+    lines.append(f"Run command: {get_field(arch, 'run_command')}")
+    smoke = get_field(arch, "smoke_command")
     if smoke:
         lines.append(f"Smoke command: {smoke}")
 
-    order = list(_get(arch, "creation_order", []) or [])
-    modules = list(_get(arch, "modules", []) or [])
-    by_file = {_get(m, "file"): m for m in modules}
+    order = list(get_field(arch, "creation_order", []) or [])
+    modules = list(get_field(arch, "modules", []) or [])
+    by_file = {get_field(m, "file"): m for m in modules}
     listed = [f for f in order if f] + [
-        _get(m, "file") for m in modules if _get(m, "file") not in set(order)
+        get_field(m, "file") for m in modules if get_field(m, "file") not in set(order)
     ]
     lines.append("")
     lines.append("Files to produce (every one, in this order):")
     for i, f in enumerate(listed, 1):
         mod = by_file.get(f)
-        resp = _get(mod, "responsibility") if mod else ""
+        resp = get_field(mod, "responsibility") if mod else ""
         lines.append(f"  {i}. {f}" + (f" — {resp}" if resp else ""))
         if mod:
-            defines = _get(mod, "defines", []) or []
+            defines = get_field(mod, "defines", []) or []
             if defines:
                 lines.append(f"     Defines: {', '.join(defines)}")
-            imports_from = _get(mod, "imports_from", {}) or {}
+            imports_from = get_field(mod, "imports_from", {}) or {}
             if imports_from:
                 pairs = ", ".join(
                     f"{src} ({', '.join(syms)})" if syms else src
@@ -818,18 +751,18 @@ def render_batch_blueprint(params: dict, namespaces: dict) -> str:
                 )
                 lines.append(f"     Imports from: {pairs}")
 
-    interfaces = list(_get(arch, "interfaces", []) or [])
+    interfaces = list(get_field(arch, "interfaces", []) or [])
     if interfaces:
         lines.append("")
         lines.append("Cross-module interfaces (honor these signatures exactly):")
         for iface in interfaces:
-            sig = _get(iface, "signature")
+            sig = get_field(iface, "signature")
             lines.append(
-                f"  - {_get(iface, 'caller')} → {_get(iface, 'callee')}: "
-                f"{_get(iface, 'symbol')}" + (f"({sig})" if sig else "")
+                f"  - {get_field(iface, 'caller')} → {get_field(iface, 'callee')}: "
+                f"{get_field(iface, 'symbol')}" + (f"({sig})" if sig else "")
             )
 
-    data_shapes = list(_get(arch, "data_shapes", []) or [])
+    data_shapes = list(get_field(arch, "data_shapes", []) or [])
     if data_shapes:
         lines.append("")
         lines.append("---DATA CONTRACTS (MANDATORY)---")
@@ -844,11 +777,11 @@ def render_batch_blueprint(params: dict, namespaces: dict) -> str:
         lines.append("are checked against these declared paths.")
         for ds in data_shapes:
             lines.append("")
-            lines.append(f"File: {_get(ds, 'file')}")
-            consumer = _get(ds, "consumed_by")
+            lines.append(f"File: {get_field(ds, 'file')}")
+            consumer = get_field(ds, "consumed_by")
             if consumer:
                 lines.append(f"Consumer: {consumer}")
-            structure = _get(ds, "structure")
+            structure = get_field(ds, "structure")
             if structure:
                 lines.append(f"Structure: {structure}")
             # The design phase's creative canon. Without this line the
@@ -856,7 +789,7 @@ def render_batch_blueprint(params: dict, namespaces: dict) -> str:
             # and invents its own names — which the design-derived goals
             # then spend the whole run testing against (hy3: "Boss Nyx"
             # goals vs a "Shadow Lord" artifact).
-            content_brief = (_get(ds, "content_brief") or "").strip()
+            content_brief = (get_field(ds, "content_brief") or "").strip()
             if content_brief:
                 lines.append(
                     "Content (the design's canon — use these names, places, "
@@ -864,7 +797,7 @@ def render_batch_blueprint(params: dict, namespaces: dict) -> str:
                     "brief is silent):"
                 )
                 lines.append(content_brief)
-            example = (_get(ds, "example") or "").strip()
+            example = (get_field(ds, "example") or "").strip()
             if example:
                 try:
                     example = json.dumps(json.loads(example), indent=2)
@@ -875,18 +808,18 @@ def render_batch_blueprint(params: dict, namespaces: dict) -> str:
                 )
                 lines.append(example)
 
-    state_shapes = list(_get(arch, "state_shapes", []) or [])
+    state_shapes = list(get_field(arch, "state_shapes", []) or [])
     if state_shapes:
         lines.append("")
         lines.append("State contracts — canonical representations every module")
         lines.append("must use (never a locally convenient variant):")
         for ss in state_shapes:
             lines.append(
-                f"  - {_get(ss, 'name')}: {_get(ss, 'structure')} "
-                f"(owner: {_get(ss, 'owner')})"
+                f"  - {get_field(ss, 'name')}: {get_field(ss, 'structure')} "
+                f"(owner: {get_field(ss, 'owner')})"
             )
 
-    notes = _get(arch, "notes")
+    notes = get_field(arch, "notes")
     if notes:
         lines.append("")
         lines.append(f"Architecture notes: {notes}")
@@ -912,22 +845,17 @@ def render_data_registry_brief(params: dict, namespaces: dict) -> str:
     if not mission:
         return ""
 
-    def _get(obj: Any, key: str, default: Any = "") -> Any:
-        if isinstance(obj, dict):
-            return obj.get(key, default)
-        return getattr(obj, key, default)
-
-    arch = _get(mission, "architecture", None)
-    data_shapes = list(_get(arch, "data_shapes", []) or []) if arch else []
+    arch = get_field(mission, "architecture", None)
+    data_shapes = list(get_field(arch, "data_shapes", []) or []) if arch else []
     if not data_shapes:
         return ""
 
     # file -> content brief, from the matching goal's description (strip the
     # "Create <file> with content: " prefix and any appended marker blocks).
     briefs: dict[str, str] = {}
-    for g in _get(mission, "goals", []) or []:
-        files = _get(g, "associated_files", []) or []
-        desc = str(_get(g, "description", "") or "")
+    for g in get_field(mission, "goals", []) or []:
+        files = get_field(g, "associated_files", []) or []
+        desc = str(get_field(g, "description", "") or "")
         for f in files:
             brief = desc
             marker = brief.find("\n\n## ")
@@ -940,16 +868,16 @@ def render_data_registry_brief(params: dict, namespaces: dict) -> str:
 
     lines = ["---DATA FILES TO GIVE A SHARED ID NAMESPACE---"]
     for ds in data_shapes:
-        f = _get(ds, "file")
+        f = get_field(ds, "file")
         lines.append("")
         lines.append(f"File: {f}")
-        consumer = _get(ds, "consumed_by")
+        consumer = get_field(ds, "consumed_by")
         if consumer:
             lines.append(f"Consumer: {consumer}")
-        structure = _get(ds, "structure")
+        structure = get_field(ds, "structure")
         if structure:
             lines.append(f"Structure: {structure}")
-        example = (_get(ds, "example") or "").strip()
+        example = (get_field(ds, "example") or "").strip()
         if example:
             try:
                 example = json.dumps(json.loads(example), indent=2)
@@ -1049,7 +977,6 @@ RENDERER_REGISTRY: dict[str, Any] = {
     "render_objective_brief": render_objective_brief,
     "render_design_canon": render_design_canon,
     "render_director_overview": render_director_overview,
-    "render_quality_overview": render_quality_overview,
     "render_interaction_context": render_interaction_context,
     "render_project_setup_context": render_project_setup_context,
     "render_batch_blueprint": render_batch_blueprint,

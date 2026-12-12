@@ -23,13 +23,13 @@ it in ``await asyncio.to_thread(run_mission_isolated, ...)``.
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from agent import paths
 from agent.effects.teardown import drain_effects
-from agent.paths import repo_root
+from agent.flow_sets import DEFAULT_FLOW_SET
 
 PARK_MARKER = "parked as paused"
 
@@ -39,7 +39,7 @@ def build_and_save_mission(
     objective: str,
     *,
     working_directory: Optional[str] = None,
-    flow_set: str = "code_core",
+    flow_set: str = DEFAULT_FLOW_SET,
     status: str = "active",
     pending_directive: Optional[str] = None,
     **config_fields: Any,
@@ -112,9 +112,8 @@ def run_mission_isolated(
     """
     from agent.loop import run_agent
 
-    root = repo_root()
-    flows = flows_dir or os.path.join(root, "flows")
-    prompts = prompts_dir or os.path.join(root, "prompts")
+    flows = flows_dir or paths.flows_dir()
+    prompts = prompts_dir or paths.prompts_dir()
 
     async def _run_with_drain():
         from agent.scheduler.lifecycle import worker_pool_for
@@ -167,3 +166,22 @@ def run_mission_isolated(
     if isinstance(exc, RuntimeError) and PARK_MARKER in str(exc):
         return MissionRunOutcome(parked=True, park_message=str(exc))
     return MissionRunOutcome(error=exc)
+
+
+def take_pending_return(pm: Any, mission: Any) -> dict | None:
+    """The entry inputs a budget park left in ``mission.pending_return``.
+
+    A budget park lands at the work→entry boundary BEFORE the entry flow
+    books the finished flow's report; the tail-call inputs were persisted
+    as pending_return. They are cleared from the saved mission first (so a
+    crash mid-run cannot replay them twice) and returned with mission_id,
+    so the report books exactly as if the process had continued. None when
+    there are none.
+    """
+    pending = dict(mission.pending_return or {})
+    if not pending:
+        return None
+    mission.pending_return = {}
+    pm.save_mission(mission)
+    pending["mission_id"] = mission.id
+    return pending

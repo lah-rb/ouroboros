@@ -80,21 +80,6 @@ def test_explicit_zero_is_a_request_not_an_absence(monkeypatch):
     assert rr.resolve_effort("plan_interaction", {"effort": 0}, "x", False) == 0
 
 
-def test_a_leftover_level_name_is_read_through_the_fixed_table(monkeypatch, caplog):
-    """CUE refuses `reasoning` since 2026-12-04, but a Python-built config can
-    still carry one: it is read by LLMVP's fixed table (low 10 ... xhigh 100)
-    with a warning, never silently dropped to the server default."""
-    import logging
-
-    with caplog.at_level(logging.WARNING):
-        assert rr.resolve_effort("s", {"reasoning": "LOW"}, "x", True) == 10
-        assert rr.resolve_effort("s", {"reasoning": "xhigh"}, "x", False) == 100
-        assert rr.resolve_effort("s", {"reasoning": "bogus"}, "x", True) is None
-    assert any("migrate it to `effort`" in r.message for r in caplog.records)
-    # effort wins when both are present
-    assert rr.resolve_effort("s", {"effort": 50, "reasoning": "high"}, "x", True) == 50
-
-
 def test_high_steps_sprinkle(monkeypatch):
     _on(monkeypatch, OURO_REASONING_HIGH_STEPS="write_charter,design_gate")
     assert rr.resolve_effort("write_charter", {}, "trivial text", True) == 75

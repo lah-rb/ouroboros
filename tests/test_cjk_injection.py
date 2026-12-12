@@ -44,7 +44,7 @@ def _corpus(tmp_path: Path, extra: dict | None = None) -> Path:
     """a: an English paper with an injected run on page 2 (its PDF holds English only);
     g: an English paper with a genuine Japanese abstract its PDF prints; s: a scan (no text layer);
     j: a paper tagged ja (skipped); d: a duplicate (skipped)."""
-    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS, _JSONL_INDEX
+    from agent.databank import EXTRACTION_OWNED_FIELDS, _JSONL_INDEX
 
     _JSONL_INDEX.clear()
     db = tmp_path / "databank"
@@ -82,7 +82,7 @@ def _rows(path: Path) -> list[dict]:
 
 
 def _rec(ws: Path, key: str) -> dict:
-    from agent.actions.scholarly_actions import _JSONL_INDEX, read_databank
+    from agent.databank import _JSONL_INDEX, read_databank
     from agent.effects.local import LocalEffects
 
     _JSONL_INDEX.clear()

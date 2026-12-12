@@ -45,7 +45,7 @@ def test_a_held_document_is_owed_nothing_by_any_lane():
 
 
 def test_the_hold_survives_the_extraction_writer():
-    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+    from agent.databank import EXTRACTION_OWNED_FIELDS
 
     assert (
         "ocr_loops" in EXTRACTION_OWNED_FIELDS

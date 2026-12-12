@@ -16,9 +16,9 @@ import pytest
 
 from agent.actions.scholarly_actions import (
     action_recover_oa_locations,
-    read_databank,
     recovery_repass_due,
 )
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import DownloadResult, HttpResult
 from agent.models import FlowMeta, StepInput

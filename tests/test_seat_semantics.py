@@ -20,7 +20,7 @@ import pytest
 
 from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import release_curate_keys, select_curate_paper
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from tests.test_curate_drain import _bank_files, _clear_state, _rec
 

@@ -29,6 +29,7 @@ import re
 from typing import Any
 
 from agent import languages
+from agent.actions.check_result import check_line, check_result
 from agent.actions.file_ops_actions import guarded_write_file
 from agent.actions.pipeline_actions import (
     _load_env_config,
@@ -162,17 +163,47 @@ def _declared_files(mission: Any) -> list[str]:
     return _get_sweep_files(arch)
 
 
+def batch_manifest(
+    written: list[str],
+    declared: list[str],
+    *,
+    extra: list[str] | None = None,
+    truncated: bool = False,
+    **fields: Any,
+) -> dict[str, Any]:
+    """The record apply_batch_results books a structural write by (every
+    batch, session and swarm writer supplies it): the files written, the
+    declared files not written (in declared order), the undeclared files
+    skipped, whether generation was truncated, then the writer's own fields
+    (salvaged, attempts, fallback_rung, ...) in the order given."""
+    done = set(written)
+    return {
+        "written": list(written),
+        "missing": [f for f in declared if f not in done],
+        "extra": list(extra or []),
+        "truncated": truncated,
+        **fields,
+    }
+
+
+def primary_code_file(written: list[str]) -> str:
+    """The first written file that is not a data file, or ""."""
+    return next(
+        (
+            f
+            for f in written
+            if "." in f and not languages.is_data(f.rsplit(".", 1)[-1])
+        ),
+        "",
+    )
+
+
 def _declared_data_paths(mission: Any) -> list[str]:
     """The architecture's declared data-file paths (data_shapes[].file)."""
-    arch = getattr(mission, "architecture", None) if mission else None
-    shapes = getattr(arch, "data_shapes", None) if arch else None
-    out: list[str] = []
-    for ds in shapes or []:
-        get = ds.get if isinstance(ds, dict) else (lambda k: getattr(ds, k, ""))
-        file = str(get("file") or "").strip().lstrip("./")
-        if file:
-            out.append(file)
-    return out
+    from agent.actions.contract_digest import data_contracts
+
+    paths = (row["file"].lstrip("./") for row in data_contracts(mission))
+    return [p for p in paths if p]
 
 
 # Directory names code plausibly invents for data files when the design
@@ -395,11 +426,12 @@ def _producer_dict_keys(sources: dict[str, str]) -> dict[tuple[str, str], set[st
 # ══════════════════════════════════════════════════════════════════════
 # The graph/placement seam family
 #
-# Third of the three recorded seam families and the one no gate covered:
-# call-shape is caught by the contract typecheck, value/key vocabulary by
-# the round-trip check, and this — a boss wing with no inbound edge, an
-# entity authored into no room — by nothing at all. It is the second most
-# common DECISIVE defect in the blind-panel field.
+# Third of the three recorded seam families: call-shape is caught by the
+# contract typecheck, value/key vocabulary by the round-trip check and the
+# field-vocabulary check, and this — a boss wing with no inbound edge, an
+# entity authored into no room — by this check, which run_batch_file_checks
+# runs on every world file it gates. It is the second most common DECISIVE
+# defect in the blind-panel field.
 #
 # SHAPES ARE TAKEN FROM 62 REAL WORLD FILES, not from a guess. That survey
 # overturned three assumptions worth stating, because each would have made
@@ -534,6 +566,14 @@ def _field_vocabulary_violations(sources: dict[str, str]) -> list[str]:
     fine, and so is one consistently holding ids. What breaks a program is
     the two meeting in one field.
     """
+    return [msg for msg, _files in _field_vocabulary_findings(sources)]
+
+
+def _field_vocabulary_findings(
+    sources: dict[str, str],
+) -> list[tuple[str, list[str]]]:
+    """_field_vocabulary_violations' findings, each with the files it names
+    (the writers, and for a name read back as an id, the readers)."""
     import ast as stdlib_ast
 
     # field -> kind -> [(file, line)]
@@ -574,24 +614,31 @@ def _field_vocabulary_violations(sources: dict[str, str]) -> list[str]:
                 ):
                     id_reads.setdefault(n.value.args[0].value, []).append(path)
 
-    out: list[str] = []
+    out: list[tuple[str, list[str]]] = []
     for field, kinds in sorted(writes.items()):
         name_sites = kinds.get("name") or []
         id_sites = kinds.get("id") or []
         if name_sites and id_sites:
             where = ", ".join(f"{f}:{ln}" for f, ln in name_sites + id_sites)
             out.append(
-                f"field vocabulary: '{field}' is written as a DISPLAY NAME in one "
-                f"place and an ID in another ({where}). Whichever consumer is "
-                f"right, the other half of the writes will silently miss."
+                (
+                    f"field vocabulary: '{field}' is written as a DISPLAY NAME in "
+                    f"one place and an ID in another ({where}). Whichever consumer "
+                    f"is right, the other half of the writes will silently miss.",
+                    sorted({f for f, _ in name_sites + id_sites}),
+                )
             )
         elif name_sites and field in id_reads:
             where = ", ".join(f"{f}:{ln}" for f, ln in name_sites)
+            readers = sorted(set(id_reads[field]))
             out.append(
-                f"field vocabulary: '{field}' is written as a DISPLAY NAME "
-                f"({where}) but read back as an id in "
-                f"{', '.join(sorted(set(id_reads[field])))}. The lookup "
-                f"cannot match what the writer stored."
+                (
+                    f"field vocabulary: '{field}' is written as a DISPLAY NAME "
+                    f"({where}) but read back as an id in "
+                    f"{', '.join(readers)}. The lookup "
+                    f"cannot match what the writer stored.",
+                    sorted({f for f, _ in name_sites} | set(readers)),
+                )
             )
     return out
 
@@ -1161,14 +1208,13 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
                 else "No effects, response, or architecture manifest — nothing to write"
             ),
             context_updates={
-                "batch_manifest": {
-                    "written": [],
-                    "missing": list(declared),
-                    "extra": [],
-                    "truncated": truncated,
-                    "salvaged": False,
-                    "deliberation_chars": 0,
-                },
+                "batch_manifest": batch_manifest(
+                    [],
+                    declared,
+                    truncated=truncated,
+                    salvaged=False,
+                    deliberation_chars=0,
+                ),
                 "files_changed": [],
                 "primary_code_file": "",
             },
@@ -1291,31 +1337,21 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
 
     # Preserve creation_order for downstream consumers.
     written = [f for f in declared if f in set(written)]
-    missing = [f for f in declared if f not in set(written)]
-
-    primary_code_file = next(
-        (
-            f
-            for f in written
-            if "." in f and not languages.is_data(f.rsplit(".", 1)[-1])
-        ),
-        "",
-    )
-
-    manifest = {
-        "written": written,
-        "missing": missing,
-        "extra": extra,
-        "truncated": truncated,
-        "salvaged": salvaged,
-        "deliberation_chars": deliberation_chars,
+    manifest = batch_manifest(
+        written,
+        declared,
+        extra=extra,
+        truncated=truncated,
+        salvaged=salvaged,
+        deliberation_chars=deliberation_chars,
         # Which rung of the fallback ladder this batch landed on, and after
         # how many generations. Serial fallback is only interpretable as a
         # model signal if the record says the cheap retries were TRIED and
         # declined — without this, rung 3 and "never had a rung" look alike.
-        "attempts": attempt,
-        "fallback_rung": rung,
-    }
+        attempts=attempt,
+        fallback_rung=rung,
+    )
+    missing = manifest["missing"]
     obs = (
         f"Batch slice: wrote {len(written)}/{len(declared)} declared files"
         + (f", {len(missing)} missing" if missing else "")
@@ -1346,7 +1382,7 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
         context_updates={
             "batch_manifest": manifest,
             "files_changed": written,
-            "primary_code_file": primary_code_file,
+            "primary_code_file": primary_code_file(written),
         },
     )
 
@@ -1396,9 +1432,30 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
 
     env_config = await _load_env_config(effects)
 
+    def _ext(path: str) -> str:
+        return path.rsplit(".", 1)[-1].lower() if "." in path else ""
+
+    # The cross-file gates' code inputs, read ONCE: the python files the env
+    # checks run on. Data-boundary (code addresses declared data paths
+    # exactly), transfer-shape (producer→consumer dict-key agreement — the
+    # seam class that decided the 2026-07-21 fair ablation), field vocabulary
+    # (one state field written as a display name and as an id), and the world
+    # graph check's question whether the code names an unreachable room.
+    code_sources: dict[str, str] = {}
+    for f in files:
+        ext = _ext(f)
+        if languages.is_data(ext) or ext not in env_config or not f.endswith(".py"):
+            continue
+        try:
+            fc = await effects.read_file(f)
+            if getattr(fc, "exists", False):
+                code_sources[f] = getattr(fc, "content", "") or ""
+        except Exception:  # noqa: BLE001 — unreadable → other gates report
+            continue
+
     code_by_ext: dict[str, list[str]] = {}
     for f in files:
-        ext = f.rsplit(".", 1)[-1].lower() if "." in f else ""
+        ext = _ext(f)
         if languages.is_data(ext):
             try:
                 fc = await effects.read_file(f)
@@ -1409,18 +1466,25 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
                 content = ""
                 logger.warning("Batch check: could not read %s: %s", f, e)
             ok, detail = _parse_data_file(ext, content) if content else (True, "empty")
-            check = {
-                "name": f"syntax: {f}",
-                "passed": ok,
-                "tier": "syntax",
-                "required": True,
-                "stdout": "",
-                "stderr": "" if ok else detail,
-            }
-            line = f"[{'PASS' if ok else 'FAIL'}] syntax: {f}"
-            if not ok:
-                line += f"\n  stderr: {detail}"
-            _record(f, [check], line)
+            checks = [
+                check_result(
+                    f"syntax: {f}", "", ok, tier="syntax", stderr="" if ok else detail
+                )
+            ]
+            # World graph: unreachable rooms, exits to nowhere, entities in
+            # no room (a world it cannot read yields nothing).
+            if ok and content:
+                for v in _graph_placement_violations({f: content}, code_sources):
+                    checks.append(
+                        check_result(
+                            f"graph_placement: {f}",
+                            "",
+                            False,
+                            tier="graph_placement",
+                            stderr=v,
+                        )
+                    )
+            _record(f, checks, "\n".join(check_line(c) for c in checks))
         elif ext in env_config:
             code_by_ext.setdefault(ext, []).append(f)
         else:
@@ -1434,26 +1498,18 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
                 f"[SKIP] {f} — {_UNCHECKED_NOTE}",
             )
 
-    # Deterministic cross-file gate inputs, read ONCE for both gates:
-    # data-boundary (code addresses declared data paths exactly) and
-    # transfer-shape (producer→consumer dict-key agreement — the seam class
-    # that decided the 2026-07-21 fair ablation). Boundary gate is inert
-    # without mission/data_shapes; transfer gate is inert with <2 code files.
+    # Boundary gate is inert without mission/data_shapes; transfer gate is
+    # inert with <2 code files.
     declared_data = _declared_data_paths(step_input.context.get("mission"))
-    code_sources: dict[str, str] = {}
-    for group in code_by_ext.values():
-        for f in group:
-            if not f.endswith(".py"):
-                continue
-            try:
-                fc = await effects.read_file(f)
-                if getattr(fc, "exists", False):
-                    code_sources[f] = getattr(fc, "content", "") or ""
-            except Exception:  # noqa: BLE001 — unreadable → other gates report
-                continue
     transfer_violations = (
         _transfer_shape_violations(code_sources) if len(code_sources) >= 2 else {}
     )
+    # A field-vocabulary finding is booked on every file it names: either
+    # side of the disagreement may be the one to change.
+    vocabulary_violations: dict[str, list[str]] = {}
+    for msg, named in _field_vocabulary_findings(code_sources):
+        for f in named:
+            vocabulary_violations.setdefault(f, []).append(msg)
 
     for ext, group in code_by_ext.items():
         sub_input = StepInput(
@@ -1475,37 +1531,39 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
             if declared_data and f in code_sources:
                 for v in _data_boundary_violations(code_sources[f], declared_data):
                     mine.append(
-                        {
-                            "name": f"data_boundary: {f}",
-                            "passed": False,
-                            "tier": "data_boundary",
-                            "required": True,
-                            "stdout": "",
-                            "stderr": v,
-                        }
+                        check_result(
+                            f"data_boundary: {f}",
+                            "",
+                            False,
+                            tier="data_boundary",
+                            stderr=v,
+                        )
                     )
             # Transfer-shape check: this file reads dict keys a cross-module
             # producer never returns (victory-never-registers class).
             for v in transfer_violations.get(f, []):
                 mine.append(
-                    {
-                        "name": f"transfer_shape: {f}",
-                        "passed": False,
-                        "tier": "transfer_shape",
-                        "required": True,
-                        "stdout": "",
-                        "stderr": v,
-                    }
+                    check_result(
+                        f"transfer_shape: {f}",
+                        "",
+                        False,
+                        tier="transfer_shape",
+                        stderr=v,
+                    )
                 )
-            file_output = "\n".join(
-                line
-                for c in mine
-                for line in (
-                    [f"[{'PASS' if c.get('passed') else 'FAIL'}] {c['name']}"]
-                    + ([f"  stderr: {c['stderr']}"] if c.get("stderr") else [])
+            # Field vocabulary: one state field written as a display name in
+            # one place and an id in another (or read back as an id).
+            for v in vocabulary_violations.get(f, []):
+                mine.append(
+                    check_result(
+                        f"field_vocabulary: {f}",
+                        "",
+                        False,
+                        tier="field_vocabulary",
+                        stderr=v,
+                    )
                 )
-            )
-            _record(f, mine, file_output)
+            _record(f, mine, "\n".join(check_line(c) for c in mine))
 
     all_passed = all(v["passed"] for v in per_file.values()) if per_file else True
     any_syntax_failed = any(

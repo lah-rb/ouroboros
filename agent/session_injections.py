@@ -32,7 +32,7 @@ Two functions — ``queue`` and ``consume`` — and a context key
 ## Context plumbing: ``session_injections`` is ambient
 
 ``session_injections`` is on the ambient-context whitelist in
-``agent.runtime._AMBIENT_CONTEXT_KEYS``. It flows through every step
+``agent.models.AMBIENT_CONTEXT_KEYS``. It flows through every step
 of a flow execution automatically — flows must NOT declare it in
 ``context.required`` / ``context.optional`` or ``publishes``, and step
 authors do not need to think about carrying it forward. The runtime

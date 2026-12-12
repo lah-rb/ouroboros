@@ -574,8 +574,8 @@ file_ops: #FlowDefinition & {
 		// Escalation layer v1: the self-correct reflex is no longer a
 		// hardcoded whole-file rewrite (2×102s regenerations chasing an
 		// unappeasable check on astropy). The failure hands to the shared
-		// escalate flow — a bounded read/run/write REACT loop whose writes
-		// ride the guarded path — and rejoins here:
+		// escalate flow — a bounded read-only read/run/propose loop — and
+		// rejoins here:
 		//   resolved → lookup_env (re-validate; NOT straight to run_checks —
 		//              it re-selects the validator by file type, the data-file
 		//              missing-context crash of old)
@@ -583,7 +583,7 @@ file_ops: #FlowDefinition & {
 		//              escalation; never a dead end)
 		self_correct: #StepDefinition & {
 			action:      "flow"
-			description: "Validation failed — escalate (bounded read/run/write recovery)"
+			description: "Validation failed — escalate (bounded read/run/propose recovery)"
 			flow:        "escalate"
 			context: required: ["validation_output"]
 			input_map: {
@@ -599,7 +599,6 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "check_diagnose_budget"},
 				]
 			}
-			publishes: ["files_changed"]
 		}
 
 		// ══════════════════════════════════════════════════════════

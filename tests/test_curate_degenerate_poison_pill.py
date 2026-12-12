@@ -17,7 +17,7 @@ import pytest
 
 from agent.actions import curation_actions as C
 from agent.actions.curation_actions import action_curate_drain_batch
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 

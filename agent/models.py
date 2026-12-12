@@ -125,15 +125,8 @@ class RuleCondition(BaseModel):
 
 class ResolverDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    type: str
+    type: Literal["rule"]
     rules: list[RuleCondition] = Field(default_factory=list)
-    prompt: str | None = None
-    options: dict[str, Any] | None = None
-    options_from: str | None = None
-    include_step_output: bool = False
-    default_transition: str | None = None
-    publish_selection: str | None = None
-    mode: str = "route"
 
 
 class ContextRequirements(BaseModel):
@@ -214,9 +207,6 @@ class MenuOption(BaseModel):
     key: str
     description: str
     arg: OptionArg | None = None
-    target: str | None = None
-    terminal: bool = False
-    status: str | None = None
 
 
 class OptionSource(BaseModel):
@@ -232,7 +222,6 @@ class OptionSource(BaseModel):
     source: str
     projection: str | None = None
     context_key: str | None = None
-    description_from: str | None = None
 
 
 class MenuResponseContract(BaseModel):
@@ -241,7 +230,6 @@ class MenuResponseContract(BaseModel):
     model_config = ConfigDict(extra="forbid")
     options_from: OptionSource | None = None
     options: dict[str, MenuOption] | None = None
-    stock: list[MenuOption] = Field(default_factory=list)
     publish_selection: str | None = None
 
 
@@ -383,7 +371,6 @@ class StepDefinition(BaseModel):
     description: str = ""
     context: ContextRequirements = Field(default_factory=ContextRequirements)
     params: dict[str, Any] = Field(default_factory=dict)
-    param_schema: dict[str, Any] = Field(default_factory=dict)
     prompt_template: PromptTemplateRef | None = None
     # Context keys a prompt_template sizes to the serving window before
     # rendering: "tail" (whole beside the prompt, else the most recent
@@ -394,7 +381,6 @@ class StepDefinition(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
     resolver: ResolverDefinition | None = None
     publishes: list[str] = Field(default_factory=list)
-    effects: list[Any] = Field(default_factory=list)
     terminal: bool = False
     status: str | None = None
     tail_call: dict[str, Any] | None = None
@@ -430,12 +416,6 @@ class FlowDefaults(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
-class OverflowConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    strategy: str = "split"
-    fallback: str = "reorganize"
-
-
 class FlowDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     flow: str
@@ -448,7 +428,6 @@ class FlowDefinition(BaseModel):
     defaults: FlowDefaults = Field(default_factory=FlowDefaults)
     steps: dict[str, StepDefinition]
     entry: str
-    overflow: OverflowConfig = Field(default_factory=OverflowConfig)
 
     @model_validator(mode="after")
     def entry_step_exists(self) -> "FlowDefinition":

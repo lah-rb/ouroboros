@@ -16,8 +16,8 @@ import pytest
 
 from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import action_curate_drain_batch
-from agent.actions.scholarly_actions import read_databank
-from agent.actions.translation_actions import foreign_label_problem
+from agent.databank import read_databank
+from agent.language import foreign_label_problem
 from agent.effects.mock import MockEffects
 from tests.test_curate_drain import _bank_files, _clear_state, _rec, _si
 

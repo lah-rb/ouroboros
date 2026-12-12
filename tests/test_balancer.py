@@ -957,7 +957,7 @@ def test_intake_is_open_unless_every_pdf_lane_is_shut(tmp_path):
 
 @pytest.mark.asyncio
 async def test_measure_queues_counts_papers_owing_missed_windows():
-    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+    from agent.databank import EXTRACTION_OWNED_FIELDS
     from agent.effects.mock import MockEffects
 
     def rec(key, outcomes):
@@ -990,7 +990,7 @@ async def test_a_patch_is_sized_by_the_chunks_its_bank_still_owes(tmp_path):
     """An OCR-loop re-bank wrote no dirty_chars, and 10 % of the source undercounted a 94-chunk patch: the
     queue reads the re-bank's own PLAN and counts the chunks with no English banked yet.
     """
-    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+    from agent.databank import EXTRACTION_OWNED_FIELDS
     from agent.effects.mock import MockEffects
 
     chunks = ["a" * 100, "b" * 300, "c" * 600]

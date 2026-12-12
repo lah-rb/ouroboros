@@ -23,7 +23,7 @@ from agent.actions.research_plan_actions import (
     action_harvest_research_findings,
     action_parse_and_store_research_plan,
 )
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
@@ -40,7 +40,7 @@ from tests.conftest import papers_bank as _bank
 def _mission(aspects=None):
     return MissionState(
         objective="HEA research abstract",
-        config=MissionConfig(working_directory="/tmp/x", flow_set="scraper"),
+        config=MissionConfig(working_directory="/tmp/x", flow_set="scraper_v3"),
         research_plan=(
             ResearchPlanState(abstract="a", aspects=aspects) if aspects else None
         ),

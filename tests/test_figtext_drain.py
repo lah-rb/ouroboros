@@ -162,11 +162,7 @@ async def test_writers_enforce_field_ownership():
     vanished on read; the drain re-described one paper forever)."""
     import json
 
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-        read_databank,
-    )
+    from agent.databank import append_extraction_records, append_records, read_databank
 
     merged = {
         "paper_key": "p1",
@@ -244,7 +240,7 @@ async def test_fig_review_partial_report_books_progress_not_status():
     out = await action_fig_review_batch(si)
     assert out.result["partial"] == 1 and out.result["done"] == 0
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.actions.curation_actions import _fig_pending
 
     bank = await read_databank(fx)
@@ -291,7 +287,7 @@ def _tool_fx(reports: dict, figure_count: int = 4):
 
 async def _round(fx, keys):
     from agent.actions.curation_actions import action_fig_review_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     out = await action_fig_review_batch(
         _si(fx, inputs={"paper_keys": keys, "working_directory": "/tmp/x"})

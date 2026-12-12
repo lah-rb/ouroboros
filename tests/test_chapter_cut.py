@@ -198,7 +198,7 @@ def test_recut_restores_kept_text_the_old_reduction_deleted(tmp_path):
     """A document cut before 270818c: its live text lost a kept unit to a
     reference span. `recut` rebuilds it from the saved original and the record's
     own decisions, keeps the damaged copy, and re-arms a DENIED review."""
-    from agent.actions.scholarly_actions import _JSONL_INDEX, read_databank
+    from agent.databank import _JSONL_INDEX, read_databank
     from agent.effects.local import LocalEffects
 
     filler = "Measured band gap of CIGS6 is 1.62 eV under these conditions. " * 300
@@ -254,7 +254,7 @@ def test_recut_restores_kept_text_the_old_reduction_deleted(tmp_path):
 
 def test_rearm_refuses_a_packed_paper(tmp_path):
     from agent.actions import curation_actions as ca
-    from agent.actions.scholarly_actions import _JSONL_INDEX
+    from agent.databank import _JSONL_INDEX
     from agent.effects.local import LocalEffects
 
     _JSONL_INDEX.clear()
@@ -587,7 +587,7 @@ def test_a_cut_without_a_seat_mark_writes_no_papers_row(tmp_path):
 
 def test_recut_never_undoes_an_ocr_loop_repair_of_the_live_copy(tmp_path):
     """The OCR-loop stage repairs the live copy only: a recut from the original would revert it."""
-    from agent.actions.scholarly_actions import _JSONL_INDEX
+    from agent.databank import _JSONL_INDEX
 
     md = _doc(repeat=900)
     db = _workspace(tmp_path, md)

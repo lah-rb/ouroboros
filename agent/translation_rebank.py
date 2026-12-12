@@ -57,8 +57,8 @@ from agent.actions.translation_actions import (
     chunk_markdown,
     strip_table_decoration,
 )
+from agent.ocr_loops import PAGE_SEP
 
-PAGE_SEP = "\n\n---\n\n"
 BLOCK_SEP = "\n\n"
 SEP_BLOCK = "---"
 # A run maps at most this many source pages onto at most this many English
@@ -295,10 +295,6 @@ class _Pages:
         return s, e
 
 
-def page_texts(md: str) -> list[str]:
-    return md.split(PAGE_SEP)
-
-
 def plan_rebank(
     old_src: str,
     new_src: str,
@@ -405,7 +401,7 @@ def labels_only(src: str, en: str, *, in_references: bool = False) -> str:
     still carries table labels in another language -- the translate prompt
     had asked to translate prose and to keep tables' structure, and some
     translations left the cell words as they were."""
-    from agent.actions.translation_actions import foreign_label_problem
+    from agent.language import foreign_label_problem
 
     return foreign_label_problem(
         en, min_distinct=UNIT_LABEL_MIN_DISTINCT, min_hits=UNIT_LABEL_MIN_HITS

@@ -17,7 +17,7 @@ def _configs(tmp_path):
     (boss / "boss-s.yaml").write_text(
         "provider: claude_cli\nmodel: claude-sonnet-9\nclaude_bin: /nowhere/claude\n"
     )
-    (boss / "boss-s-reader.yaml").write_text("extends: boss-s\neffort: low\n")
+    (boss / "boss-s-reader.yaml").write_text("extends: boss-s\ndefault_effort: 10\n")
     (boss / "boss-local.yaml").write_text(
         "provider: openai_compat\nmodel: x\nbase_url: http://h\n"
     )
@@ -26,7 +26,7 @@ def _configs(tmp_path):
 
 def test_an_entry_is_read_through_its_extends_chain(tmp_path):
     e = ce.boss_entry("boss-s-reader", _configs(tmp_path))
-    assert e["model"] == "claude-sonnet-9" and e["effort"] == "low"
+    assert e["model"] == "claude-sonnet-9" and e["default_effort"] == 10
     with pytest.raises(ValueError):
         ce.boss_entry("boss-missing", str(tmp_path))
     with pytest.raises(ValueError):

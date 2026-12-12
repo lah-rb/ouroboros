@@ -117,7 +117,7 @@ async def test_verdict_routes_lingual_vs_english(monkeypatch, tmp_path):
         effects=fx,
     )
     await action_extract_pdf_batch(si)
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank_after = await read_databank(fx)
     assert bank_after["ru_paper"]["extraction_status"] == "extract_lingual"
@@ -243,31 +243,11 @@ def test_translation_selection_claims_and_attempt_cap():
         _TRANSLATE_CLAIMS.clear()
 
 
-# ── book segments (oversize interleave) ───────────────────────────────
+# ── page segments ─────────────────────────────────────────────────────
 
 
-def test_book_selection_and_aggregation():
-    from agent.actions.extraction_actions import (
-        _OCR_CLAIMS,
-        aggregate_book_parts,
-        select_book,
-    )
-
-    bank = {
-        "b1": {
-            "extraction_status": "extract_oversize",
-            "pdf_path": "pdfs/b1.pdf",
-        },
-        "b2": {"extraction_status": "extract_oversize"},  # no pdf -> skip
-        "p1": {"extraction_status": "extracted", "pdf_path": "x"},
-    }
-    _OCR_CLAIMS.clear()
-    try:
-        assert select_book(bank) == "b1"
-        _OCR_CLAIMS.add("b1")
-        assert select_book(bank) is None
-    finally:
-        _OCR_CLAIMS.clear()
+def test_segment_parts_aggregate_weighted_by_verified_pages():
+    from agent.actions.extraction_actions import aggregate_book_parts
 
     agg = aggregate_book_parts(
         [
@@ -291,105 +271,6 @@ def test_book_selection_and_aggregation():
     assert agg["numeric_match_rate"] == 0.8  # (0.9*30 + 0.5*10) / 40
     assert agg["span_pass_rate"] == 0.7
     assert agg["max_repeat_words"] == 300
-
-
-@pytest.mark.asyncio
-async def test_book_segment_round_progress_and_assembly(monkeypatch, tmp_path):
-    """Two-segment book: round 1 records progress, round 2 assembles the
-    parts, applies the verdict, and cleans up."""
-    import json as _json
-
-    import agent.actions.extraction_actions as ea  # noqa: F401
-    from agent.actions.extraction_actions import (
-        _OCR_CLAIMS,
-        action_ocr_drain_batch,
-    )
-    from agent.effects.mock import MockEffects
-    from agent.effects.protocol import CommandResult
-
-    monkeypatch.setenv("OUROBOROS_BOOK_PAGES", "2")
-    monkeypatch.setenv("OUROBOROS_OCR_DRAIN_PDFS", "4")
-    wd = tmp_path
-    (wd / "databank" / "markdown").mkdir(parents=True)
-    (wd / "pdfs").mkdir()
-    (wd / "pdfs" / "book.pdf").write_bytes(b"%PDF-fake")
-
-    bank_line = _json.dumps(
-        {
-            "paper_key": "book1",
-            "access_status": "oa_pdf",
-            "pdf_path": "pdfs/book.pdf",
-            "extraction_status": "extract_oversize",
-        }
-    )
-
-    calls = {"n": 0}
-
-    class _BookEffects(MockEffects):
-        async def run_command(self, command, working_dir=None, timeout=30):
-            calls["n"] += 1
-            i = calls["n"]
-            a, b = (0, 2) if i == 1 else (2, 4)
-            part = wd / "databank" / "markdown" / f"book1.part_{a:04d}.md"
-            part.write_text(f"Segment {a}-{b} text with 532 nm data.")
-            rep = {
-                "paper_key": "book1",
-                "md_path": f"markdown/book1.part_{a:04d}.md",
-                "page_range": [a, b],
-                "total_pages": 4,
-                "verified_pages": 2,
-                "unverified_pages": 0,
-                "numeric_match_rate": 0.95,
-                "span_pass_rate": 0.9,
-                "max_repeat_words": 5,
-                "figures_kept": 1,
-                "error": "",
-            }
-            return CommandResult(
-                return_code=0,
-                stdout=_json.dumps(rep),
-                stderr="",
-                command=" ".join(command),
-            )
-
-    fx = _BookEffects(files={"databank/papers.jsonl": bank_line})
-    # MockEffects stores databank in its in-memory files; the assembly path
-    # reads/writes REAL files under working_dir — bridge the extraction
-    # sidecar through the mock while parts live on disk.
-    si_inputs = {"working_directory": str(wd)}
-    from agent.models import FlowMeta, StepInput
-
-    def si():
-        return StepInput(
-            context={},
-            params={},
-            inputs=dict(si_inputs),
-            meta=FlowMeta(flow_name="ocr_drain", step_id="drain"),
-            effects=fx,
-        )
-
-    _OCR_CLAIMS.clear()
-    try:
-        out1 = await action_ocr_drain_batch(si())
-        assert out1.result["book"]["done_pages"] == 2
-        assert out1.result["work_units"] == 2, "a round books the PAGES it moved"
-        out2 = await action_ocr_drain_batch(si())
-        assert out2.result["book"]["assembled"] is True
-        assert out2.result["work_units"] == 2, "the final segment too"
-        assert out2.result["book"]["status"] == "extracted"
-        # Assembled markdown exists; part files cleaned up.
-        assert (wd / "databank" / "markdown" / "book1.md").is_file()
-        assert not list((wd / "databank" / "markdown").glob("*.part_*"))
-        # Booked into the sidecar with the standard fields.
-        ext = [
-            _json.loads(l)
-            for l in fx._files["databank/extraction.jsonl"].strip().splitlines()
-        ]
-        final = [r for r in ext if r.get("extraction_status") == "extracted"][-1]
-        assert final["extraction_quality"]["pages"] == 4
-        assert final["book_progress"] is None
-    finally:
-        _OCR_CLAIMS.clear()
 
 
 @pytest.mark.asyncio
@@ -468,7 +349,7 @@ async def test_translate_drain_partial_progress_two_rounds(monkeypatch):
     """
     import json
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.actions.translation_actions import (
         _TRANSLATE_CLAIMS,
         _parts_path,
@@ -641,7 +522,7 @@ async def test_translate_chunk_img_mismatch_is_repaired_without_a_retry(monkeypa
     _TRANSLATE_CLAIMS.clear()
     out = await action_translate_drain_batch(si)
     assert out.result["status"] == "translated", out.result
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["p1"]["translated"] is True
@@ -1211,7 +1092,7 @@ async def test_a_clean_spanish_batch_extraction_routes_to_lingual(tmp_path):
     import os as _os
 
     from agent.actions.extraction_actions import action_extract_pdf_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
     from agent.effects.protocol import CommandResult
     from agent.models import FlowMeta, StepInput
@@ -1277,7 +1158,7 @@ async def test_translation_success_sends_an_original_language_pack_back_for_repa
     cannot carry."""
     import json
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.actions.translation_actions import _book_pack_state_after_translation
     from agent.effects.mock import MockEffects
 
@@ -1301,7 +1182,7 @@ async def test_translation_failure_on_an_accepted_paper_books_pack_failed():
     original-language pack already cut must not stay `packed`."""
     import json
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.actions.translation_actions import _book_pack_state_after_translation
     from agent.effects.mock import MockEffects
 
@@ -1395,7 +1276,7 @@ async def test_a_verified_english_pack_stands_through_any_translation_outcome():
     translation -- success or failure -- says nothing about that pack."""
     import json
 
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.actions.translation_actions import _book_pack_state_after_translation
     from agent.effects.mock import MockEffects
 

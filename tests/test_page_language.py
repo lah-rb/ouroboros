@@ -20,7 +20,7 @@ from agent.actions.extraction_actions import (
     action_extract_pdf_batch,
     page_judged_language,
 )
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput

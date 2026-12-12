@@ -121,9 +121,9 @@ def compiled_flow(name: str) -> dict:
     """One flow's RAW compiled dict — what the compiler actually emitted.
 
     Deliberately NOT ``load_compiled_flow``. Validation is not a no-op: it
-    DEFAULTS every optional field, so a step dict goes from 9 keys raw to
-    17 validated (gaining flow, input_map, param_schema, pre_compute,
-    prompt_template, status, tail_call, turn). Any test asserting on the
+    DEFAULTS every optional field, so a step dict goes from 8 keys raw to
+    18 validated (gaining branches, fit, flow, input_map, max_parallel,
+    pre_compute, prompt_template, status, tail_call, turn). Any test asserting on the
     compiler's output — key presence, key sets, ``"tail_call" not in step``,
     rule ordering — must see the raw form, or it silently starts testing
     the model layer's defaults instead of the compiler.

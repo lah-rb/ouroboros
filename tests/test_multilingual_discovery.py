@@ -28,7 +28,7 @@ def _mission(langs):
         objective="corpus",
         status="active",
         config=MissionConfig(
-            working_directory="/tmp/x", flow_set="scraper", corpus_languages=langs
+            working_directory="/tmp/x", flow_set="scraper_v3", corpus_languages=langs
         ),
     )
 
@@ -136,7 +136,7 @@ def _search_steps():
 
 def test_every_discover_search_step_is_found():
     names = {name for name, _ in _search_steps()}
-    assert {"discover_round", "discover_v2", "discover_work"} <= names
+    assert {"discover_round"} <= names
 
 
 @pytest.mark.parametrize("flow,step", _search_steps())

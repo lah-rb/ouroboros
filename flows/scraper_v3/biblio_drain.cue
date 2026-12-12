@@ -1,5 +1,5 @@
 // biblio_drain.cue — quality-mindful corpus expansion from ACCEPTED
-// papers' bibliographies (v2 lane; network resource, zero muse seats).
+// papers' bibliographies (a worker-pool lane; network resource, zero muse seats).
 //
 // WHY. A citation from a paper the curator accepted is a stronger
 // relevance signal than any search ranking, and the extracted markdown

@@ -32,7 +32,7 @@ def _si(effects, context=None, params=None) -> StepInput:
     return StepInput(
         context=context or {},
         params=params or {},
-        meta=FlowMeta(flow_name="discover_v2", step_id="x"),
+        meta=FlowMeta(flow_name="discover_round", step_id="x"),
         effects=effects,
     )
 

@@ -9,9 +9,7 @@ consumers is a clean DAG.
 
 Like ``agent/languages.py``, this module is a LEAF: it imports only the stdlib and
 NOTHING from ``agent`` or ``tree_sitter*``. The graph/PageRank machinery and the
-parsers stay in ``repomap.py``; only the static data shapes live here. ``repomap``
-re-exports every name below, so ``from agent.repomap import SymbolDef`` (etc.) keeps
-working unchanged — the same class object, imported once.
+parsers stay in ``repomap.py``; only the static data shapes live here.
 """
 
 from __future__ import annotations
@@ -19,6 +17,54 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Literal
+
+# Names never counted as a cross-file reference (builtins, typing names,
+# self/cls). Both reference walks (repomap's tree-sitter walk and jedi) apply
+# keep_reference, so they differ only by scoping, not by a skip-list.
+REFERENCE_SKIP_NAMES: frozenset[str] = frozenset(
+    {
+        "self",
+        "cls",
+        "None",
+        "True",
+        "False",
+        "print",
+        "len",
+        "range",
+        "str",
+        "int",
+        "float",
+        "bool",
+        "list",
+        "dict",
+        "set",
+        "tuple",
+        "type",
+        "isinstance",
+        "issubclass",
+        "super",
+        "property",
+        "staticmethod",
+        "classmethod",
+        "abstractmethod",
+        "dataclass",
+        "field",
+        "Any",
+        "Optional",
+        "Union",
+        "Literal",
+        "Protocol",
+        "TypeVar",
+    }
+)
+
+
+def keep_reference(name: str) -> bool:
+    """A referenced name both walks count: not skipped, longer than one
+    character, not private or dunder."""
+    return (
+        name not in REFERENCE_SKIP_NAMES and len(name) > 1 and not name.startswith("_")
+    )
 
 
 @dataclass

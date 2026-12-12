@@ -19,44 +19,30 @@ import logging
 import os
 import sys
 
+from agent.cli_common import resolve_working_dir
 from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import (
     Event,
-    MissionConfig,
     MissionState,
     NoteRecord,
 )
 
 
-def _resolve_working_dir(raw: str | None) -> str:
-    """Absolute working directory from a CLI flag or YAML value, `~` and all.
+def _load_mission_or_exit(args: argparse.Namespace, hint: str = ""):
+    """Open the mission at --working-dir (or cwd); exit 1 when none exists,
+    printing ``hint`` under the message when given.
 
-    `~` is expanded HERE because os.path.realpath does not do it, and a
-    mission YAML is the one place the tilde reaches Python unexpanded — an
-    interactive shell expands `--working-dir ~/corpora/x` before argv, but
-    a quoted `working_dir: "~/corpora/x"` in YAML arrives literally and
-    would resolve to a directory named `~` under the repo.
-
-    That tilde is the point: it is what lets a COMMITTED mission file name
-    a corpus without naming a machine. The alternative is the absolute path
-    that shipped `/Users/lah-rb/corpora/ouroboros-spectra` to a Linux box
-    and cost 99 papers (see manager._rebind_working_directory).
+    The shared front door for `start` and every mission-management
+    subcommand.
     """
-    return os.path.realpath(os.path.expanduser(raw or os.getcwd()))
-
-
-def _load_mission_or_exit(args: argparse.Namespace):
-    """Open the mission at --working-dir (or cwd); exit 1 when none exists.
-
-    The shared front door for every mission-management subcommand —
-    previously seven near-identical open blocks.
-    """
-    working_dir = _resolve_working_dir(args.working_dir)
+    working_dir = resolve_working_dir(args.working_dir)
     pm = PersistenceManager(working_dir)
     mission = pm.load_mission()
     if mission is None:
         print("No active mission found.")
         print(f"  (looked in {pm.agent_dir}/)")
+        if hint:
+            print(f"  {hint}")
         sys.exit(1)
     return pm, mission
 
@@ -105,55 +91,32 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
                 sys.exit(1)
 
     # ── Resolve parameters (CLI flags override YAML) ──────────
-    objective = args.objective or (yaml_config.objective if yaml_config else None)
+    from agent.flow_sets import FLOW_SETS
+    from agent.mission_config import merge_create_flags, mission_config_for
+
+    merged = merge_create_flags(yaml_config, vars(args))
+    objective = merged.objective
     if not objective:
         print("Error: --objective is required (via CLI flag or YAML config)")
         sys.exit(1)
 
-    working_dir_raw = (
-        args.working_dir
-        or (yaml_config.working_dir if yaml_config else None)
-        or os.getcwd()
-    )
-    working_dir = _resolve_working_dir(working_dir_raw)
-
+    working_dir = resolve_working_dir(merged.working_dir)
     if not os.path.isdir(working_dir):
         print(f"Error: Working directory does not exist: {working_dir}")
         sys.exit(1)
 
-    effects_profile = (
-        args.effects_profile
-        or (yaml_config.effects_profile if yaml_config else None)
-        or "local"
-    )
-
-    llmvp_endpoint = (
-        args.llmvp_endpoint
-        or (yaml_config.llmvp_endpoint if yaml_config else None)
-        or "http://localhost:8008/graphql"
-    )
-
-    # Precedence: OURO_FLOW_SET env (hard override) > CLI flag > YAML > "auto".
-    # "auto" (the full-local default) routes in-graph via the `classify` flow
-    # (LLM picks flow_set + profile); any concrete value SKIPS routing — the
-    # override path for human/API-managed runs.
-    flow_set = (
-        os.environ.get("OURO_FLOW_SET")
-        or getattr(args, "flow_set", None)
-        or (yaml_config.flow_set if yaml_config else None)
-        or "auto"
-    )
-    from agent.flow_sets import FLOW_SETS
-
+    # Flow set: OURO_FLOW_SET env (hard override) > --flow-set > YAML >
+    # default. "auto" routes in-graph via the `classify` flow (LLM picks
+    # flow_set + profile); any concrete value SKIPS routing — the override
+    # path for human/API-managed runs.
+    flow_set = merged.flow_set
     if flow_set not in FLOW_SETS:
         print(f"Error: unknown flow set '{flow_set}' — known: {sorted(FLOW_SETS)}")
         sys.exit(1)
 
-    principles = (
-        args.principles or (yaml_config.principles if yaml_config else None) or []
-    )
-
-    tasks_list = args.tasks or (yaml_config.tasks if yaml_config else None) or []
+    principles = list(merged.principles)
+    tasks_list = list(merged.tasks)
+    effects_profile = merged.effects_profile
 
     # ── Create the mission ────────────────────────────────────
     pm = PersistenceManager(working_dir)
@@ -165,51 +128,7 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
 
     pm.init_agent_dir()
 
-    structural_mode = (
-        getattr(args, "structural_mode", None)
-        or (yaml_config.structural_mode if yaml_config else None)
-        or "parallel"
-    )
-
-    top_phase = (
-        getattr(args, "top_phase", None)
-        or (yaml_config.top_phase if yaml_config else None)
-        or "quality"
-    )
-
-    config = MissionConfig(
-        working_directory=working_dir,
-        # `mission create` builds projects: greenfield by definition. The
-        # ingest/adoption path stamps "ingest" via its own flow; legacy
-        # missions carry "" and keep the old inference behavior.
-        origin=("ingest" if flow_set == "ingest_workspace" else "greenfield"),
-        top_phase=top_phase,
-        effects_profile=effects_profile,
-        llmvp_endpoint=llmvp_endpoint,
-        flow_set=flow_set,
-        structural_mode=structural_mode,
-        deep_research=(yaml_config.deep_research if yaml_config else False),
-        run_until=(yaml_config.run_until if yaml_config else "cycle_budget"),
-        max_cycles=(yaml_config.max_cycles if yaml_config else None),
-        max_wall_clock_s=(yaml_config.max_wall_clock if yaml_config else None),
-        corpus_target=(yaml_config.corpus_target if yaml_config else 0),
-        polish_max_entries=(yaml_config.polish_max_entries if yaml_config else 1),
-        # Per-domain routing and the synth knobs come from YAML only. Until
-        # 2026-09-11 llmvp_domains was declared on both config models but
-        # never copied here, so a remote lane could only be configured by
-        # editing mission.json after the fact (dev/set_ocr_domain.py).
-        llmvp_domains=dict(yaml_config.llmvp_domains) if yaml_config else {},
-        fleet=dict(yaml_config.fleet) if yaml_config else {},
-        synth=dict(yaml_config.synth) if yaml_config else {},
-        history=(
-            getattr(args, "history", None)
-            or (yaml_config.history if yaml_config else None)
-            or "full"
-        ),
-        history_snapshot_excludes=(
-            list(yaml_config.history_snapshot_excludes) if yaml_config else []
-        ),
-    )
+    config = mission_config_for(merged, working_dir)
 
     mission = MissionState(objective=objective, principles=principles, config=config)
 
@@ -229,13 +148,15 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
     # CHARTERS + MILESTONES (2026-10-10): the YAML names a charter file; it is
     # validated and activated in the workspace, where the curator reads it and
     # the controller turns its milestones into the mission's goals.
-    charters_rel = yaml_config.charters if yaml_config else ""
+    charters_rel = merged.charters
     if charters_rel:
         from pathlib import Path
 
         from agent.actions.charters import CHARTERS_PATH, parse_charter_text
 
-        src = Path(__file__).resolve().parent / charters_rel
+        from agent.paths import repo_root
+
+        src = Path(repo_root()) / charters_rel
         text = src.read_text(encoding="utf-8")
         cs = parse_charter_text(text)  # an invalid file stops the create here
         dst = Path(working_dir) / CHARTERS_PATH
@@ -558,28 +479,11 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
         # Phase stacking: a completed mission reopens when its ceiling has
         # been RAISED above the phase it completed at (set-top-phase, or an
         # edited config). Equal-or-below keeps the terminal state.
-        from agent.flow_sets import PHASE_RANKS
+        from agent.flow_sets import reopen_for_raised_ceiling
 
-        top = str(getattr(mission.config, "top_phase", "") or "quality")
-        done_at = str(getattr(mission, "completed_at_phase", "") or "quality")
-        if PHASE_RANKS.get(top, 0) > PHASE_RANKS.get(done_at, 0):
-            mission.status = "active"
-            # Seed the flags this mission ALREADY earned. Completing at a phase
-            # means every rule at or below its rank was satisfied; without this
-            # the reopen re-verifies each tier below the new ceiling from
-            # scratch, which is the opposite of what stacking promises.
-            from agent.flow_sets import flags_satisfied_at, get_flow_set
-
-            _spec = get_flow_set(
-                str(getattr(mission.config, "flow_set", "") or "code_core")
-            ).phases
-            _seeded = [
-                f
-                for f in flags_satisfied_at(done_at, _spec)
-                if not getattr(mission, f, False)
-            ]
-            for _flag in _seeded:
-                setattr(mission, _flag, True)
+        reopened = reopen_for_raised_ceiling(mission)
+        if reopened:
+            done_at, top, seeded = reopened
             pm.save_mission(mission)
             event = Event(
                 type="resume",
@@ -592,9 +496,11 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
             )
             pm.push_event(event)
             print(f"▶  Mission reopened: ceiling {done_at} -> {top}.")
-            if _seeded:
-                print(f"   Already earned at '{done_at}': {', '.join(_seeded)}")
+            if seeded:
+                print(f"   Already earned at '{done_at}': {', '.join(seeded)}")
         else:
+            done_at = str(mission.completed_at_phase or "quality")
+            top = str(mission.config.top_phase or "quality")
             print(
                 f"Mission completed at top_phase '{done_at}' and the ceiling "
                 f"is not higher ('{top}'). Raise it first: "
@@ -767,51 +673,12 @@ def cmd_mission_history(args: argparse.Namespace) -> None:
     cmd_history(args)
 
 
-def cmd_lint(args: argparse.Namespace) -> None:
-    """Run flow contract validation."""
-    from agent.blueprint.analyzer import analyze
-    from agent.blueprint.lint import lint_flows
-
-    try:
-        ir = analyze()
-    except Exception as e:
-        print(f"Error analyzing flows: {e}")
-        sys.exit(1)
-
-    results = lint_flows(ir, verbose=args.verbose)
-
-    # Filter by flow if specified
-    if args.flow:
-        results = [r for r in results if r.flow == args.flow]
-
-    for r in results:
-        print(str(r))
-
-    errors = [r for r in results if r.level == "ERROR"]
-    warnings = [r for r in results if r.level == "WARNING"]
-    infos = [r for r in results if r.level == "INFO"]
-
-    print(f"\n{len(errors)} errors, {len(warnings)} warnings", end="")
-    if args.verbose:
-        print(f", {len(infos)} info")
-    else:
-        print()
-
-    if errors:
-        sys.exit(1)
-
-
 def cmd_start(args: argparse.Namespace) -> None:
     """Start the agent on an active mission."""
-    working_dir = _resolve_working_dir(args.working_dir)
-    pm = PersistenceManager(working_dir)
-
-    mission = pm.load_mission()
-    if mission is None:
-        print("No active mission found.")
-        print(f"  (looked in {pm.agent_dir}/)")
-        print("  Use 'ouroboros.py mission create' first.")
-        sys.exit(1)
+    pm, mission = _load_mission_or_exit(
+        args, hint="Use 'ouroboros.py mission create' first."
+    )
+    working_dir = pm.working_directory
 
     if mission.status not in ("active", "paused"):
         print(f"Mission is '{mission.status}'. Cannot start.")
@@ -837,41 +704,17 @@ def cmd_start(args: argparse.Namespace) -> None:
     # started with. Recording the SHA here makes "were the fixes actually
     # in that run?" answerable from the log instead of from memory (the
     # 2026-07-16 bossgame A/B ran 32h on pre-fix code, undetected).
-    agent_sha = ""
-    try:
-        import subprocess as _sp
+    from agent.paths import code_stamp
 
-        repo = os.path.dirname(os.path.abspath(__file__))
-        sha = _sp.run(
-            ["git", "-C", repo, "rev-parse", "--short", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        ).stdout.strip()
-        agent_sha = sha
-        dirty = bool(
-            _sp.run(
-                ["git", "-C", repo, "status", "--porcelain"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            ).stdout.strip()
-        )
-        if sha:
-            print(f"   Agent code: {sha}{' (dirty)' if dirty else ''}")
-    except Exception:
-        pass
+    agent_sha, dirty = code_stamp()
+    if agent_sha and dirty is not None:
+        print(f"   Agent code: {agent_sha}{' (dirty)' if dirty else ''}")
     print()
 
     # History recording mode: OURO_HISTORY env > --history > mission config
-    # > "full". The retired --trace-* flags are accepted and do nothing.
+    # > "full".
     from agent.mission_config import resolve_history_mode
 
-    if getattr(args, "trace_thinking", False) or getattr(args, "trace_prompts", False):
-        print(
-            "   note: --trace-thinking/--trace-prompts are retired — recording "
-            "is on by default; use --history metrics|off to reduce it"
-        )
     try:
         history_mode = resolve_history_mode(
             getattr(args, "history", None), getattr(mission.config, "history", None)
@@ -914,10 +757,6 @@ def cmd_start(args: argparse.Namespace) -> None:
         print("  Another process is running this mission. Pause it first.")
         sys.exit(1)
 
-    # Resolve flows directory
-    flows_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flows")
-    prompts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
-
     # Termination policy: CLI flags beat mission config beats defaults.
     from agent.mission_config import resolve_run_policy
 
@@ -936,22 +775,13 @@ def cmd_start(args: argparse.Namespace) -> None:
     print(f"   Run: {policy}")
 
     # Run the agent loop on the shared isolated harness (dedicated thread +
-    # event loop + drain; see agent/mission_runner.py).
-    from agent.mission_runner import run_mission_isolated
+    # event loop + drain; see agent/mission_runner.py), replaying the inputs
+    # a budget park left (take_pending_return).
+    from agent.mission_runner import run_mission_isolated, take_pending_return
 
-    # Resumable-park replay (epoch v2.0): a budget park lands at the
-    # work→entry boundary BEFORE the entry flow books the finished flow's
-    # report; the tail-call inputs were persisted as pending_return. Replay
-    # them here (clearing first, so a crash mid-run cannot replay twice) and
-    # the report books exactly as if the process had continued.
-    entry_inputs = None
-    pending = dict(getattr(mission, "pending_return", {}) or {})
-    if pending:
-        mission.pending_return = {}
-        pm.save_mission(mission)
-        pending["mission_id"] = mission.id
-        entry_inputs = pending
-        print(f"   Resuming with pending return ({len(pending)} key(s))")
+    entry_inputs = take_pending_return(pm, mission)
+    if entry_inputs:
+        print(f"   Resuming with pending return ({len(entry_inputs)} key(s))")
 
     try:
         outcome = run_mission_isolated(
@@ -960,8 +790,6 @@ def cmd_start(args: argparse.Namespace) -> None:
             entry_flow=flow_set.entry_flow,
             max_cycles=max_cycles,
             max_wall_clock_s=max_wall_clock_s,
-            flows_dir=flows_dir,
-            prompts_dir=prompts_dir,
             entry_inputs=entry_inputs,
         )
         if outcome.parked:
@@ -1006,6 +834,7 @@ def cmd_chat_serve(args: argparse.Namespace) -> None:
         ChatDriver,
         build_app,
     )
+    from agent.paths import DEFAULT_LLMVP_ENDPOINT
 
     yaml_config = None
     if args.mission_config:
@@ -1039,7 +868,7 @@ def cmd_chat_serve(args: argparse.Namespace) -> None:
         if yaml_config and "working_dir" in yaml_config.model_fields_set
         else None
     )
-    working_dir = _resolve_working_dir(
+    working_dir = resolve_working_dir(
         args.working_dir or yaml_dir or DEFAULT_CHAT_STATE_DIR
     )
     try:
@@ -1052,7 +881,7 @@ def cmd_chat_serve(args: argparse.Namespace) -> None:
     llmvp_endpoint = (
         args.llmvp_endpoint
         or (yaml_config.llmvp_endpoint if yaml_config else None)
-        or "http://localhost:8008/graphql"
+        or DEFAULT_LLMVP_ENDPOINT
     )
 
     driver = ChatDriver(
@@ -1094,10 +923,10 @@ def cmd_cue_compile(args: argparse.Namespace) -> None:
     docstring for the pipeline).
     """
     from agent.flow_compile import FlowCompileError, compile_flows
+    from agent.paths import flows_dir
 
-    flows_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flows")
     try:
-        compiled_path, flow_count = compile_flows(flows_dir)
+        compiled_path, flow_count = compile_flows(flows_dir())
     except FlowCompileError as e:
         print(f"Error: {e}")
         sys.exit(1)
@@ -1108,13 +937,9 @@ def cmd_cue_compile(args: argparse.Namespace) -> None:
 def cmd_lint_flows(args: argparse.Namespace) -> None:
     """Run the comprehensive flow context linter (agent/flow_lint.py)."""
     from agent.flow_lint import lint
+    from agent.paths import compiled_flows_path
 
-    project_root = os.path.dirname(os.path.abspath(__file__))
-    compiled_path = (
-        args.compiled
-        if getattr(args, "compiled", None)
-        else os.path.join(project_root, "flows", "compiled.json")
-    )
+    compiled_path = getattr(args, "compiled", None) or compiled_flows_path()
     if not os.path.exists(compiled_path):
         print(
             f"Error: {compiled_path} not found. Run 'ouroboros.py cue-compile' first."
@@ -1132,207 +957,89 @@ def cmd_lint_flows(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
-def cmd_smoke(args: argparse.Namespace) -> None:
-    """Run the smoke test suite against compiled.json."""
+def _run_module(module: str) -> None:
+    """Run ``python -m <module>`` from the repo root and exit with its code."""
     import subprocess
 
-    project_root = os.path.dirname(os.path.abspath(__file__))
-    compiled_path = os.path.join(project_root, "flows", "compiled.json")
-    if not os.path.exists(compiled_path):
-        print(
-            f"Error: {compiled_path} not found. Run 'ouroboros.py cue-compile' first."
-        )
-        sys.exit(1)
+    from agent.paths import repo_root
 
     env = os.environ.copy()
-    env["PYTHONPATH"] = project_root + os.pathsep + env.get("PYTHONPATH", "")
-    result = subprocess.run(
-        [sys.executable, "-m", "agent.flow_smoke"], cwd=project_root, env=env
-    )
+    env["PYTHONPATH"] = repo_root() + os.pathsep + env.get("PYTHONPATH", "")
+    result = subprocess.run([sys.executable, "-m", module], cwd=repo_root(), env=env)
     sys.exit(result.returncode)
+
+
+def cmd_smoke(args: argparse.Namespace) -> None:
+    """Run the smoke test suite against compiled.json."""
+    from agent.paths import compiled_flows_path
+
+    if not os.path.exists(compiled_flows_path()):
+        print(
+            f"Error: {compiled_flows_path()} not found. "
+            "Run 'ouroboros.py cue-compile' first."
+        )
+        sys.exit(1)
+    _run_module("agent.flow_smoke")
 
 
 def cmd_cli_smoke(args: argparse.Namespace) -> None:
-    """Exercise --help on every subcommand; catches import-chain rot."""
-    import subprocess
-
-    project_root = os.path.dirname(os.path.abspath(__file__))
-    env = os.environ.copy()
-    env["PYTHONPATH"] = project_root + os.pathsep + env.get("PYTHONPATH", "")
-    result = subprocess.run(
-        [sys.executable, "-m", "agent.cli_smoke"], cwd=project_root, env=env
-    )
-    sys.exit(result.returncode)
+    """Format every subcommand's help and import every handler (import rot)."""
+    _run_module("agent.cli_smoke")
 
 
-def _llmvp_graphql(endpoint: str, query: str, variables: dict | None = None) -> dict:
-    """POST one GraphQL request to LLMVP; exits with the error on failure.
+def _here(name: str) -> str:
+    """The handler spec of a function in this file: ``"<module>:<name>"``.
 
-    No client timeout — a model swap legitimately holds the request open
-    for minutes while weights load."""
-    import httpx
-
-    try:
-        resp = httpx.post(
-            endpoint,
-            json={"query": query, "variables": variables or {}},
-            timeout=None,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as exc:
-        print(f"Error: cannot reach LLMVP at {endpoint}: {exc}")
-        sys.exit(1)
-    if data.get("errors"):
-        msgs = "; ".join(e.get("message", str(e)) for e in data["errors"])
-        print(f"Error from LLMVP: {msgs}")
-        sys.exit(1)
-    return data["data"]
+    ``__name__`` is ``__main__`` when this file runs as the CLI and
+    ``ouroboros`` when cli-smoke imports it; either way the spec imports the
+    module already loaded."""
+    return f"{__name__}:{name}"
 
 
-def cmd_llmvp_peek(args: argparse.Namespace) -> None:
-    """Show what generations in flight have produced so far (LLMVP's peek).
-
-    One shot by default; ``--follow`` re-reads every ``--interval`` seconds
-    and prints only what each row added since the last read."""
-    import time as _time
-
-    query = (
-        "query($id: String, $tail: Int, $recent: Boolean!) { "
-        "peek(requestId: $id, tail: $tail, recent: $recent) { requestId key "
-        "state elapsedSeconds now thinking answer thinkingChars answerChars "
-        "rawChars } }"
-    )
-
-    def read(tail):
-        return _llmvp_graphql(
-            args.endpoint,
-            query,
-            {"id": args.request_id, "tail": tail, "recent": bool(args.recent)},
-        )["peek"]
-
-    def header(row) -> str:
-        return (
-            f"── {row['key']}  {row['state']}  {row['elapsedSeconds']:.0f}s  "
-            f"now={row['now']}  thinking {row['thinkingChars']:,} / answer "
-            f"{row['answerChars']:,} chars"
-        )
-
-    if not args.follow:
-        rows = read(args.tail)
-        if not rows:
-            print(
-                "nothing in flight"
-                + ("" if args.recent else " (--recent for finished)")
-            )
-        for row in rows:
-            print(header(row))
-            if row["thinking"]:
-                print("[thinking]\n" + row["thinking"])
-            if row["answer"]:
-                print("[answer]\n" + row["answer"])
-        return
-
-    seen: dict = {}  # key -> (thinking chars, answer chars) already printed
-    done: set = set()
-    try:
-        while True:
-            rows = [r for r in read(None) if r["key"] not in done]
-            present = {r["key"] for r in rows}
-            for key in [k for k in seen if k not in present and k not in done]:
-                print(f"\n── {key} ended")  # gone from flight, not asked by id
-                done.add(key)
-            for row in rows:
-                t0, a0 = seen.get(row["key"], (None, None))
-                if t0 is None:
-                    print(header(row))
-                    keep = args.tail or 0
-                    t0 = max(0, row["thinkingChars"] - keep) if keep else 0
-                    a0 = max(0, row["answerChars"] - keep) if keep else 0
-                new_t, new_a = row["thinking"][t0:], row["answer"][a0:]
-                if new_t:
-                    print(new_t, end="", flush=True)
-                if new_a:
-                    if a0 == 0:
-                        print("\n[answer]")
-                    print(new_a, end="", flush=True)
-                seen[row["key"]] = (row["thinkingChars"], row["answerChars"])
-                if row["state"] != "generating":
-                    print(f"\n── {row['key']} {row['state']}")
-                    done.add(row["key"])
-            if args.request_id and seen and all(k in done for k in seen):
-                return
-            _time.sleep(args.interval)
-    except KeyboardInterrupt:
-        print()
+def _leaf(parser: argparse.ArgumentParser, handler: str) -> argparse.ArgumentParser:
+    """Bind a command's parser to its handler spec (see ``run_handler``)."""
+    parser.set_defaults(handler=handler)
+    return parser
 
 
-def cmd_llmvp_models(args: argparse.Namespace) -> None:
-    """List the server's swappable model configs."""
-    data = _llmvp_graphql(
-        args.endpoint,
-        "{ models { name family ggufSizeGb weightsPresent active provider error } }",
-    )
-    for m in data["models"]:
-        marker = "→" if m["active"] else " "
-        note = (
-            "MISSING WEIGHTS"
-            if not m["weightsPresent"] and not m["error"]
-            else (m["error"] or "")
-        )
-        size = (
-            f"{m['ggufSizeGb']:7.1f} GB"
-            if m["provider"] == "local_llama"
-            else f"{'remote':>10s}"
-        )
-        print(f"{marker} {m['name']:32s} {m['family']:9s} {size}  {note}")
+def _group(parser: argparse.ArgumentParser, dest: str):
+    """A command with sub-commands: its own help prints when none is given."""
+    parser.set_defaults(handler=None, help_parser=parser)
+    return parser.add_subparsers(dest=dest)
 
 
-def cmd_llmvp_swap(args: argparse.Namespace) -> None:
-    """Hotswap the served model to a named config (waits for completion)."""
-    print(f"Swapping LLMVP to {args.name!r} (drain {args.drain_s:.0f}s) …")
-    data = _llmvp_graphql(
-        args.endpoint,
-        """
-        mutation($name: String!, $drainS: Float!) {
-          swapModel(name: $name, drainS: $drainS) {
-            ok name previous noop rolledBack drainForced
-            expiredSessions evictedStreams teardownMs loadMs totalMs error
-          }
-        }
-        """,
-        {"name": args.name, "drainS": args.drain_s},
-    )
-    r = data["swapModel"]
-    if r["noop"]:
-        print(f"Already serving {r['name']} — nothing to do.")
-        return
-    if r["ok"]:
-        print(
-            f"✅ {r['previous']} → {r['name']} in {r['totalMs'] / 1000:.1f}s "
-            f"(teardown {r['teardownMs'] / 1000:.1f}s, load {r['loadMs'] / 1000:.1f}s)"
-        )
-        if r["drainForced"]:
-            print(
-                f"   drain forced: {r['expiredSessions']} sessions expired, "
-                f"{r['evictedStreams']} streams evicted"
-            )
-    else:
-        state = "rolled back to previous model" if r["rolledBack"] else "MODELLESS"
-        print(f"❌ swap failed ({state}): {r['error']}")
-        sys.exit(1)
+def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    """The sub-command parsers of ``parser`` by name (aliases excluded)."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            names = {a.dest for a in action._choices_actions}
+            return {n: p for n, p in action.choices.items() if n in names}
+    return {}
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
+    """The whole CLI. Every runnable command's parser carries a ``handler``
+    default ("module:function", imported only when that command runs);
+    cli-smoke walks this tree and imports every handler."""
+    from agent.cli_common import working_dir_parser
+    from agent.paths import DEFAULT_LLMVP_ENDPOINT
+
+    wd = working_dir_parser()
+
     parser = argparse.ArgumentParser(
         prog="ouroboros",
         description="Ouroboros — flow-driven autonomous coding agent",
     )
+    parser.set_defaults(handler=None, help_parser=parser)
     subparsers = parser.add_subparsers(dest="command")
 
     # ── start subcommand ──────────────────────────────────────────
-    start_p = subparsers.add_parser("start", help="Start the agent on a mission")
-    start_p.add_argument("--working-dir", help="Working directory (default: cwd)")
+    start_p = _leaf(
+        subparsers.add_parser(
+            "start", parents=[wd], help="Start the agent on a mission"
+        ),
+        _here("cmd_start"),
+    )
     start_p.add_argument(
         "--max-cycles",
         type=int,
@@ -1356,15 +1063,12 @@ def main() -> None:
         "change; metrics = numbers only; off = in-memory ledger only). "
         "OURO_HISTORY env overrides.",
     )
-    # Retired 2026-09-24: recording is on by default. Accepted so old
-    # invocations keep working; they change nothing.
-    start_p.add_argument(
-        "--trace-thinking", action="store_true", help=argparse.SUPPRESS
-    )
-    start_p.add_argument("--trace-prompts", action="store_true", help=argparse.SUPPRESS)
 
     # ── blueprint subcommand ──────────────────────────────────────
-    bp_p = subparsers.add_parser("blueprint", help="Generate architectural blueprint")
+    bp_p = _leaf(
+        subparsers.add_parser("blueprint", help="Generate architectural blueprint"),
+        "agent.blueprint.cli:cmd_blueprint",
+    )
     bp_p.add_argument(
         "--format",
         choices=["pdf", "md"],
@@ -1377,7 +1081,12 @@ def main() -> None:
     )
 
     # ── trace subcommand ──────────────────────────────────────────
-    trace_p = subparsers.add_parser("trace", help="View runtime trace summaries")
+    trace_p = _leaf(
+        subparsers.add_parser(
+            "trace", parents=[wd], help="View runtime trace summaries"
+        ),
+        "agent.trace_cli:cmd_trace",
+    )
     trace_p.add_argument("--mission", help="Filter by mission ID")
     trace_p.add_argument("--run", help="History run id (default: the latest run)")
     trace_p.add_argument(
@@ -1390,23 +1099,24 @@ def main() -> None:
         "--output",
         help="Output file path (default: trace_{mission_id}.md in cwd)",
     )
-    trace_p.add_argument("--working-dir", help="Working directory (default: cwd)")
-
-    # ── lint subcommand ───────────────────────────────────────────
-    lint_p = subparsers.add_parser("lint", help="Run flow contract validation")
-    lint_p.add_argument("--flow", help="Lint a specific flow (default: all)")
-    lint_p.add_argument(
-        "--verbose", action="store_true", help="Show all checks, not just warnings"
-    )
 
     # ── cue-compile subcommand ────────────────────────────────────
-    subparsers.add_parser(
-        "cue-compile", help="Validate CUE schemas and compile flows to compiled.json"
+    _leaf(
+        subparsers.add_parser(
+            "cue-compile",
+            help="Validate CUE schemas and compile flows to compiled.json",
+        ),
+        _here("cmd_cue_compile"),
     )
 
-    # ── lint-flows subcommand ─────────────────────────────────────
-    lf_p = subparsers.add_parser(
-        "lint-flows", help="Run comprehensive flow context linter"
+    # ── lint-flows subcommand (alias: lint) ───────────────────────
+    lf_p = _leaf(
+        subparsers.add_parser(
+            "lint-flows",
+            aliases=["lint"],
+            help="Run the flow contract linter (agent/flow_lint.py)",
+        ),
+        _here("cmd_lint_flows"),
     )
     lf_p.add_argument("--verbose", action="store_true", help="Show all checks")
     lf_p.add_argument(
@@ -1414,18 +1124,30 @@ def main() -> None:
     )
 
     # ── smoke subcommand ──────────────────────────────────────────
-    subparsers.add_parser("smoke", help="Run smoke test suite against compiled flows")
+    _leaf(
+        subparsers.add_parser(
+            "smoke", help="Run smoke test suite against compiled flows"
+        ),
+        _here("cmd_smoke"),
+    )
 
     # ── cli-smoke subcommand ──────────────────────────────────────
-    subparsers.add_parser(
-        "cli-smoke",
-        help="Exercise --help on every subcommand (catches import rot)",
+    _leaf(
+        subparsers.add_parser(
+            "cli-smoke",
+            help="Format every subcommand's help and import every handler "
+            "(catches import rot)",
+        ),
+        _here("cmd_cli_smoke"),
     )
 
     # ── chat-serve subcommand ─────────────────────────────────────
-    cs_p = subparsers.add_parser(
-        "chat-serve",
-        help="Serve the middle-manager chat: page at /, GraphQL at /graphql",
+    cs_p = _leaf(
+        subparsers.add_parser(
+            "chat-serve",
+            help="Serve the middle-manager chat: page at /, GraphQL at /graphql",
+        ),
+        _here("cmd_chat_serve"),
     )
     cs_p.add_argument(
         "--mission_config",
@@ -1443,14 +1165,14 @@ def main() -> None:
     )
     cs_p.add_argument(
         "--llmvp-endpoint",
-        help="LLMVP GraphQL endpoint (default: YAML value or localhost:8008)",
+        help=f"LLMVP GraphQL endpoint (default: YAML value or {DEFAULT_LLMVP_ENDPOINT})",
     )
 
     # ── tier subcommand ───────────────────────────────────────────
     tier_parser = subparsers.add_parser(
         "tier", help="Run a tier batch (serial model arms, blind-staged per arm)"
     )
-    tier_sub = tier_parser.add_subparsers(dest="tier_command")
+    tier_sub = _group(tier_parser, "tier_command")
 
     tier_run = tier_sub.add_parser("run", help="Start a batch (detaches by default)")
     tier_run.add_argument(
@@ -1550,13 +1272,18 @@ def main() -> None:
     )
     tier_sub.add_parser("stop", help="Let the current arm finish, then end the chain")
     tier_sub.add_parser("force-stop", help="Abandon the current arm AND end the chain")
+    for tier_leaf in _subparsers(tier_parser).values():
+        _leaf(tier_leaf, "agent.tier.cli:cmd_tier")
 
     # ── mission subcommand ────────────────────────────────────────
     mission_parser = subparsers.add_parser("mission", help="Mission management")
-    mission_sub = mission_parser.add_subparsers(dest="mission_command")
+    mission_sub = _group(mission_parser, "mission_command")
 
     # mission create
-    create_p = mission_sub.add_parser("create", help="Create a new mission")
+    create_p = _leaf(
+        mission_sub.add_parser("create", parents=[wd], help="Create a new mission"),
+        _here("cmd_mission_create"),
+    )
     create_p.add_argument(
         "--mission_config",
         help="Load mission from YAML config (name or path; bare names resolve in cwd then missions/)",
@@ -1565,7 +1292,6 @@ def main() -> None:
         "--objective",
         help="Mission objective (required unless provided by --mission_config)",
     )
-    create_p.add_argument("--working-dir", help="Working directory (default: cwd)")
     create_p.add_argument("--principles", nargs="*", help="Guiding principles")
     create_p.add_argument(
         "--effects-profile", choices=["local", "git_managed", "dry_run"]
@@ -1599,44 +1325,68 @@ def main() -> None:
         "structural/functional for clean phase-boundary stops.",
     )
 
-    # mission status
-    status_p = mission_sub.add_parser("status", help="Show mission status")
-    status_p.add_argument("--working-dir", help="Working directory (default: cwd)")
-
-    # mission pause
-    pause_p = mission_sub.add_parser("pause", help="Pause the mission")
-    pause_p.add_argument("--working-dir", help="Working directory (default: cwd)")
-
-    # mission fleet (symmetric lanes: which drains run on which hosts, live)
-    fleet_p = mission_sub.add_parser(
-        "fleet", help="Show or change which drains run on which inference hosts (live)"
+    # mission status / pause
+    _leaf(
+        mission_sub.add_parser("status", parents=[wd], help="Show mission status"),
+        _here("cmd_mission_status"),
     )
-    fleet_p.add_argument("--working-dir", help="Working directory (default: cwd)")
+    _leaf(
+        mission_sub.add_parser("pause", parents=[wd], help="Pause the mission"),
+        _here("cmd_mission_pause"),
+    )
+
+    # mission fleet (symmetric lanes: which drains run on which hosts, live).
+    # `fleet` takes --working-dir itself and so does each fleet sub-command;
+    # theirs default to SUPPRESS so `fleet --working-dir X show` keeps X.
+    fleet_wd = working_dir_parser(default=argparse.SUPPRESS)
+    fleet_handler = _here("cmd_mission_fleet")
+    fleet_p = _leaf(
+        mission_sub.add_parser(
+            "fleet",
+            parents=[wd],
+            help="Show or change which drains run on which inference hosts (live)",
+        ),
+        fleet_handler,
+    )
     fleet_sub = fleet_p.add_subparsers(dest="fleet_command")
-    fs_show = fleet_sub.add_parser(
-        "show", help="Hosts, models, assignments, running lanes"
+    _leaf(
+        fleet_sub.add_parser(
+            "show", parents=[fleet_wd], help="Hosts, models, assignments, running lanes"
+        ),
+        fleet_handler,
     )
-    fs_show.add_argument("--working-dir", help="Working directory (default: cwd)")
-    fs_assign = fleet_sub.add_parser("assign", help="Run N lanes of DRAIN on HOST")
+    fs_assign = _leaf(
+        fleet_sub.add_parser(
+            "assign", parents=[fleet_wd], help="Run N lanes of DRAIN on HOST"
+        ),
+        fleet_handler,
+    )
     fs_assign.add_argument("drain")
     fs_assign.add_argument("host")
     fs_assign.add_argument("n", type=int)
-    fs_assign.add_argument("--working-dir", help="Working directory (default: cwd)")
-    fs_model = fleet_sub.add_parser(
-        "set-model", help="Swap HOST to MODEL (lanes follow)"
+    fs_model = _leaf(
+        fleet_sub.add_parser(
+            "set-model", parents=[fleet_wd], help="Swap HOST to MODEL (lanes follow)"
+        ),
+        fleet_handler,
     )
     fs_model.add_argument("host")
     fs_model.add_argument("model")
-    fs_model.add_argument("--working-dir", help="Working directory (default: cwd)")
-    fs_adm = fleet_sub.add_parser(
-        "set-admission", help="none | liveness | full for HOST"
+    fs_adm = _leaf(
+        fleet_sub.add_parser(
+            "set-admission", parents=[fleet_wd], help="none | liveness | full for HOST"
+        ),
+        fleet_handler,
     )
     fs_adm.add_argument("host")
     fs_adm.add_argument("mode", choices=("none", "liveness", "full"))
-    fs_adm.add_argument("--working-dir", help="Working directory (default: cwd)")
-    fs_eta = fleet_sub.add_parser(
-        "eta",
-        help="The balancer's estimate of the hours left until the owed work is done",
+    fs_eta = _leaf(
+        fleet_sub.add_parser(
+            "eta",
+            parents=[fleet_wd],
+            help="The balancer's estimate of the hours left until the owed work is done",
+        ),
+        fleet_handler,
     )
     fs_eta.add_argument(
         "--fresh",
@@ -1644,43 +1394,55 @@ def main() -> None:
         help="measure the queues now (~3 s) instead of reading the last cycle",
     )
     fs_eta.add_argument("--json", action="store_true", help="the raw report")
-    fs_eta.add_argument("--working-dir", help="Working directory (default: cwd)")
-    fs_bal = fleet_sub.add_parser(
-        "balancer",
-        help="The makespan balancer: show | on | off | profile NAME | "
-        "limit total N | limit HOST N | limit HOST DRAIN N | set --file F.json",
+    fs_bal = _leaf(
+        fleet_sub.add_parser(
+            "balancer",
+            parents=[fleet_wd],
+            help="The makespan balancer: show | on | off | profile NAME | "
+            "limit total N | limit HOST N | limit HOST DRAIN N | set --file F.json",
+        ),
+        fleet_handler,
     )
     fs_bal.add_argument(
         "balancer_action", choices=("show", "on", "off", "profile", "limit", "set")
     )
     fs_bal.add_argument("values", nargs="*")
     fs_bal.add_argument("--file", help="set: a JSON balancer block to merge")
-    fs_bal.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     # mission resume
-    resume_p = mission_sub.add_parser("resume", help="Resume a paused mission")
-    resume_p.add_argument("--working-dir", help="Working directory (default: cwd)")
+    _leaf(
+        mission_sub.add_parser("resume", parents=[wd], help="Resume a paused mission"),
+        _here("cmd_mission_resume"),
+    )
 
     # mission set-top-phase
-    stp_p = mission_sub.add_parser(
-        "set-top-phase",
-        help="Raise/lower the mission's phase ceiling (stackable phases)",
+    stp_p = _leaf(
+        mission_sub.add_parser(
+            "set-top-phase",
+            parents=[wd],
+            help="Raise/lower the mission's phase ceiling (stackable phases)",
+        ),
+        _here("cmd_mission_set_top_phase"),
     )
     stp_p.add_argument(
         "phase", help="structural|environment|functional|test_suite|quality|polish"
     )
-    stp_p.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     # mission abort
-    abort_p = mission_sub.add_parser("abort", help="Abort the mission")
-    abort_p.add_argument("--working-dir", help="Working directory (default: cwd)")
+    _leaf(
+        mission_sub.add_parser("abort", parents=[wd], help="Abort the mission"),
+        _here("cmd_mission_abort"),
+    )
 
     # mission reopen
-    reopen_p = mission_sub.add_parser(
-        "reopen",
-        help="Reopen a finished (completed/aborted) mission so `start` can run again",
+    reopen_p = _leaf(
+        mission_sub.add_parser(
+            "reopen",
+            parents=[wd],
+            help="Reopen a finished (completed/aborted) mission so `start` can run again",
+        ),
+        _here("cmd_mission_reopen"),
     )
-    reopen_p.add_argument("--working-dir", help="Working directory (default: cwd)")
     reopen_p.add_argument(
         "--add-goal",
         action="append",
@@ -1695,7 +1457,12 @@ def main() -> None:
     )
 
     # mission message
-    msg_p = mission_sub.add_parser("message", help="Send a message to the agent")
+    msg_p = _leaf(
+        mission_sub.add_parser(
+            "message", parents=[wd], help="Send a message to the agent"
+        ),
+        _here("cmd_mission_message"),
+    )
     msg_p.add_argument("message", help="Message text")
     msg_p.add_argument(
         "--as-goal",
@@ -1706,124 +1473,45 @@ def main() -> None:
             "next cycle boundary via the event pipeline."
         ),
     )
-    msg_p.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     # mission history
-    hist_p = mission_sub.add_parser("history", help="Show flow execution history")
-    hist_p.add_argument("--working-dir", help="Working directory (default: cwd)")
+    _leaf(
+        mission_sub.add_parser(
+            "history", parents=[wd], help="Show flow execution history"
+        ),
+        _here("cmd_mission_history"),
+    )
 
     # ── history subcommand ────────────────────────────────────────
     from agent.history.cli import add_history_parser
 
     history_parser = add_history_parser(subparsers)
+    history_parser.set_defaults(handler=None, help_parser=history_parser)
+    for history_leaf in _subparsers(history_parser).values():
+        _leaf(history_leaf, "agent.history.cli:cmd_history")
 
     # ── llmvp subcommand ──────────────────────────────────────────
-    llmvp_parser = subparsers.add_parser(
-        "llmvp", help="LLMVP server operations (model catalog, hotswap, peek)"
-    )
-    llmvp_sub = llmvp_parser.add_subparsers(dest="llmvp_command")
-    _default_endpoint = "http://localhost:8008/graphql"
+    from agent.llmvp_cli import add_llmvp_parser
 
-    models_p = llmvp_sub.add_parser("models", help="List swappable model configs")
-    models_p.add_argument("--endpoint", default=_default_endpoint)
+    add_llmvp_parser(subparsers)
 
-    peek_p = llmvp_sub.add_parser(
-        "peek", help="Show what generations in flight have produced so far"
-    )
-    peek_p.add_argument("--request-id", default=None, help="One request (or key)")
-    peek_p.add_argument(
-        "--tail", type=int, default=None, help="Only the last N characters"
-    )
-    peek_p.add_argument(
-        "--recent", action="store_true", help="Also the last finished generations"
-    )
-    peek_p.add_argument(
-        "--follow", action="store_true", help="Keep reading; print only new text"
-    )
-    peek_p.add_argument("--interval", type=float, default=2.0)
-    peek_p.add_argument("--endpoint", default=_default_endpoint)
+    return parser
 
-    swap_p = llmvp_sub.add_parser(
-        "swap", help="Hotswap the served model to a named config"
-    )
-    swap_p.add_argument("name", help="Config name (llmvp/configs/{name}.yaml)")
-    swap_p.add_argument("--endpoint", default=_default_endpoint)
-    swap_p.add_argument(
-        "--drain-s",
-        type=float,
-        default=60.0,
-        help="Finish window for in-flight work before force-clear (default 60)",
-    )
 
-    args = parser.parse_args()
+def resolve_handler(spec: str):
+    """The function a ``"module:function"`` handler spec names."""
+    import importlib
 
-    if args.command == "start":
-        cmd_start(args)
-    elif args.command == "blueprint":
-        from agent.blueprint.cli import cmd_blueprint
+    module, _, name = spec.partition(":")
+    return getattr(importlib.import_module(module), name)
 
-        cmd_blueprint(args)
-    elif args.command == "trace":
-        from agent.trace_cli import cmd_trace
 
-        cmd_trace(args)
-    elif args.command == "lint":
-        cmd_lint(args)
-    elif args.command == "cue-compile":
-        cmd_cue_compile(args)
-    elif args.command == "lint-flows":
-        cmd_lint_flows(args)
-    elif args.command == "smoke":
-        cmd_smoke(args)
-    elif args.command == "cli-smoke":
-        cmd_cli_smoke(args)
-    elif args.command == "chat-serve":
-        cmd_chat_serve(args)
-    elif args.command == "tier":
-        if not args.tier_command:
-            tier_parser.print_help()
-        else:
-            from agent.tier.cli import cmd_tier
-
-            cmd_tier(args)
-    elif args.command == "mission":
-        dispatch = {
-            "create": cmd_mission_create,
-            "status": cmd_mission_status,
-            "pause": cmd_mission_pause,
-            "resume": cmd_mission_resume,
-            "fleet": cmd_mission_fleet,
-            "abort": cmd_mission_abort,
-            "set-top-phase": cmd_mission_set_top_phase,
-            "reopen": cmd_mission_reopen,
-            "message": cmd_mission_message,
-            "history": cmd_mission_history,
-        }
-        handler = dispatch.get(args.mission_command)
-        if handler:
-            handler(args)
-        else:
-            mission_parser.print_help()
-    elif args.command == "history":
-        if not getattr(args, "history_command", None):
-            history_parser.print_help()
-        else:
-            from agent.history.cli import cmd_history
-
-            cmd_history(args)
-    elif args.command == "llmvp":
-        dispatch = {
-            "models": cmd_llmvp_models,
-            "peek": cmd_llmvp_peek,
-            "swap": cmd_llmvp_swap,
-        }
-        handler = dispatch.get(args.llmvp_command)
-        if handler:
-            handler(args)
-        else:
-            llmvp_parser.print_help()
-    else:
-        parser.print_help()
+def main() -> None:
+    args = build_parser().parse_args()
+    if args.handler is None:
+        args.help_parser.print_help()
+        return
+    resolve_handler(args.handler)(args)
 
 
 if __name__ == "__main__":

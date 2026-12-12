@@ -526,30 +526,19 @@ async def test_store_goal_search_findings_and_sentinel():
             MockEffects(),
             inputs={"goal_id": goal.id},
             mission=m,
-            research_summary="use pty not pipes for interactive apps (source: docs.python.org/pty)",
-        )
-    )
-    assert out.result["stored"] is True
-    assert "pty not pipes" in goal.search_findings
-    assert goal.search_findings_source == "stuck-goal escalation"
-    # escalation_summary is the primary source now (research_summary legacy).
-    g2 = _stuck_goal(2)
-    await action_store_goal_search_findings(
-        _si(
-            MockEffects(),
-            inputs={"goal_id": g2.id},
-            mission=_mission([g2]),
             escalation_summary="boss: the demo script is the blocker",
         )
     )
-    assert "demo script" in g2.search_findings
+    assert out.result["stored"] is True
+    assert "demo script" in goal.search_findings
+    assert goal.search_findings_source == "stuck-goal escalation"
     g3 = _stuck_goal(2)
     await action_store_goal_search_findings(
         _si(
             MockEffects(),
             inputs={"goal_id": g3.id},
             mission=_mission([g3]),
-            research_summary="",
+            escalation_summary="",
         )
     )
     assert g3.search_findings.startswith("(escalation produced no summary)")

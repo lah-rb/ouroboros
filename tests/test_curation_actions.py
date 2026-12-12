@@ -207,7 +207,7 @@ async def test_fig_batch_books_done_and_failed():
         "partial": 0,
         "described": 2,  # figures the tool described (its per-paper `figs`)
     }
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = asyncio.get_event_loop() and await read_databank(fx)
     assert bank["a"]["figtext_status"] == "figtext_done"
@@ -295,7 +295,7 @@ async def test_a_failed_pack_books_its_reason_where_it_reads_back():
     """failure_reason is extraction-owned: written by the pack booking (papers side) it never read back, and
     all eight pack_failed records carried no reason (2026-10-17). The reason now rides pack_quality.
     """
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     fx = _paper_fx([_REVIEW_ACCEPT, _PACK_FABRICATED, _PACK_FABRICATED])
     r1 = await ca.action_curate_ingest_review(_si(inputs=_paper_inputs(), effects=fx))
@@ -366,7 +366,7 @@ async def test_book_result_writes_envelope_and_always_cleans_up():
     assert env["review"]["status"] == "accepted"
     registry = json.loads(fx._files[ca.KEY_REGISTRY_PATH])
     assert registry["yield_strength_mpa"]["count"] == 1
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["p1"]["pack_status"] == "packed"
@@ -381,7 +381,7 @@ async def test_book_result_denied_records_reasons_and_cleans_up():
         _si(context={"curate_state": r1.context_updates["curate_state"]}, effects=fx)
     )
     assert out.result["outcome"] == "denied"
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     bank = await read_databank(fx)
     assert bank["p1"]["review_status"] == "denied"

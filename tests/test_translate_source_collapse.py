@@ -2,7 +2,7 @@
 
 A degenerate OCR run in the SOURCE — one phrase dozens of times — is
 translated faithfully and then killed by the engine's repetition guard, on
-every model. The drain collapses prose runs over ``_SOURCE_LOOP_WORDS`` (and
+every model. The drain collapses prose runs over ocr_loop_lib.LOOP_WORDS (and
 character loops the word census cannot see) into the extraction marker
 BEFORE prompting, judges the paper against the collapsed source, and never
 touches markup: HTML table cells and the figure-removed marker repeat
@@ -17,10 +17,10 @@ import re
 import pytest
 
 from agent.actions.translation_actions import (
-    _SOURCE_LOOP_WORDS,
     action_translate_drain_batch,
     collapse_source_loops,
 )
+from agent.ocr_loops import L
 from tests.test_translation_bank_and_repair import (
     _Scripted,
     _clear,
@@ -58,7 +58,7 @@ CJK_LOOP = "この結晶の中心位置の位置と同じ位置と計算値と�
 def test_prose_loop_is_collapsed_into_the_marker():
     out, rep = collapse_source_loops("Antes. " + LOOP + " Después.")
     assert rep["words"] == 90 - 3  # the run minus the one unit kept
-    assert _SOURCE_LOOP_WORDS < 90
+    assert L.LOOP_WORDS < 90
     assert _outside_markers(out).count("concluyada en la") == 1
     assert "degenerate OCR run collapsed" in out
     assert out.startswith("Antes.") and out.endswith("Después.")

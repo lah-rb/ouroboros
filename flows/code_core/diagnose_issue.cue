@@ -163,7 +163,7 @@ diagnose_issue: #FlowDefinition & {
 			description: "Store the escalation summary on the goal (freshest wins)"
 			context: {
 				required: ["mission"]
-				optional: ["escalation_summary", "research_summary", "escalation_started", "escalation_prior"]
+				optional: ["escalation_summary", "escalation_started", "escalation_prior"]
 			}
 			resolver: {
 				type: "rule"
@@ -743,7 +743,6 @@ diagnose_issue: #FlowDefinition & {
 					"test_guidance",
 				]
 			}
-			params: include_rejected_hypotheses: true
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "create_fix_task"}]

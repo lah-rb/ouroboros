@@ -43,24 +43,41 @@ Numeric tokenization mirrors tools/pdf_extract/extract_batch.py
 from __future__ import annotations
 from agent import ocr_loops
 from agent.actions.identifiers import envelope_identity
+from agent.paths import prompts_dir
 from agent.paths import repo_root as _repo_root
 from agent.scheduler.capacity_claim import current_claim
 from agent.actions.drain_lane import (
     ClaimSet,
     decline,
     drain_budget,
+    outcomes_out,
+    park,
     select_cost_bounded,
     server_alive,
 )
 
 import asyncio
 import difflib
+import functools
 import contextvars
 import json
 import os
 import time
 import logging
 import re
+from agent.databank import (
+    CHAPTER_CUT_DIR,
+    DATABANK_PATH,
+    EXTRACTION_PATH,
+    MARKDOWN_DIR,
+    USABLE_EXTRACTION,
+    append_extraction_records,
+    append_records,
+    current_row,
+    read_databank,
+    read_json_object,
+    update_papers_row,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -992,14 +1009,7 @@ def coinage_verdict(registry: dict, data: dict) -> dict:
 
 
 async def _load_quarantine(effects) -> dict:
-    fc = await effects.read_file(KEY_QUARANTINE_PATH)
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
-    try:
-        data = json.loads(fc.content)
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+    return await read_json_object(effects, KEY_QUARANTINE_PATH)
 
 
 async def fold_pack_into_registry(
@@ -1216,12 +1226,6 @@ def _provenance_model(effects) -> str:
     return str(local.get("model") or "") or _active_text_model()
 
 
-def _prompts_dir():
-    import os
-
-    return os.path.join(_repo_root(), "prompts")
-
-
 # EXTRACTION STATES THIS STAGE WILL CONSUME.
 #
 # `extract_unverified` is here by operator decision (2026-08-14). It means OCR
@@ -1248,7 +1252,7 @@ def _prompts_dir():
 # review_status == "accepted"). The status stays extract_lingual through
 # review; the translation drain books it to "extracted" + writes the .en.md
 # beside the source, which _build_doc_for already prefers by convention.
-_EXTRACTION_USABLE = ("extracted", "extract_unverified", "extract_lingual")
+_EXTRACTION_USABLE = USABLE_EXTRACTION
 
 
 #: TEXT-FIRST CURATION FOR FIGURE-HEAVY PAPERS (operator, 2026-10-07). A paper
@@ -1288,11 +1292,8 @@ def _fig_pending(record: dict) -> bool:
     """A record the fig-review pass still owes work to. A figure-heavy paper
     (_figs_after_review) is owed figure reads only once it is ACCEPTED: a
     denial never reads them, an unreviewed paper waits for its verdict."""
-    # A DUPLICATE (`duplicate_of`: the same work under a second identity,
-    # scholarly_actions' catalog flag, set on accepted copies 2026-10-09)
-    # is owed nothing: its twin carries the paper. A document HELD for its
-    # OCR loops (agent/ocr_loops.py) is owed nothing until it is released.
-    if record.get("duplicate_of") or ocr_loops.held(record):
+    # A duplicate, or a document held for its OCR loops, is owed nothing.
+    if not ocr_loops.lane_may_take(record):
         return False
     if not (
         record.get("extraction_status") in _EXTRACTION_USABLE
@@ -1326,11 +1327,8 @@ def _curation_pending(record: dict) -> bool:
     """
     if record.get("record_kind") == "supplement":
         return False
-    # A DUPLICATE (`duplicate_of`: the same work under a second identity,
-    # scholarly_actions' catalog flag, set on accepted copies 2026-10-09)
-    # is owed nothing: its twin carries the paper. A document HELD for its
-    # OCR loops (agent/ocr_loops.py) is owed nothing until it is released.
-    if record.get("duplicate_of") or ocr_loops.held(record):
+    # A duplicate, or a document held for its OCR loops, is owed nothing.
+    if not ocr_loops.lane_may_take(record):
         return False
     if record.get("extraction_status") not in _EXTRACTION_USABLE:
         return False
@@ -1384,11 +1382,7 @@ def _pack_waiting(record: dict) -> bool:
     """An accepted paper still owed a pack that waits on a prerequisite lane
     (translation, table triage). Not selectable -- _curation_pending says so
     -- but still WORK: the completion checks must not read it as done."""
-    if (
-        record.get("record_kind") == "supplement"
-        or record.get("duplicate_of")
-        or ocr_loops.held(record)
-    ):
+    if record.get("record_kind") == "supplement" or not ocr_loops.lane_may_take(record):
         return False
     if record.get("review_status") != "accepted" or record.get("pack_status") in (
         "packed",
@@ -1461,7 +1455,6 @@ async def action_check_drain_backlog(step_input):
 
     Context: none. Result: backlog, by_stage, admitted.
     """
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -1520,15 +1513,11 @@ async def action_check_drain_backlog(step_input):
 
 
 async def _load_registry(effects) -> dict:
-    fc = await effects.read_file(KEY_REGISTRY_PATH)
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
-    try:
-        data = json.loads(fc.content)
-        return data if isinstance(data, dict) else {}
-    except json.JSONDecodeError:
-        logger.warning("key_registry.json unparseable — starting fresh")
-        return {}
+    return await read_json_object(
+        effects,
+        KEY_REGISTRY_PATH,
+        warn="key_registry.json unparseable — starting fresh",
+    )
 
 
 async def _save_registry(effects, registry: dict) -> None:
@@ -1574,7 +1563,6 @@ async def action_derive_curation_goals(step_input):
     paper. The databank is the plan — a databank without extracted
     papers means this flow set has nothing to do.
     """
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
     from agent.persistence.models import GoalRecord
 
@@ -1739,7 +1727,6 @@ async def action_figtext_drain_batch(step_input):
     Inputs: working_directory. Result: attempted_papers, figures, done,
     failed, reason.
     """
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -1979,7 +1966,6 @@ _CURATE_OVERSIZE_FAULT_MARKERS = (
     # lets documents this close to the seat through admission).
     "exceeds context window",
 )
-_CURATE_OVERSIZE_FAULT_MARKER = _CURATE_OVERSIZE_FAULT_MARKERS[0]  # tests/legacy name
 
 
 def _is_oversize_fault(text: str) -> bool:
@@ -2077,14 +2063,6 @@ def _note_transport_fault(key: str) -> float:
 def _in_fault_backoff(key: str) -> bool:
     until = _CURATE_FAULT_BACKOFF.get(key)
     return bool(until) and time.monotonic() < until[0]
-
-
-def _curate_drain_budget() -> int:
-    raw = os.environ.get("OUROBOROS_CURATE_PAPERS", "").strip()
-    try:
-        return max(0, int(raw)) if raw else 1
-    except ValueError:
-        return 1
 
 
 async def _curate_doc_budget_chars(effects, claim_tokens: int = 0) -> int:
@@ -2423,7 +2401,7 @@ async def _chapter_cut_original(effects, paper_key: str) -> str:
     databank/markdown/_chapter_cut/<key>[.en].md); '' when there is none."""
     for name in (f"{paper_key}.en.md", f"{paper_key}.md"):
         try:
-            fc = await effects.read_file(f"databank/markdown/_chapter_cut/{name}")
+            fc = await effects.read_file(f"{CHAPTER_CUT_DIR}/{name}")
         except Exception:  # noqa: BLE001 -- a missing original falls back to the doc
             continue
         if getattr(fc, "exists", False) and fc.content:
@@ -2802,38 +2780,15 @@ def _booked_terminal(out, state: dict) -> bool:
 async def _book_curate_oversize(effects, paper_key: str, reason: str) -> None:
     """Park a paper the curate seat can never hold — a REVIEW QUEUE, not a
     rejection, following the extract_off_topic precedent: status + reason in
-    the extraction sidecar, listable and clearable by hand. A booking
-    failure must never break selection or the drain."""
-    from agent.actions.scholarly_actions import append_extraction_records
-
-    try:
-        # FULL ROW, NOT A STUB. The sidecar is last-row-wins on read, so a
-        # three-field park row shadowed md_path, figure_count,
-        # extraction_quality -- and translated/md_en_path on translated papers.
-        # Measured 2026-09-06: 0 of 28 parked rows still carried
-        # extraction_quality; the history beneath each still did. Same incident
-        # class as 2026-08-22 (never append partial databank rows). Read the
-        # key's current row and change only what the park owns.
-        from agent.actions.scholarly_actions import EXTRACTION_PATH, _read_jsonl_records
-
-        try:
-            current = (await _read_jsonl_records(effects, EXTRACTION_PATH)).get(
-                paper_key
-            ) or {}
-        except Exception:  # noqa: BLE001 -- enrichment only; a park must still land
-            current = {}
-        row = dict(current)
-        row.update(
-            paper_key=paper_key,
-            extraction_status="curate_oversize",
-            failure_reason=reason[:300],
-        )
-        await append_extraction_records(effects, [row])
-        logger.warning("curate oversize: parked %s — %s", paper_key, reason[:160])
-    except Exception:  # noqa: BLE001 — a park must not break the lane
-        logger.exception("failed to book curate_oversize for %s", paper_key)
-    _CURATE_DOC_CACHE.pop(paper_key, None)
-    _CURATE_STARVED.pop(paper_key, None)
+    the extraction sidecar (the paper's full row), listable and clearable by
+    hand. A booking failure must never break selection or the drain."""
+    await park(
+        effects,
+        paper_key,
+        "curate_oversize",
+        reason,
+        evict=(_CURATE_DOC_CACHE, _CURATE_STARVED),
+    )
 
 
 async def _book_pack_failed_degenerate(effects, rec: dict, fault: str, n: int) -> None:
@@ -2843,8 +2798,6 @@ async def _book_pack_failed_degenerate(effects, rec: dict, fault: str, n: int) -
     pack_failed pool stays the one place to look. Papers side (pack_status is
     papers-owned), FULL merged row, never a stub."""
     from datetime import datetime, timezone
-
-    from agent.actions.scholarly_actions import append_records
 
     key = str(rec.get("paper_key") or "")
     try:
@@ -2942,22 +2895,10 @@ async def _book_curate_min_seat(
     Papers-side mark `curate_min_seat_tokens`: select_curate_paper skips the
     paper on any lane whose seat is smaller and puts it in the remote-first
     tier for the lane that fits. Full row, never a stub."""
-    from agent.actions.scholarly_actions import (
-        DATABANK_PATH,
-        _read_jsonl_records,
-        append_records,
-    )
-
     try:
-        try:
-            current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(
-                paper_key
-            ) or {}
-        except Exception:  # noqa: BLE001 -- enrichment only; the mark must still land
-            current = {}
-        row = dict(current)
-        row.update(paper_key=paper_key, curate_min_seat_tokens=int(min_seat))
-        await append_records(effects, [row])
+        await update_papers_row(
+            effects, paper_key, curate_min_seat_tokens=int(min_seat)
+        )
         logger.info(
             "curate: %s needs a %d-token seat (%s) — left for the larger lane",
             paper_key,
@@ -2983,17 +2924,9 @@ async def clear_curate_min_seat(effects, paper_key: str, reason: str) -> int:
     Full row, never a stub; a failure is logged and never breaks the caller."""
     from datetime import datetime, timezone
 
-    from agent.actions.scholarly_actions import (
-        DATABANK_PATH,
-        _read_jsonl_records,
-        append_records,
-    )
-
     was = 0
     try:
-        current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(
-            paper_key
-        ) or {}
+        current = await current_row(effects, DATABANK_PATH, paper_key)
         was = int(current.get("curate_min_seat_tokens") or 0)
         if not was:
             return 0
@@ -3036,13 +2969,7 @@ async def rearm_review(effects, paper_key: str, reason: str, by: str) -> dict:
     product of the verdict, and re-reviewing it is a repack decision."""
     from datetime import datetime, timezone
 
-    from agent.actions.scholarly_actions import (
-        DATABANK_PATH,
-        _read_jsonl_records,
-        append_records,
-    )
-
-    current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(paper_key)
+    current = await current_row(effects, DATABANK_PATH, paper_key)
     if not current:
         raise KeyError(f"{paper_key}: no papers row")
     if current.get("pack_status") == "packed":
@@ -3190,7 +3117,6 @@ async def _review_with_charters(
     from datetime import datetime, timezone
 
     from agent.actions import charters as ch
-    from agent.actions.scholarly_actions import read_databank
     from agent.llm_json import parse_llm_json
 
     review_prompt = await _render_prompt(
@@ -3389,16 +3315,8 @@ async def _flag_for_translation(effects, paper_key: str, why: str) -> None:
     it and every pack path waits (_curation_pending); best-effort. The
     extraction row is the LAST row + the change, never a partial row."""
     try:
-        from agent.actions.scholarly_actions import (
-            EXTRACTION_PATH,
-            _read_jsonl_records,
-            append_extraction_records,
-        )
 
-        current = (await _read_jsonl_records(effects, EXTRACTION_PATH)).get(
-            paper_key
-        ) or {}
-        row = dict(current)
+        row = await current_row(effects, EXTRACTION_PATH, paper_key)
         row.update(
             paper_key=paper_key,
             extraction_status="extract_lingual",
@@ -3717,15 +3635,12 @@ def _pack_window_sizes() -> tuple[int, int]:
     """(target, cap) tokens; env overrides for ops and tests."""
     from agent.actions.pack_windows import DEFAULT_MAX_TOKENS, DEFAULT_TARGET_TOKENS
 
-    def _env(name: str, default: int) -> int:
-        raw = os.environ.get(name, "").strip()
-        try:
-            return max(1, int(raw)) if raw else default
-        except ValueError:
-            return default
-
-    target = _env("OUROBOROS_PACK_WINDOW_TOKENS", DEFAULT_TARGET_TOKENS)
-    cap = max(target, _env("OUROBOROS_PACK_WINDOW_CAP", DEFAULT_MAX_TOKENS))
+    target = drain_budget(
+        "OUROBOROS_PACK_WINDOW_TOKENS", DEFAULT_TARGET_TOKENS, floor=1
+    )
+    cap = max(
+        target, drain_budget("OUROBOROS_PACK_WINDOW_CAP", DEFAULT_MAX_TOKENS, floor=1)
+    )
     return target, cap
 
 
@@ -4153,27 +4068,14 @@ async def action_curate_drain_batch(step_input):
 
     Inputs: working_directory. Result: attempted, outcomes[].
     """
-    from agent.actions.scholarly_actions import read_databank
-    from agent.models import StepInput, StepOutput
+    from agent.models import StepInput
 
     effects = step_input.effects
-    budget = _curate_drain_budget()
+    budget = drain_budget("OUROBOROS_CURATE_PAPERS", 1)
 
-    def _summary_out(outcomes: list, reason: str = "") -> StepOutput:
-        summary = {"attempted": len(outcomes), "outcomes": outcomes}
-        if reason:
-            summary["reason"] = reason
-        obs = (
-            "curate drain: "
-            + "; ".join(f"{o['paper_key']} → {o['outcome']}" for o in outcomes)
-            if outcomes
-            else f"curate drain idle ({reason})"
-        )
-        return StepOutput(
-            result=summary,
-            observations=obs,
-            context_updates={"curate_drain_summary": summary},
-        )
+    _summary_out = functools.partial(
+        outcomes_out, label="curate drain", summary_key="curate_drain_summary"
+    )
 
     if budget <= 0:
         return _summary_out([], "disabled")
@@ -4409,14 +4311,7 @@ _REPACK_DECLINES_PENDING: dict[str, str] = {}
 
 
 async def _load_repack_declines(effects) -> dict:
-    fc = await effects.read_file(REPACK_DECLINES_PATH)
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
-    try:
-        data = json.loads(fc.content)
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+    return await read_json_object(effects, REPACK_DECLINES_PATH)
 
 
 def _repack_declined_before(declines: dict, key: str, rec: dict, model: str) -> bool:
@@ -4487,14 +4382,6 @@ _WINDOW_REPAIR_DECLINED: set[str] = set()
 REPACK_LANE_IDLE = "repack lane idle: no repack or missed window owed"
 
 
-def _window_repair_rounds() -> int:
-    raw = os.environ.get("OUROBOROS_WINDOW_REPAIR_ROUNDS", "").strip()
-    try:
-        return max(0, int(raw)) if raw else 2
-    except ValueError:
-        return 2
-
-
 def missed_windows_owed(rec: dict) -> list[dict]:
     """The window_outcomes rows of a booked partial pack still owed a round."""
     if rec.get("review_status") != "accepted" or rec.get("pack_status") != "packed":
@@ -4502,7 +4389,7 @@ def missed_windows_owed(rec: dict) -> list[dict]:
     q = rec.get("pack_quality") or {}
     if q.get("window_map_stale"):
         return []
-    cap = _window_repair_rounds()
+    cap = drain_budget("OUROBOROS_WINDOW_REPAIR_ROUNDS", 2)
     return [
         o
         for o in (q.get("window_outcomes") or [])
@@ -4580,7 +4467,6 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
         merge_packs,
         window_sections,
     )
-    from agent.actions.scholarly_actions import append_records, read_databank
 
     rec = (await read_databank(effects)).get(paper_key) or {}
     owed = {int(o["window"]): o for o in missed_windows_owed(rec)}
@@ -5007,7 +4893,6 @@ async def resolve_ambiguous_values(effects, paper_key: str) -> dict:
     "d,ddd" flags as well. Flags left unanswered stay open for the next round."""
     from datetime import datetime, timezone
 
-    from agent.actions.scholarly_actions import append_records, read_databank
     from agent.llm_json import parse_llm_json
 
     rec = (await read_databank(effects)).get(paper_key) or {}
@@ -5180,27 +5065,14 @@ async def _repack_drain_batch(step_input):
     untouched. Inputs: working_directory. Result: attempted, outcomes[].
     """
     from agent.actions.pack_windows import window_sections
-    from agent.actions.scholarly_actions import read_databank
     from agent.actions.translation_actions import _output_language_problem
-    from agent.models import StepInput, StepOutput
+    from agent.models import StepInput
 
     effects = step_input.effects
 
-    def _out(outcomes: list, reason: str = "") -> StepOutput:
-        summary = {"attempted": len(outcomes), "outcomes": outcomes}
-        if reason:
-            summary["reason"] = reason
-        obs = (
-            "repack drain: "
-            + "; ".join(f"{o['paper_key']} → {o['outcome']}" for o in outcomes)
-            if outcomes
-            else f"repack drain idle ({reason})"
-        )
-        return StepOutput(
-            result=summary,
-            observations=obs,
-            context_updates={"repack_drain_summary": summary},
-        )
+    _out = functools.partial(
+        outcomes_out, label="repack drain", summary_key="repack_drain_summary"
+    )
 
     if effects is None:
         return _out([], "no effects")
@@ -5303,7 +5175,6 @@ async def _repack_drain_batch(step_input):
 
 async def action_fig_review_sweep_next(step_input):
     """Dispatch the next fig-review batch; empty worklist completes the goal."""
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -5412,7 +5283,6 @@ async def action_fig_review_batch(step_input):
     """
     import os
 
-    from agent.actions.scholarly_actions import append_records, read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -5440,7 +5310,7 @@ async def action_fig_review_batch(step_input):
         "--figures-root",
         os.path.join(working_dir, "databank", "figures"),
         "--markdown-dir",
-        os.path.join(working_dir, "databank", "markdown"),
+        os.path.join(working_dir, MARKDOWN_DIR),
         "--out-dir",
         os.path.join(working_dir, FIGTEXT_DIR),
         "--vl-backend",
@@ -5605,7 +5475,6 @@ async def action_curate_sweep_next(step_input):
     needs_repack (one failed pack gate behind it) takes priority; empty
     worklist completes the corpus goal.
     """
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -5695,7 +5564,7 @@ async def _render_prompt(template_id: str, context: dict) -> str:
     if _curator_renderer is None:
         from agent.loader import PromptRenderer
 
-        _curator_renderer = PromptRenderer(_prompts_dir())
+        _curator_renderer = PromptRenderer(prompts_dir())
     return _curator_renderer.render(
         template_id, {"input": {}, "context": context, "meta": {}}
     )
@@ -5706,27 +5575,6 @@ async def _render_prompt(template_id: str, context: dict) -> str:
 # pack and gate all run in the one mission process, so the form chosen
 # at selection is the form every later rebuild of that key sees.
 _DOC_FORMS: dict[str, str] = {}
-
-
-async def _engine_fits(effects, doc: str, budget_chars: int) -> bool:
-    """Does `doc` fit the budget in the LANE ENGINE'S OWN tokens?
-
-    The char model is an estimate, and tokenizers differ by model: measured
-    2026-10-08, a Greek thesis's compressed form was 146k tokens on muse and
-    ~310k on qwen3-next (the Mac's 262k seat refused it twice and it was
-    parked). The rung the estimate picks is confirmed with the lane's server
-    (token_count is domain-stamped); a server that will not say ([]) leaves
-    the estimate standing, as before."""
-    counter = getattr(effects, "token_count", None)
-    if counter is None:
-        return True
-    try:
-        counts = await counter([doc])
-    except Exception:  # noqa: BLE001 -- sizing never fails a selection
-        return True
-    if not counts:
-        return True
-    return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
 
 
 #: A doc this many times over the char budget is skipped without asking the engine: no tokenizer averages
@@ -5774,13 +5622,12 @@ async def _build_doc_for(
     """
     from agent.actions.doc_compression import LADDER, compress_rung
 
+    from agent.actions.table_triage_actions import pack_markdown
+
     # Prefer the gated English translation when the translation drain has
     # produced one (translation preserves numbers and <img> paths verbatim,
     # so figtext anchoring and the grounding gate work unchanged).
-    fc = await effects.read_file(f"databank/markdown/{paper_key}.en.md")
-    if not getattr(fc, "exists", False):
-        fc = await effects.read_file(f"databank/markdown/{paper_key}.md")
-    md = fc.content if getattr(fc, "exists", False) else ""
+    _, md = await pack_markdown(effects, paper_key)
     figtext = await _load_figtext(effects, paper_key)
     if budget_chars is None:
         budget_chars = await _curate_doc_budget_chars(effects)
@@ -6151,7 +5998,6 @@ async def action_curate_book_result(step_input):
     """
     from datetime import datetime, timezone
 
-    from agent.actions.scholarly_actions import append_records, read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -6364,7 +6210,6 @@ async def action_curate_book_result(step_input):
 
 async def action_check_curation_complete(step_input):
     """Gate: every extracted record terminal for BOTH curation passes."""
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -6398,7 +6243,6 @@ async def action_build_corpus_dataset(step_input):
     """
     from datetime import datetime, timezone
 
-    from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
     effects = step_input.effects

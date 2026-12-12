@@ -26,7 +26,7 @@ from agent.actions.curation_actions import (
     fold_pack_into_registry,
     missed_windows_owed,
 )
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput

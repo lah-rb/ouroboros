@@ -96,10 +96,10 @@ async def action_open_router_session(step_input: StepInput) -> StepOutput:
             observations="No effects — cannot open router session",
         )
     # No client-side retry here: start_inference_session already WAITS
-    # backend_timeout (180s) for a free instance server-side before raising
+    # backend_timeout (180s) for a free seat server-side before raising
     # "busy", so a client retry just re-waits another 180s — actively harmful.
-    # A busy open means a leaked session from the previous mission is pinning
-    # the single-instance pool; that's fixed at the source by draining
+    # A busy open means a leaked session from the previous mission is holding
+    # the last seat; that's fixed at the source by draining
     # open sessions on mission exit (LocalEffects.end_open_inference_sessions,
     # called from every run_agent call site). On the rare genuine failure we
     # fall to the (ops, plain) default (session_started=False).

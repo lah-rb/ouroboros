@@ -15,15 +15,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent.actions.contract_digest import data_contracts, data_digest, registry_digest
 from agent.actions.contract_swarm_actions import (
     _DATA_CONTRACT_MARKER,
     _ENTITY_REGISTRY_MARKER,
-    _data_contracts,
-    _data_digest,
     _enrich_data_goals,
     _project_digest,
     _pyi_view,
-    _registry_digest,
     _validate_worker_body,
     _worker_prompt,
     action_apply_contract_review,
@@ -614,7 +612,34 @@ async def test_doctests_merge_failures_into_checks():
     entry = out.context_updates["batch_check_results"]["engine.py"]
     assert entry["passed"] is False
     assert "doctest: engine.py" in entry["checks_failed"]
-    assert eff.commands == ["python -m doctest engine.py"]
+    assert eff.commands == [["python", "-m", "doctest", "engine.py"]]
+
+
+@pytest.mark.asyncio
+async def test_a_passing_doctest_is_booked_as_passed():
+    """run_command takes an argv list and runs it without a shell; a string
+    reached it as one character per argument, so every doctest failed."""
+    from agent.effects.mock import MockEffects
+    from agent.effects.protocol import CommandResult
+
+    eff = MockEffects(
+        commands={
+            "python -m doctest engine.py": CommandResult(
+                return_code=0, stdout="", stderr="", command="python -m doctest"
+            )
+        }
+    )
+    out = await action_run_contract_doctests(
+        _si(
+            {
+                "files_changed": ["engine.py"],
+                "contract_set": _contract_set_one_symbol(),
+            },
+            effects=eff,
+        )
+    )
+    assert out.result["doctests_failed"] == 0
+    assert out.context_updates["batch_check_results"]["engine.py"]["passed"] is True
 
 
 @pytest.mark.asyncio
@@ -943,32 +968,32 @@ def _mission_with_data(tmp_path):
 
 
 def test_data_contracts_extracts_exemplars(tmp_path):
-    dc = _data_contracts(_mission_with_data(tmp_path))
+    dc = data_contracts(_mission_with_data(tmp_path))
     assert len(dc) == 1
     assert dc[0]["file"] == "world.yaml"
     assert dc[0]["consumed_by"] == "loader.py"
     assert dc[0]["example"].startswith("rooms:")
     assert "health: 5" in dc[0]["example"]
     # No architecture / no data_shapes → empty, no crash.
-    assert _data_contracts(None) == []
-    assert _data_contracts(SimpleNamespace(architecture=None)) == []
+    assert data_contracts(None) == []
+    assert data_contracts(SimpleNamespace(architecture=None)) == []
 
 
 def test_data_digest_renders_shape_and_exemplar(tmp_path):
-    dig = _data_digest(_data_contracts(_mission_with_data(tmp_path)))
+    dig = data_digest(data_contracts(_mission_with_data(tmp_path)))
     assert "### world.yaml (read by loader.py)" in dig
     assert "index ONLY these" in dig
     assert "health: 5" in dig
-    assert _data_digest([]) == ""
+    assert data_digest([]) == ""
     # An empty exemplar+structure entry is dropped.
-    assert _data_digest([{"file": "x.json", "structure": "", "example": ""}]) == ""
+    assert data_digest([{"file": "x.json", "structure": "", "example": ""}]) == ""
 
 
 @pytest.mark.asyncio
 async def test_enrich_data_goals_idempotent_and_scoped(tmp_path):
     m = _mission_with_data(tmp_path)
     eff = _SaveEffects()
-    n = await _enrich_data_goals(eff, m, _data_contracts(m))
+    n = await _enrich_data_goals(eff, m, data_contracts(m))
     assert n == 1 and eff.saves == 1
     world_goal = next(g for g in m.goals if g.associated_files == ["world.yaml"])
     code_goal = next(g for g in m.goals if g.associated_files == ["loader.py"])
@@ -976,7 +1001,7 @@ async def test_enrich_data_goals_idempotent_and_scoped(tmp_path):
     assert "health: 5" in world_goal.description  # exemplar reached the generator
     assert _DATA_CONTRACT_MARKER not in code_goal.description  # code goal untouched
     # Idempotent across contract revisions: no duplicate block, no re-save.
-    n2 = await _enrich_data_goals(eff, m, _data_contracts(m))
+    n2 = await _enrich_data_goals(eff, m, data_contracts(m))
     assert n2 == 0 and eff.saves == 1
     assert world_goal.description.count(_DATA_CONTRACT_MARKER) == 1
 
@@ -999,7 +1024,7 @@ async def test_parse_contracts_publishes_and_enriches_data(tmp_path):
 
 
 def test_worker_prompt_broadcasts_data_vocabulary(tmp_path):
-    dc = _data_contracts(_mission_with_data(tmp_path))
+    dc = data_contracts(_mission_with_data(tmp_path))
     cs = {
         "files": {
             "loader.py": {
@@ -1124,7 +1149,7 @@ async def test_enrich_data_goals_appends_id_block_scoped_idempotent(tmp_path):
 async def test_enrich_data_goals_registry_none_is_round4(tmp_path):
     # No registry → only the round-4 shape block; no id block (degrade).
     m = _mission_with_data(tmp_path)
-    await _enrich_data_goals(_SaveEffects(), m, _data_contracts(m), None)
+    await _enrich_data_goals(_SaveEffects(), m, data_contracts(m), None)
     world = next(g for g in m.goals if g.associated_files == ["world.yaml"])
     assert _DATA_CONTRACT_MARKER in world.description
     assert _ENTITY_REGISTRY_MARKER not in world.description
@@ -1139,10 +1164,10 @@ def test_registry_digest_and_worker_broadcast(tmp_path):
         },
         {"file": "items.yaml", "defines": ["torch"], "references": {}},
     ]
-    dig = _registry_digest(registry)
+    dig = registry_digest(registry)
     assert "### rooms.yaml" in dig and "defines" in dig
     assert "may reference in items.yaml: torch" in dig
-    assert _registry_digest([]) == ""
+    assert registry_digest([]) == ""
     cs = {
         "files": {
             "loader.py": {

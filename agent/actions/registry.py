@@ -6,6 +6,7 @@ The registry maps action names (referenced in flow YAML) to their implementation
 
 from __future__ import annotations
 
+import importlib
 import logging
 from typing import Awaitable, Callable
 
@@ -39,7 +40,13 @@ class ActionRegistry:
         Args:
             name: The action name as referenced in flow YAML.
             action: An async callable with signature (StepInput) -> StepOutput.
+
+        Raises:
+            ValueError: If the name is already registered (a second
+                registration would silently replace the first).
         """
+        if name in self._actions:
+            raise ValueError(f"Action {name!r} is already registered")
         self._actions[name] = action
 
     def get(self, name: str) -> ActionCallable:
@@ -75,10 +82,10 @@ class ActionRegistry:
 
 
 async def action_read_files(step_input: StepInput) -> StepOutput:
-    """Read a file via the effects interface, falling back to direct I/O.
+    """Read a file through the effects interface.
 
-    Uses step_input.effects.read_file() when effects are available.
-    Falls back to direct os.path / open() for backward compatibility.
+    With no effects the read is refused (file_found False): the loop always
+    injects effects, and a direct open() would bypass the effects seam.
 
     Params:
         target: Path to the file to read.
@@ -133,9 +140,7 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
                 context_updates={},
             )
 
-    # No effects: refuse rather than fall back to direct I/O — the loop
-    # always injects effects, and raw open() here is exactly the bypass the
-    # effects seam forbids (the old Phase-1 compat branch was unreachable).
+    # No effects: refuse rather than read the disk directly (see above).
     return StepOutput(
         result={"file_found": False},
         observations="No effects available — file read skipped",
@@ -198,643 +203,348 @@ async def action_noop(step_input: StepInput) -> StepOutput:
     )
 
 
+# Every registered action, in registration order: the module under
+# agent/actions/ that defines it, and the names it registers there. A name
+# `n` runs that module's `action_n`, except the names in _FUNCTION_NAMES.
+# A module appears once per run of consecutive names.
+_ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # The built-ins defined above.
+    ("registry", ("read_files", "log_completion", "noop", "flag_rewrite_too_large")),
+    (
+        "mission_actions",
+        (
+            "load_mission_state",
+            "handle_events",
+            "finalize_mission",
+            "enter_idle",
+            "design_gate",
+            "parse_and_store_architecture",
+            "ground_design_gate_verdict",
+            "persist_transient_files",
+            "derive_project_goals",
+            "derive_directive_goals",
+            "check_pipeline_phase",
+            "structural_sweep_next",
+        ),
+    ),
+    (
+        "batch_structural_actions",
+        ("slice_batch_files", "run_batch_file_checks", "apply_batch_results"),
+    ),
+    (
+        "session_structural_actions",
+        (
+            "open_structural_session",
+            "session_next_file",
+            "write_session_file",
+            "rewind_session_turn",
+            "check_session_file",
+        ),
+    ),
+    ("extraction_actions", ("derive_extraction_goals",)),
+    ("operations_actions", ("derive_task_goal", "judge_task_completion")),
+    (
+        "oracle_actions",
+        (
+            "record_output_sanity",
+            "check_artifact_oracles",
+            "check_boot_liveness",
+            "gate_reground_output_format",
+        ),
+    ),
+    ("operations_actions", ("store_reground_output_format",)),
+    ("oracle_actions", ("gate_reground_criteria",)),
+    (
+        "operations_actions",
+        ("store_reground_criteria", "exa_probe_gate", "store_search_findings"),
+    ),
+    (
+        "oracle_actions",
+        ("reprobe_completion", "record_completion_verify", "check_profile_oracle"),
+    ),
+    (
+        "extraction_actions",
+        (
+            "pdf_extract_sweep_next",
+            "extract_pdf_batch",
+            "ocr_drain_batch",
+            "check_extraction_complete",
+            "reopen_extraction_goal",
+        ),
+    ),
+    (
+        "curation_actions",
+        (
+            "derive_curation_goals",
+            "check_drain_backlog",
+            "fig_review_sweep_next",
+            "fig_review_batch",
+            "figtext_drain_batch",
+        ),
+    ),
+    ("translation_actions", ("translate_drain_batch",)),
+    ("table_triage_actions", ("table_triage_drain_batch",)),
+    ("oversize_cut", ("oversize_cut_batch",)),
+    ("ocr_loop_actions", ("ocr_loop_batch",)),
+    ("synth_actions", ("synth_plan_round", "synth_generate_round", "synth_check_done")),
+    (
+        "curation_actions",
+        (
+            "curate_drain_batch",
+            "repack_drain_batch",
+            "curate_sweep_next",
+            "curate_ingest_review",
+            "curate_pack_data",
+            "curate_book_result",
+            "check_curation_complete",
+            "build_corpus_dataset",
+            "reopen_curation_goal",
+        ),
+    ),
+    ("mission_actions", ("functional_sweep_next", "harvest_quality_findings")),
+    (
+        "polish_actions",
+        (
+            "mark_quality_verified",
+            "prepare_questionnaire",
+            "record_answer",
+            "harvest_polish_findings",
+            "route_polish_findings",
+            "split_consumer_brief",
+        ),
+    ),
+    (
+        "mission_actions",
+        (
+            "quality_sweep_next",
+            "warning_sweep_next",
+            "run_test_suite_gate",
+            "regression_sweep",
+            "store_env_escalation_findings",
+            "persist_routing",
+        ),
+    ),
+    (
+        "router_actions",
+        ("open_router_session", "router_read", "router_run", "conclude_route"),
+    ),
+    ("mission_actions", ("apply_fix_target", "record_unresolved_fix_target")),
+    (
+        "refinement_actions",
+        (
+            "push_note",
+            "scan_project",
+            "extract_search_queries",
+            "exa_search",
+            "run_validation_checks",
+        ),
+    ),
+    ("operations_actions", ("detect_solver_task", "run_property_probe")),
+    ("refinement_actions", ("execute_project_setup", "apply_quality_gate_results")),
+    (
+        "verification_actions",
+        (
+            "prepare_finding_verification",
+            "record_finding_verification",
+            "apply_verification_results",
+        ),
+    ),
+    (
+        "scholarly_actions",
+        (
+            "scholarly_search",
+            "load_query_history",
+            "snowball_expand",
+            "merge_candidates",
+            "catalog_batch_next",
+            "recover_oa_locations",
+            "mine_bibliographies",
+            "biblio_snowball",
+        ),
+    ),
+    # resolve_oa_pdf, download_papers, navigate_landing_page and
+    # fetch_references run inside acquire_batch (with an OCR lane); they are
+    # Python functions, not flow actions.
+    ("acquire_overlap_actions", ("acquire_batch",)),
+    ("scholarly_actions", ("apply_paper_tags",)),
+    (
+        "research_plan_actions",
+        (
+            "parse_and_store_research_plan",
+            "derive_research_goals",
+            "discovery_sweep_next",
+            "catalog_sweep_next",
+        ),
+    ),
+    (
+        "intake_actions",
+        (
+            "supervise_corpus",
+            "discover_lane_select",
+            "discover_lane_record",
+            "catalog_lane_select",
+            "catalog_lane_release",
+        ),
+    ),
+    ("research_plan_actions", ("harvest_research_findings",)),
+    (
+        "research_gate_actions",
+        (
+            "check_aspect_coverage",
+            "finalize_crosslinks",
+            "prepare_tag_grounding",
+            "record_tag_grounding",
+            "apply_research_gate_results",
+        ),
+    ),
+    ("diagnostic_actions", ("compile_diagnosis", "create_fix_task_from_diagnosis")),
+    ("file_ops_actions", ("apply_multi_file_changes",)),
+    (
+        "research_actions",
+        ("build_and_query_repomap", "validate_cross_file_consistency"),
+    ),
+    (
+        "interactive_actions",
+        (
+            "start_interactive_session",
+            "send_interaction",
+            "close_interactive_session",
+            "flush_transient_files",
+            "snapshot_workspace",
+            "probe_eval_context",
+            "note_lost_ux_assessment",
+            "size_world_view",
+            "fetch_world_entry",
+            "confirm_close_gate",
+            "execute_commands_batch",
+            "end_inference_session",
+        ),
+    ),
+    (
+        "ast_actions",
+        (
+            "extract_symbol_bodies",
+            "fetch_symbol_body",
+            "start_edit_session",
+            "prepare_next_rewrite",
+            "load_next_file",
+            "write_patched_file",
+            "build_call_graph",
+            "insert_new_symbol",
+            "prepare_insert_context",
+            "rewrite_symbol_turn",
+            "capture_bail_turn",
+            "finalize_edit_session",
+            "close_edit_session",
+        ),
+    ),
+    ("data_ops_actions", ("translate_data_ops_turn", "apply_data_ops")),
+    (
+        "frame_actions",
+        (
+            "check_module_fix",
+            "localize_fix_target",
+            "prepare_frame",
+            "rewrite_frame_turn",
+            "splice_frame",
+        ),
+    ),
+    (
+        "pipeline_actions",
+        (
+            "lookup_validation_env",
+            "run_validation_checks_from_env",
+            "check_data_file",
+            "persist_validation_env",
+            "log_validation_notes",
+            "check_dependency_coverage",
+            "check_declared_dependencies",
+            "parse_dep_check_result",
+            "collect_env_field",
+            "verify_project_env",
+            "parse_inference_json",
+            "evaluate_deterministic_result",
+            "gate_goal_acceptance",
+            "store_goal_acceptance",
+            "apply_acceptance_verdict",
+            "reconcile_acceptance",
+        ),
+    ),
+    (
+        "reporting_actions",
+        (
+            "compile_directive_report",
+            "build_directive_report",
+            "attach_directive_report",
+        ),
+    ),
+    (
+        "diagnosis_session_actions",
+        (
+            "start_diagnosis_session",
+            "execute_symbol_trace",
+            "conclude_diagnosis",
+            "systemic_scan",
+            "gate_author_test",
+        ),
+    ),
+    ("authored_test_actions", ("author_regression_test",)),
+    ("diagnosis_session_actions", ("goal_search_gate", "store_goal_search_findings")),
+    (
+        "escalation_actions",
+        (
+            "open_escalation_session",
+            "escalation_read",
+            "escalation_run",
+            "escalation_propose",
+            "escalation_fold_search",
+            "escalation_fold_consult",
+            "conclude_escalation",
+        ),
+    ),
+    (
+        "contract_swarm_actions",
+        (
+            "parse_contracts",
+            "generate_content_batch",
+            "swarm_diagnose_batch",
+            "apply_contract_review",
+            "swarm_generate_symbols",
+            "assemble_contract_files",
+            "run_contract_doctests",
+            "run_contract_typecheck",
+            "store_data_registry",
+        ),
+    ),
+    (
+        "deep_search_actions",
+        ("open_search_session", "search_run", "condense_results", "conclude_search"),
+    ),
+    (
+        "deep_research_actions",
+        (
+            "research_decompose",
+            "research_select",
+            "research_wave",
+            "research_verify",
+            "research_merge_reflect",
+            "research_synthesize",
+        ),
+    ),
+)
+
+# Registered names whose function is not `action_<name>`.
+_FUNCTION_NAMES = {"execute_commands_batch": "action_execute_commands_batch_mcp"}
+
+
 def build_action_registry() -> ActionRegistry:
-    """Create an ActionRegistry pre-loaded with built-in actions.
-
-    Returns:
-        An ActionRegistry with all built-in actions registered.
-    """
-    # ── Polish phase (rank 60) ────────────────────────────────────
-    from agent.actions.polish_actions import (
-        action_harvest_polish_findings,
-        action_route_polish_findings,
-        action_mark_quality_verified,
-        action_split_consumer_brief,
-        action_prepare_questionnaire,
-        action_record_answer,
-    )
-
-    # ── Mission control ───────────────────────────────────────────
-    from agent.actions.mission_actions import (
-        action_load_mission_state,
-        action_handle_events,
-        action_finalize_mission,
-        action_enter_idle,
-        action_design_gate,
-        action_parse_and_store_architecture,
-        action_persist_transient_files,
-        action_ground_design_gate_verdict,
-        # Context Contract Architecture
-        action_derive_project_goals,
-        action_derive_directive_goals,
-        # Pipeline v9 actions
-        action_check_pipeline_phase,
-        action_structural_sweep_next,
-        action_functional_sweep_next,
-        action_harvest_quality_findings,
-        action_quality_sweep_next,
-        action_warning_sweep_next,
-        action_regression_sweep,
-        action_store_env_escalation_findings,
-        action_run_test_suite_gate,
-        # In-graph task router (classify flow)
-        action_persist_routing,
-        # Fix target resolution
-        action_apply_fix_target,
-        action_record_unresolved_fix_target,
-    )
-
-    # ── Diagnostic actions ────────────────────────────────────────
-    from agent.actions.diagnostic_actions import (
-        action_compile_diagnosis,
-        action_create_fix_task_from_diagnosis,
-    )
-
-    # ── file_ops actions (the canonical guarded write) ────────────
-    from agent.actions.file_ops_actions import (
-        action_apply_multi_file_changes,
-    )
-
-    # ── Research actions ──────────────────────────────────────────
-    from agent.actions.research_actions import (
-        action_build_and_query_repomap,
-        action_validate_cross_file_consistency,
-    )
-
-    # ── Interactive terminal actions (MCP-based) ────────────────────
-    from agent.actions.interactive_actions import (
-        action_start_interactive_session,
-        action_send_interaction,
-        action_close_interactive_session,
-        action_flush_transient_files,
-        action_probe_eval_context,
-        action_note_lost_ux_assessment,
-        action_size_world_view,
-        action_fetch_world_entry,
-        action_snapshot_workspace,
-        action_confirm_close_gate,
-        action_execute_commands_batch_mcp,
-        action_end_inference_session,
-    )
-
-    # ── AST-aware editing actions ─────────────────────────────────
-    from agent.actions.ast_actions import (
-        action_extract_symbol_bodies,
-        action_fetch_symbol_body,
-        action_start_edit_session,
-        action_prepare_next_rewrite,
-        action_load_next_file,
-        action_write_patched_file,
-        action_build_call_graph,
-        action_rewrite_symbol_turn,
-        action_capture_bail_turn,
-        action_finalize_edit_session,
-        action_close_edit_session,
-        action_insert_new_symbol,
-        action_prepare_insert_context,
-    )
-
-    # ── Data-file surgical patching (data_ops) ───────────────────
-    from agent.actions.data_ops_actions import (
-        action_apply_data_ops,
-        action_translate_data_ops_turn,
-    )
-
-    # ── Module-frame editor (module-fix trigger + frame edit) ─────
-    from agent.actions.frame_actions import (
-        action_check_module_fix,
-        action_localize_fix_target,
-        action_prepare_frame,
-        action_rewrite_frame_turn,
-        action_splice_frame,
-    )
-
-    # ── Verification actions (verify-before-harvest) ─────────────
-    from agent.actions.verification_actions import (
-        action_apply_verification_results,
-        action_prepare_finding_verification,
-        action_record_finding_verification,
-    )
-
-    # ── Refinement actions ────────────────────────────────────────
-    from agent.actions.refinement_actions import (
-        action_push_note,
-        action_scan_project,
-        action_extract_search_queries,
-        action_exa_search,
-        action_run_validation_checks,
-        action_execute_project_setup,
-        action_apply_quality_gate_results,
-    )
-
-    # ── Scraper flow set (scholarly harvest + research gate) ──────
-    from agent.actions.scholarly_actions import (
-        action_apply_paper_tags,
-        action_catalog_batch_next,
-        action_recover_oa_locations,
-        action_mine_bibliographies,
-        action_biblio_snowball,
-        action_merge_candidates,
-        action_scholarly_search,
-        action_load_query_history,
-        action_snowball_expand,
-    )
-    from agent.actions.research_plan_actions import (
-        action_catalog_sweep_next,
-        action_derive_research_goals,
-        action_discovery_sweep_next,
-        action_harvest_research_findings,
-        action_parse_and_store_research_plan,
-    )
-    from agent.actions.research_gate_actions import (
-        action_apply_research_gate_results,
-        action_check_aspect_coverage,
-        action_finalize_crosslinks,
-        action_prepare_tag_grounding,
-        action_record_tag_grounding,
-    )
-    from agent.actions.extraction_actions import (
-        action_check_extraction_complete,
-        action_derive_extraction_goals,
-        action_extract_pdf_batch,
-        action_pdf_extract_sweep_next,
-        action_reopen_extraction_goal,
-    )
-    from agent.actions.curation_actions import (
-        action_build_corpus_dataset,
-        action_check_curation_complete,
-        action_curate_book_result,
-        action_curate_ingest_review,
-        action_curate_pack_data,
-        action_curate_sweep_next,
-        action_check_drain_backlog,
-        action_derive_curation_goals,
-        action_fig_review_batch,
-        action_fig_review_sweep_next,
-        action_reopen_curation_goal,
-    )
-    from agent.actions.operations_actions import (
-        action_derive_task_goal,
-        action_detect_solver_task,
-        action_exa_probe_gate,
-        action_judge_task_completion,
-        action_run_property_probe,
-        action_store_reground_criteria,
-        action_store_reground_output_format,
-        action_store_search_findings,
-    )
-    from agent.actions.oracle_actions import (
-        action_check_artifact_oracles,
-        action_check_boot_liveness,
-        action_check_profile_oracle,
-        action_gate_reground_criteria,
-        action_gate_reground_output_format,
-        action_record_completion_verify,
-        action_record_output_sanity,
-        action_reprobe_completion,
-    )
-    from agent.actions.batch_structural_actions import (
-        action_apply_batch_results,
-        action_run_batch_file_checks,
-        action_slice_batch_files,
-    )
-    from agent.actions.session_structural_actions import (
-        action_check_session_file,
-        action_open_structural_session,
-        action_rewind_session_turn,
-        action_session_next_file,
-        action_write_session_file,
-    )
-
+    """An ActionRegistry holding every action in _ACTIONS. The action
+    modules are imported here, when the registry is built, not when this
+    module is imported."""
     registry = ActionRegistry()
-
-    # ── Core built-in actions ─────────────────────────────────────
-    registry.register("read_files", action_read_files)
-    registry.register("log_completion", action_log_completion)
-    registry.register("noop", action_noop)
-    registry.register("flag_rewrite_too_large", action_flag_rewrite_too_large)
-
-    # ── Mission control ────────────────────────────────────────────
-    registry.register("load_mission_state", action_load_mission_state)
-    registry.register("handle_events", action_handle_events)
-    registry.register("finalize_mission", action_finalize_mission)
-    registry.register("enter_idle", action_enter_idle)
-    # Memoryful director session
-    # Architecture state management
-    registry.register("design_gate", action_design_gate)
-    registry.register(
-        "parse_and_store_architecture", action_parse_and_store_architecture
-    )
-    registry.register("ground_design_gate_verdict", action_ground_design_gate_verdict)
-    registry.register("persist_transient_files", action_persist_transient_files)
-    # Goal derivation
-    registry.register("derive_project_goals", action_derive_project_goals)
-    registry.register("derive_directive_goals", action_derive_directive_goals)
-    # Creation order sweep (legacy, delegates to structural_sweep_next)
-    # Pipeline v9 actions
-    registry.register("check_pipeline_phase", action_check_pipeline_phase)
-    registry.register("structural_sweep_next", action_structural_sweep_next)
-    # Parallel structural mode (build_structure flow)
-    registry.register("slice_batch_files", action_slice_batch_files)
-    registry.register("run_batch_file_checks", action_run_batch_file_checks)
-    registry.register("apply_batch_results", action_apply_batch_results)
-    # structural_mode: "session" — one file per turn, checked between turns.
-    registry.register("open_structural_session", action_open_structural_session)
-    registry.register("session_next_file", action_session_next_file)
-    registry.register("write_session_file", action_write_session_file)
-    registry.register("rewind_session_turn", action_rewind_session_turn)
-    registry.register("check_session_file", action_check_session_file)
-    # Extractor flow set (scraper v2 — PDF -> markdown+figures)
-    registry.register("derive_extraction_goals", action_derive_extraction_goals)
-    registry.register("derive_task_goal", action_derive_task_goal)
-    registry.register("judge_task_completion", action_judge_task_completion)
-    registry.register("record_output_sanity", action_record_output_sanity)
-    # Combined artifact oracle: sanity + format + profile rungs, one artifact read
-    registry.register("check_artifact_oracles", action_check_artifact_oracles)
-    # Boot-liveness floor (quality gate): error trace in exit-0 startup output
-    registry.register("check_boot_liveness", action_check_boot_liveness)
-    # Grounded output-format derivation ("reground" = historical name): gate fires
-    # once, store persists the spec + marks grounded.
-    registry.register("gate_reground_output_format", action_gate_reground_output_format)
-    registry.register(
-        "store_reground_output_format", action_store_reground_output_format
-    )
-    # Grounded definition-of-done derivation (criteria analog): gate fires until a
-    # non-empty store grounds it; store union-merges (tighten-only).
-    registry.register("gate_reground_criteria", action_gate_reground_criteria)
-    registry.register("store_reground_criteria", action_store_reground_criteria)
-    # Stuck-task external search (anti-give-up dynamic arm): gate fires exa once on a
-    # looping task, store surfaces the hits to the charter as new information.
-    registry.register("exa_probe_gate", action_exa_probe_gate)
-    registry.register("store_search_findings", action_store_search_findings)
-    # Verify-before-harvest: re-probe the completion before harvesting "done"
-    registry.register("reprobe_completion", action_reprobe_completion)
-    registry.register("record_completion_verify", action_record_completion_verify)
-    # Profile-gated rungs: liveness (service) / conservation (data) / round-trip
-    registry.register("check_profile_oracle", action_check_profile_oracle)
-    registry.register("pdf_extract_sweep_next", action_pdf_extract_sweep_next)
-    registry.register("extract_pdf_batch", action_extract_pdf_batch)
-    from agent.actions.extraction_actions import action_ocr_drain_batch
-
-    registry.register("ocr_drain_batch", action_ocr_drain_batch)
-    registry.register("check_extraction_complete", action_check_extraction_complete)
-    registry.register("reopen_extraction_goal", action_reopen_extraction_goal)
-    registry.register("derive_curation_goals", action_derive_curation_goals)
-    registry.register("check_drain_backlog", action_check_drain_backlog)
-    registry.register("fig_review_sweep_next", action_fig_review_sweep_next)
-    registry.register("fig_review_batch", action_fig_review_batch)
-    from agent.actions.curation_actions import action_figtext_drain_batch
-
-    registry.register("figtext_drain_batch", action_figtext_drain_batch)
-    from agent.actions.translation_actions import action_translate_drain_batch
-
-    registry.register("translate_drain_batch", action_translate_drain_batch)
-    from agent.actions.table_triage_actions import action_table_triage_drain_batch
-
-    registry.register("table_triage_drain_batch", action_table_triage_drain_batch)
-    from agent.actions.oversize_cut import action_oversize_cut_batch
-
-    registry.register("oversize_cut_batch", action_oversize_cut_batch)
-    from agent.actions.ocr_loop_actions import action_ocr_loop_batch
-
-    registry.register("ocr_loop_batch", action_ocr_loop_batch)
-    from agent.actions.synth_actions import (
-        action_synth_check_done,
-        action_synth_generate_round,
-        action_synth_plan_round,
-    )
-
-    registry.register("synth_plan_round", action_synth_plan_round)
-    registry.register("synth_generate_round", action_synth_generate_round)
-    registry.register("synth_check_done", action_synth_check_done)
-    from agent.actions.curation_actions import (
-        action_curate_drain_batch,
-        action_repack_drain_batch,
-    )
-
-    registry.register("curate_drain_batch", action_curate_drain_batch)
-    registry.register("repack_drain_batch", action_repack_drain_batch)
-    registry.register("curate_sweep_next", action_curate_sweep_next)
-    registry.register("curate_ingest_review", action_curate_ingest_review)
-    registry.register("curate_pack_data", action_curate_pack_data)
-    registry.register("curate_book_result", action_curate_book_result)
-    registry.register("check_curation_complete", action_check_curation_complete)
-    registry.register("build_corpus_dataset", action_build_corpus_dataset)
-    registry.register("reopen_curation_goal", action_reopen_curation_goal)
-    registry.register("functional_sweep_next", action_functional_sweep_next)
-    registry.register("harvest_quality_findings", action_harvest_quality_findings)
-    # ── polish phase (rank 60) ──
-    registry.register("mark_quality_verified", action_mark_quality_verified)
-    registry.register("prepare_questionnaire", action_prepare_questionnaire)
-    registry.register("record_answer", action_record_answer)
-    registry.register("harvest_polish_findings", action_harvest_polish_findings)
-    registry.register("route_polish_findings", action_route_polish_findings)
-    registry.register("split_consumer_brief", action_split_consumer_brief)
-    registry.register("quality_sweep_next", action_quality_sweep_next)
-    registry.register("warning_sweep_next", action_warning_sweep_next)
-    registry.register("run_test_suite_gate", action_run_test_suite_gate)
-    registry.register("regression_sweep", action_regression_sweep)
-    registry.register(
-        "store_env_escalation_findings", action_store_env_escalation_findings
-    )
-    # Fix target resolution — menu assembly moved to fix_target_menu projection
-    registry.register("persist_routing", action_persist_routing)
-    from agent.actions.router_actions import (
-        action_conclude_route,
-        action_open_router_session,
-        action_router_read,
-        action_router_run,
-    )
-
-    registry.register("open_router_session", action_open_router_session)
-    registry.register("router_read", action_router_read)
-    registry.register("router_run", action_router_run)
-    registry.register("conclude_route", action_conclude_route)
-    registry.register("apply_fix_target", action_apply_fix_target)
-    registry.register(
-        "record_unresolved_fix_target", action_record_unresolved_fix_target
-    )
-
-    # ── File operations ───────────────────────────────────────────
-
-    # ── Refinement ────────────────────────────────────────────────
-    registry.register("push_note", action_push_note)
-    registry.register("scan_project", action_scan_project)
-    registry.register("extract_search_queries", action_extract_search_queries)
-    registry.register("exa_search", action_exa_search)
-    registry.register("run_validation_checks", action_run_validation_checks)
-    registry.register("detect_solver_task", action_detect_solver_task)
-    registry.register("run_property_probe", action_run_property_probe)
-    registry.register("execute_project_setup", action_execute_project_setup)
-    registry.register("apply_quality_gate_results", action_apply_quality_gate_results)
-    # Verify-before-harvest probe loop (quality_gate Phase 4)
-    registry.register(
-        "prepare_finding_verification", action_prepare_finding_verification
-    )
-    registry.register("record_finding_verification", action_record_finding_verification)
-    registry.register("apply_verification_results", action_apply_verification_results)
-
-    # ── Scraper flow set ───────────────────────────────────────────
-    registry.register("scholarly_search", action_scholarly_search)
-    registry.register("load_query_history", action_load_query_history)
-    registry.register("snowball_expand", action_snowball_expand)
-    registry.register("merge_candidates", action_merge_candidates)
-    registry.register("catalog_batch_next", action_catalog_batch_next)
-    registry.register("recover_oa_locations", action_recover_oa_locations)
-    registry.register("mine_bibliographies", action_mine_bibliographies)
-    registry.register("biblio_snowball", action_biblio_snowball)
-    # The acquisition steps (resolve_oa_pdf, download_papers,
-    # navigate_landing_page, fetch_references) run inside acquire_batch,
-    # gathered with an OCR lane; they are Python functions, not flow actions.
-    from agent.actions.acquire_overlap_actions import action_acquire_batch
-
-    registry.register("acquire_batch", action_acquire_batch)
-    registry.register("apply_paper_tags", action_apply_paper_tags)
-    registry.register(
-        "parse_and_store_research_plan", action_parse_and_store_research_plan
-    )
-    registry.register("derive_research_goals", action_derive_research_goals)
-    registry.register("discovery_sweep_next", action_discovery_sweep_next)
-    registry.register("catalog_sweep_next", action_catalog_sweep_next)
-    from agent.actions.intake_actions import (
-        action_catalog_lane_release,
-        action_catalog_lane_select,
-        action_discover_lane_record,
-        action_discover_lane_select,
-        action_supervise_corpus,
-    )
-
-    registry.register("supervise_corpus", action_supervise_corpus)
-    registry.register("discover_lane_select", action_discover_lane_select)
-    registry.register("discover_lane_record", action_discover_lane_record)
-    registry.register("catalog_lane_select", action_catalog_lane_select)
-    registry.register("catalog_lane_release", action_catalog_lane_release)
-    registry.register("harvest_research_findings", action_harvest_research_findings)
-    registry.register("check_aspect_coverage", action_check_aspect_coverage)
-    registry.register("finalize_crosslinks", action_finalize_crosslinks)
-    registry.register("prepare_tag_grounding", action_prepare_tag_grounding)
-    registry.register("record_tag_grounding", action_record_tag_grounding)
-    registry.register("apply_research_gate_results", action_apply_research_gate_results)
-
-    # ── Diagnostic actions ────────────────────────────────────────
-    registry.register("compile_diagnosis", action_compile_diagnosis)
-    registry.register(
-        "create_fix_task_from_diagnosis", action_create_fix_task_from_diagnosis
-    )
-
-    # ── Integration actions ───────────────────────────────────────
-    registry.register("apply_multi_file_changes", action_apply_multi_file_changes)
-
-    # ── Research actions ──────────────────────────────────────────
-    registry.register("build_and_query_repomap", action_build_and_query_repomap)
-    registry.register(
-        "validate_cross_file_consistency", action_validate_cross_file_consistency
-    )
-
-    # ── Interactive terminal actions (MCP-based) ────────────────────
-    registry.register("start_interactive_session", action_start_interactive_session)
-    registry.register("send_interaction", action_send_interaction)
-    registry.register("close_interactive_session", action_close_interactive_session)
-    registry.register("flush_transient_files", action_flush_transient_files)
-    registry.register("snapshot_workspace", action_snapshot_workspace)
-    registry.register("probe_eval_context", action_probe_eval_context)
-    registry.register("note_lost_ux_assessment", action_note_lost_ux_assessment)
-    registry.register("size_world_view", action_size_world_view)
-    registry.register("fetch_world_entry", action_fetch_world_entry)
-    # Pre-close confirmation: the first model-chosen close draws a
-    # brief-check notice (injected into the next plan turn — no second
-    # menu; the 779 lesson) and returns to the plan menu; later closes
-    # are honoured. Relaunch is the model's own shell_command.
-    registry.register("confirm_close_gate", action_confirm_close_gate)
-    registry.register("execute_commands_batch", action_execute_commands_batch_mcp)
-    registry.register("end_inference_session", action_end_inference_session)
-
-    # ── AST-aware editing actions ─────────────────────────────────
-    registry.register("extract_symbol_bodies", action_extract_symbol_bodies)
-    registry.register("fetch_symbol_body", action_fetch_symbol_body)
-    registry.register("start_edit_session", action_start_edit_session)
-    registry.register("prepare_next_rewrite", action_prepare_next_rewrite)
-    registry.register("load_next_file", action_load_next_file)
-    registry.register("write_patched_file", action_write_patched_file)
-    registry.register("build_call_graph", action_build_call_graph)
-    registry.register("insert_new_symbol", action_insert_new_symbol)
-    registry.register("prepare_insert_context", action_prepare_insert_context)
-    registry.register("rewrite_symbol_turn", action_rewrite_symbol_turn)
-    registry.register("capture_bail_turn", action_capture_bail_turn)
-    registry.register("finalize_edit_session", action_finalize_edit_session)
-    registry.register("close_edit_session", action_close_edit_session)
-
-    # ── Data-file surgical patching (data_ops) ────────────────────
-    registry.register("translate_data_ops_turn", action_translate_data_ops_turn)
-    registry.register("apply_data_ops", action_apply_data_ops)
-
-    # ── Module-frame editor ───────────────────────────────────────
-    registry.register("check_module_fix", action_check_module_fix)
-    registry.register("localize_fix_target", action_localize_fix_target)
-    registry.register("prepare_frame", action_prepare_frame)
-    registry.register("rewrite_frame_turn", action_rewrite_frame_turn)
-    registry.register("splice_frame", action_splice_frame)
-
-    # ── Pipeline actions ──────────────────────────────────────────
-    from agent.actions.pipeline_actions import (
-        action_lookup_validation_env,
-        action_run_validation_checks_from_env,
-        action_check_data_file,
-        action_persist_validation_env,
-        action_log_validation_notes,
-        # A1: Dependency coverage check
-        action_check_declared_dependencies,
-        action_check_dependency_coverage,
-        action_parse_dep_check_result,
-        action_collect_env_field,
-        action_verify_project_env,
-        action_parse_inference_json,
-    )
-
-    registry.register("lookup_validation_env", action_lookup_validation_env)
-    registry.register(
-        "run_validation_checks_from_env", action_run_validation_checks_from_env
-    )
-    registry.register("check_data_file", action_check_data_file)
-    registry.register("persist_validation_env", action_persist_validation_env)
-    registry.register("log_validation_notes", action_log_validation_notes)
-    # A1: Dependency coverage check
-    registry.register("check_dependency_coverage", action_check_dependency_coverage)
-    registry.register("check_declared_dependencies", action_check_declared_dependencies)
-    registry.register("parse_dep_check_result", action_parse_dep_check_result)
-    registry.register("collect_env_field", action_collect_env_field)
-    registry.register("verify_project_env", action_verify_project_env)
-    registry.register("parse_inference_json", action_parse_inference_json)
-
-    # Deterministic evaluation (interact flow — run_commands path)
-    from agent.actions.pipeline_actions import (
-        action_apply_acceptance_verdict,
-        action_evaluate_deterministic_result,
-        action_gate_goal_acceptance,
-        action_reconcile_acceptance,
-        action_store_goal_acceptance,
-    )
-
-    registry.register(
-        "evaluate_deterministic_result", action_evaluate_deterministic_result
-    )
-    # Per-goal grounded acceptance checks (ops definition-of-done port):
-    # gate fires the derivation once per goal, store merges tighten-only,
-    # verdict folds the check run into the evaluator's decision.
-    registry.register("gate_goal_acceptance", action_gate_goal_acceptance)
-    registry.register("store_goal_acceptance", action_store_goal_acceptance)
-    registry.register("apply_acceptance_verdict", action_apply_acceptance_verdict)
-    registry.register("reconcile_acceptance", action_reconcile_acceptance)
-
-    # ── Tier Records: Reporting Chain ────────────────────────────────
-    from agent.actions.reporting_actions import (
-        action_compile_directive_report,
-        action_build_directive_report,
-        action_attach_directive_report,
-    )
-
-    registry.register("compile_directive_report", action_compile_directive_report)
-    registry.register("build_directive_report", action_build_directive_report)
-    registry.register("attach_directive_report", action_attach_directive_report)
-
-    # ── Diagnosis session actions (v12: trace-and-conclude + systemic scan) ─────
-    from agent.actions.diagnosis_session_actions import (
-        action_start_diagnosis_session,
-        action_execute_symbol_trace,
-        action_conclude_diagnosis,
-        action_gate_author_test,
-        action_goal_search_gate,
-        action_store_goal_search_findings,
-        action_systemic_scan,
-    )
-
-    registry.register("start_diagnosis_session", action_start_diagnosis_session)
-    registry.register("execute_symbol_trace", action_execute_symbol_trace)
-    registry.register("conclude_diagnosis", action_conclude_diagnosis)
-    registry.register("systemic_scan", action_systemic_scan)
-
-    # ── Authored regression tests (v13): TDD at the point of repair ────
-    # The diagnosis session writes the goal's test while the code is still
-    # broken — the one moment a negative control exists — and keeps it only
-    # if it probes RED from a cold workspace, twice, leaving nothing behind.
-    from agent.actions.authored_test_actions import action_author_regression_test
-
-    registry.register("gate_author_test", action_gate_author_test)
-    registry.register("author_regression_test", action_author_regression_test)
-    # Stuck-goal external search (ops port): fires exa once per looping goal,
-    # stores the hits on the goal; the diagnose seed surfaces them.
-    registry.register("goal_search_gate", action_goal_search_gate)
-    registry.register("store_goal_search_findings", action_store_goal_search_findings)
-
-    # ── Escalation layer v1 (shared mid-flow recovery primitive) ────
-    from agent.actions.escalation_actions import (
-        action_conclude_escalation,
-        action_escalation_fold_consult,
-        action_escalation_fold_search,
-        action_escalation_read,
-        action_escalation_run,
-        action_escalation_propose,
-        action_open_escalation_session,
-    )
-
-    registry.register("open_escalation_session", action_open_escalation_session)
-    registry.register("escalation_read", action_escalation_read)
-    registry.register("escalation_run", action_escalation_run)
-    registry.register("escalation_propose", action_escalation_propose)
-    registry.register("escalation_fold_search", action_escalation_fold_search)
-    registry.register("escalation_fold_consult", action_escalation_fold_consult)
-    registry.register("conclude_escalation", action_conclude_escalation)
-
-    # ── Contract swarm (contract → review → parallel workers → splice) ──
-    from agent.actions.contract_swarm_actions import (
-        action_apply_contract_review,
-        action_assemble_contract_files,
-        action_parse_contracts,
-        action_run_contract_doctests,
-        action_run_contract_typecheck,
-        action_store_data_registry,
-        action_swarm_diagnose_batch,
-        action_generate_content_batch,
-        action_swarm_generate_symbols,
-    )
-
-    registry.register("parse_contracts", action_parse_contracts)
-    registry.register("generate_content_batch", action_generate_content_batch)
-    registry.register("swarm_diagnose_batch", action_swarm_diagnose_batch)
-    registry.register("apply_contract_review", action_apply_contract_review)
-    registry.register("swarm_generate_symbols", action_swarm_generate_symbols)
-    registry.register("assemble_contract_files", action_assemble_contract_files)
-    registry.register("run_contract_doctests", action_run_contract_doctests)
-    registry.register("run_contract_typecheck", action_run_contract_typecheck)
-    registry.register("store_data_registry", action_store_data_registry)
-
-    # ── Deep-search loop v1 (shared reflect-and-refine web-research primitive) ──
-    from agent.actions.deep_search_actions import (
-        action_condense_results,
-        action_conclude_search,
-        action_open_search_session,
-        action_search_run,
-    )
-
-    registry.register("open_search_session", action_open_search_session)
-    registry.register("search_run", action_search_run)
-    registry.register("condense_results", action_condense_results)
-    registry.register("conclude_search", action_conclude_search)
-
-    from agent.actions.deep_research_actions import (
-        action_research_decompose,
-        action_research_merge_reflect,
-        action_research_select,
-        action_research_synthesize,
-        action_research_verify,
-        action_research_wave,
-    )
-
-    registry.register("research_decompose", action_research_decompose)
-    registry.register("research_select", action_research_select)
-    registry.register("research_wave", action_research_wave)
-    registry.register("research_verify", action_research_verify)
-    registry.register("research_merge_reflect", action_research_merge_reflect)
-    registry.register("research_synthesize", action_research_synthesize)
-
+    for module_name, names in _ACTIONS:
+        module = importlib.import_module(f"agent.actions.{module_name}")
+        for name in names:
+            function = _FUNCTION_NAMES.get(name, f"action_{name}")
+            registry.register(name, getattr(module, function))
     return registry

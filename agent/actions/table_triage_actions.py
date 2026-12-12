@@ -42,6 +42,7 @@ the lane off can never leave papers waiting.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -51,7 +52,17 @@ import time
 from datetime import datetime, timezone
 
 from agent import ocr_loops
+from agent.ocr_loops import PAGE_SEP
 from agent import table_triage as tt
+from agent.actions.drain_lane import drain_budget, outcomes_out, workspace_dir
+from agent.databank import (
+    CHAPTER_CUT_DIR,
+    append_records,
+    md_en_rel,
+    md_rel,
+    read_databank,
+    read_json_object,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +72,6 @@ SIDECAR_DIR = "databank/table_triage"
 #: under model.vision_image_roots.
 SHOT_DIR = "databank/_table_triage"
 RENDER_DPI = 130
-PAGE_SEP = "\n\n---\n\n"
 #: Statuses after which a paper's pack no longer waits on this lane.
 TERMINAL = frozenset({"done", "no_tables", "skipped"})
 #: Reads per table: an EMPTY answer is a shrunk budget eaten by thinking on a
@@ -96,8 +106,7 @@ def awaiting_table_triage(rec: dict) -> bool:
         and rec.get("review_status") == "accepted"
         and rec.get("pack_status") not in ("packed", "pack_failed")
         and rec.get("table_triage_status") not in TERMINAL
-        and not rec.get("duplicate_of")  # its twin carries the paper
-        and not ocr_loops.held(rec)  # waits for its OCR-loop repair
+        and ocr_loops.lane_may_take(rec)  # not a duplicate, not held for OCR loops
     )
 
 
@@ -147,15 +156,10 @@ def apply_corrections(md: str, sidecar: dict | None) -> str:
     return _TABLE_RE.sub(_sub, md)
 
 
-def _md_name(paper_key: str, has_en: bool) -> str:
-    return f"databank/markdown/{paper_key}{'.en' if has_en else ''}.md"
-
-
 async def pack_markdown(effects, paper_key: str) -> tuple[str, str]:
-    """(path, text) of the markdown the pack reads: the gated English
-    translation when one exists, else the OCR markdown."""
-    for has_en in (True, False):
-        path = _md_name(paper_key, has_en)
+    """(path, text) of the markdown the review and the pack read: the gated
+    English translation when one exists, else the OCR markdown."""
+    for path in (md_en_rel(paper_key), md_rel(paper_key)):
         fc = await effects.read_file(path)
         if getattr(fc, "exists", False):
             return path, fc.content
@@ -163,14 +167,7 @@ async def pack_markdown(effects, paper_key: str) -> tuple[str, str]:
 
 
 async def load_sidecar(effects, paper_key: str) -> dict:
-    fc = await effects.read_file(f"{SIDECAR_DIR}/{paper_key}.json")
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return {}
-    try:
-        data = json.loads(fc.content)
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+    return await read_json_object(effects, f"{SIDECAR_DIR}/{paper_key}.json")
 
 
 async def _save_sidecar(effects, paper_key: str, sidecar: dict) -> None:
@@ -178,10 +175,6 @@ async def _save_sidecar(effects, paper_key: str, sidecar: dict) -> None:
         f"{SIDECAR_DIR}/{paper_key}.json",
         json.dumps(sidecar, indent=1, ensure_ascii=False),
     )
-
-
-#: The pre-cut original of a chapter-cut document (tools/chapter_cut.py).
-CUT_BACKUP_DIR = "databank/markdown/_chapter_cut"
 
 
 async def cut_page_map(effects, md_path: str, rec: dict) -> tuple[int, dict] | None:
@@ -193,7 +186,7 @@ async def cut_page_map(effects, md_path: str, rec: dict) -> tuple[int, dict] | N
     the pre-cut original."""
     if not rec.get("chapter_cut") or not md_path:
         return None
-    fc = await effects.read_file(f"{CUT_BACKUP_DIR}/{os.path.basename(md_path)}")
+    fc = await effects.read_file(f"{CHAPTER_CUT_DIR}/{os.path.basename(md_path)}")
     if not getattr(fc, "exists", False):
         return None
     page_of: dict[str, int] = {}
@@ -269,8 +262,6 @@ async def select_paper(effects, databank: dict) -> str:
 
 async def _book(effects, paper_key: str, status: str, summary: dict) -> None:
     """The paper's terminal status, as a FULL merged record (last row wins)."""
-    from agent.actions.scholarly_actions import append_records, read_databank
-
     rec = dict((await read_databank(effects)).get(paper_key) or {})
     if not rec:
         return
@@ -297,7 +288,7 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
         await _book(effects, paper_key, "no_tables", {"tables": 0, "at": stamp})
         return {**base, "outcome": "no tables"}
 
-    root = getattr(effects, "working_directory", "") or ""
+    root = workspace_dir(effects)
     pdf_rel = str(rec.get("pdf_path") or "")
     pdf_abs = pdf_rel if os.path.isabs(pdf_rel) else os.path.join(root, pdf_rel)
     n_pages = md.count(PAGE_SEP) + 1
@@ -436,38 +427,16 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
     }
 
 
-def _budget() -> int:
-    raw = os.environ.get("OUROBOROS_TABLE_TRIAGE_TABLES", "").strip()
-    try:
-        return max(1, int(raw)) if raw else 4
-    except ValueError:
-        return 4
-
-
 async def action_table_triage_drain_batch(step_input):
     """Claim one paper waiting on table triage and read a bounded slice of its
     tables against their pages. Books only sidecar entries and, when the
     paper is complete, its terminal status. Inputs: working_directory."""
-    from agent.actions.scholarly_actions import read_databank
-    from agent.models import StepOutput
 
     effects = step_input.effects
 
-    def _out(outcomes: list, reason: str = "") -> StepOutput:
-        summary = {"attempted": len(outcomes), "outcomes": outcomes}
-        if reason:
-            summary["reason"] = reason
-        obs = (
-            "table triage: "
-            + "; ".join(f"{o['paper_key']} → {o['outcome']}" for o in outcomes)
-            if outcomes
-            else f"table triage idle ({reason})"
-        )
-        return StepOutput(
-            result=summary,
-            observations=obs,
-            context_updates={"table_triage_summary": summary},
-        )
+    _out = functools.partial(
+        outcomes_out, label="table triage", summary_key="table_triage_summary"
+    )
 
     if effects is None:
         return _out([], "no effects")
@@ -478,7 +447,12 @@ async def action_table_triage_drain_batch(step_input):
     if not key:
         return _out([], "no paper waiting on table triage")
     try:
-        res = await triage_paper(effects, key, databank.get(key) or {}, _budget())
+        res = await triage_paper(
+            effects,
+            key,
+            databank.get(key) or {},
+            drain_budget("OUROBOROS_TABLE_TRIAGE_TABLES", 4, floor=1),
+        )
     except Exception:  # noqa: BLE001 -- a code fault must not book anything
         logger.exception("table triage errored on %s", key)
         return _out([], "internal error (see log)")

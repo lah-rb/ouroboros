@@ -35,6 +35,7 @@ from typing import Callable
 from pydantic import ValidationError
 
 from agent.flow_lint import step_transitions
+from agent.fsio import atomic_write_json
 from agent.models import FlowDefinition, is_flow
 
 
@@ -92,12 +93,6 @@ def compile_flows(
     """
     project_root = os.path.dirname(os.path.abspath(flows_dir))
     compiled_path = os.path.join(flows_dir, "compiled.json")
-
-    if os.path.isdir(os.path.join(flows_dir, "cue")):
-        raise FlowCompileError(
-            "flows/cue/ still exists — this checkout predates the flow-set "
-            "layout (flows/shared/ + flows/<set>/). Pull or migrate."
-        )
 
     shared_files = sorted(
         os.path.relpath(p, flows_dir)
@@ -181,9 +176,6 @@ def compile_flows(
     # Atomic write — compiled.json is never invalid mid-write. Key order is
     # deterministic without sort_keys: cue export's ordering is stable and
     # sets merge in sorted order.
-    tmp_path = compiled_path + ".tmp"
-    with open(tmp_path, "w") as f:
-        json.dump(merged, f, indent=2)
-    os.replace(tmp_path, compiled_path)
+    atomic_write_json(compiled_path, merged, indent=2)
 
     return compiled_path, flow_count

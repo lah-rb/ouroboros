@@ -16,6 +16,7 @@ import logging
 import time
 from typing import Any
 
+from agent import paths
 from agent.actions.registry import build_action_registry
 from agent.loader import (
     resolve_value,
@@ -25,7 +26,7 @@ from agent.loader import (
 )
 from agent.errors import FlowRuntimeError
 from agent.models import FlowDefinition, FlowResult
-from agent.runtime import execute_flow, init_prompt_renderer
+from agent.runtime import execute_flow, init_renderers
 from agent.turn_renderer import EmptyMenuError
 from agent.tail_call import FlowOutcome, FlowTailCall, FlowTermination
 from agent.trace import CycleStart, CycleEnd, trace_enabled
@@ -215,8 +216,8 @@ def _resolve_tail_call(
 async def run_agent(
     mission_id: str,
     effects: Any,
-    flows_dir: str = "flows",
-    prompts_dir: str = "prompts",
+    flows_dir: str | None = None,
+    prompts_dir: str | None = None,
     entry_flow: str = "mission_control",
     entry_inputs: dict[str, Any] | None = None,
     max_cycles: int | None = 50,
@@ -227,8 +228,10 @@ async def run_agent(
     Args:
         mission_id: The mission to work on.
         effects: Effects interface instance.
-        flows_dir: Directory containing flow definitions.
-        prompts_dir: Directory containing prompt templates.
+        flows_dir: Directory containing flow definitions (default: the
+            repository's flows/).
+        prompts_dir: Directory containing prompt templates (default: the
+            repository's prompts/).
         entry_flow: The flow to start with (default: mission_control).
         entry_inputs: Override initial inputs (default: {mission_id}).
         max_cycles: Maximum number of work flow executions; None runs
@@ -240,9 +243,9 @@ async def run_agent(
     Returns:
         The final FlowResult when the agent terminates.
     """
-    registry = _load_flows(flows_dir)
+    registry = _load_flows(flows_dir or paths.flows_dir())
     actions = build_action_registry()
-    init_prompt_renderer(prompts_dir)
+    init_renderers(prompts_dir)
 
     current_flow = entry_flow
     current_inputs = entry_inputs or {"mission_id": mission_id}

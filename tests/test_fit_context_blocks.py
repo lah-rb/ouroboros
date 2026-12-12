@@ -26,7 +26,7 @@ from agent.analysis_types import FileInfo, RepoMap, SymbolDef
 from agent.effects.mock import MockEffects
 from agent.formatters import format_project_docs
 from agent.models import FlowMeta, StepInput
-from agent.schema_extract import build_schema_context, build_schema_sections
+from agent.schema_extract import build_schema_sections
 
 
 class _Window(MockEffects):
@@ -123,7 +123,7 @@ def test_repo_map_default_budget_is_the_windows_share(monkeypatch):
 # ── the schema appendix ─────────────────────────────────────────────────
 
 
-def test_schema_sections_carry_their_file_and_join_to_the_context():
+def test_schema_sections_carry_their_file():
     files = {
         "world.json": '{"rooms": [{"id": "hall", "exits": {"north": "attic"}}]}',
         "engine.py": "def load(w):\n    return w['rooms'][0]['exits']\n",
@@ -131,7 +131,6 @@ def test_schema_sections_carry_their_file_and_join_to_the_context():
     sections = build_schema_sections(files)
     paths = [p for p, _ in sections]
     assert paths and paths[0] == "world.json"  # data skeletons first
-    assert build_schema_context(files) == "\n\n".join(t for _, t in sections)
 
 
 # ── the docs listing ────────────────────────────────────────────────────

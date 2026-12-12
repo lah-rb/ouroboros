@@ -179,7 +179,6 @@ Each step in the `steps` map has:
   which value.
 - **`resolver`**: How the next step is chosen. See §2.1.4.
 - **`publishes`**: List of context keys this step adds to the accumulator.
-- **`effects`**: Declared side effects the step performs.
 - **`terminal`**: If true, this step ends the flow. Must include a `status` value.
 - **`tail_call`**: If present on a terminal step, triggers a tail call instead of
   returning to caller. See §2.3.
@@ -201,33 +200,10 @@ resolver: {
 }
 ```
 
-**LLM menu resolver (`type: llm_menu`):** Presents the model with a constrained set of
-named options, each with a description. The model picks one. Costs one inference call.
-Supports `publish_selection` to publish the selected option key to context as data,
-enabling a single downstream step to read the selection rather than needing N transition
-targets.
-
-```cue
-resolver: {
-    type: "llm_menu"
-    prompt: "Given your analysis, what should happen next?"
-    options: {
-        execute_change: {
-            description: "High confidence — proceed with the change"
-        }
-        gather_more_context: {
-            description: "Need more information before committing"
-            target:      "gather_context"
-        }
-        abandon: {
-            description: "This approach won't work"
-            terminal:    true
-            status:      "abandoned"
-        }
-    }
-    publish_selection: "selected_action"  // optional: publish choice to context
-}
-```
+A choice the model makes (pick a file, pick the next action) is a menu turn
+(`turn: response_shape: "menu_single" | "menu_compound"`, `flows/shared/turn.cue`): the
+turn's `transitions.options` routes each choice, and `publish_selection` publishes the
+chosen key to context.
 
 ### 2.2 Context Model
 
@@ -487,8 +463,9 @@ The `flows/` directory is organized as component sets:
 - **`flows/<set>/`** — one directory per mission type: its controller flow
   plus the flows specific to that pipeline. Current sets: `flows/code_core/`
   (the code pipeline, controller `mission_control`), `flows/ops/` (operations/
-  task-execution missions — the benchmark workhorse), `flows/scraper/`
-  (research-paper harvesting, controller `research_control`),
+  task-execution missions — the benchmark workhorse), `flows/scraper_v3/`
+  (research-paper harvesting, set `scraper_v3`, controller
+  `research_control_v3`, its intake and corpus stages run as worker-pool lanes),
   `flows/chat/` (the middle manager's stateless conversational turns,
   driven by `ouroboros.py chat-serve`; entry `chat_control`, no phase
   ladder), and the curation pipeline pair `flows/curator/` +
@@ -506,7 +483,10 @@ the controller (entry) flow and the ordered `PhaseRule` spec its check-phase
 action evaluates. Missions select a set via `MissionConfig.flow_set` (YAML
 `flow_set:` or `mission create --flow-set`); the entry flow derives from the
 registry at `start` time. The phase NAMES in a spec are the contract with the
-controller's `check_phase` resolver rules — they must stay in sync.
+controller's `check_phase` resolver rules — they must stay in sync. A retired
+set's name moves to `RETIRED_FLOW_SETS` (date + the set to use): a mission
+persisted on it then fails with that message instead of running as `code_core`
+(the fallback for a name that was never a set).
 
 **Adding a flow set** (e.g. a scraper pipeline):
 
@@ -524,8 +504,8 @@ controller's `check_phase` resolver rules — they must stay in sync.
 |------|---------|
 | `flows/shared/flow.cue` | CUE schema — `#FlowDefinition`, `#StepDefinition`, `#Ref`, `#Resolver`, `#ContextTier`, `#FlowReturns` |
 | `flows/shared/templates.cue` | Reusable step templates (inherited via CUE unification) |
-| `flows/shared/prompt.cue` | Prompt template reference types and pre-compute formatter registry |
-| `flows/shared/lint.cue` | CUE-level lint constraints for flow validation |
+| `flows/shared/turn.cue` | The `#Turn` schema — response shapes, prompt sections, menu options, transitions |
+| `agent/flow_lint.py` | The flow contract linter (`ouroboros.py lint-flows`; its docstring lists the rules) |
 | `agent/flow_sets.py` | Flow-set registry — entry flows and declarative phase specs |
 | `flows/compiled.json` | Build artifact — all flows compiled from CUE (do not edit directly) |
 
@@ -753,9 +733,9 @@ objective and architecture in two passes (deterministic structural + inference-d
 functional). The director reasons at the goal level; goals are the plan.
 
 **Runtime tracing.** Always-on structured JSONL trace events (cycle/step/inference/
-flow-invoke events). `ouroboros.py trace` CLI for post-run analysis. Optional
-`--trace-thinking` for chain-of-thought capture and `--trace-prompts` for full
-prompt/response recording.
+flow-invoke events). `ouroboros.py trace` CLI for post-run analysis. The history
+store records every turn's prompt, response and thinking by default (`start --history
+full|metrics|off`).
 
 **Blueprint generation.** `ouroboros.py blueprint` produces Markdown and PDF architectural
 documentation from the compiled flows. Custom symbology, Mermaid diagrams, flow-level

@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import ast as stdlib_ast
 import asyncio
-import json
 import logging
 import re
 import time
@@ -32,11 +31,14 @@ from agent.actions.ast_actions import (
     _count_top_level_defs,
     _validate_symbol_kind,
 )
+from agent.actions import contract_digest
 from agent.actions.batch_structural_actions import (
     _data_boundary_prose_violations,
     _data_boundary_violations,
     _declared_files,
     _normalize_path,
+    batch_manifest,
+    primary_code_file,
 )
 from agent.actions.file_ops_actions import guarded_write_file
 from agent.actions.frame_actions import build_frame, splice_frame
@@ -50,11 +52,6 @@ logger = logging.getLogger(__name__)
 
 MAX_CONTRACT_REVISIONS = 2
 
-# Per-stream generation margin added to the estimated prompt when the
-# pool-fit gate sizes the fan-out (KV cells are consumed per actual token;
-# this only shapes admission, it caps nothing).
-_GEN_MARGIN = 2048
-
 _PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 
 
@@ -64,10 +61,6 @@ _PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # agent.loader.load_prompt_text, which fails loud and names the id. The
 # `.strip()` it applied moves to the call sites — it is load-bearing (each
 # fragment carries a trailing newline).
-
-
-def _empty_manifest(declared: list[str]) -> dict[str, Any]:
-    return {"written": [], "missing": list(declared), "extra": [], "truncated": False}
 
 
 def _code_files(contract_set: dict) -> dict[str, dict]:
@@ -150,7 +143,7 @@ async def action_parse_contracts(step_input: StepInput) -> StepOutput:
     ]
     base_updates = {
         "swarm_token_base": token_base,
-        "batch_manifest": _empty_manifest(declared),
+        "batch_manifest": batch_manifest([], declared),
         "files_changed": [],
         "primary_code_file": "",
     }
@@ -160,9 +153,9 @@ async def action_parse_contracts(step_input: StepInput) -> StepOutput:
     # store_data_registry — absent → shape-only round-4 behavior). Both are
     # broadcast to every worker (below, via contract_set) and pushed to each
     # data file's own generation directive now (idempotent, saved).
-    data_contracts = _data_contracts(mission)
+    data_contracts = contract_digest.data_contracts(mission)
     data_registry = ctx.get("data_registry") or []
-    state_contracts = _state_contracts(mission)
+    state_contracts = contract_digest.state_contracts(mission)
     await _enrich_data_goals(effects, mission, data_contracts, data_registry)
 
     blocks = parse_file_blocks(raw) if raw else []
@@ -492,132 +485,6 @@ def _registry_by_file(data_registry: list[dict] | None) -> dict[str, dict]:
     return out
 
 
-def _registry_slice_text(entry: dict) -> str:
-    """Render one file's registry slice: the ids it defines + the sibling
-    ids it may reference. Shared by the directive and worker broadcasts."""
-    lines: list[str] = []
-    defines = [str(d) for d in (entry.get("defines") or []) if str(d).strip()]
-    if defines:
-        lines.append(f"defines (this file's canonical ids): {', '.join(defines)}")
-    refs = entry.get("references") or {}
-    if isinstance(refs, dict):
-        for sib, ids in refs.items():
-            id_list = [str(i) for i in (ids or []) if str(i).strip()]
-            if id_list:
-                lines.append(f"may reference in {sib}: {', '.join(id_list)}")
-    return "\n".join(lines)
-
-
-def _registry_digest(data_registry: list[dict] | None) -> str:
-    """Worker-facing view of the shared id namespace: per data file, the
-    ids it defines and the sibling ids it references. Isolated workers that
-    look entities up by id across files bind to these exact ids."""
-    blocks: list[str] = []
-    for entry in data_registry or []:
-        f = str((entry or {}).get("file") or "").strip()
-        if not f:
-            continue
-        body = _registry_slice_text(entry)
-        if body:
-            blocks.append(f"### {f}\n{body}")
-    return "\n\n".join(blocks)
-
-
-def _data_contracts(mission: Any) -> list[dict]:
-    """The architecture's data-shape contracts as plain dicts (file,
-    consumed_by, structure, exemplar). Robust to model-object or dict
-    shapes; drops entries with no file."""
-    arch = getattr(mission, "architecture", None) if mission else None
-    shapes = getattr(arch, "data_shapes", None) if arch else None
-    out: list[dict] = []
-    for ds in shapes or []:
-        get = ds.get if isinstance(ds, dict) else (lambda k: getattr(ds, k, ""))
-        file = str(get("file") or "").strip()
-        if not file:
-            continue
-        out.append(
-            {
-                "file": file,
-                "consumed_by": str(get("consumed_by") or "").strip(),
-                "structure": str(get("structure") or "").strip(),
-                "example": str(get("example") or "").strip(),
-            }
-        )
-    return out
-
-
-def _state_contracts(mission: Any) -> list[dict]:
-    """The architecture's state/transfer-shape contracts as plain dicts
-    (name, owner, consumed_by, structure). Robust to model-object or dict
-    shapes; drops entries with no name."""
-    arch = getattr(mission, "architecture", None) if mission else None
-    shapes = getattr(arch, "state_shapes", None) if arch else None
-    out: list[dict] = []
-    for ss in shapes or []:
-        get = ss.get if isinstance(ss, dict) else (lambda k: getattr(ss, k, ""))
-        name = str(get("name") or "").strip()
-        if not name:
-            continue
-        out.append(
-            {
-                "name": name,
-                "owner": str(get("owner") or "").strip(),
-                "consumed_by": str(get("consumed_by") or "").strip(),
-                "structure": str(get("structure") or "").strip(),
-            }
-        )
-    return out
-
-
-def _state_digest(state_contracts: list[dict]) -> str:
-    """Worker-facing view of the state & transfer contracts: the canonical
-    runtime representations AND the exact producer→consumer dict shapes.
-    Signatures alone can't carry dict-key requirements (Dict[str, Any]
-    says nothing about required keys) — this digest is where a loader's
-    return and a constructor's expectation agree on the SAME key set."""
-    lines: list[str] = []
-    for sc in state_contracts or []:
-        who = f" (owner: {sc['owner']}" + (
-            f"; consumers: {sc['consumed_by']})" if sc.get("consumed_by") else ")"
-        )
-        lines.append(f"- {sc['name']}{who}: {sc['structure']}")
-    return "\n".join(lines)
-
-
-def _data_digest(data_contracts: list[dict]) -> str:
-    """Worker-facing view of every runtime data file: its shape and a
-    literal exemplar. Isolated workers never see the data files, so an
-    off-vocabulary key ships a boot crash the worker cannot detect."""
-    blocks: list[str] = []
-    for dc in data_contracts or []:
-        if not (dc.get("example") or dc.get("structure")):
-            continue
-        header = f"### {dc['file']}"
-        if dc.get("consumed_by"):
-            header += f" (read by {dc['consumed_by']})"
-        body: list[str] = []
-        if dc.get("structure"):
-            body.append(f"shape: {dc['structure']}")
-        if dc.get("example"):
-            body.append(
-                "exemplar (the exact keys — index ONLY these):\n"
-                f"```\n{dc['example']}\n```"
-            )
-        blocks.append(header + "\n" + "\n".join(body))
-    if blocks:
-        # Locus rule rides only a NON-empty digest (an all-skipped list
-        # must render empty — no dangling paragraph with no files below).
-        blocks.insert(
-            0,
-            "LOCATION IS PART OF THE CONTRACT: each data file lives at "
-            "EXACTLY the path named below, relative to the working directory "
-            "the program runs from. Open it by exactly that path — NEVER "
-            "prefix a directory the design didn't declare (no invented "
-            "data/ or assets/); path references are checked.",
-        )
-    return "\n\n".join(blocks)
-
-
 async def _enrich_data_goals(
     effects: Any,
     mission: Any,
@@ -672,7 +539,7 @@ async def _enrich_data_goals(
 
         # Round-5 entity-id block.
         if reg is not None and _ENTITY_REGISTRY_MARKER not in desc:
-            slice_text = _registry_slice_text(reg)
+            slice_text = contract_digest.registry_slice_text(reg)
             if slice_text:
                 block = [
                     _ENTITY_REGISTRY_MARKER,
@@ -828,7 +695,7 @@ def _worker_prompt(
             "ANY symbol here EXACTLY as declared; never invent a shape:\n"
             f"{project}"
         )
-    data = _data_digest((contract_set or {}).get("data_contracts") or [])
+    data = contract_digest.data_digest((contract_set or {}).get("data_contracts") or [])
     if data:
         parts.append(
             "## Data contracts — the SHARED DATA VOCABULARY (the exact shape "
@@ -838,7 +705,9 @@ def _worker_prompt(
             "shown here will not exist at runtime:\n"
             f"{data}"
         )
-    registry = _registry_digest((contract_set or {}).get("data_registry") or [])
+    registry = contract_digest.registry_digest(
+        (contract_set or {}).get("data_registry") or []
+    )
     if registry:
         parts.append(
             "## Entity-id registry — the SHARED ID NAMESPACE across the data "
@@ -847,7 +716,9 @@ def _worker_prompt(
             "(an id not listed here will not exist):\n"
             f"{registry}"
         )
-    state = _state_digest((contract_set or {}).get("state_contracts") or [])
+    state = contract_digest.state_digest(
+        (contract_set or {}).get("state_contracts") or []
+    )
     if state:
         parts.append(
             "## State & transfer contracts — canonical runtime representations "
@@ -1013,109 +884,48 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                 "worker_results": {},
                 "swarm_stats": {},
                 "inference_tokens_generated": token_base,
-                "batch_manifest": _empty_manifest(sorted(files)),
+                "batch_manifest": batch_manifest([], sorted(files)),
                 "files_changed": [],
                 "primary_code_file": "",
             },
         )
 
-    # The server's own KV budget beats the flow param: the param is a
-    # per-model constant baked into the compiled flow (131072 = gpt-oss
-    # geometry) and mis-sizes every other serving config — the 48k gemma
-    # pool was gated against it and starved into a terminal wedge
-    # (2026-07-24 swarm-class study). getattr-guarded: bare test doubles
-    # and older effect bundles simply keep the fallback.
-    budget_source = "flow"
-    pool_health_fn = getattr(effects, "inference_pool_health", None)
-    server_health: dict = {}
-    if pool_health_fn is not None:
-        try:
-            server_health = await pool_health_fn() or {}
-        except Exception:  # noqa: BLE001 — a sizing hint must never fail the burst
-            server_health = {}
-    kv_pool_tokens = int(server_health.get("kvPoolTokens") or 0)
-    if kv_pool_tokens > 0:
-        pool_budget = kv_pool_tokens
-        budget_source = "server"
-        logger.info(
-            "Swarm pool-fit gate: server reports kvPoolTokens=%d "
-            "(decodeMode=%s) — sizing admission against it",
-            kv_pool_tokens,
-            server_health.get("decodeMode") or "?",
-        )
-    else:
-        logger.warning(
-            "Swarm pool-fit gate: server does not report kvPoolTokens — "
-            "falling back to flow pool_budget=%d; VERIFY it matches the "
-            "serving config's n_ctx (a mismatched budget starved a 48k "
-            "pool into a wedge)",
-            pool_budget,
-        )
+    # Pool-fit gate (agent/actions/fanout.py): prebuild every prompt,
+    # estimate each worker's draw, and fan out n=symbols when the total fits
+    # 80% of the server's KV pool (kvPoolTokens; the flow's pool_budget is
+    # the fallback). Otherwise cap to waves that fit, loudly.
+    from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
 
-    # Pool-fit gate: prebuild every prompt, estimate the total read context
-    # (chars/4 × 1.3 code calibration — no tokenize endpoint; actuals are
-    # recorded post-hoc from InferenceResult.prompt_tokens), and fan out
-    # n=symbols when it fits 80% of the shared pool. Otherwise cap to
-    # waves that fit — loudly, never silently.
     prompts: dict[tuple[str, str], str] = {
         (path, name): _worker_prompt(contract_set, path, name, persona, instruction)
         for path, name in tasks
     }
-    draws = {k: (len(p) * 13) // 40 + _GEN_MARGIN for k, p in prompts.items()}
-    budget80 = (pool_budget * 4) // 5
-    est_total = sum(draws.values())
-    if est_total <= budget80:
-        sem_n = min(len(tasks), max_workers)
-        gate = "full"
-    else:
-        sem_n = max(1, min(max_workers, budget80 // max(draws.values())))
-        gate = "waved"
-        logger.info(
-            "Swarm pool-fit gate: est read context %d tok > 80%% of pool %d — "
-            "capping concurrency to %d-wide waves",
-            est_total,
-            pool_budget,
-            sem_n,
-        )
-    if draws and max(draws.values()) > budget80:
-        logger.warning(
-            "Swarm pool-fit gate: largest worker draw (%d tok est) exceeds "
-            "80%% of the pool (%d) — even one worker may starve; admitting "
-            "1-wide waves anyway (the estimate is a chars heuristic and the "
-            "server recovers via KV-pressure eviction)",
-            max(draws.values()),
-            budget80,
-        )
-    sem = asyncio.Semaphore(sem_n)
+    draws = [estimate_draw(p) for p in prompts.values()]
+    est_total = sum(draws)
+    decision = await pool_fit_width(
+        effects,
+        draws,
+        max_workers=max_workers,
+        pool_budget_fallback=pool_budget,
+        label="Swarm",
+    )
+    # This burst's records name the flow-param fallback "flow".
+    budget_source = "server" if decision.budget_source == "server" else "flow"
+    sem = asyncio.Semaphore(decision.width)
 
     # Tracking sidecar (dev/plot_swarm_perf.py reads this). Never fatal.
     working_directory = str(step_input.inputs.get("working_directory", "") or "")
-    perf_path = (
-        Path(working_directory) / ".agent" / "swarm_perf.jsonl"
-        if working_directory
-        else None
-    )
+    perf = FanoutPerf(working_directory)
     burst_t0 = time.monotonic()
-
-    def _perf(row: dict) -> None:
-        if perf_path is None:
-            return
-        try:
-            perf_path.parent.mkdir(parents=True, exist_ok=True)
-            with perf_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(row) + "\n")
-        except OSError:
-            pass
-
-    _perf(
+    perf.row(
         {
             "event": "burst",
             "t0_epoch": round(time.time(), 3),
             "symbols": len(tasks),
-            "sem": sem_n,
-            "gate": gate,
+            "sem": decision.width,
+            "gate": decision.gate,
             "max_workers": max_workers,
-            "pool_budget": pool_budget,
+            "pool_budget": decision.pool_budget,
             "budget_source": budget_source,
             "est_prompt_tok_sum": est_total,
         }
@@ -1151,7 +961,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                     )
                 except Exception as e:  # noqa: BLE001 — contained per worker
                     error = f"inference error: {e}"
-                    _perf(
+                    perf.row(
                         {
                             "event": "worker",
                             "symbol": name,
@@ -1165,7 +975,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                     )
                     continue
                 truncated = bool(getattr(result, "truncated", False))
-                _perf(
+                perf.row(
                     {
                         "event": "worker",
                         "symbol": name,
@@ -1251,18 +1061,19 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
         "retried": retried,
         "wall_s": round(wall_s, 1),
         "worker_tokens": worker_tokens,
-        "workers": sem_n,
-        "gate": gate,
+        "workers": decision.width,
+        "gate": decision.gate,
         "est_prompt_tok_sum": est_total,
-        "pool_budget": pool_budget,
+        "pool_budget": decision.pool_budget,
         "budget_source": budget_source,
     }
     obs = (
         f"Swarm: {ok_count}/{len(tasks)} symbols implemented in {wall_s:.0f}s "
-        f"({sem_n} concurrent [{gate}], {retried} retried, {worker_tokens} tokens)"
+        f"({decision.width} concurrent [{decision.gate}], {retried} retried, "
+        f"{worker_tokens} tokens)"
     )
     logger.info(obs)
-    _perf(
+    perf.row(
         {
             "event": "burst_done",
             "t_done": round(time.monotonic() - burst_t0, 2),
@@ -1279,7 +1090,7 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
             "worker_results": worker_results,
             "swarm_stats": stats,
             "inference_tokens_generated": token_base + worker_tokens,
-            "batch_manifest": _empty_manifest(sorted(files)),
+            "batch_manifest": batch_manifest([], sorted(files)),
             "files_changed": [],
             "primary_code_file": "",
         },
@@ -1331,21 +1142,7 @@ async def action_assemble_contract_files(step_input: StepInput) -> StepOutput:
         logger.warning("Swarm assembly: %s left unwritten (%s)", path, reason)
 
     written = [f for f in declared if f in set(written)]
-    missing = [f for f in declared if f not in set(written)]
-    primary_code_file = next(
-        (
-            f
-            for f in written
-            if "." in f and not languages.is_data(f.rsplit(".", 1)[-1])
-        ),
-        "",
-    )
-    manifest = {
-        "written": written,
-        "missing": missing,
-        "extra": [],
-        "truncated": False,
-    }
+    manifest = batch_manifest(written, declared)
     obs = f"Swarm assembly: {len(written)}/{len(files)} contract files written" + (
         f", {len(skipped)} left for serial fallback" if skipped else ""
     )
@@ -1356,7 +1153,7 @@ async def action_assemble_contract_files(step_input: StepInput) -> StepOutput:
         context_updates={
             "batch_manifest": manifest,
             "files_changed": written,
-            "primary_code_file": primary_code_file,
+            "primary_code_file": primary_code_file(written),
         },
     )
 
@@ -1397,7 +1194,9 @@ async def action_run_contract_doctests(step_input: StepInput) -> StepOutput:
         if not effects:
             break
         try:
-            result = await effects.run_command(f"python -m doctest {f}", timeout=60)
+            result = await effects.run_command(
+                ["python", "-m", "doctest", f], timeout=60
+            )
             passed = result.return_code == 0
             output = (result.stdout or "") + (result.stderr or "")
         except Exception as e:  # noqa: BLE001 — a broken runner fails the check, loudly
@@ -1920,7 +1719,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
         # No registry here: data_registry is built inside the swarm builders,
         # and this tail-called flow's context holds only the mission.
         enriched = await _enrich_data_goals(
-            effects, mission, _data_contracts(mission), []
+            effects, mission, contract_digest.data_contracts(mission), []
         )
         if enriched:
             logger.info("content fan-out: enriched %d data goal(s)", enriched)

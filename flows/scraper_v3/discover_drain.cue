@@ -3,11 +3,11 @@
 // One unit = one discovery round for one charter's aspect, chosen by
 // discover_lane_select: a charter below its minimum first, then the one
 // searched least lately among the thinnest; dry and claimed aspects are
-// skipped. The round itself is discover_round (discover_v2's steps) run as
-// a sub-flow with the chosen aspect as its input, and the unit ends by
-// booking the round in the lane-owned discovery state
-// (agent/intake_control.py), whose dry streaks and daily count feed the
-// intake signals. A round that failed is released, never booked as dry.
+// skipped. The round itself is discover_round, run as a sub-flow with the
+// chosen aspect as its input, and the unit ends by booking the round in
+// the lane-owned discovery state (agent/intake_control.py), whose dry
+// streaks and daily count feed the intake signals. A round that failed is
+// released, never booked as dry.
 // BRANCH-SAFE: databank and workspace-file writes only, no mission mutation.
 
 package ouroboros

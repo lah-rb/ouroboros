@@ -112,7 +112,7 @@ plan_research: #FlowDefinition & {
 			action:      "noop"
 			description: "Plan stored — return to the controller"
 			tail_call: {
-				flow: "research_control"
+				flow: "research_control_v3"
 				input_map: {
 					mission_id:  {$ref: "input.mission_id"}
 					last_status: "success"

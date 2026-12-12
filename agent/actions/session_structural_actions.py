@@ -227,12 +227,12 @@ def _binding_vocabulary(
     implementer happened to emit). The block states this so the model does not
     have to infer it.
     """
-    from agent.actions.contract_swarm_actions import (
-        _data_contracts,
-        _data_digest,
-        _registry_digest,
-        _state_contracts,
-        _state_digest,
+    from agent.actions.contract_digest import (
+        data_contracts,
+        data_digest,
+        registry_digest,
+        state_contracts,
+        state_digest,
     )
 
     code = {p: s for p, s in written.items() if not languages.is_data(_ext(p))}
@@ -241,9 +241,9 @@ def _binding_vocabulary(
     parts: list[str] = []
 
     contract_bits = [
-        _data_digest(_data_contracts(mission)),
-        _state_digest(_state_contracts(mission)),
-        _registry_digest(registry),
+        data_digest(data_contracts(mission)),
+        state_digest(state_contracts(mission)),
+        registry_digest(registry),
     ]
     contract_text = "\n\n".join(b for b in contract_bits if b)
     if contract_text:
@@ -412,22 +412,22 @@ async def action_session_next_file(step_input: StepInput) -> StepOutput:
         # live run: nine files on disk, nine goals still incomplete, zero
         # reports booked. Reusing batch's bookkeeping means supplying the
         # contract batch supplies, not merely calling the same action.
+        from agent.actions.batch_structural_actions import batch_manifest
         from agent.actions.mission_actions import _get_sweep_files
 
         arch = getattr(mission, "architecture", None)
         declared = list(_get_sweep_files(arch)) if arch is not None else []
         truncated_files = list(ctx.get("session_truncated_files") or [])
-        manifest = {
-            "written": list(written_paths),
-            "missing": [f for f in declared if f not in written_paths],
-            "extra": [],
-            "truncated": bool(truncated_files),
-            "truncated_files": truncated_files,
-            "salvaged": False,
-            "deliberation_chars": 0,
-            "attempts": 1,
-            "fallback_rung": "session walk",
-        }
+        manifest = batch_manifest(
+            written_paths,
+            declared,
+            truncated=bool(truncated_files),
+            truncated_files=truncated_files,
+            salvaged=False,
+            deliberation_chars=0,
+            attempts=1,
+            fallback_rung="session walk",
+        )
         logger.info(
             "session walk: complete — %d/%d file(s) written%s",
             len(written_paths),

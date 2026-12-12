@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from agent.actions import scholarly_actions as sa
+from agent import databank as sa
 from agent.effects.local import LocalEffects
 from agent.effects.mock import MockEffects
 

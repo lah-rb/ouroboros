@@ -1,4 +1,4 @@
-# Extraction stage over the completed HEA scrape corpus (scraper v2).
+# Extraction stage over the completed HEA scrape corpus.
 #
 # Stage two of the corpus pipeline: operates on the EXISTING databank
 # in the shared working_dir — discovery and catalog are not re-run.

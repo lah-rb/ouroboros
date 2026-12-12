@@ -36,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import logging
 
+from agent.actions.web_search import web_research_enabled
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
 from agent.session_injections import queue as queue_injection
@@ -99,7 +100,7 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
     Inputs: invoking_flow, failure_evidence, expected_outcome,
             target_file_path (optional).
     Publishes: inference_session_id, escalation_session_id, escalation_turn,
-               escalation_corrections, escalation_files.
+               escalation_corrections.
     """
     effects = step_input.effects
     if not effects:
@@ -155,17 +156,7 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
         parts.append("")
     # web_search availability. deep_search self-gates too, but announce it so the
     # model doesn't reach for a disabled tool in a hermetic mission (SWE).
-    web_enabled = True
-    try:
-        mission = await effects.load_mission()
-        web_enabled = bool(
-            getattr(getattr(mission, "config", None), "web_research", True)
-        )
-    except (
-        Exception
-    ):  # noqa: BLE001 - no mission → assume enabled, rely on key backstop
-        web_enabled = True
-    if web_enabled:
+    if await web_research_enabled(effects):
         parts.append(
             "You may use `web_search` for external knowledge (library/API "
             "behavior, error semantics) you cannot get from the repo."
@@ -183,7 +174,6 @@ async def action_open_escalation_session(step_input: StepInput) -> StepOutput:
         "escalation_started": True,
         "escalation_turn": 0,
         "escalation_corrections": 0,
-        "escalation_files": [],
     }
     # Forced boss consult (operator, 2026-08-07): a stuck goal's third
     # escalation routes to the consult BEFORE the first tool action — two
@@ -294,13 +284,12 @@ _ELISION_MARKERS = (
 async def action_escalation_propose(step_input: StepInput) -> StepOutput:
     """propose_fix tool: record the model's fenced body as ADVISORY ONLY.
 
-    ESCALATION IS READ-ONLY (operator ruling, 2026-08-11). This replaces
-    ``escalation_write``, which wrote through guarded_write_file. That path is
-    how a working 17-method engine.py became a 2-method stub: an escalation
-    write emitted a body ending in "(rest of file unchanged)" and the guard
-    accepted it at 24.2% retention — four points above its anti-gut floor,
-    because that floor is a PER-WRITE ratio with no memory of the file's
-    original shape. Later writes measured against the wreck and looked healthy.
+    ESCALATION IS READ-ONLY (operator ruling, 2026-08-11). Escalation once
+    wrote through guarded_write_file, and that is how a working 17-method
+    engine.py became a 2-method stub: an escalation write emitted a body
+    ending in "(rest of file unchanged)" and the guard accepted it at 24.2%
+    retention — four points above its anti-gut floor, because that floor is a
+    PER-WRITE ratio with no memory of the file's original shape. Later writes measured against the wreck and looked healthy.
 
     The threshold was not the real problem. A recovery loop that can write is a
     SECOND authoring path around the flows that own file edits, carrying none
@@ -369,8 +358,7 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
     writes nothing, so the outcome can only have come to hold through a
     command it ran: "resolved" needs the LATEST run_command to have exited 0
     (a check that passed, or a change a command made that nothing has
-    contradicted since); a file in escalation_files (a legacy write) also
-    counts. The model's word is not enough: in tier_20261204-233840 it
+    contradicted since). The model's word is not enough: in tier_20261204-233840 it
     reported "I fixed them" twice for a file escalation never touched (its
     write_file replies had all been rejected), and each false resolution sent
     file_ops round its retry loop into a second escalation instead of on to
@@ -380,10 +368,11 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
     ran out, a rejected menu reply's note) are prepended to the conclude turn,
     so the model concludes on what actually happened.
 
-    Context: escalation_session_id (required), escalation_files,
-             escalation_last_exit, escalation_proposals (optional).
+    Context: escalation_session_id (required), escalation_last_exit,
+             escalation_proposals (optional).
     Result: outcome ("resolved" | "deferred").
-    Publishes: escalation_summary, files_changed.
+    Publishes: escalation_summary. Not files_changed: escalation changes no
+    file, so the invoker keeps its own list and re-validates every file in it.
     """
     from agent.session_injections import consume as consume_injections
 
@@ -391,7 +380,6 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
     session_id = step_input.context.get(
         "escalation_session_id"
     ) or step_input.context.get("inference_session_id")
-    files = list(step_input.context.get("escalation_files", []) or [])
     prompt, injection_clears = consume_injections(step_input.context, CONCLUDE_PROMPT)
     outcome = "deferred"
     summary = ""
@@ -417,10 +405,9 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
 
     # A "resolved" the loop cannot back is deferred: the invoker's failure
     # path is the route that applies fixes (escalation proposes; the owning
-    # flow decides). Resolved with a passing command but no files changed
-    # stays resolved and is tagged; the invoker re-validates either way.
+    # flow decides). The invoker re-validates a "resolved" either way.
     guarded = False
-    evidence = bool(files) or step_input.context.get("escalation_last_exit") == 0
+    evidence = step_input.context.get("escalation_last_exit") == 0
     if outcome == "resolved" and not evidence:
         outcome, guarded = "deferred", True
         proposed = sorted(
@@ -437,15 +424,12 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
         if proposed:
             note += f"; fix proposed for {', '.join(proposed)}, not applied"
         summary = f"{summary} [{note}]".strip()
-    elif outcome == "resolved" and not files:
-        summary = (summary + " (no files changed)").strip()
 
     return StepOutput(
         result={"outcome": outcome, "guarded": guarded},
         observations=f"escalation {outcome}: {summary[:140]}",
         context_updates={
             "escalation_summary": summary,
-            "files_changed": files,
             **injection_clears,
         },
     )

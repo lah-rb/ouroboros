@@ -171,6 +171,6 @@ def test_projection_returns_list_not_dict() -> None:
 def test_materializer_registered() -> None:
     """The projection name must be registered so CUE's materializer
     reference resolves at runtime."""
-    from agent.projections import registered_materializers
+    from agent.projections import MATERIALIZER_REGISTRY
 
-    assert "project_fix_target_menu" in registered_materializers()
+    assert "project_fix_target_menu" in MATERIALIZER_REGISTRY

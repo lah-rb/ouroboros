@@ -302,11 +302,6 @@ class MCPClient:
         conn = self._connections.get(connection_id)
         return conn is not None and conn.session is not None
 
-    def get_connection_name(self, connection_id: str) -> str:
-        """Get the server name for a connection."""
-        conn = self._connections.get(connection_id)
-        return conn.server_name if conn else ""
-
     # ── Internal ──────────────────────────────────────────────────
 
     async def _cleanup_connection(self, conn: MCPConnection) -> None:

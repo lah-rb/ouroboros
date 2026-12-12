@@ -101,7 +101,7 @@ research_gate: #FlowDefinition & {
 			// tag, a wrong fail blocks the gate (the 08-16 pin "high", lost in
 			// merge a04b52fd); at most GROUNDING_SAMPLE_SIZE (6) papers a gate.
 			// BUDGET 4096, set with it: unset, the turn inherited the server's
-			// 16384 default, reserved by entitlement (see catalog_work).
+			// 16384 default, reserved by entitlement (see catalog_drain).
 			config: {
 				temperature: "t*0.2"
 				max_tokens:  4096

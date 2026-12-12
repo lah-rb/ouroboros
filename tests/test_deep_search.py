@@ -16,7 +16,6 @@ import os
 import pytest
 
 from agent.actions.deep_search_actions import (
-    MAX_SEARCH_ROUNDS,
     action_conclude_search,
     action_condense_results,
     action_open_search_session,
@@ -214,14 +213,59 @@ def test_deep_search_flow_wiring():
         "search": "do_search",
         "done": "synthesize",
     }
-    # do_search routes hits → condense, exhausted → synthesize, else → budget
+    # do_search routes hits → condense, anything else (a correction) → the gate
     targets = [r.get("transition") for r in steps["do_search"]["resolver"]["rules"]]
-    assert targets == ["condense", "synthesize", "check_budget"]
-    # condense loops back to the budget gate; budget caps at MAX_SEARCH_ROUNDS
+    assert targets == ["condense", "check_budget"]
+    # condense loops back to the gate, which holds both limits: the round
+    # budget is the number the seed states (tool_loop_gate in templates.cue)
     assert steps["condense"]["resolver"]["rules"][0]["transition"] == "check_budget"
-    budget_rule = steps["check_budget"]["resolver"]["rules"][0]["condition"]
-    assert str(MAX_SEARCH_ROUNDS) in budget_rule
+    budget = steps["start_session"]["params"]["tool_budget"]
+    gate = steps["check_budget"]["resolver"]["rules"][0]
+    assert f"context.get('search_round', 0) >= {budget}" in gate["condition"]
+    assert "context.get('search_corrections', 0) >= " in gate["condition"]
+    assert gate["transition"] == "synthesize"
     assert steps["done"]["terminal"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_seed_and_the_reflect_prompt_state_the_budget_the_gate_enforces():
+    from agent.loader import load_prompt_text, substitute
+    from agent.resolvers.rule import resolve_rule
+
+    steps = _compiled()["deep_search"]["steps"]
+    budget = steps["start_session"]["params"]["tool_budget"]
+    fx = MockEffects(mission=_mission(web_research=True))
+    si = _si(fx, inputs={"brief": "what does X raise?"})
+    si.params = {"tool_budget": budget}
+    out = await action_open_search_session(si)
+    assert f"You have up to {budget} search rounds." in _queued(out)
+    assert out.context_updates["search_budget"] == budget
+
+    rendered = substitute(
+        load_prompt_text("deep_search/reflect_instruction"),
+        {"context": {"search_round": 1, "search_budget": budget}},
+    )
+    assert f"Round 1 of {budget}." in rendered
+
+    class _Out:
+        result: dict = {}
+
+    def route(ctx):
+        gate = steps["check_budget"]["resolver"]
+        return resolve_rule(gate, step_output=_Out(), context=ctx, meta={})
+
+    assert route({"search_round": budget - 1, "search_corrections": 0}) == "reflect"
+    assert route({"search_round": budget}) == "synthesize"
+    limit = 3
+    assert route({"search_round": 1, "search_corrections": limit - 1}) == "reflect"
+    assert route({"search_round": 1, "search_corrections": limit}) == "synthesize"
+
+
+@pytest.mark.asyncio
+async def test_without_a_declared_budget_the_seed_states_no_number():
+    fx = MockEffects(mission=_mission(web_research=True))
+    out = await action_open_search_session(_si(fx, inputs={"brief": "what is X?"}))
+    assert "search rounds" not in _queued(out)
 
 
 def test_escalate_web_search_dispatches_deep_search():

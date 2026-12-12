@@ -17,8 +17,7 @@ import types
 import pytest
 
 from agent.actions import preocr_triage as pt
-from agent.actions.extraction_actions import _triage_claimed
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 
 
@@ -95,40 +94,6 @@ def test_verdict_row_is_the_full_record_and_unknown_books_nothing():
     assert off["extraction_status"] == "extract_off_topic"
     assert off["content_judge"] == "m"
     assert pt.verdict_row(rec, "k", {"verdict": "unknown"}) is None
-
-
-@pytest.mark.asyncio
-async def test_the_lane_rejudges_fake_verdicts_and_books_full_records(monkeypatch):
-    calls: list[str] = []
-
-    async def fake_triage(effects, key, pdf):
-        calls.append(key)
-        if key == "unreadable":
-            return {"verdict": "unknown", "bin": "", "priority": 1, "reason": "x"}
-        return {"verdict": "ok", "bin": "libs", "priority": 0, "reason": "x"}
-
-    monkeypatch.setattr(pt, "triage_one", fake_triage)
-    monkeypatch.setattr(pt, "TRIAGE_BUDGET", 10)
-    databank = {
-        # booked priority 1 with an empty bin by a failed read: NOT judged
-        "fake": {"paper_key": "fake", "pdf_path": "p/f.pdf", "content_priority": 1,
-                 "content_bin": "", "extract_progress": {"parts": 2}},  # fmt: skip
-        "real": {"paper_key": "real", "pdf_path": "p/r.pdf", "content_priority": 0,
-                 "content_bin": "raman"},  # fmt: skip
-        "unreadable": {"paper_key": "unreadable", "pdf_path": "p/u.pdf"},
-    }
-    fx = MockEffects()
-    out = await _triage_claimed(None, fx, databank, ["fake", "real", "unreadable"])
-    assert calls == ["fake", "unreadable"]
-    assert sorted(out["keep"]) == ["fake", "real", "unreadable"]
-    rows = [
-        json.loads(x)
-        for x in fx.written_files["databank/extraction.jsonl"].splitlines()
-        if x.strip()
-    ]
-    assert [r["paper_key"] for r in rows] == ["fake"]  # unknown booked nothing
-    assert rows[0]["extract_progress"] == {"parts": 2}  # the cursor survives
-    assert rows[0]["content_bin"] == "libs"
 
 
 def _bank(records: list[dict]) -> dict[str, str]:

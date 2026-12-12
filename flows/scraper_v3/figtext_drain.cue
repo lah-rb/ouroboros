@@ -1,5 +1,5 @@
-// figtext_drain.cue — a bounded figure-description drain, built to ride
-// as a parallel branch (v1).
+// figtext_drain.cue — a bounded figure-description drain, one round per run
+// of its worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS "figtext").
 //
 // WHY. The corpus audit (2026-08-16) found 14,345 extracted figures with
 // ZERO descriptions (every markdown embeds alt="Image"), while muse's
@@ -20,47 +20,16 @@
 
 package ouroboros
 
-figtext_drain: #FlowDefinition & {
-	flow:    "figtext_drain"
-	version: 1
+figtext_drain: #FlowDefinition & _drain_flow & {
+	flow: "figtext_drain"
 	description: """
 		Describe a bounded, claimed slice of undescribed figures through
 		the fig_review pipeline on muse's vision contexts. Runs as a
-		parallel branch beside other work; mission-clean; returns an
-		attempt summary.
+		worker-pool lane; mission-clean; returns an attempt summary.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		figtext_summary: {type: "dict", from: "context.figtext_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "figtext_drain_batch"
-			description: "Claim + describe a bounded slice of undescribed figures"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["figtext_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["figtext_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "figtext_drain_batch"
+	_summary: "figtext_summary"
+	_what:    "Claim + describe a bounded slice of undescribed figures"
+	_done:    "Drain complete"
 }

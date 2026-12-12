@@ -5,7 +5,7 @@ Uses the same data as the Markdown renderer but with precise print layout,
 page breaks, headers/footers, and the full visual design.
 
 Includes:
-- Per-flow Mermaid SVG diagrams alongside flow cards
+- Per-flow Mermaid diagrams (PNG) alongside flow cards
 - System-level Mermaid diagrams (mission_control, all_flows) after front matter
 - Landscape orientation for wide tables (Context Dictionary, Action Registry)
 - Blueprint symbology throughout
@@ -17,37 +17,17 @@ import html as html_lib
 import logging
 import time
 
-from agent.blueprint.ir import (
-    BlueprintIR,
-    FlowIR,
-    StepIR,
+from agent.blueprint.ir import FLOW_CATEGORY_HEADINGS, BlueprintIR, FlowIR, StepIR
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.blueprint.symbols import (
+    HIEROGLYPH_GROUPS,
+    LEGEND,
+    RESOLVER_SYMBOL,
+    STEP_TYPE_SYMBOL,
+    SYM_ACTION,
 )
 
 logger = logging.getLogger(__name__)
-
-# ── Symbol Constants ──────────────────────────────────────────────────
-
-SYM_REQUIRED_INPUT = "○"
-SYM_OPTIONAL_INPUT = "◑"
-SYM_PUBLISHED = "●"
-SYM_TERMINAL = "◆"
-SYM_INFERENCE = "▷"
-SYM_ACTION = "□"
-SYM_SUBFLOW = "↳"
-SYM_TAIL_CALL = "⟲"
-SYM_NOOP = "∅"
-SYM_RULE = "⑂"
-SYM_LLM_MENU = "☰"
-SYM_FILE_SYSTEM = "𓉗"
-SYM_PERSIST_WRITE = "𓇴→"
-SYM_PERSIST_READ = "→𓇴"
-SYM_NOTES = "𓇆"
-SYM_FRUSTRATION = "𓁿"
-SYM_SUBPROCESS = "⌘"
-SYM_INFERENCE_CALL = "⟶"
-SYM_GATE_OPEN = "𓉫"
-SYM_GATE_CLOSED = "𓉪"
-
 
 # ── CSS Foundation ────────────────────────────────────────────────────
 
@@ -260,7 +240,7 @@ li { margin: 2pt 0; }
 def render_pdf(ir: BlueprintIR, output_path: str) -> None:
     """Render the BlueprintIR to a PDF file via WeasyPrint.
 
-    Pre-renders all Mermaid diagrams to SVG before building the HTML.
+    Pre-renders all Mermaid diagrams to PNG before building the HTML.
     """
     try:
         from weasyprint import HTML
@@ -341,23 +321,14 @@ def _esc(text: str) -> str:
     return html_lib.escape(str(text))
 
 
-def _arch_flow_count(ir: BlueprintIR) -> int:
-    """Count architectural flows (excluding test flows)."""
-    return sum(1 for f in ir.flows.values() if f.category != "test")
-
-
 def _step_type_sym_html(step: StepIR) -> str:
-    syms = {"inference": "▷", "flow": "↳", "noop": "∅", "action": "□"}
-    sym = syms.get(step.action_type, "□")
+    sym = STEP_TYPE_SYMBOL.get(step.action_type, SYM_ACTION)
     return f'<span class="sym">{sym}</span>'
 
 
 def _resolver_sym_html(step: StepIR) -> str:
-    if step.resolver.type == "rule":
-        return '<span class="sym">⑂</span>'
-    if step.resolver.type == "llm_menu":
-        return '<span class="sym">☰</span>'
-    return ""
+    sym = RESOLVER_SYMBOL.get(step.resolver.type)
+    return f'<span class="sym">{sym}</span>' if sym else ""
 
 
 def _png_img(png_bytes: bytes | None, max_height: str = "400pt") -> str:
@@ -374,7 +345,6 @@ def _png_img(png_bytes: bytes | None, max_height: str = "400pt") -> str:
 
 
 def _html_cover(ir: BlueprintIR) -> str:
-    arch_count = _arch_flow_count(ir)
     return f"""
 <div class="cover">
     <div class="cover-title">Ouroboros Blueprint</div>
@@ -382,7 +352,7 @@ def _html_cover(ir: BlueprintIR) -> str:
     <div class="cover-meta">
         Generated: {_esc(ir.meta.generated_at)}<br>
         Source Hash: <code>{_esc(ir.meta.source_hash[:12])}…</code><br>
-        Flows: <strong>{arch_count}</strong> &middot;
+        Flows: <strong>{ir.meta.flow_count}</strong> &middot;
         Actions: <strong>{ir.meta.action_count}</strong> &middot;
         Context Keys: <strong>{ir.meta.context_key_count}</strong>
     </div>
@@ -405,45 +375,14 @@ def _html_toc() -> str:
 
 
 def _html_legend() -> str:
-    rows = [
-        ("○", "Required Input", "Data the flow cannot execute without"),
-        ("◑", "Optional Input", "Data that enriches but isn't required"),
-        ("●", "Published Output", "Context key added to accumulator"),
-        ("◆", "Terminal Status", "Terminal outcome of a flow"),
-        ("▷", "Inference Step", "Step that invokes LLM inference"),
-        ("□", "Action Step", "Generic computation (registered callable)"),
-        ("↳", "Sub-flow", "Delegates to a child flow"),
-        ("⟲", "Tail-call", "Continues execution in another flow"),
-        ("∅", "Noop", "Pass-through for routing logic only"),
-        ("⑂", "Rule Resolver", "Deterministic condition, no inference cost"),
-        ("☰", "LLM Menu", "Constrained LLM choice, one inference call"),
-    ]
-
-    hieroglyph_rows = [
-        ("𓉗", "File System", "File read/write operations"),
-        ("𓇴→", "Persist Write", "Save to persistent state"),
-        ("→𓇴", "Persist Read", "Load from persistent state"),
-        ("𓇆", "Notes", "Accumulated observations"),
-        ("𓁿", "Frustration", "Emotional weight of failure"),
-        ("⌘", "Subprocess", "Terminal/shell execution"),
-        ("⟶", "Inference", "Token flow to/from model"),
-        ("𓉫", "Gate Open", "Checkpoint passed"),
-        ("𓉪", "Gate Closed", "Checkpoint failed"),
-    ]
-
     html = '<div class="page-break"></div>\n<h2>Legend</h2>\n'
-    html += "<h3>Data Flow, Step Type &amp; Resolver Symbols</h3>\n"
-    html += '<table class="legend-table"><tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n'
-    for sym, name, meaning in rows:
-        html += f'<tr><td><span class="sym">{_esc(sym)}</span></td><td>{_esc(name)}</td><td>{_esc(meaning)}</td></tr>\n'
-    html += "</table>\n"
-
-    html += "<h3>Effect &amp; System Symbols</h3>\n"
-    html += '<table class="legend-table"><tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n'
-    for sym, name, meaning in hieroglyph_rows:
-        html += f'<tr><td><span class="h">{_esc(sym)}</span></td><td>{_esc(name)}</td><td>{_esc(meaning)}</td></tr>\n'
-    html += "</table>\n"
-
+    for heading, rows in LEGEND:
+        css = "h" if heading in HIEROGLYPH_GROUPS else "sym"
+        html += f"<h3>{_esc(heading)}</h3>\n"
+        html += '<table class="legend-table"><tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n'
+        for sym, name, meaning in rows:
+            html += f'<tr><td><span class="{css}">{_esc(sym)}</span></td><td>{_esc(name)}</td><td>{_esc(meaning)}</td></tr>\n'
+        html += "</table>\n"
     return html
 
 
@@ -476,18 +415,17 @@ def _html_system_diagrams(
 
 
 def _html_system_context(ir: BlueprintIR) -> str:
-    orchestrator_count = sum(
-        1 for f in ir.flows.values() if f.category == "orchestrator"
+    inventory = "\n".join(
+        f"    <tr><td>{_esc(heading)}</td>"
+        f"<td>{sum(1 for f in ir.flows.values() if f.category == tier)}</td></tr>"
+        for heading, tier in FLOW_CATEGORY_HEADINGS
     )
-    task_count = sum(1 for f in ir.flows.values() if f.category == "task")
-    sub_flow_count = sum(1 for f in ir.flows.values() if f.category == "sub_flow")
-    arch_count = _arch_flow_count(ir)
 
     return f"""
 <div class="page-break"></div>
 <h2>System Context</h2>
 <p><strong>Ouroboros</strong> is a flow-driven autonomous coding agent backed by LLMVP local inference.
-It operates as a pure GraphQL client — all inference flows through <code>localhost:8008/graphql</code>.</p>
+It operates as a pure GraphQL client — all inference flows through <code>{DEFAULT_LLMVP_ENDPOINT}</code> by default.</p>
 
 <h3>Actors</h3>
 <ul>
@@ -496,13 +434,11 @@ It operates as a pure GraphQL client — all inference flows through <code>local
     <li><strong>Senior Developer (External API)</strong> — Consulted on escalation (design pending).</li>
 </ul>
 
-<h3>Flow Inventory</h3>
+<h3>Flow Inventory (by context tier)</h3>
 <table>
     <tr><th>Category</th><th>Count</th></tr>
-    <tr><td>Orchestrator flows</td><td>{orchestrator_count}</td></tr>
-    <tr><td>Task flows</td><td>{task_count}</td></tr>
-    <tr><td>Sub-flows</td><td>{sub_flow_count}</td></tr>
-    <tr><td><strong>Total</strong></td><td><strong>{arch_count}</strong></td></tr>
+{inventory}
+    <tr><td><strong>Total</strong></td><td><strong>{ir.meta.flow_count}</strong></td></tr>
 </table>"""
 
 
@@ -531,14 +467,10 @@ def _html_mission_lifecycle(ir: BlueprintIR) -> str:
         html += f"<li>{sym} <strong>{_esc(step_name)}</strong> {resolver} — {desc}{extra}</li>\n"
     html += "</ul>\n"
 
-    incoming = [
-        e
-        for e in ir.dependency_graph.flow_edges
-        if e.target == "mission_control" and e.edge_type == "tail_call"
-    ]
+    incoming = ir.tail_calls_into("mission_control")
     if incoming:
         html += "<h3>Incoming Tail-Calls</h3>\n<ul>\n"
-        for edge in sorted(incoming, key=lambda e: e.source):
+        for edge in incoming:
             html += f"<li><code>{_esc(edge.source)}</code> → <code>mission_control</code> (from <code>{_esc(edge.from_step)}</code>)</li>\n"
         html += "</ul>\n"
 
@@ -551,14 +483,7 @@ def _html_mission_lifecycle(ir: BlueprintIR) -> str:
 def _html_flow_catalog(ir: BlueprintIR, flow_pngs: dict[str, bytes]) -> str:
     html = '<div class="page-break"></div>\n<h2>Flow Catalog</h2>\n'
 
-    categories = [
-        ("Orchestrator Flows", "orchestrator"),
-        ("Task Flows", "task"),
-        ("Sub-flows", "sub_flow"),
-        ("Other Flows", "unknown"),
-    ]
-
-    for heading, category in categories:
+    for heading, category in FLOW_CATEGORY_HEADINGS:
         flows = [f for f in ir.flows.values() if f.category == category]
         if not flows:
             continue
@@ -595,14 +520,6 @@ def _html_flow_card(flow_ir: FlowIR) -> str:
         contract_parts.append(
             f"<strong>Tier:</strong> <code>{_esc(flow_ir.context_tier)}</code>"
         )
-    if flow_ir.state_reads:
-        reads = ", ".join(f"<code>{_esc(r)}</code>" for r in flow_ir.state_reads[:6])
-        more = (
-            f" (+{len(flow_ir.state_reads) - 6})"
-            if len(flow_ir.state_reads) > 6
-            else ""
-        )
-        contract_parts.append(f"<strong>Reads:</strong> {reads}{more}")
     if flow_ir.returns:
         ret_keys = ", ".join(
             f"<code>{_esc(k)}</code>" for k in list(flow_ir.returns.keys())[:6]
@@ -610,11 +527,6 @@ def _html_flow_card(flow_ir: FlowIR) -> str:
         contract_parts.append(f"<strong>Returns:</strong> {ret_keys}")
     if contract_parts:
         html += f'<div class="meta-line">{" · ".join(contract_parts)}</div>\n'
-
-    # Persona peers
-    if flow_ir.known_personas:
-        peers = ", ".join(f"<code>{_esc(p)}</code>" for p in flow_ir.known_personas)
-        html += f'<div class="meta-line"><strong>Peers:</strong> {peers}</div>\n'
 
     # Inputs
     parts: list[str] = []
@@ -668,10 +580,6 @@ def _html_flow_card(flow_ir: FlowIR) -> str:
         )
     if s.rule_resolver_count > 0:
         stats_parts.append(f'{s.rule_resolver_count} <span class="sym">⑂</span> rule')
-    if s.llm_menu_resolver_count > 0:
-        stats_parts.append(
-            f'{s.llm_menu_resolver_count} <span class="sym">☰</span> menu'
-        )
     html += f'<div class="meta-line"><strong>Stats:</strong> {" · ".join(stats_parts)}</div>\n'
 
     # Prompt blocks for inference steps

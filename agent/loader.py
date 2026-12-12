@@ -28,6 +28,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from agent import paths
 from agent.errors import FlowRuntimeError
 from agent.models import FlowDefinition, is_flow
 
@@ -119,25 +120,23 @@ def resolve_path(path: str, namespaces: dict[str, Any]) -> Any:
     return current
 
 
-# {input.X}, {context.X}, {meta.X} and {loop.X} (loop items of a
-# PromptRenderer loop section). A known namespace prefix plus a dot is
-# required, so JSON examples ({"key": 1}), code braces and single-word
-# placeholders ({file}) pass through untouched; no escaping is needed.
-REF_PATTERN = re.compile(r"\{((?:input|context|meta|loop)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}")
+# {input.X}, {context.X}, {meta.X}: both renderers' references. A known
+# namespace prefix plus a dot is required, so JSON examples ({"key": 1}), code
+# braces and single-word placeholders ({file}) pass through untouched; no
+# escaping is needed.
+REF_PATTERN = re.compile(r"\{((?:input|context|meta)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}")
 
 
-def substitute(
-    text: str, namespaces: dict[str, Any], pattern: re.Pattern = REF_PATTERN
-) -> str:
-    """Replace each ``pattern`` match (``{namespace.path}``) in ``text`` with
-    the str() of its value, or "" when the path resolves to None. No
+def substitute(text: str, namespaces: dict[str, Any]) -> str:
+    """Replace each ``{namespace.path}`` reference (REF_PATTERN) in ``text``
+    with the str() of its value, or "" when the path resolves to None. No
     expressions, filters or calls."""
 
     def _replacer(match: re.Match) -> str:
         value = resolve_path(match.group(1), namespaces)
         return "" if value is None else str(value)
 
-    return pattern.sub(_replacer, text)
+    return REF_PATTERN.sub(_replacer, text)
 
 
 def resolve_value(value: Any, namespaces: dict[str, Any]) -> Any:
@@ -218,21 +217,6 @@ def resolve_mapping(
 # references {context.output_key} as a simple string insertion.
 
 
-# Formatter registry — maps names to callables
-# Each formatter signature: (params: dict, namespaces: dict) -> str
-_formatter_registry: dict[str, Any] = {}
-
-
-def register_formatter(name: str, fn: Any) -> None:
-    """Register a pre-compute formatter function.
-
-    Args:
-        name: Formatter name (matches pre_compute.formatter in flow defs).
-        fn: Callable with signature (params: dict, namespaces: dict) -> str
-    """
-    _formatter_registry[name] = fn
-
-
 def run_pre_compute(
     pre_compute_steps: list[dict],
     namespaces: dict[str, Any],
@@ -296,8 +280,7 @@ def run_pre_compute(
 #   2. Walks sections in order
 #   3. For each section:
 #      a. Evaluates `when` condition (truthiness of a namespace value)
-#      b. If `loop` is declared, iterates and expands per-item
-#      c. Substitutes {input.X}, {context.X}, {meta.X} in content
+#      b. Substitutes {input.X}, {context.X}, {meta.X} in content
 #   4. Joins all rendered sections with double newlines
 #   5. Returns the assembled string
 
@@ -313,9 +296,6 @@ class PromptRenderer:
                  paths) are replaced by regex substitution, a missing value
                  rendering as ""; other braces pass through
       when       optional dotted path; the section renders only if it is truthy
-      loop       optional dotted path to a list; ``content`` repeats per item
-                 with ``{loop.X}`` (or ``{loop}``), joined by ``separator``
-                 (default newline), wrapped in optional ``header``/``footer``
       cache      ``true`` on the leading sections marks the static head that
                  render_with_cache_split returns separately
 
@@ -415,60 +395,13 @@ class PromptRenderer:
         return static_prefix, dynamic
 
     def _render_section(self, section: dict, namespaces: dict[str, Any]) -> str | None:
-        """Render a single section, returning None if skipped.
-
-        Handles three section types:
-          - Static: always renders
-          - Conditional: renders if `when` value is truthy
-          - Loop: repeats content for each item in a list
-        """
-        # Check `when` condition
+        """Render a single section, returning None if skipped: a section
+        with a `when` renders only if that value is truthy."""
         if "when" in section:
             condition_value = resolve_path(section["when"], namespaces)
             if not condition_value:
                 return None
-
-        # Handle loop sections
-        if "loop" in section:
-            return self._render_loop_section(section, namespaces)
-
-        # Render content with variable substitution
-        content = section.get("content", "")
-        return substitute(content, namespaces)
-
-    def _render_loop_section(
-        self, section: dict, namespaces: dict[str, Any]
-    ) -> str | None:
-        """Render a loop section by iterating over a list."""
-        loop_source = resolve_path(section["loop"], namespaces)
-        if not loop_source or not isinstance(loop_source, list):
-            return None
-
-        separator = section.get("separator", "\n")
-        content_template = section.get("content", "")
-        header = section.get("header", "")
-        footer = section.get("footer", "")
-
-        rendered_items = []
-        for item in loop_source:
-            # Create a temporary namespace with the loop variable.
-            # Templates reference loop items as {loop.field} (or {loop} for
-            # simple string lists).
-            loop_namespaces = {**namespaces, "loop": item}
-
-            rendered = substitute(content_template, loop_namespaces)
-            rendered_items.append(rendered)
-
-        body = separator.join(rendered_items)
-
-        parts = []
-        if header:
-            parts.append(substitute(header, namespaces))
-        parts.append(body)
-        if footer:
-            parts.append(substitute(footer, namespaces))
-
-        return "\n".join(parts)
+        return substitute(section.get("content", ""), namespaces)
 
 
 # ── Verbatim prompt text (for plain action code) ─────────────────────
@@ -507,22 +440,12 @@ def set_prompt_text_dir(prompts_dir: str | Path | None) -> None:
 
 
 def _prompts_dir_for_text() -> Path:
-    """Locate prompts/, anchored on the REPO ROOT rather than the cwd.
+    """The repository's prompts/ (or the directory set_prompt_text_dir set).
 
-    Deliberately not the cwd probe _get_prompt_renderer uses: callers load
-    these at module import time, long before init_prompt_renderer runs and
-    from whatever directory the process happened to start in. The repo
-    anchor is the only one that holds there.
+    Anchored on the repo, not the cwd: callers load these at module import
+    time, from whatever directory the process happened to start in.
     """
-    if _prompt_text_dir is not None:
-        return _prompt_text_dir
-    anchored = Path(__file__).resolve().parent.parent / "prompts"
-    if anchored.exists():
-        return anchored
-    for candidate in (Path("prompts"), Path("ouroboros/prompts")):
-        if candidate.exists():
-            return candidate
-    return anchored
+    return _prompt_text_dir or Path(paths.prompts_dir())
 
 
 def load_prompt_text(template_id: str) -> str:
@@ -626,27 +549,14 @@ def assemble_returns(
     return assembled
 
 
-# ── Formatter Registry Initialization ────────────────────────────────
+# ── Formatter registry ───────────────────────────────────────────────
+#
+# Pre-compute formatter name (a step's pre_compute.formatter) → callable
+# (params: dict, namespaces: dict) -> str: the formatters plus the projection
+# renderers. Imported here, at the bottom, because both modules import only
+# the stdlib at load time.
 
+from agent.formatters import PRE_COMPUTE_FORMATTERS  # noqa: E402
+from agent.renderers import RENDERER_REGISTRY  # noqa: E402
 
-def _init_formatter_registry() -> None:
-    """Populate the formatter registry from the formatters and renderers modules."""
-    global _formatter_registry
-    try:
-        from agent.formatters import PRE_COMPUTE_FORMATTERS
-
-        _formatter_registry.update(PRE_COMPUTE_FORMATTERS)
-    except ImportError:
-        logger.warning("Could not import formatters module — registry empty")
-
-    # Register projection renderers
-    try:
-        from agent.renderers import RENDERER_REGISTRY
-
-        _formatter_registry.update(RENDERER_REGISTRY)
-    except ImportError:
-        pass  # renderers not yet available — non-fatal
-
-
-# Initialize on import
-_init_formatter_registry()
+_formatter_registry: dict[str, Any] = {**PRE_COMPUTE_FORMATTERS, **RENDERER_REGISTRY}

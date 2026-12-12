@@ -6,43 +6,27 @@ It should be scannable and cross-referenced without being overwhelming.
 
 from __future__ import annotations
 
-from agent.blueprint.ir import (
-    BlueprintIR,
-    FlowIR,
-    StepIR,
+from agent.blueprint.ir import FLOW_CATEGORY_HEADINGS, BlueprintIR, FlowIR
+from agent.paths import DEFAULT_LLMVP_ENDPOINT
+from agent.blueprint.symbols import (
+    LEGEND,
+    RESOLVER_SYMBOL,
+    STEP_TYPE_SYMBOL,
+    SYM_ACTION,
+    SYM_FILE_SYSTEM,
+    SYM_INFERENCE,
+    SYM_INFERENCE_CALL,
+    SYM_OPTIONAL_INPUT,
+    SYM_PERSIST_READ,
+    SYM_PERSIST_WRITE,
+    SYM_PUBLISHED,
+    SYM_REQUIRED_INPUT,
+    SYM_RULE,
+    SYM_SUBFLOW,
+    SYM_SUBPROCESS,
+    SYM_TAIL_CALL,
+    SYM_TERMINAL,
 )
-
-# ── Symbol Constants ──────────────────────────────────────────────────
-
-# Data Flow
-SYM_REQUIRED_INPUT = "○"
-SYM_OPTIONAL_INPUT = "◑"
-SYM_PUBLISHED = "●"
-SYM_TERMINAL = "◆"
-
-# Step Type
-SYM_INFERENCE = "▷"
-SYM_ACTION = "□"
-SYM_SUBFLOW = "↳"
-SYM_TAIL_CALL = "⟲"
-SYM_NOOP = "∅"
-
-# Resolver
-SYM_RULE = "⑂"
-SYM_LLM_MENU = "☰"
-
-# Effects (Egyptian Hieroglyphs)
-SYM_FILE_SYSTEM = "𓉗"
-SYM_PERSIST_WRITE = "𓇴→"
-SYM_PERSIST_READ = "→𓇴"
-SYM_NOTES = "𓇆"
-SYM_FRUSTRATION = "𓁿"
-SYM_SUBPROCESS = "⌘"
-SYM_INFERENCE_CALL = "⟶"
-
-# Gates
-SYM_GATE_OPEN = "𓉫"
-SYM_GATE_CLOSED = "𓉪"
 
 
 def render_markdown(ir: BlueprintIR) -> str:
@@ -66,68 +50,27 @@ def render_markdown(ir: BlueprintIR) -> str:
     return "\n\n".join(sections)
 
 
-def _arch_flow_count(ir: BlueprintIR) -> int:
-    """Count architectural flows (excluding test flows)."""
-    return sum(1 for f in ir.flows.values() if f.category != "test")
-
-
 # ── Header ────────────────────────────────────────────────────────────
 
 
 def _render_header(ir: BlueprintIR) -> str:
-    arch_count = _arch_flow_count(ir)
     return f"""# Ouroboros Blueprint
 
 Generated: {ir.meta.generated_at}
 Source Hash: `{ir.meta.source_hash[:12]}…`
-Flows: **{arch_count}** | Actions: **{ir.meta.action_count}** | Context Keys: **{ir.meta.context_key_count}**"""
+Flows: **{ir.meta.flow_count}** | Actions: **{ir.meta.action_count}** | Context Keys: **{ir.meta.context_key_count}**"""
 
 
 # ── Legend ─────────────────────────────────────────────────────────────
 
 
 def _render_legend() -> str:
-    return """## Legend
-
-### Data Flow Symbols
-| Symbol | Name | Meaning |
-|--------|------|---------|
-| ○ | Required Input | Data the flow cannot execute without |
-| ◑ | Optional Input | Data that enriches but isn't required |
-| ● | Published Output | Context key added to accumulator |
-| ◆ | Terminal Status | Terminal outcome of a flow |
-
-### Step Type Symbols
-| Symbol | Name | Meaning |
-|--------|------|---------|
-| ▷ | Inference Step | Step that invokes LLM inference |
-| □ | Action Step | Generic computation (registered callable) |
-| ↳ | Sub-flow Invocation | Delegates to a child flow |
-| ⟲ | Tail-call | Continues execution in another flow |
-| ∅ | Noop Step | Pass-through for routing logic only |
-
-### Resolver Symbols
-| Symbol | Name | Meaning |
-|--------|------|---------|
-| ⑂ | Rule Resolver | Deterministic condition evaluation, no inference cost |
-| ☰ | LLM Menu Resolver | Constrained LLM choice, one inference call |
-
-### Effect & System Symbols
-| Symbol | Name | Meaning |
-|--------|------|---------|
-| 𓉗 | File System | File read/write operations |
-| 𓇴→ | Persistence Write | Save to persistent state |
-| →𓇴 | Persistence Read | Load from persistent state |
-| 𓇆 | Notes/Learnings | Accumulated observations and learnings |
-| 𓁿 | Frustration | Emotional weight of accumulated failure |
-| ⌘ | Subprocess | Terminal/shell execution |
-| ⟶ | Inference Call | Token flow to/from model |
-
-### Gate Symbols
-| Symbol | Name | Meaning |
-|--------|------|---------|
-| 𓉫 | Gate Open | Checkpoint passed, path available |
-| 𓉪 | Gate Closed | Checkpoint failed, path blocked |"""
+    lines = ["## Legend"]
+    for heading, rows in LEGEND:
+        lines += ["", f"### {heading}", "| Symbol | Name | Meaning |"]
+        lines.append("|--------|------|---------|")
+        lines += [f"| {sym} | {name} | {meaning} |" for sym, name, meaning in rows]
+    return "\n".join(lines)
 
 
 # ── System Diagrams ───────────────────────────────────────────────────
@@ -156,18 +99,14 @@ def _render_system_diagrams(ir: BlueprintIR) -> str:
 
 
 def _render_system_context(ir: BlueprintIR) -> str:
-    # Count categories
-    orchestrator_count = sum(
-        1 for f in ir.flows.values() if f.category == "orchestrator"
+    inventory = "\n".join(
+        f"| {heading} | {sum(1 for f in ir.flows.values() if f.category == tier)} |"
+        for heading, tier in FLOW_CATEGORY_HEADINGS
     )
-    task_count = sum(1 for f in ir.flows.values() if f.category == "task")
-    sub_flow_count = sum(1 for f in ir.flows.values() if f.category == "sub_flow")
-    other_count = sum(1 for f in ir.flows.values() if f.category in ("unknown", "test"))
-
     return f"""## System Context
 
 **Ouroboros** is a flow-driven autonomous coding agent backed by LLMVP local inference.
-It operates as a pure GraphQL client — all inference flows through `localhost:8008/graphql`.
+It operates as a pure GraphQL client — all inference flows through `{DEFAULT_LLMVP_ENDPOINT}` by default.
 
 ### Actors
 - **Shop Director (User)** — Sets missions, checks in periodically via CLI.
@@ -180,13 +119,10 @@ It operates as a pure GraphQL client — all inference flows through `localhost:
 - **Persistence** — File-backed JSON in `.agent/` with atomic writes.
 - **LLMVP** — External GraphQL inference server (separate project).
 
-### Flow Inventory
+### Flow Inventory (by context tier)
 | Category | Count |
 |----------|-------|
-| Orchestrator flows | {orchestrator_count} |
-| Task flows | {task_count} |
-| Sub-flows | {sub_flow_count} |
-| Other | {other_count} |
+{inventory}
 | **Total** | **{ir.meta.flow_count}** |"""
 
 
@@ -211,8 +147,8 @@ def _render_mission_lifecycle(ir: BlueprintIR) -> str:
     lines.append("### mission_control Steps")
     lines.append("")
     for step_name, step_ir in mc.steps.items():
-        sym = _step_type_symbol(step_ir)
-        resolver_sym = _resolver_symbol(step_ir)
+        sym = STEP_TYPE_SYMBOL.get(step_ir.action_type, SYM_ACTION)
+        resolver_sym = RESOLVER_SYMBOL.get(step_ir.resolver.type, "")
         desc = step_ir.description or step_name
         line = f"- {sym} **{step_name}** {resolver_sym} — {desc}"
         if step_ir.tail_call_target:
@@ -225,13 +161,9 @@ def _render_mission_lifecycle(ir: BlueprintIR) -> str:
     lines.append("")
     lines.append("### Tail-Call Targets (flows that return to mission_control)")
     lines.append("")
-    incoming = [
-        e
-        for e in ir.dependency_graph.flow_edges
-        if e.target == "mission_control" and e.edge_type == "tail_call"
-    ]
+    incoming = ir.tail_calls_into("mission_control")
     if incoming:
-        for edge in sorted(incoming, key=lambda e: e.source):
+        for edge in incoming:
             lines.append(
                 f"- `{edge.source}` → `mission_control` (from step `{edge.from_step}`)"
             )
@@ -247,14 +179,7 @@ def _render_mission_lifecycle(ir: BlueprintIR) -> str:
 def _render_flow_catalog(ir: BlueprintIR) -> str:
     lines = ["## Flow Catalog", ""]
 
-    categories = [
-        ("Orchestrator Flows", "orchestrator"),
-        ("Task Flows", "task"),
-        ("Sub-flows", "sub_flow"),
-        ("Other Flows", "unknown"),
-    ]
-
-    for heading, category in categories:
+    for heading, category in FLOW_CATEGORY_HEADINGS:
         flows = [f for f in ir.flows.values() if f.category == category]
         if not flows:
             continue
@@ -282,24 +207,11 @@ def _render_flow_card(flow_ir: FlowIR, ir: BlueprintIR) -> str:
     contract_parts = []
     if flow_ir.context_tier:
         contract_parts.append(f"**Tier:** `{flow_ir.context_tier}`")
-    if flow_ir.state_reads:
-        reads = ", ".join(f"`{r}`" for r in flow_ir.state_reads[:6])
-        more = (
-            f" (+{len(flow_ir.state_reads) - 6})"
-            if len(flow_ir.state_reads) > 6
-            else ""
-        )
-        contract_parts.append(f"**Reads:** {reads}{more}")
     if flow_ir.returns:
         ret_keys = ", ".join(f"`{k}`" for k in list(flow_ir.returns.keys())[:6])
         contract_parts.append(f"**Returns:** {ret_keys}")
     if contract_parts:
         lines.append(" · ".join(contract_parts))
-
-    # Persona
-    if flow_ir.known_personas:
-        peers = ", ".join(f"`{p}`" for p in flow_ir.known_personas)
-        lines.append(f"**Peers:** {peers}")
 
     # Inputs
     req_inputs = [
@@ -338,7 +250,7 @@ def _render_flow_card(flow_ir: FlowIR, ir: BlueprintIR) -> str:
         tc_strs = [f"{SYM_TAIL_CALL} {t}" for t in sorted(tcs)]
         lines.append(f"**Tail-calls:** {' · '.join(tc_strs)}")
 
-    # Effects summary (from declared effects on steps)
+    # Effects summary (from the actions' effects calls)
     effects = _summarize_flow_effects(flow_ir, ir)
     if effects:
         lines.append(f"**Effects:** {' · '.join(effects)}")
@@ -352,8 +264,6 @@ def _render_flow_card(flow_ir: FlowIR, ir: BlueprintIR) -> str:
         )
     if stats.rule_resolver_count > 0:
         stats_parts.append(f"{stats.rule_resolver_count} {SYM_RULE} rule")
-    if stats.llm_menu_resolver_count > 0:
-        stats_parts.append(f"{stats.llm_menu_resolver_count} {SYM_LLM_MENU} menu")
     lines.append(f"**Stats:** {' · '.join(stats_parts)}")
 
     # Prompt details for inference steps
@@ -396,10 +306,6 @@ def _summarize_flow_effects(flow_ir: FlowIR, ir: BlueprintIR) -> list[str]:
     effects_set: set[str] = set()
 
     for step_ir in flow_ir.steps.values():
-        # From declared effects on steps
-        for eff in step_ir.effects:
-            effects_set.add(str(eff))
-
         # From action registry introspection
         if step_ir.action_type == "action":
             action_ir = ir.actions.get(step_ir.action)
@@ -513,26 +419,3 @@ def _render_template_registry(ir: BlueprintIR) -> str:
         lines.append(f"| `{name}` | `{action}` | {used} |")
 
     return "\n".join(lines)
-
-
-# ── Helpers ───────────────────────────────────────────────────────────
-
-
-def _step_type_symbol(step: StepIR) -> str:
-    """Return the symbol for a step's type."""
-    if step.action_type == "inference":
-        return SYM_INFERENCE
-    if step.action_type == "flow":
-        return SYM_SUBFLOW
-    if step.action_type == "noop":
-        return SYM_NOOP
-    return SYM_ACTION
-
-
-def _resolver_symbol(step: StepIR) -> str:
-    """Return the symbol for a step's resolver type."""
-    if step.resolver.type == "rule":
-        return SYM_RULE
-    if step.resolver.type == "llm_menu":
-        return SYM_LLM_MENU
-    return ""

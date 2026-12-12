@@ -22,7 +22,7 @@ the run logs, and git history; ten closed items were deleted.*
   1845 main / 601 llmvp passing — run them, don't trust the number.)
 - Verification fence per change: both suites + `ouroboros.py lint-flows`
   (0 errors / 1 standing advisory) + `smoke` (47/47) + `cli-smoke`
-  (19/19) + black/ruff clean. `flows/compiled.json` commits force all
+  (all checks pass) + black/ruff clean. `flows/compiled.json` commits force all
   touched .cue sources into the same commit.
 - **Config hygiene:** the last-served config may stay resident between runs —
   the work is varied enough that snapping back to a "production" default has
@@ -1012,8 +1012,8 @@ not revised. The three-arm build-backend string remains a separate open signal.
 **Status:** CLOSED 2026-08-02/03 (epoch batch W1, `9b0fed5` + `0a46155`).
 Every Tier A site fixed: rewrite got the symbol-menu drill-down
 (offer_context_menu → fetch_symbol_body, cap 3 picks) + AST-derived import
-deps + signature blocks; the interact tester map renders complete entries via
-`render_data_file` (skeleton fallback); command-vocab loads full; the swarm
+deps + signature blocks; the interact tester map renders whole; command-vocab
+loads full; the swarm
 diagnose-worker symbol-scopes around implicated line numbers; the seam
 directive caps per-problem (regressions first). Tier A′ head-cuts adopted
 `_cap_diagnostic` (traceback-aware tail-keep) at all five sites. Original
@@ -1190,8 +1190,8 @@ gate goals as pure noise across two harvest rounds. Compounding defects:
 **Ruling:** evicted from the gate (not ported to structural — shape
 conformance is a SEAM concern and the seam machinery is itself due a
 holistic redesign; see also §5/§18/§19's seam-gate defects). The
-`validate_data_shapes` action and `_shape_diff` remain in the codebase,
-dormant. When the seam story is readdressed, the requirements this history
+`validate_data_shapes` action and `_shape_diff` have since been deleted.
+When the seam story is readdressed, the requirements this history
 teaches: exemplars must refresh from reality (observation-is-declaration),
 extra keys are advisory (richness ≠ defect), heterogeneous lists need
 per-variant semantics, and any contract a checker enforces must be

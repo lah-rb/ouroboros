@@ -28,6 +28,10 @@ from typing import Mapping, Literal
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from agent.flow_sets import DEFAULT_FLOW_SET
+from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
+from agent.persistence.models import MissionConfig
+
 logger = logging.getLogger(__name__)
 
 # ── Durations ─────────────────────────────────────────────────────────
@@ -84,7 +88,7 @@ class MissionYAMLConfig(BaseModel):
     # Optional mission settings
     working_dir: str = "."
     effects_profile: Literal["local", "git_managed", "dry_run"] = "local"
-    llmvp_endpoint: str = "http://localhost:8008/graphql"
+    llmvp_endpoint: str = DEFAULT_LLMVP_ENDPOINT
     # Chat server (ouroboros.py chat-serve): the port serving the page and
     # /graphql. Ignored by mission create; read only on the chat path.
     port: int = Field(default=8009, ge=1, le=65535)
@@ -96,7 +100,7 @@ class MissionYAMLConfig(BaseModel):
     llmvp_domains: dict = Field(default_factory=dict)
     # Lane assignment per host (persistence/models.py, agent/scheduler/fleet.py).
     fleet: dict = Field(default_factory=dict)
-    flow_set: str = "code_core"
+    flow_set: str = DEFAULT_FLOW_SET
     # Knobs for the `synth` flow set (flows/synth/synth_control.cue): round
     # size, local/cloud concurrency, the cloud share and its daily cap, the
     # round ceiling. Read by agent/actions/synth_actions._synth_cfg with
@@ -104,8 +108,9 @@ class MissionYAMLConfig(BaseModel):
     synth: dict = Field(default_factory=dict)
     # "batch" was named "parallel" until 2026-07-23 — renamed because true
     # parallelism now means the swarm/batched-engine paths; this mode is one
-    # batched GENERATION, not concurrent workers. Legacy value accepted and
-    # normalized at the read site (structural_sweep_next).
+    # batched GENERATION, not concurrent workers. "parallel" is still read
+    # (mission.json files carry it) and normalized at the read site
+    # (structural_sweep_next).
     # "session": one file per turn in ONE inference session, with a
     # deterministic cross-file check between turns. See MissionConfig for why.
     structural_mode: Literal["batch", "parallel", "serial", "session"] = "batch"
@@ -120,7 +125,7 @@ class MissionYAMLConfig(BaseModel):
     polish_max_entries: int = Field(default=1, ge=1)
     # OPT-IN: design-phase domain research runs the deep_research sweep
     # instead of the one-shot search. Feasible as a daily only on batched
-    # gpt-oss; punishing on pooled substrates. Default off.
+    # gpt-oss. Default off.
     deep_research: bool = False
     # The history store's recording mode (see MissionConfig.history): full
     # prompt/response/thinking + workspace snapshots by default; "metrics"
@@ -173,6 +178,59 @@ class MissionYAMLConfig(BaseModel):
                 f"unknown flow_set {self.flow_set!r} — known sets: {sorted(FLOW_SETS)}"
             )
         return self
+
+
+# `mission create` without --mission_config: "auto" (the classify flow picks
+# the flow set in-graph). A YAML that names no flow_set gets the model's
+# default instead (DEFAULT_FLOW_SET).
+FLAGS_ONLY_FLOW_SET = "auto"
+
+
+def merge_create_flags(
+    yaml_config: MissionYAMLConfig | None, flags: Mapping[str, object]
+) -> MissionYAMLConfig:
+    """The `mission create` settings: each flag given on the command line
+    (a non-empty value named like a YAML field) over the YAML config, or over
+    the model defaults when there is none; OURO_FLOW_SET over both.
+
+    Not validated here: the caller checks the objective and the flow set and
+    reports them in its own words.
+    """
+    base = yaml_config or MissionYAMLConfig.model_construct(
+        objective="", flow_set=FLAGS_ONLY_FLOW_SET
+    )
+    update = {
+        k: v for k, v in flags.items() if v and k in MissionYAMLConfig.model_fields
+    }
+    if os.environ.get("OURO_FLOW_SET"):
+        update["flow_set"] = os.environ["OURO_FLOW_SET"]
+    return base.model_copy(update=update)
+
+
+def mission_config_for(merged: MissionYAMLConfig, working_dir: str) -> MissionConfig:
+    """The MissionConfig `mission create` stores for merged settings."""
+    return MissionConfig(
+        working_directory=working_dir,
+        # `mission create` builds projects: greenfield by definition. The
+        # ingest/adoption path stamps "ingest" via its own flow.
+        origin=("ingest" if merged.flow_set == "ingest_workspace" else "greenfield"),
+        top_phase=merged.top_phase,
+        effects_profile=merged.effects_profile,
+        llmvp_endpoint=merged.llmvp_endpoint,
+        flow_set=merged.flow_set,
+        structural_mode=merged.structural_mode,
+        deep_research=merged.deep_research,
+        run_until=merged.run_until,
+        max_cycles=merged.max_cycles,
+        max_wall_clock_s=merged.max_wall_clock,
+        corpus_target=merged.corpus_target,
+        polish_max_entries=merged.polish_max_entries,
+        llmvp_domains=dict(merged.llmvp_domains),
+        fleet=dict(merged.fleet),
+        synth=dict(merged.synth),
+        history=merged.history,
+        history_snapshot_excludes=list(merged.history_snapshot_excludes),
+    )
 
 
 DEFAULT_MAX_CYCLES = 50
@@ -234,11 +292,10 @@ def resolve_config_path(name_or_path: str) -> Path:
     if name_or_path.endswith(".yaml") or name_or_path.endswith(".yml"):
         candidates = [Path(name_or_path)]
     else:
-        repo_root = Path(__file__).resolve().parents[1]
         candidates = [
             Path(f"{name_or_path}.yaml"),
             Path("missions") / f"{name_or_path}.yaml",
-            repo_root / "missions" / f"{name_or_path}.yaml",
+            Path(repo_root()) / "missions" / f"{name_or_path}.yaml",
         ]
 
     for path in candidates:

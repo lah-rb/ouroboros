@@ -61,7 +61,7 @@ async def test_mock_append_matches_local_semantics():
 @pytest.mark.asyncio
 async def test_append_jsonl_routes_through_append_file():
     """The databank booker must use the append primitive, not write_file."""
-    from agent.actions.scholarly_actions import append_records
+    from agent.databank import append_records
 
     fx = MockEffects()
     await append_records(fx, [{"paper_key": "p1"}, {"paper_key": "p2"}])

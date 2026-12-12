@@ -4,12 +4,10 @@
 // (research_plan_actions.catalog_worklist: retags first, then fresh
 // candidates, open-access first, then a capped share of stale ones),
 // claimed in-process so two catalog lanes never take one paper. The work
-// steps are acquire_catalog_v2's -- resolve, download, references and the
-// streaming tag turns in one action, a fallback tag turn for leftovers,
-// then apply_tags -- and the unit ends by releasing its claims. Under v2
-// cataloguing ran only in a controller phase; the citation lane's
-// candidates waited for a phase the mission had left. Here it runs
-// whenever anything waits. Databank writes only (mission-clean).
+// steps -- resolve, download, references and the streaming tag turns in
+// one action, a fallback tag turn for leftovers, then apply_tags -- run
+// whenever anything waits, and the unit ends by releasing its claims.
+// Databank writes only (mission-clean).
 
 package ouroboros
 

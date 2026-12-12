@@ -810,7 +810,7 @@ def _describe_shape(value: Any, depth: int = 0, max_depth: int = 4) -> str:
 def build_schema_sections(files: dict[str, str]) -> list[tuple[str, str]]:
     """The schema context as (file_path, section) pairs, data skeletons
     first — so a caller can fit whole sections to a budget and name the
-    rest (build_schema_context joins them)."""
+    rest."""
     sections: list[tuple[str, str]] = []
 
     data_extensions = {".yaml", ".yml", ".json", ".toml"}
@@ -834,24 +834,3 @@ def build_schema_sections(files: dict[str, str]) -> list[tuple[str, str]]:
             if formatted:
                 sections.append((file_path, formatted))
     return sections
-
-
-def build_schema_context(
-    files: dict[str, str],
-) -> str:
-    """Build a combined schema context from all project files.
-
-    Extracts Level 1 (key-access patterns) from code files and
-    Level 2 (structural skeletons) from data files. Returns a
-    string suitable for direct inclusion in prompts.
-
-    Args:
-        files: Dictionary mapping file paths to file contents.
-
-    Returns:
-        Formatted schema context string, or empty string if nothing extracted.
-    """
-    sections = [text for _, text in build_schema_sections(files)]
-    if not sections:
-        return ""
-    return "\n\n".join(sections)

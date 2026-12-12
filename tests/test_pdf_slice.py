@@ -143,7 +143,7 @@ def test_segments_never_cross_a_cut():
 async def test_a_sliced_paper_is_ocrd_only_on_its_ranges(tmp_path):
     from agent.actions import extraction_actions as ea
     from agent.actions.extraction_actions import action_extract_pdf_batch
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.models import FlowMeta, StepInput
 
     wd = tmp_path / "ws"

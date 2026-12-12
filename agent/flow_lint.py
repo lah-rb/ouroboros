@@ -28,6 +28,9 @@ by ``lint()``:
      not last, result conditions on a noop (WARNING).
   8. Model load: a compiled flow FlowDefinition rejects (ERROR).
   9. Prompt text in Python: prompt literals outside prompts/ (WARNING).
+  10. Duplicate classes: a top-level class name defined in two files under
+      agent/, where an `except` or isinstance on one misses the other
+      (WARNING).
 
 Usage:
     python -m agent.flow_lint [--verbose] [--compiled PATH]
@@ -45,6 +48,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from agent.paths import agent_dir as _agent_dir
+from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
     AMBIENT_CONTEXT_KEYS,
     INFERENCE_RUNTIME_KEYS,
@@ -465,7 +470,7 @@ def _declared_consumers(flow_def: dict) -> set[str]:
             # taking everything after the first dot yielded the dotted
             # sub-path, so the root key never matched a publisher and
             # `gate_results` linted as dead while being fully wired
-            # (research_gate.cue:24-26, lifted at research_control.cue:196).
+            # (research_gate.cue:24-26, lifted at research_control_v3.cue:147).
             consumed.add(src.split(".")[1])
 
     for step_def in (flow_def.get("steps") or {}).values():
@@ -1167,7 +1172,7 @@ def _extract_parser_reads(source: str, func_name: str) -> set[str]:
     return keys
 
 
-# ── Check 5: Unused optional inputs (ported from blueprint/lint.py) ──
+# ── Check 5: Unused optional inputs ──────────────────────────────────
 
 
 _TEMPLATE_REF_RE = re.compile(r"\{input\.(\w+)")
@@ -1209,8 +1214,8 @@ def _template_input_refs(step_def: dict, prompts_dir: Path) -> set[str]:
 
 def check_unused_optional_inputs(
     flows: dict,
-    prompts_dir: Path = Path("prompts"),
-    action_dir: Path = Path("agent/actions"),
+    prompts_dir: Path | None = None,
+    action_dir: Path | None = None,
     name_map: dict[str, str] | None = None,
 ) -> list[LintResult]:
     """Warn about flow optional inputs that no step references.
@@ -1220,6 +1225,8 @@ def check_unused_optional_inputs(
     without updating the input declaration.
     """
     results = []
+    prompts_dir = Path(prompts_dir or _prompts_dir())
+    action_dir = Path(action_dir or Path(_agent_dir()) / "actions")
     if name_map is None:
         name_map = _action_name_map()
     input_reads = _reads_by_action(action_dir, _ACTION_INPUT_GET)
@@ -1261,7 +1268,7 @@ def check_unused_optional_inputs(
     return results
 
 
-# ── Check 6: Prompt conventions (ported from blueprint/lint.py) ──────
+# ── Check 6: Prompt conventions ──────────────────────────────────────
 
 
 def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]:
@@ -1346,13 +1353,13 @@ def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]
     return results
 
 
-# ── Check 7: Resolver conventions (ported from blueprint/lint.py) ────
+# ── Check 7: Resolver conventions ────────────────────────────────────
 
 
 def check_resolver_conventions(flows: dict) -> list[LintResult]:
     """Warn about resolver anti-patterns.
 
-    - Rule conditions doing string-match on result.text (should use llm_menu)
+    - Rule conditions doing string-match on result.text (should use a menu turn)
     - Fallthrough catch-all rule that isn't last
     - Conditions referencing result keys from a noop action
     """
@@ -1381,7 +1388,7 @@ def check_resolver_conventions(flows: dict) -> list[LintResult]:
                             message=(
                                 f"rule condition uses string match on "
                                 f"result.text ({cond[:60]}) \u2014 "
-                                f"consider llm_menu resolver instead"
+                                f"use a menu turn instead"
                             ),
                         )
                     )
@@ -1435,10 +1442,8 @@ def step_transitions(step_def: dict) -> list[tuple[str, str]]:
     """Every statically known transition target of one compiled step, as
     ``(field, target)`` pairs, the field naming where the target is written.
 
-    Covers rule-resolver transitions; an llm_menu resolver's
-    ``default_transition`` and, in route mode, each static option's
-    ``target`` (else its key); and a turn's ``transitions`` (default,
-    no_answer, options). Flow names (sub-flow, tail call, branches) are not
+    Covers rule-resolver transitions and a turn's ``transitions``
+    (default, no_answer, options). Flow names (sub-flow, tail call, branches) are not
     step targets. `cue-compile` checks every target exists; the lint graph
     checks walk the same edges.
     """
@@ -1447,12 +1452,6 @@ def step_transitions(step_def: dict) -> list[tuple[str, str]]:
     for i, rule in enumerate(resolver.get("rules") or []):
         if rule.get("transition"):
             found.append((f"resolver.rules[{i}].transition", rule["transition"]))
-    if resolver.get("default_transition"):
-        found.append(("resolver.default_transition", resolver["default_transition"]))
-    if resolver.get("mode", "route") == "route":
-        for key, opt in (resolver.get("options") or {}).items():
-            target = (opt.get("target") if isinstance(opt, dict) else None) or key
-            found.append((f"resolver.options.{key}", target))
     transitions = (step_def.get("turn") or {}).get("transitions") or {}
     for field in ("default", "no_answer"):
         if transitions.get(field):
@@ -1617,7 +1616,7 @@ def check_prompt_text_in_python(agent_dir: Path) -> list[LintResult]:
 
         docstrings = _docstring_node_ids(tree)
         flagged: set[int] = set()
-        rel = path.as_posix()
+        rel = path.relative_to(agent_dir.parent).as_posix()
 
         for node in ast.walk(tree):
             if not (
@@ -1674,16 +1673,56 @@ def check_prompt_text_in_python(agent_dir: Path) -> list[LintResult]:
     return results
 
 
+_CLASS_DEF = re.compile(r"^class (\w+)\b", re.MULTILINE)
+
+
+def check_duplicate_class_defs(agent_dir: Path) -> list[LintResult]:
+    """Flag top-level class names defined in more than one file under agent/.
+
+    Two modules each defining, say, FlowRuntimeError make an `except` or
+    isinstance on one import silently miss instances of the other. Only
+    top-level classes count (the `^class` anchor skips nested ones).
+    """
+    occurrences: dict[str, list[str]] = {}
+    for path in sorted(agent_dir.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        rel = path.relative_to(agent_dir).as_posix()
+        for m in _CLASS_DEF.finditer(source):
+            occurrences.setdefault(m.group(1), []).append(rel)
+
+    return [
+        LintResult(
+            level="WARNING",
+            flow="(agent)",
+            step=None,
+            check="duplicate_class_def",
+            message=(
+                f"class '{name}' defined in {len(paths)} files: "
+                f"{', '.join(sorted(paths))} — "
+                "caller using one import will not catch instances from the other"
+            ),
+        )
+        for name, paths in sorted(occurrences.items())
+        if len(paths) > 1
+    ]
+
+
 def lint(
-    compiled_path: str = "flows/compiled.json",
-    action_dir: str = "agent/actions",
-    prompts_dir: str = "prompts",
+    compiled_path: str | None = None,
+    action_dir: str | None = None,
+    prompts_dir: str | None = None,
     verbose: bool = False,
 ) -> list[LintResult]:
-    """Run all lint checks and return findings."""
-    compiled = Path(compiled_path)
-    actions = Path(action_dir)
-    prompts = Path(prompts_dir)
+    """Run all lint checks and return findings. The paths default to this
+    repository's flows/compiled.json, agent/actions and prompts/."""
+    compiled = Path(compiled_path or compiled_flows_path())
+    actions = Path(action_dir or Path(_agent_dir()) / "actions")
+    prompts = Path(prompts_dir or _prompts_dir())
 
     if not compiled.exists():
         print(f"ERROR: {compiled} not found")
@@ -1727,15 +1766,15 @@ def lint(
     # Strategy 4: Prompt/parser contracts
     results.extend(check_prompt_parser_contracts(prompts, actions))
 
-    # Ported 5: Unused optional inputs
+    # Strategy 5: Unused optional inputs
     results.extend(
         check_unused_optional_inputs(flows, prompts, actions, action_name_map)
     )
 
-    # Ported 6: Prompt conventions
+    # Strategy 6: Prompt conventions
     results.extend(check_prompt_conventions(flows, prompts))
 
-    # Ported 7: Resolver conventions
+    # Strategy 7: Resolver conventions
     results.extend(check_resolver_conventions(flows))
 
     # Strategy 8: every flow loads into the Pydantic models
@@ -1743,6 +1782,9 @@ def lint(
 
     # Strategy 9: Prompt text that has drifted out of the prompts/ store
     results.extend(check_prompt_text_in_python(actions.parent))
+
+    # Strategy 10: one class name defined in two agent/ modules
+    results.extend(check_duplicate_class_defs(actions.parent))
 
     if not verbose:
         results = [r for r in results if r.level != "INFO"]
@@ -1762,7 +1804,7 @@ def lint(
 
 def main() -> None:
     verbose = "--verbose" in sys.argv
-    compiled = "flows/compiled.json"
+    compiled = None
     for i, arg in enumerate(sys.argv):
         if arg == "--compiled" and i + 1 < len(sys.argv):
             compiled = sys.argv[i + 1]

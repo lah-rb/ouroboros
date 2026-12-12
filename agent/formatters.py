@@ -14,13 +14,13 @@ from typing import Any
 # ══════════════════════════════════════════════════════════════════════
 
 
-def format_plan_listing(params: dict, namespaces: dict) -> str:
-    plan = params.get("source") or []
-    if not plan:
-        return "No plan exists yet."
-    # STUB: Task system removed. This formatter is kept as a no-op
-    # until CUE flows that reference it are updated in Phase 6.
-    return "Plan listing unavailable — task system removed, goals are the plan."
+def get_field(obj: Any, key: str, default: Any = "") -> Any:
+    """``obj[key]`` for a dict, ``obj.key`` for a model object; ``default``
+    when absent. Formatter sources arrive either way: a model object from a
+    $ref into the mission, a plain dict from a projection or an LLM reply."""
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
 
 
 def format_architecture_summary(params: dict, namespaces: dict) -> str:
@@ -43,68 +43,47 @@ def format_architecture_summary(params: dict, namespaces: dict) -> str:
 
 
 def format_architecture_listing(params: dict, namespaces: dict) -> str:
+    """The architecture's run settings, modules and interfaces. The source is
+    an ArchitectureState (the mission's) or the LLM-emitted design dict, whose
+    run settings sit under ``execution``."""
     arch = params.get("source")
     if not arch:
         return "No architecture available."
-    lines = []
     if isinstance(arch, dict):
         ex = arch.get("execution", {})
         if not isinstance(ex, dict):  # model emitted execution as a str/list
             ex = {}
-        lines.extend(
-            [
-                f"Import scheme: {ex.get('import_scheme', '?')}",
-                f"Run command: {ex.get('run_command', '?')}",
-                f"Smoke command: {ex.get('smoke_command', '') or '(none)'}",
-                f"Working directory: {ex.get('working_directory', 'project root')}",
-                f"Package __init__.py files: {ex.get('init_files', False)}",
-                "",
-                "Modules (in creation order):",
-            ]
-        )
-        for mod in arch.get("modules", []):
-            lines.append(f"  - {mod.get('file', '?')}: {mod.get('responsibility', '')}")
-            if mod.get("defines"):
-                lines.append(f"    Defines: {', '.join(mod['defines'])}")
-            if mod.get("imports_from"):
-                lines.append(f"    Imports from: {mod['imports_from']}")
-        for iface in arch.get("interfaces", []):
-            lines.append(
-                f"  - {iface.get('caller','?')} → {iface.get('callee','?')}: "
-                f"{iface.get('symbol','?')}({iface.get('signature','')})"
-            )
     elif hasattr(arch, "import_scheme"):
-        # Object (ArchitectureState) form — mirror the dict branch's richness so
-        # the coherence critic sees the run/smoke commands, working directory, and
-        # module file paths verbatim (the fields the src/-vs-`python -m` mismatch
-        # is invisible without). See design_gate plan §"starvation guard".
-        lines.extend(
-            [
-                f"Import scheme: {arch.import_scheme}",
-                f"Run command: {arch.run_command}",
-                f"Smoke command: {arch.smoke_command or '(none)'}",
-                f"Working directory: {arch.working_directory}",
-                f"Package __init__.py files: {arch.init_files}",
-                "",
-                "Modules (in creation order):",
-            ]
+        # The object form carries the same fields, so the coherence critic sees
+        # the run/smoke commands, working directory, and module file paths
+        # verbatim (the fields the src/-vs-`python -m` mismatch is invisible
+        # without). See design_gate plan §"starvation guard".
+        ex = arch
+    else:
+        return ""
+    lines = [
+        f"Import scheme: {get_field(ex, 'import_scheme', '?')}",
+        f"Run command: {get_field(ex, 'run_command', '?')}",
+        f"Smoke command: {get_field(ex, 'smoke_command') or '(none)'}",
+        f"Working directory: {get_field(ex, 'working_directory', 'project root')}",
+        f"Package __init__.py files: {get_field(ex, 'init_files', False)}",
+        "",
+        "Modules (in creation order):",
+    ]
+    for mod in get_field(arch, "modules", []):
+        lines.append(
+            f"  - {get_field(mod, 'file', '?')}: {get_field(mod, 'responsibility')}"
         )
-        for mod in getattr(arch, "modules", []):
-            lines.append(f"  - {mod.file}: {mod.responsibility}")
-            if getattr(mod, "defines", None):
-                lines.append(f"    Defines: {', '.join(mod.defines)}")
-            if getattr(mod, "imports_from", None):
-                lines.append(f"    Imports from: {mod.imports_from}")
-        for iface in getattr(arch, "interfaces", []):
-            lines.append(
-                f"  - {iface.caller} → {iface.callee}: "
-                f"{iface.symbol}({iface.signature})"
-            )
+        if get_field(mod, "defines", None):
+            lines.append(f"    Defines: {', '.join(get_field(mod, 'defines'))}")
+        if get_field(mod, "imports_from", None):
+            lines.append(f"    Imports from: {get_field(mod, 'imports_from')}")
+    for iface in get_field(arch, "interfaces", []):
+        lines.append(
+            f"  - {get_field(iface, 'caller', '?')} → {get_field(iface, 'callee', '?')}: "
+            f"{get_field(iface, 'symbol', '?')}({get_field(iface, 'signature')})"
+        )
     return "\n".join(lines)
-
-
-def format_existing_architecture(params: dict, namespaces: dict) -> str:
-    return format_architecture_listing(params, namespaces)
 
 
 def format_tooling_convention(params: dict, namespaces: dict) -> str:
@@ -422,12 +401,8 @@ def format_verified_behaviours(params: dict, namespaces: dict) -> str:
     goals = source if isinstance(source, list) else []
     lines: list[str] = []
     for g in goals:
-        if isinstance(g, dict):
-            status, gtype, desc = g.get("status"), g.get("type"), g.get("description")
-        else:
-            status = getattr(g, "status", "")
-            gtype = getattr(g, "type", "")
-            desc = getattr(g, "description", "")
+        status, gtype = get_field(g, "status"), get_field(g, "type")
+        desc = get_field(g, "description")
         if status == "complete" and gtype in ("functional", "quality"):
             text = str(desc or "").strip()
             if text:
@@ -820,78 +795,8 @@ def extract_field(params: dict, namespaces: dict) -> str:
     return ""
 
 
-def format_goals_listing(params: dict, namespaces: dict) -> str:
-    """Format GoalRecords for director reasoning prompt."""
-    goals = params.get("source") or []
-    if not goals:
-        return "No goals defined yet. Run design_and_plan to derive goals."
-    lines = []
-    for i, goal in enumerate(goals):
-        if isinstance(goal, dict):
-            status = goal.get("status", "pending")
-            desc = goal.get("description", "")
-            gtype = goal.get("type", "structural")
-            files = goal.get("associated_files", [])
-        elif hasattr(goal, "status"):
-            status, desc, gtype = goal.status, goal.description, goal.type
-            files = getattr(goal, "associated_files", [])
-        else:
-            continue
-        parts = [f"{i+1:2d}. [{status:11s}] ({gtype})"]
-        parts.append(desc)
-        if files:
-            parts.append(f"  files: {', '.join(files)}")
-        lines.append(" ".join(parts))
-    return "\n".join(lines)
-
-
 # ══════════════════════════════════════════════════════════════════════
-# Registry exports
-# ══════════════════════════════════════════════════════════════════════
-
-
-def format_run_context(params: dict, namespaces: dict) -> str:
-    """Build project context for terminal sessions.
-
-    Assembles run command, project tooling hints (uv/pip/poetry from
-    manifest file detection), and file listing so the terminal model
-    knows how to run the project without guessing.
-    """
-    lines = []
-
-    run_command = params.get("run_command", "")
-    if run_command:
-        lines.append(f"Run command: {run_command}")
-
-    manifest = params.get("manifest", {})
-
-    if isinstance(manifest, dict):
-        filenames = set(manifest.keys())
-        if "pyproject.toml" in filenames:
-            if "uv.lock" in filenames:
-                lines.append("Package manager: uv (uv.lock present)")
-                if run_command:
-                    lines.append(f"Use: uv run {run_command}")
-            elif "poetry.lock" in filenames:
-                lines.append("Package manager: poetry")
-                if run_command:
-                    lines.append(f"Use: poetry run {run_command}")
-            elif "Pipfile.lock" in filenames:
-                lines.append("Package manager: pipenv")
-            else:
-                lines.append("Build system: pyproject.toml")
-                if run_command:
-                    lines.append(f"Try: uv run {run_command}")
-
-        file_list = [f for f in filenames if not f.startswith(".")]
-        if file_list:
-            lines.append(f"Project files: {', '.join(sorted(file_list))}")
-
-    return "\n".join(lines) if lines else ""
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Persona formatters
+# Research corpus formatters
 # ══════════════════════════════════════════════════════════════════════
 
 
@@ -941,84 +846,6 @@ def format_catalog_batch(params: dict, namespaces: dict) -> str:
             f"abstract: {abstract[:1500]}"
         )
     return "\n\n".join(blocks)
-
-
-def format_research_overview(params: dict, namespaces: dict) -> str:
-    """Render the research_overview projection as a prompt block.
-
-    Aspect coverage table + worklist/corpus counts for the scraper's
-    planning re-entry and gate summary turns.
-    """
-    overview = params.get("source") or {}
-    if not isinstance(overview, dict) or not overview.get("aspects"):
-        return ""
-    lines = ["Research corpus status:"]
-    for a in overview["aspects"]:
-        lines.append(
-            f"- {a['name']}: {a['strong_tagged']} strongly-tagged "
-            f"(target {a['target']}), {a['candidates']} candidate(s)"
-        )
-    wl = overview.get("worklist") or {}
-    corpus = overview.get("corpus") or {}
-    lines.append(
-        f"Worklist: {wl.get('candidate', 0)} candidate, "
-        f"{wl.get('cataloged', 0)} cataloged, {wl.get('needs_retag', 0)} retag"
-    )
-    lines.append(
-        f"Corpus: {corpus.get('papers', 0)} papers, {corpus.get('pdfs', 0)} PDFs, "
-        f"{corpus.get('closed', 0)} closed-access"
-    )
-    return "\n".join(lines)
-
-
-PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
-    "format_plan_listing": format_plan_listing,
-    "format_architecture_summary": format_architecture_summary,
-    "format_architecture_listing": format_architecture_listing,
-    "format_existing_architecture": format_existing_architecture,
-    "format_tooling_convention": format_tooling_convention,
-    "format_drift_facts": format_drift_facts,
-    "format_prior_rejection": format_prior_rejection,
-    "format_completion_criteria": format_completion_criteria,
-    "format_feedback_block": format_feedback_block,
-    "format_workspace_ledger": format_workspace_ledger,
-    "format_session_tail": format_session_tail,
-    "strip_test_guidance": strip_test_guidance,
-    "format_existing_goals": format_existing_goals,
-    "format_mission_meta": format_mission_meta,
-    "format_project_file_list": format_project_file_list,
-    "format_project_listing": format_project_listing,
-    "format_polish_findings": format_polish_findings,
-    "format_verified_behaviours": format_verified_behaviours,
-    "format_project_docs": format_project_docs,
-    "format_questionnaire_report": format_questionnaire_report,
-    "format_modality_sidecars": format_modality_sidecars,
-    "format_search_findings": format_search_findings,
-    "format_chat_search_block": format_chat_search_block,
-    "format_validation_results": format_validation_results,
-    "format_verified_behaviors": format_verified_behaviors,
-    "format_research_overview": format_research_overview,
-    "format_aspect_definitions": format_aspect_definitions,
-    "format_catalog_batch": format_catalog_batch,
-    "format_session_history": format_session_history,
-    "format_last_turn": format_last_turn,
-    "format_run_context": format_run_context,
-    "extract_field": extract_field,
-    "format_goals_listing": format_goals_listing,
-    # Structural context formatters (Phase B — patch redesign)
-    "format_file_outline": lambda params, namespaces: _format_file_outline(
-        params, namespaces
-    ),
-    "format_call_graph": lambda params, namespaces: _format_call_graph(
-        params, namespaces
-    ),
-    # Multi-symbol patching (505 round): renders the other symbols
-    # already rewritten in this batch so the current rewrite sees
-    # what its co-dependents finalized to.
-    "format_already_rewritten": lambda params, namespaces: _format_already_rewritten(
-        params, namespaces
-    ),
-}
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1428,16 +1255,52 @@ def select_rewrite_instruction_template(params: dict, namespaces: dict) -> str:
     Unknown kinds fall back to the function template — less wrong
     than a class template for anything else.
     """
-    source = params.get("source")
-    if isinstance(source, dict):
-        kind = source.get("kind", "")
-    else:
-        kind = getattr(source, "kind", "")
+    kind = get_field(params.get("source"), "kind")
     if kind == "class":
         return "patch/rewrite_class_instruction"
     return "patch/rewrite_function_instruction"
 
 
-PRE_COMPUTE_FORMATTERS["select_rewrite_instruction_template"] = (
-    select_rewrite_instruction_template
-)
+# ══════════════════════════════════════════════════════════════════════
+# Registry: pre_compute formatter name → function
+# ══════════════════════════════════════════════════════════════════════
+
+PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
+    "format_architecture_summary": format_architecture_summary,
+    "format_architecture_listing": format_architecture_listing,
+    # The same listing under a second name, which the brownfield prompts use.
+    "format_existing_architecture": format_architecture_listing,
+    "format_tooling_convention": format_tooling_convention,
+    "format_drift_facts": format_drift_facts,
+    "format_prior_rejection": format_prior_rejection,
+    "format_completion_criteria": format_completion_criteria,
+    "format_feedback_block": format_feedback_block,
+    "format_workspace_ledger": format_workspace_ledger,
+    "format_session_tail": format_session_tail,
+    "strip_test_guidance": strip_test_guidance,
+    "format_existing_goals": format_existing_goals,
+    "format_mission_meta": format_mission_meta,
+    "format_project_file_list": format_project_file_list,
+    "format_project_listing": format_project_listing,
+    "format_polish_findings": format_polish_findings,
+    "format_verified_behaviours": format_verified_behaviours,
+    "format_project_docs": format_project_docs,
+    "format_questionnaire_report": format_questionnaire_report,
+    "format_modality_sidecars": format_modality_sidecars,
+    "format_search_findings": format_search_findings,
+    "format_chat_search_block": format_chat_search_block,
+    "format_validation_results": format_validation_results,
+    "format_verified_behaviors": format_verified_behaviors,
+    "format_aspect_definitions": format_aspect_definitions,
+    "format_catalog_batch": format_catalog_batch,
+    "format_session_history": format_session_history,
+    "format_last_turn": format_last_turn,
+    "extract_field": extract_field,
+    # Structural context formatters (Phase B — patch redesign)
+    "format_file_outline": _format_file_outline,
+    # Multi-symbol patching (505 round): renders the other symbols
+    # already rewritten in this batch so the current rewrite sees
+    # what its co-dependents finalized to.
+    "format_already_rewritten": _format_already_rewritten,
+    "select_rewrite_instruction_template": select_rewrite_instruction_template,
+}

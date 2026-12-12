@@ -7,7 +7,7 @@
 
 package ouroboros
 
-// ── menu_single with embedded options + stock options ────────────────
+// ── menu_single with projection-sourced options ──────────────────────
 
 _test_menu_single: #Turn & {
 	response_shape: "menu_single"
@@ -20,10 +20,6 @@ _test_menu_single: #Turn & {
 	]
 	response: {
 		options_from: {source: "projection", projection: "mission_file_list"}
-		stock: [
-			_stock_options."__run_command__",
-			_stock_options."__conclude__",
-		]
 		publish_selection: "selected_file"
 	}
 	transitions: {
@@ -33,7 +29,7 @@ _test_menu_single: #Turn & {
 	config: {temperature: "t*0.5"}
 }
 
-// ── menu_compound — run_command with arg ─────────────────────────────
+// ── menu_compound — an option with an argument ──────────────────────
 
 _test_menu_compound: #Turn & {
 	response_shape: "menu_compound"
@@ -49,18 +45,17 @@ _test_menu_compound: #Turn & {
 				description: "Grep for a symbol reference across the project"
 				arg: {name: "pattern", description: "The symbol to search for"}
 			}
+			conclude: {
+				key:         "conclude"
+				description: "I have enough information to produce a result"
+			}
 		}
-		stock: [
-			_stock_options."__run_command__",
-			_stock_options."__all_symbols__",
-			_stock_options."__conclude__",
-		]
 	}
 	transitions: {
 		default:   "dispatch_investigation"
 		no_answer: "conclude_forced"
 		options: {
-			"__conclude__": "compile_diagnosis"
+			conclude: "compile_diagnosis"
 		}
 	}
 }
@@ -124,8 +119,8 @@ _test_prose: #Turn & {
 
 // ── Banner override (pilot shape) ────────────────────────────────────
 //
-// Demonstrates the override feature. In production Step B would pair
-// this with a justification comment per the lint policy.
+// Demonstrates the override feature (agent/turn_renderer.py renders
+// turn.mode_banner in place of the shape's banner).
 
 _test_banner_override: #Turn & {
 	response_shape: "prose"

@@ -17,11 +17,9 @@ import networkx as nx
 
 from agent import languages
 
-# Shared analysis data models now live in the leaf module agent/analysis_types.py
-# (so the per-language backend seam can return them without an import cycle). They
-# are re-exported here so existing `from agent.repomap import SymbolDef` (etc.) — and
-# every consumer that reads these by attribute — keep working unchanged.
-from agent.analysis_types import (  # noqa: F401  (re-export)
+# The analysis data models live in the leaf module agent/analysis_types.py, so the
+# per-language backend seam can return them without an import cycle.
+from agent.analysis_types import (
     AccessSiteMatch,
     AttributeAccess,
     FileInfo,
@@ -29,6 +27,7 @@ from agent.analysis_types import (  # noqa: F401  (re-export)
     RepoMap,
     SymbolDef,
     SymbolRef,
+    keep_reference,
 )
 
 # The DEEP analysis tier (references + attribute accesses) is dispatched per-language
@@ -395,51 +394,12 @@ def _extract_references(
     Walks all identifier nodes and collects names that could reference
     symbols defined in other files. Skips common builtins and keywords.
     """
-    builtins = {
-        "self",
-        "cls",
-        "None",
-        "True",
-        "False",
-        "print",
-        "len",
-        "range",
-        "str",
-        "int",
-        "float",
-        "bool",
-        "list",
-        "dict",
-        "set",
-        "tuple",
-        "type",
-        "isinstance",
-        "issubclass",
-        "super",
-        "property",
-        "staticmethod",
-        "classmethod",
-        "abstractmethod",
-        "dataclass",
-        "field",
-        "Any",
-        "Optional",
-        "Union",
-        "Literal",
-        "Protocol",
-        "TypeVar",
-    }
     seen_refs: set[str] = set()
 
     def _walk_refs(node: Any) -> None:
         if node.type == "identifier":
             name = node.text.decode("utf-8")
-            if (
-                name not in builtins
-                and name not in seen_refs
-                and len(name) > 1
-                and not name.startswith("_")
-            ):
+            if name not in seen_refs and keep_reference(name):
                 seen_refs.add(name)
                 references.append(
                     SymbolRef(

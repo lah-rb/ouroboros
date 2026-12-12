@@ -33,7 +33,7 @@ RETIRED = {
 
 
 def _ws(tmp_path: Path, rec: dict | None = None) -> Path:
-    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS, _JSONL_INDEX
+    from agent.databank import EXTRACTION_OWNED_FIELDS, _JSONL_INDEX
 
     _JSONL_INDEX.clear()
     db = tmp_path / "databank"
@@ -67,7 +67,7 @@ def _fx(ws: Path):
 
 
 def _rec(ws: Path) -> dict:
-    from agent.actions.scholarly_actions import _JSONL_INDEX, read_databank
+    from agent.databank import _JSONL_INDEX, read_databank
 
     _JSONL_INDEX.clear()
     return asyncio.run(read_databank(_fx(ws)))["k"]

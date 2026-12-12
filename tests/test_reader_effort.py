@@ -49,9 +49,7 @@ def test_default_effort_maps_to_the_level(monkeypatch):
     assert ce.reader_cli()[2] == "medium"
 
 
-def test_the_deprecated_string_still_passes_and_medium_is_the_fallback(monkeypatch):
-    _entry(monkeypatch, effort="high")
-    assert ce.reader_cli()[2] == "high"
+def test_medium_is_the_fallback(monkeypatch):
     _entry(monkeypatch)
     assert ce.reader_cli()[2] == "medium"
 

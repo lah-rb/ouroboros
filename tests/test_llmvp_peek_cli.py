@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import ouroboros
+from agent import llmvp_cli
 
 
 def _row(key="ouro-1", state="generating", thinking="", answer="", now="thinking"):
@@ -42,8 +42,8 @@ def test_one_shot_prints_each_row(monkeypatch, capsys):
         sent.update(variables or {})
         return {"peek": [_row(thinking="planning the parser", answer="")]}
 
-    monkeypatch.setattr(ouroboros, "_llmvp_graphql", fake)
-    ouroboros.cmd_llmvp_peek(_args(tail=200))
+    monkeypatch.setattr(llmvp_cli, "_llmvp_graphql", fake)
+    llmvp_cli.cmd_llmvp_peek(_args(tail=200))
     out = capsys.readouterr().out
     assert "ouro-1  generating" in out and "now=thinking" in out
     assert "[thinking]\nplanning the parser" in out and "[answer]" not in out
@@ -51,8 +51,8 @@ def test_one_shot_prints_each_row(monkeypatch, capsys):
 
 
 def test_one_shot_with_nothing_in_flight(monkeypatch, capsys):
-    monkeypatch.setattr(ouroboros, "_llmvp_graphql", lambda *a, **k: {"peek": []})
-    ouroboros.cmd_llmvp_peek(_args())
+    monkeypatch.setattr(llmvp_cli, "_llmvp_graphql", lambda *a, **k: {"peek": []})
+    llmvp_cli.cmd_llmvp_peek(_args())
     assert "nothing in flight" in capsys.readouterr().out
 
 
@@ -70,9 +70,9 @@ def test_follow_prints_only_new_text_and_stops_when_the_request_ends(
             },
         ]
     )
-    monkeypatch.setattr(ouroboros, "_llmvp_graphql", lambda *a, **k: next(reads))
+    monkeypatch.setattr(llmvp_cli, "_llmvp_graphql", lambda *a, **k: next(reads))
     monkeypatch.setattr("time.sleep", lambda s: None)
-    ouroboros.cmd_llmvp_peek(_args(follow=True, request_id="ouro-1"))
+    llmvp_cli.cmd_llmvp_peek(_args(follow=True, request_id="ouro-1"))
     out = capsys.readouterr().out
     assert out.count("── ouro-1  generating") == 1
     body = out.split("chars\n", 1)[1]

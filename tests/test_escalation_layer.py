@@ -204,10 +204,10 @@ async def test_conclude_resolved():
         ]
     )
     out = await action_conclude_escalation(
-        _si(fx, escalation_session_id="s1", escalation_files=["x.py"])
+        _si(fx, escalation_session_id="s1", escalation_last_exit=0)
     )
     assert out.result["outcome"] == "resolved"
-    assert out.context_updates["files_changed"] == ["x.py"]
+    assert "files_changed" not in out.context_updates  # the invoker's list stands
     assert "fixed the import" in out.context_updates["escalation_summary"]
 
 
@@ -292,6 +292,78 @@ def test_escalate_work_menu_has_web_search():
         for r in steps["fold_search"]["resolver"]["rules"]
     }
     assert fold_targets["true"] == "check_budget"
+
+
+def test_a_resolved_escalation_keeps_the_invokers_files_changed():
+    """file_ops wrote engine.py and parser.py, their checks failed, and the
+    escalation it handed the failure to resolved: the re-check after it must
+    still validate both files. Runs the real escalate steps (open, one passing
+    command, conclude, the resolved terminal) under file_ops' real
+    self_correct step, through the runtime's sub-flow publish."""
+    import asyncio
+
+    from agent.actions.registry import build_action_registry
+    from agent.models import FlowDefinition
+    from agent.runtime import execute_flow
+
+    compiled = _compiled()
+    esc = json.loads(json.dumps(compiled["escalate"]))
+    steps = esc["steps"]
+    steps["start_session"]["resolver"]["rules"] = [
+        {"condition": "true", "transition": "do_run"}
+    ]
+    steps["do_run"]["resolver"]["rules"] = [
+        {"condition": "true", "transition": "conclude"}
+    ]
+    self_correct = json.loads(json.dumps(compiled["file_ops"]["steps"]["self_correct"]))
+    self_correct["input_map"]["escalation_choice_arg"] = "pytest -q"
+    self_correct["resolver"]["rules"] = [{"condition": "true", "transition": "end"}]
+    parent = FlowDefinition.model_validate(
+        {
+            "flow": "self_correct_probe",
+            "version": 1,
+            "description": "file_ops' self_correct, alone",
+            "input": {"required": [], "optional": ["target_file_path"]},
+            "steps": {
+                "self_correct": self_correct,
+                "end": {
+                    "action": "noop",
+                    "description": "end",
+                    "terminal": True,
+                    "status": "success",
+                },
+            },
+            "entry": "self_correct",
+        }
+    )
+    fx = MockEffects(
+        commands={
+            "/bin/sh": CommandResult(
+                return_code=0, stdout="2 passed\n", stderr="", command="pytest -q"
+            )
+        },
+        inference_responses=[
+            '{"outcome": "resolved", "summary": "the import is fixed",'
+            ' "key_change": "engine.py"}'
+        ],
+    )
+    # The accumulator starts from the inputs: file_ops' own changed files and
+    # the failed validation's output, as they stand when self_correct runs.
+    result = asyncio.run(
+        execute_flow(
+            flow_def=parent,
+            inputs={
+                "target_file_path": "engine.py",
+                "files_changed": ["engine.py", "parser.py"],
+                "validation_output": "parser.py:3: error",
+            },
+            action_registry=build_action_registry(),
+            effects=fx,
+            flow_registry={"escalate": FlowDefinition.model_validate(esc)},
+        )
+    )
+    assert result.steps_executed == ["self_correct", "end"]
+    assert result.context["files_changed"] == ["engine.py", "parser.py"]
 
 
 def test_file_ops_self_correct_escalates():
@@ -595,7 +667,6 @@ async def test_conclude_resolved_with_nothing_applied_is_deferred():
         _si(
             fx,
             escalation_session_id="s1",
-            escalation_files=[],
             escalation_proposals=[{"path": "ui.py", "content": 'print("ok")\n'}],
         )
     )
@@ -623,7 +694,6 @@ async def test_conclude_resolved_with_a_passing_last_command_stands():
         _si(fx, escalation_session_id="s1", escalation_last_exit=0)
     )
     assert out.result["outcome"] == "resolved" and out.result["guarded"] is False
-    assert out.context_updates["escalation_summary"].endswith("(no files changed)")
 
 
 @pytest.mark.asyncio

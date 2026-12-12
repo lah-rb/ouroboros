@@ -187,15 +187,6 @@ def _ctx(step_input, key, default=""):
     return step_input.params.get(key) or step_input.context.get(key) or default
 
 
-# Declarative config formats: data, not code. A "module-level line" is
-# meaningless in all of them. The set lives in agent/languages.py with the
-# other per-extension tables, because two callers now need the same answer:
-# this floor (never frame-edit a manifest) and the quality sweep's routing
-# (never send a manifest edit to a flow that cannot edit files).
-def _is_declarative_config(path: str) -> bool:
-    return languages.is_declarative_config(path)
-
-
 def _not_module_fix(observation: str) -> StepOutput:
     return StepOutput(
         result={"is_module_fix": False},
@@ -255,7 +246,7 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
     # Routing was taught to prefer project_ops for these (structural sweep
     # 08-03, functional b75, quality 08-10), but routing is a preference and
     # this is the floor: a config file never reaches the frame editor.
-    if _is_declarative_config(target):
+    if languages.is_declarative_config(target):
         return _not_module_fix(
             f"module fix declined — {target} is a declarative config, not code; "
             f"it has no module frame (route to project_ops)"
@@ -352,13 +343,6 @@ async def action_prepare_frame(step_input: StepInput) -> StepOutput:
     )
 
 
-def _frame_lang(file_path: str) -> tuple[str, str]:
-    """(display label, code-fence) for the frame prompt — delegates to the
-    canonical language registry. Unknown → ('file', ''); the extractor strips
-    any fence regardless."""
-    return languages.frame_label_and_fence(file_path)
-
-
 _FRAME_INSTRUCTION = load_prompt_text("patch_module/frame_instruction")
 
 
@@ -394,7 +378,7 @@ async def action_rewrite_frame_turn(step_input: StepInput) -> StepOutput:
     evidence = _frame_evidence(
         _ctx(step_input, "root_cause"), _ctx(step_input, "change_spec")
     )
-    label, fence = _frame_lang(file_path)
+    label, fence = languages.frame_label_and_fence(file_path)
     prompt = _FRAME_INSTRUCTION.format(
         label=label,
         fence=fence,

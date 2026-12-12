@@ -652,6 +652,33 @@ async def test_repairs_are_bounded():
 
 
 @pytest.mark.asyncio
+async def test_the_checkpoint_runs_the_world_graph_check():
+    """The shared batch gate's seam checks reach session mode through it."""
+    world = (
+        "rooms:\n"
+        "  - id: entrance\n"
+        "    exits: {north: library}\n"
+        "  - id: library\n"
+        "    exits: {south: entrance}\n"
+        "  - id: grotto\n"
+        "    exits: {east: entrance}\n"
+    )
+    fx = MockEffects(files={"world.yaml": world})
+    out = await action_check_session_file(
+        _si(
+            fx,
+            current_file="world.yaml",
+            session_files_written=["world.yaml"],
+            mission=_mission(["world.yaml"]),
+        )
+    )
+    assert out.result["file_ok"] is False
+    assert (
+        "world.yaml: graph_placement: world.yaml" in out.context_updates["violations"]
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_clean_fileset_passes_the_checkpoint():
     fx = MockEffects(files={"save_load.py": _SAVE_LOAD, "game.py": _GAME_WHOLE})
     out = await action_check_session_file(

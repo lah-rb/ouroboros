@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +35,6 @@ from agent.blueprint.ir import (
     FlowStatsIR,
     InputIR,
     KeyFlowIR,
-    OptionIR,
     PublisherIR,
     ResolverIR,
     RuleIR,
@@ -45,21 +43,30 @@ from agent.blueprint.ir import (
     TailCallIR,
     TemplateIR,
 )
+from agent import paths
+from agent.loader import load_compiled
 from agent.models import FlowDefinition, StepDefinition, action_type_for
 
+# CUE files that hold schema and templates, not flows.
+_SCHEMA_FILES = ("flow.cue", "templates.cue")
 
-def analyze(flows_dir: str = "flows", agent_dir: str = "agent") -> BlueprintIR:
+
+def analyze(flows_dir: str | None = None, agent_dir: str | None = None) -> BlueprintIR:
     """Parse all sources and produce the complete BlueprintIR.
 
     Args:
-        flows_dir: Path to the flows directory.
-        agent_dir: Path to the agent source directory.
+        flows_dir: Path to the flows directory (default: the repository's).
+        agent_dir: Path to the agent source directory (default: the
+            repository's).
 
     Returns:
         A fully populated BlueprintIR.
     """
+    flows_dir = flows_dir or paths.flows_dir()
+    agent_dir = agent_dir or paths.agent_dir()
+
     # 1. Load all flows from compiled.json
-    flow_defs, raw_flow_data = _load_flows_from_compiled(flows_dir)
+    flow_defs = load_compiled(flows_dir)
 
     # 2. Build flow_name → CUE source file map
     source_map = _build_source_map(flows_dir)
@@ -71,9 +78,7 @@ def analyze(flows_dir: str = "flows", agent_dir: str = "agent") -> BlueprintIR:
     flow_irs: dict[str, FlowIR] = {}
     for flow_name, flow_def in flow_defs.items():
         source_file = source_map.get(flow_name, "")
-        category = _categorize_flow(flow_name)
-        raw = raw_flow_data.get(flow_name, {})
-        flow_irs[flow_name] = _flow_def_to_ir(flow_def, source_file, category, raw)
+        flow_irs[flow_name] = _flow_def_to_ir(flow_def, source_file)
 
     # 5. Introspect action registry
     action_irs = _introspect_actions(flow_irs)
@@ -109,40 +114,6 @@ def analyze(flows_dir: str = "flows", agent_dir: str = "agent") -> BlueprintIR:
     )
 
 
-# ── Flow Loading ────────────────────────────────────────────────────
-
-
-def _load_flows_from_compiled(
-    flows_dir: str,
-) -> tuple[dict[str, FlowDefinition], dict[str, dict]]:
-    """Load all flows from CUE-exported compiled.json.
-
-    Returns both parsed FlowDefinitions and the raw JSON dicts
-    (for fields like flow_persona that aren't in the Pydantic model).
-    """
-    compiled_path = Path(flows_dir) / "compiled.json"
-    flows: dict[str, FlowDefinition] = {}
-    raw: dict[str, dict] = {}
-
-    if not compiled_path.exists():
-        return flows, raw
-
-    with open(compiled_path) as f:
-        data = json.load(f)
-
-    if isinstance(data, dict):
-        for name, flow_data in data.items():
-            if isinstance(flow_data, dict) and "flow" in flow_data:
-                try:
-                    flow = FlowDefinition(**flow_data)
-                    flows[flow.flow] = flow
-                    raw[flow.flow] = flow_data
-                except Exception:
-                    continue
-
-    return flows, raw
-
-
 # ── Source Discovery ──────────────────────────────────────────────────
 
 
@@ -168,8 +139,7 @@ def _build_source_map(flows_dir: str) -> dict[str, str]:
     flow_def_pattern = re.compile(r"^(\w+):\s+#FlowDefinition\s+&", re.MULTILINE)
 
     for cue_file in _cue_source_files(flows_dir):
-        # Skip schema/utility files
-        if cue_file.name in ("flow.cue", "prompt.cue", "lint.cue", "templates.cue"):
+        if cue_file.name in _SCHEMA_FILES:
             continue
         try:
             content = cue_file.read_text(encoding="utf-8")
@@ -183,54 +153,12 @@ def _build_source_map(flows_dir: str) -> dict[str, str]:
     return source_map
 
 
-# Known flow categorizations for the consolidated CUE flow set.
-_ORCHESTRATOR_FLOWS = {"mission_control", "design_and_plan"}
-_TASK_FLOWS = {"file_ops", "project_ops", "interact", "diagnose_issue", "research"}
-_SUB_FLOWS = {
-    "create",
-    "rewrite",
-    "patch",
-    "prepare_context",
-    "quality_gate",
-    "run_commands",
-    "run_session",
-    "set_env",
-}
-
-
-def _categorize_flow(flow_name: str) -> str:
-    """Determine a flow's category.
-
-    Categories:
-    - "orchestrator" — mission_control, design_and_plan
-    - "task" — file_ops, project_ops, interact, diagnose_issue, research
-    - "sub_flow" — create, rewrite, patch, prepare_context, quality_gate,
-                   run_commands, run_session, set_env
-    - "test" — test_* flows
-    - "unknown" — unrecognized
-    """
-    if flow_name.startswith("test_") or flow_name.startswith("test"):
-        return "test"
-    if flow_name in _ORCHESTRATOR_FLOWS:
-        return "orchestrator"
-    if flow_name in _TASK_FLOWS:
-        return "task"
-    if flow_name in _SUB_FLOWS:
-        return "sub_flow"
-    return "unknown"
-
-
 # ── FlowDefinition → FlowIR Conversion ───────────────────────────────
 
 
-def _flow_def_to_ir(
-    flow_def: FlowDefinition,
-    source_file: str,
-    category: str,
-    raw: dict | None = None,
-) -> FlowIR:
-    """Convert a loaded FlowDefinition into a FlowIR."""
-    raw = raw or {}
+def _flow_def_to_ir(flow_def: FlowDefinition, source_file: str) -> FlowIR:
+    """Convert a loaded FlowDefinition into a FlowIR; its category is its
+    context_tier."""
     # Build inputs
     inputs = []
     for name in flow_def.input.required:
@@ -305,7 +233,7 @@ def _flow_def_to_ir(
         name=flow_def.flow,
         version=flow_def.version,
         description=flow_def.description,
-        category=category,
+        category=flow_def.context_tier,
         source_file=source_file,
         inputs=inputs,
         terminal_statuses=terminal_statuses,
@@ -316,12 +244,8 @@ def _flow_def_to_ir(
         steps=steps,
         stats=stats,
         # Context Contract Architecture
-        context_tier=getattr(flow_def, "context_tier", "") or "",
-        returns=getattr(flow_def, "returns", {}) or {},
-        state_reads=getattr(flow_def, "state_reads", []) or [],
-        # Persona (from raw JSON — not in Pydantic model)
-        flow_persona=raw.get("flow_persona", ""),
-        known_personas=raw.get("known_personas", []),
+        context_tier=flow_def.context_tier,
+        returns=flow_def.returns,
     )
 
 
@@ -441,7 +365,6 @@ def _step_def_to_ir(
         params_input_refs=params_input_refs,
         config=config,
         resolver=resolver,
-        effects=list(step_def.effects),
         is_terminal=step_def.terminal,
         terminal_status=step_def.status,
         is_entry=(step_name == flow_def.entry),
@@ -456,38 +379,11 @@ def _build_resolver_ir(step_def: StepDefinition) -> ResolverIR:
         return ResolverIR(type="none")
 
     resolver_def = step_def.resolver
-    resolver_type = resolver_def.type
-
-    # Build rules
-    rules = None
-    if resolver_def.rules:
-        rules = [
-            RuleIR(condition=r.condition, transition=r.transition)
-            for r in resolver_def.rules
-        ]
-
-    # Build options (for llm_menu)
-    options = None
-    if resolver_def.options:
-        options = {}
-        for opt_name, opt_def in resolver_def.options.items():
-            if isinstance(opt_def, dict):
-                options[opt_name] = OptionIR(
-                    description=opt_def.get("description", ""),
-                    target=opt_def.get("target"),
-                    terminal=opt_def.get("terminal", False),
-                )
-            else:
-                # Simple string description
-                options[opt_name] = OptionIR(description=str(opt_def))
-
-    return ResolverIR(
-        type=resolver_type,
-        rules=rules,
-        options=options,
-        prompt=resolver_def.prompt,
-        publish_selection=resolver_def.publish_selection,
-    )
+    rules = [
+        RuleIR(condition=r.condition, transition=r.transition)
+        for r in resolver_def.rules
+    ]
+    return ResolverIR(type=resolver_def.type, rules=rules or None)
 
 
 # ── Flow Stats ────────────────────────────────────────────────────────
@@ -495,34 +391,14 @@ def _build_resolver_ir(step_def: StepDefinition) -> ResolverIR:
 
 def _compute_flow_stats(steps: dict[str, StepIR]) -> FlowStatsIR:
     """Compute summary statistics for a flow from its steps."""
-    step_count = len(steps)
-    inference_count = 0
-    rule_count = 0
-    menu_count = 0
-
-    for step in steps.values():
-        if step.action_type == "inference":
-            inference_count += 1
-        if step.resolver.type == "rule":
-            rule_count += 1
-        elif step.resolver.type == "llm_menu":
-            menu_count += 1
-
-    # Estimate inference calls: each inference step = 1 call,
-    # each llm_menu resolver = 1 call. Range accounts for branches.
-    min_calls = max(1, inference_count) if inference_count > 0 else 0
-    max_calls = inference_count + menu_count
-    if min_calls == max_calls:
-        estimated = str(min_calls)
-    else:
-        estimated = f"{min_calls}-{max_calls}"
-
+    inference_count = sum(1 for s in steps.values() if s.action_type == "inference")
+    rule_count = sum(1 for s in steps.values() if s.resolver.type == "rule")
+    # Each inference step is one call.
     return FlowStatsIR(
-        step_count=step_count,
+        step_count=len(steps),
         inference_step_count=inference_count,
         rule_resolver_count=rule_count,
-        llm_menu_resolver_count=menu_count,
-        estimated_inference_calls=estimated,
+        estimated_inference_calls=str(inference_count),
     )
 
 
@@ -610,7 +486,6 @@ def _build_context_keys(flow_irs: dict[str, FlowIR]) -> dict[str, ContextKeyIR]:
     Collects publishers and consumers, computes audit flags:
     - "never_consumed" — published but no consumer
     - "single_consumer" — consumed by only one flow
-    - "conditionally_published" — published behind an llm_menu resolver
     """
     keys: dict[str, ContextKeyIR] = {}
 
@@ -653,16 +528,6 @@ def _build_context_keys(flow_irs: dict[str, FlowIR]) -> dict[str, ContextKeyIR]:
         consuming_flows = set(c.flow for c in key_ir.consumed_by)
         if len(consuming_flows) == 1 and len(key_ir.published_by) > 0:
             key_ir.audit_flags.append("single_consumer")
-
-        # Audit: conditionally_published — published in a step whose
-        # predecessor has an llm_menu resolver (heuristic)
-        for pub in key_ir.published_by:
-            flow_ir = flow_irs.get(pub.flow)
-            if flow_ir:
-                step_ir = flow_ir.steps.get(pub.step)
-                if step_ir and step_ir.resolver.type == "llm_menu":
-                    key_ir.audit_flags.append("conditionally_published")
-                    break
 
     return keys
 
@@ -738,7 +603,7 @@ def _scan_template_usage(flows_dir: str) -> dict[str, list[str]]:
     usage: dict[str, list[str]] = {}
 
     for cue_file in _cue_source_files(flows_dir):
-        if cue_file.name in ("flow.cue", "prompt.cue", "lint.cue", "templates.cue"):
+        if cue_file.name in _SCHEMA_FILES:
             continue
         try:
             content = cue_file.read_text(encoding="utf-8")

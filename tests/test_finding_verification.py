@@ -485,3 +485,31 @@ async def test_shell_batches_keep_their_shell_framing():
     transcript = out.context_updates["terminal_output"]
     assert "$ ruff check ." in transcript
     assert "$ pytest -q" in transcript
+
+
+@pytest.mark.asyncio
+async def test_a_batch_command_gets_an_rpc_timeout_past_its_own():
+    """project_ops runs its installs with a 120 s command_timeout: the PTY
+    server waits up to 120 s, so the client RPC must not give up at its 60 s
+    default first (the interactive send_input sites already pass the long
+    ceiling)."""
+    from agent.actions.interactive_actions import action_execute_commands_batch_mcp
+
+    calls: list[tuple[dict, float]] = []
+
+    class _Effects:
+        async def mcp_call_tool(self, conn, tool, arguments=None, timeout=60.0):
+            calls.append((arguments, timeout))
+            return {"output": "ok", "status": "settled", "exit_code": 0}
+
+    await action_execute_commands_batch_mcp(
+        StepInput(
+            context={"mcp_connection_id": "c1", "mcp_session_id": "s1"},
+            params={"commands": ["pip install -e ."], "command_timeout": 120},
+            meta=FlowMeta(flow_name="run_commands", step_id="x"),
+            effects=_Effects(),
+        )
+    )
+    [(arguments, timeout)] = calls
+    assert arguments["timeout_ms"] == 120_000
+    assert timeout > 120

@@ -144,7 +144,7 @@ _CONSTRUCTION = [
     pytest.param(
         MenuOption,
         {"key": "shell_command", "description": "Run a shell command"},
-        {"key": "shell_command", "arg": None, "terminal": False},
+        {"key": "shell_command", "arg": None},
         id="menu_option_simple",
     ),
     pytest.param(
@@ -156,12 +156,6 @@ _CONSTRUCTION = [
         },
         {"arg": OptionArg, "arg.name": "text"},
         id="menu_option_with_arg",
-    ),
-    pytest.param(
-        MenuOption,
-        {"key": "__bail__", "description": "Bail", "terminal": True, "status": "bail"},
-        {"terminal": True, "status": "bail"},
-        id="menu_option_terminal",
     ),
     pytest.param(
         OptionSource,

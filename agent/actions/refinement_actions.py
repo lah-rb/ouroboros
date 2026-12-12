@@ -14,44 +14,13 @@ import re
 from typing import Any
 
 from agent.actions.check_result import check_result
+from agent.actions.web_search import exa_search
 from agent.models import StepInput, StepOutput
 from agent.paths import repo_root as _sidecar_repo_root
 
 logger = logging.getLogger(__name__)
 
 # ── shared utilities ──────────────────────────────────────────────────
-
-
-def strip_markdown_wrapper(text: str) -> str:
-    """Strip markdown code block wrappers from LLM responses.
-
-    Handles ```json ... ```, ```python ... ```, and plain ``` ... ```
-    wrappers that models add despite instructions not to.
-    Returns the inner content, or the original text if no wrapper found.
-    """
-    text = str(text).strip()
-
-    # Strip model ending tokens that leak into output
-    for token in (
-        "<|im_end|>",
-        "<|im_end|",
-        "<|im_end",
-        "<|endoftext|>",
-        "<|endoftext|",
-        "<|endoftext",
-        "<|end|>",
-        "<|end|",
-        "<|end",
-        "<|eot_id|>",
-        "<|eot_id|",
-    ):
-        text = text.replace(token, "").strip()
-
-    # Match ```lang\n...\n``` or ```\n...\n```
-    match = re.match(r"^```(?:\w+)?\s*\n([\s\S]*?)```\s*$", text)
-    if match:
-        return match.group(1).strip()
-    return text
 
 
 def extract_code_from_response(text: str) -> str:
@@ -722,27 +691,13 @@ async def action_exa_search(step_input: StepInput) -> StepOutput:
     results: list[dict] = []
     for query in parsed_queries:
         try:
-            mcp_result = await effects.mcp_call_tool(
-                conn_id,
-                "web_search_exa",
-                {"query": query, "numResults": num_results},
-            )
+            hits = await exa_search(effects, conn_id, query, num_results)
         except Exception as e:
             logger.warning("Exa search failed for %r: %s", query, e)
             continue
-
-        for hit in _extract_exa_hits(mcp_result):
-            content = hit.get("content", "").strip()
-            if not content:
-                continue
-            results.append(
-                {
-                    "query": query,
-                    "url": hit.get("url", ""),
-                    "title": hit.get("title", ""),
-                    "content": content,
-                }
-            )
+        results.extend(
+            {"query": query, **hit, "content": hit["content"].strip()} for hit in hits
+        )
 
     return StepOutput(
         result={"results_found": len(results)},
@@ -750,146 +705,6 @@ async def action_exa_search(step_input: StepInput) -> StepOutput:
         f"got {len(results)} results",
         context_updates={"raw_search_results": results},
     )
-
-
-def _extract_exa_hits(mcp_result: object) -> list[dict]:
-    """Normalize an Exa MCP tool response into a flat list of hit dicts.
-
-    Exa's MCP server returns results in a text-formatted envelope: a
-    dict ``{"content": "<formatted string>"}`` where the string contains
-    one hit per block separated by ``\\n\\n---\\n\\n``, each block formatted as::
-
-        Title: <title>
-        URL: <url>
-        Published: <date or N/A>
-        Author: <author or N/A>
-        Highlights:
-        <content body, multi-line>
-
-    We also accept several defensive alternative shapes so a minor SDK
-    shift or response-format change doesn't silently drop all results:
-
-    - ``{"content": "<formatted string>"}`` — Exa's current format
-    - ``{"results": [...]}`` — direct list of hit dicts
-    - ``{"content": [{"type": "text", "text": "..."}]}`` — MCP envelope
-      with content blocks (may contain JSON-serialized payload)
-    - ``list[dict]`` — already unwrapped
-
-    Each returned hit has ``url``, ``title``, and ``content`` keys
-    (empty strings when absent).
-    """
-    import json as _json
-
-    def _normalize_hits(raw: object) -> list[dict]:
-        if isinstance(raw, dict):
-            raw_list = raw.get("results") or raw.get("hits") or []
-        elif isinstance(raw, list):
-            raw_list = raw
-        else:
-            return []
-        out: list[dict] = []
-        for item in raw_list:
-            if not isinstance(item, dict):
-                continue
-            # Exa uses "text" for the content body when extraction is
-            # bundled; older responses used "content". Accept both.
-            content = item.get("text") or item.get("content") or ""
-            out.append(
-                {
-                    "url": str(item.get("url", "")),
-                    "title": str(item.get("title", "")),
-                    "content": str(content),
-                }
-            )
-        return out
-
-    def _parse_exa_text_format(text: str) -> list[dict]:
-        """Parse Exa's formatted text envelope into hit dicts.
-
-        Splits on ``\\n---\\n`` (with optional blank-line padding) to
-        get per-hit blocks. Within each block, the fields Title/URL/
-        Published/Author appear on their own lines; ``Highlights:`` is
-        followed by a multi-line content body that runs to end-of-block.
-        """
-        import re as _re
-
-        if not text or not isinstance(text, str):
-            return []
-
-        # Split on --- separators. Use a regex so we tolerate any
-        # surrounding whitespace around the separator.
-        blocks = _re.split(r"\n\s*---\s*\n", text)
-        hits: list[dict] = []
-        for block in blocks:
-            block = block.strip()
-            if not block:
-                continue
-            title = ""
-            url = ""
-            content_lines: list[str] = []
-            in_highlights = False
-            for line in block.split("\n"):
-                if in_highlights:
-                    content_lines.append(line)
-                    continue
-                stripped = line.strip()
-                if stripped.startswith("Title:"):
-                    title = stripped[len("Title:") :].strip()
-                elif stripped.startswith("URL:"):
-                    url = stripped[len("URL:") :].strip()
-                elif stripped.startswith("Highlights:"):
-                    # Everything after this line is content body.
-                    in_highlights = True
-                # Published:/Author: are metadata we don't use downstream.
-            content = "\n".join(content_lines).strip()
-            if title or url or content:
-                hits.append({"title": title, "url": url, "content": content})
-        return hits
-
-    # Case 1: Exa's text-envelope format — dict with "content" string
-    if isinstance(mcp_result, dict):
-        content_field = mcp_result.get("content")
-        if isinstance(content_field, str) and content_field:
-            hits = _parse_exa_text_format(content_field)
-            if hits:
-                return hits
-
-    # Case 2: already-unwrapped dict/list with structured hit list
-    if isinstance(mcp_result, (dict, list)):
-        hits = _normalize_hits(mcp_result)
-        if hits:
-            return hits
-
-    # Case 3: MCP envelope with content blocks (list of {type, text})
-    content_blocks = None
-    if isinstance(mcp_result, dict):
-        content_blocks = mcp_result.get("content")
-    elif hasattr(mcp_result, "content"):
-        content_blocks = getattr(mcp_result, "content")
-
-    if isinstance(content_blocks, list):
-        for block in content_blocks:
-            text = None
-            if isinstance(block, dict):
-                text = block.get("text")
-            elif hasattr(block, "text"):
-                text = getattr(block, "text")
-            if not text:
-                continue
-            # Try JSON first (structured payload in the text block)
-            try:
-                parsed = _json.loads(text)
-            except (ValueError, TypeError):
-                # Not JSON — try Exa's text format
-                hits = _parse_exa_text_format(text)
-                if hits:
-                    return hits
-                continue
-            hits = _normalize_hits(parsed)
-            if hits:
-                return hits
-
-    return []
 
 
 def _parse_search_queries(raw: str, max_queries: int) -> list[str]:

@@ -14,11 +14,8 @@ import json
 
 import pytest
 
-from agent.actions.scholarly_actions import (
-    _meta_pdf_url,
-    action_recover_oa_locations,
-    read_databank,
-)
+from agent.actions.scholarly_actions import _meta_pdf_url, action_recover_oa_locations
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import DownloadResult, HttpResult
 from agent.models import FlowMeta, StepInput

@@ -110,7 +110,8 @@ def test_a_released_pair_is_never_joined_again():
 async def test_intake_flags_a_twin_arriving_in_the_same_batch():
     """2026-08-27: an article and its mistyped DOI arrived together; each was checked only against the
     databank as it stood before the batch, so both passed."""
-    from agent.actions.scholarly_actions import action_merge_candidates, read_databank
+    from agent.actions.scholarly_actions import action_merge_candidates
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
     from agent.models import FlowMeta, StepInput
 
@@ -155,7 +156,7 @@ async def test_intake_flags_a_twin_arriving_in_the_same_batch():
 
 
 def _corpus(tmp_path, records: list[dict], files: dict[str, str]):
-    from agent.actions import scholarly_actions as sa
+    from agent import databank as sa
 
     sa._JSONL_INDEX.clear()
     (tmp_path / "databank").mkdir(parents=True, exist_ok=True)
@@ -169,7 +170,7 @@ def _corpus(tmp_path, records: list[dict], files: dict[str, str]):
 
 @pytest.mark.asyncio
 async def test_sweep_jails_the_copy_and_release_puts_it_back(tmp_path):
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     k, c = "doi_10.1179_sic.1", "title_identification_of_cellulosic"
@@ -227,7 +228,7 @@ async def test_sweep_jails_the_copy_and_release_puts_it_back(tmp_path):
 
 @pytest.mark.asyncio
 async def test_a_file_the_keeper_points_at_is_never_jailed(tmp_path):
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
     from agent.effects.local import LocalEffects
 
     shared = "manual_intake/received/x.pdf"

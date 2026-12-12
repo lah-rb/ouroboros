@@ -68,12 +68,9 @@ def materialize(name: str, mission: MissionState, params: dict) -> ProjectionVal
     return _registry[name](mission, params)
 
 
-def registered_materializers() -> list[str]:
-    """Return list of registered materializer names."""
-    return list(_registry.keys())
-
-
-MATERIALIZER_REGISTRY = _registry  # for loader discovery
+# The materializer name → function map, read-only (tests look materializers
+# up here).
+MATERIALIZER_REGISTRY = _registry
 
 
 # ══════════════════════════════════════════════════════════════════════

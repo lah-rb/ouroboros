@@ -995,20 +995,43 @@ async def action_build_call_graph(step_input: StepInput) -> StepOutput:
 # ── rewrite_symbol_turn ──────────────────────────────────────────────
 
 
-def _wrapper_turn_config(
-    step_input: StepInput, turn: Any, temperature: float, prompt: str
-) -> dict[str, Any]:
-    """The config dict a turn-wrapper action sends to ``session_inference``.
+def _render_wrapper_turn(
+    step_input: StepInput, fallback_prompt: str
+) -> tuple[str, dict[str, Any]]:
+    """The prompt and the ``session_inference`` config of a turn-wrapper
+    action (rewrite_symbol_turn, capture_bail_turn).
 
-    Temperature, plus the turn's effort resolved by the runtime's own
-    resolver (``agent.reasoning_router.resolve_effort``: the explicit cue
-    value, ``OURO_REASONING_OFF``), over the same flow-defaults-then-turn
-    merge the runtime gives an ``action: "inference"`` turn. Until 2026-12-04
-    (dev/effort_line/STEP_RECOMMENDATIONS.md) the wrappers sent temperature
-    alone, so patch.cue's ``effort: 75`` on rewrite_symbol never reached the
-    server: the runtime resolves an effort only on its own inference paths.
+    The prompt is the step's turn rendered over the flow inputs and context
+    (the step's pre_compute values are already in the context: the runtime
+    runs them before a custom action), or `fallback_prompt` when the step has
+    no turn. The config is the turn's temperature (0.4 when unset or
+    malformed) plus the turn's effort resolved by the runtime's own resolver
+    (``agent.reasoning_router.resolve_effort``: the explicit cue value,
+    ``OURO_REASONING_OFF``), over the same flow-defaults-then-turn merge the
+    runtime gives an ``action: "inference"`` turn.
     """
     from agent.reasoning_router import resolve_effort
+    from agent.runtime import _safe_float_temp, render_turn_prompt
+
+    turn = step_input.turn
+    temperature = 0.4
+    if turn is None:
+        prompt = fallback_prompt
+    else:
+        # Flow inputs (change_spec, target_symbol, target_file_path, ...)
+        # reach the template through the input namespace; without them every
+        # ``{input.change_spec}`` rendered empty (the 902 run).
+        namespaces = {
+            "input": dict(step_input.inputs) if step_input.inputs else {},
+            "context": dict(step_input.context),
+            "meta": {},
+        }
+        prompt = render_turn_prompt(turn, namespaces)
+        temp_spec = turn.config.get("temperature") if turn.config else None
+        try:
+            temperature = _safe_float_temp(temp_spec) if temp_spec else 0.4
+        except Exception:
+            temperature = 0.4
 
     merged = {**(step_input.config or {})}
     if turn is not None and turn.config:
@@ -1022,7 +1045,7 @@ def _wrapper_turn_config(
     config: dict[str, Any] = {"temperature": temperature}
     if effort is not None:  # 0 is a request ("no thinking"), not an absence
         config["effort"] = effort
-    return config
+    return prompt, config
 
 
 async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
@@ -1103,48 +1126,17 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
     name = current_symbol.get("name", "unknown")
     kind = current_symbol.get("kind", "function")
 
-    from agent.runtime import render_turn_prompt, _safe_float_temp
-
-    turn = step_input.turn
-    if turn is not None:
-        # 902 regression fix — flow inputs (change_spec, target_symbol,
-        # target_file_path, etc.) reach this action via
-        # step_input.inputs, populated by _build_step_input. Before
-        # this fix the input namespace was empty, so every
-        # ``{input.change_spec}`` reference in the rewrite_symbol
-        # turn template resolved to empty string — the
-        # ``## What must change`` section rendered with its heading
-        # but no body in all 13 rewrite attempts of the 902 run.
-        namespaces = {
-            "input": dict(step_input.inputs) if step_input.inputs else {},
-            "context": dict(step_input.context),
-            "meta": {},
-        }
-        # pre_compute formatters for this step are run by the runtime
-        # dispatcher before this action fires (agent/runtime.py's
-        # custom-action branch), so kind_instruction_template and
-        # call_graph_block are already in step_input.context by now.
-        prompt = render_turn_prompt(turn, namespaces)
-        temp_spec = turn.config.get("temperature") if turn.config else None
-        try:
-            temperature = _safe_float_temp(temp_spec) if temp_spec else 0.4
-        except Exception:
-            temperature = 0.4
-    else:
-        # Legacy fallback — shouldn't fire with patch.cue's turn
-        # declaration. Kept minimal for safety.
-        mode_guidance = {
-            "fix": "Fix the specific issue described.",
-            "refactor": "Improve structure while preserving behavior.",
-        }.get(mode, "Apply the requested change.")
-        prompt = (
-            f"Rewrite this {kind}. Produce the COMPLETE new version.\n\n"
-            f"Current implementation:\n```\n{body}\n```\n\n{mode_guidance}"
-        )
-        temperature = 0.4
+    # Without a turn (patch.cue declares one): a minimal rewrite request.
+    mode_guidance = {
+        "fix": "Fix the specific issue described.",
+        "refactor": "Improve structure while preserving behavior.",
+    }.get(mode, "Apply the requested change.")
+    prompt, session_config = _render_wrapper_turn(
+        step_input,
+        f"Rewrite this {kind}. Produce the COMPLETE new version.\n\n"
+        f"Current implementation:\n```\n{body}\n```\n\n{mode_guidance}",
+    )
     kind_label = "class" if kind == "class" else "function"
-    # Temperature AND effort from the turn (effort forwarded since 2026-12-04).
-    session_config = _wrapper_turn_config(step_input, turn, temperature, prompt)
 
     # Pending session injections (the edit-session seed from
     # start_edit_session, file-switch notices in cross-file batches)
@@ -2149,34 +2141,12 @@ async def action_capture_bail_turn(step_input: StepInput) -> StepOutput:
             },
         )
 
-    from agent.runtime import render_turn_prompt, _safe_float_temp
-
-    turn = step_input.turn
-    if turn is not None:
-        # 902 fix: pull flow inputs so turn templates can reference them.
-        namespaces = {
-            "input": dict(step_input.inputs) if step_input.inputs else {},
-            "context": dict(step_input.context),
-            "meta": {},
-        }
-        prompt = render_turn_prompt(turn, namespaces)
-        temp_spec = turn.config.get("temperature") if turn.config else None
-        try:
-            temperature = _safe_float_temp(temp_spec) if temp_spec else 0.4
-        except Exception:
-            temperature = 0.4
-    else:
-        prompt = "Explain in 1-2 sentences why this task cannot be completed."
-        temperature = 0.4
-
+    prompt, session_config = _render_wrapper_turn(
+        step_input, "Explain in 1-2 sentences why this task cannot be completed."
+    )
     try:
-        # Temperature AND effort from the turn (effort forwarded since
-        # 2026-12-04; patch.cue asks 0 here).
-        result = await effects.session_inference(
-            session_id,
-            prompt,
-            _wrapper_turn_config(step_input, turn, temperature, prompt),
-        )
+        # Temperature AND effort from the turn (patch.cue asks effort 0 here).
+        result = await effects.session_inference(session_id, prompt, session_config)
         bail_reason = (
             result.text.strip() if result.text else "Model did not provide reasoning"
         )

@@ -33,12 +33,13 @@ import collections
 import glob
 import html
 import json
-import os
 import re
 import shutil
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+
+from agent.databank import MARKDOWN_DIR, USABLE_EXTRACTION
 
 EN_WORDS = frozenset(
     "the of and in for on with by from to an using study analysis its at as into via between based "
@@ -320,7 +321,7 @@ def derived_paths(root: str | Path, key: str, rec: dict) -> list[Path]:
     """Every stored artifact derived from the document a record holds."""
     root = Path(root)
     db = root / "databank"
-    md = db / "markdown"
+    md = root / MARKDOWN_DIR
     paths = [
         root / "pdfs" / f"{key}.pdf", md / f"{key}.md", md / f"{key}.en.md", db / "figures" / key,
         db / "figtext" / f"{key}.json", db / "figdata" / f"{key}.json", db / "_preocr" / f"{key}.png",
@@ -439,7 +440,6 @@ def salvage_target(index: TitleIndex, text: str, key: str, databank: dict) -> st
     else. The document's OWN title must be that record's: its title verbatim (20+ compacted chars) or its DOI
     with half its title, in the title region -- and exactly one record may qualify. Never for a collection
     (the caller routes only wrong documents here)."""
-    usable = ("extracted", "extract_unverified", "extract_lingual")
     found = []
     for cand in index.candidates((text or "")[:TITLE_REGION_CHARS]):
         k = cand["key"]
@@ -455,7 +455,7 @@ def salvage_target(index: TitleIndex, text: str, key: str, databank: dict) -> st
     r = databank.get(k) or {}
     if r.get("duplicate_of") or r.get("review_status"):
         return ""
-    if r.get("pdf_path") and r.get("extraction_status") in usable:
+    if r.get("pdf_path") and r.get("extraction_status") in USABLE_EXTRACTION:
         return ""
     return k
 

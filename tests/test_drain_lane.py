@@ -217,9 +217,7 @@ async def test_park_books_status_and_reason_and_evicts_caches(monkeypatch):
     async def fake_append(effects, records):
         booked.extend(records)
 
-    monkeypatch.setattr(
-        "agent.actions.scholarly_actions.append_extraction_records", fake_append
-    )
+    monkeypatch.setattr("agent.databank.append_extraction_records", fake_append)
     cache = {"k": "doc"}
     await park(object(), "k", "extract_oversize", "too big", evict=(cache,))
     assert booked == [
@@ -237,9 +235,7 @@ async def test_a_failed_park_never_breaks_the_lane(monkeypatch):
     async def boom(effects, records):
         raise RuntimeError("sidecar locked")
 
-    monkeypatch.setattr(
-        "agent.actions.scholarly_actions.append_extraction_records", boom
-    )
+    monkeypatch.setattr("agent.databank.append_extraction_records", boom)
     await park(object(), "k", "extract_oversize", "too big")  # must not raise
 
 
@@ -272,9 +268,7 @@ async def test_park_preserves_the_papers_existing_sidecar_row(monkeypatch):
     async def fake_append(effects, records):
         booked.extend(records)
 
-    monkeypatch.setattr(
-        "agent.actions.scholarly_actions.append_extraction_records", fake_append
-    )
+    monkeypatch.setattr("agent.databank.append_extraction_records", fake_append)
     await drain_lane.park(Effects(), "k", "extract_oversize", "too big")
     assert len(booked) == 1
     row = booked[0]

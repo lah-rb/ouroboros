@@ -1,12 +1,16 @@
-"""file_ops actions — the canonical, guarded file-write path.
+"""file_ops actions — the guarded write for whole generated files.
 
-file_ops OWNS how a file gets written safely. Every generated-file write routes
-through ``guarded_write_file`` here, so no path writes around the anti-gut guard:
+``guarded_write_file`` is the write path for whole-file bodies a model
+generated:
 - the rewrite / integrate_modules / refactor flows, via
   ``action_apply_multi_file_changes`` (the multi-file front door — parse a
   ``=== FILE: ===`` blob, write each block);
-- the parallel structural batch slicer, which reuses the same
-  ``guarded_write_file`` primitive directly after its own manifest slicing.
+- the batch, session and swarm structural writers and the authored
+  regression test, which call it directly.
+
+The splice writers (ast_actions' symbol rewrite and insert, frame_actions'
+frame splice, data_ops_actions' data ops) write through ``effects.write_file``
+themselves: each validates its own splice before writing.
 """
 
 from __future__ import annotations
@@ -19,6 +23,9 @@ import re
 import tomllib
 from typing import Any
 
+import yaml
+
+from agent.markdown_fence import parse_file_blocks
 from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
@@ -47,10 +54,6 @@ def _parse_config(path: str, content: str) -> str | None:
         elif ext == "json":
             json.loads(content)
         elif ext in ("yaml", "yml"):
-            try:
-                import yaml
-            except ImportError:
-                return None
             yaml.safe_load(content)
         elif ext == "ini" or name == "setup.cfg":
             configparser.ConfigParser().read_string(content)
@@ -433,7 +436,7 @@ async def guarded_write_file(
     min_retention_ratio: float = 0.20,
     repair_mode: bool = False,
 ) -> tuple[bool, str | None]:
-    """Write a generated file through the write guards — the ONE write path.
+    """Write a generated whole-file body through the write guards.
 
     Three guards, in order of how directly they see a demolition:
     ELISION (a body containing "(rest of file unchanged)" is a summary, not a
@@ -595,7 +598,7 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
         raw_text = step_input.context.get("inference_response", "")
 
     fallback_path = step_input.params.get("fallback_path", "")
-    file_blocks = _parse_multi_file_output(raw_text, fallback_path=fallback_path)
+    file_blocks = parse_file_blocks(raw_text, fallback_path=fallback_path)
 
     if not file_blocks:
         # parse_failed distinguishes "the response contained no fences at all"
@@ -677,18 +680,3 @@ async def action_apply_multi_file_changes(step_input: StepInput) -> StepOutput:
         + (f", errors: {errors}" if errors else ""),
         context_updates={"files_changed": files_changed},
     )
-
-
-def _parse_multi_file_output(
-    text: str, fallback_path: str = ""
-) -> list[tuple[str, str]]:
-    """Parse text containing multiple file blocks.
-
-    Delegates to agent.markdown_fence.parse_file_blocks which uses
-    markdown-it-py for CommonMark-compliant fence extraction.
-
-    Returns list of (path, content) tuples.
-    """
-    from agent.markdown_fence import parse_file_blocks
-
-    return parse_file_blocks(text, fallback_path=fallback_path)

@@ -64,7 +64,7 @@ def test_review_prompt_states_the_corpus_subject():
     the prompt rather than by the paper.
     """
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     r = PromptRenderer(_prompts_dir())
     subject = "Curate extracted spectroscopy papers into the open-key dataset"
@@ -80,7 +80,7 @@ def test_review_prompt_names_no_domain_of_its_own():
     """A hardcoded field in the system role IS the bug — it silently becomes
     the fit criterion for every corpus."""
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     r = PromptRenderer(_prompts_dir())
     for template in ("curator/review_paper", "curator/pack_data"):
@@ -99,7 +99,7 @@ def test_review_prompt_names_no_domain_of_its_own():
 def test_without_a_subject_fit_is_not_guessed():
     """Degrade to judging content, never to asserting a domain nobody chose."""
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     r = PromptRenderer(_prompts_dir())
     rendered = r.render(
@@ -116,7 +116,7 @@ def test_review_prompt_asks_for_a_deny_category():
     """A denial keeps the paper, so the only question that matters afterwards
     is whether anything can recover it."""
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     out = PromptRenderer(_prompts_dir()).render(
         "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
@@ -138,7 +138,7 @@ def test_review_prompt_separates_our_damage_from_graphical_data():
     'extraction_damage' sends a sound paper to be re-OCR'd forever, to exactly
     the same result."""
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     out = PromptRenderer(_prompts_dir()).render(
         "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
@@ -152,7 +152,7 @@ def test_pack_prompt_forbids_entity_names_in_keys():
     them — six keys for one quantity. The registry is a SHARED vocabulary; a
     key only earns its place if the next paper can reuse it."""
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     out = PromptRenderer(_prompts_dir()).render(
         "curator/pack_data",
@@ -174,7 +174,7 @@ def test_partial_text_data_is_an_accept_not_a_denial():
     evidence, and denying threw those values away permanently. The bar is
     NOTHING usable, not "not the best part"."""
     from agent.loader import PromptRenderer
-    from agent.actions.curation_actions import _prompts_dir
+    from agent.paths import prompts_dir as _prompts_dir
 
     out = PromptRenderer(_prompts_dir()).render(
         "curator/review_paper", {"input": {}, "context": {}, "meta": {}}

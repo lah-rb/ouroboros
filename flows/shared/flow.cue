@@ -105,45 +105,12 @@ import "list"
 	transition: string // Target step name (validated by Python linter)
 }
 
-#LLMMenuOption: {
-	description: string
-	target?:     string
-	terminal:    bool | *false
-	status?:     string
-	if terminal == true {
-		status: string
-	}
-}
-
-#Resolver: #RuleResolver | #LLMMenuResolver
-
-#RuleResolver: {
+// The one resolver type: ordered rules, the first true condition wins
+// (agent/resolvers/rule.py). A choice the model makes goes through a menu
+// turn (turn.cue) and its `transitions`, not a resolver.
+#Resolver: {
 	type:  "rule"
 	rules: [#RuleCondition, ...]
-}
-
-#LLMMenuResolver: {
-	type:                "llm_menu"
-	prompt?:             string
-	options:             {[string]: #LLMMenuOption}
-	options_from?:       string
-	include_step_output: bool | *false
-	default_transition?: string
-
-	// Menu mode:
-	//   "route"  (default) — the chosen option key determines the transition
-	//                        target. Option keys are step names or have explicit
-	//                        'target' fields.
-	//   "select" — the choice is a data value published via publish_selection.
-	//              Transition always goes to default_transition regardless of
-	//              which option was chosen. Use for dynamic menus where option
-	//              keys are filenames, goal IDs, or other non-step data.
-	mode: *"route" | "select"
-
-	// When set, the selected option's key is published to the context
-	// accumulator under this name. Enables a single downstream step to
-	// read the selection as data rather than needing N transition targets.
-	publish_selection?: string & =~"^[a-z][a-z0-9_]*$"
 }
 
 // ── Context Requirements ────────────────────────────────────────────
@@ -311,9 +278,6 @@ import "list"
 	// prompt renders (see #PreComputeStep).
 	pre_compute?: [...#PreComputeStep]
 
-	// Parameter schema — carried from templates for documentation/validation
-	param_schema?: {[string]: #ParamSchemaEntry}
-
 	// Generation config overrides
 	config: {
 		temperature?: #Temperature
@@ -340,9 +304,6 @@ import "list"
 
 	// Context keys this step adds to the accumulator
 	publishes: [...string] | *[]
-
-	// Declared side effects
-	effects: [...string] | *[]
 
 	// Terminal step config
 	terminal: bool | *false
@@ -430,11 +391,6 @@ import "list"
 	} | *{}
 }
 
-#OverflowConfig: {
-	strategy: "split" | "reorganize" | "summarize" | *"split"
-	fallback: "reorganize" | "summarize" | "abort" | *"reorganize"
-}
-
 // ── State Projections ──────────────────────────────────────────
 //
 // A projection is a typed, purpose-built view of persistence state.
@@ -488,8 +444,6 @@ import "list"
 	// key of `steps` fails unification ("conflicting values").
 	entry: or([for k, _ in steps {k}])
 
-	overflow: #OverflowConfig | *{strategy: "split", fallback: "reorganize"}
-
 	// ── Context Tier Constraints ────────────────────────────────
 	//
 	// CUE states one tier rule on input declarations: a flow_directive
@@ -522,17 +476,3 @@ import "list"
 // description, context, flow/input_map, and publishes. The consuming
 // step provides resolver and any param overrides. CUE validates the
 // merged result against #StepDefinition automatically.
-
-#ParamSchemaEntry: {
-	type: "string" | "integer" | "float" | "boolean" | "list" | "dict"
-	required:    bool | *false
-	default?:    _
-	description: string | *""
-	enum?:       [...string]
-	pattern?:    string
-	min?:        number
-	max?:        number
-	items?:      {[string]: _}
-	min_items?:  int
-	max_items?:  int
-}

@@ -3,7 +3,8 @@
 Branches are share-nothing workers behind ChildEffects: whole-document
 mission writes RAISE, push_note is rewritten as a merge-safe mission op,
 sessions are stripped, and a failed branch fills its slot without sinking
-siblings. First consumer: discover runs discover_work beside ocr_drain.
+siblings. No flow in flows/ uses the step at present; these tests drive it
+with synthetic flows.
 """
 
 from __future__ import annotations

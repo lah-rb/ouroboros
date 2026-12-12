@@ -8,80 +8,11 @@ mistake is gone until someone notices.
 
 from __future__ import annotations
 
-import pytest
-
 from agent.actions.preocr_triage import (
     PRIO_LOW,
     PRIO_NORMAL,
     PRIO_THIN_BIN,
-    parse_verdict,
 )
-
-
-class TestTheParserReadsTheAnswerNotTheReasoning:
-    def test_the_last_occurrence_wins(self):
-        """This family restates the question while reasoning, so an early
-        'TYPE: research|review' is the TEMPLATE being echoed, not an answer."""
-        t = (
-            "The options are TYPE: research|review. Let me weigh them.\n"
-            "It says no data were generated. So it is a review.\n"
-            "TYPE: review\nTECHNIQUE: raman\nGEOLOGICAL: yes"
-        )
-        assert parse_verdict(t) == {
-            "type": "review",
-            "technique": "raman",
-            "geological": "yes",
-        }
-
-    def test_nothing_parseable_returns_empty_not_a_verdict(self):
-        """An earlier parser demanded JSON, got prose, returned {} for every
-        paper — and scored a perfect 5/5 on non-primary purely because an
-        empty dict reads as 'not research'. Empty must stay empty."""
-        assert parse_verdict("I could not read this page.") == {}
-        assert parse_verdict("") == {}
-        assert parse_verdict(None) == {}
-
-    def test_undeclared_values_are_refused(self):
-        assert parse_verdict("TYPE: banana\nTECHNIQUE: raman") == {"technique": "raman"}
-
-    def test_trailing_punctuation_and_case_are_tolerated(self):
-        v = parse_verdict("type: Review.\nTECHNIQUE:  LIBS \nGeological: YES")
-        assert v == {"type": "review", "technique": "libs", "geological": "yes"}
-
-
-class TestWhatTriageMayAndMayNotRemove:
-    """The policy, stated as behaviour. Two operator rulings are encoded:
-    reviews stay (their references feed citation mining), off-topic goes."""
-
-    @staticmethod
-    def _policy(v: dict) -> str:
-        # Mirrors triage_one's tail; kept here so the RULE is testable
-        # without a live vision model.
-        if not v.get("type"):
-            return "unknown"
-        if v.get("geological") == "no":
-            return "off_topic"
-        return "ok"
-
-    def test_a_review_is_never_removed(self):
-        """A review's bibliography is denser than a research paper's, so it
-        is lower-priority WORK, not waste."""
-        v = {"type": "review", "technique": "raman", "geological": "yes"}
-        assert self._policy(v) == "ok"
-
-    def test_off_topic_is_removed(self):
-        v = {"type": "research", "technique": "ftir", "geological": "no"}
-        assert self._policy(v) == "off_topic"
-
-    def test_unclear_geology_never_removes(self):
-        """Only a CONFIDENT no. Doubt costs a queue position, never a paper —
-        a terminal status is not re-selected by the pending sweep."""
-        for geo in ("unclear", None, ""):
-            v = {"type": "research", "technique": "raman", "geological": geo}
-            assert self._policy(v) == "ok", geo
-
-    def test_an_unparseable_verdict_keeps_the_paper(self):
-        assert self._policy({}) == "unknown"
 
 
 class TestPriorityTiers:
@@ -105,7 +36,7 @@ class TestTheVerdictFieldsSurviveTheWrite:
         """A field absent from EXTRACTION_OWNED_FIELDS is DROPPED ON WRITE
         with no error — the failure mode is invisible. These must be here,
         and must NOT be on the papers side, which the scraper owns."""
-        from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+        from agent.databank import EXTRACTION_OWNED_FIELDS
 
         assert "content_bin" in EXTRACTION_OWNED_FIELDS
         assert "content_priority" in EXTRACTION_OWNED_FIELDS
@@ -170,77 +101,3 @@ class TestOcrSelectionHonoursContentPriority:
             assert set(select_ocr_batch(bank, 2)) == {"a", "b"}
         finally:
             _OCR_CLAIMS.clear()
-
-
-class TestAColdSecondaryIsWarmedNotSilentlySkipped:
-    """paddle-ocr-vl is a RESIDENT SECONDARY: it does not come up with the
-    server, the first request warms it while itself failing 'is not hot',
-    and every paper in that window falls through as `unknown`. Safe, but
-    silent — the gate looks like it is working while doing nothing, and on
-    2026-08-25 that produced a wrong conclusion about a prompt fix."""
-
-    @staticmethod
-    def _res(error=None, text=""):
-        class _R:
-            pass
-
-        r = _R()
-        r.error = error
-        r.text = text
-        return r
-
-    @pytest.mark.asyncio
-    async def test_a_not_hot_error_is_retried_once(self, monkeypatch, tmp_path):
-        from agent.actions import preocr_triage as pt
-
-        calls = []
-
-        class FX:
-            working_directory = str(tmp_path)
-
-            async def run_vision(self, prompt, path, **kw):
-                calls.append(kw.get("model"))
-                if len(calls) == 1:
-                    return TestAColdSecondaryIsWarmedNotSilentlySkipped._res(
-                        error="model 'paddle-ocr-vl' is a local config but is "
-                        "not hot — run loadModel first"
-                    )
-                return TestAColdSecondaryIsWarmedNotSilentlySkipped._res(text="A" * 400)
-
-            async def run_inference(self, prompt, cfg=None):
-                return TestAColdSecondaryIsWarmedNotSilentlySkipped._res(
-                    text="TYPE: research\nTECHNIQUE: raman\nGEOLOGICAL: yes"
-                )
-
-        async def _render(effects, pdf_rel, out_rel):
-            return True, ""
-
-        monkeypatch.setattr(pt, "render_first_page", _render)
-        v = await pt.triage_one(FX(), "k", "a.pdf")
-
-        assert len(calls) == 2, "a cold secondary must be retried, not skipped"
-        assert v["verdict"] == "ok"
-        assert v["bin"] == "raman"
-
-    @pytest.mark.asyncio
-    async def test_a_persistent_error_still_falls_through_safely(
-        self, monkeypatch, tmp_path
-    ):
-        """Two failures must not become a skip. Doubt keeps the paper."""
-        from agent.actions import preocr_triage as pt
-
-        class FX:
-            working_directory = str(tmp_path)
-
-            async def run_vision(self, prompt, path, **kw):
-                return TestAColdSecondaryIsWarmedNotSilentlySkipped._res(
-                    error="model 'paddle-ocr-vl' is not hot"
-                )
-
-        async def _render(effects, pdf_rel, out_rel):
-            return True, ""
-
-        monkeypatch.setattr(pt, "render_first_page", _render)
-        v = await pt.triage_one(FX(), "k", "a.pdf")
-        assert v["verdict"] == "unknown"
-        assert v["priority"] == pt.PRIO_NORMAL

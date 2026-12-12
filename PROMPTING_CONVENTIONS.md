@@ -159,7 +159,7 @@ When the model must return parseable JSON (plans, file selections, validation st
 ### Key Rules for JSON Prompts
 
 - **ALWAYS show the exact JSON schema** with field names, types, and a complete example
-- **ALWAYS use fenced code blocks** (```` ```json ````) — fenced JSON is the standard output protocol. The runtime extracts content from markdown fences via `strip_markdown_wrapper()` and `markdown-it-py`. This aligns JSON output with the same fencing convention used for code output, and matches the model's natural behavior.
+- **ALWAYS use fenced code blocks** (```` ```json ````) — fenced JSON is the standard output protocol. The runtime parses JSON replies with `agent/llm_json.parse_llm_json` (fences, stop tokens and minor syntax slips are tolerated) and extracts code fences with `agent/markdown_fence`. This aligns JSON output with the same fencing convention used for code output, and matches the model's natural behavior.
 - **Show the ❌ explanation-wrapping failure** — prose before/after the fenced JSON is the #1 extraction failure mode
 - **ALWAYS end with a one-line reinforcement** ("Return ONLY the fenced JSON")
 - **NEVER use `true/false` as placeholder values** in examples — use actual plausible values
@@ -230,26 +230,9 @@ These prompts are lower-stakes (output isn't parsed by regex) and ✅/❌ exampl
 
 ---
 
-## 6. LLM Menu Resolver Prompts
+## 6. Menu Turn Prompts
 
-The `resolver.prompt` field for `type: llm_menu` provides brief context before the menu options. Keep it to one sentence that frames the decision:
-
-```cue
-resolver: {
-    type: "llm_menu"
-    prompt: "Based on your confidence in the change plan, what should happen next?"
-    options: {
-        execute_change: {
-            description: "Confidence is high — proceed with implementing the change"
-        }
-        abandon: {
-            description: "The approach is flawed — return to mission_control"
-        }
-    }
-}
-```
-
-The resolver system (`agent/resolvers/llm_menu.py`) automatically appends option listing and selection instructions. Do NOT duplicate this in the resolver prompt.
+A choice the model makes is a menu turn (`response_shape: "menu_single"` or `"menu_compound"`, `flows/shared/turn.cue`). The turn's `instruction` section frames the decision in one sentence; the renderer (`agent/turn_renderer.py`) appends the options list and the JSON reply format (`{"choice": "<key>"}`, plus the argument on `menu_compound`). Do NOT restate the options or the reply format in the instruction.
 
 ---
 
@@ -270,7 +253,8 @@ answer = result.text.strip()
 **2. Select — menu selection with a bounded choice.** The caller needs one of a small enumerated set of outcomes. The response format is structured (JSON object or named token) and naturally self-terminating — the model writes `}` and stops. Menu selection is a specialization of "ask" that never needs a `max_tokens` cap because the format bounds the response.
 
 ```python
-prompt = build_menu_prompt(options, instruction="What next?", style="direct")
+from agent.menu_choice import extract_choice
+
 result = await effects.session_inference(session_id, prompt, {"temperature": 0.1})
 choice = extract_choice(result.text, list(options.keys()))
 ```
@@ -495,20 +479,18 @@ Use named blocks for information that is:
 
 Standard named blocks:
 
-**`---ACT AS---`** — The current flow's persona. Injected when a flow declares `flow_persona` in its CUE definition. Tells the model what role it's playing for this task.
+**`---ACT AS---`** — The current flow's persona: what role the model is playing for this task. It is the text of a persona template (`prompts/personas/<name>.yaml`), which a turn includes as its `role` section.
 
-**`---PEERS---`** — Peer flow personas. Injected when a flow declares `known_personas: ["flow_a", "flow_b"]`. Tells the model what downstream roles will consume its output, so it can produce output they can act on directly.
+**`---PEERS---`** — Peer roles: what downstream roles will consume the output, so the model can produce output they can act on directly. Written into the same persona template when the consumers matter.
 
 **`---DATA CONTRACTS (MANDATORY)---`** — Data format contracts from the architecture. Injected when the target file produces or consumes data files. The model MUST use the exact key names and structure specified. Rendered by `render_data_contracts` from the `file_context` projection's `data_shapes`.
 
 ### Persona Implementation
 
-- Persona definitions live in `flows/code_core/personas.cue` as `_personas` (hidden, not exported)
-- Flows reference them: `flow_persona: _personas.file_ops`
-- Persona text is lazy-loaded from compiled.json (`agent/formatters.py` `_persona_cache`) and rendered into the persona sections
-- Prompt templates include conditional sections gated on `context.flow_persona` / `context.peer_personas`
+- Persona text lives in `prompts/personas/<name>.yaml` (the flat `content:` format), carrying its own `---ACT AS---` (and, where used, `---PEERS---`) block
+- A turn includes it as a section: `{type: "role", template: "personas/<name>"}` (`flows/shared/turn.cue`)
 
-When adding personas to a new flow, add the definition to `personas.cue`, declare `flow_persona` and/or `known_personas` on the flow, add a pre-compute entry to the inference step, and add conditional template sections.
+When adding a persona, add the file under `prompts/personas/` and reference it from the turn's `role` section.
 
 ---
 
@@ -613,7 +595,7 @@ All temperature settings use relative `t*` multipliers for cross-model portabili
 Fenced code blocks are the universal output protocol for all structured content. Prompts should instruct models to produce fenced output — the extractors are built for it and models naturally produce it.
 
 ### JSON Extraction
-All JSON extraction calls `strip_markdown_wrapper()` which handles ```` ```json ````, ```` ```python ````, and plain ```` ``` ```` wrappers using `markdown-it-py` (CommonMark-compliant) with regex fallback. Prompts should request fenced JSON (```` ```json ````) — this aligns with the same convention used for code output and matches natural model behavior. Unfenced JSON is handled for robustness but should not be requested.
+JSON extraction goes through `agent/llm_json.parse_llm_json`, which strips ```` ```json ```` and plain ```` ``` ```` wrappers and repairs minor syntax slips; code fences are read by `agent/markdown_fence` (`markdown-it-py`, CommonMark-compliant). Prompts should request fenced JSON (```` ```json ````) — this aligns with the same convention used for code output and matches natural model behavior. Unfenced JSON is handled for robustness but should not be requested.
 
 ### Code Extraction
 `extract_code_from_response()` tries multiple strategies:

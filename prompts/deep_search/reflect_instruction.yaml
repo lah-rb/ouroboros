@@ -1,6 +1,6 @@
 id: deep_search/reflect_instruction
 content: |
-  Round {context.search_round} of 4.
+  Round {context.search_round} of {context.search_budget}.
 
   State briefly what you now know and name the ONE specific fact you still
   need, then pick an action:

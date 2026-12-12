@@ -1160,3 +1160,107 @@ def test_an_orphan_absent_from_code_stays_a_plain_finding():
 def test_omitting_code_sources_keeps_the_old_behaviour():
     out = _graph_placement_violations({"world.yaml": _WORLD_WITH_ORPHAN})
     assert len(out) == 1 and "NOTE:" not in out[0]
+
+
+# ── Both seam checks run in the shared batch gate ─────────────────────
+# run_batch_file_checks is the gate batch mode runs and session mode reuses
+# (check_session_file), so a finding here blocks the file in both modes, in
+# the same row shape as data_boundary / transfer_shape.
+
+
+@pytest.mark.asyncio
+async def test_the_gate_reports_an_unreachable_room():
+    fx = MockEffects(
+        mission=_mission(),
+        files={**_env_files(), "world.yaml": _WORLD_WITH_ORPHAN},
+    )
+    out = await action_run_batch_file_checks(_si(fx, {"files_changed": ["world.yaml"]}))
+    entry = out.context_updates["batch_check_results"]["world.yaml"]
+    assert entry["passed"] is False
+    assert entry["checks_failed"] == ["graph_placement: world.yaml"]
+    assert "grotto" in entry["output"] and "cannot be reached" in entry["output"]
+    [row] = [
+        c
+        for c in out.context_updates["validation_results"]
+        if c["name"] == "graph_placement: world.yaml"
+    ]
+    assert row["tier"] == "graph_placement" and row["required"] is True
+    assert out.result["all_passed"] is False
+
+
+@pytest.mark.asyncio
+async def test_the_gate_reports_a_field_written_as_name_and_id():
+    fx = MockEffects(
+        mission=_mission(),
+        files={**_env_files(), "game.py": _SEAM_GET},
+        commands={"python -m py_compile game.py": _OK},
+    )
+    out = await action_run_batch_file_checks(_si(fx, {"files_changed": ["game.py"]}))
+    entry = out.context_updates["batch_check_results"]["game.py"]
+    assert entry["passed"] is False
+    assert entry["checks_failed"] == ["field_vocabulary: game.py"]
+    assert "equipped_weapon" in entry["output"]
+    [row] = [
+        c
+        for c in out.context_updates["validation_results"]
+        if c["name"] == "field_vocabulary: game.py"
+    ]
+    assert row["tier"] == "field_vocabulary" and row["required"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_field_vocabulary_seam_is_booked_on_every_file_it_names():
+    writer = 'def equip(state, item):\n    state.player["weapon"] = item.name\n'
+    reader = (
+        "def status(state, items):\n"
+        '    weapon_id = state.player.get("weapon")\n'
+        "    return items.get(weapon_id)\n"
+    )
+    fx = MockEffects(
+        mission=_mission(),
+        files={**_env_files(), "equip.py": writer, "status.py": reader},
+        commands={
+            "python -m py_compile equip.py": _OK,
+            "python -m py_compile status.py": _OK,
+        },
+    )
+    out = await action_run_batch_file_checks(
+        _si(fx, {"files_changed": ["equip.py", "status.py"]})
+    )
+    per_file = out.context_updates["batch_check_results"]
+    for f in ("equip.py", "status.py"):
+        assert per_file[f]["checks_failed"] == [f"field_vocabulary: {f}"], f
+
+
+@pytest.mark.asyncio
+async def test_a_clean_world_and_clean_code_still_pass_the_gate():
+    world = (
+        "rooms:\n"
+        "  - id: entrance\n"
+        "    exits: {north: library}\n"
+        "    items: [lamp]\n"
+        "  - id: library\n"
+        "    exits: {south: entrance}\n"
+        "items:\n"
+        "  - id: lamp\n"
+    )
+    code = (
+        "def equip(state, item):\n"
+        '    state.player["weapon"] = item.id\n'
+        "\n"
+        "def status(state, items):\n"
+        '    weapon_id = state.player.get("weapon")\n'
+        "    return items.get(weapon_id)\n"
+    )
+    fx = MockEffects(
+        mission=_mission(),
+        files={**_env_files(), "world.yaml": world, "game.py": code},
+        commands={"python -m py_compile game.py": _OK},
+    )
+    out = await action_run_batch_file_checks(
+        _si(fx, {"files_changed": ["game.py", "world.yaml"]})
+    )
+    per_file = out.context_updates["batch_check_results"]
+    assert per_file["world.yaml"]["passed"] is True
+    assert per_file["game.py"]["passed"] is True
+    assert out.result["all_passed"] is True

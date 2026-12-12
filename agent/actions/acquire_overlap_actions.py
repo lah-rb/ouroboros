@@ -23,9 +23,9 @@ TWO INDEPENDENT WINS, ONE SEAM.
 
 NO LOGIC IS DUPLICATED. Each lane clones the StepInput and delegates to the
 existing actions, so `action_resolve_oa_pdf`'s multi-location fallback,
-`action_download_papers`' `oa_attempted` bookkeeping and
-`action_extract_pdf_batch`'s quality policy stay in exactly one place and keep
-their own tests. This module owns concurrency and nothing else.
+`action_download_papers`' `oa_attempted` bookkeeping and the OCR drain's
+pre-OCR gate and quality policy (`gated_ocr_round` -> `action_extract_pdf_batch`)
+stay in exactly one place and keep their own tests. This module owns concurrency and nothing else.
 
 THE INVARIANT (contract_swarm_actions.py:2036-2038): concurrent workers, SERIAL
 post-hoc booking. Records are mutated per-record inside their own coroutine and
@@ -41,6 +41,8 @@ import asyncio
 import logging
 import os
 
+from agent.actions.drain_lane import drain_budget
+from agent.databank import read_databank
 from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
@@ -76,19 +78,12 @@ def _overlap_pdfs() -> int:
     Follows the VL backend, because the right answer depends on whether a
     dispatch pays a server start. An explicit env var beats both.
     """
-    raw = os.environ.get("OUROBOROS_SCRAPER_OVERLAP_PDFS", "").strip()
     default = (
         _OVERLAP_PDFS_FLEET
         if os.environ.get("OUROBOROS_VL_BACKEND", "llmvp") == "llmvp"
         else _OVERLAP_PDFS_SPAWNED
     )
-    if not raw:
-        return default
-    try:
-        return max(0, int(raw))
-    except ValueError:
-        logger.warning("OUROBOROS_SCRAPER_OVERLAP_PDFS=%r not an integer", raw)
-        return default
+    return drain_budget("OUROBOROS_SCRAPER_OVERLAP_PDFS", default)
 
 
 async def _acquire_one(step_input: StepInput, rec: dict) -> dict:
@@ -128,15 +123,16 @@ async def _ocr_lane(step_input: StepInput, max_pdfs: int) -> dict:
 
     A one-dispatch lag is the finest granularity a serial runtime offers without
     background-task machinery: a PDF landing in dispatch N enters OCR at N+1 —
-    minutes, not a separate mission. Returns a summary; never raises, because a
-    failed OCR must not fail an acquisition batch.
+    minutes, not a separate mission. The claimed papers pass the same gate as
+    the OCR drain's (gated_ocr_round: the long-document screen and its page
+    slice). Returns a summary; never raises, because a failed OCR must not
+    fail an acquisition batch.
     """
     from agent.actions.extraction_actions import (
-        action_extract_pdf_batch,
+        gated_ocr_round,
         release_ocr_keys,
         select_ocr_batch,
     )
-    from agent.actions.scholarly_actions import read_databank
 
     if max_pdfs <= 0:
         return {"attempted": 0, "reason": "disabled"}
@@ -169,23 +165,26 @@ async def _ocr_lane(step_input: StepInput, max_pdfs: int) -> dict:
     if not keys:
         return {"attempted": 0, "reason": "nothing unclaimed pending"}
 
-    sub = step_input.model_copy(
-        update={
-            "inputs": {
-                **dict(step_input.inputs or {}),
-                "paper_keys": keys,
-                "working_directory": working_dir,
-            }
-        }
-    )
     try:
-        out = await action_extract_pdf_batch(sub)
+        summary, out = await gated_ocr_round(
+            step_input, effects, databank, keys, working_dir
+        )
     except Exception as exc:  # noqa: BLE001 — lane boundary
         logger.warning("ocr lane failed: %s", exc)
         return {"attempted": len(keys), "error": str(exc)[:200]}
     finally:
         release_ocr_keys(keys)
-    return {"attempted": len(keys), "result": dict(out.result or {})}
+    if out is None:
+        return {
+            "attempted": 0,
+            "reason": "every claimed paper was screened out",
+            "long_screen": summary["long_screen"],
+        }
+    return {
+        "attempted": summary["attempted"],
+        "long_screen": summary["long_screen"],
+        "result": dict(out.result or {}),
+    }
 
 
 # ── tag lane ──────────────────────────────────────────────────────────
@@ -218,20 +217,9 @@ _TAG_CONCURRENCY = 3
 
 def _tag_lane_params() -> tuple[int, int]:
     """(sub_batch_size, concurrency), env-overridable; 0 disables the lane."""
-
-    def _env_int(name: str, default: int) -> int:
-        raw = os.environ.get(name, "").strip()
-        if not raw:
-            return default
-        try:
-            return max(0, int(raw))
-        except ValueError:
-            logger.warning("%s=%r not an integer", name, raw)
-            return default
-
     return (
-        _env_int("OUROBOROS_SCRAPER_TAG_SUBBATCH", _TAG_SUBBATCH),
-        _env_int("OUROBOROS_SCRAPER_TAG_SEATS", _TAG_CONCURRENCY),
+        drain_budget("OUROBOROS_SCRAPER_TAG_SUBBATCH", _TAG_SUBBATCH),
+        drain_budget("OUROBOROS_SCRAPER_TAG_SEATS", _TAG_CONCURRENCY),
     )
 
 

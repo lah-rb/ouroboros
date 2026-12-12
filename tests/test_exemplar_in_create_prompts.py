@@ -135,8 +135,8 @@ def test_contract_reaches_modules_the_consumer_imports_from():
 def test_design_prompt_warns_against_enumerating_open_map_keys():
     """Fix 3a guardrail: the data-shape convention must tell the model to show
     ONE representative entry for an arbitrary-key map and NOT enumerate real
-    keys — listing two makes _shape_diff treat it as a fixed object and
-    false-flag unlisted keys (the `exits` west false-positive)."""
+    keys — an enumerated map reads as a fixed object, and unlisted keys then
+    look like violations (the `exits` west false-positive)."""
     import pathlib
     import re
 

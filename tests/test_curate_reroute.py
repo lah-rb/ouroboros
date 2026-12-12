@@ -21,7 +21,7 @@ from agent.actions.curation_actions import (
     release_curate_keys,
     select_curate_paper,
 )
-from agent.actions.scholarly_actions import read_databank
+from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 

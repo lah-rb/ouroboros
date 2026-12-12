@@ -207,7 +207,7 @@ def _workspace(tmp_path, records, md: dict[str, str]):
 @pytest.mark.asyncio
 async def test_gate_routes_a_wrong_document_and_salvages_it(tmp_path, monkeypatch):
     from agent.actions import identity_actions as IA
-    from agent.actions import scholarly_actions as sa
+    from agent import databank as sa
     from agent.effects.local import LocalEffects
 
     sa._JSONL_INDEX.clear()
@@ -373,7 +373,7 @@ async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
     assert routed == [
         ("p", I.WRONG_DOCUMENT, "identity: curator data review (layer 2)")
     ]
-    from agent.actions.scholarly_actions import read_databank
+    from agent.databank import read_databank
 
     assert not (await read_databank(fx))["p"].get(
         "review_status"

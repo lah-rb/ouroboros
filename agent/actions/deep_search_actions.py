@@ -28,19 +28,18 @@ from __future__ import annotations
 
 import logging
 
-from agent.actions.refinement_actions import _extract_exa_hits
+from agent.actions.web_search import bounded, exa_search, web_research_enabled
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
 from agent.session_injections import queue as queue_injection
+from agent.session_loop import correction, observe, tool_budget
 from agent.loader import load_prompt_text
 
 logger = logging.getLogger(__name__)
 
-# Own round budget — a SEPARATE constant from escalation's turn cap. A round =
-# one reflect→search→condense cycle. Kept in agreement with deep_search.cue's
-# check_budget rule and the reflect_instruction template ("round N of 4").
-MAX_SEARCH_ROUNDS = 4
-MAX_SEARCH_CORRECTIONS = 3
+# A round = one reflect→search→condense cycle (bumps search_round); a failed
+# search is a correction (bumps search_corrections). deep_search.cue declares
+# both limits and its tool_loop_gate step enforces them; the actions hold none.
 NUM_RESULTS = 5  # Exa hits per query
 _CONDENSE_HITS = 3  # top-K hits fed to the condense inference
 
@@ -65,36 +64,19 @@ _CONDENSE_CFG = {"effort": 0, "temperature": "t*0.2", "max_tokens": 512}
 CONCLUDE_SEARCH_PROMPT = load_prompt_text("deep_search/conclude")
 
 
-def _bounded(s: str, n: int) -> str:
-    s = (s or "").strip()
-    return s if len(s) <= n else s[:n] + " …[truncated]"
-
-
 def _round_observe(
     step_input: StepInput, message: str, extra: dict | None = None
 ) -> StepOutput:
-    """Queue an observation into the search session and bump the round counter."""
-    rnd = int(step_input.context.get("search_round", 0) or 0) + 1
-    updates: dict = {"search_round": rnd}
-    if extra:
-        updates.update(extra)
-    queue_injection(updates, step_input.context, message)
-    return StepOutput(
-        result={"action_ok": True},
-        observations=f"deep_search round {rnd}/{MAX_SEARCH_ROUNDS}",
-        context_updates=updates,
+    """A condensed round: fold the finding, spend one round (session_loop)."""
+    return observe(
+        step_input, message, turn_key="search_round", label="deep_search", extra=extra
     )
 
 
 def _round_correction(step_input: StepInput, msg: str) -> StepOutput:
-    """Queue a correction WITHOUT spending a round (a bad/empty query recovers)."""
-    corr = int(step_input.context.get("search_corrections", 0) or 0) + 1
-    updates: dict = {"search_corrections": corr}
-    queue_injection(updates, step_input.context, f"Search issue — {msg}")
-    return StepOutput(
-        result={"action_ok": False, "exhausted": corr >= MAX_SEARCH_CORRECTIONS},
-        observations=f"deep_search correction ({corr}): {msg[:120]}",
-        context_updates=updates,
+    """A failed search: fold a correction, spend no round (session_loop)."""
+    return correction(
+        step_input, msg, corrections_key="search_corrections", label="deep_search"
     )
 
 
@@ -105,8 +87,9 @@ async def action_open_search_session(step_input: StepInput) -> StepOutput:
     the mission (hermetic) or there are no effects — the caller then routes to
     its unavailable branch and gets an empty summary.
 
-    Inputs: brief.  Publishes: search_session_id, inference_session_id,
-    search_round, search_corrections, search_queries_run.
+    Inputs: brief.  Params: tool_budget (the flow's round limit, stated in the
+    seed).  Publishes: search_session_id, inference_session_id, search_round,
+    search_corrections, search_queries_run, search_budget.
     """
     effects = step_input.effects
     if not effects:
@@ -118,14 +101,7 @@ async def action_open_search_session(step_input: StepInput) -> StepOutput:
 
     # Gate on web_research (off for hermetic SWE). The ~/.exa_key absence is the
     # hard backstop in search_run, but declining here avoids a wasted session.
-    try:
-        mission = await effects.load_mission()
-        web_ok = bool(getattr(getattr(mission, "config", None), "web_research", True))
-    except (
-        Exception
-    ):  # noqa: BLE001 - no mission → assume enabled, rely on key backstop
-        web_ok = True
-    if not web_ok:
+    if not await web_research_enabled(effects):
         return StepOutput(
             result={"session_started": False},
             observations="web_research disabled — research unavailable",
@@ -150,15 +126,17 @@ async def action_open_search_session(step_input: StepInput) -> StepOutput:
             context_updates={"research_summary": "", "search_sufficient": False},
         )
 
+    budget = tool_budget(step_input)
     seed = "\n".join(
         [
             SEARCH_SYSTEM_PROMPT,
             "",
             "## Research brief (answer this)",
-            _bounded(brief, 3000),
+            bounded(brief, 3000),
             "",
-            f"You have up to {MAX_SEARCH_ROUNDS} search rounds. Name the specific "
-            "unknown, search for it, and finish when you can answer.",
+            (f"You have up to {budget} search rounds. " if budget else "")
+            + "Name the specific unknown, search for it, and finish when you can "
+            "answer.",
         ]
     )
     updates: dict = {
@@ -167,6 +145,7 @@ async def action_open_search_session(step_input: StepInput) -> StepOutput:
         "search_round": 0,
         "search_corrections": 0,
         "search_queries_run": [],
+        "search_budget": budget,
     }
     queue_injection(updates, step_input.context, seed)
     logger.info("deep_search session started: %s", session_id)
@@ -180,8 +159,8 @@ async def action_open_search_session(step_input: StepInput) -> StepOutput:
 async def action_search_run(step_input: StepInput) -> StepOutput:
     """search tool: run one Exa query, publish raw hits for the condense step.
 
-    Reuses the refinement_actions Exa MCP path (mcp_connect + web_search_exa +
-    _extract_exa_hits). Context: search_choice_arg (the query). Publishes
+    Reuses the shared Exa path (mcp_connect + web_search.exa_search).
+    Context: search_choice_arg (the query). Publishes
     raw_search_results + appends the query to search_queries_run.
     """
     effects = step_input.effects
@@ -199,21 +178,10 @@ async def action_search_run(step_input: StepInput) -> StepOutput:
         return _round_correction(step_input, f"search backend failed to connect: {e}")
 
     try:
-        mcp_result = await effects.mcp_call_tool(
-            conn_id, "web_search_exa", {"query": query, "numResults": NUM_RESULTS}
-        )
+        hits = await exa_search(effects, conn_id, query, NUM_RESULTS)
     except Exception as e:  # noqa: BLE001
         return _round_correction(step_input, f"search failed for {query!r}: {e}")
 
-    hits = [
-        {
-            "url": h.get("url", ""),
-            "title": h.get("title", ""),
-            "content": h.get("content", ""),
-        }
-        for h in _extract_exa_hits(mcp_result)
-        if h.get("content", "").strip()
-    ]
     queries_run = list(step_input.context.get("search_queries_run", []) or []) + [query]
     if not hits:
         # No usable hits — nudge a refine; does NOT spend a round (correction).
@@ -256,7 +224,7 @@ async def action_condense_results(step_input: StepInput) -> StepOutput:
         )
 
     hits_block = "\n\n---\n\n".join(
-        f"[{h.get('url', '')}] {h.get('title', '')}\n{_bounded(h.get('content', ''), 1500)}"
+        f"[{h.get('url', '')}] {h.get('title', '')}\n{bounded(h.get('content', ''), 1500)}"
         for h in hits[:_CONDENSE_HITS]
     )
     prompt = CONDENSE_PROMPT.format(query=query, hits=hits_block)
@@ -267,8 +235,8 @@ async def action_condense_results(step_input: StepInput) -> StepOutput:
     # the least effort at turn 0.
     #
     # BUSY-SKIP (2026-08-07): the ephemeral session is a SECOND concurrent
-    # inference session, which a limit=1 pool can never grant while the main
-    # search session holds the slot — on hy3 all 29 condense attempts failed
+    # inference session, which a one-seat server can never grant while the main
+    # search session holds the seat — on hy3 all 29 condense attempts failed
     # identically, each burning retries and a warning. After the first busy
     # failure in a run, `condense_unavailable` short-circuits every later
     # round straight to the raw-snippet fallback.
@@ -287,7 +255,7 @@ async def action_condense_results(step_input: StepInput) -> StepOutput:
             if "busy" in str(e).lower():
                 extra["condense_unavailable"] = True
                 logger.info(
-                    "condense: pool cannot host a second session (%s) — "
+                    "condense: no free seat for a second session (%s) — "
                     "skipping condense for the rest of this run",
                     e,
                 )
@@ -302,11 +270,11 @@ async def action_condense_results(step_input: StepInput) -> StepOutput:
                     pass
     if not fact:
         # Degrade to a bounded raw snippet rather than dropping the round's signal.
-        fact = "(condense unavailable) " + _bounded(hits[0].get("content", ""), 600)
+        fact = "(condense unavailable) " + bounded(hits[0].get("content", ""), 600)
 
     return _round_observe(
         step_input,
-        f"Finding for {query!r}:\n{_bounded(fact, 2000)}",
+        f"Finding for {query!r}:\n{bounded(fact, 2000)}",
         extra=extra or None,
     )
 

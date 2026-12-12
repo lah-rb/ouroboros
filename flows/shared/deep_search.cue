@@ -47,12 +47,22 @@ deep_search: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.4"
 
+	// The loop's two limits, declared once (templates.cue tool_loop_gate):
+	// search rounds (reflect → search → condense), and failed searches
+	// (corrections, which spend no round) before the loop stops and
+	// synthesizes what it has.
+	_search_budget:           4
+	_search_correction_limit: 3
+
 	steps: {
 
 		start_session: #StepDefinition & {
 			action:      "open_search_session"
 			description: "Open the memoryful research session; seed = the brief"
 			context: required: []
+			// Stated in the seed and published as search_budget for the
+			// reflect prompt, so both say the number the gate enforces.
+			params: tool_budget: _search_budget
 			resolver: {
 				type: "rule"
 				rules: [
@@ -63,7 +73,7 @@ deep_search: #FlowDefinition & {
 			publishes: [
 				"inference_session_id", "search_session_id",
 				"search_round", "search_corrections", "search_queries_run",
-				"research_summary", "search_sufficient",
+				"search_budget", "research_summary", "search_sufficient",
 			]
 		}
 
@@ -73,7 +83,7 @@ deep_search: #FlowDefinition & {
 			description: "Name the missing fact → search it, or conclude done"
 			context: {
 				required: ["search_session_id"]
-				optional: ["search_round"]
+				optional: ["search_round", "search_budget"]
 			}
 			turn: #Turn & {
 				response_shape: "menu_compound"
@@ -120,8 +130,8 @@ deep_search: #FlowDefinition & {
 		}
 
 		// search executor: one Exa query. Hits → condense; no hits / bad query →
-		// a correction (does NOT spend a round) then back to the budget gate;
-		// correction cap → synthesize with what we have.
+		// a correction (does NOT spend a round) then back to the budget gate,
+		// which sends the loop to synthesize at the correction limit.
 		do_search: #StepDefinition & {
 			action:      "search_run"
 			description: "Run one Exa query; publish raw hits for condense"
@@ -136,7 +146,6 @@ deep_search: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.has_hits == true", transition: "condense"},
-					{condition: "result.exhausted == true", transition: "synthesize"},
 					{condition: "true", transition: "check_budget"},
 				]
 			}
@@ -171,19 +180,14 @@ deep_search: #FlowDefinition & {
 			publishes: ["search_round", "condense_unavailable"]
 		}
 
-		// Round budget: MAX_SEARCH_ROUNDS = 4 (keep this rule, the Python
-		// constant, and the reflect_instruction template in agreement).
-		check_budget: #StepDefinition & {
-			action:      "noop"
-			description: "Round budget gate (4 search rounds)"
-			context: optional: ["search_round"]
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "context.search_round >= 4", transition: "synthesize"},
-					{condition: "true", transition: "reflect"},
-				]
-			}
+		// Every lap — a condensed round or a correction — passes this one gate.
+		check_budget: #StepDefinition & _templates.tool_loop_gate & {
+			_turn_key:         "search_round"
+			_corrections_key:  "search_corrections"
+			_budget:           _search_budget
+			_correction_limit: _search_correction_limit
+			_conclude:         "synthesize"
+			_continue:         "reflect"
 		}
 
 		synthesize: #StepDefinition & {

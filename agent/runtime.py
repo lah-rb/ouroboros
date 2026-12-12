@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from agent import paths
 from agent.actions.registry import ActionNotFoundError, ActionRegistry
 from agent.errors import (
     FlowRuntimeError,
@@ -29,6 +30,7 @@ from agent.trace import (
     FlowInvoke,
     FlowReturn,
     annotate_turn,
+    flow_cache_key,
     get_step_context,
     step_context,
     trace_enabled,
@@ -58,49 +60,37 @@ from agent.turn_renderer import TurnRenderer, TurnRenderError
 
 logger = logging.getLogger(__name__)
 
-# Module-level prompt renderer — initialized lazily
+# Module-level renderers, both over one prompts/ directory: the legacy
+# PromptRenderer (prompt_template steps) and the TurnRenderer (turn steps,
+# the flat `content:` template format). init_renderers points both at a
+# directory; otherwise each is built on first use over the repository's
+# prompts/.
 _prompt_renderer: PromptRenderer | None = None
-
-
-def init_prompt_renderer(prompts_dir: str | Path = "prompts") -> None:
-    """Initialize the prompt renderer with a specific directory."""
-    global _prompt_renderer
-    _prompt_renderer = PromptRenderer(prompts_dir)
-
-
-def _get_prompt_renderer() -> PromptRenderer:
-    """Get or initialize the prompt renderer."""
-    global _prompt_renderer
-    if _prompt_renderer is None:
-        for candidate in [Path("prompts"), Path("ouroboros/prompts")]:
-            if candidate.exists():
-                _prompt_renderer = PromptRenderer(candidate)
-                return _prompt_renderer
-        _prompt_renderer = PromptRenderer(Path("prompts"))
-    return _prompt_renderer
-
-
-# Module-level turn renderer — initialized lazily, resolves to the same
-# prompts/ directory as the legacy PromptRenderer but uses the new
-# per-section template format (see agent/turn_renderer.py).
 _turn_renderer: TurnRenderer | None = None
 
 
-def _get_turn_renderer() -> TurnRenderer:
-    """Get or initialize the turn renderer.
+def init_renderers(prompts_dir: str | Path | None = None) -> None:
+    """Point both renderers at ``prompts_dir`` (default: the repository's
+    prompts/)."""
+    global _prompt_renderer, _turn_renderer
+    directory = Path(prompts_dir or paths.prompts_dir())
+    _prompt_renderer = PromptRenderer(directory)
+    _turn_renderer = TurnRenderer(directory)
 
-    Resolves to the same prompts directory the legacy renderer uses.
-    Turn-format templates (single-section, `id:`+`content:` shape) live
-    alongside legacy aggregated templates in prompts/; TurnRenderer
-    rejects legacy format with a clear error if one is referenced.
-    """
+
+def _get_prompt_renderer() -> PromptRenderer:
+    """The legacy prompt renderer (built over prompts/ on first use)."""
+    global _prompt_renderer
+    if _prompt_renderer is None:
+        _prompt_renderer = PromptRenderer(paths.prompts_dir())
+    return _prompt_renderer
+
+
+def _get_turn_renderer() -> TurnRenderer:
+    """The turn renderer (built over prompts/ on first use)."""
     global _turn_renderer
     if _turn_renderer is None:
-        for candidate in [Path("prompts"), Path("ouroboros/prompts")]:
-            if candidate.exists():
-                _turn_renderer = TurnRenderer(candidate)
-                return _turn_renderer
-        _turn_renderer = TurnRenderer(Path("prompts"))
+        _turn_renderer = TurnRenderer(paths.prompts_dir())
     return _turn_renderer
 
 
@@ -121,19 +111,6 @@ def render_turn_prompt(turn: Any, namespaces: dict[str, Any]) -> str:
         The rendered prompt string.
     """
     return _get_turn_renderer().render(turn, namespaces)
-
-
-def extract_turn_menu_choice(
-    turn: Any, namespaces: dict[str, Any], response_text: str
-) -> str | None:
-    """Public helper for wrapper actions driving menu-shape turns.
-
-    Parses a model response against the turn's resolved option keys,
-    returning the matched key or None. Same resolution path the
-    runtime's own turn dispatch uses — keys seen by the model are
-    exactly keys the extractor matches against.
-    """
-    return _extract_menu_choice(turn, namespaces, response_text)
 
 
 def _safe_float_temp(val: Any) -> float:
@@ -178,6 +155,25 @@ def _namespaces(
         "context": context,
         "meta": {"flow_name": flow_name, "step_id": step_id},
     }
+
+
+def _run_step_pre_compute(
+    step_def: StepDefinition, step_input: StepInput, namespaces: dict[str, Any]
+) -> float:
+    """Run the step's pre_compute formatters and put their outputs into the
+    step's context (and the namespaces' copy of it); returns the time taken in
+    ms (0.0 when the step declares none)."""
+    if not step_def.pre_compute:
+        return 0.0
+    start = time.monotonic()
+    computed = run_pre_compute(step_def.pre_compute, namespaces)
+    step_input.context.update(computed)
+    namespaces["context"].update(computed)
+    return (time.monotonic() - start) * 1000
+
+
+# The step-config keys an inference call passes through as sampling settings.
+_SAMPLING_KEYS = ("temperature", "max_tokens")
 
 
 def _session_id(context: dict[str, Any]) -> Any:
@@ -460,9 +456,8 @@ async def execute_flow(
                     except ActionNotFoundError as e:
                         raise FlowRuntimeError(f"Step {step_name!r}: {e}") from e
                     # Run pre_compute for custom actions before
-                    # dispatch. The inference action path runs this
-                    # internally (see _execute_inference_action line
-                    # 837); custom action wrappers (rewrite_symbol_turn,
+                    # dispatch. The inference paths run it themselves
+                    # (_run_step_pre_compute); custom action wrappers (rewrite_symbol_turn,
                     # the rewrite turn, etc.) need it here or their
                     # declared pre_compute formatters never fire. b75
                     # regression: pre_compute was declared on the
@@ -473,16 +468,16 @@ async def execute_flow(
                     # kind_instruction_template keys vanished from
                     # rendered prompts entirely.
                     if step_def.pre_compute:
-                        _pc_namespaces = _namespaces(
-                            dict(inputs),
-                            dict(step_input.context),
-                            flow_def.flow,
-                            step_input.meta.step_id,
+                        _run_step_pre_compute(
+                            step_def,
+                            step_input,
+                            _namespaces(
+                                dict(inputs),
+                                dict(step_input.context),
+                                flow_def.flow,
+                                step_input.meta.step_id,
+                            ),
                         )
-                        _pc_computed = run_pre_compute(
-                            step_def.pre_compute, _pc_namespaces
-                        )
-                        step_input.context.update(_pc_computed)
                     try:
                         step_output = await action_fn(step_input)
                     except Exception as e:
@@ -582,8 +577,7 @@ async def execute_flow(
                     tail_call=step_def.tail_call,
                 )
 
-            # Resolve the next transition (now async to support LLM menu).
-            # Dispatch rule:
+            # Resolve the next transition. Dispatch rule:
             #   - Turn-based step with action=="inference" (runtime owns
             #     turn execution) → turn.transitions route from the
             #     turn_outcome flag set by _execute_turn_inference.
@@ -592,9 +586,8 @@ async def execute_flow(
             #     decides, reading action-wrapper result flags. The turn's
             #     transitions block is fallback-only for the runtime's
             #     built-in dispatch and doesn't bind wrapper-driven flows.
-            # Finite-time breakdown: the transition-resolver span (rule eval or
-            # llm_menu) after the action returns. An llm_menu resolve also emits
-            # its own InferenceCall; this captures the resolver's own overhead.
+            # Finite-time breakdown: the transition-resolver span (rule eval)
+            # after the action returns.
             _resolver_start = time.monotonic()
             turn_runtime_owned = (
                 step_def.turn is not None and step_def.action == "inference"
@@ -609,7 +602,7 @@ async def execute_flow(
                     )
 
                 try:
-                    next_step = await resolve(
+                    next_step = resolve(
                         resolver_def=step_def.resolver.model_dump(),
                         step_output=step_output,
                         context=execution.accumulator,
@@ -620,7 +613,6 @@ async def execute_flow(
                             "step_count": execution.step_count,
                             "step_visits": dict(step_visits),
                         },
-                        effects=effects,
                     )
                 except ResolverError as e:
                     raise FlowRuntimeError(
@@ -650,14 +642,12 @@ async def execute_flow(
                     options += [tt.default, tt.no_answer]
                 else:
                     resolver_type = step_def.resolver.type if step_def.resolver else ""
-                    # Collect available transition options
-                    options = []
-                    if step_def.resolver:
-                        rd = step_def.resolver.model_dump()
-                        if rd.get("rules"):
-                            options = [r.get("transition", "") for r in rd["rules"]]
-                        elif rd.get("options"):
-                            options = list(rd["options"].keys())
+                    # The rules' transition targets, in order.
+                    options = (
+                        [r.transition for r in step_def.resolver.rules]
+                        if step_def.resolver
+                        else []
+                    )
                 transition_extra = {
                     "options_available": options,
                     "resolver_ms": (time.monotonic() - _resolver_start) * 1000,
@@ -1094,15 +1084,9 @@ async def _execute_inference_action(
         inputs, dict(step_input.context), flow_def.flow, step_input.meta.step_id
     )
 
-    # Run pre_compute formatters — inject computed values into context. Timed
-    # for the finite breakdown (carried on the InferenceCall below).
-    pre_compute_ms = 0.0
-    if step_def.pre_compute:
-        _pc_start = time.monotonic()
-        computed = run_pre_compute(step_def.pre_compute, namespaces)
-        step_input.context.update(computed)
-        namespaces["context"].update(computed)
-        pre_compute_ms = (time.monotonic() - _pc_start) * 1000
+    # Pre-compute formatters, timed for the finite breakdown (carried on the
+    # InferenceCall below).
+    pre_compute_ms = _run_step_pre_compute(step_def, step_input, namespaces)
 
     # Render the prompt. The split form also separates the leading cache:true
     # sections (the invariant static head) from the dynamic tail, so the LLMVP
@@ -1130,11 +1114,9 @@ async def _execute_inference_action(
     prompt_render_ms = (time.monotonic() - _render_start) * 1000
 
     # Build config overrides from merged step config
-    config_overrides = {}
-    if "temperature" in step_input.config:
-        config_overrides["temperature"] = step_input.config["temperature"]
-    if "max_tokens" in step_input.config:
-        config_overrides["max_tokens"] = step_input.config["max_tokens"]
+    config_overrides = {
+        k: step_input.config[k] for k in _SAMPLING_KEYS if k in step_input.config
+    }
     # Registry model override (multi-model Phase 4): route this step to a
     # named model — a remote provider entry (boss consult) or the active
     # local config. Model-routed steps are ALWAYS stateless: sessions and
@@ -1158,9 +1140,9 @@ async def _execute_inference_action(
         and not model_override
     )
 
-    # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1) —
-    # an EFFORT 0-100 since 2026-12-04 (dev/effort_line); cue-authored
-    # `effort` is honoured on every path. `is not None`: 0 is a request.
+    # Reasoning effort (0-100, dev/effort_line): the step's cue `effort`
+    # always; the high-steps list only with OURO_ADAPTIVE_REASONING=1.
+    # `is not None`: 0 is a request.
     # A MODEL OVERRIDE gets it too (operator ruling A7, 2026-12-04): a boss
     # entry's provider maps the effort to its native setting per request
     # (claude_cli: `--effort`, llmvp/configs/boss/boss_reference.yaml), so
@@ -1212,16 +1194,13 @@ async def _execute_inference_action(
             run_kwargs: dict[str, Any] = {}
             prompt_to_send = rendered_prompt
             if flow_static_prefix and flow_dynamic:
-                import hashlib
-
                 # Key on flow:step + a hash of the static head, so different tasks
                 # (different task_spec in the head) get distinct cache entries and a
                 # hit always means the pinned prefix matches.
-                digest = hashlib.md5(flow_static_prefix.encode("utf-8")).hexdigest()[
-                    :10
-                ]
                 run_kwargs["static_prefix"] = flow_static_prefix
-                run_kwargs["flow_key"] = f"{flow_def.flow}:{_step_name}:{digest}"
+                run_kwargs["flow_key"] = flow_cache_key(
+                    flow_def.flow, _step_name, flow_static_prefix
+                )
                 prompt_to_send = flow_dynamic
             result = await effects.run_inference(
                 prompt=prompt_to_send,
@@ -1583,15 +1562,9 @@ async def _execute_turn_inference(
         inputs, dict(step_input.context), flow_def.flow, step_input.meta.step_id
     )
 
-    # Pre-compute formatters — unchanged from legacy path. Timed for the
-    # finite breakdown (one-time cost, attributed to the first attempt below).
-    pre_compute_ms = 0.0
-    if step_def.pre_compute:
-        _pc_start = time.monotonic()
-        computed = run_pre_compute(step_def.pre_compute, namespaces)
-        step_input.context.update(computed)
-        namespaces["context"].update(computed)
-        pre_compute_ms = (time.monotonic() - _pc_start) * 1000
+    # Pre-compute formatters, timed for the finite breakdown (one-time cost,
+    # attributed to the first attempt below).
+    pre_compute_ms = _run_step_pre_compute(step_def, step_input, namespaces)
 
     # Config overrides come from turn.config, with flow.defaults as
     # a floor for anything turn.config doesn't override.
@@ -1615,11 +1588,9 @@ async def _execute_turn_inference(
     )
     rendered_prompt = turn_renderer.render(turn, namespaces)
     prompt_render_ms = (time.monotonic() - _render_start) * 1000
-    config_overrides: dict[str, Any] = {}
-    if "temperature" in merged_config:
-        config_overrides["temperature"] = merged_config["temperature"]
-    if "max_tokens" in merged_config:
-        config_overrides["max_tokens"] = merged_config["max_tokens"]
+    config_overrides: dict[str, Any] = {
+        k: merged_config[k] for k in _SAMPLING_KEYS if k in merged_config
+    }
 
     # Session routing, as on the legacy path: session inference when a
     # session id is in context, stateless otherwise.
@@ -1648,10 +1619,10 @@ async def _execute_turn_inference(
     # session fallthrough is still traced (soundness fix; mirrors legacy path).
     actually_session = bool(session_id) and hasattr(effects, "session_inference")
 
-    # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1) —
-    # an EFFORT 0-100 since 2026-12-04 (dev/effort_line); cue-authored
-    # `effort` in turn.config is honoured on both paths. `is not None`: 0 is
-    # a request ("no thinking"), not an absence.
+    # Reasoning effort (0-100, dev/effort_line): turn.config's cue `effort`
+    # always, on both paths; the high-steps list only with
+    # OURO_ADAPTIVE_REASONING=1. `is not None`: 0 is a request ("no
+    # thinking"), not an absence.
     _effort = resolve_effort(
         step_name=_step_name,
         step_config=merged_config,
@@ -1963,11 +1934,11 @@ def _extract_menu_choice(
     """Parse a menu-shape response and return the chosen option key.
 
     Resolves the valid option keys from the turn's options source
-    (projection / context / embedded + stock) via the same logic the
+    (projection / context / embedded) via the same logic the
     renderer used — so the key list the parser matches against is
     identical to what the model saw.
 
-    Then delegates to agent.resolvers.llm_menu.extract_choice which:
+    Then delegates to agent.menu_choice.extract_choice which:
       - parses the response as JSON (tolerant of LLM quirks)
       - reads the "choice" field
       - normalizes case and separators to match an option key
@@ -1990,7 +1961,7 @@ def _extract_menu_choice(
     if not valid_keys:
         return None
 
-    from agent.resolvers.llm_menu import extract_choice
+    from agent.menu_choice import extract_choice
 
     return extract_choice(response_text, valid_keys)
 
@@ -2013,10 +1984,8 @@ def _extract_menu_arg(
         JSON unparseable, or the arg key is missing from the response).
         None tells the caller "no arg to publish" — not an error.
     """
-    # Options map is on turn.response.options; for stock-merged turns it
-    # lives on the expanded options rendered at resolve time. We look at
-    # the full options list (user-defined + stock) the same way the
-    # renderer and choice extractor do.
+    # Look the arg up in the full options list (sourced + embedded), the
+    # same way the renderer and choice extractor do.
     renderer = _get_turn_renderer()
     try:
         options = renderer.resolve_options(turn, {})

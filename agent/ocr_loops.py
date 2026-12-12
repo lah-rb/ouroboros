@@ -28,11 +28,14 @@ and the downstream re-arming).
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 import re
 import sys
 from dataclasses import dataclass, field
+
+from agent.databank import USABLE_EXTRACTION
+from agent.llm_json import decode_braced
+from agent.paths import repo_root
 from datetime import datetime, timezone
 from typing import Any
 
@@ -42,8 +45,7 @@ def _load_lib():
     so the pipeline and the extractor detect loops and markers with ONE definition."""
     if "ocr_loop_lib" in sys.modules:
         return sys.modules["ocr_loop_lib"]
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "pdf_extract",
-                        "ocr_loop_lib.py")  # fmt: skip
+    path = os.path.join(repo_root(), "tools", "pdf_extract", "ocr_loop_lib.py")
     spec = importlib.util.spec_from_file_location("ocr_loop_lib", path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules["ocr_loop_lib"] = mod
@@ -66,6 +68,13 @@ KNOWN_DAMAGE = "known_damage"
 def held(record: dict) -> bool:
     """Is the document held for its OCR loops (waiting for repair, or quarantined)?"""
     return (record.get("ocr_loops") or {}).get("status") in HELD_STATES
+
+
+def lane_may_take(record: dict) -> bool:
+    """May a downstream lane take this record? Not a DUPLICATE (`duplicate_of`: the same work under a second
+    identity, whose twin carries the paper) and not HELD for its OCR loops (it waits for the repair).
+    """
+    return not record.get("duplicate_of") and not held(record)
 
 
 def repack_after_patch(record: dict) -> bool:
@@ -107,11 +116,7 @@ async def hold_on_booking(effects: Any, rec: dict) -> None:
     usable text, or that a repair already released, is left alone; never raises (a booking must land).
     """
     try:
-        if rec.get("extraction_status") not in (
-            "extracted",
-            "extract_unverified",
-            "extract_lingual",
-        ):
+        if rec.get("extraction_status") not in USABLE_EXTRACTION:
             return
         if (rec.get("ocr_loops") or {}).get("status") == "released":
             return
@@ -519,13 +524,7 @@ def repair_brief(splices: list[Splice], context_chars: int = CONTEXT_CHARS) -> s
 
 def parse_judgement(text: str, places: int) -> list[dict] | None:
     """The judge's places, or None when the reply is not a judgement for every place."""
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        return None
-    try:
-        data = json.loads(m.group())
-    except json.JSONDecodeError:
-        return None
+    data = decode_braced(text)
     rows = data.get("places") if isinstance(data, dict) else None
     if not isinstance(rows, list) or len(rows) != places:
         return None

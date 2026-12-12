@@ -19,6 +19,10 @@ from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
 
+#: The mission's environment config (validation commands per language,
+#: interactive_prompt), workspace-relative: read and written through effects.
+ENV_CONFIG_PATH = ".agent/env.json"
+
 
 # ── Repair test loop (Phase B.5) ──────────────────────────────────────
 # For a repair-profile brownfield goal, the repo's OWN failing tests are the
@@ -302,7 +306,7 @@ async def _load_env_config(effects) -> dict:
     if effects is None:
         return {}
     try:
-        fc = await effects.read_file(".agent/env.json")
+        fc = await effects.read_file(ENV_CONFIG_PATH)
     except Exception:  # noqa: BLE001 - missing/unreadable env config → no config
         return {}
     if not getattr(fc, "exists", False):
@@ -1063,7 +1067,7 @@ async def action_persist_validation_env(step_input: StepInput) -> StepOutput:
         existing = {}
     existing.update(env_config)
 
-    write = await effects.write_file(".agent/env.json", json.dumps(existing, indent=2))
+    write = await effects.write_file(ENV_CONFIG_PATH, json.dumps(existing, indent=2))
     if not getattr(write, "success", False):
         err = getattr(write, "error", "") or "unknown"
         logger.error("Failed to write .agent/env.json: %s", err)
@@ -1813,7 +1817,7 @@ async def action_parse_inference_json(step_input: StepInput) -> StepOutput:
 # Error patterns that indicate failure even when exit code is 0 — consolidated
 # into the shared liveness predicate (oracle_actions) so this deterministic eval
 # and the oracle rungs scan for the SAME error-strings (was a duplicated list).
-from agent.actions.oracle_actions import _FAILURE_PATTERNS  # noqa: E402
+from agent.actions.oracle_actions import liveness_scan  # noqa: E402
 
 
 async def action_evaluate_deterministic_result(step_input: StepInput) -> StepOutput:
@@ -1832,10 +1836,7 @@ async def action_evaluate_deterministic_result(step_input: StepInput) -> StepOut
     all_passed = step_input.context.get("all_passed", False)
 
     # Scan for error patterns in output
-    found_errors = []
-    for pattern in _FAILURE_PATTERNS:
-        if pattern in terminal_output:
-            found_errors.append(pattern.rstrip(":"))
+    found_errors = liveness_scan(terminal_output)
     # Pytest error idioms — NOT Python tracebacks, so the shared pattern list
     # misses them: a fixture/setup error run ("fixture 'mocker' not found",
     # the ==== ERRORS ==== bar, collection errors) was graded goal_met when

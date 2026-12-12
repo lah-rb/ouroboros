@@ -35,7 +35,6 @@ named by a ref; a section whose content is empty is omitted unless it is
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -74,10 +73,6 @@ _BANNERS: dict[str, str] = {
 # The code-envelope example block's language↔extension↔fence hints now live in
 # the canonical agent/languages.py registry (languages.ext_for_name /
 # fence_for_ext), keyed there as a name→ext map + an ext→fence map.
-
-# Namespace reference pattern — loader.REF_PATTERN without `loop.` (turns
-# have no loop sections): {input.x}, {context.y}, {meta.z}.
-_REF_PATTERN = re.compile(r"\{((?:input|context|meta)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}")
 
 
 class TurnRenderer:
@@ -159,7 +154,7 @@ class TurnRenderer:
         elif section.template is not None:
             content = self._render_template_section(section, namespaces)
         elif section.literal is not None:
-            content = substitute(section.literal, namespaces, _REF_PATTERN)
+            content = substitute(section.literal, namespaces)
         else:
             raise TurnRenderError(
                 f"Content-bearing section {section.type!r} has no source "
@@ -170,7 +165,7 @@ class TurnRenderer:
             return None
 
         if section.title:
-            title = substitute(section.title, namespaces, _REF_PATTERN)
+            title = substitute(section.title, namespaces)
             return f"## {title}\n{content}"
         return content
 
@@ -258,7 +253,7 @@ class TurnRenderer:
     def _render_template(self, template_id: str, namespaces: dict[str, Any]) -> str:
         template = self._load_template(template_id)
         content = template.get("content", "")
-        return substitute(content, namespaces, _REF_PATTERN)
+        return substitute(content, namespaces)
 
     def _load_template(self, template_id: str) -> dict:
         """Load a turn-format template file. Cached after first load."""
@@ -532,8 +527,7 @@ class TurnRenderer:
         """Render the options section for menu_single and menu_compound.
 
         Resolves options via `turn.response.options_from` (projection or
-        context), `turn.response.options` (embedded), and/or
-        `turn.response.stock` (stock options merged in). Emits a
+        context) and/or `turn.response.options` (embedded). Emits a
         `## Options` heading followed by a bulleted list of
         `- **key** — description` entries. For menu_compound, each
         option's `arg` descriptor is shown inline so the model knows
@@ -542,8 +536,8 @@ class TurnRenderer:
         options = self.resolve_options(turn, namespaces)
         if not options:
             raise EmptyMenuError(
-                "Menu turn has no options — options_from yielded nothing, "
-                "response.options is empty, and no stock options declared. "
+                "Menu turn has no options — options_from yielded nothing "
+                "and response.options is empty. "
                 "An empty menu has no shape the model can choose from."
             )
 
@@ -572,23 +566,17 @@ class TurnRenderer:
 
         Each returned dict has at minimum a "key" and "description".
         menu_compound options also carry "arg": {"name", "description"}.
-        Order is preserved: primary options first, then stock options
-        (if any).
+        Order is preserved: sourced options first, then embedded ones.
         """
         response = turn.response  # MenuResponseContract
         resolved: list[dict[str, Any]] = []
 
         # Merge order: options_from (projection/context) first, then
-        # embedded `options` (flow-specific declarations), then stock.
-        # The three are ADDITIVE — not mutually exclusive. pick_action
-        # is the canonical three-way case: options_from yields its
-        # list from a projection or a context key,
-        # embedded `options` declares examine_another_file, stock
-        # carries __all_symbols__ and __conclude__. Before this fix
-        # the resolver used `if options_from else embedded`, silently
-        # dropping every embedded option whenever options_from was
-        # set — examine_another_file had been invisible on every
-        # pick_action render since the menu landed.
+        # embedded `options` (flow-specific declarations). The two are
+        # ADDITIVE — not mutually exclusive: a menu may list sourced
+        # options and add fixed ones (an `if options_from else embedded`
+        # once dropped every embedded option whenever options_from was
+        # set).
         source = getattr(response, "options_from", None)
         embedded = getattr(response, "options", None)
 
@@ -612,24 +600,6 @@ class TurnRenderer:
                     }
                 resolved.append(entry)
                 seen_so_far.add(key)
-
-        # Stock options always merge in at the end. Deduplicate by key
-        # in case a stock option was also listed in embedded/projection.
-        seen = {o["key"] for o in resolved}
-        for stock_opt in getattr(response, "stock", []) or []:
-            if stock_opt.key in seen:
-                continue
-            entry = {
-                "key": stock_opt.key,
-                "description": stock_opt.description,
-            }
-            if stock_opt.arg is not None:
-                entry["arg"] = {
-                    "name": stock_opt.arg.name,
-                    "description": stock_opt.arg.description,
-                }
-            resolved.append(entry)
-            seen.add(stock_opt.key)
 
         return resolved
 
@@ -683,7 +653,7 @@ class TurnRenderer:
 
         Accepted input shapes:
           - List of dicts with "id"/"key" + "description" (primary Pattern C shape)
-          - List of dicts with "key" + "description" (embedded/stock shape)
+          - List of dicts with "key" + "description" (embedded shape)
           - Dict of key → {description, ...} (map shape)
         """
         out: list[dict[str, Any]] = []
@@ -691,7 +661,7 @@ class TurnRenderer:
             for item in raw:
                 if not isinstance(item, dict):
                     continue
-                # Pattern C projections use "id"; embedded/stock use "key".
+                # Pattern C projections use "id"; embedded options use "key".
                 key = item.get("key") or item.get("id")
                 if not key:
                     continue
@@ -748,9 +718,9 @@ class TurnRenderer:
         because the schema's __run_command__ option declares arg.name =
         "command", not "argument".
 
-        Fix: consult the full resolved options list (flow-specific +
-        stock), which `resolve_options` already merges consistently
-        with what the model sees in the Options section.
+        Fix: consult the full resolved options list, which
+        `resolve_options` already merges consistently with what the
+        model sees in the Options section.
         """
         shape = turn.response_shape
 
@@ -764,9 +734,9 @@ class TurnRenderer:
         # question 1. The old pre-Step-C menu prompt closed this loop
         # by appending `Valid IDs: _load_yaml, _parse_items, ...`
         # after the "Respond with" line — the same shape this code
-        # now restores, but driven off the resolved options so flow-
-        # specific + stock keys are always consistent with what the
-        # model saw in the Options section.
+        # now restores, but driven off the resolved options so the
+        # keys are always consistent with what the model saw in the
+        # Options section.
         try:
             resolved = self.resolve_options(turn, namespaces)
         except Exception:
@@ -781,11 +751,6 @@ class TurnRenderer:
                     if opt.arg is not None:
                         entry["arg"] = {"name": opt.arg.name}
                     resolved.append(entry)
-            for stock_opt in getattr(turn.response, "stock", []) or []:
-                entry = {"key": stock_opt.key}
-                if stock_opt.arg is not None:
-                    entry["arg"] = {"name": stock_opt.arg.name}
-                resolved.append(entry)
 
         valid_keys = [opt["key"] for opt in resolved if opt.get("key")]
         valid_keys_line = (
@@ -802,8 +767,7 @@ class TurnRenderer:
 
         # menu_compound: include the arg in the example. Use the first
         # option with an arg — resolved from the same merged list the
-        # model sees, so stock-option args (like __run_command__'s
-        # "command") are discovered. If no option has an arg, the
+        # model sees, so every option's arg name is discovered. If no option has an arg, the
         # example has just the choice (same as menu_single, but the
         # shape is still declared compound).
         example_key = "option_key"

@@ -195,15 +195,22 @@ def test_figtext_sends_effort_zero_and_drops_it_for_an_old_server(monkeypatch):
     assert all("reasoning" not in r for r in sent)
 
 
-def test_the_ovis_reread_sends_effort_zero_and_drops_it_for_an_old_box(monkeypatch):
+def test_the_ovis_reread_sends_effort_zero(monkeypatch):
     from agent.actions import ocr_loop_actions as M
 
-    monkeypatch.setattr(M, "_NO_EFFORT_ENDPOINTS", set())
-    sent = _old_server(monkeypatch, M, text="page text")
+    sent: list[dict] = []
+
+    def fake_urlopen(req, timeout=0):
+        sent.append(dict(json.loads(req.data.decode())["variables"]["r"]))
+        return _Resp(
+            {"data": {"visionCompletion": {"text": "page text", "visionModel": "m"}}}
+        )
+
+    monkeypatch.setattr(M.urllib.request, "urlopen", fake_urlopen)
     monkeypatch.setattr(M, "MODEL", "m")
     for _ in range(2):
         assert M.read_page("http://box:8008/graphql", b"png") == "page text"
-    assert [r.get("effort") for r in sent] == [0, None, None]
+    assert [r.get("effort") for r in sent] == [0, 0]
     assert all("reasoning" not in r for r in sent)
 
 

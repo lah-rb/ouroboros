@@ -11,6 +11,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from typing import Any
 
+# Flow catalog sections: a flow's category is its context_tier.
+FLOW_CATEGORY_HEADINGS: tuple[tuple[str, str], ...] = (
+    ("Mission-Objective Flows", "mission_objective"),
+    ("Project-Goal Flows", "project_goal"),
+    ("Flow-Directive Flows", "flow_directive"),
+    ("Session-Task Flows", "session_task"),
+)
+
 # ── Leaf / Shared Types ───────────────────────────────────────────────
 
 
@@ -37,26 +45,11 @@ class RuleIR:
 
 
 @dataclass
-class OptionIR:
-    """A single option in an LLM menu resolver."""
-
-    description: str
-    target: str | None = None
-    terminal: bool = False
-
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-
-@dataclass
 class ResolverIR:
     """Resolver configuration for a step."""
 
-    type: str  # "rule" | "llm_menu" | "none"
+    type: str  # "rule" | "none"
     rules: list[RuleIR] | None = None
-    options: dict[str, OptionIR] | None = None
-    prompt: str | None = None
-    publish_selection: str | None = None  # Context key for LLM menu selection
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -115,7 +108,6 @@ class StepIR:
     )  # input.<name> refs in step-level params
     config: ConfigIR | None = None
     resolver: ResolverIR = field(default_factory=lambda: ResolverIR(type="none"))
-    effects: list[str] = field(default_factory=list)  # Declared effects
     is_terminal: bool = False
     terminal_status: str | None = None
     is_entry: bool = False
@@ -174,7 +166,6 @@ class FlowStatsIR:
     step_count: int = 0
     inference_step_count: int = 0
     rule_resolver_count: int = 0
-    llm_menu_resolver_count: int = 0
     estimated_inference_calls: str = "0"  # Range string like "2-4"
 
     def to_dict(self) -> dict:
@@ -188,7 +179,7 @@ class FlowIR:
     name: str
     version: int
     description: str
-    category: str  # "task" | "shared" | "control" | "test"
+    category: str  # the flow's context_tier (FLOW_CATEGORY_HEADINGS)
     source_file: str  # Relative path to CUE source file
     inputs: list[InputIR] = field(default_factory=list)
     terminal_statuses: list[str] = field(default_factory=list)
@@ -206,11 +197,6 @@ class FlowIR:
     returns: dict[str, Any] = field(
         default_factory=dict
     )  # Structured return declarations
-    state_reads: list[str] = field(default_factory=list)  # Persistence paths loaded
-
-    # Persona
-    flow_persona: str = ""  # This flow's role description
-    known_personas: list[str] = field(default_factory=list)  # Peer flow names
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -338,6 +324,17 @@ class BlueprintIR:
     def to_dict(self) -> dict:
         """Serialize the entire IR to a dictionary (JSON-compatible)."""
         return asdict(self)
+
+    def tail_calls_into(self, flow: str) -> list[FlowEdgeIR]:
+        """The tail-call edges that end in ``flow``, by source flow."""
+        return sorted(
+            (
+                e
+                for e in self.dependency_graph.flow_edges
+                if e.target == flow and e.edge_type == "tail_call"
+            ),
+            key=lambda e: e.source,
+        )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "BlueprintIR":

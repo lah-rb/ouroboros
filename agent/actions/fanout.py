@@ -16,9 +16,8 @@ reusable, domain-free pieces of that pattern:
     (read by dev/plot_swarm_perf.py; tracking failures are never fatal).
 
 Per-domain concerns (prompt building, output validation, retry policy) stay
-with the caller. contract_swarm keeps its own inline copy of this logic (it
-predates the module and is under live measurement); new fan-outs build on
-this one, and the migration is a mechanical follow-up.
+with the caller; the swarm bursts (contract_swarm_actions) and deep_research
+build on these.
 """
 
 from __future__ import annotations

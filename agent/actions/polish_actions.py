@@ -96,6 +96,20 @@ async def action_split_consumer_brief(step_input: StepInput) -> StepOutput:
 # ── questionnaire queue ───────────────────────────────────────────────
 
 
+def _fenced_json(text: str) -> str:
+    """The first fenced part of `text` that starts like JSON (``[`` or ``{``,
+    after an optional ``json`` tag), or `text` itself. Not parse_llm_json:
+    that keeps only the first dict of a list of dicts."""
+    if "```" in text:
+        for part in text.split("```"):
+            candidate = part.strip()
+            if candidate.startswith("json"):
+                candidate = candidate[4:].strip()
+            if candidate.startswith(("[", "{")):
+                return candidate
+    return text
+
+
 def _questions(raw: Any) -> list[str]:
     """Questions out of whatever the authoring step produced.
 
@@ -108,18 +122,8 @@ def _questions(raw: Any) -> list[str]:
     text = str(raw or "").strip()
     if not text:
         return []
-    fenced = text
-    if "```" in fenced:
-        parts = fenced.split("```")
-        for part in parts:
-            candidate = part.strip()
-            if candidate.startswith("json"):
-                candidate = candidate[4:].strip()
-            if candidate.startswith(("[", "{")):
-                fenced = candidate
-                break
     try:
-        parsed = json.loads(fenced)
+        parsed = json.loads(_fenced_json(text))
         if isinstance(parsed, dict):
             parsed = parsed.get("questions", [])
         if isinstance(parsed, list):
@@ -192,16 +196,8 @@ def _findings(raw: Any) -> list[dict]:
     text = str(raw or "").strip()
     if not text:
         return []
-    if "```" in text:
-        for part in text.split("```"):
-            candidate = part.strip()
-            if candidate.startswith("json"):
-                candidate = candidate[4:].strip()
-            if candidate.startswith(("[", "{")):
-                text = candidate
-                break
     try:
-        parsed = json.loads(text)
+        parsed = json.loads(_fenced_json(text))
     except (json.JSONDecodeError, TypeError):
         return []
     if isinstance(parsed, dict):

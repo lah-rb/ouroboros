@@ -34,12 +34,11 @@ from typing import Any
 
 from agent import ocr_loops as O
 from agent.actions import ocr_loop_actions as M
+from agent.actions.drain_lane import workspace_root
+from agent.llm_json import decode_braced
+from agent.databank import append_extraction_records, md_en_rel, source_md_rel
 
 RESULTS = "results.jsonl"
-
-
-def _root(effects: Any) -> Path:
-    return Path(getattr(effects, "working_directory", "") or ".")
 
 
 def _log(path: Path, rows: list[dict]) -> None:
@@ -166,16 +165,9 @@ def _restore_brief(
 
 
 def _parse_restoration(text: str, n: int) -> list[dict] | None:
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        return None
-    for cand in (m.group(), re.sub(r'\]\s*\}\s*\]\s*,\s*"', '], "', m.group())):
-        try:
-            rows = json.JSONDecoder(strict=False).decode(cand).get("places")
-            return rows if isinstance(rows, list) and len(rows) == n else None
-        except (json.JSONDecodeError, AttributeError):
-            continue
-    return None
+    d = decode_braced(text, strict=False, repairs=((r'\]\s*\}\s*\]\s*,\s*"', '], "'),))
+    rows = d.get("places") if isinstance(d, dict) else None
+    return rows if isinstance(rows, list) and len(rows) == n else None
 
 
 async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
@@ -184,14 +176,11 @@ async def restore_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
     import pymupdf
 
     from agent.actions.cloud_escalation import escalate_agent, reader_cli
-    from agent.actions.scholarly_actions import append_extraction_records
 
-    root = _root(effects)
+    root = workspace_root(effects)
     log = root / RESTORE_DIR / RESULTS
     st = dict(rec.get("ocr_loops") or {})
-    md = (root / (rec.get("md_path") or f"databank/markdown/{key}.md")).read_text(
-        encoding="utf-8"
-    )
+    md = (root / source_md_rel(rec, key)).read_text(encoding="utf-8")
     pages, marked = md.split(O.PAGE_SEP), O.marker_pages(md)
     pdf = M.pdf_file(root, key, rec)
     if not pdf:
@@ -437,20 +426,14 @@ def _arbiter_places_md(places: list[dict]) -> str:
 
 
 def _parse_arbitration(text: str, n: int) -> list[dict] | None:
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        return None
     # strict=False: an edit's "old"/"new" may carry a literal newline or tab. A long edit list was twice
     # closed with the place object still open ('"edits": [...]}], "fixable": ...'): that one slip is
     # repaired, nothing else.
-    raw = m.group()
-    d = None
-    for cand in (raw, re.sub(r'\]\s*\}\s*\]\s*,\s*"fixable"', '], "fixable"', raw)):
-        try:
-            d = json.JSONDecoder(strict=False).decode(cand)
-            break
-        except json.JSONDecodeError:
-            continue
+    d = decode_braced(
+        text,
+        strict=False,
+        repairs=((r'\]\s*\}\s*\]\s*,\s*"fixable"', '], "fixable"'),),
+    )
     rows = (d or {}).get("places")
     if not isinstance(rows, list) or len(rows) != n:
         return None
@@ -488,13 +471,10 @@ async def arbitrate_one(effects: Any, key: str, rec: dict, apply: bool) -> dict:
     """Opus arbitrates one quarantined document's rejected places; booked on --apply. Returns the outcome
     row, its per-place rows under "rows" ({"skip": why} when nothing was arbitrated)."""
     from agent.actions.cloud_escalation import escalate_agent, reader_cli
-    from agent.actions.scholarly_actions import append_extraction_records
 
-    root = _root(effects)
+    root = workspace_root(effects)
     st = rec.get("ocr_loops") or {}
-    md = (root / (rec.get("md_path") or f"databank/markdown/{key}.md")).read_text(
-        encoding="utf-8"
-    )
+    md = (root / source_md_rel(rec, key)).read_text(encoding="utf-8")
     pages, marked = md.split(O.PAGE_SEP), O.marker_pages(md)
     judged = root / M.STAGE_DIR / key[:120]
     reads = {
@@ -659,11 +639,7 @@ Answer with ONLY this JSON:
 
 
 def _parse_denial_check(text: str) -> dict | None:
-    m = re.search(r"\{.*\}", text or "", re.S)
-    try:
-        d = json.JSONDecoder(strict=False).decode(m.group()) if m else None
-    except json.JSONDecodeError:
-        return None
+    d = decode_braced(text, strict=False)
     return (
         d
         if isinstance(d, dict) and d.get("verdict") in ("strong", "weak", "unclear")
@@ -685,15 +661,12 @@ async def denial_check_one(
     otherwise it stays quarantined; the check is kept either way. Returns the row ({"skip": why} when
     there is no verdict; "limited" when the reader hit a provider limit)."""
     from agent.actions.cloud_escalation import escalate_agent, reader_cli
-    from agent.actions.scholarly_actions import append_extraction_records
 
-    root = _root(effects)
+    root = workspace_root(effects)
     st = dict(rec.get("ocr_loops") or {})
-    en = root / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
+    en = root / str(rec.get("md_en_path") or md_en_rel(key))
     src = (
-        en
-        if rec.get("translated") and en.is_file()
-        else root / (rec.get("md_path") or f"databank/markdown/{key}.md")
+        en if rec.get("translated") and en.is_file() else root / source_md_rel(rec, key)
     )
     md = src.read_text(encoding="utf-8", errors="replace")
     stage = root / DENIAL_DIR / key[:120]

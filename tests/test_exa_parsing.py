@@ -16,7 +16,7 @@ preserving the legacy shape fallbacks.
 
 from __future__ import annotations
 
-from agent.actions.refinement_actions import _extract_exa_hits
+from agent.actions.web_search import extract_exa_hits
 
 # ── Exa's actual current format: text-envelope with --- separators ──
 
@@ -46,7 +46,7 @@ def test_exa_text_envelope_with_multiple_hits():
             "Second article body"
         )
     }
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 2, f"expected 2 hits, got {len(hits)}"
     assert hits[0]["title"] == "First Article"
     assert hits[0]["url"] == "https://example.com/first"
@@ -69,7 +69,7 @@ def test_exa_text_envelope_single_hit_no_separator():
             "Just one body"
         )
     }
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 1
     assert hits[0]["title"] == "Only Result"
     assert hits[0]["content"] == "Just one body"
@@ -101,7 +101,7 @@ def test_exa_text_envelope_preserves_content_whitespace():
             "short"
         )
     }
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 2
     assert "Paragraph 1." in hits[0]["content"]
     assert "Paragraph 2" in hits[0]["content"]
@@ -120,7 +120,7 @@ def test_exa_structured_results_list():
             {"url": "u2", "title": "t2", "content": "content2"},
         ]
     }
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 2
     assert hits[0]["content"] == "content1"
     assert hits[1]["content"] == "content2"
@@ -141,7 +141,7 @@ def test_exa_mcp_content_blocks_with_json():
             }
         ]
     }
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 1
     assert hits[0]["title"] == "t"
     assert hits[0]["content"] == "body"
@@ -153,7 +153,7 @@ def test_exa_bare_list():
         {"url": "u1", "title": "t1", "content": "c1"},
         {"url": "u2", "title": "t2", "content": "c2"},
     ]
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 2
 
 
@@ -162,12 +162,12 @@ def test_exa_bare_list():
 
 def test_exa_empty_response_shapes():
     """Empty/null inputs return [] without raising."""
-    assert _extract_exa_hits(None) == []
-    assert _extract_exa_hits({}) == []
-    assert _extract_exa_hits({"content": ""}) == []
-    assert _extract_exa_hits({"results": []}) == []
-    assert _extract_exa_hits([]) == []
-    assert _extract_exa_hits("just a string") == []
+    assert extract_exa_hits(None) == []
+    assert extract_exa_hits({}) == []
+    assert extract_exa_hits({"content": ""}) == []
+    assert extract_exa_hits({"results": []}) == []
+    assert extract_exa_hits([]) == []
+    assert extract_exa_hits("just a string") == []
 
 
 def test_exa_text_envelope_with_empty_block():
@@ -178,6 +178,6 @@ def test_exa_text_envelope_with_empty_block():
             "---\n\n" "Title: Real Hit\n" "URL: u\n" "Highlights:\n" "body\n" "\n---\n"
         )
     }
-    hits = _extract_exa_hits(payload)
+    hits = extract_exa_hits(payload)
     assert len(hits) == 1
     assert hits[0]["title"] == "Real Hit"
