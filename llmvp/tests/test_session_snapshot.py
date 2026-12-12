@@ -42,7 +42,6 @@ def _make_backend(snapshot_max=2, flow_band=False) -> LlamaCppBackend:
     backend = LlamaCppBackend(config)
     backend._resident_active = True
     backend._resident_static_len = 3
-    backend._resident_static_tokens = [11, 12, 13]
     return backend
 
 

@@ -26,9 +26,9 @@ def test_the_context_takes_the_files_attention():
     drafter's model load itself."""
     from inference.speculative_dflash import DFlashDrafter
 
-    src = inspect.getsource(DFlashDrafter._create_ctx_ouro)
+    src = inspect.getsource(DFlashDrafter.create_ctx)
     assert "set_causal_attn(False)" not in src
-    assert 'set_causal_attn(bool(getattr(self, "causal"' in src
+    assert "set_causal_attn(self.causal)" in src
     init = inspect.getsource(DFlashDrafter.__init__)
     assert "dflash.attention.causal" in init
     load = init.index("self.model = CompatModel(")

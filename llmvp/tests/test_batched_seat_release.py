@@ -36,7 +36,6 @@ def _backend() -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
-            scale_wait_timeout=0.5,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -115,7 +114,6 @@ def _wire(be, engine, n_seats=1):
     be._engine = engine
     be._engine_seats = seats
     be._pool_queue = asyncio.Queue(maxsize=max(n_seats, 2))
-    be._persona_queues = {"default": be._pool_queue}
     for seat in seats:
         be._pool_queue.put_nowait(seat)
     return seats
@@ -606,6 +604,35 @@ def test_health_reports_seat_integrity_counters():
         assert info["stale_seat_releases"] == 3
 
     asyncio.run(scenario())
+
+
+def test_health_reports_a_parked_engine_as_an_error():
+    """A fatal latch on the engine flips the overall status whether or not a
+    batched vision request has run in this process."""
+    be = _backend()
+
+    class ParkedEngine(FakeEngine):
+        def health(self):
+            return {"decode_mode": "batched", "engine_fatal": "rebuild failed"}
+
+    async def scenario():
+        _wire(be, ParkedEngine())
+        be._ready_event.set()
+        assert getattr(be, "_vision_batched_stats", None) is None
+        assert be.get_health_status()["status"] == "error"
+
+    asyncio.run(scenario())
+
+
+def test_health_with_vision_stats_and_no_engine_does_not_raise():
+    """After shutdown the engine is gone while the vision stats stay."""
+    be = _backend()
+    be._ready_event.set()
+    be._engine = None
+    be._vision_batched_stats = {"requests": 2}
+    info = be.get_health_status()
+    assert info["vision_batched"] == {"requests": 2}
+    assert info["status"] == "ok"
 
 
 # ── 2026-12-04: the reaper's strike two during a release in flight ────

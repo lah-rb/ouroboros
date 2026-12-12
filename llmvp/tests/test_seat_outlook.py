@@ -33,7 +33,6 @@ def _backend(seats=2) -> LlamaCppBackend:
     )
     be = LlamaCppBackend(config)
     be._pool_queue = asyncio.Queue()
-    be._persona_queues = {"default": be._pool_queue}
     be._ready_event.set()
     return be
 

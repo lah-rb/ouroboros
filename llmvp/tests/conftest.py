@@ -173,7 +173,7 @@ class FakeGenLlama:
         self._persona = "default"
         self._piece = piece
         self.eval_calls: list[list[int]] = []
-        self.generate_kwargs: dict = {}
+        self.generate_params = None
 
     def eval(self, toks) -> None:
         toks = [int(t) for t in toks]
@@ -181,8 +181,8 @@ class FakeGenLlama:
         self.input_ids[self.n_tokens : self.n_tokens + len(toks)] = toks
         self.n_tokens += len(toks)
 
-    def generate(self, tokens, **kwargs):
-        self.generate_kwargs = dict(kwargs)
+    def generate(self, tokens, params):
+        self.generate_params = params
         self.eval(tokens)
         for t in self.script:
             yield t
@@ -192,106 +192,6 @@ class FakeGenLlama:
         return self._piece * len(list(tokens))
 
     def reset(self) -> None:
-        self.n_tokens = 0
-
-
-class HybridCtx:
-    """A hybrid (attention + recurrent) memory with llama.cpp's semantics.
-
-    ``cells`` is the attention/indexer cache — one entry per position, tail
-    removable. ``recr`` is what the recurrent state has absorbed: it cannot be
-    partially erased, so ``memory_seq_rm(0, p, -1)`` with ``0 < p <= last
-    absorbed position`` returns False and changes nothing (llama-memory-
-    recurrent.cpp seq_rm with n_rs_seq == 0). PARTIAL_ONLY state I/O moves ONLY
-    the recurrent part; restoring it rewinds ``recr`` to the saved prefix,
-    after which the tail rm succeeds. A failed write drops the seq entirely —
-    hybrid-idx's state_drop. Registered checkpoint caches are invalidated the
-    way the binding's LlamaContext wrapper invalidates them.
-    """
-
-    def __init__(self, state_size: int = 64, recurrent: bool = True) -> None:
-        self.recurrent = recurrent  # False: an attention-only memory
-        self.cells: list[int] = []
-        self.recr: list[int] = []
-        self.ops: list[tuple] = []
-        self.state_size = state_size
-        self.short_read = False
-        self.short_write = False
-        self.caches: list = []
-        self._snapshots: dict[int, list[int]] = {}
-
-    # the model side
-    def absorb(self, toks) -> None:
-        self.cells += list(toks)
-        if self.recurrent:
-            self.recr += list(toks)
-
-    def _invalidate(self, seq_id=-1, suffix_start=None, keep_seq_id=None):
-        for c in list(self.caches):
-            c._invalidate_memory(seq_id, suffix_start, keep_seq_id)
-
-    # the binding's LlamaContext surface
-    def _register_checkpoint_cache(self, cache) -> None:
-        self.caches.append(cache)
-
-    def memory_clear(self, data: bool) -> None:
-        self.ops.append(("clear",))
-        self._invalidate()
-        self.cells, self.recr = [], []
-
-    def memory_seq_rm(self, seq, p0, p1) -> bool:
-        self.ops.append(("rm", seq, p0, p1))
-        assert p1 == -1, "the fake models tail removal only"
-        last = len(self.recr) - 1
-        if 0 < p0 <= last:
-            return False  # the recurrent half cannot un-mix a tail
-        self.cells = self.cells[:p0]
-        if p0 <= last:
-            self.recr = []
-        self._invalidate(seq, suffix_start=p0)
-        return True
-
-    def memory_seq_pos_max(self, seq) -> int:
-        if not self.recurrent:
-            return len(self.cells) - 1
-        return min(len(self.cells), len(self.recr)) - 1
-
-    def get_state_seq_size_ext(self, seq, flags) -> int:
-        self.ops.append(("size",))
-        return self.state_size
-
-    def get_state_seq_data_ext(self, buf, size, seq, flags) -> int:
-        self.ops.append(("get",))
-        n = len(self.recr)
-        self._snapshots[n] = list(self.recr)
-        buf[:8] = list(n.to_bytes(8, "little"))
-        return size - 1 if self.short_read else size
-
-    def set_state_seq_data_ext(self, buf, size, seq, flags) -> int:
-        self.ops.append(("set",))
-        self._invalidate(seq)
-        if self.short_write:
-            self.cells, self.recr = [], []  # state_drop
-            return 0
-        n = int.from_bytes(bytes(buf[:8]), "little")
-        self.recr = list(self._snapshots[n])
-        return size
-
-
-class HybridLlama(FakeGenLlama):
-    """FakeGenLlama over a HybridCtx: every eval is absorbed by the memory."""
-
-    def __init__(self, script, **kw) -> None:
-        super().__init__(script, **kw)
-        self._ctx = HybridCtx()
-        self._ctx.absorb(list(self.input_ids[: self.n_tokens]))
-
-    def eval(self, toks) -> None:
-        super().eval(toks)
-        self._ctx.absorb([int(t) for t in toks])
-
-    def reset(self) -> None:
-        self._ctx.memory_clear(True)
         self.n_tokens = 0
 
 
@@ -479,7 +379,7 @@ def ouro_test_binding(request, monkeypatch):
         yield None
         return
     binding = OuroTestBinding()
-    monkeypatch.setattr(llama_compat, "_kind", llama_compat.OURO)
+    monkeypatch.setattr(llama_compat, "_bundle_fixed", True)
     monkeypatch.setattr(llama_compat, "_bundle", None)
     monkeypatch.setattr(llama_compat, "_configured", lambda: None)
     monkeypatch.setattr(llama_compat, "ouro_module", lambda: binding.module)

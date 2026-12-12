@@ -41,7 +41,6 @@ def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            scale_wait_timeout=0.5,
         ),
         app=SimpleNamespace(backend_timeout=0.5),
         model=SimpleNamespace(
@@ -64,7 +63,7 @@ def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
     backend._close_shared_context = lambda inst: setattr(inst, "closed", True)
     # The pool builds under generation_guard, which waits on the readiness
     # gate a real initialize() sets. A stub never runs initialize, so without
-    # this every build times out on scale_wait_timeout rather than testing
+    # this every build times out on the readiness wait rather than testing
     # anything about the pool.
     backend._ready_event.set()
     backend.made = made
@@ -78,7 +77,7 @@ def test_pool_defaults_to_one_context():
     b = make_backend(pool_size=1)
     asyncio.run(b._build_vision_pool())
     assert len(b.made) == 1
-    assert b._vision_instance is b.made[0]
+    assert b._vision_instances == b.made
 
 
 def test_pool_builds_requested_width():
@@ -220,13 +219,6 @@ def test_shutdown_closes_every_context_not_just_the_first():
         b._close_shared_context(vinst)
     b._vision_instances = []
     b._vision_pool = None
-    b._vision_instance = None
 
     assert all(i.closed for i in b.made)
     assert all(i.chat_handler is None for i in b.made)
-
-
-def test_get_vision_instance_still_works_for_legacy_callers():
-    b = make_backend(pool_size=2)
-    inst = asyncio.run(b.get_vision_instance())
-    assert inst is b.made[0]

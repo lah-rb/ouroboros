@@ -79,11 +79,12 @@ def test_context_guard_leaves_no_stale_stash(eog):
     assert inst._last_end_reason == ""
 
 
-def test_no_fork_only_keyword_reaches_the_binding():
+def test_no_fork_only_keyword_reaches_the_binding(monkeypatch):
     """The fork's hybrid checkpoint FIFO was built OFF here (ctx_checkpoints=0)
     until the fork left on 2026-12-11; the keyword went with it, and ouro's
     compat Llama now refuses any keyword it does not take (TypeError), so every
     one the backend passes must be one it accepts."""
+    from inference import llama_compat
     from ouro_llama.compat import OuroLlama
 
     backend = make_generate_backend()
@@ -93,7 +94,7 @@ def test_no_fork_only_keyword_reaches_the_binding():
         def __init__(self, **kwargs):
             seen.update(kwargs)
 
-    backend._get_llama_class = lambda: RecordingLlama
+    monkeypatch.setattr(llama_compat, "llama_class", lambda: RecordingLlama)
     backend._create_primary_instance()
     assert not {"ctx_checkpoints", "draft_model", "logits_all"} & set(seen)
     assert set(seen) - {"model_path"} <= OuroLlama._ACCEPTED

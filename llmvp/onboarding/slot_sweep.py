@@ -34,7 +34,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LLMVP = HERE.parents[1] / "llmvp"
+if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
+    sys.path.insert(0, str(HERE.parent))
+from onboarding._gate import LLMVP, run_worker, vram  # noqa: E402
+
 # The warm-up and measured prompts read a fixed, long technical text: the first 16,000 characters of
 # dev/moe_stream/MIMO_1T_STREAMING.md as of a6ac187d (2026-12-09), FROZEN into assets/ on 2026-12-10. A FROZEN
 # INPUT: it was read live from the write-up until then, so every edit to that record changed what the sweep
@@ -45,19 +48,6 @@ Q_MEASURE = (
     "Write a detailed, multi-section technical tutorial (at least 1,500 words) that teaches an engineer how to "
     "reproduce the setup described in the document above, step by step, with the reasoning behind each choice."
 )
-
-
-def vram() -> list[int]:
-    try:
-        q = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        ).stdout
-        return [int(x) for x in q.split()]
-    except Exception:  # noqa: BLE001
-        return []
 
 
 def sample_cards(pid: int) -> dict:
@@ -297,14 +287,11 @@ def main() -> None:
     # A worker that dies before writing leaves the PREVIOUS run's record in place, and this would print it as
     # the new result (2026-12-07: a config validation error read as the earlier boot error, twice).
     rec.unlink(missing_ok=True)
-    with open(out / f"{tag}.log", "w") as log:
-        r = subprocess.run(
-            cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(LLMVP)
-        )
+    rc = run_worker(cmd, out / f"{tag}.log", LLMVP, env)
     print(
         rec.read_text()
         if rec.exists()
-        else f"FAILED rc={r.returncode}; see {out / (tag + '.log')}"
+        else f"FAILED rc={rc}; see {out / (tag + '.log')}"
     )
 
 

@@ -151,14 +151,11 @@ def test_vision_instance_is_never_registered_as_a_pool_slot():
     for name in (
         "_create_vision_instance",
         "_create_vision_instance_ouro",
-        "get_vision_instance",
     ):
         src = inspect.getsource(getattr(mod.LlamaCppBackend, name))
         for forbidden in (
-            "_all_instances",
             "_pool_queue",
-            "_persona_queues",
-            "_idle_queue",
+            "_engine_seats",
         ):
             assert forbidden not in src, (
                 f"{name} touches {forbidden} — the vision instance must never "

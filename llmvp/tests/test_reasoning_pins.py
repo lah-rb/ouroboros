@@ -285,8 +285,6 @@ def _graft_instance(static=tuple(_G_STATIC)):
 
     inst = make_instance(n_tokens=len(static), n_ctx=128)
     inst.input_ids[: len(static)] = list(static)
-    inst._static_tokens = list(static)
-    inst._static_len = len(static)
     inst._persona = "default"
     inst.at_pin = {}
 

@@ -52,7 +52,6 @@ split, main gpu) -- a drafter on one plain GPU aborts in graph_reserve.
 from __future__ import annotations
 
 import logging
-import os
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -60,8 +59,8 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: ggml_type ids for the drafter's KV cache.
-CACHE_TYPES = {"f32": 0, "f16": 1, "q8_0": 8, "q4_0": 2, "bf16": 30}
+#: The drafter's KV cache types (the context takes the name).
+CACHE_TYPES = frozenset({"f32", "f16", "q8_0", "q4_0", "bf16"})
 
 #: Drafter failures tolerated before speculation is switched off for the process.
 MAX_FAILURES = 8
@@ -221,10 +220,6 @@ class DFlashDrafter:
         self.n_embd_tgt = int(primary._model.n_embd())
         self.n_embd_dec = int(self.model.n_embd())
         self.n_embd_enc = len(self.layers) * self.n_embd_tgt
-        # every ouro bundle is past b11058 (fused injection); the override still forces either path
-        self.fused_inject = os.environ.get("LLMVP_DFLASH_FUSED") != "0"
-        if not self.fused_inject:
-            raise RuntimeError("DFlash on ouro_llama supports the fused injection only")
         self.mask = int(self.model.special("mask"))
         self.n_vocab = int(self.model.n_vocab)
         meta_all = self.model.metadata()
@@ -253,10 +248,7 @@ class DFlashDrafter:
                     "the shim predates DFlash2); rebuild the bundle "
                     "(llmvp.py --build-bundle) or name a newer one"
                 )
-        try:
-            self.n_swa = max(0, int(self.model.int("n_swa")))
-        except Exception:  # noqa: BLE001 -- unaskable: no window, nothing trimmed
-            self.n_swa = 0
+        self.n_swa = self.model.n_swa()  # 0 when unaskable: nothing trimmed
         # DFlash denoises [id_last, mask * (block-1)] in place: at most block-1.
         self.n_max = max(1, min(int(n_max), block - 1))
         self.causal = drafter_attends_causally(causal_meta)
@@ -306,12 +298,8 @@ class DFlashDrafter:
     # ── context lifecycle ─────────────────────────────────────────
 
     def create_ctx(self, target_ctx: Any) -> None:
-        """Build the drafter context linked to ``target_ctx`` and attach."""
-        self._create_ctx_ouro(target_ctx)
-        return
-
-    def _create_ctx_ouro(self, target_ctx: Any) -> None:
-        """create_ctx on ouro_llama: the same drafter context, from the target's options."""
+        """Build the drafter context linked to ``target_ctx`` (from the target's
+        options) and attach."""
         from ouro_llama.compat import CompatBatch, CompatContext
 
         co = dict(self.primary.context_params.options)
@@ -323,7 +311,7 @@ class DFlashDrafter:
         co["swa_full"] = DRAFT_SWA_FULL
         self.ctx = CompatContext(self.model, co, other=target_ctx)
         self.ctx.set_embeddings_nextn(True, True)
-        self.ctx.set_causal_attn(bool(getattr(self, "causal", False)))
+        self.ctx.set_causal_attn(self.causal)
         for lid in self.layers:
             target_ctx.set_embeddings_layer_inp(lid, True)
         self.n_batch = int(co["n_batch"])
@@ -467,7 +455,7 @@ class DFlashDrafter:
         No drafter layer attends behind its window, so nothing it reads is
         lost; a drafter with a layer that did would only draft worse (the
         target verifies every draft)."""
-        keep = int(getattr(self, "n_swa", 0) or 0)
+        keep = int(self.n_swa)
         if keep <= 0 or self.ctx is None:
             return
         keep += TRIM_MARGIN
@@ -478,8 +466,8 @@ class DFlashDrafter:
                 continue
             cut = end + 1 - keep
             self.ctx.memory_seq_rm(seq, 0, cut)
-            first = not getattr(self, "h_trimmed", 0)
-            self.h_trimmed = getattr(self, "h_trimmed", 0) + cut - start
+            first = not self.h_trimmed
+            self.h_trimmed += cut - start
             if first:
                 logger.info(
                     "DFlash: the drafter keeps %d positions of a seq, its window "
@@ -511,45 +499,8 @@ class DFlashDrafter:
         return ok
 
     def process(self, batch: Any) -> None:
-        """Inject the features of the target batch just decoded."""
-        self._process_ouro(batch)
-        return
-
-    def bridge(self, seq: int, start: int, end: int) -> None:
-        """Keep ``seq`` covered across positions [start, end) that the target
-        wrote where the decode hook cannot see: mtmd's atomic image decode
-        (mtmd_helper_decode_image_chunk, the path for M-RoPE and non-causal
-        models, Qwen 3.8 among them). Without this the drafter's KV stopped at
-        the image and every later row of the seq was refused, so a stream with
-        an image anywhere before it (a head image, an image in the question)
-        decoded plainly. The drafter gets one row per position the image took,
-        with no features (zeros in their place): it drafts the text that
-        follows from the text around the image. The target verifies every
-        draft, so this can only cost acceptance, never correctness. Only a seq
-        covered up to ``start`` is bridged."""
-        if not self.enabled or self.ctx is None or end <= start:
-            return
-        if self._pos_max(seq) != int(start) - 1:
-            return
-        rows = np.zeros((int(end) - int(start), self.n_embd_enc), dtype=np.float32)
-        try:
-            self._inject(
-                rows, list(range(int(start), int(end))), [[int(seq)]] * len(rows)
-            )
-            self.h_bridged_rows += len(rows)
-        except Exception as exc:  # noqa: BLE001 -- never the target's problem
-            self._fail(f"bridge: {exc}")
-
-    def _inject(
-        self, rows: Any, positions: Sequence[int], seqs: Sequence[Sequence[int]]
-    ) -> None:
-        """Encode target-feature ``rows`` (n_embd_enc wide) and write them into
-        the drafter's KV at ``positions`` / ``seqs``, n_ubatch at a time."""
-        self._inject_ouro(rows, positions, seqs)
-        return
-
-    def _process_ouro(self, batch: Any) -> None:
-        """process() on ouro_llama: the same rows, features and fused injection."""
+        """Inject the features of the target batch just decoded (the rows the
+        drafter covers; the rest are counted and skipped)."""
         pos_arr, nseq_arr, seq_arr = batch.rows()
         n = len(pos_arr)
         if n <= 0:
@@ -587,13 +538,38 @@ class DFlashDrafter:
         rows = np.ascontiguousarray(rows)
         self._inject(rows, [int(pos_arr[i]) for i in keep], [row_seqs[i] for i in keep])
 
-    def _inject_ouro(
+    def bridge(self, seq: int, start: int, end: int) -> None:
+        """Keep ``seq`` covered across positions [start, end) that the target
+        wrote where the decode hook cannot see: mtmd's atomic image decode
+        (mtmd_helper_decode_image_chunk, the path for M-RoPE and non-causal
+        models, Qwen 3.8 among them). Without this the drafter's KV stopped at
+        the image and every later row of the seq was refused, so a stream with
+        an image anywhere before it (a head image, an image in the question)
+        decoded plainly. The drafter gets one row per position the image took,
+        with no features (zeros in their place): it drafts the text that
+        follows from the text around the image. The target verifies every
+        draft, so this can only cost acceptance, never correctness. Only a seq
+        covered up to ``start`` is bridged."""
+        if not self.enabled or self.ctx is None or end <= start:
+            return
+        if self._pos_max(seq) != int(start) - 1:
+            return
+        rows = np.zeros((int(end) - int(start), self.n_embd_enc), dtype=np.float32)
+        try:
+            self._inject(
+                rows, list(range(int(start), int(end))), [[int(seq)]] * len(rows)
+            )
+            self.h_bridged_rows += len(rows)
+        except Exception as exc:  # noqa: BLE001 -- never the target's problem
+            self._fail(f"bridge: {exc}")
+
+    def _inject(
         self, rows: Any, positions: Sequence[int], seqs: Sequence[Sequence[int]]
     ) -> None:
-        """_inject on ouro_llama, for process() and bridge() alike: always the
-        fused injection (__init__), so ``rows`` go into the batch as they are.
-        (bridge() reached the fork's loop on this binding until 2026-12-11, and
-        each image it bridged counted a drafter failure.)"""
+        """Write target-feature ``rows`` (n_embd_enc wide) into the drafter's KV
+        at ``positions`` / ``seqs``, n_ubatch at a time, as they are (the fused
+        injection: the drafter's own graph encodes them). For process() and
+        bridge() alike."""
         inj = self._b_inject
         for off in range(0, len(rows), self.n_ubatch):
             chunk = rows[off : off + self.n_ubatch]

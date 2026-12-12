@@ -89,7 +89,6 @@ def _backend(snapshots=2) -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            scale_wait_timeout=0.5,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
@@ -221,7 +220,6 @@ class TestRebuildCallsDemotion:
 class TestPurgeAndDemotion:
     def test_purge_frees_the_band_seq(self):
         b = _backend()
-        b._all_instances = []
         b.snapshot_working_seq(_seat(), "doc:a")
         snap_seq = b._batched_snap_seqs["doc:a"]
         assert b.purge_snapshot("doc:a") is True
@@ -243,7 +241,6 @@ class TestPurgeAndDemotion:
 
     def test_the_freed_seq_is_reusable(self):
         b = _backend(snapshots=1)
-        b._all_instances = []
         b.snapshot_working_seq(_seat(), "doc:a")
         b.purge_snapshot("doc:a")
         out = b.snapshot_working_seq(_seat(seq=2), "doc:b")

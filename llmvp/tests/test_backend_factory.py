@@ -81,14 +81,6 @@ async def test_initialize_refuses_after_a_failed_teardown():
         await factory.initialize_backend_async(make_config())
 
 
-def test_sync_initialize_refuses_after_a_failed_teardown():
-    """The sync wrapper is a separate entry point and needs the same guard —
-    a CLI bootstrap must not be the way a second pool gets allocated."""
-    factory._teardown_failed = True
-    with pytest.raises(RuntimeError, match="teardown previously FAILED"):
-        factory.initialize_backend(make_config())
-
-
 @pytest.mark.asyncio
 async def test_shutdown_is_a_noop_when_nothing_is_initialized():
     assert factory.get_backend() is None

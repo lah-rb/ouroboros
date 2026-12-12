@@ -150,9 +150,6 @@ class Mtmd:
     def use_non_causal(self, chunk: Chunk) -> bool:
         return bool(self.lib.ouro_mtmd_use_non_causal(self.h, chunk.h))
 
-    def support_vision(self) -> bool:
-        return bool(self.lib.ouro_mtmd_support_vision(self.h))
-
     def bitmap(self, data: bytes) -> Bitmap:
         buf = (c_uint8 * len(data)).from_buffer_copy(data)
         h = self.lib.ouro_mtmd_bitmap_from_buf(self.h, buf, len(data))

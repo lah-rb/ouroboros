@@ -57,6 +57,8 @@ class HeadEngine:
     and the tail it prefills) and ends the stream at once."""
 
     install_head_sync = BatchedEngine.install_head_sync
+    _install_head = BatchedEngine._install_head
+    _fork_head = BatchedEngine._fork_head
     splice_head_sync = BatchedEngine.splice_head_sync
     _seat_rm = BatchedEngine._seat_rm
     _fork_debt = BatchedEngine._fork_debt
@@ -119,7 +121,6 @@ def _backend(
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
-            scale_wait_timeout=0.5,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(

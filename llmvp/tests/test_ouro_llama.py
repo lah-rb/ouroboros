@@ -162,3 +162,76 @@ def test_bundle_contract_in_a_fresh_process():
     assert r.returncode == 0 and "CONTRACT OK" in r.stdout, (
         r.stdout[-2000:] + r.stderr[-4000:]
     )
+
+
+# ── the header and its Python restatement agree (no bundle needed) ─────────
+
+HEADER = LLMVP / "ouro_llama" / "shim" / "ouro_llama.h"
+
+#: ouro_llama.h functions no Python calls, deliberately left out of SIGNATURES
+#: (a bundle built with or without them loads alike); they leave the header at
+#: the next bundle build.
+UNBOUND = {
+    "ouro_backend_free",
+    "ouro_model_rope_freq_scale_train",
+    "ouro_model_meta_get",
+    "ouro_token_attr",
+    "ouro_token_score",
+    "ouro_batch_capacity",
+}
+
+
+def _header_defines() -> dict:
+    import re
+
+    out = {}
+    for name, value in re.findall(
+        r"^#define OURO_(\w+)\s+(.+?)\s*(?://.*)?$", HEADER.read_text(), re.M
+    ):
+        shift = re.fullmatch(r"\(1ull << (\d+)\)", value)
+        if shift:
+            out[name] = 1 << int(shift.group(1))
+        elif re.fullmatch(r"-?\d+", value):
+            out[name] = int(value)
+    return out
+
+
+def test_the_python_constants_match_the_header():
+    """ctypes restates the header by hand; only the ABI number is checked at
+    load, so a renumbered capability bit, error code or chunk type would
+    otherwise be read silently wrong."""
+    import ouro_llama
+    from ouro_llama import _lib, core, mtmd
+
+    h = _header_defines()
+    assert h["ABI_VERSION"] == _lib.ABI_VERSION
+    for key, bit in _lib.CAPS.items():
+        assert h[f"CAP_{key.upper()}"] == bit, key
+    assert {k for k in h if k.startswith("CAP_")} == {
+        f"CAP_{k.upper()}" for k in _lib.CAPS
+    }
+    for name in ("OK", "ERR_UNKNOWN_KEY", "ERR_UNSUPPORTED", "ERR_BAD_VALUE",
+                 "ERR_FULL", "ERR_ARG"):  # fmt: skip
+        assert h[name] == getattr(_lib, name), name
+    assert (h["PARAMS_MODEL"], h["PARAMS_CONTEXT"]) == (core.MODEL, core.CONTEXT)
+    assert h["PARAMS_MTMD"] == mtmd.MTMD
+    assert (h["CHUNK_TEXT"], h["CHUNK_IMAGE"], h["CHUNK_AUDIO"]) == (
+        mtmd.CHUNK_TEXT,
+        mtmd.CHUNK_IMAGE,
+        mtmd.CHUNK_AUDIO,
+    )
+    assert h["STATE_SEQ_PARTIAL"] == ouro_llama.STATE_SEQ_PARTIAL
+    assert h["STATE_SEQ_ON_DEVICE"] == ouro_llama.STATE_SEQ_ON_DEVICE
+
+
+def test_every_header_function_is_bound_or_known_unbound():
+    import re
+
+    from ouro_llama._lib import SIGNATURES
+
+    declared = set(
+        re.findall(r"^OURO_API\b[^;(]*?\b(ouro_\w+)\s*\(", HEADER.read_text(), re.M)
+    )
+    assert declared, "no OURO_API declarations read from the header"
+    assert set(SIGNATURES) <= declared, sorted(set(SIGNATURES) - declared)
+    assert declared - set(SIGNATURES) == UNBOUND

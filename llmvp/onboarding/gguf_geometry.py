@@ -147,6 +147,40 @@ def split_set(path: str) -> list[str]:
     return parts or [path]
 
 
+def kv_bytes_per_token(kv: dict) -> int:
+    """KV bytes one cell costs with every layer's cache at full size (swa_full),
+    by the load-time preflight's arithmetic (``LlamaCppBackend.kv_bytes_from_header``:
+    the sum over layers of kv_heads x (key_length + value_length) x 2 bytes).
+    value_length defaults to key_length, and both to embedding_length / head_count
+    when the header names no key_length. 0 when the header lacks the facts."""
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    arch = kv.get("general.architecture", "?")
+
+    def g(k, d=None):
+        return kv.get(f"{arch}.{k}", d)
+
+    layers = int(g("block_count") or 0)
+    n_head = g("attention.head_count")
+    n_kv_head = g("attention.head_count_kv", n_head)
+    key_len = g("attention.key_length")
+    value_len = g("attention.value_length") or key_len
+    if key_len is None:
+        embd = g("embedding_length")
+        if not (isinstance(n_head, int) and n_head and embd):
+            return 0
+        key_len = value_len = int(embd) // n_head
+    if isinstance(n_kv_head, list):
+        kvh = [int(h) for h in n_kv_head]
+    elif n_kv_head:
+        kvh = [int(n_kv_head)] * layers
+    else:
+        return 0
+    if not kvh or not key_len:
+        return 0
+    return LlamaCppBackend.kv_bytes_from_header(1, kvh, int(key_len), int(value_len))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("path")
@@ -182,16 +216,19 @@ def main() -> int:
     )
     if isinstance(n_kv_head, list):
         kvh = max(n_kv_head)
-        kvnote = f"  (per-layer, max {kvh}; interleaved-SWA — expect the formula to OVER-predict)"
+        kvnote = (
+            f"  (per-layer, max {kvh}; interleaved-SWA: the full-cache formula "
+            "OVER-predicts a windowed cache)"
+        )
     else:
         kvh = n_kv_head
         kvnote = ""
 
-    # All shards, not just the one named — the single most common sizing error.
-    d = os.path.dirname(args.path)
-    shards = sorted(glob.glob(os.path.join(d, "*.gguf")))
-    shards = [s for s in shards if "mmproj" not in os.path.basename(s).lower()]
-    wb = sum(os.path.getsize(s) for s in shards)
+    # Every shard of THIS model (not just the one named, and not the other
+    # models or the projector beside it), counted as the preflight counts them.
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    wb = LlamaCppBackend.weights_bytes_total(args.path, kv.get("split.count"))
 
     print(f"\n{os.path.basename(args.path)}")
     print(
@@ -211,15 +248,16 @@ def main() -> int:
     )
 
     # No keys at all (a lone tensor-only part): the tensor table below still prints.
-    per_tok = 2 * layers * kvh * head_dim * 2 if layers and kvh and head_dim else 0
+    per_tok = kv_bytes_per_token(kv)
     total_b = sum((n // GGML[t][1]) * GGML[t][2] for _, t, n in tensors if t in GGML)
     # Tensors are only in the parts read (a whole split set, or the one file named).
     w_gb = wb / 1e9
     print(
-        f"\n  weights: {w_gb:.1f} GB decimal ({wb/1024**3:.1f} GiB, {len(shards)} shard(s))"
+        f"\n  weights: {w_gb:.1f} GB decimal ({wb/1024**3:.1f} GiB, {len(merged)} shard(s))"
     )
     print(
-        f"  KV/token: {per_tok/1024:.0f} KiB   -> DECIMAL GB below, matching _kv_preflight"
+        f"  KV/token: {per_tok:,} B ({per_tok/1024:.0f} KiB)   -> DECIMAL GB below, "
+        "the arithmetic of _kv_preflight"
     )
     print(f"  {'n_ctx':>9} {'KV GB':>8} {'total GB':>10}")
     for n_ctx in (8192, 16384, 32768, 65536, 131072, 262144):

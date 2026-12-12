@@ -4,7 +4,7 @@ A latch heal was still re-warming slot #0 when the proactive timed refresh
 fired: the refresh's idle check saw no checkout and no generation (a
 rebuild's own re-warm is neither), its drain had nothing to wait for, and it
 freed the context the heal was decoding on — llama_free on one thread,
-llama_decode on the other. Every rebuild holds one lock (_scaling_lock) for
+llama_decode on the other. Every rebuild holds one lock (_rebuild_lock) for
 its whole life, and the refresh decision stands down while one is in flight.
 
 The pool's heal and its scaling gate went with pool mode on 2026-12-11 (the
@@ -41,7 +41,7 @@ def test_the_refresh_decision_stands_down_during_a_rebuild():
         backend._h_requests_since_refresh = 5
         backend._last_refresh_monotonic = time.monotonic() - 10
         assert backend._refresh_decision() == "proactive-timed"
-        async with backend._scaling_lock:
+        async with backend._rebuild_lock:
             assert backend._refresh_decision() is None
         assert backend._refresh_decision() == "proactive-timed"
 
@@ -57,11 +57,11 @@ def test_a_batched_refresh_takes_the_same_lock():
         )
         backend._rebuild_batched_context = lambda: rebuilt.append(time.monotonic())
 
-        await backend._scaling_lock.acquire()
+        await backend._rebuild_lock.acquire()
         refresh = asyncio.create_task(backend.refresh_context(reason="recovery"))
         await asyncio.sleep(0.1)
         assert not rebuilt, "the batched rebuild ran under another operation"
-        backend._scaling_lock.release()
+        backend._rebuild_lock.release()
         result = await refresh
         assert result["status"] == "ok" and len(rebuilt) == 1
 

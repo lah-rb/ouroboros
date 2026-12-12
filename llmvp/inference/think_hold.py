@@ -11,11 +11,11 @@ block ON ITS OWN well past the ban window, and answered correctly (84,
 where the un-held run answered 102/144 wrong). See
 configs/laguna-xs-2.1-bf16.yaml for the full isolation trail.
 
-MECHANISM. A ``CustomSampler`` in the llama sampler chain (the same seam
-the fork's ReasoningBudgetSampler and logits_processor use): while fewer
-than ``hold_tokens`` tokens have been accepted, the close tag's logit is
-forced to -1e30 in ``apply``; after the window it is a permanent
-passthrough. One instance per stream — the counter is stream state.
+MECHANISM. A ``CustomSampler`` in the llama sampler chain (``BanSampler``,
+which think_shut.py's sampler shares): while fewer than ``hold_tokens``
+tokens have been accepted, the close tag's logit is forced to -1e30 in
+``apply``; after the window it is a permanent passthrough. One instance per
+stream — the counter is stream state.
 
 ACTIVATION. Driven by the family spec (``thinking.force_open_hold_tokens``)
 through ``FormatRenderer.think_hold``, which engages exactly when the
@@ -31,38 +31,17 @@ from typing import Optional
 log = logging.getLogger("llm-mvp")
 
 # Effectively -inf without risking NaN arithmetic in downstream samplers.
-_BAN_LOGIT = -1e30
+BAN_LOGIT = -1e30
 
 
-class ThinkHoldSampler:
-    """Ban ``ban_token_id`` for the first ``hold_tokens`` accepted tokens.
+class BanSampler:
+    """A token ban in the llama sampler chain. A subclass gives ``name`` and the
+    chain callbacks ``_apply`` / ``_accept`` / ``_reset`` (unit-testable
+    directly); ``as_custom_sampler`` wraps them in the binding's CustomSampler,
+    imported lazily so the module stays importable without the binding."""
 
-    Thin composition over the binding's CustomSampler (imported lazily so the
-    module stays importable without the binding, e.g. in unit tests that
-    drive ``_apply``/``_accept`` directly).
-    """
-
-    def __init__(self, ban_token_id: int, hold_tokens: int):
-        self.ban_token_id = int(ban_token_id)
-        self.hold_tokens = int(hold_tokens)
-        self._count = 0
-        self._custom = None  # built on demand by as_custom_sampler()
-
-    # ── chain callbacks (also unit-testable directly) ─────────────────
-    def _apply(self, token_data_array) -> None:
-        if self._count >= self.hold_tokens:
-            return
-        data = token_data_array.data
-        for i in range(int(token_data_array.size)):
-            if int(data[i].id) == self.ban_token_id:
-                data[i].logit = _BAN_LOGIT
-                break
-
-    def _accept(self, _token: int) -> None:
-        self._count += 1
-
-    def _reset(self) -> None:
-        self._count = 0
+    name = "ban"
+    _custom = None  # built on demand by as_custom_sampler()
 
     def as_custom_sampler(self):
         """The binding's CustomSampler wrapping this instance's callbacks."""
@@ -73,9 +52,36 @@ class ThinkHoldSampler:
                 apply_func=self._apply,
                 accept_func=self._accept,
                 reset_func=self._reset,
-                name="think-hold",
+                name=self.name,
             )
         return self._custom
+
+
+class ThinkHoldSampler(BanSampler):
+    """Ban ``ban_token_id`` for the first ``hold_tokens`` accepted tokens."""
+
+    name = "think-hold"
+
+    def __init__(self, ban_token_id: int, hold_tokens: int):
+        self.ban_token_id = int(ban_token_id)
+        self.hold_tokens = int(hold_tokens)
+        self._count = 0
+
+    # ── chain callbacks (also unit-testable directly) ─────────────────
+    def _apply(self, token_data_array) -> None:
+        if self._count >= self.hold_tokens:
+            return
+        data = token_data_array.data
+        for i in range(int(token_data_array.size)):
+            if int(data[i].id) == self.ban_token_id:
+                data[i].logit = BAN_LOGIT
+                break
+
+    def _accept(self, _token: int) -> None:
+        self._count += 1
+
+    def _reset(self) -> None:
+        self._count = 0
 
 
 def resolve_think_hold_kwargs(renderer, tokenizer, effort=None) -> Optional[dict]:

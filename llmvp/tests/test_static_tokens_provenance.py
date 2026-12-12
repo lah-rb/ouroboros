@@ -178,7 +178,6 @@ def test_tokenizer_cache_keys_non_active_config_separately(monkeypatch):
         return object()
 
     monkeypatch.setattr(tk, "_create_llama_tokenizer", fake_llama)
-    monkeypatch.setattr(tk, "_is_mlc_model", lambda p: False)
     tk.reset_tokenizer_cache()
     try:
         tok = tk.get_cached_tokenizer(secondary)

@@ -6,9 +6,7 @@ the perplexity gate moved into llmvp/onboarding/ (ppl_gate.py). One table, so th
 Each entry is a GGUF and the keyword arguments LLMVP's backend gives its Llama for that family (the names
 ``ouro_llama.compat.OuroLlama`` takes; ``ouro_llama.compat._fork_kwargs_to_options`` turns them into ouro model /
 context options). ``n_seq_max`` is 4 so a protocol's second sequence exists in every layout. The box's families
-(``BOX_MODELS``) and the Mac's (``MAC_MODELS``, the families its disk holds); ``MODELS`` is this machine's. Until
-2026-12-11 several entries also carried ``ctx_checkpoints: 0`` (the fork's hybrid checkpoint cache, off): dropped
-with the fork.
+(``BOX_MODELS``) and the Mac's (``MAC_MODELS``, the families its disk holds); ``MODELS`` is this machine's.
 """
 
 from __future__ import annotations

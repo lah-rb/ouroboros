@@ -1,25 +1,21 @@
-"""LLMVP's ``Llama``, on ouro_llama (PLAN.md, M3): the slice of the llama-cpp-python fork's ``Llama`` that LLMVP used.
+"""LLMVP's ``Llama``, on ouro_llama (PLAN.md, M3).
 
 LLMVP's batched backend holds one primary ``Llama`` and reaches through it: ``_ctx`` (decode, memory ops, logits,
 per-sequence state), ``_model`` (vocab, tokenize, n_vocab()), ``_batch``, ``eval()`` (persona and reasoning heads
 are pinned with it), the token ledger (``n_tokens``, ``input_ids``, ``scores``) and a few sizes; the private vision
-path adds ``sibling()`` and ``generate()``. ``OuroLlama`` is that slice as our own code: the fork's method names on
-ouro's Model / Context / Batch (LLMVP was written against them), and a port of ``eval()`` (chunking by n_batch,
-halving on "no KV slot", the context shift, the ledger). The fork itself was removed from LLMVP on 2026-12-11
-(dev/llama_bindings/RESULTS.md), and with it pool mode, chat handlers, n-gram drafts and hybrid checkpoint caches,
-none of which is here.
+path adds ``sibling()`` and ``generate()``. ``OuroLlama`` holds that: the method names LLMVP was written against
+(those of the llama-cpp-python binding it ran on until 2026-12-11) on ouro's Model / Context / Batch, ``eval()``
+(chunking by n_batch, halving on "no KV slot", the context shift, the ledger) and ``generate()``'s sampling loop.
 """
 
 from __future__ import annotations
 
-import ctypes
-import sys
 from types import SimpleNamespace
 from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
-from ._lib import load, loaded
+from ._lib import load
 from .core import Batch, Context, DecodeAbort, Model
 
 _SPLIT = {0: "none", 1: "layer", 2: "row", 3: "tensor"}
@@ -51,21 +47,26 @@ class CompatModel(Model):
         super().__init__(path, options, kv_overrides)
         self.n_vocab = _CallableInt(self.n_vocab)
 
-    @property
-    def model(self) -> int:  # the fork exposes the raw llama_model *
-        return self.raw
-
-    def n_ctx_train(self) -> int:
-        return self.int("n_ctx_train")
-
     def n_embd(self) -> int:
         return self.int("n_embd")
 
+    def is_hybrid_or_recurrent(self) -> bool:
+        return bool(self.flag("hybrid") or self.flag("recurrent"))
+
+    def rope_is_mrope(self) -> bool:
+        """M-RoPE / IM-RoPE attention (positions that a K-shift cannot move)."""
+        # llama.h: LLAMA_ROPE_TYPE_MROPE = GGML_ROPE_TYPE_MROPE (8), IMROPE = GGML_ROPE_TYPE_IMROPE (40)
+        return self.int("rope_type") in (8, 40)
+
+    def n_swa(self) -> int:
+        """The sliding window (0 = no sliding-window layers, or the tree cannot say)."""
+        try:
+            return max(0, int(self.int("n_swa")))
+        except Exception:  # noqa: BLE001
+            return 0
+
     def n_embd_inp(self) -> int:
         return self.int("n_embd_inp")
-
-    def n_layer(self) -> int:
-        return self.int("n_layer")
 
     def token_bos(self) -> int:
         return self.special("bos")
@@ -98,29 +99,14 @@ class CompatBatch(Batch):
         n_tokens: int,
         embd: int = 0,
         n_seq_max: int = 1,
-        verbose: bool = False,
         n_pos_per_token: int = 1,
     ):
         super().__init__(n_tokens, embd, n_seq_max, n_pos_per_token)
-        self.n_tokens_capacity = n_tokens
 
 
 class CompatContext(Context):
-    """ouro's Context with the fork's LlamaContext names: sizes as methods, the flagged per-sequence state calls
-    with caller-owned buffers, and checkpoint-cache registration (the fork's invalidation hook).
-    """
+    """ouro's Context with the sizes LLMVP reads as methods."""
 
-    def __init__(self, model, options=None, other=None):
-        super().__init__(
-            model, options, on_memory_change=self._invalidate_caches, other=other
-        )
-        self._checkpoint_caches: list = []
-
-    @property
-    def ctx(self) -> int:  # the fork exposes the raw llama_context *
-        return self.raw
-
-    # sizes
     def n_batch(self) -> int:
         return self.int("n_batch")
 
@@ -138,51 +124,6 @@ class CompatContext(Context):
             return self.int("n_rs_seq")
         except Exception:
             return 0
-
-    # the fork's checkpoint-cache hook (inference/turn_checkpoint.py registers itself)
-    def _register_checkpoint_cache(self, cache) -> None:
-        if cache not in self._checkpoint_caches:
-            self._checkpoint_caches.append(cache)
-
-    def _invalidate_caches(
-        self, seq_id=-1, *, suffix_start=None, keep_seq_id=None, device_only=False
-    ) -> None:
-        for cache in list(getattr(self, "_checkpoint_caches", ())):
-            if device_only and not getattr(cache, "on_device", False):
-                continue
-            inv = getattr(cache, "_invalidate_memory", None)
-            if inv is not None:
-                inv(seq_id, suffix_start, keep_seq_id)
-
-    # per-sequence state with flags, into / out of caller-owned ctypes buffers (the fork's signatures)
-    def get_state_seq_size_ext(self, seq_id: int, flags: int) -> int:
-        return self.state_seq_size(seq_id, int(flags))
-
-    def get_state_seq_data_ext(self, dst, size: int, seq_id: int, flags: int) -> int:
-        if int(flags) & 2:
-            self._changed(seq_id, device_only=True)
-        buf = ctypes.cast(dst, ctypes.POINTER(ctypes.c_uint8))
-        return int(self.lib.ouro_state_seq_get(self.h, buf, size, seq_id, int(flags)))
-
-    def set_state_seq_data_ext(
-        self, src, size: int, dest_seq_id: int, flags: int
-    ) -> int:
-        self._changed(dest_seq_id)
-        buf = ctypes.cast(src, ctypes.POINTER(ctypes.c_uint8))
-        return int(
-            self.lib.ouro_state_seq_set(self.h, buf, size, dest_seq_id, int(flags))
-        )
-
-    def get_state_size(self) -> int:
-        return self.state_size()
-
-    def print_timings(self) -> None:
-        p = self.perf()
-        if p:
-            print(f"ouro perf: {p}", file=sys.stderr)
-
-    def reset_timings(self) -> None:
-        self.perf_reset()
 
 
 def _fork_kwargs_to_options(kw: dict) -> tuple[dict, dict]:
@@ -261,11 +202,9 @@ def _fork_kwargs_to_options(kw: dict) -> tuple[dict, dict]:
 
 
 class OuroLlama:
-    """The batched path's slice of the fork's Llama, on ouro_llama.
+    """One model and its context, as LLMVP's backend uses them, on ouro_llama.
 
-    Accepts the keyword arguments LLMVP passes; any other is refused (TypeError). Since 2026-12-11 that includes
-    the fork's ``draft_model`` (n-gram speculation), ``ctx_checkpoints`` (its hybrid checkpoint cache) and
-    ``logits_all``, which LLMVP no longer passes.
+    Accepts the keyword arguments LLMVP passes; any other is refused (TypeError).
     """
 
     _ACCEPTED = {
@@ -312,6 +251,7 @@ class OuroLlama:
         "moe_stream_slots",
         "moe_stream_io_threads",
         "moe_stream_direct",
+        "kv_overrides",
     }
 
     def __init__(self, model_path: str, *, bundle: Optional[str] = None, **kw: Any):
@@ -326,16 +266,16 @@ class OuroLlama:
             if kw.get("seed") is not None and int(kw["seed"]) >= 0
             else 0xFFFFFFFF
         )
-        self._kwargs = dict(kw)
         self._model_options, self._context_options = _fork_kwargs_to_options(kw)
-        self._model = CompatModel(self.model_path, self._model_options)
+        self._model = CompatModel(
+            self.model_path, self._model_options, kv_overrides=kw.get("kv_overrides")
+        )
         self._owns_model = True
         self.metadata = (
             self._model.metadata()
         )  # the fork's Llama.metadata: GGUF key -> value strings
         self._n_vocab = int(self._model.n_vocab)
         self.vocab_only = bool(kw.get("vocab_only"))
-        self._logits_all = False
         self.n_keep = int(kw.get("n_keep", 256))  # the fork's default
         self._ctx: Optional[CompatContext] = None
         self._batch: Optional[CompatBatch] = None
@@ -344,13 +284,7 @@ class OuroLlama:
         self._last_eval_output_count = 0
         self.input_ids = np.ndarray((0,), dtype=np.intc)
         self.scores = np.ndarray((1, self._n_vocab), dtype=np.single)
-        self._candidates = None
-        self._sampler = None
         self._sampling_ctx = None
-        self._hybrid_cache_mgr = None
-        self.draft_model = None
-        self.chat_handler = None
-        self.cache = None
         if not self.vocab_only:
             self._build_context()
 
@@ -445,9 +379,6 @@ class OuroLlama:
     def n_embd(self) -> int:
         return self._model.n_embd()
 
-    def n_ctx_train(self) -> int:
-        return self._model.n_ctx_train()
-
     def token_bos(self) -> int:
         return self._model.token_bos()
 
@@ -470,7 +401,8 @@ class OuroLlama:
         return self._model.detokenize(tokens, special=special)
 
     def reset(self) -> None:
-        """The fork 0.4.x meaning: the ledger AND every sequence's native memory (LLMVP calls soft_reset instead)."""
+        """The ledger AND every sequence's native memory (eval's error path; LLMVP's callers use
+        llama_compat.soft_reset, which rewinds the ledger only)."""
         self.n_tokens = 0
         if self._ctx is not None:
             self._ctx.memory_clear(True)
@@ -568,148 +500,24 @@ class OuroLlama:
                 ctx.get_logits_ith(-1), shape=(self._n_vocab,)
             )
 
-    # ---- generate (a port of the fork's Llama.generate for reset=False, no speculation) ---------------------------
+    # ---- generate ------------------------------------------------------------------------------------------------
 
-    def generate(
-        self,
-        tokens: Sequence[int],
-        top_k: int = 40,
-        top_p: float = 0.95,
-        min_p: float = 0.05,
-        typical_p: float = 1.0,
-        temp: float = 0.80,
-        dynatemp_range: float = 0.0,
-        dynatemp_exponent: float = 1.0,
-        top_n_sigma: float = -1.00,
-        min_keep: int = 0,
-        penalty_last_n: int = 64,
-        repeat_penalty: float = 1.0,
-        frequency_penalty: float = 0.0,
-        present_penalty: float = 0.0,
-        reset: bool = True,
-        mirostat_mode: int = 0,
-        mirostat_tau: float = 5.0,
-        mirostat_eta: float = 0.1,
-        xtc_threshold: float = 0.1,
-        xtc_probability: float = 0.0,
-        dry_multiplier: float = 0.0,
-        dry_base: float = 1.75,
-        dry_allowed_length: int = 2,
-        dry_penalty_last_n: int = 64,
-        dry_seq_breakers: Optional[List[str]] = None,
-        adaptive_target: float = -1.0,
-        adaptive_decay: float = 0.9,
-        use_infill: bool = False,
-        ignore_eos: bool = False,
-        logit_bias: Optional[dict] = None,
-        logits_processor: Any = None,
-        stopping_criteria: Any = None,
-        grammar: Any = None,
-        grammar_lazy: bool = False,
-        seed: Optional[int] = None,
-        reasoning_budget: int = -1,
-        reasoning_start: str = "<think>",
-        reasoning_end: str = "</think>",
-        reasoning_budget_message: Optional[str] = None,
-        reasoning_start_in_prompt: bool = False,
-        reasoning_start_max_tokens: Optional[int] = 32,
-    ):
-        """Append tokens after the ledger (reset=False), then yield sampled tokens, evaluating each before the next
-        is sampled: the fork's loop without its prefix matching, speculation, LoRAs or checkpoints. A token yielded
-        last is sampled but not evaluated, as in the fork. The same signature as the fork's, so an argument the
-        fork would refuse is refused here too."""
-        from .sampling import (
-            CommonSamplerType,
-            CustomSampler,
-            LogitBias,
-            SamplingContext,
-            SamplingParams,
-        )
+    def generate(self, tokens: Sequence[int], params: Any):
+        """Append tokens after the ledger, then yield tokens sampled with ``params`` (ouro's SamplingParams),
+        evaluating each before the next is sampled. A token yielded last is sampled but not evaluated. Tokens sent
+        into the generator are evaluated after the sampled one."""
+        from .sampling import SamplingContext
 
-        if reset:
-            raise NotImplementedError(
-                "OuroLlama.generate: reset=True (the fork's prefix matching) is not ported; LLMVP passes reset=False"
-            )
-        gram = ""
-        root = "root"
-        triggers: list = []
-        if grammar:
-            if isinstance(grammar, str):
-                gram = grammar
-            else:
-                gram = getattr(grammar, "grammar", "") or getattr(
-                    grammar, "_grammar", ""
-                )
-                root = getattr(grammar, "root", "root")
-                triggers = list(getattr(grammar, "triggers", []) or [])
-        params = SamplingParams(
-            top_k=top_k,
-            top_p=top_p,
-            min_p=min_p,
-            typical_p=typical_p,
-            temp=temp,
-            top_n_sigma=top_n_sigma,
-            min_keep=min_keep,
-            dynatemp_range=dynatemp_range,
-            dynatemp_exponent=dynatemp_exponent,
-            penalty_last_n=penalty_last_n,
-            penalty_repeat=repeat_penalty,
-            penalty_freq=frequency_penalty,
-            penalty_present=present_penalty,
-            mirostat=mirostat_mode,
-            mirostat_tau=mirostat_tau,
-            mirostat_eta=mirostat_eta,
-            xtc_probability=xtc_probability,
-            xtc_threshold=xtc_threshold,
-            dry_multiplier=dry_multiplier,
-            dry_base=dry_base,
-            dry_allowed_length=dry_allowed_length,
-            dry_penalty_last_n=dry_penalty_last_n,
-            dry_sequence_breakers=(
-                list(dry_seq_breakers)
-                if dry_seq_breakers is not None
-                else ["\n", ":", '"', "*"]
-            ),
-            adaptive_target=adaptive_target,
-            adaptive_decay=adaptive_decay,
-            ignore_eos=ignore_eos,
-            logit_bias=[
-                LogitBias(int(t), float(b)) for t, b in (logit_bias or {}).items()
-            ],
-            grammar=gram,
-            grammar_root=root,
-            grammar_triggers=triggers,
-            grammar_lazy=grammar_lazy,
-            seed=seed if seed is not None else self._seed,
-            reasoning_budget=reasoning_budget,
-            reasoning_start=reasoning_start,
-            reasoning_end=reasoning_end,
-            reasoning_budget_message=reasoning_budget_message,
-            reasoning_start_in_prompt=reasoning_start_in_prompt,
-            reasoning_start_max_tokens=reasoning_start_max_tokens,
-        )
-        if logits_processor:
-
-            def adapter(cur) -> None:
-                new_scores = logits_processor(self.input_ids, self.scores[0, :])
-                for i in range(int(cur.size)):
-                    tid = cur.data[i].id
-                    if tid < len(new_scores):
-                        cur.data[i].logit = new_scores[tid]
-
-            params.custom_samplers.append(CustomSampler(adapter))
-            if CommonSamplerType.CUSTOM not in params.samplers:
-                params.samplers.insert(3, CommonSamplerType.CUSTOM)
         if self._sampling_ctx is not None:
             self._sampling_ctx.close()
             self._sampling_ctx = None
         self._sampling_ctx = SamplingContext(params, self._model)
-        copy_logits = logits_processor is not None or stopping_criteria is not None
+        accept_grammar = bool(params.grammar)
         sample_idx = self.n_tokens + len(tokens) - 1
         tokens = list(tokens)
         while True:
             if tokens:
-                self.eval(tokens, copy_logits=copy_logits)
+                self.eval(tokens, copy_logits=False)
             while sample_idx < self.n_tokens:
                 out_idx = sample_idx - self._last_eval_output_start
                 if not 0 <= out_idx < self._last_eval_output_count:
@@ -717,12 +525,8 @@ class OuroLlama:
                         "Llama.generate: sampling index is outside the most recent decode output batch"
                     )
                 token = self._sampling_ctx.sample(self._ctx, idx=out_idx)
-                self._sampling_ctx.accept(token, grammar is not None)
+                self._sampling_ctx.accept(token, accept_grammar)
                 sample_idx += 1
-                if stopping_criteria is not None and stopping_criteria(
-                    self.input_ids[:sample_idx], self.scores[0, :]
-                ):
-                    return
                 tokens_or_none = yield token
                 tokens.clear()
                 tokens.append(token)

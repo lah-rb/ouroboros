@@ -105,10 +105,10 @@ def test_the_bundle_is_fixed_at_first_use():
     a later config naming another bundle does not move it (two libggml copies
     cannot share a process: ouro_llama.load refuses the second)."""
     with installed_config(_batched(llama_backend="ouro", ouro_bundle="x")):
-        assert llama_compat.backend_kind() == "ouro"
+        llama_compat._fix_bundle()
         assert llama_compat._bundle == "x"
     with installed_config(_batched(ouro_bundle="y")):
-        assert llama_compat.backend_kind() == "ouro"
+        llama_compat._fix_bundle()
         assert llama_compat._bundle == "x"
 
 
@@ -120,7 +120,6 @@ def test_the_binding_is_ouro_by_default_and_the_boot_log_says_so():
     c = _batched()
     assert c.model.llama_backend == "ouro" and c._binding_note == "by default"
     with installed_config(c):
-        assert llama_compat.backend_kind() == "ouro"
         assert llama_compat.binding_note() == "by default"
     assert _batched(llama_backend="ouro")._binding_note == "stated in the config"
     assert _batched(llama_backend="auto").model.llama_backend == "ouro"
@@ -322,50 +321,6 @@ def test_windowed_batched_is_the_restricted_profile_on_windowed_caches():
     assert s["resources"]["decode_mode"] == "batched"
 
 
-def test_the_restricted_rewind_refuses_a_cut_into_a_window_that_moved():
-    # llama.cpp reuses a windowed cell once it leaves its seq's window, in cache
-    # order (holes possible), and accepts a cut there silently; the engine cuts
-    # only where nothing the next position attends to ever left the window
-    from types import SimpleNamespace
-
-    from inference.batched_engine import BatchedEngine
-
-    class Ctx:
-        def __init__(self, pos_max):
-            self.pos_max_v, self.cuts = pos_max, []
-
-        def memory_seq_rm(self, seq, p0, p1):
-            self.cuts.append((seq, p0, p1))
-            self.pos_max_v = min(self.pos_max_v, p0 - 1)
-            return True
-
-        def memory_seq_pos_max(self, seq):
-            return self.pos_max_v
-
-    def engine(ctx, window):
-        e = SimpleNamespace(
-            _llama=SimpleNamespace(_ctx=ctx),
-            _hybrid=True,
-            _swa_window=window,
-            _seats=[],
-        )
-        e._seat_rm = BatchedEngine._seat_rm.__get__(e)
-        return e
-
-    long = Ctx(pos_max=4000)  # outgrew its 1,024 window: cells below 2977 may be gone
-    assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 3500) is False
-    assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 4000) is False  # even one
-    assert long.cuts == []
-    # the pressure rollback after a failed placement: nothing past the end to cut
-    assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 4001) is True
-    short = Ctx(pos_max=900)  # never outgrew the window: every cell still held
-    assert BatchedEngine._rewind_seq(engine(short, 1024), 0, 400) is True
-    edge = Ctx(pos_max=1023)  # 1,024 tokens: position 0 has left the window
-    assert BatchedEngine._rewind_seq(engine(edge, 1024), 0, 400) is False
-    hybrid = Ctx(pos_max=4000)  # no window: llama.cpp's own answer decides
-    assert BatchedEngine._rewind_seq(engine(hybrid, 0), 0, 3500) is True
-
-
 def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
     # llama.cpp purges every position of a seq below a cell it gives away, so all
     # of [seq_pos_min, seq_pos_max] is present; the position written next attends
@@ -409,6 +364,8 @@ def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():
     assert rewind(Ctx(pos_min=2900, pos_max=4000), 3500) is False
     # a seq whose cells all remain cuts anywhere, and an empty cut always lands
     assert rewind(Ctx(pos_min=0, pos_max=4000), 400) is True
+    # no window (a recurrent hybrid): llama.cpp's own answer decides
+    assert rewind(Ctx(pos_min=3990, pos_max=4000), 3500, window=0) is True
     assert rewind(Ctx(pos_min=2976, pos_max=4000), 4001) is True
 
 

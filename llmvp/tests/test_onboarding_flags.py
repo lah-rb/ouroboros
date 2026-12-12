@@ -134,6 +134,56 @@ def test_gguf_geometry_reads_a_header_through_the_launcher(
     assert "=== CHAT TEMPLATE ===" in out
 
 
+def _mla_gguf(path: Path) -> Path:
+    """A header-only GGUF with per-layer KV heads (8, 8, 2, 2) and K != V
+    (key_length 128, value_length 64), as interleaved SWA and MLA models have."""
+
+    def s(x: str) -> bytes:
+        b = x.encode()
+        return struct.pack("<Q", len(b)) + b
+
+    def u32(k: str, v: int) -> bytes:
+        return s(k) + struct.pack("<II", 4, v)
+
+    heads = [8, 8, 2, 2]
+    kvs = [
+        s("general.architecture") + struct.pack("<I", 8) + s("llama"),
+        u32("llama.block_count", 4),
+        u32("llama.attention.head_count", 8),
+        s("llama.attention.head_count_kv")
+        + struct.pack("<IIQ", 9, 4, len(heads))
+        + b"".join(struct.pack("<I", h) for h in heads),
+        u32("llama.attention.key_length", 128),
+        u32("llama.attention.value_length", 64),
+        u32("llama.embedding_length", 1024),
+        u32("llama.context_length", 4096),
+    ]
+    tensor = s("blk.0.attn_q.weight") + struct.pack("<IQQIQ", 2, 64, 64, 0, 0)
+    path.write_bytes(
+        b"GGUF" + struct.pack("<IQQ", 3, 1, len(kvs)) + b"".join(kvs) + tensor
+    )
+    return path
+
+
+def test_gguf_geometry_sizes_one_model_as_the_preflight_does(
+    monkeypatch, capsys, tmp_path
+):
+    """The weights are this model's file alone (not the other models in its
+    directory), and KV/token is the preflight's per-layer sum with K != V."""
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    gguf = _mla_gguf(tmp_path / "mla.gguf")
+    (tmp_path / "other-model.gguf").write_bytes(b"\0" * 3_000_000)
+    monkeypatch.setattr(sys, "argv", ["llmvp.py", "--gguf-geometry", str(gguf)])
+    assert llmvp.main() == 0
+    out = capsys.readouterr().out
+    per_tok = LlamaCppBackend.kv_bytes_from_header(1, [8, 8, 2, 2], 128, 64)
+    assert per_tok == 7680
+    assert "KV/token: 7,680 B" in out
+    assert "1 shard(s)" in out
+    assert "weights: 0.0 GB decimal" in out
+
+
 def test_context_probe_reads_headers_with_the_moved_reader(tmp_path):
     """core/context_probe imported dev/gguf_geometry.py through a sys.path
     insert until 2026-12-10; now onboarding.gguf_geometry, a normal import."""

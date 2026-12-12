@@ -183,8 +183,8 @@ def response_text(record: dict, family: str) -> Optional[str]:
     labeller), so a capture divides exactly as a finished turn would have.
     The hint it needs (did the generation start INSIDE a think block opened
     by the prompt?) is read off the captured prompt tail: what the model
-    actually saw, the same on the pool path, the batched path and a session
-    turn. Without the hint a prefilled think that never closes reads as
+    actually saw, the same on the batched path, the vision loop and a
+    session turn. Without the hint a prefilled think that never closes reads as
     plain content, which is precisely the case that must come back empty; so
     for a family that can prefill its opener, a capture with no usable
     prompt tail is unknown (None), not content. An over-cap capture whose

@@ -19,7 +19,7 @@ def test_mrope_resident_exception_excludes_hybrid_memory():
     from inference.backends import llama_cpp_backend as mod
 
     src = inspect.getsource(mod)
-    hybrid_known = src.index("self._is_hybrid = self._check_is_hybrid(")
+    hybrid_known = src.index("self._is_hybrid = self._primary_instance._model.")
     exclusion = src.index("mrope = mrope and not self._is_hybrid")
     grant = src.index("self._resident_active = can_shift or mrope")
     assert hybrid_known < exclusion < grant

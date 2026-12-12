@@ -223,6 +223,8 @@ class MtmdEncoder:
         self, prompt_text: str, images: List[bytes], add_special: bool
     ) -> List[Any]:
         """tokenize_chunks() on ouro_llama: the same chunks, through ouro_llama.Mtmd."""
+        from ouro_llama.mtmd import CHUNK_IMAGE, CHUNK_TEXT
+
         mt = self._ctx
         bitmaps = []
         segments: List[Any] = []
@@ -244,9 +246,9 @@ class MtmdEncoder:
             try:
                 for ch in chunks:
                     ctype = ch.type
-                    if ctype == 0:  # text
+                    if ctype == CHUNK_TEXT:
                         segments.append(ch.text_tokens())
-                    elif ctype == 1:  # image
+                    elif ctype == CHUNK_IMAGE:
                         non_causal = mt.use_non_causal(ch)
                         segments.append(
                             MediaChunk(

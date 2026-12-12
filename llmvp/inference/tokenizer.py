@@ -2,12 +2,11 @@
 """
 Tokenizer Utilities
 
-This module provides helper functions for tokenization and detokenization.
-Now supports both llama.cpp and MLC backends.
+This module provides helper functions for tokenization and detokenization
+over the GGUF model's own vocabulary (ouro_llama).
 """
 
 import threading
-from pathlib import Path
 from typing import List, Optional, Any
 
 # Local imports
@@ -19,15 +18,6 @@ from core.config import get_config
 # forgotten (Phase 2a of MULTI_MODEL_PLAN.md).
 _tokenizer_cache: dict = {}
 _tokenizer_lock = threading.Lock()
-
-
-def _is_mlc_model(path: str) -> bool:
-    """Check if the model path is an MLC model (directory with shards)."""
-    path_obj = Path(path)
-    if path_obj.is_dir():
-        # Check for MLC-specific files
-        return (path_obj / "mlc-chat-config.json").exists()
-    return False
 
 
 def _create_llama_tokenizer(config):
@@ -44,44 +34,6 @@ def _create_llama_tokenizer(config):
         verbose=False,
         **({"kv_overrides": dict(overrides)} if overrides else {}),
     )
-
-
-def _create_mlc_tokenizer(config):
-    """Create an MLC tokenizer using transformers."""
-    try:
-        from transformers import AutoTokenizer
-
-        model_path = str(config.model.path)
-
-        # For MLC models, try to load tokenizer from the model directory
-        # or from the base HuggingFace model
-        try:
-            # First try loading from the local MLC model directory
-            return AutoTokenizer.from_pretrained(model_path)
-        except Exception:
-            # If that fails, try to infer from model name
-            # MLC models often have names like "gemma-3-1b-it-q4f32_1-MLC"
-            # We need to find the base model name
-            model_name = Path(model_path).name
-
-            # Common patterns to try
-            base_models = {
-                "gemma": "google/gemma-3-1b-it",
-                "llama": "meta-llama/Llama-3.2-1B-Instruct",
-                "qwen": "Qwen/Qwen2.5-1.5B-Instruct",
-            }
-
-            for key, base_model in base_models.items():
-                if key in model_name.lower():
-                    return AutoTokenizer.from_pretrained(base_model)
-
-            # Fallback: try to load from the path anyway
-            return AutoTokenizer.from_pretrained(model_path)
-    except ImportError as exc:
-        raise ImportError(
-            "transformers package required for MLC tokenizer. "
-            "Install with: uv add transformers"
-        ) from exc
 
 
 def reset_tokenizer_cache() -> None:
@@ -104,7 +56,8 @@ def get_cached_tokenizer(config: Optional[Any] = None) -> Any:
     keyed by their own model path.
 
     Returns:
-        Tokenizer instance (ouro_llama's compat Llama or transformers.AutoTokenizer)
+        The backend-delegating wrapper (active model) or a vocab-only
+        ouro_llama compat Llama
     """
     active = get_config()
     cfg = config if config is not None else active
@@ -126,11 +79,9 @@ def get_cached_tokenizer(config: Optional[Any] = None) -> Any:
         is_active = key == str(active.model.path)
         backend = get_backend() if is_active else None
 
-        # Use backend's tokenizer method if available (active model only)
-        if backend is not None and hasattr(backend, "tokenize"):
+        # The serving backend tokenizes for the active model.
+        if backend is not None:
             tokenizer = _BackendTokenizerWrapper()
-        elif _is_mlc_model(cfg.model.path):
-            tokenizer = _create_mlc_tokenizer(cfg)
         else:
             tokenizer = _create_llama_tokenizer(cfg)
 

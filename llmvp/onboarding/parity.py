@@ -61,12 +61,11 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
-LLMVP = REPO / "llmvp"
+if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
+    sys.path.insert(0, str(HERE.parent))
+from onboarding._gate import LLMVP, REPO, run_worker, vram, worker_env  # noqa: E402
+
 PYTHON = LLMVP / ".venv" / "bin" / "python"
-# the CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
-# ~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib)
-CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
 # a copy of dev/extraction_gate_calibration/evidence/ptal_probe.png (the record keeps its own)
 IMAGE = HERE / "assets" / "ptal_probe.png"
 
@@ -443,24 +442,7 @@ def worker(a) -> None:
             from core.inference import _get_backend as _gb
             from core.model_swap import swap_model
 
-            def vram() -> (
-                list
-            ):  # per-card MiB used (reported, not gated: the desktop holds card 0 too)
-                try:
-                    q = subprocess.run(
-                        [
-                            "nvidia-smi",
-                            "--query-gpu=memory.used",
-                            "--format=csv,noheader,nounits",
-                        ],
-                        capture_output=True,
-                        text=True,
-                        timeout=20,
-                    ).stdout
-                    return [int(x) for x in q.split()]
-                except Exception:  # noqa: BLE001 — no nvidia-smi (the Mac)
-                    return []
-
+            # vram(): per-card MiB used (reported, not gated: the desktop holds card 0 too)
             # As the GraphQL mutation does: the live SessionManager goes to the swap (drained, shut down), and no
             # reference to the old backend survives here -- a held one keeps its native memory alive through the
             # teardown (2026-12-01: the swap back to muse then OOMed on card 0).
@@ -667,14 +649,6 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def worker_env() -> dict:
-    """A worker's environment: the CUDA runtime on Linux (the bundle's own libraries are found by ouro_llama)."""
-    env = dict(os.environ)
-    if sys.platform != "darwin":
-        env["LD_LIBRARY_PATH"] = str(CUDA_LIBS)
-    return env
-
-
 def main() -> None:
     a = build_parser().parse_args()
     if a.worker:
@@ -725,17 +699,10 @@ def main() -> None:
         if a.swap_to:
             cmd += ["--swap-to", a.swap_to]
         print(f"== {label}: {path.name}", flush=True)
-        with open(out / f"{label}.log", "w") as log:
-            r = subprocess.run(
-                cmd,
-                env=worker_env(),
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                cwd=str(REPO),
-            )
-        if r.returncode != 0 or not rec.exists():
+        rc = run_worker(cmd, out / f"{label}.log", REPO, worker_env())
+        if rc != 0 or not rec.exists():
             raise SystemExit(
-                f"{label} worker failed ({r.returncode}); see {out / f'{label}.log'}"
+                f"{label} worker failed ({rc}); see {out / f'{label}.log'}"
             )
         runs[label] = json.loads(rec.read_text())
         print(

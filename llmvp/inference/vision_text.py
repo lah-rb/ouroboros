@@ -123,10 +123,10 @@ def clean(text: str, family: str) -> str:
             text = text[:idx]
 
     # A TAG-STYLE THINK BLOCK that opens the reply is reasoning, never the answer
-    # (the text path's FSM files it as thinking). The pool path renders with the
-    # GGUF's own template, which for OvisOCR2 (Qwen3.5) does not pre-close the
-    # block, so the model wrote `<think>\n\n</think>\n\n` ahead of every page it
-    # read (2026-10-16, the 3060 OCR fallback). Cut through the first closer; an
+    # (the text path's FSM files it as thinking). A family whose prompt does not
+    # pre-close the block lets the model write `<think>\n\n</think>\n\n` ahead of
+    # every page it reads (OvisOCR2 / Qwen3.5 on the GGUF's own template,
+    # 2026-10-16, the 3060 OCR fallback). Cut through the first closer; an
     # unclosed block (budget ran out mid-reasoning) is left for the caller to see.
     th = getattr(sch, "thinking", None)
     open_t = getattr(th, "open_tag", "") if th else ""

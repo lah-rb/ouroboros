@@ -3,17 +3,16 @@
 ONE implementation of the token loop's inner block — incremental
 detokenization with a cumulative byte accumulator, repetition + long-cycle
 guards, bounded-tail stop scan, FinalChannelStop, buffer_mode, and
-UTF-8-boundary text emission — driven by BOTH generation paths:
+UTF-8-boundary text emission — driven by both token loops:
 
-- pool: ``llama_cpp_backend.generate_stream_sync`` feeds it inside its
-  generator loop (EOG check, tracker marks, and the effective_max budget
-  stay caller-side, exactly as the engine keeps them engine-side);
-- batched: ``batched_engine`` binds one pipeline per StreamState.
+- the batched engine (``batched_engine``) binds one pipeline per StreamState;
+- the private vision loop (``llama_cpp_backend.generate_stream_sync``) feeds
+  one inside its generator loop (EOG check, tracker marks, and the
+  effective_max budget stay caller-side, as the engine keeps them
+  engine-side).
 
-History: the batched engine originally PORTED the pool's inline block as
-``TokenPipeline`` and the two copies immediately drifted (unbounded vs
-bounded detok tail; eager vs lazy capture meta). This module is the single
-home; neither path carries a private copy anymore.
+Two copies of this block drifted once (unbounded vs bounded detok tail;
+eager vs lazy capture meta); this module is the single home.
 """
 
 from __future__ import annotations
@@ -69,8 +68,8 @@ class TokenPipeline:
 
     All state is per-instance so N pipelines never share anything. The
     caller owns: EOG detection (before feed), token counting/telemetry,
-    the max-tokens budget, and what to DO with a Verdict (the pool raises
-    DegenerateGenerationError; the engine converts to a stream error).
+    the max-tokens budget, and what to DO with a Verdict (the vision loop
+    raises DegenerateGenerationError; the engine converts to a stream error).
     """
 
     def __init__(

@@ -268,6 +268,11 @@ class FakeCtx:
     def memory_seq_add(self, seq, p0, p1, delta):
         self.seq_add_calls.append((seq, p0, p1, delta))
 
+    def memory_seq_pos_max(self, seq):
+        # every seq reads as empty: the engine's seq/KV agreement check passes
+        # every stream (_PosCtx models a KV end)
+        return -1
+
 
 class FakeBatch:
     def __init__(self):

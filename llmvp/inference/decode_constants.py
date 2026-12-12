@@ -1,8 +1,8 @@
 """Shared per-token decode-loop thresholds.
 
-One source of truth for magic numbers that previously appeared as literals
-in BOTH token loops (pool: llama_cpp_backend.generate_stream_sync; batched:
-batched_engine via inference/token_pipeline.TokenPipeline) and had already started to drift.
+One source of truth for the numbers both token loops use (the batched
+engine and the private vision loop, llama_cpp_backend.generate_stream_sync,
+through inference/token_pipeline.TokenPipeline).
 """
 
 # Requests at or below this many max_tokens buffer their whole output instead
@@ -19,7 +19,7 @@ STOP_TAIL_SLACK = 8
 DETOK_TAIL = 16
 
 # End reason for a generation stopped by its own token budget — the ENGINE's
-# budget, which can sit below the caller's max_tokens (the pool path caps at
+# budget, which can sit below the caller's max_tokens (the vision loop caps at
 # the context remaining; batched admission sizes against free cells), so the
 # caller's `tokens_generated >= max_tokens` test cannot see the cut. Both
 # loops report it; `CompletionOutcome.truncated_by_engine` and

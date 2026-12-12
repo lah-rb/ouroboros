@@ -37,12 +37,12 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LLMVP = HERE.parents[1] / "llmvp"
-# The Mac (Metal, one device, unified memory; 2026-12-09, dev/moe_stream/mac_port/README.md): the streaming tree
-# is the e5cd6e34b port, there is no two-card split, no O_DIRECT, and none of the CUDA-only paths.
-MAC = sys.platform == "darwin"
-# the CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split
-CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
+if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
+    sys.path.insert(0, str(HERE.parent))
+from onboarding._gate import LLMVP, MAC, worker_env  # noqa: E402
+
+# On the Mac (2026-12-09, dev/moe_stream/mac_port/README.md) the streaming tree is the e5cd6e34b port: there is no
+# two-card split, no O_DIRECT, and none of the CUDA-only paths.
 # One streaming tree on every machine since 2026-12-11 (the box's MiMo left the October tree, ~/build/moe_stream).
 TREE_BIN = Path.home() / "build" / "moe_stream_ds41" / "llama.cpp" / "build" / "bin"
 MODEL = (
@@ -329,11 +329,7 @@ def main() -> None:
             text=True,
             errors="replace",
             timeout=1800,
-            env=(
-                dict(os.environ)
-                if MAC
-                else dict(os.environ, LD_LIBRARY_PATH=str(CUDA_LIBS))
-            ),
+            env=worker_env(),
         )
         lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         res["ouro"] = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}

@@ -358,8 +358,7 @@ def _backend(hybrid: bool):
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
     config = SimpleNamespace(
-        resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=4,
-                                  scale_wait_timeout=0.5),
+        resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=4),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(resident_seq_cache=True, session_snapshot_max=2,
                               session_full_replay=True, flow_kv_cache=True, flow_kv_cache_max=4,

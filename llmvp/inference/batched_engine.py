@@ -1,12 +1,12 @@
-"""Batched single-context decode engine (decode_mode: "batched").
+"""Batched single-context decode engine: how LLMVP serves every text stream.
 
 ONE llama_context, N working sequences, one llama_decode per step carrying
 one token per active generation stream plus chunked prefill for joining
 streams — the llama-server ``update_slots`` pattern in Python. This is the
 only shape that raises aggregate decode throughput on Metal: all contexts
-on a device share a single MTLCommandQueue, so the pool's N-context
-"simultaneous" decode serializes on the GPU anyway (and concurrent
-submission trips the driver's command-buffer accounting — see
+on a device share a single MTLCommandQueue, so N contexts decoding
+"simultaneously" serialize on the GPU anyway (and concurrent submission
+trips the driver's command-buffer accounting — see
 dev/archive/docs/CACHE_STATE.md). Batching reads the weights once per step for every
 stream instead of once per stream.
 
@@ -53,6 +53,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import logging
+import os
 import threading
 import time
 import uuid
@@ -69,6 +70,12 @@ from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
 )
 
 logger = logging.getLogger(__name__)
+
+#: How many heal-then-fail-again cycles (a fatal decode after a context rebuild,
+#: with no decode landing between) before the configuration is called
+#: unservable. 2: rebuild once, fail again, rebuild once more, fail again -- no
+#: reasonable transient survives that. $OURO_UNHEALED_DECODE_LIMIT overrides it.
+UNHEALED_LIMIT = int(os.environ.get("OURO_UNHEALED_DECODE_LIMIT", "2"))
 
 #: LLMVP_DFLASH_TRACE=1 logs drafted vs sampled tokens for the first verify
 #: steps (diagnosing acceptance; off in production).
@@ -246,13 +253,11 @@ class OutputBridge:
 
 @dataclass
 class SeqSlot:
-    """One working seat: a seq id plus the per-seq state that a pool
-    instance used to carry for its whole context.
+    """One working seat: a seq id plus its per-seq state.
 
-    Duck-types the narrow surface the session layer reads off a pinned
-    pool instance (n_tokens, _n_ctx, input_ids, _last_* telemetry,
-    _needs_context_refresh) so session_manager needs only the explicit
-    KV-surgery touchpoints changed.
+    Carries the surface the session layer reads off the handle it holds
+    (n_tokens, _n_ctx, input_ids, _last_* telemetry,
+    _needs_context_refresh); its KV surgery routes through the engine.
     """
 
     seq: int
@@ -325,9 +330,8 @@ class SeqSlot:
 
     def purge_to(self, pos: int) -> None:
         """Drop this seat's KV from ``pos`` to the end and rewind the
-        position — the per-seq degenerate-turn purge (session layer calls
-        this instead of the pool's seq-0 memory_seq_rm). Blocking; callers
-        run it in a threadpool."""
+        position — the per-seq degenerate-turn purge the session layer
+        calls. Blocking; callers run it in a threadpool."""
         slot = self
         slot._engine_ref.control(
             lambda: slot._engine_ref._purge_seat(slot, pos)
@@ -383,6 +387,15 @@ class StreamRequest:
 _think_shut_said = False
 
 
+def _add_custom(params: Any, sampler: Any, _s: Any) -> None:
+    """Put a ban sampler (think-hold / think-shut) into ``params``' chain at the
+    CUSTOM slot: after penalties / DRY / top-n-sigma, before the distribution
+    truncators (index 3 of the default chain)."""
+    params.custom_samplers.append(sampler.as_custom_sampler())
+    if _s.CommonSamplerType.CUSTOM not in params.samplers:
+        params.samplers.insert(3, _s.CommonSamplerType.CUSTOM)
+
+
 def build_sampling_params(
     sampling_kwargs: Dict[str, Any],
     *,
@@ -390,11 +403,10 @@ def build_sampling_params(
     fallback_seed: int,
     grammar: Any = None,
 ) -> Any:
-    """Mirror of what ``Llama.generate`` builds internally
-    (llama.py:1692-1748): a ``LlamaSamplingParams`` carrying OUR knobs
-    (the _build_generate_kwargs surface) with the binding's defaults for
-    everything else — the defaults of LlamaSamplingParams and of
-    generate()'s signature are identical, verified against the fork.
+    """ouro's ``SamplingParams`` for one generation: OUR knobs (the
+    backend's _build_generate_kwargs dict) over SamplingParams' own defaults
+    for everything else. The batched engine's streams and the private vision
+    loop both sample with what this builds.
     """
     from inference.llama_compat import sampling
 
@@ -421,11 +433,9 @@ def build_sampling_params(
     # only when the config asked for it, so an untouched model's sampler chain
     # is byte-identical to before.
     #
-    # These were being DROPPED in batched mode. `_build_generate_kwargs` has
-    # emitted penalty_last_n and the DRY keys since the qwen loop work, and the
-    # alternating-pool path forwards them to Llama.generate() — but this builder
-    # only ever read 8 fields, so under `decode_mode: batched` (the default) the
-    # loop mitigations were silently inert. Found while asking whether
+    # They were once DROPPED here: `_build_generate_kwargs` emitted
+    # penalty_last_n and the DRY keys, but this builder read only 8 fields, so
+    # the loop mitigations were silently inert. Found while asking whether
     # repeat_penalty affects laguna: some of them could not, because they never
     # reached the sampler (2026-07-26).
     for key, cast in (
@@ -465,13 +475,7 @@ def build_sampling_params(
     if th:
         from inference.think_hold import ThinkHoldSampler
 
-        CommonSamplerType = _s.CommonSamplerType
-        hold = ThinkHoldSampler(int(th["token_id"]), int(th["n"]))
-        params.custom_samplers.append(hold.as_custom_sampler())
-        if CommonSamplerType.CUSTOM not in params.samplers:
-            # Same slot the fork gives logits_processor customs (llama.py):
-            # after penalties/DRY, before the distribution truncators.
-            params.samplers.insert(3, CommonSamplerType.CUSTOM)
+        _add_custom(params, ThinkHoldSampler(int(th["token_id"]), int(th["n"])), _s)
         logger.info(
             "🤔 think-hold armed (batched): ban token %d for first %d tokens",
             int(th["token_id"]),
@@ -487,11 +491,9 @@ def build_sampling_params(
     if ts:
         from inference.think_shut import ThinkShutSampler
 
-        CommonSamplerType = _s.CommonSamplerType
-        shut = ThinkShutSampler(int(ts["close_id"]), int(ts["open_id"]))
-        params.custom_samplers.append(shut.as_custom_sampler())
-        if CommonSamplerType.CUSTOM not in params.samplers:
-            params.samplers.insert(3, CommonSamplerType.CUSTOM)
+        _add_custom(
+            params, ThinkShutSampler(int(ts["close_id"]), int(ts["open_id"])), _s
+        )
         # Said once: it is armed on every stream of a thinking-off config.
         global _think_shut_said
         if not _think_shut_said:
@@ -563,7 +565,7 @@ _END_KV_PRESSURE = "kv_pressure_truncated"
 # "completed" because the ENGINE's budget can be lower than the caller's
 # max_tokens (admission sizes against free cells), so the caller's
 # `tokens_generated >= max_tokens` test cannot detect this cut either.
-_END_LENGTH = END_LENGTH  # shared with the pool loop (decode_constants)
+_END_LENGTH = END_LENGTH  # shared with the vision loop (decode_constants)
 # Held back from the pool when sizing admissions: the batch being decoded, the
 # transient cells of a stream mid-join, and ordinary accounting drift. The
 # reactive ladder (_relieve_pressure) remains the backstop — this is a margin,
@@ -703,6 +705,22 @@ class BatchedEngine:
         self.h_final_channel_stops = 0
         self.h_decode_failures = 0
         self.h_latch_heals = 0
+        # CONSECUTIVE fatal decodes that a context rebuild did NOT fix: the
+        # number that tells a healable fault from an unservable configuration.
+        # -3 has several causes and most of them heal (SWA-boundary corruption
+        # on a pinned prefix, a one-off command-buffer failure): the rebuild
+        # clears the latch and work resumes, so the first -3 must not stop the
+        # server. What does not heal is a configuration whose decode cannot
+        # fit: on 2026-07-28 the Hy3 ladder loaded at n_ctx 49152 and 65536,
+        # reported healthy, failed EVERY decode with -3, and the next rung
+        # rebooted the machine while holding 108 GB of weights. A
+        # heal-then-fail-again loop is that state, two rungs before the crash.
+        # Reset by any decode that lands (_decode_landed).
+        self.h_unhealed_decode_failures = 0
+        self._healed_since_failure = False
+        # Called with the unhealed count when it reaches UNHEALED_LIMIT (the
+        # backend stops the process: LlamaCppBackend._declare_unservable).
+        self.on_unservable: Optional[Callable[[int], None]] = None
         # Streams failed ALONE by the seq/KV agreement check in _step instead
         # of taking the whole shared batch down with them.
         self.h_seq_conflicts = 0
@@ -1567,6 +1585,7 @@ class BatchedEngine:
                 [s for s in active if s.phase is not StreamPhase.DONE]
             )
             return None
+        self._decode_landed()
         if last:
             # The step landed. This is the only evidence that justifies giving
             # the prefill budget a rung back — see _grow_prefill_budget.
@@ -2078,9 +2097,7 @@ class BatchedEngine:
         that would break the batch fails ALONE with a retriable error; its
         seq is scrubbed unless another live stream on it agrees with the KV
         (two owners of one seq: the consistent one keeps its cells)."""
-        pos_max = getattr(self._llama._ctx, "memory_seq_pos_max", None)
-        if pos_max is None:
-            return active
+        pos_max = self._llama._ctx.memory_seq_pos_max
         if chaos.armed("seat_conflict"):
             for s in active:
                 if (
@@ -2158,6 +2175,11 @@ class BatchedEngine:
         IN PLACE on this thread (fresh Metal backend, heads re-pinned) and
         the engine resumes accepting work."""
         self.h_decode_failures += 1
+        # Already rebuilt since the last failure, nothing decoded since, and
+        # failing again? Then the rebuild is not the cure.
+        if self._healed_since_failure:
+            self.h_unhealed_decode_failures += 1
+        self._healed_since_failure = False
         logger.error(
             "💥 fatal decode failure on the batched context: %s — all %d "
             "stream(s) failed (Metal error latch; rebuilding the shared "
@@ -2169,6 +2191,18 @@ class BatchedEngine:
             seat._needs_context_refresh = True
             seat.dead = True
         self._fail_all(RetriableEngineError(f"shared context failed: {exc}"))
+        if self.h_unhealed_decode_failures >= UNHEALED_LIMIT:
+            # UNSERVABLE: park rather than rebuild -- a rebuild would allocate
+            # the context that cannot decode once more -- and hand the count to
+            # the backend, which stops the process (releasing the weights is
+            # the only action that protects the machine).
+            self._fatal = exc
+            if self.on_unservable is not None:
+                try:
+                    self.on_unservable(self.h_unhealed_decode_failures)
+                except Exception:  # noqa: BLE001 — the engine stays parked
+                    logger.exception("unservable hook failed")
+            return
         if self._rebuild_fn is None:
             self._fatal = exc
             return
@@ -2184,6 +2218,7 @@ class BatchedEngine:
                     seat.dead = False
                     seat._needs_context_refresh = False
             self.h_latch_heals += 1
+            self._healed_since_failure = True
             self._fatal = None
             logger.info(
                 "🩹 batched latch heal #%d complete — context rebuilt, heads "
@@ -2197,6 +2232,19 @@ class BatchedEngine:
                 "(restart required)"
             )
 
+    def _decode_landed(self) -> None:
+        """A decode on the shared context landed: whatever was wrong is no
+        longer wrong. Resetting here keeps the unservable escalation aimed at a
+        CONSECUTIVE heal/fail loop rather than at a slow drip of unrelated
+        transients over a long run."""
+        if self.h_unhealed_decode_failures:
+            logger.info(
+                "✅ decode recovered after %d unhealed failure(s) — counter reset",
+                self.h_unhealed_decode_failures,
+            )
+            self.h_unhealed_decode_failures = 0
+        self._healed_since_failure = False
+
     def _fail_all(self, error: BaseException) -> None:
         for s in list(self._streams.values()):
             if s.phase is not StreamPhase.DONE:
@@ -2206,37 +2254,43 @@ class BatchedEngine:
 
     # -- seat operations (call via control()) ----------------------------------
 
+    def _fork_head(self, slot: SeqSlot, head: PersonaHead) -> None:
+        """Whole-seq replace of a seat's KV with a pinned head (DECODE THREAD):
+        the seq cleared, the head's cells shared onto it, the ledger the head's."""
+        self._seat_rm(slot.seq, 0, -1)
+        if head.n_tokens > 0:
+            self._llama._ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
+        slot.n_tokens = head.n_tokens
+        slot.static_len = head.n_tokens
+        slot.input_ids = list(head.tokens)
+
+    def _install_head(self, slot: SeqSlot, head: PersonaHead) -> None:
+        """_fork_head, and the state of a seat that holds only that head."""
+        self._fork_head(slot, head)
+        # has_media is about rows ABOVE the head (they cannot be replayed); a
+        # head's own images stay below every rollback, window and snapshot.
+        slot.has_media = False
+        slot.cell_debt = self._fork_debt(head)
+        # The reasoning-head tracker (None = the default point's head). Left
+        # stale, a seat's next session compared its splices against the LAST
+        # session's head: a splice to that line was skipped as "installed",
+        # and the turn ran on the default head (2026-12-04, with the head
+        # following the turn: the splice decision needs the true head). After
+        # a reasoning install the backend re-stamps the point's line.
+        slot._reasoning_current = None
+
     def prepare_seat(self, slot: SeqSlot, persona: str) -> None:
-        """Clear a seat's seq and fork the persona head onto it — the
-        per-seq generalization of _resident_restore_static."""
+        """Clear a seat's seq and fork the persona head onto it."""
         head = self._persona_heads.get(persona)
         if head is None:
             raise KeyError(
                 f"unknown persona '{persona}' "
                 f"(warmed: {sorted(self._persona_heads)})"
             )
-        ctx = self._llama._ctx
-        self._seat_rm(slot.seq, 0, -1)
-        if head.n_tokens > 0:
-            ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
+        self._install_head(slot, head)
         slot.persona = persona
-        slot.static_len = head.n_tokens
-        slot.n_tokens = head.n_tokens
-        slot.input_ids = list(head.tokens)
-        # has_media is about rows ABOVE the head (they cannot be replayed); a
-        # head's own images stay below every rollback, window and snapshot.
-        slot.has_media = False
-        slot.cell_debt = self._fork_debt(head)
         slot._needs_context_refresh = False
         slot._last_completion_tokens = None
-        # The persona head IS the default effort point's head: reset the
-        # reasoning-head tracker (None = the default), as install_head_sync
-        # does and the pool path's _resident_restore_static does. Left stale,
-        # a seat's next session compared its splices against the LAST
-        # session's head: a splice to that line was skipped as "installed",
-        # and the turn ran on the default head (2026-12-04, with the head
-        # following the turn: the splice decision needs the true head).
-        slot._reasoning_current = None
 
     def clear_seat(self, slot: SeqSlot) -> bool:
         """Strip a seat's KV for reuse — REFUSED while the seat is occupied.
@@ -2296,8 +2350,8 @@ class BatchedEngine:
 
     def window_seat_sync(self, slot: SeqSlot, n_keep: int) -> int:
         """Slide a pinned session seat's window: drop the oldest ~half of
-        the conversation beyond the static head and shift the tail down —
-        the per-seq port of _window_resident_seq. Blocking (control op);
+        the conversation beyond the static head and shift the tail down.
+        Blocking (control op);
         callers run it in a threadpool. Returns the new n_tokens."""
 
         def _do() -> int:
@@ -2456,10 +2510,9 @@ class BatchedEngine:
         ≤ n_batch sub-batches, sequential positions, logits=False. Legal
         only for models needing neither non-causal attention nor M-RoPE
         for image decode (the caller checks; others take the atomic mtmd
-        helper). The payload lands as one copy per sub-batch
-        (llama_compat.fill_embd_batch: a memmove into the fork's batch, one C
-        copy into ouro's) — the fork's add_embeddings' per-element Python
-        loop costs seconds at this size (2.6M floats per 512-row sub-batch)."""
+        helper). The payload lands as one C copy per sub-batch
+        (llama_compat.fill_embd_batch); a per-element Python loop costs
+        seconds at this size (2.6M floats per 512-row sub-batch)."""
         from inference.llama_compat import fill_embd_batch, make_batch
 
         if self._embd_batch is None or self._embd_batch_width != int(n_embd):
@@ -2492,27 +2545,12 @@ class BatchedEngine:
         or reasoning level) — sound only at turn 0, before anything sits
         above the head. Blocking (control op)."""
 
-        def _do() -> None:
-            ctx = self._llama._ctx
-            self._seat_rm(slot.seq, 0, -1)
-            if head.n_tokens > 0:
-                ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
-            slot.n_tokens = head.n_tokens
-            slot.static_len = head.n_tokens
-            slot.input_ids = list(head.tokens)
-            slot.has_media = False
-            slot.cell_debt = self._fork_debt(head)
-            # Whole-seq install = the head IS whatever we just put there; the
-            # backend re-stamps the point's line right after a reasoning install.
-            slot._reasoning_current = None
-
-        self.control(_do).result(timeout=30)
+        self.control(lambda: self._install_head(slot, head)).result(timeout=30)
 
     def splice_head_sync(self, slot: SeqSlot, head: PersonaHead) -> bool:
         """Mid-session head SPLICE: replace ONLY the head span [0, head_len)
         of a seat's seq with a pinned head, leaving the conversation above it
-        intact — the per-seat port of the pool path's _splice_reasoning_head
-        (2026-06-validated mechanism: 237 swaps, 0 corruption). Sound iff the
+        intact (2026-06-validated mechanism: 237 swaps, 0 corruption). Sound iff the
         target head's length equals the seat's current static head length, so
         body positions stay aligned. Blocking (control op)."""
 
@@ -2582,26 +2620,17 @@ class BatchedEngine:
             # such a cut: the decode that wrote them gave away only cells out of
             # the window of the position BEFORE it. Standard and chunked windows
             # (a chunk starts no earlier). dev/llama_bindings/window_draft_cut_probe.py
-            pos_max = getattr(ctx, "memory_seq_pos_max", None)
-            if pos_max is None:
-                return False
-            last = int(pos_max(seq))
+            last = int(ctx.memory_seq_pos_max(seq))
             if int(pos) <= last:
-                pos_min = getattr(ctx, "memory_seq_pos_min", None)
-                if pos_min is None:
-                    # a binding that cannot say what the window still holds: only
-                    # a seq that never outgrew its window is known to be whole
-                    if last + 1 >= int(self._swa_window):
-                        return False
-                elif int(pos_min(seq)) > max(0, int(pos) - int(self._swa_window) + 1):
+                start = int(ctx.memory_seq_pos_min(seq))
+                if start > max(0, int(pos) - int(self._swa_window) + 1):
                     return False
         ok = self._seat_rm(seq, pos, -1)
         if not self._hybrid:
             return True
         if ok is False:
             return False
-        pos_max = getattr(ctx, "memory_seq_pos_max", None)
-        return pos_max is None or int(pos_max(seq)) == pos - 1
+        return int(ctx.memory_seq_pos_max(seq)) == pos - 1
 
     def _scrub_stream(self, s: StreamState, why: str) -> None:
         """Fail one stream with a retriable error and empty its seat (DECODE
@@ -2642,12 +2671,7 @@ class BatchedEngine:
             return
         head = self._persona_heads.get(slot.persona)
         if head is not None and pos == head.n_tokens == int(slot.static_len):
-            ctx = self._llama._ctx
-            self._seat_rm(slot.seq, 0, -1)
-            if head.n_tokens > 0:
-                ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
-            slot.n_tokens = head.n_tokens
-            slot.input_ids = list(head.tokens)
+            self._fork_head(slot, head)
             return
         self._scrub_seat(slot, f"purge to {pos} has no recurrent state to return to")
 
@@ -2761,18 +2785,36 @@ class BatchedEngine:
             return want
         return min(want, max(_POOL_SLACK, n_ctx // 8))
 
+    def _shared_fields(self) -> dict:
+        """The numbers capacity_fields() and health() both report, computed
+        once here (the same thread rule as capacity_fields)."""
+        n_ctx = self._pool_n_ctx()
+        return {
+            "decode_mode": "batched",
+            "active_streams": sum(
+                1 for s in self._streams.values() if s.phase is not StreamPhase.DONE
+            ),
+            "waiting": len(self._waiting),
+            "free_cells": self._free_cells(n_ctx),
+            "live_occupancy": self._live_occupancy(),
+            "pinned_occupancy": self._pinned_occupancy(),
+            "kv_pool_tokens": n_ctx,
+            "engine_steps": self._h_steps,
+            "prefill_budget": self._live_prefill_budget,
+            "kv_pressure_events": self._h_kv_pressure_events,
+            "kv_forced_windows": self._h_forced_windows,
+            "kv_evictions": self._h_evictions,
+            "decode_failures": self.h_decode_failures,
+            "engine_fatal": str(self._fatal) if self._fatal else None,
+        }
+
     def capacity_fields(self) -> dict:
-        """Every number a scheduler needs, as plain ints.
+        """Every number a scheduler needs, as plain ints. Its key set is
+        frozen (inference/capacity.py's snapshot type).
 
         MUST be called on the decode thread (or with it parked): it walks
         `self._streams` and `self._seats`, which the decode thread mutates.
         """
-        n_ctx = self._pool_n_ctx()
-        live = self._live_occupancy()
-        pinned = self._pinned_occupancy()
-        active = sum(
-            1 for s in self._streams.values() if s.phase is not StreamPhase.DONE
-        )
         # SEATS FROM STREAM OCCUPANCY, not the backend's checkout queue.
         # Those two answer different questions: the queue says "may I hold
         # an instance", occupancy says "is a sequence actually decoding".
@@ -2785,30 +2827,17 @@ class BatchedEngine:
         }
         seats_total = len(self._seats)
         return {
+            **self._shared_fields(),
             "serving": not self._paused and self._fatal is None,
-            "decode_mode": "batched",
             "seats_total": seats_total,
             "seats_checked_out": len(busy_seqs),
             "seats_free": max(0, seats_total - len(busy_seqs)),
             "n_ctx_seq": max((int(seat._n_ctx) for seat in self._seats), default=0),
-            "kv_pool_tokens": n_ctx,
-            "free_cells": self._free_cells(n_ctx),
-            "live_occupancy": live,
-            "pinned_occupancy": pinned,
             "pool_slack": self._pool_slack,
             "min_admit_budget": _MIN_ADMIT_BUDGET,
             "static_prefix_tokens": max(
                 (int(seat.static_len) for seat in self._seats), default=0
             ),
-            "active_streams": active,
-            "waiting": len(self._waiting),
-            "prefill_budget": self._live_prefill_budget,
-            "engine_steps": self._h_steps,
-            "kv_pressure_events": self._h_kv_pressure_events,
-            "kv_forced_windows": self._h_forced_windows,
-            "kv_evictions": self._h_evictions,
-            "decode_failures": self.h_decode_failures,
-            "engine_fatal": str(self._fatal) if self._fatal else None,
         }
 
     def _publish_capacity(self) -> None:
@@ -2826,32 +2855,17 @@ class BatchedEngine:
             pass
 
     def health(self) -> dict:
-        active = sum(
-            1 for s in self._streams.values() if s.phase is not StreamPhase.DONE
-        )
-        n_ctx = self._pool_n_ctx()
         return {
+            **self._shared_fields(),
             "queue_stall_failures": self.h_queue_stall_failures,
-            "decode_mode": "batched",
-            "active_streams": active,
-            "waiting": len(self._waiting),
-            "free_cells": self._free_cells(n_ctx),
-            "live_occupancy": self._live_occupancy(),
-            "pinned_occupancy": self._pinned_occupancy(),
-            "kv_pool_tokens": n_ctx,
-            "engine_steps": self._h_steps,
-            "prefill_budget": self._live_prefill_budget,
-            "kv_pressure_events": self._h_kv_pressure_events,
             # health() is a FREE dict. Never add this to capacity_fields():
             # an unknown key there raises TypeError inside the bare except
             # at _publish_capacity, silently no-oping every publish.
             "consecutive_pressure": self._consecutive_pressure,
             "prefill_recovery_credit": self._clean_steps_since_pressure,
-            "kv_forced_windows": self._h_forced_windows,
-            "kv_evictions": self._h_evictions,
-            "decode_failures": self.h_decode_failures,
             "seq_conflicts": self.h_seq_conflicts,
             "latch_heals": self.h_latch_heals,
+            "unhealed_decode_failures": self.h_unhealed_decode_failures,
             "clear_refusals": self.h_clear_refusals,
             "memory_profile": "hybrid" if self._hybrid else "full",
             "hybrid_refusals": self.h_hybrid_refusals,
@@ -2866,7 +2880,6 @@ class BatchedEngine:
             ),
             "draft_stand_downs": self.h_draft_stand_downs,
             "draft_split_steps": self.h_split_steps,
-            "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }
 

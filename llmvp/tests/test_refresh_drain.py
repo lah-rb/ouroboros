@@ -23,7 +23,6 @@ def _backend(drain_s=0.5) -> LlamaCppBackend:
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
-            scale_wait_timeout=0.5,
         ),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(

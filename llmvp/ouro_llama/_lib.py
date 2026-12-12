@@ -104,14 +104,14 @@ RESET_CB = ctypes.CFUNCTYPE(None, c_void_p)
 c_char_pp = POINTER(c_char_p)
 c_size_p = POINTER(c_size_t)
 
-# name: (restype, argtypes)
+# name: (restype, argtypes). Every ouro_llama.h function Python calls; the header's
+# others (UNBOUND) stay unbound, so a bundle with or without them loads alike.
 SIGNATURES: dict[str, tuple] = {
     "ouro_abi_version": (c_int32, []),
     "ouro_caps": (c_uint64, []),
     "ouro_build_info": (c_char_p, []),
     "ouro_last_error": (c_char_p, []),
     "ouro_backend_init": (None, []),
-    "ouro_backend_free": (None, []),
     "ouro_log_set": (None, [LOG_CB, c_void_p]),
     # options
     "ouro_params_new": (c_void_p, [c_int32]),
@@ -134,20 +134,16 @@ SIGNATURES: dict[str, tuple] = {
     "ouro_model_flag": (c_bool, [c_void_p, c_char_p]),
     "ouro_model_size": (c_uint64, [c_void_p]),
     "ouro_model_n_params": (c_uint64, [c_void_p]),
-    "ouro_model_rope_freq_scale_train": (c_float, [c_void_p]),
     "ouro_model_desc": (c_int32, [c_void_p, c_char_p, c_size_t]),
     "ouro_model_meta_count": (c_int32, [c_void_p]),
     "ouro_model_meta_key": (c_int32, [c_void_p, c_int32, c_char_p, c_size_t]),
     "ouro_model_meta_val": (c_int32, [c_void_p, c_int32, c_char_p, c_size_t]),
-    "ouro_model_meta_get": (c_int32, [c_void_p, c_char_p, c_char_p, c_size_t]),
     "ouro_model_chat_template": (c_char_p, [c_void_p, c_char_p]),
     "ouro_model_target_layer_ids": (c_int32, [c_void_p, c_int32_p, c_int32]),
     # vocab
     "ouro_vocab_special": (c_int32, [c_void_p, c_char_p]),
     "ouro_token_is_eog": (c_bool, [c_void_p, c_int32]),
     "ouro_token_is_control": (c_bool, [c_void_p, c_int32]),
-    "ouro_token_attr": (c_int32, [c_void_p, c_int32]),
-    "ouro_token_score": (c_float, [c_void_p, c_int32]),
     "ouro_token_text": (c_char_p, [c_void_p, c_int32]),
     "ouro_tokenize": (
         c_int32,
@@ -213,7 +209,6 @@ SIGNATURES: dict[str, tuple] = {
     "ouro_batch_free": (None, [c_void_p]),
     "ouro_batch_reset": (None, [c_void_p]),
     "ouro_batch_n_tokens": (c_int32, [c_void_p]),
-    "ouro_batch_capacity": (c_int32, [c_void_p]),
     "ouro_batch_add_token": (
         c_int32,
         [c_void_p, c_int32, c_int32, c_int32_p, c_int32, c_bool],

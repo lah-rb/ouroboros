@@ -55,11 +55,9 @@ def _bundle_ok() -> bool:
 BOS = textwrap.dedent("""
     import sys
     from core.config import load_named_config, set_config
-    from inference import llama_compat
     from preprocessing.builder import build_static_tokens
     cfg = load_named_config("gemma-4-12b-3060")
     set_config(cfg)
-    assert llama_compat.backend_kind() == "ouro", llama_compat.backend_kind()
     ids = build_static_tokens(cfg)
     assert ids[0] == 2 and ids[1] != 2, ids[:4]
     assert "llama_cpp" not in sys.modules

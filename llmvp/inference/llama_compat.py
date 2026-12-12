@@ -1,23 +1,19 @@
-"""The llama.cpp binding seam: the objects LLMVP builds through its binding, ``ouro_llama``.
+"""The llama.cpp binding seam: the objects LLMVP builds through its binding, ``ouro_llama`` (a C shim per
+llama.cpp tree, loaded from a bundle; dev/llama_bindings/PLAN.md). Everything LLMVP takes from the binding --
+the Llama class, batches, the sampling classes, the end-of-generation test -- comes from here, which is also the
+one place the test suite replaces with fakes (tests/conftest.py, ``ouro_test_binding``).
 
-``ouro_llama`` (dev/llama_bindings/PLAN.md, 2026-12-01) is LLMVP's own binding: a C shim per llama.cpp tree, loaded
-from a bundle. It is the only one since 2026-12-11, when the JamePeng llama-cpp-python fork LLMVP ran on before was
-removed (dev/llama_bindings/RESULTS.md); a config naming it is refused at load (core/config.py). The bundle is
-``model.ouro_bundle``, else $OURO_LLAMA_BUNDLE, else the machine's default, and it is fixed for the process at first
-use: two libggml copies cannot share a process. Everything LLMVP takes from the binding -- batches, the sampling
-classes, the end-of-generation test, a few model queries -- comes from here.
+Two facts live here:
 
-soft_reset -- ``Llama.reset()`` CHANGED MEANING in fork 0.4.0 (upstream e40b507, 2026-09-17 "align generation and
-embedding state cleanup"): 0.3.46 only zeroed the Python token cursor, 0.4.x also ``memory_clear(True)``s the
-native context -- EVERY sequence, so every pinned persona/reasoning head, band and (through its KV mirror) the
-DFlash drafter's cache. LLMVP owns its sequences explicitly (seq_rm / seq_cp on named bands) and every one of its
-reset() calls was written against the 0.3.46 meaning; on 0.4.2 the head pinning loop wiped the drafter and DFlash
-drafted nothing (2026-10-10). A call site that wants native memory cleared says so with an explicit
-``memory_clear`` -- as the vision pool's release already does. ouro's compat Llama keeps the 0.4.x meaning for
-reset(), so soft_reset is the call.
+- The bundle is ``model.ouro_bundle``, else $OURO_LLAMA_BUNDLE, else the machine's default, and it is fixed for
+  the process at first use: two libggml copies cannot share a process.
+- ``model.kv_rows`` reaches llama.cpp through the environment (apply_kv_rows): llama.cpp reads
+  LLAMA_KV_ROWS_DISABLE when a context is made and has no parameter for it.
 
-apply_kv_rows -- llama.cpp reads LLAMA_KV_ROWS_DISABLE when a context is made and has no parameter for it, so
-``model.kv_rows`` reaches it through the environment, before the first context of the process.
+soft_reset rewinds a Llama's ledger and never its native memory: LLMVP owns its sequences explicitly (seq_rm /
+seq_cp on named bands), and ``OuroLlama.reset()`` also clears every sequence of the context (every pinned head and
+band). A call site that wants native memory cleared says so with an explicit ``memory_clear``, as the vision
+pool's release does.
 """
 
 from __future__ import annotations
@@ -28,26 +24,21 @@ import threading
 from types import SimpleNamespace
 from typing import Any, Callable, MutableMapping, Optional
 
-OURO = "ouro"
-
 _lock = threading.Lock()
-_kind: Optional[str] = None
+_bundle_fixed = False
 _bundle: Optional[str] = None
 
-#: Python-side generation cursors that 0.4.x's reset() also clears; harmless
-#: to reset on 0.3.46, where most of them do not exist.
+#: The eval cursors that go with the ledger: where the last decode's output
+#: rows start and how many there are (OuroLlama.generate samples from them).
 _CURSORS = (
     ("_last_eval_output_start", 0),
     ("_last_eval_output_count", 0),
-    ("_restored_logits", None),
-    ("_prefilled_prompt", None),
-    ("_state_needs_speculative_reset", False),
 )
 
 
 def soft_reset(llama: Any) -> None:
-    """Reset a Llama's Python-side token state ONLY -- never its native KV
-    (the 0.3.46 ``Llama.reset()`` meaning, on every binding version)."""
+    """Rewind a Llama's ledger (n_tokens and the eval cursors), never its
+    native memory."""
     llama.n_tokens = 0
     for attr, value in _CURSORS:
         if hasattr(llama, attr):
@@ -105,7 +96,7 @@ def bundle_lib_dir() -> Optional[str]:
     """lib/ of the ouro_llama bundle this process serves on, or None (no bundle
     resolved)."""
     try:
-        backend_kind()
+        _fix_bundle()
         import ouro_llama
 
         return str(ouro_llama.resolve_bundle(_bundle) / "lib")
@@ -137,20 +128,18 @@ def binding_note() -> str:
         return ""
 
 
-def backend_kind() -> str:
-    """The process's binding, "ouro" (the only one since 2026-12-11). The first call fixes the process's bundle from
-    the config installed then (model.ouro_bundle)."""
-    global _kind, _bundle
+def _fix_bundle() -> None:
+    """On first use, fix the process's bundle from the config installed then (model.ouro_bundle)."""
+    global _bundle_fixed, _bundle
     with _lock:
-        if _kind is None:
-            _kind, _bundle = OURO, _configured()
-        return _kind
+        if not _bundle_fixed:
+            _bundle, _bundle_fixed = _configured(), True
 
 
 def ouro_module():
     """ouro_llama with the process's bundle loaded (model.ouro_bundle, else $OURO_LLAMA_BUNDLE, else the machine's
-    default bundle); the first call fixes the bundle (backend_kind)."""
-    backend_kind()
+    default bundle); the first call fixes the bundle."""
+    _fix_bundle()
     import ouro_llama
 
     ouro_llama.load(_bundle)
@@ -158,9 +147,9 @@ def ouro_module():
 
 
 def _reset_for_tests() -> None:
-    global _kind, _bundle
+    global _bundle_fixed, _bundle
     with _lock:
-        _kind, _bundle = None, None
+        _bundle_fixed, _bundle = False, None
 
 
 # ---- what LLMVP builds through the binding ---------------------------------------------------------------------
@@ -198,32 +187,6 @@ def is_eog(model: Any, token: int) -> bool:
     return bool(model.token_is_eog(int(token)))
 
 
-def model_is_hybrid_or_recurrent(model: Any) -> bool:
-    return bool(model.flag("hybrid") or model.flag("recurrent"))
-
-
-def model_rope_is_mrope(model: Any) -> bool:
-    """M-RoPE / IM-RoPE attention (positions that a K-shift cannot move)."""
-    # llama.h: LLAMA_ROPE_TYPE_MROPE = GGML_ROPE_TYPE_MROPE (8), IMROPE = GGML_ROPE_TYPE_IMROPE (40)
-    return model.int("rope_type") in (8, 40)
-
-
-def model_n_swa(model: Any) -> int:
-    """The model's sliding window (0 = no sliding-window layers, or unaskable)."""
-    try:
-        return int(model.int("n_swa"))
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-def n_rs_seq(ctx: Any) -> int:
-    """The context's recurrent-state snapshots per sequence (0 when unaskable)."""
-    try:
-        return int(ctx.n_rs_seq())
-    except Exception:  # noqa: BLE001
-        return 0
-
-
 def ggml_lib() -> Any:
     """A loaded library handle that resolves libggml's backend symbols (device enumeration)."""
     return ouro_module().loaded().llama_lib
@@ -239,4 +202,3 @@ def fill_embd_batch(
 
     rows = np.asarray(embd, dtype=np.float32).reshape(-1, n_embd)[row : row + take]
     batch.add_embeddings(rows, list(range(pos0, pos0 + take)), [seq], [False] * take)
-    return

@@ -31,7 +31,6 @@ import datetime as dt
 import hashlib
 import json
 import math
-import os
 import re
 import statistics
 import subprocess
@@ -40,29 +39,19 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LLMVP = HERE.parent
-REPO = LLMVP.parent
+if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
+    sys.path.insert(0, str(HERE.parent))
+from onboarding._gate import LLMVP, REPO, run_worker, worker_env  # noqa: E402
+from onboarding.gate_models import MODELS  # noqa: E402  (one model table for the gates)
+
 PYTHON = LLMVP / ".venv" / "bin" / "python"
-MAC = sys.platform == "darwin"
-# the CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
-# ~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib)
-CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
 TEXT_REF = ("7e84c0c2", "dev/moe_stream/README.md")
 N_CTX = 512
-
-if str(LLMVP) not in sys.path:
-    sys.path.insert(0, str(LLMVP))
-from onboarding.gate_models import MODELS  # noqa: E402  (one model table for the gates)
 
 # the llama_context: lines compared between the tool and the worker
 CTX_KEYS = ["n_seq_max", "n_ctx", "n_ctx_seq", "n_batch", "n_ubatch", "causal_attn", "flash_attn", "kv_unified",
             "freq_base", "freq_scale", "n_rs_seq", "rs_replay", "n_outputs_max", "n_outputs_max_per_seq"]  # fmt: skip
 CTX_RE = re.compile(r"llama_context:\s+(\w+)\s+=\s+(\S+)")
-
-
-def lib_env() -> dict:
-    """The environment a tool or a worker runs with: the CUDA runtime on Linux, nothing on the Mac."""
-    return {} if MAC else {"LD_LIBRARY_PATH": str(CUDA_LIBS)}
 
 
 def tool_flags(kw: dict) -> list[str]:
@@ -250,8 +239,7 @@ def run_tool(
         )
     cmd = [str(exe), "-m", str(Path(spec["path"]).expanduser()), "-f", str(text), "-c", str(N_CTX), "-b", str(N_CTX),
            "--chunks", str(chunks), "-lv", "4", *tool_flags(spec["kw"])]  # fmt: skip
-    env = dict(os.environ, **lib_env())
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    r = subprocess.run(cmd, env=worker_env(), capture_output=True, text=True)
     log = r.stdout + r.stderr
     out.mkdir(parents=True, exist_ok=True)
     (out / "tool.log").write_text(" ".join(cmd) + "\n\n" + log)
@@ -290,14 +278,11 @@ def launch(
     cmd = [str(PYTHON), "-u", __file__, "--worker", "--model", str(Path(spec["path"]).expanduser()),
            "--model-opts", json.dumps(mopts), "--ctx-opts", json.dumps(copts), "--text", str(text),
            "--chunks", str(chunks), "--n-ctx", str(N_CTX), "--out", str(out)] + (["--bench"] if bench else [])  # fmt: skip
-    env = dict(os.environ, **lib_env(), OURO_LLAMA_BUNDLE=str(bundle))
     out.mkdir(parents=True, exist_ok=True)
-    with open(out / "worker.log", "w") as log:
-        r = subprocess.run(
-            cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO)
-        )
-    if r.returncode != 0:
-        raise SystemExit(f"worker failed ({r.returncode}); see {out / 'worker.log'}")
+    env = worker_env(OURO_LLAMA_BUNDLE=str(bundle))
+    rc = run_worker(cmd, out / "worker.log", REPO, env)
+    if rc != 0:
+        raise SystemExit(f"worker failed ({rc}); see {out / 'worker.log'}")
     return json.loads((out / "record.json").read_text())
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import c_bool, c_double, c_float, c_int32, c_uint8
-from typing import Callable, Iterable, Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 from ._lib import (
     ERR_BAD_VALUE,
@@ -166,9 +166,6 @@ class Model:
 
     def token_is_eog(self, t: int) -> bool:
         return bool(self.lib.ouro_token_is_eog(self.h, t))
-
-    def token_is_control(self, t: int) -> bool:
-        return bool(self.lib.ouro_token_is_control(self.h, t))
 
     def token_text(self, t: int) -> bytes:
         return self.lib.ouro_token_text(self.h, t) or b""
@@ -443,9 +440,6 @@ class Context:
     """A context on a Model. Options: n_ctx, n_batch, n_ubatch, n_seq_max, flash_attn (auto|on|off), type_k, type_v,
     swa_full, kv_unified, offload_kqv, embeddings ... (`Bundle.option_keys(1)` lists this tree's).
 
-    `on_memory_change(seq_id=-1, *, suffix_start=None, keep_seq_id=None, device_only=False)` (optional) is told of
-    memory changes under the fork's rules for its hybrid checkpoint caches (seq_id -1 = every sequence).
-
     `other` links this context to another (a DFlash / MTP drafter reading its target); the other context must
     outlive this one.
     """
@@ -454,7 +448,6 @@ class Context:
         self,
         model: Model,
         options: Mapping[str, object] | None = None,
-        on_memory_change: Callable[..., None] | None = None,
         other: "Context | None" = None,
     ):
         self.b = loaded()
@@ -470,7 +463,6 @@ class Context:
             p.close()
         if not self.h:
             raise OuroError(self.b.last_error() or "failed to create the context")
-        self.on_memory_change = on_memory_change
         self.n_vocab = model.n_vocab
 
     def close(self) -> None:
@@ -498,29 +490,11 @@ class Context:
     def n_ctx(self) -> int:
         return self.int("n_ctx")
 
-    def _changed(
-        self,
-        seq_id: int = -1,
-        *,
-        suffix_start: int | None = None,
-        keep_seq_id: int | None = None,
-        device_only: bool = False,
-    ) -> None:
-        if self.on_memory_change is not None:
-            self.on_memory_change(
-                seq_id,
-                suffix_start=suffix_start,
-                keep_seq_id=keep_seq_id,
-                device_only=device_only,
-            )
-
     # ---- decode -------------------------------------------------------------------------------------------------
 
     def decode(self, batch: Batch) -> int:
         """0 ok; 1 no KV slot (recoverable); raises DecodeAbort on 2 and RuntimeError on < 0."""
         rc = self.lib.ouro_decode(self.h, batch.h)
-        if rc not in (0, 1):
-            self._changed()
         if rc in (0, 1):
             return rc
         if rc == 2:
@@ -538,17 +512,8 @@ class Context:
     def synchronize(self) -> None:
         self.lib.ouro_synchronize(self.h)
 
-    def set_n_threads(self, n_threads: int, n_threads_batch: int) -> None:
-        self.lib.ouro_set_n_threads(self.h, n_threads, n_threads_batch)
-
     def set_causal_attn(self, v: bool) -> None:
         self.lib.ouro_set_causal_attn(self.h, v)
-
-    def set_embeddings(self, v: bool) -> None:
-        self.lib.ouro_set_embeddings(self.h, v)
-
-    def get_logits(self):
-        return self.lib.ouro_get_logits(self.h)
 
     def get_logits_ith(self, i: int):
         p = self.lib.ouro_get_logits_ith(self.h, i)
@@ -561,15 +526,6 @@ class Context:
         import numpy as np
 
         return np.ctypeslib.as_array(self.get_logits_ith(i), shape=(self.n_vocab,))
-
-    def get_embeddings(self):
-        return self.lib.ouro_get_embeddings(self.h)
-
-    def get_embeddings_ith(self, i: int):
-        return self.lib.ouro_get_embeddings_ith(self.h, i)
-
-    def get_embeddings_seq(self, seq_id: int):
-        return self.lib.ouro_get_embeddings_seq(self.h, seq_id)
 
     # ---- DFlash / MTP hooks (OURO_CAP_LLAMA_EXT) -----------------------------------------------------------------
 
@@ -587,42 +543,24 @@ class Context:
     def get_embeddings_nextn(self):
         return self.lib.ouro_get_embeddings_nextn(self.h)
 
-    def get_embeddings_nextn_ith(self, i: int):
-        return self.lib.ouro_get_embeddings_nextn_ith(self.h, i)
-
-    # ---- memory (the fork's checkpoint-invalidation rules) -------------------------------------------------------
+    # ---- memory -------------------------------------------------------------------------------------------------
 
     def memory_clear(self, data: bool = True) -> None:
-        self._changed()
         self.lib.ouro_memory_clear(self.h, data)
 
     def memory_seq_rm(self, seq_id: int, p0: int, p1: int) -> bool:
-        try:
-            removed = bool(self.lib.ouro_memory_seq_rm(self.h, seq_id, p0, p1))
-        except BaseException:
-            self._changed(seq_id)
-            raise
-        if removed and (p1 < 0 or p1 > max(0, p0)):
-            self._changed(seq_id, suffix_start=max(0, p0) if p1 < 0 else None)
-        return removed
+        return bool(self.lib.ouro_memory_seq_rm(self.h, seq_id, p0, p1))
 
     def memory_seq_cp(self, seq_id_src: int, seq_id_dst: int, p0: int, p1: int) -> None:
-        if seq_id_src != seq_id_dst and (p1 < 0 or p1 > max(0, p0)):
-            self._changed(seq_id_dst)
         self.lib.ouro_memory_seq_cp(self.h, seq_id_src, seq_id_dst, p0, p1)
 
     def memory_seq_keep(self, seq_id: int) -> None:
-        self._changed(keep_seq_id=seq_id)
         self.lib.ouro_memory_seq_keep(self.h, seq_id)
 
     def memory_seq_add(self, seq_id: int, p0: int, p1: int, delta: int) -> None:
-        if delta != 0 and (p1 < 0 or p1 > max(0, p0)):
-            self._changed(seq_id)
         self.lib.ouro_memory_seq_add(self.h, seq_id, p0, p1, delta)
 
     def memory_seq_div(self, seq_id: int, p0: int, p1: int, d: int) -> None:
-        if d != 1 and (p1 < 0 or p1 > max(0, p0)):
-            self._changed(seq_id)
         self.lib.ouro_memory_seq_div(self.h, seq_id, p0, p1, d)
 
     def memory_seq_pos_min(self, seq_id: int) -> int:
@@ -647,16 +585,12 @@ class Context:
 
     def state_set(self, data: bytes) -> int:
         buf = (c_uint8 * len(data)).from_buffer_copy(data)
-        self._changed()
-        n = int(self.lib.ouro_state_set(self.h, buf, len(data)))
-        return n
+        return int(self.lib.ouro_state_set(self.h, buf, len(data)))
 
     def state_seq_size(self, seq_id: int, flags: int = 0) -> int:
         return int(self.lib.ouro_state_seq_size(self.h, seq_id, flags))
 
     def state_seq_get(self, seq_id: int, flags: int = 0) -> bytes:
-        if flags & 2:  # a device snapshot replaces the sequence's previous one
-            self._changed(seq_id, device_only=True)
         n = self.state_seq_size(seq_id, flags)
         buf = (c_uint8 * max(n, 1))()
         got = self.lib.ouro_state_seq_get(self.h, buf, n, seq_id, flags)
@@ -668,9 +602,7 @@ class Context:
             if data
             else (c_uint8 * 1)()
         )
-        self._changed(seq_id)
-        n = int(self.lib.ouro_state_seq_set(self.h, buf, len(data), seq_id, flags))
-        return n
+        return int(self.lib.ouro_state_seq_set(self.h, buf, len(data), seq_id, flags))
 
     # ---- performance --------------------------------------------------------------------------------------------
 

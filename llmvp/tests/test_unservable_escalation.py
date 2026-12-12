@@ -1,9 +1,9 @@
 """Repeated fatal decodes that a context rebuild does NOT fix -> stop serving.
 
 WHY. llama_decode -3 has several causes and most of them heal: SWA-boundary
-corruption on a pinned prefix, save_state churn, a one-off Metal command-buffer
-failure. `_heal_instance` rebuilds the context, the sticky error latch clears,
-work resumes — and that machinery works.
+corruption on a pinned prefix, a one-off Metal command-buffer failure. The
+batched engine rebuilds the shared context (BatchedEngine._on_fatal), the
+sticky error latch clears, work resumes — and that machinery works.
 
 What does NOT heal is a configuration whose decode cannot fit. On 2026-07-28
 the Hy3 ceiling ladder found exactly that: n_ctx 49152 and 65536 both LOADED,
@@ -14,115 +14,150 @@ above rebooted the machine while the process held 108 GB of weights resident.
 So -3 is a LEADING indicator — it appeared two rungs before the crash, while
 the box was still entirely healthy — but only in its unhealed form. These tests
 pin the distinction, because getting it wrong in either direction is expensive:
-killing on the first -3 takes the server down for faults it currently recovers
-from, and never killing leaves it thrashing until the kernel gives up.
+killing on the first -3 takes the server down for faults it recovers from, and
+never killing leaves it rebuilding and failing until the kernel gives up.
 """
 
 from __future__ import annotations
 
-import pytest
+import inspect
+from types import SimpleNamespace
+
+from inference.batched_engine import UNHEALED_LIMIT
+from test_batched_engine import FakeCtx, FakeSampler, _engine_with, _req, _slot
+
+BOOM = "llama_decode failed (code -3): Graph computation failed internally"
 
 
-class _Inst:
-    def __init__(self, persona="default"):
-        self._persona = persona
+def _engine(decodes):
+    """An engine whose decodes follow ``decodes`` (an exception or a code), with
+    a rebuild that always succeeds and an unservable hook that records."""
+    script = [RuntimeError(d) if isinstance(d, str) else d for d in decodes]
+    eng = _engine_with(FakeCtx(decode_script=script), samplers={})
+    eng.rebuilds, eng.declared = 0, []
+    eng._rebuild_fn = lambda: setattr(eng, "rebuilds", eng.rebuilds + 1)
+    eng.on_unservable = eng.declared.append
+    return eng
 
 
-class _Backend:
-    """The three methods under test, lifted onto a bare object so no Metal,
-    no weights and no event loop are needed to exercise the decision."""
-
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
-
-    _UNHEALED_LIMIT = LlamaCppBackend._UNHEALED_LIMIT
-    _maybe_declare_unservable = LlamaCppBackend._maybe_declare_unservable
-    _mark_decode_failure = LlamaCppBackend._mark_decode_failure
-
-    def __init__(self):
-        self._h_decode_failures = 0
-        self._consecutive_unhealed_decode_failures = 0
-        self._unservable = False
-        self.signalled = 0
-
-    def _heal(self, inst):
-        """Stand-in for _heal_instance's arming step."""
-        inst._healed_since_failure = True
-
-
-@pytest.fixture
-def backend(monkeypatch):
-    b = _Backend()
-    # Intercept the self-SIGTERM so the test process survives its own guard.
-    import os
-
-    monkeypatch.setattr(
-        os, "kill", lambda *_a, **_k: setattr(b, "signalled", b.signalled + 1)
-    )
-    return b
+def _one_step(eng, n: int) -> None:
+    """Admit one request and run one step; a fatal decode goes to _on_fatal,
+    as the decode loop sends it."""
+    rid = f"r{n}"
+    eng._sampler_factory = lambda req: FakeSampler([10])
+    req = _req(rid, [100], slot=_slot(0))
+    req._stream_id = rid
+    eng._admit(req)
+    try:
+        eng._step()
+    except RuntimeError as exc:
+        eng._on_fatal(exc)
+    eng._streams.clear()
 
 
 class TestASingleFailureIsNotFatal:
-    def test_one_failure_does_not_stop_the_server(self, backend):
+    def test_one_failure_heals_and_does_not_stop_the_server(self):
         """The healable case. -3 on a stale latch is routine and recovers."""
-        backend._mark_decode_failure(_Inst(), RuntimeError("code -3"))
-        assert backend._unservable is False
-        assert backend.signalled == 0
-
-    def test_a_failure_before_any_heal_does_not_count_as_unhealed(self, backend):
-        """Only a failure AFTER a rebuild proves the rebuild did not help."""
-        for _ in range(5):
-            backend._mark_decode_failure(_Inst(), RuntimeError("code -3"))
-        assert backend._consecutive_unhealed_decode_failures == 0
-        assert backend._unservable is False
+        eng = _engine([BOOM])
+        _one_step(eng, 0)
+        assert eng.rebuilds == 1 and eng.declared == []
+        h = eng.health()
+        assert h["engine_fatal"] is None and h["unhealed_decode_failures"] == 0
 
 
 class TestHealThenFailAgain:
-    def test_repeated_unhealed_failures_declare_unservable(self, backend):
-        """The Hy3 49152/65536 signature: rebuild, fail, rebuild, fail."""
-        inst = _Inst()
-        for _ in range(backend._UNHEALED_LIMIT):
-            backend._heal(inst)
-            backend._mark_decode_failure(inst, RuntimeError("code -3"))
-        assert backend._unservable is True
+    def test_repeated_unhealed_failures_declare_unservable_and_park(self):
+        """The Hy3 49152/65536 signature: fail, rebuild, fail, rebuild, fail."""
+        eng = _engine([BOOM] * (UNHEALED_LIMIT + 1))
+        for n in range(UNHEALED_LIMIT + 1):
+            _one_step(eng, n)
+        assert eng.declared == [UNHEALED_LIMIT]
+        # the last failure is not rebuilt: a rebuild would allocate the
+        # context that cannot decode once more
+        assert eng.rebuilds == UNHEALED_LIMIT
+        assert eng.health()["engine_fatal"] is not None
+        assert eng.health()["unhealed_decode_failures"] == UNHEALED_LIMIT
 
-    def test_it_shuts_the_process_down_rather_than_only_refusing(self, backend):
-        """Refusing work while still holding the weights does not protect the
-        machine — releasing the memory is the only action that does."""
-        inst = _Inst()
-        for _ in range(backend._UNHEALED_LIMIT):
-            backend._heal(inst)
-            backend._mark_decode_failure(inst, RuntimeError("code -3"))
-        assert backend.signalled == 1, "expected exactly one SIGTERM to self"
+    def test_one_failure_short_of_the_limit_keeps_serving(self):
+        eng = _engine([BOOM] * UNHEALED_LIMIT)
+        for n in range(UNHEALED_LIMIT):
+            _one_step(eng, n)
+        assert eng.declared == []
+        assert eng.health()["engine_fatal"] is None
+        assert eng.health()["unhealed_decode_failures"] == UNHEALED_LIMIT - 1
 
-    def test_it_fires_once_not_on_every_later_failure(self, backend):
-        inst = _Inst()
-        for _ in range(backend._UNHEALED_LIMIT + 4):
-            backend._heal(inst)
-            backend._mark_decode_failure(inst, RuntimeError("code -3"))
-        assert backend.signalled == 1
-
-
-class TestRecoveryResets:
-    def test_a_successful_decode_clears_the_counter(self, backend):
-        """Without this the escalation aims at the wrong thing: a slow drip of
-        unrelated transients over a long run would eventually trip it."""
-        inst = _Inst()
-        backend._heal(inst)
-        backend._mark_decode_failure(inst, RuntimeError("code -3"))
-        assert backend._consecutive_unhealed_decode_failures == 1
-        backend._consecutive_unhealed_decode_failures = 0  # what a good decode does
-        backend._heal(inst)
-        backend._mark_decode_failure(inst, RuntimeError("code -3"))
-        assert backend._consecutive_unhealed_decode_failures == 1
-        assert backend._unservable is False
-
-    def test_the_limit_is_operator_tunable(self):
-        from inference.backends.llama_cpp_backend import LlamaCppBackend
-
-        assert LlamaCppBackend._UNHEALED_LIMIT >= 2, (
+    def test_the_limit_is_at_least_two(self):
+        assert UNHEALED_LIMIT >= 2, (
             "a limit of 1 would kill on the first post-heal failure, which is "
             "still within the range a transient command-buffer fault produces"
         )
+
+
+class TestRecoveryResets:
+    def test_a_decode_that_lands_clears_the_count(self):
+        """Without this the escalation aims at the wrong thing: a slow drip of
+        unrelated transients over a long run would eventually trip it."""
+        eng = _engine([BOOM, BOOM, 0, BOOM, BOOM])
+        _one_step(eng, 0)
+        _one_step(eng, 1)
+        assert eng.health()["unhealed_decode_failures"] == 1
+        _one_step(eng, 2)  # a clean decode
+        assert eng.health()["unhealed_decode_failures"] == 0
+        _one_step(eng, 3)  # the first failure after a clean decode counts nothing
+        assert eng.health()["unhealed_decode_failures"] == 0
+        _one_step(eng, 4)
+        assert eng.health()["unhealed_decode_failures"] == 1
+        assert eng.declared == [] and eng.health()["engine_fatal"] is None
+
+
+class TestTheBackendStopsTheProcess:
+    def _backend(self, monkeypatch):
+        import os
+
+        from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+        b = LlamaCppBackend(
+            SimpleNamespace(
+                resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
+                app=SimpleNamespace(backend_timeout=0.2),
+                model=SimpleNamespace(name="m"),
+            )
+        )
+        b.signalled = 0
+        # Intercept the self-SIGTERM so the test process survives its own guard.
+        monkeypatch.setattr(
+            os, "kill", lambda *_a, **_k: setattr(b, "signalled", b.signalled + 1)
+        )
+        return b
+
+    def test_it_shuts_the_process_down_once(self, monkeypatch):
+        """Refusing work while still holding the weights does not protect the
+        machine — releasing the memory is the only action that does."""
+        b = self._backend(monkeypatch)
+        b._declare_unservable(UNHEALED_LIMIT)
+        b._declare_unservable(UNHEALED_LIMIT + 1)
+        assert b._unservable is True and b.signalled == 1
+
+    def test_the_backend_hands_the_engine_its_hook(self):
+        from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+        src = inspect.getsource(LlamaCppBackend._warm_batched)
+        assert "engine.on_unservable = self._declare_unservable" in src
+
+    def test_health_reports_the_engines_counts(self, monkeypatch):
+        b = self._backend(monkeypatch)
+        b._engine = SimpleNamespace(
+            health=lambda: {},
+            h_decode_failures=3,
+            h_latch_heals=2,
+            h_unhealed_decode_failures=1,
+        )
+        b._h_decode_failures = 1  # a vision context's
+        info = b.get_health_status()
+        assert info["decode_failures"] == 4
+        assert info["latch_heals"] == 2
+        assert info["unhealed_decode_failures"] == 1
+        assert info["unservable"] is False
 
 
 class TestItIsVisibleToClients:

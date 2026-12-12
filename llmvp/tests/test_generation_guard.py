@@ -20,18 +20,14 @@ from inference.backends.llama_cpp_backend import LlamaCppBackend
 from inference.repetition import DegenerateGenerationError
 
 
-def make_backend(scale_wait_timeout: float = 0.5) -> LlamaCppBackend:
+def make_backend(ready_timeout: float = 0.5) -> LlamaCppBackend:
     """A real backend (no model) whose batched stream is canned; ready."""
     config = SimpleNamespace(
-        resources=SimpleNamespace(
-            cpu_threads=1,
-            max_concurrent_requests=1,
-            # the readiness wait's budget is still read under the pool-era name
-            scale_wait_timeout=scale_wait_timeout,
-        ),
+        resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
     )
     backend = LlamaCppBackend(config)
+    backend._ready_timeout_s = ready_timeout
     backend._ready_event.set()
     return backend
 
@@ -99,7 +95,7 @@ def test_generation_counter_balances_on_generation_error():
 
 def test_gate_generation_timeout_raises_clear_error():
     async def main():
-        backend = make_backend(scale_wait_timeout=0.05)
+        backend = make_backend(ready_timeout=0.05)
         install_stream(backend)
         backend._ready_event.clear()  # initialize() never finished
         agen = backend.generate_stream_async(SEAT, [1], 16, 0.4)

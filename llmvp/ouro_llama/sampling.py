@@ -1,6 +1,7 @@
-"""Sampling over the shim: a port of the llama-cpp-python fork's LlamaSamplingParams / LlamaSamplingContext,
-LlamaSampler, CustomSampler, GrammarSampler and LlamaTokenDataArray (fork 0.4.2, _internals.py), kept step for step
-so LLMVP's batched engine samples exactly as before (dev/llama_bindings/PLAN.md, M2).
+"""Sampling over the shim. The types and the chain follow the llama-cpp-python fork's LlamaSamplingParams /
+LlamaSamplingContext, LlamaSampler, CustomSampler, GrammarSampler and LlamaTokenDataArray (fork 0.4.2,
+_internals.py) step for step: the binding LLMVP sampled with before ouro_llama, so that sampling did not change
+with the binding (dev/llama_bindings/PLAN.md, M2).
 
 Carried over on purpose, to be changed only after the migration: the logit bias is applied twice when set (once
 by the chain's logit-bias sampler, once added to the candidates before the chain runs, as the fork's sample()
@@ -313,9 +314,6 @@ class Sampler:
     def add_temp(self, temp: float):
         self._add_sampler(self.lib.ouro_sampler_temp(temp))
 
-    def add_temp_ext(self, t: float, delta: float, exponent: float):
-        self._add_sampler(self.lib.ouro_sampler_temp_ext(t, delta, exponent))
-
     def add_xtc(self, p: float, t: float, min_keep: int, seed: int):
         self._add_sampler(self.lib.ouro_sampler_xtc(p, t, min_keep, seed & 0xFFFFFFFF))
 
@@ -330,11 +328,6 @@ class Sampler:
     def add_mirostat_v2(self, seed: int, tau: float, eta: float):
         self._add_sampler(
             self.lib.ouro_sampler_mirostat_v2(seed & 0xFFFFFFFF, tau, eta)
-        )
-
-    def add_grammar(self, model, grammar: str, root: str = "root"):
-        self._add_sampler(
-            self.lib.ouro_sampler_grammar(model.h, grammar.encode(), root.encode())
         )
 
     def add_penalties(
@@ -388,9 +381,6 @@ class Sampler:
             [self.lib.ouro_sampler_chain_n(self.sampler) - 1, custom]
         )
         self._keep_alive.append(custom)
-
-    def get_seed(self) -> int:
-        return int(self.lib.ouro_sampler_get_seed(self.sampler))
 
 
 class GrammarSampler:
@@ -583,13 +573,6 @@ class SamplingContext:
         if self.sampler_chain:
             self.sampler_chain.reset()
 
-    def cp(self) -> "SamplingContext":
-        new = SamplingContext(
-            self.params, self.model, _existing_sampler=self.sampler_chain.clone()
-        )
-        new.prev = self.prev.copy()
-        return new
-
     def accept(self, token: int, accept_grammar: bool) -> None:
         if self.grammar_sampler and accept_grammar:
             self.grammar_sampler.accept(token)
@@ -677,9 +660,3 @@ class SamplingContext:
 
     def last(self) -> Optional[int]:
         return self.prev[-1] if self.prev else None
-
-    def prev_str(self, ctx_main, n: int) -> str:
-        if not self.prev:
-            return ""
-        last_n = list(self.prev)[-n:]
-        return self.model.detokenize(last_n).decode("utf-8", errors="replace")

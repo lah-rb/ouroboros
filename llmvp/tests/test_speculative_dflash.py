@@ -672,7 +672,7 @@ def _process_drafter(layers=(2, 14), n_tgt=4, n_dec=3):
     d.layers = list(layers)
     d.n_embd_tgt, d.n_embd_dec = n_tgt, n_dec
     d.n_embd_enc = len(layers) * n_tgt
-    d.fused_inject = True
+    d.n_swa = 0  # no window: each chunk's trim keeps everything
     d.n_batch, d.n_ubatch = 4, 2
     d._feat, d.h_skipped_rows, d.h_injected_rows = None, 0, 0
     feats = {
@@ -688,7 +688,7 @@ def _process_drafter(layers=(2, 14), n_tgt=4, n_dec=3):
         )
     )
 
-    class _Inject:  # ouro_llama.compat.CompatBatch, as _inject_ouro uses it
+    class _Inject:  # ouro_llama.compat.CompatBatch, as _inject uses it
         def reset(self):
             self.rows = []
 

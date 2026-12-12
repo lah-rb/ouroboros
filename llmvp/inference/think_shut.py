@@ -48,17 +48,16 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-log = logging.getLogger("llm-mvp")
+from inference.think_hold import BAN_LOGIT, BanSampler
 
-# Effectively -inf without risking NaN arithmetic in downstream samplers.
-_BAN_LOGIT = -1e30
+log = logging.getLogger("llm-mvp")
 
 
 class ThinkShut:
     """Whether a thought is open in one stream, by the tokens it accepted.
 
-    The whole of the rule, apart from any sampler binding, so that both
-    sampling paths (and the tests) use the same few lines.
+    The whole of the rule, apart from any sampler binding, so that the
+    sampler and the tests use the same few lines.
     """
 
     def __init__(self, close_token_id: int, open_token_id: int):
@@ -81,17 +80,13 @@ class ThinkShut:
         self.open = False
 
 
-class ThinkShutSampler:
-    """Ban ``close_token_id`` while the stream has no thought open.
+class ThinkShutSampler(BanSampler):
+    """Ban ``close_token_id`` while the stream has no thought open."""
 
-    Thin composition over the binding's CustomSampler (imported lazily so the
-    module stays importable without the binding, e.g. in unit tests that
-    drive ``_apply``/``_accept`` directly).
-    """
+    name = "think-shut"
 
     def __init__(self, close_token_id: int, open_token_id: int):
         self.state = ThinkShut(close_token_id, open_token_id)
-        self._custom = None  # built on demand by as_custom_sampler()
 
     # ── chain callbacks (also unit-testable directly) ─────────────────
     def _apply(self, token_data_array) -> None:
@@ -106,11 +101,11 @@ class ThinkShutSampler:
         # one sits before the truncators), and the token is at its own index:
         # the shortcut llama.cpp's own logit-bias sampler takes.
         if close < size and int(data[close].id) == close:
-            data[close].logit = _BAN_LOGIT
+            data[close].logit = BAN_LOGIT
             return
         for i in range(size):
             if int(data[i].id) == close:
-                data[i].logit = _BAN_LOGIT
+                data[i].logit = BAN_LOGIT
                 break
 
     def _accept(self, token: int) -> None:
@@ -118,19 +113,6 @@ class ThinkShutSampler:
 
     def _reset(self) -> None:
         self.state.reset()
-
-    def as_custom_sampler(self):
-        """The binding's CustomSampler wrapping this instance's callbacks."""
-        if self._custom is None:
-            from inference.llama_compat import sampling
-
-            self._custom = sampling().CustomSampler(
-                apply_func=self._apply,
-                accept_func=self._accept,
-                reset_func=self._reset,
-                name="think-shut",
-            )
-        return self._custom
 
 
 def resolve_think_shut_kwargs(renderer, tokenizer, effort=None) -> Optional[dict]:
