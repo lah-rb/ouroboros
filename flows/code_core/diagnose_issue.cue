@@ -98,9 +98,6 @@ diagnose_issue: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.4"
 
-	flow_persona:   _personas.diagnose_issue
-	known_personas: ["file_ops", "project_ops"]
-
 	steps: {
 
 		// ══════════════════════════════════════════════════════════

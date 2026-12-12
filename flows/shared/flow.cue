@@ -413,21 +413,6 @@ import "list"
 	}
 }
 
-// ── Flow Persona ───────────────────────────────────────────────────
-//
-// Optional persona declarations for cross-flow awareness.
-//
-//   flow_persona:    This flow's role description, injected as ---ACT AS---
-//                    in prompts that declare it. Defined in personas.cue.
-//   known_personas:  List of peer flow names whose personas are injected
-//                    as ---PEERS--- so this flow can reason about them.
-//
-// Not every flow needs a persona. Session-task tier flows that do
-// mechanical execution (create, patch, rewrite, run_commands) operate
-// with the soul + step prompt alone.
-
-#FlowPersona: string  // PList-style persona text
-
 // ── Flow Definition ─────────────────────────────────────────────────
 
 #FlowInput: {
@@ -497,17 +482,6 @@ import "list"
 
 	input:    #FlowInput    | *{required: [], optional: []}
 	defaults: #FlowDefaults | *{config: {}}
-
-	// ── Persona Declarations ───────────────────────────────────
-	//
-	// flow_persona: This flow's role, from _personas in personas.cue.
-	//   Injected into prompts as ---ACT AS--- block.
-	// known_personas: Peer flows this flow needs awareness of.
-	//   Injected into prompts as ---PEERS--- block.
-	//   Each name must have a corresponding entry in _personas.
-
-	flow_persona?:   #FlowPersona
-	known_personas?: [...string]
 
 	steps: {[string]: #StepDefinition}
 	// The entry step must be one of the declared steps: a name that is not a

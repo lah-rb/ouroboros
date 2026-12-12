@@ -1,22 +1,19 @@
-"""Gate efficiency: deterministic finding pipeline + refuted-signature suppression.
+"""Gate efficiency: every blocking issue is kept, refuted claims are suppressed.
 
 Live failure (gpt-oss parallel run): 52 consecutive gate-fail rounds
 sustained by 7 schema findings that the prose layer re-paraphrased each
 round (2-3 signature variants per finding, defeating dedup) and that
 probes re-refuted up to 8 times (refutations were write-only telemetry).
-Two fixes: deterministic checker findings now flow into fix_tasks
-directly with exact signatures, bypassing the prose layer; and a claim
-refuted twice is suppressed at harvest.
+A claim refuted twice is now suppressed at harvest. The exemplar shape
+checker is out of the gate, so a blocking issue that talks about data keys
+is the model's own finding and is kept like any other.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from agent.actions.mission_actions import (
-    _quality_finding_signature,
-    action_harvest_quality_findings,
-)
+from agent.actions.mission_actions import action_harvest_quality_findings
 from agent.actions.refinement_actions import action_apply_quality_gate_results
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
@@ -27,18 +24,7 @@ from agent.persistence.models import (
     NoteRecord,
 )
 
-_SHAPE_RESULTS = {
-    "issues": [
-        {
-            "kind": "undeclared_key",
-            "path": "config.yaml.items[0]",
-            "detail": "key 'usable_on' is not in the declared example",
-        }
-    ],
-    "files_checked": 1,
-}
-
-_SUMMARY_WITH_PARAPHRASE = """```json
+_SUMMARY_WITH_A_KEY_FINDING = """```json
 {"verdict": "fail", "summary": "issues found", "blocking_issues": [
   {"description": "config.yaml item entry has undeclared key 'usable_on' not in the declared example", "class": "functional", "repro": []},
   {"description": "saving overwrites the backup without confirmation", "class": "functional", "repro": ["save", "save"]}
@@ -56,47 +42,22 @@ def _si(context, inputs=None, effects=None) -> StepInput:
     )
 
 
-# ── deterministic pipeline ────────────────────────────────────────────
+# ── the summary's findings ────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_shape_findings_merge_with_exact_signature_and_paraphrase_drops():
-    pytest.skip(
-        "RETIRED (operator, 2026-08-08): the deterministic shape merge was "
-        "evicted from the gate with the exemplar diff — see OPEN_TASKS §23"
-    )
+async def test_a_finding_about_data_keys_is_kept():
+    """No shape checker runs in the gate, so a blocking issue worded like one
+    ("undeclared key ... not in the declared example") is the model's own
+    finding: it reaches fix_tasks with the others and fails the gate."""
     out = await action_apply_quality_gate_results(
-        _si(
-            {
-                "inference_response": _SUMMARY_WITH_PARAPHRASE,
-                "data_shape_results": _SHAPE_RESULTS,
-            }
-        )
+        _si({"inference_response": _SUMMARY_WITH_A_KEY_FINDING})
     )
     tasks = out.context_updates["quality_results"]["fix_tasks"]
     descs = [t["description"] for t in tasks]
-    # The LLM paraphrase of the checker finding is gone…
-    assert not any("item entry has undeclared" in d for d in descs)
-    # …the behavioral finding survives…
+    assert any("undeclared key 'usable_on'" in d for d in descs)
     assert any("backup without confirmation" in d for d in descs)
-    # …and the deterministic original is present with an exact signature.
-    det = next(t for t in tasks if t.get("signature"))
-    assert det["signature"] == ("shape|undeclared_key|config.yaml.items[0]|usable_on")
-    assert _quality_finding_signature(det) == det["signature"]
-
-
-@pytest.mark.asyncio
-async def test_shape_findings_force_fail_even_on_llm_pass():
-    pytest.skip(
-        "RETIRED (operator, 2026-08-08): the deterministic shape merge was "
-        "evicted from the gate with the exemplar diff — see OPEN_TASKS §23"
-    )
-    raw = '```json\n{"verdict": "pass", "summary": "clean", "blocking_issues": []}\n```'
-    out = await action_apply_quality_gate_results(
-        _si({"inference_response": raw, "data_shape_results": _SHAPE_RESULTS})
-    )
     assert out.result["all_passing"] is False
-    assert out.result["has_findings"] is True
 
 
 @pytest.mark.asyncio
@@ -215,39 +176,31 @@ async def test_suppression_spares_other_findings():
 def test_prompt_levers_in_place():
     ev = open("prompts/interact/evaluate_rules.yaml").read()
     assert "it is NOT okay" in ev
-    cs = open("prompts/interact/charter_specification.yaml").read()
-    assert "round-trip" in cs and "CHANGE something" in cs
     sm = open("prompts/quality_gate/summarize.yaml").read()
-    assert "AUTOMATICALLY" in sm and "VERBATIM" not in sm
+    assert "VERBATIM" not in sm
 
 
-# ── Fix 3b: shape task keeps the real data file (issue["file"]) ───────
+def test_the_gate_runs_no_shape_check():
+    """EVICTION PIN (operator, 2026-08-08). The exemplar diff judged an
+    evolving artifact against a frozen day-one sketch — 15/27 hy3 gate goals
+    were its noise, and their fixes appeased the checker by mutating
+    world.json. The gate is exploratory/product-focused; shape conformance
+    awaits the seam-handling redesign (OPEN_TASKS §23)."""
+    import json
+    from pathlib import Path
 
-
-def test_shape_task_prefers_issue_file_over_path_regex():
-    """A shape issue with an extensionless path (rooms[2].exits) must take its
-    file from issue["file"] (stamped by validate_data_shapes), not the path
-    regex (which yields "") — otherwise the harvested goal loses the data
-    link. Signature is unchanged (no file component)."""
-    from agent.actions.refinement_actions import _deterministic_shape_tasks
-
-    results = {
-        "issues": [
-            {
-                "kind": "undeclared_key",
-                "path": "rooms[2].exits",
-                "detail": (
-                    "key 'west' is not in the declared example "
-                    "(declared keys here: ['east', 'north'])"
-                ),
-                "file": "world/rooms.yaml",
-            }
-        ]
-    }
-    tasks = _deterministic_shape_tasks(results)
-    assert len(tasks) == 1
-    assert tasks[0]["file"] == "world/rooms.yaml"
-    assert tasks[0]["signature"] == "shape|undeclared_key|rooms[2].exits|west"
+    compiled = json.loads(
+        (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
+    )
+    steps = compiled["quality_gate"]["steps"]
+    assert "data_shape_check" not in steps
+    assert steps["cross_file_check"]["resolver"]["rules"][0]["transition"] == (
+        "plan_checks"
+    )
+    assert (
+        "data_shape_summary"
+        not in steps["summarize"]["prompt_template"]["context_keys"]
+    )
 
 
 # ── shape false-positive: behavior-refutation suppression ─────────────

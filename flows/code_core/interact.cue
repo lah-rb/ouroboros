@@ -62,8 +62,6 @@ interact: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.6"
 
-	flow_persona: _personas.interact
-
 	steps: {
 
 		// ══════════════════════════════════════════════════════════

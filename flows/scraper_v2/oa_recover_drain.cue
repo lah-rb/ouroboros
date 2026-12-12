@@ -22,9 +22,8 @@
 
 package ouroboros
 
-oa_recover_drain: #FlowDefinition & {
-	flow:    "oa_recover_drain"
-	version: 1
+oa_recover_drain: #FlowDefinition & _drain_flow & {
+	flow: "oa_recover_drain"
 	description: """
 		Walk a bounded slice of oa_unresolved papers through Wayback,
 		citation_pdf_url, and CORE-by-DOI recovery routes, plus a few stale
@@ -32,37 +31,8 @@ oa_recover_drain: #FlowDefinition & {
 		success flips the record to oa_pdf so the OCR lane picks it up.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		recover_summary: {type: "dict", from: "context.recover_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "recover_oa_locations"
-			description: "Try archive/aggregator routes for unresolved papers"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["recover_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Recovery slice complete"
-			context: optional: ["recover_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "recover_oa_locations"
+	_summary: "recover_summary"
+	_what:    "Try archive/aggregator routes for unresolved papers"
+	_done:    "Recovery slice complete"
 }

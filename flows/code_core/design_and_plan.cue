@@ -42,9 +42,6 @@ design_and_plan: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.6"
 
-	flow_persona:   _personas.design_and_plan
-	known_personas: ["file_ops", "project_ops", "interact"]
-
 	steps: {
 
 		// ── Phase 1: Load mission and scan workspace ────────────────

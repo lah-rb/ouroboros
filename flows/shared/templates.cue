@@ -107,27 +107,6 @@ _templates: {
 
 	// ── File Operations ───────────────────────────────────────
 
-	write_file: {
-		action: "execute_file_creation"
-		context: {
-			required: ["inference_response"]
-			optional: [...string] | *[]
-			...
-		}
-		params: {
-			target_file_path: {$ref: "input.target_file_path"}
-			...
-		}
-		param_schema: {
-			target_file_path: {
-				type:        "string"
-				required:    true
-				description: "Destination path relative to working directory"
-			}
-		}
-		...
-	}
-
 	write_files: {
 		action: "apply_multi_file_changes"
 		context: {
@@ -142,12 +121,176 @@ _templates: {
 		...
 	}
 
+	// ── Batch slice ───────────────────────────────────────────
+	//
+	// The step after a batch generation (build_structure and the
+	// contract_swarm builders): slice FILE blocks, diff against the
+	// blueprint, write the declared files. Set `description` at the use
+	// site, and `_resample: true` where the generator step is named
+	// generate_all_files and may be re-run.
+	//
+	// degenerate + request_id are the salvage keys: a server-aborted
+	// generation returns no text, but its partial work sits in the
+	// runaway capture keyed by request id, and completed FILE blocks
+	// slice out of it (bartowski 2026-08-02: 8/9 files discarded whole,
+	// rebuilt serially for nothing).
+	//
+	// RUNG 2 (`_resample`). tokens_generated is LOAD-BEARING, not
+	// telemetry: the action asks whether this attempt cost less than the
+	// serial fallback it would trigger, and _build_step_input filters
+	// context to what a step declares — undeclared, the cost reads as
+	// unknown and the action never resamples. Declared WITHOUT the
+	// retry rule, a cheap partial attempt would be discarded unwritten
+	// with nothing routing back to regenerate it; so the key and the
+	// rule come together. The action applies the budget test and its
+	// own attempt cap; meta.attempt repeats the cap here as a HARD loop
+	// stop, so the cycle terminates even if that check ever regresses.
+	// Safe to re-enter: a resampled attempt wrote nothing.
+	slice_batch: {
+		_resample: bool | *false
+		action:    "slice_batch_files"
+		context: {
+			required: ["inference_response", "mission"]
+			optional: ["inference_truncated", "inference_degenerate", "inference_request_id",
+				if _resample {"inference_tokens_generated"}]
+		}
+		resolver: {
+			type: "rule"
+			rules: [
+				if _resample {{condition: "result.retry_batch == true and meta.attempt < 3", transition: "generate_all_files"}},
+				{condition: "result.files_written > 0", transition: "lookup_env"},
+				// Nothing written (empty/unsliceable response) — record
+				// the attempt so the sweep falls back to serial.
+				{condition: "true", transition: "apply_results"},
+			]
+		}
+		publishes: ["batch_manifest", "files_changed", "primary_code_file"]
+		...
+	}
+
+	// ── Batch build: env bootstrap and gates ──────────────────
+	//
+	// Shared by build_structure (code_core) and the three contract_swarm
+	// builders, after their files are written.
+
+	// Env bootstrap mirrors file_ops: a fresh mission has no
+	// .agent/env.json yet, and without it the code-file gates would
+	// pass vacuously. set_env infers the tooling once; the batch
+	// checks action then reads the full env config itself.
+	lookup_env: {
+		action:      "lookup_validation_env"
+		description: "Ensure validation tooling is configured for the project language"
+		context: {
+			required: ["primary_code_file"]
+		}
+		params: {
+			target: {$ref: "context.primary_code_file"}
+		}
+		resolver: {
+			type: "rule"
+			rules: [
+				{condition: "result.env_found == true", transition: "run_batch_checks"},
+				{condition: "result.is_data_file == true", transition: "run_batch_checks"},
+				{condition: "result.skip_validation == true", transition: "run_batch_checks"},
+				{condition: "true", transition: "run_set_env"},
+			]
+		}
+		// NOT declared: `validation_commands`. The batch checks action reads
+		// the env config itself (batch_structural_actions.py:816) and builds a
+		// synthetic StepInput for it (:880) — the value never travels through
+		// flow context here. file_ops.run_checks is where it IS a real
+		// contract (file_ops.cue:464 -> :505).
+		publishes: []
+	}
+
+	run_set_env: {
+		action:      "flow"
+		description: "No validation config yet — infer tooling for the project"
+		flow:        "set_env"
+		context: {
+			required: ["primary_code_file"]
+		}
+		input_map: {
+			working_directory: {$ref: "input.working_directory"}
+			target_file_path:  {$ref: "context.primary_code_file"}
+			mission_id:        {$ref: "input.mission_id"}
+		}
+		resolver: {
+			type: "rule"
+			rules: [
+				{condition: "result.status == 'success' and meta.attempt <= 1", transition: "lookup_env"},
+				// Best effort: unknown extensions pass with a SKIP note
+				// rather than blocking the whole batch.
+				{condition: "true", transition: "run_batch_checks"},
+			]
+		}
+	}
+
+	// Per-file gates. `_next`: run_type_check, or run_doctests where
+	// the contract's doctests run first.
+	run_batch_checks: {
+		_next:       string
+		action:      "run_batch_file_checks"
+		description: "Per-file gates: env checks for code, parse-validity for data"
+		context: {
+			required: ["files_changed"]
+			optional: ["mission"]
+		}
+		resolver: {
+			type: "rule"
+			rules: [
+				{condition: "true", transition: _next},
+			]
+		}
+		publishes: ["batch_check_results"]
+	}
+
+	// Deterministic cross-module interface check: undefined
+	// method/attribute on a typed receiver, constructor/function arity,
+	// unknown kwargs. The seam class is paradigm-NEUTRAL (the
+	// single-author batch shipped Player(**dict) key drift), so every
+	// builder runs it. Static, so it runs at structural time (no deps,
+	// no program run). Set `description` at the use site.
+	run_type_check: {
+		action:      "run_contract_typecheck"
+		context: {
+			required: ["files_changed"]
+			optional: ["batch_check_results"]
+		}
+		resolver: {
+			type: "rule"
+			rules: [
+				{condition: "true", transition: "apply_results"},
+			]
+		}
+		publishes: ["batch_check_results"]
+	}
+
+	// Book per-goal reports and note the batch (the sweep's
+	// attempted-flag). The contract_swarm builders set
+	// params.flow_label.
+	apply_batch_results: {
+		action:      "apply_batch_results"
+		description: "Book per-goal reports, complete passing goals, note the batch"
+		context: {
+			required: ["mission", "batch_manifest"]
+			optional: ["batch_check_results", "inference_tokens_generated"]
+		}
+		resolver: {
+			type: "rule"
+			rules: [
+				{condition: "result.wrote_any == true", transition: "report_success"},
+				{condition: "true", transition: "report_failed"},
+			]
+		}
+		publishes: ["directive_report", "mission"]
+	}
+
 	read_target_file: {
 		action: "read_files"
 		publishes: ["target_file"]
 		params: {
-			target:           {$ref: "input.target_file_path"}
-			discover_imports: bool | *false
+			target: {$ref: "input.target_file_path"}
 			...
 		}
 		param_schema: {
@@ -155,12 +298,6 @@ _templates: {
 				type:        "string"
 				required:    true
 				description: "File to read"
-			}
-			discover_imports: {
-				type:        "boolean"
-				required:    false
-				default:     false
-				description: "Follow import statements and load referenced files"
 			}
 		}
 		...
@@ -329,20 +466,6 @@ _templates: {
 				mission_id:   {$ref: "input.mission_id"}
 				last_goal_id: {$ref: "input.goal_id"}
 				last_status:  "failed"
-			}
-			...
-		}
-		...
-	}
-
-	return_diagnosed: {
-		action: "noop"
-		tail_call: {
-			flow: "mission_control"
-			input_map: {
-				mission_id:   {$ref: "input.mission_id"}
-				last_goal_id: {$ref: "input.goal_id"}
-				last_status:  "diagnosed"
 			}
 			...
 		}

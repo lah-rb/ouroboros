@@ -139,18 +139,6 @@ sections:
     Cross-file consistency:
     {context.cross_file_summary}
 
-- id: data_shapes
-  when: context.data_shape_summary
-  content: |
-    {context.data_shape_summary}
-
-    These are DETERMINISTIC violations of the architecture's declared
-    data examples, and they are filed as blocking issues AUTOMATICALLY
-    — do NOT repeat them in your blocking_issues (a reworded duplicate
-    creates a second goal for the same defect). Use them only as
-    context: if a BEHAVIOR you observed traces to one of these
-    mismatches, report that behavior with its own repro.
-
 - id: terminal
   when: context.terminal_output
   content: |

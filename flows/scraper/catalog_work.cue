@@ -53,10 +53,6 @@ catalog_work: #FlowDefinition & {
 		load_batch: #StepDefinition & {
 			action:      "catalog_batch_next"
 			description: "Load the dispatched paper records from the databank"
-			// paper_keys arrives as a flow input (seeded into context);
-			// declaring it keeps the action's context fallback visible
-			// to the linter.
-			context: optional: ["paper_keys"]
 			params: paper_keys: {$ref: "input.paper_keys"}
 			resolver: {
 				type: "rule"

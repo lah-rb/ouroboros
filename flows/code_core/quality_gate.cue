@@ -62,8 +62,6 @@ quality_gate: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.1"
 
-	flow_persona: _personas.quality_gate
-
 	steps: {
 
 		// ── Phase 1: Deterministic checks ──────────────────────────
@@ -93,8 +91,7 @@ quality_gate: #FlowDefinition & {
 		// world.json (attack_bonus: 0 on every non-weapon item), and zero
 		// product value resulted. Shape conformance is a seam concern, not a
 		// release-quality concern — deliberately NOT ported to structural;
-		// the seam story gets readdressed whole (OPEN_TASKS §23). The
-		// validate_data_shapes action remains in the codebase, dormant.
+		// the seam story gets readdressed whole (OPEN_TASKS §23).
 
 		plan_checks: #StepDefinition & {
 			action:      "inference"

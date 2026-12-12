@@ -24,9 +24,8 @@ project_ops: #FlowDefinition & {
 	returns: {
 		// `setup_complete` was declared here reading `context.setup_result`,
 		// whose only publisher was the deleted `run_setup_commands` step (see
-		// the removal note below). It could therefore never be present, while
-		// reporting_actions rendered a `Setup: …` line gated on it — a line
-		// this flow could not produce. Removed 2026-07-30 rather than wired,
+		// the removal note below). It could therefore never be present.
+		// Removed 2026-07-30 rather than wired,
 		// because installs are handled by collect_installs → run_installs and
 		// there is nothing left for it to mean here.
 		files_changed:     {type: "list", from: "context.files_changed",      optional: true}
@@ -48,8 +47,6 @@ project_ops: #FlowDefinition & {
 	}
 
 	defaults: config: temperature: "t*0.4"
-
-	flow_persona: _personas.project_ops
 
 	steps: {
 
@@ -496,7 +493,7 @@ project_ops: #FlowDefinition & {
 		build_report_success: #StepDefinition & {
 			action:      "build_directive_report"
 			description: "Build mechanical report for successful project setup"
-			context: optional: ["files_changed", "setup_result"]
+			context: optional: ["files_changed"]
 			params: {
 				flow_name: "project_ops"
 				status:    "success"

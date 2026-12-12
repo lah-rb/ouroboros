@@ -18,9 +18,8 @@
 
 package ouroboros
 
-repack_drain: #FlowDefinition & {
-	flow:    "repack_drain"
-	version: 1
+repack_drain: #FlowDefinition & _drain_flow & {
+	flow: "repack_drain"
 	description: """
 		Pack one accepted paper that still owes a pack, on the lane's remote
 		engine; book only a pack that passed the gates, leave every failure
@@ -29,37 +28,8 @@ repack_drain: #FlowDefinition & {
 		attempt summary.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		repack_drain_summary: {type: "dict", from: "context.repack_drain_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "repack_drain_batch"
-			description: "Claim + pack one paper owed a pack (book only a pass), else repair one partial pack's missed windows"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["repack_drain_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["repack_drain_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "repack_drain_batch"
+	_summary: "repack_drain_summary"
+	_what:    "Claim + pack one paper owed a pack (book only a pass), else repair one partial pack's missed windows"
+	_done:    "Drain complete"
 }

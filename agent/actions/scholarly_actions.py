@@ -2117,15 +2117,11 @@ async def action_merge_candidates(step_input: StepInput) -> StepOutput:
 async def action_catalog_batch_next(step_input: StepInput) -> StepOutput:
     """Load the dispatch's paper records from the databank.
 
-    Input/params: paper_keys (list[str], chosen by catalog_sweep_next)
+    Params: paper_keys (list[str], chosen by catalog_sweep_next)
     Result: batch_size; Publishes: catalog_batch
     """
     effects = step_input.effects
-    keys = list(
-        step_input.params.get("paper_keys")
-        or step_input.context.get("paper_keys")
-        or []
-    )
+    keys = list(step_input.params.get("paper_keys") or [])
     databank = await read_databank(effects)
     batch = [databank[k] for k in keys if k in databank]
     return StepOutput(

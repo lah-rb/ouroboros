@@ -13,7 +13,9 @@ checks that close that gap, each on the smallest input that shows it:
 * the agent's loader, the smoke and lint fail on a compiled flow the models
   reject instead of dropping it;
 * lint's graph checks see turn transitions, and a prompt_template context key
-  the step does not declare is reported (the discover loops' prior_queries).
+  the step does not declare is reported (the discover loops' prior_queries);
+* every action a flow names is registered, and every registration is named by
+  a flow or allow-listed with a reason.
 """
 
 from __future__ import annotations
@@ -333,13 +335,73 @@ def test_cue_states_the_turn_step_rules(tmp_path, action, extra, ok):
 
 
 def test_lint_maps_every_registered_action_to_its_function():
-    """Read from the live registry: black-split registrations and aliases
-    (action_check_architecture_drift = action_design_gate) included."""
+    """Read from the live registry: black-split registrations and names
+    registered under a different function name included."""
     from agent.flow_lint import _action_name_map
 
     names = _action_name_map()
     assert names["parse_and_store_architecture"] == (
         "action_parse_and_store_architecture"
     )
-    assert names["check_architecture_drift"] == "action_design_gate"
+    assert names["execute_commands_batch"] == "action_execute_commands_batch_mcp"
     assert all(fn.startswith("action_") for fn in names.values())
+
+
+# ── flows <-> registry: every action named, every registration used ───
+
+# Registered actions that no flow step names, each kept on purpose, with why.
+# Empty means every registration is reached from a flow.
+_UNUSED_REGISTRATIONS_ALLOWED: dict[str, str] = {}
+
+
+def _step_action_sites() -> dict[str, list[str]]:
+    """Action name -> the `flow.step` sites in compiled.json that name it."""
+    from agent.models import is_flow
+
+    compiled = json.loads((REPO_ROOT / "flows" / "compiled.json").read_text())
+    sites: dict[str, list[str]] = {}
+    for flow_name, flow in compiled.items():
+        if not is_flow(flow):
+            continue
+        for step_name, step in flow["steps"].items():
+            sites.setdefault(step["action"], []).append(f"{flow_name}.{step_name}")
+    return sites
+
+
+def test_every_action_a_flow_names_is_registered():
+    """Without this, an unknown or renamed action is found by the first
+    mission that reaches the step (the runtime raises there)."""
+    from agent.actions.registry import build_action_registry
+    from agent.models import RUNTIME_ACTIONS
+
+    registry = build_action_registry()
+    unknown = {
+        name: sites
+        for name, sites in _step_action_sites().items()
+        if name not in RUNTIME_ACTIONS and not registry.has(name)
+    }
+    assert not unknown, f"flows name unregistered actions: {unknown}"
+
+
+def test_every_registered_action_is_named_by_a_flow():
+    """A registration no flow names is dead, or a Python function that needs
+    no registration; it stays only with a reason in the allow-list."""
+    from agent.actions.registry import build_action_registry
+
+    unused = set(build_action_registry().registered_actions) - set(_step_action_sites())
+    allowed = set(_UNUSED_REGISTRATIONS_ALLOWED)
+    assert unused == allowed, (
+        f"registered but no flow names them: {sorted(unused - allowed)}; "
+        f"allow-listed but now named by a flow or unregistered: "
+        f"{sorted(allowed - unused)}"
+    )
+
+
+def test_lint_mission_mutating_actions_are_registered():
+    """check_parallel_branches matches step actions against this set by name;
+    a name that is not a registered action silently matches nothing."""
+    from agent.actions.registry import build_action_registry
+    from agent.flow_lint import MISSION_MUTATING_ACTIONS
+
+    registry = build_action_registry()
+    assert not [n for n in MISSION_MUTATING_ACTIONS if not registry.has(n)]

@@ -34,9 +34,6 @@ replan: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.4"
 
-	flow_persona:   _personas.design_and_plan
-	known_personas: ["file_ops", "project_ops", "interact"]
-
 	steps: {
 
 		load_mission: #StepDefinition & _templates.load_mission & {

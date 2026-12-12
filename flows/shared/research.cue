@@ -15,8 +15,8 @@ package ouroboros
 
 // THE ONE NUMBER for how many search queries a research pass runs. The
 // planner is TOLD it (plan_queries interpolates it into its instruction) and
-// the extractor ENFORCES it (extract_queries.max_queries), so the prompt and
-// the cap cannot disagree. They did: the guidance asked for "a couple", the
+// the extractor and the search ENFORCE it (extract_queries.max_queries,
+// search.max_queries), so the prompt and the cap cannot disagree. They did: the guidance asked for "a couple", the
 // model wrote five, and a silent max_queries: 3 dropped the last two — on
 // 2026-09-24 one of those was the mission's own boss-weakness question.
 _research_max_queries: 3
@@ -95,8 +95,11 @@ research: #FlowDefinition & {
 		search: #StepDefinition & _templates.execute_search & {
 			context: optional: ["search_queries"]
 			params: {
-				query:       {$ref: "input.research_query"}
-				max_results: {$ref: "input.max_results", default: 3}
+				query: {$ref: "input.research_query"}
+				// exa_search's names: results per query, and the query cap
+				// (the same number the planner is told).
+				num_results: {$ref: "input.max_results", default: 3}
+				max_queries: _research_max_queries
 			}
 			resolver: {
 				type: "rule"

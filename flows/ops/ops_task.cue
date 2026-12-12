@@ -165,6 +165,8 @@ ops_task: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "plan_charter"}]
 			}
+			// decide books each setup action on the workspace ledger.
+			publishes: ["setup_results"]
 		}
 
 		// Craft the operator brief (the run_session execution_persona). The raw
@@ -628,7 +630,8 @@ ops_task: #FlowDefinition & {
 			description: "Complete the goal (done) or store feedback (loop)"
 			context: {
 				required: ["mission", "inference_response"]
-				optional: ["validation_results", "judge_response"]
+				// setup_results: this cycle's provision run, for the ledger.
+				optional: ["validation_results", "judge_response", "setup_results"]
 			}
 			resolver: {
 				type: "rule"

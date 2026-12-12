@@ -289,8 +289,7 @@ async def action_design_gate(step_input: StepInput) -> StepOutput:
     ``mode="route"`` (default): the PRE-design routing pass. Compares the stored
       architecture's canonical files against project_manifest keys and returns
       has_architecture/has_tasks/drift_detected/new_files so design_and_plan
-      routes design vs reconcile vs derive_goals. Byte-for-byte the former
-      ``action_check_architecture_drift``.
+      routes design vs reconcile vs derive_goals.
     ``mode="facts"``: the POST-parse pass. The SAME drift facts, additionally
       published to context as ``drift_facts`` for the coherence critic's evidence
       bundle. No routing decision rides on it.
@@ -353,11 +352,6 @@ async def action_design_gate(step_input: StepInput) -> StepOutput:
     if mode == "facts":
         updates["drift_facts"] = result
     return StepOutput(result=result, observations=observations, context_updates=updates)
-
-
-# Back-compat alias — the pre-design routing step historically dispatched
-# "check_architecture_drift"; the unified two-mode action powers it now.
-action_check_architecture_drift = action_design_gate
 
 
 async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutput:
@@ -5331,9 +5325,9 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             else:
                 skipped += 1
             continue
-        # Data-shape tasks carry the real data file (refinement_actions
-        # _deterministic_shape_tasks); associating it lets the diagnose seed
-        # surface the data instead of losing the link (files=[] → code-only).
+        # A task that names its file (a data file, typically) is associated
+        # with it, so the diagnose seed surfaces that file instead of losing
+        # the link (files=[] → code-only).
         task_file = task.get("file", "") if isinstance(task, dict) else ""
         _mk = functional_goal if cls == "functional" else quality_goal
         mission.goals.append(

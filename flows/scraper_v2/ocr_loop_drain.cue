@@ -16,46 +16,16 @@
 
 package ouroboros
 
-ocr_loop_drain: #FlowDefinition & {
-	flow:    "ocr_loop_drain"
-	version: 1
+ocr_loop_drain: #FlowDefinition & _drain_flow & {
+	flow: "ocr_loop_drain"
 	description: """
 		Repair the next document held for collapsed OCR loops: a backup read
 		of each marked page, a splice at the marker, a judgement of the splice
 		against the page image. Returns an attempt summary.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		ocr_loop_summary: {type: "dict", from: "context.ocr_loop_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "ocr_loop_batch"
-			description: "Repair one document held for collapsed OCR loops"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["ocr_loop_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["ocr_loop_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "ocr_loop_batch"
+	_summary: "ocr_loop_summary"
+	_what:    "Repair one document held for collapsed OCR loops"
+	_done:    "Drain complete"
 }

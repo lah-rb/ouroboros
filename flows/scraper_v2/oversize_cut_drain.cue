@@ -16,46 +16,16 @@
 
 package ouroboros
 
-oversize_cut_drain: #FlowDefinition & {
-	flow:    "oversize_cut_drain"
-	version: 1
+oversize_cut_drain: #FlowDefinition & _drain_flow & {
+	flow: "oversize_cut_drain"
 	description: """
 		Plan and apply a chapter cut for the smallest undecided document whose
 		curator floor exceeds the local seat: one escalated call for the unit
 		plan, the shared apply for the cut. Returns an attempt summary.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		oversize_cut_summary: {type: "dict", from: "context.oversize_cut_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "oversize_cut_batch"
-			description: "Cut one undecided document that no local seat can review"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["oversize_cut_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["oversize_cut_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "oversize_cut_batch"
+	_summary: "oversize_cut_summary"
+	_what:    "Cut one undecided document that no local seat can review"
+	_done:    "Drain complete"
 }

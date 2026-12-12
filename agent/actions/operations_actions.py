@@ -19,6 +19,7 @@ import re
 from agent.llm_json import parse_llm_json
 from agent.actions.check_result import check_result
 from agent.models import StepInput, StepOutput
+from agent.trace import get_step_context
 
 
 def _record_workspace_ledger(
@@ -28,12 +29,13 @@ def _record_workspace_ledger(
 
     Deterministic provision entries from ``setup_results`` (one per setup action
     that did something) plus one coarse per-cycle ``session`` entry from the
-    judge. Dedupe + the 60-entry bound live in MissionState.add_ledger_entry
-    (shared with code_core's project_ops recording).
+    judge. Entries carry the running cycle from the trace step context, as
+    code_core's project_ops recording does. Dedupe + the 60-entry bound live in
+    MissionState.add_ledger_entry.
     """
     if getattr(mission, "workspace_ledger", None) is None:
         return  # old state — nothing to record onto
-    cycle = int(step_input.context.get("cycle", 0) or 0)
+    cycle = int((get_step_context() or {}).get("cycle", 0) or 0)
     for r in step_input.context.get("setup_results") or []:
         status = (
             "success"

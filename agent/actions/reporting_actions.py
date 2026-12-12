@@ -404,7 +404,7 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     summarization is unnecessary. Builds the report directly from
     structured context data.
 
-    Context optional: files_changed, setup_result, env_config
+    Context optional: files_changed
     Params: flow_name (str), status (str)
     Publishes: directive_report
     """
@@ -415,7 +415,6 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
     status = params.get("status", "success")
 
     files_changed = ctx.get("files_changed", [])
-    setup_result = ctx.get("setup_result", "")
 
     # Build mechanical summary
     parts = [f"{flow_name} completed with status: {status}"]
@@ -424,8 +423,6 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
             parts.append(f"Files: {', '.join(str(f) for f in files_changed)}")
         else:
             parts.append(f"Files: {files_changed}")
-    if setup_result:
-        parts.append(f"Setup: {setup_result}")
 
     summary = ". ".join(parts)
 

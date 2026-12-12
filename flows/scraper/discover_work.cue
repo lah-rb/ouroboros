@@ -99,6 +99,9 @@ discover_work: #FlowDefinition & {
 			params: {
 				aspect_name:  {$ref: "input.aspect_name"}
 				seed_queries: {$ref: "input.seed_queries", default: []}
+				// The per-language OpenAlex pass (one more request per query
+				// per configured language); scholarly_search reads it here.
+				corpus_languages: {$ref: "input.corpus_languages", default: []}
 			}
 			resolver: {
 				type: "rule"

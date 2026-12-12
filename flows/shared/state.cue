@@ -260,28 +260,4 @@ _projections: {
 		}
 		required: true
 	}
-
-	// ── pick_file_menu ──────────────────────────────────────────
-	//
-	// Pattern C menu projection for diagnose_issue.pick_file.
-	// Same shape and composition logic as fix_target_menu — a
-	// ready-to-render list of {id, description} entries enumerating
-	// architecture modules and data files with truncated defines
-	// summaries. Alias points at the same materializer.
-	//
-	// Separate slot name (not just reusing fix_target_menu) because
-	// the flow's semantic is "pick a file to investigate," not
-	// "resolve a fix target." Same data, different framing — the
-	// slot name surfaces at the turn consumption site as
-	// `options_from.projection = "pick_file_menu"`.
-	//
-	// Schema shape: identical to fix_target_menu.
-	// Consumer: diagnose_issue (pick_file step)
-	pick_file_menu: #ProjectionSchema & {
-		materializer: "project_fix_target_menu"
-		params: {
-			mission_id: {$ref: "input.mission_id"}
-		}
-		required: true
-	}
 }

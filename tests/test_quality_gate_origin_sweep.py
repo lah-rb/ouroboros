@@ -361,9 +361,9 @@ def test_untested_prefix_is_framing_not_identity():
 
 @pytest.mark.asyncio
 async def test_harvested_shape_goal_is_data_linked():
-    """A shape fix_task carrying its data file (from _deterministic_shape_tasks)
-    → the harvested goal is associated with that file, so the diagnose seed can
-    surface the data instead of losing the link (files=[] → code-only)."""
+    """A fix_task carrying its data file → the harvested goal is associated
+    with that file, so the diagnose seed can surface the data instead of
+    losing the link (files=[] → code-only)."""
     m = _mission()
     shape_task = {
         "issue": "rooms[2].exits: key 'west' is not in the declared example",

@@ -9,10 +9,16 @@ English.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from agent.actions.refinement_actions import action_extract_search_queries
-from agent.actions.scholarly_actions import corpus_languages
+from agent.actions.scholarly_actions import action_scholarly_search, corpus_languages
+from agent.effects.mock import MockEffects
+from agent.effects.protocol import HttpResult
+from agent.loader import resolve_mapping
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import MissionConfig, MissionState
 
@@ -110,3 +116,62 @@ async def test_query_cap_unchanged_without_languages():
     )
     out = await action_extract_search_queries(si)
     assert len(out.context_updates["search_queries"]) == 4
+
+
+# ── the languages reach the search, not only the query writer ─────────
+
+_COMPILED = Path(__file__).resolve().parents[1] / "flows" / "compiled.json"
+
+
+def _search_steps():
+    compiled = json.loads(_COMPILED.read_text())
+    return [
+        (name, step)
+        for name, flow in compiled.items()
+        if isinstance(flow, dict)
+        for step in (flow.get("steps") or {}).values()
+        if step.get("action") == "scholarly_search"
+    ]
+
+
+def test_every_discover_search_step_is_found():
+    names = {name for name, _ in _search_steps()}
+    assert {"discover_round", "discover_v2", "discover_work"} <= names
+
+
+@pytest.mark.parametrize("flow,step", _search_steps())
+@pytest.mark.asyncio
+async def test_the_search_step_runs_one_openalex_pass_per_language(flow, step):
+    """No discover flow has the mission in its context, so the languages reach
+    scholarly_search only through the step's params: one unfiltered OpenAlex
+    pass per query, then one per configured language."""
+    params = resolve_mapping(
+        step["params"],
+        {"input": {"aspect_name": "gb", "corpus_languages": ["es"]}, "context": {}},
+    )
+    ok = {"json_data": {"results": []}, "status": 200}
+    fx = MockEffects(
+        http_responses={
+            "https://api.semanticscholar.org/graph/v1/paper/search": HttpResult(
+                url="s2", status=200, json_data={"data": []}
+            ),
+            "https://api.openalex.org/works": HttpResult(url="oa", **ok),
+            "https://api.core.ac.uk/v3/search/works": HttpResult(url="core", **ok),
+        }
+    )
+    await action_scholarly_search(
+        StepInput(
+            context={"search_queries": ["raman pigments"]},
+            params=params,
+            meta=FlowMeta(flow_name=flow, step_id="search"),
+            effects=fx,
+        )
+    )
+    openalex = [
+        c.args["params"].get("filter", "")
+        for c in fx.calls_to("http_request")
+        if c.args["url"].startswith("https://api.openalex.org/works")
+    ]
+    assert len(openalex) == 2, openalex
+    assert "language:es" not in openalex[0]
+    assert "language:es" in openalex[1]

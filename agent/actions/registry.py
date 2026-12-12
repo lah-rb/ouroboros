@@ -82,7 +82,6 @@ async def action_read_files(step_input: StepInput) -> StepOutput:
 
     Params:
         target: Path to the file to read.
-        discover_imports: If true, attempt basic import discovery (stub).
 
     Publishes:
         target_file: dict with 'path' and 'content' keys.
@@ -221,7 +220,6 @@ def build_action_registry() -> ActionRegistry:
         action_handle_events,
         action_finalize_mission,
         action_enter_idle,
-        action_check_architecture_drift,
         action_design_gate,
         action_parse_and_store_architecture,
         action_persist_transient_files,
@@ -261,7 +259,6 @@ def build_action_registry() -> ActionRegistry:
     from agent.actions.research_actions import (
         action_build_and_query_repomap,
         action_validate_cross_file_consistency,
-        action_validate_data_shapes,
     )
 
     # ── Interactive terminal actions (MCP-based) ────────────────────
@@ -326,7 +323,6 @@ def build_action_registry() -> ActionRegistry:
         action_extract_search_queries,
         action_exa_search,
         action_run_validation_checks,
-        action_log_validation_notes,
         action_execute_project_setup,
         action_apply_quality_gate_results,
     )
@@ -335,14 +331,10 @@ def build_action_registry() -> ActionRegistry:
     from agent.actions.scholarly_actions import (
         action_apply_paper_tags,
         action_catalog_batch_next,
-        action_download_papers,
-        action_navigate_landing_page,
         action_recover_oa_locations,
         action_mine_bibliographies,
         action_biblio_snowball,
-        action_fetch_references,
         action_merge_candidates,
-        action_resolve_oa_pdf,
         action_scholarly_search,
         action_load_query_history,
         action_snowball_expand,
@@ -394,8 +386,6 @@ def build_action_registry() -> ActionRegistry:
     from agent.actions.oracle_actions import (
         action_check_artifact_oracles,
         action_check_boot_liveness,
-        action_check_output_format,
-        action_check_output_sanity,
         action_check_profile_oracle,
         action_gate_reground_criteria,
         action_gate_reground_output_format,
@@ -431,7 +421,6 @@ def build_action_registry() -> ActionRegistry:
     registry.register("enter_idle", action_enter_idle)
     # Memoryful director session
     # Architecture state management
-    registry.register("check_architecture_drift", action_check_architecture_drift)
     registry.register("design_gate", action_design_gate)
     registry.register(
         "parse_and_store_architecture", action_parse_and_store_architecture
@@ -459,11 +448,7 @@ def build_action_registry() -> ActionRegistry:
     registry.register("derive_extraction_goals", action_derive_extraction_goals)
     registry.register("derive_task_goal", action_derive_task_goal)
     registry.register("judge_task_completion", action_judge_task_completion)
-    # Oracle rungs (non-degeneracy / sanity — backstops the credulous judge)
-    registry.register("check_output_sanity", action_check_output_sanity)
     registry.register("record_output_sanity", action_record_output_sanity)
-    # Output-format oracle (deterministic shape check vs the derived spec)
-    registry.register("check_output_format", action_check_output_format)
     # Combined artifact oracle: sanity + format + profile rungs, one artifact read
     registry.register("check_artifact_oracles", action_check_artifact_oracles)
     # Boot-liveness floor (quality gate): error trace in exit-0 startup output
@@ -580,7 +565,6 @@ def build_action_registry() -> ActionRegistry:
     registry.register("run_validation_checks", action_run_validation_checks)
     registry.register("detect_solver_task", action_detect_solver_task)
     registry.register("run_property_probe", action_run_property_probe)
-    registry.register("log_validation_notes", action_log_validation_notes)
     registry.register("execute_project_setup", action_execute_project_setup)
     registry.register("apply_quality_gate_results", action_apply_quality_gate_results)
     # Verify-before-harvest probe loop (quality_gate Phase 4)
@@ -596,16 +580,12 @@ def build_action_registry() -> ActionRegistry:
     registry.register("snowball_expand", action_snowball_expand)
     registry.register("merge_candidates", action_merge_candidates)
     registry.register("catalog_batch_next", action_catalog_batch_next)
-    registry.register("resolve_oa_pdf", action_resolve_oa_pdf)
-    registry.register("download_papers", action_download_papers)
-    registry.register("navigate_landing_page", action_navigate_landing_page)
     registry.register("recover_oa_locations", action_recover_oa_locations)
     registry.register("mine_bibliographies", action_mine_bibliographies)
     registry.register("biblio_snowball", action_biblio_snowball)
-    registry.register("fetch_references", action_fetch_references)
-    # Concurrent wrapper over the three above, gathered with an OCR lane.
-    # They stay registered and independently usable — this only changes how
-    # acquire_catalog drives them.
+    # The acquisition steps (resolve_oa_pdf, download_papers,
+    # navigate_landing_page, fetch_references) run inside acquire_batch,
+    # gathered with an OCR lane; they are Python functions, not flow actions.
     from agent.actions.acquire_overlap_actions import action_acquire_batch
 
     registry.register("acquire_batch", action_acquire_batch)
@@ -650,7 +630,6 @@ def build_action_registry() -> ActionRegistry:
     registry.register(
         "validate_cross_file_consistency", action_validate_cross_file_consistency
     )
-    registry.register("validate_data_shapes", action_validate_data_shapes)
 
     # ── Interactive terminal actions (MCP-based) ────────────────────
     registry.register("start_interactive_session", action_start_interactive_session)
@@ -730,7 +709,6 @@ def build_action_registry() -> ActionRegistry:
     # Deterministic evaluation (interact flow — run_commands path)
     from agent.actions.pipeline_actions import (
         action_apply_acceptance_verdict,
-        action_derive_repair_tests,
         action_evaluate_deterministic_result,
         action_gate_goal_acceptance,
         action_reconcile_acceptance,
@@ -747,9 +725,6 @@ def build_action_registry() -> ActionRegistry:
     registry.register("store_goal_acceptance", action_store_goal_acceptance)
     registry.register("apply_acceptance_verdict", action_apply_acceptance_verdict)
     registry.register("reconcile_acceptance", action_reconcile_acceptance)
-    # Repair test loop (Phase B.5): select + baseline the repo's own failing
-    # tests for a repair goal (reused by the functional sweep + test gate).
-    registry.register("derive_repair_tests", action_derive_repair_tests)
 
     # ── Tier Records: Reporting Chain ────────────────────────────────
     from agent.actions.reporting_actions import (
@@ -799,7 +774,6 @@ def build_action_registry() -> ActionRegistry:
         action_escalation_read,
         action_escalation_run,
         action_escalation_propose,
-        action_escalation_write,
         action_open_escalation_session,
     )
 
@@ -807,9 +781,6 @@ def build_action_registry() -> ActionRegistry:
     registry.register("escalation_read", action_escalation_read)
     registry.register("escalation_run", action_escalation_run)
     registry.register("escalation_propose", action_escalation_propose)
-    # Retired: refuses rather than writing. Registered so a stale route
-    # fails loudly instead of resolving to no action.
-    registry.register("escalation_write", action_escalation_write)
     registry.register("escalation_fold_search", action_escalation_fold_search)
     registry.register("escalation_fold_consult", action_escalation_fold_consult)
     registry.register("conclude_escalation", action_conclude_escalation)

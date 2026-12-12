@@ -518,3 +518,21 @@ def test_triage_contention_reference_lists_only_verified_behaviours():
     assert "wip behaviour" not in out
     assert "engine module" not in out
     assert format_verified_behaviours({"source": ""}, {}) == "(none verified yet)"
+
+
+def test_the_brief_writer_is_told_how_the_product_starts():
+    """write_brief's entry section names the flow input the step declares
+    (input_keys: architecture_run_command); nothing publishes a context key
+    `run_command` in polish_gate, which rendered as an empty line."""
+    from agent.loader import PromptRenderer
+    from tests.conftest import REPO_ROOT
+
+    text = PromptRenderer(str(REPO_ROOT / "prompts")).render(
+        "polish_gate/write_brief",
+        {
+            "input": {"architecture_run_command": "python main.py --play"},
+            "context": {},
+            "meta": {},
+        },
+    )
+    assert "How it starts: python main.py --play" in text

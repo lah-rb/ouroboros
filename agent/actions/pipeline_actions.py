@@ -257,51 +257,6 @@ def is_repair_profile(mission) -> bool:
     return getattr(getattr(mission, "config", None), "task_profile", "") == "repair"
 
 
-async def action_derive_repair_tests(step_input: StepInput) -> StepOutput:
-    """Standalone action: derive + persist a repair goal's test loop onto the
-    goal (repair_tests + a tighten-only acceptance check). Idempotent via
-    repair_tests.derived. Reused by the functional sweep and the test gate.
-
-    Context: mission (required). Inputs: goal_id. Publishes: mission.
-    """
-    effects = step_input.effects
-    mission = step_input.context.get("mission")
-    goal_id = str((step_input.inputs or {}).get("goal_id", "") or "")
-    goal = next(
-        (g for g in getattr(mission, "goals", []) or [] if g.id == goal_id), None
-    )
-    if goal is None or not is_repair_profile(mission):
-        return StepOutput(result={"derived": False}, observations="not a repair goal")
-    if (getattr(goal, "repair_tests", None) or {}).get("derived"):
-        return StepOutput(
-            result={"derived": True, "cached": True},
-            observations="repair tests already derived",
-        )
-    rt = await derive_repair_tests(effects, goal.description)
-    goal.repair_tests = rt
-    if rt.get("command"):
-        # Tighten-only acceptance check: the pytest command runs each
-        # verification pass and vetoes a credulous goal_met (C4 field).
-        cmds = {c.get("command") for c in (goal.acceptance_checks or [])}
-        if rt["command"] not in cmds:
-            goal.acceptance_checks = list(goal.acceptance_checks or []) + [
-                {"command": rt["command"], "name": "repair suite", "required": True}
-            ]
-    if effects:
-        await effects.save_mission(mission)
-    return StepOutput(
-        result={"derived": bool(rt), "test_files": rt.get("test_files", [])},
-        observations=(
-            f"repair tests: {rt.get('test_files')} "
-            f"(collect_ok={rt.get('collect_ok')}, "
-            f"{len(rt.get('failing_nodes', []))} failing)"
-            if rt
-            else "repair tests: no matching suite — LLM evaluator fallback"
-        ),
-        context_updates={"mission": mission},
-    )
-
-
 # Check and smoke output is kept WHOLE (2026-09-26). _cap_diagnostic cut it
 # to 800-1,200 chars (a traceback kept head + tail); every prompt that
 # renders it now sizes it to the serving window at render time

@@ -25,7 +25,6 @@ from agent.actions.escalation_actions import (
     action_escalation_read,
     action_escalation_run,
     action_escalation_propose,
-    action_escalation_write,
     action_open_escalation_session,
 )
 from agent.effects.mock import MockEffects
@@ -195,25 +194,6 @@ async def test_propose_without_fence_is_correction():
         )
     )
     assert "fenced code block" in _queued(out)
-
-
-@pytest.mark.asyncio
-async def test_the_retired_write_action_refuses_instead_of_writing():
-    """Registered still, so a stale route fails loudly rather than resolving
-    to no action."""
-    fx = MockEffects(files={"x.py": "original"})
-    out = await action_escalation_write(
-        _si(
-            fx,
-            inference_response=(
-                '{"choice": "write_file", "path": "x.py"}\n'
-                "```python\n# === FILE: x.py ===\nstub\n```\n"
-            ),
-            escalation_choice_arg="x.py",
-        )
-    )
-    assert out.result.get("refused") is True
-    assert fx._files["x.py"] == "original", "retired action must not write"
 
 
 @pytest.mark.asyncio

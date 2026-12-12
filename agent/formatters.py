@@ -971,10 +971,6 @@ def format_research_overview(params: dict, namespaces: dict) -> str:
     return "\n".join(lines)
 
 
-# Lazy-loaded persona data from compiled.json
-_persona_cache: dict[str, str] | None = None
-
-
 PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_plan_listing": format_plan_listing,
     "format_architecture_summary": format_architecture_summary,

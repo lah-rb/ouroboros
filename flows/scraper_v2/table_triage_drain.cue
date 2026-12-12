@@ -19,9 +19,8 @@
 
 package ouroboros
 
-table_triage_drain: #FlowDefinition & {
-	flow:    "table_triage_drain"
-	version: 1
+table_triage_drain: #FlowDefinition & _drain_flow & {
+	flow: "table_triage_drain"
 	description: """
 		Read a bounded slice of one accepted paper's OCR'd tables against
 		their pages on muse's vision path, keep the corrections the gate
@@ -29,37 +28,8 @@ table_triage_drain: #FlowDefinition & {
 		every table has an outcome. Mission-clean; returns an attempt summary.
 		"""
 
-	context_tier: "session_task"
-	returns: {
-		table_triage_summary: {type: "dict", from: "context.table_triage_summary", optional: true}
-	}
-
-	input: {
-		required: ["working_directory"]
-		optional: []
-	}
-
-	steps: {
-		drain: #StepDefinition & {
-			action:      "table_triage_drain_batch"
-			description: "Claim one paper waiting on table triage and read a bounded slice of its tables"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "done"},
-				]
-			}
-			publishes: ["table_triage_summary"]
-		}
-
-		done: #StepDefinition & {
-			action:      "noop"
-			description: "Drain complete"
-			context: optional: ["table_triage_summary"]
-			terminal: true
-			status:   "success"
-		}
-	}
-
-	entry: "drain"
+	_action:  "table_triage_drain_batch"
+	_summary: "table_triage_summary"
+	_what:    "Claim one paper waiting on table triage and read a bounded slice of its tables"
+	_done:    "Drain complete"
 }

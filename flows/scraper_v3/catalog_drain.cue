@@ -62,12 +62,7 @@ catalog_drain: #FlowDefinition & {
 		load_batch: #StepDefinition & {
 			action:      "catalog_batch_next"
 			description: "Load the claimed paper records from the databank"
-			// The action falls back to a context paper_keys when the param is
-			// absent; declared so the linter sees it.
-			context: {
-				required: ["catalog_keys"]
-				optional: ["paper_keys"]
-			}
+			context: required: ["catalog_keys"]
 			params: paper_keys: {$ref: "context.catalog_keys"}
 			resolver: {
 				type: "rule"

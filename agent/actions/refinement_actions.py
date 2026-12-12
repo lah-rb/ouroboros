@@ -1047,78 +1047,6 @@ def _parse_validation_strategy(
     return [], []
 
 
-# ── load_file_contents ────────────────────────────────────────────────
-
-
-# ── log_validation_notes ──────────────────────────────────────────────
-
-
-async def action_log_validation_notes(step_input: StepInput) -> StepOutput:
-    """Capture lint warnings and non-blocking check failures as mission notes.
-
-    Reads validation_results from context, filters for non-blocking failures
-    (required: false checks that didn't pass), and persists them as notes
-    with category 'lint_warning' so the agent can fix them in future tasks.
-    """
-    effects = step_input.effects
-    validation_results = step_input.context.get("validation_results", [])
-
-    if not isinstance(validation_results, list):
-        return StepOutput(
-            result={"notes_logged": 0},
-            observations="No validation results to log",
-            context_updates={"lint_notes_saved": False},
-        )
-
-    # Collect non-blocking failures (lint warnings, optional test failures)
-    warnings = []
-    for check in validation_results:
-        if not isinstance(check, dict):
-            continue
-        if not check.get("passed", True) and not check.get("required", True):
-            warning_text = (
-                f"[{check.get('name', 'unnamed')}] "
-                f"rc={check.get('return_code', '?')}\n"
-            )
-            stdout = check.get("stdout", "").strip()
-            stderr = check.get("stderr", "").strip()
-            if stdout:
-                warning_text += f"stdout: {stdout}\n"
-            if stderr:
-                warning_text += f"stderr: {stderr}\n"
-            warnings.append(warning_text)
-
-    if not warnings or not effects:
-        return StepOutput(
-            result={"notes_logged": 0},
-            observations=(
-                "No lint warnings to log" if not warnings else "No effects interface"
-            ),
-            context_updates={"lint_notes_saved": len(warnings) == 0},
-        )
-
-    note_content = "Lint/quality warnings to fix:\n" + "\n".join(warnings)
-    # Target tag makes the channel READABLE: _filter_notes_for_file matches on
-    # tags, so these surface in the file's next fix context (2026-08-02 wire-up
-    # of a previously write-only channel).
-    target = str(step_input.context.get("target_file_path") or "").strip()
-    saved = await effects.push_note(
-        content=note_content,
-        category="lint_warning",
-        tags=["lint", "quality", "auto-captured"] + ([target] if target else []),
-        source_flow="validate_output",
-    )
-
-    return StepOutput(
-        result={"notes_logged": len(warnings) if saved else 0},
-        observations=f"Logged {len(warnings)} lint warnings as mission notes",
-        context_updates={"lint_notes_saved": saved},
-    )
-
-
-# ── run_fallback_validation ───────────────────────────────────────────
-
-
 # ── execute_project_setup ─────────────────────────────────────────────
 
 
@@ -1244,107 +1172,17 @@ def _parse_setup_plan(raw: str) -> dict:
 # ── apply_quality_gate_results ────────────────────────────────────────
 
 
-# Phrasings the deterministic shape checker emits. Used to (a) filter
-# LLM re-emissions of checker findings out of the parsed summary — the
-# prose layer PARAPHRASES them, mutating finding signatures so dedup
-# and refutation-suppression can't hold (live: 7 findings re-refuted 48
-# times across 52 gate rounds under 2-3 signature variants each) — and
-# (b) recognize them nowhere else: deterministic findings now flow
-# directly into fix_tasks with exact deterministic signatures.
-_SHAPE_PHRASES = (
-    "declared example",
-    "undeclared key",
-    "undeclared_key",
-    "missing declared key",
-    "missing_declared_key",
-    "is absent from the file",
-    "declares a mapping",
-    "declares a list",
-    "declares a scalar",
-)
-
-_SHAPE_KEY_RE = None  # compiled lazily
-
-
-def _deterministic_shape_tasks(data_shape_results: Any) -> list[dict]:
-    """Build fix_tasks directly from the shape checker's structured issues.
-
-    Deterministic source → deterministic pipeline: the signature is
-    derived from (kind, path, quoted key), so the same violation maps to
-    the same goal in every round — no prose in the loop. Same doctrine
-    as the contracts: declared, not captured.
-    """
-    global _SHAPE_KEY_RE
-    import re as _re
-
-    if _SHAPE_KEY_RE is None:
-        _SHAPE_KEY_RE = _re.compile(r"'([^']+)'")
-    issues = (
-        (data_shape_results or {}).get("issues")
-        if isinstance(data_shape_results, dict)
-        else None
-    ) or []
-    tasks: list[dict] = []
-    file_re = _re.compile(r"^(\S+?\.(?:yaml|yml|json|toml))")
-    for issue in issues:
-        if not isinstance(issue, dict):
-            continue
-        kind = issue.get("kind", "")
-        path = issue.get("path", "")
-        detail = issue.get("detail", "")
-        km = _SHAPE_KEY_RE.search(detail)
-        key = km.group(1) if km else ""
-        # Prefer the real data file the validator stamped on the issue
-        # (validate_data_shapes: {"file": file_path, **issue}); fall back to
-        # parsing it out of the path. The path is often extensionless (e.g.
-        # "rooms[2].exits"), so the regex alone drops the data-file link and
-        # the harvested goal ends up with associated_files=[] — which is why
-        # diagnose can't surface the data.
-        fm = file_re.match(path)
-        task_file = issue.get("file") or (fm.group(1) if fm else "")
-        tasks.append(
-            {
-                "description": f"{path}: {detail}",
-                "class": "functional",
-                "repro": [],
-                "file": task_file,
-                "signature": f"shape|{kind}|{path}|{key}",
-            }
-        )
-    return tasks
-
-
-def _is_shape_paraphrase(task: Any) -> bool:
-    """True when an LLM-authored fix_task restates a checker finding."""
-    if not isinstance(task, dict):
-        return False
-    text = " ".join(
-        str(task.get(k, "")) for k in ("description", "issue", "expected")
-    ).lower()
-    return any(p in text for p in _SHAPE_PHRASES)
-
-
 async def action_apply_quality_gate_results(step_input: StepInput) -> StepOutput:
     """Parse quality gate summary and record issues for the director.
 
     Reads the LLM summary of project-wide validation, extracts issues,
     records them as notes, and returns pass/fail status. The director
-    decides what to dispatch based on quality_results in context.
-
-    The deterministic shape-checker merge is RETIRED (operator,
-    2026-08-08): the exemplar diff was evicted from the gate — its
-    findings judged an evolving artifact against a frozen day-one
-    sketch and produced appeasement edits, not quality. The context key
-    is no longer declared, so this read yields nothing by design;
-    _deterministic_shape_tasks remains for the dormant validator.
+    decides what to dispatch based on quality_results in context. Every
+    blocking issue the summary names becomes a fix_task.
     """
     effects = step_input.effects
     raw = step_input.context.get("inference_response", "")
     validation_results = step_input.context.get("validation_results", [])
-    # Retired merge: always empty now that the gate no longer runs the
-    # exemplar diff (the key is undeclared); kept as a variable so the
-    # downstream arithmetic reads unchanged.
-    shape_tasks: list[dict] = []
 
     # Parse the quality summary
     summary = _parse_quality_summary(str(raw))
@@ -1352,35 +1190,26 @@ async def action_apply_quality_gate_results(step_input: StepInput) -> StepOutput
     if not summary:
         # Fallback: check validation_results directly
         failed_checks = [r for r in validation_results if not r.get("passed", True)]
-        all_passing = len(failed_checks) == 0 and not shape_tasks
+        all_passing = len(failed_checks) == 0
         return StepOutput(
             result={
                 "all_passing": all_passing,
-                "has_findings": bool(shape_tasks),
-                "issues_found": len(failed_checks) + len(shape_tasks),
+                "has_findings": False,
+                "issues_found": len(failed_checks),
             },
             observations=f"Quality gate: {'PASS' if all_passing else 'FAIL'} "
-            f"({len(failed_checks)} failures, could not parse LLM summary, "
-            f"{len(shape_tasks)} deterministic shape findings)",
+            f"({len(failed_checks)} failures, could not parse LLM summary)",
             context_updates={
                 "quality_results": {
                     "all_passing": all_passing,
                     "summary": f"{len(failed_checks)} check failures",
-                    "fix_tasks": list(shape_tasks),
+                    "fix_tasks": [],
                 },
             },
         )
 
     all_passing = summary.get("all_passing", True)
     fix_tasks = summary.get("fix_tasks", [])
-    # Drop LLM paraphrases of checker findings, then merge the
-    # deterministic originals with exact signatures.
-    paraphrases = [t for t in fix_tasks if _is_shape_paraphrase(t)]
-    if paraphrases:
-        fix_tasks = [t for t in fix_tasks if not _is_shape_paraphrase(t)]
-    fix_tasks = fix_tasks + shape_tasks
-    if shape_tasks:
-        all_passing = False
 
     # Completion mode verifies findings before harvest; notes for the
     # survivors are pushed by apply_verification_results so refuted
@@ -1432,14 +1261,7 @@ async def action_apply_quality_gate_results(step_input: StepInput) -> StepOutput
             "fix_tasks_added": len(fix_tasks) if not all_passing else 0,
         },
         observations=f"Quality gate: {'PASS' if all_passing else 'FAIL'} — "
-        f"{summary.get('summary', 'no summary')}"
-        + (
-            f" [{len(shape_tasks)} deterministic shape findings merged"
-            + (f", {len(paraphrases)} LLM paraphrases dropped" if paraphrases else "")
-            + "]"
-            if shape_tasks or paraphrases
-            else ""
-        ),
+        f"{summary.get('summary', 'no summary')}",
         context_updates={
             "quality_results": {
                 "all_passing": all_passing,
@@ -1519,6 +1341,3 @@ def _normalize_repro(raw: Any) -> list[str]:
     # to reach, and a repro cut short makes the probe stop before the
     # defect — the judge then files a real finding as a false claim.
     return [ln for ln in lines if ln]
-
-
-# ── validate_created_files ────────────────────────────────────────────

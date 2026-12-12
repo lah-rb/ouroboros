@@ -3113,10 +3113,11 @@
           "query": {
             "$ref": "input.research_query"
           },
-          "max_results": {
+          "num_results": {
             "$ref": "input.max_results",
             "default": 3
-          }
+          },
+          "max_queries": 3
         },
         "config": {},
         "resolver": {
@@ -5018,12 +5019,6 @@
         "temperature": "t*0.6"
       }
     },
-    "flow_persona": "[Role: architecture design and mission planning;\n Approach: designs module structure, interfaces, data shapes, then generates a dependency-ordered task plan;\n Scope: produces the blueprint and plan that all other flows execute against]\nInvoked when no plan exists or when architecture drift is detected.\nOutputs a structured architecture and a task plan with flow assignments and dependency chains.",
-    "known_personas": [
-      "file_ops",
-      "project_ops",
-      "interact"
-    ],
     "steps": {
       "load_mission": {
         "action": "load_mission_state",
@@ -5875,11 +5870,6 @@
         "temperature": "t*0.4"
       }
     },
-    "flow_persona": "[Role: deep issue investigation without modifying files;\n Approach: guided phases \u2014 select suspect file, examine symbols with auto-traced cross-file contracts, optionally run commands;\n Scope: creates targeted fix or enhancement tasks for file_ops \u2014 does not apply changes itself]\nReceives a test result and project context. Selects the suspect file\nfrom the architecture, examines symbols with automatic cross-file tracing,\nand produces an analysis identifying the cause \u2014 whether a bug, missing\nfeature, or behavior gap. The top hypothesis becomes a fix or enhancement task.",
-    "known_personas": [
-      "file_ops",
-      "project_ops"
-    ],
     "steps": {
       "search_gate": {
         "action": "goal_search_gate",
@@ -6800,7 +6790,6 @@
         "temperature": "t*0.6"
       }
     },
-    "flow_persona": "[Role: file operations lifecycle \u2014 create, modify, and validate source files;\n Approach: routes to create (new files), patch (AST-parsed symbol editing), or rewrite (full replacement);\n Scope: owns validation with self-correction (2 retries) and diagnosis escalation on persistent failure]\nReceives a flow_directive naming a target file and the change to make.\nHandles one file per dispatch. Reports success, failure, or diagnosed back to the director.",
     "steps": {
       "check_exists": {
         "action": "read_files",
@@ -6812,8 +6801,7 @@
         "params": {
           "target": {
             "$ref": "input.target_file_path"
-          },
-          "read_content": false
+          }
         },
         "config": {},
         "resolver": {
@@ -6900,20 +6888,13 @@
         "params": {
           "target": {
             "$ref": "input.target_file_path"
-          },
-          "discover_imports": false
+          }
         },
         "param_schema": {
           "target": {
             "type": "string",
             "required": true,
             "description": "File to read"
-          },
-          "discover_imports": {
-            "type": "boolean",
-            "required": false,
-            "default": false,
-            "description": "Follow import statements and load referenced files"
           }
         },
         "config": {},
@@ -7056,20 +7037,13 @@
         "params": {
           "target": {
             "$ref": "input.target_file_path"
-          },
-          "discover_imports": false
+          }
         },
         "param_schema": {
           "target": {
             "type": "string",
             "required": true,
             "description": "File to read"
-          },
-          "discover_imports": {
-            "type": "boolean",
-            "required": false,
-            "default": false,
-            "description": "Follow import statements and load referenced files"
           }
         },
         "config": {},
@@ -8130,12 +8104,6 @@
         "temperature": "t*0.2"
       }
     },
-    "flow_persona": "[Role: architecture design and mission planning;\n Approach: designs module structure, interfaces, data shapes, then generates a dependency-ordered task plan;\n Scope: produces the blueprint and plan that all other flows execute against]\nInvoked when no plan exists or when architecture drift is detected.\nOutputs a structured architecture and a task plan with flow assignments and dependency chains.",
-    "known_personas": [
-      "file_ops",
-      "project_ops",
-      "interact"
-    ],
     "steps": {
       "load_mission": {
         "action": "load_mission_state",
@@ -8578,7 +8546,6 @@
         "temperature": "t*0.6"
       }
     },
-    "flow_persona": "[Role: product testing \u2014 run the software and observe behavior;\n Approach: crafts a tester persona, launches the project in a terminal session, explores features;\n Scope: reports what happened factually \u2014 pass/fail judgment is separate]\nReceives a flow_directive describing what to test. Plans an execution persona,\nruns a multi-turn terminal session, then evaluates whether the goal was met.",
     "steps": {
       "snapshot_workspace": {
         "action": "snapshot_workspace",
@@ -12957,7 +12924,6 @@
         "temperature": "t*0.4"
       }
     },
-    "flow_persona": "[Role: project infrastructure \u2014 package installation, dependency management, config, directory structure;\n Approach: installs packages (pip install, cargo add, npm install), generates setup files (pyproject.toml, configs, init files), runs setup commands;\n Scope: dependencies and configuration only \u2014 does not create source code files]\nReceives a flow_directive for project setup. Installs required packages,\nproduces configuration files, and runs setup commands. Source code creation\nis handled by file_ops. When a missing package is diagnosed, this is the\ncorrect flow \u2014 do not work around missing imports in source code.",
     "steps": {
       "gather_context": {
         "action": "flow",
@@ -13518,8 +13484,7 @@
         "context": {
           "required": [],
           "optional": [
-            "files_changed",
-            "setup_result"
+            "files_changed"
           ]
         },
         "params": {
@@ -13702,7 +13667,6 @@
         "temperature": "t*0.1"
       }
     },
-    "flow_persona": "[Role: project-wide quality validation;\n Approach: runs deterministic checks (syntax, imports, lint), cross-file consistency, and behavioral tests;\n Scope: checkpoint mode for mid-project checks, completion mode for final gate before mission complete]\nInvoked by the director at quality checkpoints and before declaring mission complete.\nReports a structured verdict (pass/fail with blocking issues and warnings).",
     "steps": {
       "scan_project": {
         "action": "scan_project",
@@ -15054,12 +15018,6 @@
         "temperature": "t*0.4"
       }
     },
-    "flow_persona": "[Role: architecture design and mission planning;\n Approach: designs module structure, interfaces, data shapes, then generates a dependency-ordered task plan;\n Scope: produces the blueprint and plan that all other flows execute against]\nInvoked when no plan exists or when architecture drift is detected.\nOutputs a structured architecture and a task plan with flow assignments and dependency chains.",
-    "known_personas": [
-      "file_ops",
-      "project_ops",
-      "interact"
-    ],
     "steps": {
       "load_mission": {
         "action": "load_mission_state",
@@ -15534,20 +15492,13 @@
           "target": {
             "$ref": "input.target_file_path"
           },
-          "size_for_rewrite": true,
-          "discover_imports": false
+          "size_for_rewrite": true
         },
         "param_schema": {
           "target": {
             "type": "string",
             "required": true,
             "description": "File to read"
-          },
-          "discover_imports": {
-            "type": "boolean",
-            "required": false,
-            "default": false,
-            "description": "Follow import statements and load referenced files"
           }
         },
         "config": {},
@@ -17345,7 +17296,9 @@
             "mission"
           ],
           "optional": [
-            "inference_truncated"
+            "inference_truncated",
+            "inference_degenerate",
+            "inference_request_id"
           ]
         },
         "params": {},
@@ -18201,7 +18154,9 @@
             "mission"
           ],
           "optional": [
-            "inference_truncated"
+            "inference_truncated",
+            "inference_degenerate",
+            "inference_request_id"
           ]
         },
         "params": {},
@@ -19299,9 +19254,9 @@
             "no_answer": "record_unresolved_fix_target"
           },
           "config": {
+            "effort": 0,
             "temperature": "t*0.3",
-            "max_tokens": 4096,
-            "effort": 0
+            "max_tokens": 4096
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -20382,12 +20337,24 @@
           "type": "rule",
           "rules": [
             {
+              "condition": "result.needs_replan == true",
+              "transition": "dispatch_replan"
+            },
+            {
               "condition": "result.sweep_complete == true",
               "transition": "check_phase"
             },
             {
               "condition": "result.needs_batch_create == true",
               "transition": "dispatch_batch_create"
+            },
+            {
+              "condition": "result.needs_content_batch == true",
+              "transition": "dispatch_content_batch"
+            },
+            {
+              "condition": "result.needs_diagnose_batch == true",
+              "transition": "dispatch_diagnose_batch"
             },
             {
               "condition": "result.needs_create == true",
@@ -20426,6 +20393,74 @@
         "terminal": false,
         "tail_call": {
           "flow": "build_structure_integrated",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "goal_id": {
+              "$ref": "context.dispatch_config.goal_id",
+              "default": ""
+            },
+            "flow_directive": {
+              "$ref": "context.dispatch_config.flow_directive"
+            },
+            "working_directory": {
+              "$ref": "context.mission.config.working_directory"
+            }
+          }
+        }
+      },
+      "dispatch_content_batch": {
+        "action": "noop",
+        "description": "Fan out all missing data-file goals in one burst",
+        "context": {
+          "required": [
+            "dispatch_config",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "create_content_batch",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            },
+            "goal_id": {
+              "$ref": "context.dispatch_config.goal_id",
+              "default": ""
+            },
+            "flow_directive": {
+              "$ref": "context.dispatch_config.flow_directive"
+            },
+            "working_directory": {
+              "$ref": "context.mission.config.working_directory"
+            }
+          }
+        }
+      },
+      "dispatch_diagnose_batch": {
+        "action": "noop",
+        "description": "Triage all gate-failed goals in one burst",
+        "context": {
+          "required": [
+            "dispatch_config",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "diagnose_batch",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
@@ -20674,9 +20709,9 @@
             "no_answer": "record_unresolved_fix_target"
           },
           "config": {
+            "effort": 0,
             "temperature": "t*0.3",
-            "max_tokens": 4096,
-            "effort": 0
+            "max_tokens": 4096
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -22129,9 +22164,9 @@
             "no_answer": "record_unresolved_fix_target"
           },
           "config": {
+            "effort": 0,
             "temperature": "t*0.3",
-            "max_tokens": 4096,
-            "effort": 0
+            "max_tokens": 4096
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -24952,7 +24987,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "setup_results"
+        ],
         "effects": [],
         "terminal": false
       },
@@ -25855,7 +25892,8 @@
           ],
           "optional": [
             "validation_results",
-            "judge_response"
+            "judge_response",
+            "setup_results"
           ]
         },
         "params": {},
@@ -26165,9 +26203,7 @@
         "description": "Load the dispatched paper records from the databank",
         "context": {
           "required": [],
-          "optional": [
-            "paper_keys"
-          ]
+          "optional": []
         },
         "params": {
           "paper_keys": {
@@ -26689,6 +26725,10 @@
           },
           "seed_queries": {
             "$ref": "input.seed_queries",
+            "default": []
+          },
+          "corpus_languages": {
+            "$ref": "input.corpus_languages",
             "default": []
           }
         },
@@ -28057,9 +28097,7 @@
         "description": "Load the dispatched paper records from the databank",
         "context": {
           "required": [],
-          "optional": [
-            "paper_keys"
-          ]
+          "optional": []
         },
         "params": {
           "paper_keys": {
@@ -28495,6 +28533,10 @@
           },
           "seed_queries": {
             "$ref": "input.seed_queries",
+            "default": []
+          },
+          "corpus_languages": {
+            "$ref": "input.corpus_languages",
             "default": []
           }
         },
@@ -29593,9 +29635,7 @@
           "required": [
             "catalog_keys"
           ],
-          "optional": [
-            "paper_keys"
-          ]
+          "optional": []
         },
         "params": {
           "paper_keys": {
@@ -30142,6 +30182,10 @@
           },
           "seed_queries": {
             "$ref": "input.seed_queries",
+            "default": []
+          },
+          "corpus_languages": {
+            "$ref": "input.corpus_languages",
             "default": []
           }
         },

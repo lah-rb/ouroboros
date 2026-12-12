@@ -276,12 +276,6 @@ FLOW_INPUTS = {
         "target_file_path": "main.py",
         "error_output": "ModuleNotFoundError: No module named 'todo'",
         "working_directory": "/tmp/test-project",
-        # Projection stubs — smoke bypasses loop.py's _materialize_projections,
-        # so any projection the flow consumes must be pre-seeded here.
-        "pick_file_menu": [
-            {"id": "main.py", "description": "main.py — entry point [defines: main]"},
-            {"id": "todo.py", "description": "todo.py — Todo model [defines: Todo]"},
-        ],
     },
     # Project infrastructure
     "project_ops": {

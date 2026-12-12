@@ -498,9 +498,7 @@ MISSION_MUTATING_ACTIONS = frozenset(
         "harvest_research_findings",
         "derive_extraction_goals",
         "pdf_extract_sweep_next",
-        "reopen_extraction_goals",
-        "update_mission",
-        "record_dispatch",
+        "reopen_extraction_goal",
     }
 )
 

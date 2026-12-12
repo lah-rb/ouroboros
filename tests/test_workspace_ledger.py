@@ -10,7 +10,11 @@ additive schema (old mission.json loads).
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from agent.actions.operations_actions import _record_workspace_ledger
 from agent.formatters import format_workspace_ledger
@@ -112,3 +116,33 @@ def test_formatter_renders_window_and_empty():
     text = format_workspace_ledger({"source": m.workspace_ledger}, {})
     assert "datasets" in text and "downloaded tokenizer" in text
     assert format_workspace_ledger({"source": []}, {}) == ""
+
+
+@pytest.mark.asyncio
+async def test_the_decide_step_books_provision_on_the_running_cycle():
+    """Through the runtime's context filter: ops_task's decide step receives
+    run_provision's setup_results, and entries carry the loop's cycle (the
+    trace step context; no flow has a `cycle` context key)."""
+    from agent.actions.operations_actions import action_judge_task_completion
+    from agent.models import FlowDefinition
+    from agent.runtime import _build_step_input
+    from agent.trace import step_context
+
+    compiled = json.loads(
+        (Path(__file__).resolve().parents[1] / "flows" / "compiled.json").read_text()
+    )
+    flow_def = FlowDefinition.model_validate(compiled["ops_task"])
+    m = _mission()
+    accumulator = {
+        "mission": m,
+        "inference_response": json.dumps({"task_complete": False, "feedback": "x"}),
+        "setup_results": [{"name": "pip install torch", "passed": True}],
+    }
+    with step_context("m1", 7, "ops_task", "decide"):
+        si = _build_step_input(
+            flow_def.steps["decide"], "decide", flow_def, accumulator, {}
+        )
+        await action_judge_task_completion(si)
+    booked = {(e.kind, e.description, e.cycle) for e in m.workspace_ledger}
+    assert ("provision", "pip install torch", 7) in booked
+    assert {e.cycle for e in m.workspace_ledger} == {7}

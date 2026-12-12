@@ -16,7 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from agent.actions.refinement_actions import action_extract_search_queries
+from agent.actions.refinement_actions import (
+    action_exa_search,
+    action_extract_search_queries,
+)
+from agent.loader import resolve_mapping
 from agent.models import FlowMeta, StepInput
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,3 +67,40 @@ async def test_the_extractor_keeps_the_first_n_in_order():
         )
     )
     assert out.context_updates["search_queries"] == queries[:cap]
+
+
+class _RecordingSearchEffects:
+    def __init__(self):
+        self.calls: list[dict] = []
+
+    async def mcp_connect(self, server):
+        return "conn"
+
+    async def mcp_call_tool(self, conn_id, tool, args):
+        self.calls.append(args)
+        return {"results": []}
+
+
+@pytest.mark.asyncio
+async def test_the_search_step_runs_the_callers_result_count_and_the_cap():
+    """The search step hands exa_search the caller's max_results under the
+    key the action reads (num_results) and the planner's query cap, so a
+    caller asking for 3 results per query gets 3 (not the action's 5)."""
+    steps = _research()["steps"]
+    cap = steps["extract_queries"]["params"]["max_queries"]
+    params = resolve_mapping(
+        steps["search"]["params"],
+        {"input": {"research_query": "q", "max_results": 3}, "context": {}},
+    )
+    effects = _RecordingSearchEffects()
+    queries = [f"q{i}" for i in range(cap + 2)]
+    await action_exa_search(
+        StepInput(
+            context={"search_queries": queries},
+            params=params,
+            effects=effects,
+            meta=FlowMeta(flow_name="research", step_id="search"),
+        )
+    )
+    assert [c["query"] for c in effects.calls] == queries[:cap]
+    assert {c["numResults"] for c in effects.calls} == {3}

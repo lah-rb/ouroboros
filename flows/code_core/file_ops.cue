@@ -68,8 +68,6 @@ file_ops: #FlowDefinition & {
 
 	defaults: config: temperature: "t*0.6"
 
-	flow_persona: _personas.file_ops
-
 	steps: {
 
 		// ══════════════════════════════════════════════════════════
@@ -80,8 +78,7 @@ file_ops: #FlowDefinition & {
 			action:      "read_files"
 			description: "Check whether target file exists on disk"
 			params: {
-				target:       {$ref: "input.target_file_path"}
-				read_content: false
+				target: {$ref: "input.target_file_path"}
 			}
 			resolver: {
 				type: "rule"

@@ -3,7 +3,8 @@
 # Pre-computed context:
 #   project_listing   — the shipped file tree
 #   project_docs      — README and any in-project documentation, verbatim
-#   run_command       — the product's entry point
+# Flow input:
+#   architecture_run_command — the product's entry point
 
 id: polish_gate/write_brief
 description: "Write the consumer's orientation and the questionnaire they will answer"
@@ -77,7 +78,7 @@ sections:
     {context.project_docs}
 - id: entry
   content: |
-    How it starts: {context.run_command}
+    How it starts: {input.architecture_run_command}
 - id: output_reminder
   content: |
     ---

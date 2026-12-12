@@ -1917,8 +1917,10 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
     # registry is genuinely contract_swarm-derived and stays absent there,
     # which is why the prompt is now conditional on what actually landed.
     if mission is not None:
+        # No registry here: data_registry is built inside the swarm builders,
+        # and this tail-called flow's context holds only the mission.
         enriched = await _enrich_data_goals(
-            effects, mission, _data_contracts(mission), ctx.get("data_registry") or []
+            effects, mission, _data_contracts(mission), []
         )
         if enriched:
             logger.info("content fan-out: enriched %d data goal(s)", enriched)

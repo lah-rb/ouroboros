@@ -345,3 +345,51 @@ class TestTheFlowIsWiredForIt:
         assert (
             idx == 0
         ), "a later rule would claim the attempt before the resample could"
+
+
+def _batch_slice_steps():
+    compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
+    return [
+        (flow_name, step_name)
+        for flow_name, flow in compiled.items()
+        if isinstance(flow, dict)
+        for step_name, step in (flow.get("steps") or {}).items()
+        if step.get("action") == "slice_batch_files"
+    ]
+
+
+def test_every_batch_builder_is_covered():
+    flows = {f for f, _ in _batch_slice_steps()}
+    assert {
+        "build_structure",
+        "build_structure_contracted",
+        "build_structure_integrated",
+    } <= flows
+
+
+@pytest.mark.parametrize("flow_name,step_name", _batch_slice_steps())
+def test_the_salvage_keys_reach_every_batch_slicer(flow_name, step_name):
+    """A degenerate abort's request id and flag must survive the runtime's
+    context filter in every flow that slices a batch, or the runaway capture
+    is never fetched. The token cost reaches the slicer exactly where a rule
+    routes `retry_batch`: without the rule, a resample verdict would discard
+    a cheap partial attempt with nothing to regenerate it."""
+    from agent.models import FlowDefinition
+    from agent.runtime import _build_step_input
+
+    compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
+    flow_def = FlowDefinition.model_validate(compiled[flow_name])
+    step = flow_def.steps[step_name]
+    accumulator = {
+        "inference_response": "",
+        "mission": object(),
+        "inference_truncated": False,
+        "inference_degenerate": True,
+        "inference_request_id": "ouro-abc",
+        "inference_tokens_generated": 900,
+    }
+    si = _build_step_input(step, step_name, flow_def, accumulator, {})
+    assert si.context["inference_degenerate"] is True
+    assert si.context["inference_request_id"] == "ouro-abc"
+    routes_retry = any("retry_batch" in r.condition for r in step.resolver.rules)
+    assert ("inference_tokens_generated" in si.context) == routes_retry

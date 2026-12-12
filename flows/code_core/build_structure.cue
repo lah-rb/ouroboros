@@ -109,150 +109,22 @@ build_structure: #FlowDefinition & {
 			publishes: ["inference_response"]
 		}
 
-		slice_and_write: #StepDefinition & {
-			action:      "slice_batch_files"
+		// Salvage keys and rung 2 (resample the batch): see the template.
+		slice_and_write: #StepDefinition & _templates.slice_batch & {
+			_resample:   true
 			description: "Slice FILE blocks, diff against the blueprint, write declared files"
-			context: {
-				required: ["inference_response", "mission"]
-				// degenerate + request_id: the salvage keys — a server-aborted
-				// generation returns no text, but its partial work sits in the
-				// runaway capture keyed by request id, and completed FILE
-				// blocks slice out of it (bartowski 2026-08-02: 8/9 files
-				// discarded whole, rebuilt serially for nothing).
-				//
-				// tokens_generated is LOAD-BEARING, not telemetry: rung 2 asks
-				// whether this attempt cost less than the serial fallback it
-				// would trigger, and _build_step_input filters context to what
-				// a step declares — undeclared, it reads 0 and every attempt
-				// looks free, so the batch would resample unconditionally.
-				optional: ["inference_truncated", "inference_degenerate", "inference_request_id",
-					"inference_tokens_generated"]
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					// RUNG 2. The action already applies the budget test and
-					// its own attempt cap; meta.attempt repeats the cap here
-					// as a HARD loop stop, so the cycle terminates even if
-					// that check ever regresses. Safe to re-enter: a
-					// resampled attempt wrote nothing.
-					{condition: "result.retry_batch == true and meta.attempt < 3", transition: "generate_all_files"},
-					{condition: "result.files_written > 0", transition: "lookup_env"},
-					// Nothing written (empty/unsliceable response) — record
-					// the attempt so the sweep falls back to serial.
-					{condition: "true", transition: "apply_results"},
-				]
-			}
-			publishes: ["batch_manifest", "files_changed", "primary_code_file"]
 		}
 
-		// Env bootstrap mirrors file_ops: a fresh mission has no
-		// .agent/env.json yet, and without it the code-file gates would
-		// pass vacuously. set_env infers the tooling once; the batch
-		// checks action then reads the full env config itself.
-		lookup_env: #StepDefinition & {
-			action:      "lookup_validation_env"
-			description: "Ensure validation tooling is configured for the project language"
-			context: {
-				required: ["primary_code_file"]
-			}
-			params: {
-				target: {$ref: "context.primary_code_file"}
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.env_found == true", transition: "run_batch_checks"},
-					{condition: "result.is_data_file == true", transition: "run_batch_checks"},
-					{condition: "result.skip_validation == true", transition: "run_batch_checks"},
-					{condition: "true", transition: "run_set_env"},
-				]
-			}
-			// NOT declared: `validation_commands`. The batch checks action reads
-			// the env config itself (batch_structural_actions.py:816) and builds a
-			// synthetic StepInput for it (:880) — the value never travels through
-			// flow context here. file_ops.run_checks is where it IS a real
-			// contract (file_ops.cue:464 -> :505).
-			publishes: []
-		}
+		// Env bootstrap and gates: see the templates.
+		lookup_env: #StepDefinition & _templates.lookup_env
 
-		run_set_env: #StepDefinition & {
-			action:      "flow"
-			description: "No validation config yet — infer tooling for the project"
-			flow:        "set_env"
-			context: {
-				required: ["primary_code_file"]
-			}
-			input_map: {
-				working_directory: {$ref: "input.working_directory"}
-				target_file_path:  {$ref: "context.primary_code_file"}
-				mission_id:        {$ref: "input.mission_id"}
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.status == 'success' and meta.attempt <= 1", transition: "lookup_env"},
-					// Best effort: unknown extensions pass with a SKIP note
-					// rather than blocking the whole batch.
-					{condition: "true", transition: "run_batch_checks"},
-				]
-			}
-		}
+		run_set_env: #StepDefinition & _templates.run_set_env
 
-		run_batch_checks: #StepDefinition & {
-			action:      "run_batch_file_checks"
-			description: "Per-file gates: env checks for code, parse-validity for data"
-			context: {
-				required: ["files_changed"]
-				optional: ["mission"]
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "run_type_check"},
-				]
-			}
-			publishes: ["batch_check_results"]
-		}
+		run_batch_checks: #StepDefinition & _templates.run_batch_checks & {_next: "run_type_check"}
 
-		// Deterministic cross-module interface check (generalized from the
-		// swarm gate tail, 2026-07-21): undefined method/attribute on a typed
-		// receiver, constructor/function arity, unknown kwargs. The fair
-		// ablation showed this seam class is paradigm-NEUTRAL — the old
-		// single-author batch shipped Player(**dict) key drift — so the
-		// batch flow gets the same net the swarm always had.
-		run_type_check: #StepDefinition & {
-			action:      "run_contract_typecheck"
-			description: "Cross-module interface consistency over batch files"
-			context: {
-				required: ["files_changed"]
-				optional: ["batch_check_results"]
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "true", transition: "apply_results"},
-				]
-			}
-			publishes: ["batch_check_results"]
-		}
+		run_type_check: #StepDefinition & _templates.run_type_check & {description: "Cross-module interface consistency over batch files"}
 
-		apply_results: #StepDefinition & {
-			action:      "apply_batch_results"
-			description: "Book per-goal reports, complete passing goals, note the batch"
-			context: {
-				required: ["mission", "batch_manifest"]
-				optional: ["batch_check_results", "inference_tokens_generated"]
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.wrote_any == true", transition: "report_success"},
-					{condition: "true", transition: "report_failed"},
-				]
-			}
-			publishes: ["directive_report", "mission"]
-		}
+		apply_results: #StepDefinition & _templates.apply_batch_results
 
 		// SUCCESS CHAINS INTO project_ops (W3, operator design 2026-08-06)
 		// instead of returning to mission_control. The declare_artifacts step

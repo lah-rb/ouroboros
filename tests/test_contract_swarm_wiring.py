@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from agent.flow_sets import CODE_CORE_PHASES, FLOW_SETS
 
 _REPO = Path(__file__).parent.parent
@@ -139,6 +141,42 @@ def test_controller_delta_is_exactly_the_batch_target():
             }
         else:
             assert b == s, f"unexpected controller drift in step {name!r}"
+
+
+_CODE_PIPELINE_CONTROLLERS = (
+    "mission_control",
+    "mission_control_swarm",
+    "mission_control_contracted",
+    "mission_control_integrated",
+)
+
+
+@pytest.mark.parametrize("controller", _CODE_PIPELINE_CONTROLLERS)
+def test_every_structural_sweep_flag_is_routed(controller):
+    """Every needs_* flag action_structural_sweep_next can raise has a rule in
+    the controller's structural_sweep_next that leads to a step. An unrouted
+    flag falls to `true -> check_phase`, which re-derives the structural phase
+    and runs the same sweep again (the check_phase<->sweep spin)."""
+    import inspect
+    import re
+
+    from agent.actions import mission_actions
+
+    src = inspect.getsource(mission_actions.action_structural_sweep_next)
+    flags = set(re.findall(r'"(needs_\w+)"', src))
+    assert {"needs_replan", "needs_content_batch", "needs_diagnose_batch"} <= flags
+    if controller != "mission_control":
+        # Raised only for flow_set code_core (the sweep's session-mode guard).
+        flags.discard("needs_session_create")
+    steps = _compiled()[controller]["steps"]
+    routes = {
+        r["condition"]: r["transition"]
+        for r in steps["structural_sweep_next"]["resolver"]["rules"]
+    }
+    for flag in sorted(flags):
+        target = routes.get(f"result.{flag} == true")
+        assert target, f"{controller}: no route for {flag}"
+        assert target in steps, f"{controller}: {flag} -> missing step {target}"
 
 
 def test_build_contracts_graph():

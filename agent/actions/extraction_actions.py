@@ -1374,18 +1374,8 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
 
     # Resolved BEFORE selection: page-cost bounding needs the workspace root
     # to resolve the (workspace-relative) pdf_path of a paper the extractor
-    # has never opened. Falls back to the mission, which always knows its own
-    # working directory — the acquire step is dispatched with params {}, and
-    # reading the input alone once silently disabled a whole lane.
-    working_dir = str(
-        step_input.inputs.get("working_directory")
-        or getattr(
-            getattr(step_input.context.get("mission"), "config", None),
-            "working_directory",
-            "",
-        )
-        or ""
-    )
+    # has never opened. The ocr_drain flow requires the input.
+    working_dir = str(step_input.inputs.get("working_directory") or "")
 
     databank = await read_databank(effects)
     keys = select_ocr_batch(databank, max_pdfs, working_dir=working_dir)
@@ -1464,15 +1454,6 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     # oversize pile never advanced (measured: 0 books started across a day
     # of queue≈0 samples). A partial batch has budget to spare; spend it.
     if len(keys) < max_pdfs:
-        working_dir = str(
-            step_input.inputs.get("working_directory")
-            or getattr(
-                getattr(step_input.context.get("mission"), "config", None),
-                "working_directory",
-                "",
-            )
-            or ""
-        )
         if working_dir:
             # Shared round: paddle is mid-batch, so take a quarter slice.
             book = await _book_segment_round(

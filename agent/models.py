@@ -449,9 +449,6 @@ class FlowDefinition(BaseModel):
     steps: dict[str, StepDefinition]
     entry: str
     overflow: OverflowConfig = Field(default_factory=OverflowConfig)
-    # CUE persona fields — used by prompt rendering, not flow routing
-    flow_persona: str = ""
-    known_personas: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def entry_step_exists(self) -> "FlowDefinition":

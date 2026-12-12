@@ -34,12 +34,16 @@ FROZEN_DIR = pathlib.Path(__file__).resolve().parents[1] / "flows" / "scraper"
 #   the operator-approved effort restore (the 08-16 pins lost in merge
 #   a04b52fd; dev/effort_line/STEP_RECOMMENDATIONS.md). plan_research and
 #   research_gate are dispatched by the v2 and v3 controllers too.
+#   2026-12-11 — discover_work: the search step passes corpus_languages to
+#   scholarly_search (its per-language OpenAlex pass never received them).
+#   catalog_work: load_batch no longer declares a context paper_keys (the
+#   action reads only the param, which carries the same flow input).
 MANIFEST = {
     "acquire_catalog.cue": "f2125a1288af4865a8b6ff740a5e90a167f6317837d1234da0c019763f200a80",
-    "catalog_work.cue": "fd888728185f2e70c3909df6f8c8161f082723af2c5fb3a0d5b60076fc78531a",
+    "catalog_work.cue": "237bd9a352df83253e57deb794ef6c7fce4aebeb29ef7388284034274fb880e2",
     "curate_drain.cue": "a2ea2fc70cc6d0d3b98663127b03cbf2560b00ab65e941652817a61653e57d5b",
     "discover.cue": "279811d62addcb2fe4783ba94765a1f76b89625ad7437ced7c237aca71a0d609",
-    "discover_work.cue": "4c8bab9ef620b4e0f5eb4c337e84e21ecb344a0af70215957ef52fe4a5ff6cc7",
+    "discover_work.cue": "2bb82ad951b0e17094fd0fc388902f34f9e21e1b15f57149ea808d87f2dd9101",
     "figtext_drain.cue": "aaf4ab27f729af01bbadd97ab0e3d33463dd1d26e89f80288ff153d7bc264b89",
     "ocr_drain.cue": "421d93144f7cc891027caf6e139efdb7d22ab780f650567915aa2b93ae55d727",
     "plan_research.cue": "9ecc1d05ed005f0ee794a82c25b05e6a64a8e28b1b69f2ab1e948cb9f0215cb5",
