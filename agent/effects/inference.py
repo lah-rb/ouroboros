@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from agent.effects.protocol import InferenceResult
+from agent.effects.protocol import FailureKind, InferenceResult, Oversize
 from agent.effort import coerce_effort, reasoning_off
 from agent.formatters import bound_head_tail
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
@@ -233,9 +233,12 @@ query RunawayCapture($requestId: String!) {
 
 
 class InferenceError(Exception):
-    """Raised when an inference call fails."""
+    """Raised when an inference call fails. ``failure`` is what it failed on
+    (as InferenceResult.failure): OTHER unless the raiser knew."""
 
-    pass
+    def __init__(self, message: str, failure: FailureKind = FailureKind.OTHER):
+        super().__init__(message)
+        self.failure = failure
 
 
 # graphql-core quotes the offending request value inside a variable-coercion
@@ -260,6 +263,46 @@ def _bounded(message: str) -> str:
 def _join_errors(errors: list) -> str:
     """A GraphQL ``errors`` list as one line of messages, each bounded."""
     return "; ".join(_bounded(str(e.get("message", e))) for e in errors)
+
+
+def _failure_of(errors: list) -> tuple[FailureKind, dict]:
+    """What a GraphQL ``errors`` list failed on, and the ``extensions`` that
+    say so: the first error carrying LLMVP's code decides
+    (llmvp/core/errors.py); an error list without one is OTHER."""
+    for e in errors:
+        ext = e.get("extensions") if isinstance(e, dict) else None
+        if isinstance(ext, dict) and ext.get("code"):
+            return FailureKind.from_code(ext["code"]), ext
+    return FailureKind.OTHER, {}
+
+
+def _refused(errors: list) -> InferenceResult:
+    """The result of a call LLMVP answered with GraphQL errors: the kind and
+    the numbers from the error's extensions, the messages as ``error``."""
+    kind, ext = _failure_of(errors)
+    result = InferenceResult(
+        text="",
+        tokens_generated=0,
+        finished=False,
+        error=f"GraphQL errors: {_join_errors(errors)}",
+        failure=kind,
+    )
+    if kind is FailureKind.DEGENERATE:
+        result.degenerate_reason = str(ext.get("reason") or "")
+        # The generation produced no usable text but really did burn these
+        # tokens; keeping them out of the record made degenerating models look
+        # token-efficient. None when the server reports no count.
+        tokens = ext.get("tokens_generated")
+        result.degenerate_tokens = int(tokens) if tokens else None
+    elif kind is FailureKind.OVERSIZE:
+        result.oversize = Oversize(
+            scope=str(ext.get("scope") or ""),
+            prompt_tokens=int(ext.get("prompt_tokens") or 0),
+            limit=int(ext.get("limit") or 0),
+            min_generation=int(ext.get("min_generation") or 0),
+            pinned=int(ext.get("pinned") or 0),
+        )
+    return result
 
 
 def graphql_sync(
@@ -340,22 +383,7 @@ def resolve_temperature(
     raise InferenceError(f"Invalid temperature type: {type(value).__name__}")
 
 
-# Markers that identify a server-side degeneration verdict inside a GraphQL
-# error message. Each is the leading text of a reason string LLMVP's guards
-# produce (llmvp/inference/repetition.py::RepetitionGuard.observe and
-# token_pipeline.py::TokenPipeline.feed), carried out as a
-# DegenerateGenerationError. Matching on the reason's own words rather than on
-# an exception class name keeps this a plain HTTP client — Ouroboros imports
-# nothing from LLMVP.
-_DEGENERATE_MARKERS = (
-    "run-length ",
-    "cycle period ",
-    "long-cycle",
-    "detokenization failed",
-)
-
-
-def _request_identity(request_body: dict) -> str:
+def _request_identity(request_body: dict, *, vision: bool = False) -> str:
     """The id the server will publish on health for this request.
 
     Two shapes, because the server derives the id differently per path:
@@ -368,7 +396,8 @@ def _request_identity(request_body: dict) -> str:
       into the request variables as ``requestId``.
 
     Returns "" if the body has neither shape (nothing to match on, so the
-    watchdog stays in fallback mode rather than matching on a guess).
+    watchdog stays in fallback mode rather than matching on a guess), and for
+    a ``vision`` request.
     """
     variables = (request_body or {}).get("variables") or {}
     request_vars = variables.get("request")
@@ -384,35 +413,11 @@ def _request_identity(request_body: dict) -> str:
     # until this check existed. Fall back to id-less watchdog mode, which
     # this function already documents as the honest answer when there is
     # nothing to match on.
-    if "VisionCompletionRequest" in str((request_body or {}).get("query") or ""):
+    if vision:
         return ""
     request_id = f"ouro-{uuid.uuid4().hex[:16]}"
     request_vars["requestId"] = request_id
     return request_id
-
-
-def _degenerate_reason(error_msg: str) -> str:
-    """The server's degeneration reason inside an error message, else "".
-
-    Returns the reason from its marker onward — "long-cycle repetition:
-    12/2048 distinct 24B n-grams …" — so what reaches the flow is what the
-    guard actually saw, not a generic "inference failed".
-    """
-    if not error_msg:
-        return ""
-    lowered = error_msg.lower()
-    hits = [lowered.find(m) for m in _DEGENERATE_MARKERS]
-    starts = [i for i in hits if i >= 0]
-    return error_msg[min(starts) :].strip() if starts else ""
-
-
-# The server appends "(aborted after N generated tokens)" to a degenerate
-# abort. Those tokens were really produced and really cost wall clock, but the
-# call returns no text, so without recovering N the trace records the whole
-# generation as 0 and every tokens-per-output figure flatters the models that
-# degenerate most. Absent → None, never 0: "we did not measure" and "nothing
-# was generated" are the two readings this must not merge.
-_DEGENERATE_TOKENS = re.compile(r"aborted after (\d+) generated tokens")
 
 
 def _requested_effort(config_overrides: dict | None) -> int | None:
@@ -432,11 +437,6 @@ def _requested_effort(config_overrides: dict | None) -> int | None:
         return coerce_effort(value)
     except ValueError as e:
         raise InferenceError(str(e)) from e
-
-
-def _degenerate_tokens(error_msg: str) -> int | None:
-    m = _DEGENERATE_TOKENS.search(error_msg or "")
-    return int(m.group(1)) if m else None
 
 
 # FALLBACK-ONLY ceilings on tokens a single generation may produce before the
@@ -1071,24 +1071,26 @@ class InferenceEffect:
             client, request_body, response_key="visionCompletion"
         )
 
-    # Errors that mean "the infrastructure could not take this request right
-    # now", as opposed to "the model produced nothing". ONLY these retry.
-    # Deliberately NOT included: timeouts (the server may still be working, and
-    # retrying stacks load — that is how the 07-26 orphan prefill was made),
-    # watchdog aborts (already a considered decision), and GraphQL schema
-    # errors (a bug, not weather).
-    _TRANSIENT_ERROR_MARKERS = (
-        "instances are busy",
-        "connection error",
-    )
     # Backoff between attempts. The server has ALREADY waited backend_timeout
     # (180s) before reporting busy, so an instant retry is pointless — these
     # are chosen to ride out a long generation finishing on the other seat.
     _TRANSIENT_BACKOFF_S = (5.0, 15.0, 45.0)
 
-    def _is_transient(self, result: InferenceResult) -> bool:
-        err = (result.error or "").lower()
-        return bool(err) and any(m in err for m in self._TRANSIENT_ERROR_MARKERS)
+    @staticmethod
+    def _is_transient(result: InferenceResult) -> bool:
+        """The infrastructure could not take this request right now, as
+        opposed to "the model produced nothing": no free seat (BUSY), a
+        refusal LLMVP says a retry may cure (RETRIABLE: an engine stall,
+        eviction or rebuild, a model swap), or a connection that could not be
+        made. ONLY these retry. Deliberately NOT included: a connection lost
+        mid-request or a timeout (the server may still be working, and
+        retrying stacks load — that is how the 07-26 orphan prefill was made),
+        watchdog aborts (already a considered decision), and GraphQL schema
+        errors (a bug, not weather)."""
+        return (
+            result.failure in (FailureKind.BUSY, FailureKind.RETRIABLE)
+            or result.connect_failed
+        )
 
     def _is_self_deadlock(self, result: InferenceResult) -> bool:
         """True when the seat we are waiting for is one we are holding.
@@ -1117,8 +1119,7 @@ class InferenceEffect:
         """
         if not self._live_claims():
             return False
-        err = (result.error or "").lower()
-        return "instances are busy" in err
+        return result.failure is FailureKind.BUSY
 
     # The server's defaults for a session's life: the TTL a start sends when
     # the caller names none (SessionConfig.ttl_seconds), and the orphan
@@ -1278,28 +1279,23 @@ class InferenceEffect:
                 data = response.json()
 
                 if "errors" in data:
-                    error_msg = _join_errors(data["errors"])
-                    reason = _degenerate_reason(error_msg)
-                    if reason:
+                    refused = _refused(data["errors"])
+                    if refused.degenerate:
                         # The server caught a loop and named it. This is the
                         # verdict the watchdog used to approximate with a token
                         # ceiling; log it as such rather than burying it in the
                         # generic GraphQL-error line.
-                        logger.warning(DEGENERATE_ABORT_LOG + ": %s", reason)
+                        logger.warning(
+                            DEGENERATE_ABORT_LOG + ": %s",
+                            _join_errors(data["errors"]),
+                        )
                     else:
-                        logger.error("GraphQL inference errors: %s", error_msg)
-                    return InferenceResult(
-                        text="",
-                        tokens_generated=0,
-                        finished=False,
-                        error=f"GraphQL errors: {error_msg}",
-                        degenerate=bool(reason),
-                        degenerate_reason=reason,
-                        # The generation produced no usable text but really did
-                        # burn these tokens; keeping them out of the record made
-                        # degenerating models look token-efficient.
-                        degenerate_tokens=_degenerate_tokens(error_msg),
-                    )
+                        logger.error(
+                            "GraphQL inference errors (%s): %s",
+                            refused.failure.value,
+                            _join_errors(data["errors"]),
+                        )
+                    return refused
 
                 completion = data["data"][response_key]
                 # VisionCompletionResponse is deliberately NARROWER than
@@ -1341,6 +1337,8 @@ class InferenceEffect:
                     tokens_generated=0,
                     finished=False,
                     error=f"Connection error: {e}",
+                    failure=FailureKind.TRANSPORT,
+                    connect_failed=True,
                 )
             except httpx.TimeoutException as e:
                 logger.error("LLMVP inference timed out: %s", e)
@@ -1349,14 +1347,21 @@ class InferenceEffect:
                     tokens_generated=0,
                     finished=False,
                     error=f"Timeout: {e}",
+                    failure=FailureKind.TRANSPORT,
                 )
             except httpx.HTTPStatusError as e:
+                # A 5xx is the server breaking; a 4xx is this request refused.
                 logger.error("LLMVP HTTP error: %s", e)
                 return InferenceResult(
                     text="",
                     tokens_generated=0,
                     finished=False,
                     error=f"HTTP error: {e}",
+                    failure=(
+                        FailureKind.TRANSPORT
+                        if e.response.status_code >= 500
+                        else FailureKind.OTHER
+                    ),
                 )
             except httpx.TransportError as e:
                 # The server went away MID-REQUEST (RemoteProtocolError "Server
@@ -1364,15 +1369,14 @@ class InferenceEffect:
                 # machinery failed, not the prompt. This used to escape as an
                 # exception, skipping every caller's transport-fault path — the
                 # 3060 box's LLMVP was OOM-killed under a pack turn (2026-10-01)
-                # and the caller crashed instead of declining the round. httpx's
-                # own message is kept verbatim: translation's transport markers
-                # match on it.
+                # and the caller crashed instead of declining the round.
                 logger.error("LLMVP transport error: %s: %s", type(e).__name__, e)
                 return InferenceResult(
                     text="",
                     tokens_generated=0,
                     finished=False,
                     error=f"Transport error ({type(e).__name__}): {e}",
+                    failure=FailureKind.TRANSPORT,
                 )
 
         import asyncio
@@ -1380,7 +1384,9 @@ class InferenceEffect:
         # Label this request so health can tell the watchdog whether the numbers
         # it is reading are ours. A call with no id (vision) runs the watchdog
         # in fallback mode.
-        request_id = _request_identity(request_body)
+        request_id = _request_identity(
+            request_body, vision=response_key == "visionCompletion"
+        )
 
         # Run the request with the watchdog
         request_task = asyncio.create_task(_do_request())
@@ -1408,6 +1414,7 @@ class InferenceEffect:
                 tokens_generated=0,
                 finished=False,
                 error="Generation aborted by watchdog (no progress)",
+                failure=FailureKind.TRANSPORT,
             )
         finally:
             watchdog_task.cancel()
@@ -1678,7 +1685,8 @@ class InferenceEffect:
 
             if "errors" in data:
                 raise InferenceError(
-                    f"Start session failed: {_join_errors(data['errors'])}"
+                    f"Start session failed: {_join_errors(data['errors'])}",
+                    _failure_of(data["errors"])[0],
                 )
 
             session_id = data["data"]["startSession"]["sessionId"]
@@ -1688,7 +1696,9 @@ class InferenceEffect:
             return session_id
 
         except httpx.ConnectError as e:
-            raise InferenceError(f"Cannot connect to LLMVP: {e}") from e
+            raise InferenceError(
+                f"Cannot connect to LLMVP: {e}", FailureKind.TRANSPORT
+            ) from e
 
     async def _end_orphaned_start(self, request: "asyncio.Future") -> None:
         """A start cancelled in flight -- a shutdown's grace ran out mid-request.
@@ -1778,10 +1788,9 @@ class InferenceEffect:
         # calling end_session — expiry, an eviction, a server bounce. The seat
         # went with it, so a claim we still hold is a lie, and _is_self_deadlock
         # would fail-fast every stateless call for the rest of the run on the
-        # strength of it. The server's own vocabulary for a session it no
-        # longer has (core/session_manager.py) is the signal.
-        err = (result.error or "").lower()
-        if err and ("not found" in err or "expired" in err or "unknown session" in err):
+        # strength of it. The server's refusal of a session it no longer has
+        # (SESSION_GONE) is the signal.
+        if result.failure is FailureKind.SESSION_GONE:
             self._drop_claim(session_id)
         return result
 

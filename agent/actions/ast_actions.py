@@ -808,7 +808,8 @@ async def action_write_patched_file(step_input: StepInput) -> StepOutput:
     advance_file moves the batch to the next file. Aggregates
     files_changed across the batch and records a per-file summary
     fragment (which symbols were rewritten) for finalize's
-    edit_summary.
+    edit_summary. The write goes through ``write_edit`` (kind symbols): the
+    repair path policy, elision on the rewritten bodies, the python floor.
 
     Result: write_success (bool).
     Publishes: files_changed, edit_summary_parts
@@ -850,10 +851,17 @@ async def action_write_patched_file(step_input: StepInput) -> StepOutput:
             },
         )
 
+    # The authored text is this file's rewritten bodies, not the code
+    # around them: the write path's elision guard reads only that.
+    from agent.actions.file_ops_actions import EDIT_SYMBOLS, write_edit
+
+    authored = "\n".join(
+        str(body) for k, body in already_rewritten.items() if k.startswith(prefix)
+    )
     try:
-        wr = await effects.write_file(file_path, file_content)
-        write_success = bool(getattr(wr, "success", False))
-        write_error = getattr(wr, "error", None)
+        out = await write_edit(effects, EDIT_SYMBOLS, file_path, file_content, authored)
+        write_success = out.written
+        write_error = out.error
     except Exception as e:  # noqa: BLE001 - surfaced via result + summary
         write_success = False
         write_error = str(e)
@@ -1004,17 +1012,17 @@ def _render_wrapper_turn(
     The prompt is the step's turn rendered over the flow inputs and context
     (the step's pre_compute values are already in the context: the runtime
     runs them before a custom action), or `fallback_prompt` when the step has
-    no turn. The config is the turn's temperature (0.4 when unset or
-    malformed) plus the turn's effort resolved by the runtime's own resolver
-    (``agent.reasoning_router.resolve_effort``: the explicit cue value,
-    ``OURO_REASONING_OFF``), over the same flow-defaults-then-turn merge the
-    runtime gives an ``action: "inference"`` turn.
+    no turn. The config comes from the flow defaults, the step config, then
+    the turn config: the temperature as written ("t*0.4" when none is; the
+    effects resolve a relative ``t*N`` against the model's default, as on
+    every runtime-owned turn) and the effort resolved by the runtime's own
+    resolver (``agent.reasoning_router.resolve_effort``: the explicit cue
+    value, ``OURO_REASONING_OFF``).
     """
     from agent.reasoning_router import resolve_effort
-    from agent.runtime import _safe_float_temp, render_turn_prompt
+    from agent.runtime import render_turn_prompt
 
     turn = step_input.turn
-    temperature = 0.4
     if turn is None:
         prompt = fallback_prompt
     else:
@@ -1027,17 +1035,15 @@ def _render_wrapper_turn(
             "meta": {},
         }
         prompt = render_turn_prompt(turn, namespaces)
-        temp_spec = turn.config.get("temperature") if turn.config else None
-        try:
-            temperature = _safe_float_temp(temp_spec) if temp_spec else 0.4
-        except Exception:
-            temperature = 0.4
 
     merged = {**(step_input.config or {})}
     if turn is not None and turn.config:
         merged.update(turn.config)
+    temperature = merged.get("temperature")
     effort = resolve_effort(step_name=step_input.meta.step_id, step_config=merged)
-    config: dict[str, Any] = {"temperature": temperature}
+    config: dict[str, Any] = {
+        "temperature": "t*0.4" if temperature is None else temperature
+    }
     if effort is not None:  # 0 is a request ("no thinking"), not an absence
         config["effort"] = effort
     return prompt, config
@@ -2327,19 +2333,9 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
     new_content_lines = content_lines[:idx] + [injection] + content_lines[idx:]
     new_content = "".join(new_content_lines)
 
-    # ── Sanity check: parse the new content via stdlib ast ──────
-    try:
-        stdlib_ast.parse(new_content)
-    except SyntaxError as e:
-        return StepOutput(
-            result={"inserted": False},
-            observations=(
-                f"insert_new_symbol: generated code produced invalid syntax "
-                f"when spliced: {e}"
-            ),
-        )
-
-    # ── Write to disk ───────────────────────────────────────────
+    # ── Write through the one write path ────────────────────────
+    # Kind insert: the repair path policy, elision on the new symbol (not
+    # the file around it), and the whole file with it inserted must parse.
     effects = step_input.effects
     if effects is None:
         return StepOutput(
@@ -2349,26 +2345,28 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
 
     from pathlib import Path
 
+    from agent.actions.file_ops_actions import EDIT_INSERT, write_edit
+
     target_path = file_path
     if working_dir and not Path(file_path).is_absolute():
         target_path = str(Path(working_dir) / file_path)
 
     try:
-        write_result = await effects.write_file(target_path, new_content)
-        ok = getattr(write_result, "ok", None)
-        if ok is False:
-            return StepOutput(
-                result={"inserted": False},
-                observations=(
-                    f"insert_new_symbol: write_file failed: "
-                    f"{getattr(write_result, 'error', '(no error)')}"
-                ),
-            )
+        out = await write_edit(
+            effects, EDIT_INSERT, target_path, new_content, symbol_code
+        )
     except Exception as e:
         return StepOutput(
             result={"inserted": False},
             observations=f"insert_new_symbol: write raised: {e}",
         )
+    if not out.written:
+        observation = (
+            f"insert_new_symbol: write_file failed: {out.error or '(no error)'}"
+            if out.guard == "write"
+            else f"insert_new_symbol: {out.error}"
+        )
+        return StepOutput(result={"inserted": False}, observations=observation)
 
     edit_summary = (
         f"Inserted new symbol {target_symbol} into {file_path} "

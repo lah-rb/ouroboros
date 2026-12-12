@@ -256,22 +256,6 @@ async def action_escalation_run(step_input: StepInput) -> StepOutput:
     )
 
 
-# Abbreviation markers. A body carrying any of these is not a file, it is a
-# summary of one — and applying it silently deletes everything it stands in
-# for. Lifted from the write that actually did this: the body ended
-# "def _handle_move(...):\n    \"\"\"\n    ...\n\n    (rest of file unchanged)".
-_ELISION_MARKERS = (
-    "rest of file unchanged",
-    "rest of the file unchanged",
-    "(unchanged)",
-    "rest of file omitted",
-    "... rest of",
-    "# ... (truncated)",
-    "implement this later",
-    "unchanged from the original",
-)
-
-
 async def action_escalation_propose(step_input: StepInput) -> StepOutput:
     """propose_fix tool: record the model's fenced body as ADVISORY ONLY.
 
@@ -289,12 +273,13 @@ async def action_escalation_propose(step_input: StepInput) -> StepOutput:
 
     Elision is refused here rather than recorded, because an abbreviated body
     is worse than no proposal: it reads as a complete file to whoever applies
-    it. The ``code_author`` persona already forbids placeholders — this is the
-    first place that rule is enforced instead of merely stated.
+    it. The ``code_author`` persona forbids placeholders; the check is the
+    write path's own (``file_ops_actions.elision_marker``, case-insensitive).
 
     Context: inference_response (raw turn text), escalation_choice_arg (path),
              escalation_proposals, counters.
     """
+    from agent.actions.file_ops_actions import elision_marker
     from agent.markdown_fence import parse_file_blocks
 
     raw = str(step_input.context.get("inference_response", "") or "")
@@ -308,7 +293,7 @@ async def action_escalation_propose(step_input: StepInput) -> StepOutput:
             "JSON action.",
         )
 
-    elided = [(p, m) for p, c in blocks for m in _ELISION_MARKERS if m in c]
+    elided = [(p, m) for p, c in blocks if (m := elision_marker(c))]
     if elided:
         path, marker = elided[0]
         return _correction(

@@ -416,11 +416,29 @@ class FlowDefaults(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+class FlowLane(BaseModel):
+    """A drain flow's lane shape (flows/shared/flow.cue #Lane)."""
+
+    model_config = ConfigDict(extra="forbid")
+    drain: str
+    pool: str
+    local_backoff_s: float = 20.0
+    remote_backoff_s: float = 60.0
+    est_kv: int = 0
+    seats: int = 0
+    dynamic_kv: bool = False
+    intake: bool = False
+
+
 class FlowDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     flow: str
     version: int = 1
     description: str = ""
+    # flows/shared/flow.cue states what each field means.
+    role: str = ""
+    max_steps: int = 200
+    lane: FlowLane | None = None
     context_tier: str = "flow_directive"
     returns: dict[str, Any] = Field(default_factory=dict)
     projections: dict[str, Any] = Field(default_factory=dict)

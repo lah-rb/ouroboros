@@ -28,6 +28,11 @@ table_triage_drain: #FlowDefinition & _drain_flow & {
 		every table has an outcome. Mission-clean; returns an attempt summary.
 		"""
 
+	lane: {
+		drain: "table_triage"
+		pool:  "vision"
+	}
+
 	_action:  "table_triage_drain_batch"
 	_summary: "table_triage_summary"
 	_what:    "Claim one paper waiting on table triage and read a bounded slice of its tables"

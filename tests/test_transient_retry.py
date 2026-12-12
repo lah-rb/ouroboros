@@ -34,6 +34,7 @@ import time
 import pytest
 
 from agent.effects.inference import InferenceEffect, InferenceResult
+from agent.effects.protocol import FailureKind
 
 
 def _busy() -> InferenceResult:
@@ -43,6 +44,17 @@ def _busy() -> InferenceResult:
         finished=False,
         error="GraphQL errors: All inference instances are busy [default] — "
         "try again later (active=1, limit=1)",
+        failure=FailureKind.BUSY,
+    )
+
+
+def _retriable(message: str = "engine shut down") -> InferenceResult:
+    return InferenceResult(
+        text="",
+        tokens_generated=0,
+        finished=False,
+        error=f"GraphQL errors: {message}",
+        failure=FailureKind.RETRIABLE,
     )
 
 
@@ -102,12 +114,51 @@ async def test_connection_errors_retry_too():
                 tokens_generated=0,
                 finished=False,
                 error="Connection error: [Errno 61] Connection refused",
+                failure=FailureKind.TRANSPORT,
+                connect_failed=True,
             ),
             _ok(),
         ]
     )
     assert (await _run(fx)).tokens_generated == 42
     assert fx.attempts == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        "engine shut down",
+        "model swap in progress (draining) — retry shortly",
+        "KV pool cannot seat this request and nothing is running to free cells",
+        "seq 6 KV ends at 1854: the seat disagreed with the cache; retry lands "
+        "on a clean seat",
+    ],
+)
+async def test_a_refusal_llmvp_calls_retriable_is_retried(message):
+    """class-audit-textmatch-2: LLMVP's RETRIABLE refusals (an engine stall,
+    eviction or rebuild, a model swap) matched no retry marker, so a lane's
+    call failed at once on a condition the server says a retry cures."""
+    fx = _effects([_retriable(message), _ok()])
+    result = await _run(fx)
+    assert result.error is None
+    assert fx.attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_a_connection_lost_mid_request_is_not_retried():
+    """The request reached the server (an OOM-killed LLMVP under a pack turn,
+    2026-10-01): re-sending it could kill the server again."""
+    lost = InferenceResult(
+        text="",
+        tokens_generated=0,
+        finished=False,
+        error="Transport error (RemoteProtocolError): Server disconnected",
+        failure=FailureKind.TRANSPORT,
+    )
+    fx = _effects([lost])
+    await _run(fx)
+    assert fx.attempts == 1
 
 
 # ── what must NOT retry ───────────────────────────────────────────────────
@@ -134,6 +185,7 @@ async def test_watchdog_aborts_are_not_retried():
         tokens_generated=0,
         finished=False,
         error="Generation aborted by watchdog (stall or runaway)",
+        failure=FailureKind.TRANSPORT,
     )
     fx = _effects([aborted])
     await _run(fx)
@@ -146,7 +198,11 @@ async def test_timeouts_are_not_retried():
     stacks load onto a busy box — that is exactly how the orphaned prefill
     which caused the incident came to exist."""
     timed_out = InferenceResult(
-        text="", tokens_generated=0, finished=False, error="Timeout: read timed out"
+        text="",
+        tokens_generated=0,
+        finished=False,
+        error="Timeout: read timed out",
+        failure=FailureKind.TRANSPORT,
     )
     fx = _effects([timed_out])
     await _run(fx)
@@ -220,7 +276,12 @@ async def test_connection_errors_retry_even_while_a_session_is_held():
     """A dropped connection is real weather, not self-contention — holding a
     session says nothing about it, so the ladder must still run."""
     dropped = InferenceResult(
-        text="", tokens_generated=0, finished=False, error="Connection error: reset"
+        text="",
+        tokens_generated=0,
+        finished=False,
+        error="Connection error: reset",
+        failure=FailureKind.TRANSPORT,
+        connect_failed=True,
     )
     fx = _effects([dropped, _ok()], retries=3)
     fx._open_sessions.add("sess-a")
@@ -274,6 +335,7 @@ async def test_a_session_the_server_lost_drops_its_claim():
             tokens_generated=0,
             finished=False,
             error="Session sess-a not found",
+            failure=FailureKind.SESSION_GONE,
         )
 
     fx._get_client = _client  # type: ignore[method-assign]

@@ -18,6 +18,7 @@ package ouroboros
 
 file_ops: #FlowDefinition & {
 	flow:    "file_ops"
+	role:    "edit"
 	version: 3
 	description: """
 		File operations lifecycle. Routes to create/patch/rewrite,

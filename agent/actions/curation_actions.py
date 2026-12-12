@@ -80,6 +80,7 @@ from agent.databank import (
     read_json_object,
     update_papers_row,
 )
+from agent.effects.protocol import FailureKind
 
 logger = logging.getLogger(__name__)
 
@@ -1752,12 +1753,11 @@ _CURATE_STARVED: dict[str, int] = {}
 _CURATE_DEGENERATE_FAULTS: dict[str, int] = {}
 _CURATE_MAX_DEGENERATE_FAULTS = 3
 _CURATE_SKIP: set[str] = set()
-_CURATE_DEGENERATE_MARKERS = ("cycle period", "long-cycle", "run-length", "degenerate")
 
 
-def _is_degenerate_fault(text: str) -> bool:
-    low = str(text).lower()
-    return any(m in low for m in _CURATE_DEGENERATE_MARKERS)
+def _is_degenerate(fault: BaseException) -> bool:
+    """The fault is the server's degenerate-generation abort (DEGENERATE)."""
+    return getattr(fault, "failure", None) is FailureKind.DEGENERATE
 
 
 # Papers booked TERMINAL by this process (denied, review_failed, packed,
@@ -1856,45 +1856,28 @@ _CURATE_SEAT_TOKENS = int(os.environ.get("OUROBOROS_CURATE_SEAT_TOKENS", "") or 
 # toward handing it to the seat that surely fits.
 _CURATE_OVERSIZE_PARK_MARGIN = 1.1
 
-# The engine's admission refusal for a prompt larger than one seat. This
-# text arriving as a transport fault is DETERMINISTIC — replaying the same
-# doc refuses the same way — so it must never take the decline-and-reselect
-# path built for transients (which is otherwise correct: every one-time
-# transport faulter from the 2026-08-25 run was later accepted).
-_CURATE_OVERSIZE_FAULT_MARKERS = (
-    "exceeds the model's per-stream context limit",
-    # the engine's newer refusal: the prompt fits the seat but leaves no room
-    # to generate ("prompt occupies 130933 of 131072 tokens, leaving 75 after
-    # slack — below the 128-token floor"). Same determinism, same loop: one
-    # German thesis took 1,094 identical faults on 2026-09-12/13 because
-    # this spelling fell through to the transient path.
-    "No room to generate",
-    # and the pool-level refusal for a prompt that fits a seat but not the
-    # pool with its minimum generation ("Request cannot fit the KV pool:
-    # prompt 126461 tokens + a minimum 512-token generation …", 2026-09-13)
-    "Request cannot fit the KV pool",
-    # and the batched engine's PER-STREAM check: the prompt plus the seat's
-    # resident KV (the persona head) over the stream ceiling ("Prompt (132297
-    # tokens) exceeds context window (131072)"). Read as transient it retried
-    # a doomed 130k-token prefill every 20+ min (2026-10-13: the 327k pool
-    # lets documents this close to the seat through admission).
-    "exceeds context window",
-)
+
+def _is_oversize_fault(fault: BaseException) -> bool:
+    """The engine refused the prompt as too large for this seat (OVERSIZE,
+    llmvp/core/errors.py): DETERMINISTIC — replaying the same doc refuses the
+    same way — so it must never take the decline-and-reselect path built for
+    transients (which is otherwise correct: every one-time transport faulter
+    from the 2026-08-25 run was later accepted). One German thesis took 1,094
+    identical faults on 2026-09-12/13, and a doomed 130k-token prefill retried
+    every 20+ min on 2026-10-13, each time a refusal wording no marker list
+    held. A pool refusal the pool would hold once pinned seats close is a busy
+    pool instead (_is_pool_busy_refusal)."""
+    return getattr(
+        fault, "failure", None
+    ) is FailureKind.OVERSIZE and not _is_pool_busy_refusal(fault)
 
 
-def _is_oversize_fault(text: str) -> bool:
-    return any(
-        m in str(text) for m in _CURATE_OVERSIZE_FAULT_MARKERS
-    ) and not _is_pool_busy_refusal(text)
-
-
-_POOL_CELLS_RE = re.compile(r"exceeds the (\d+)-cell pool")
 #: What the engine sets aside before any prompt, even in an EMPTY pool: every persona's
 #: static head and the pool's slack (llmvp batched_engine._pinned_occupancy + _pool_slack).
 _POOL_STATIC_RESERVE_TOKENS = 8192
 
 
-def _is_pool_busy_refusal(text: str) -> bool:
+def _is_pool_busy_refusal(fault: BaseException) -> bool:
     """The pool refusal for a prompt the pool WOULD hold once the pinned session seats around it close.
 
     The engine fails a request that cannot fit above its "irreducible" floor rather than queue it
@@ -1904,16 +1887,11 @@ def _is_pool_busy_refusal(text: str) -> bool:
     waited for a 262k model that is rarely loaded. A prompt that fits the pool with its minimum
     generation and the static reserve is a busy pool: the transient path retries it with backoff.
     """
-    t = str(text or "")
-    if "Request cannot fit the KV pool" not in t:
-        return False
-    m = _POOL_CELLS_RE.search(t)
-    need = _refusal_prompt_tokens(t)
-    if not m or not need:
-        return False  # unmeasured: the seat verdict stands
-    return need + _CURATE_MIN_GEN_TOKENS + _POOL_STATIC_RESERVE_TOKENS <= int(
-        m.group(1)
-    )
+    size = getattr(fault, "oversize", None)
+    if size is None or size.scope != "pool" or not size.prompt_tokens or not size.limit:
+        return False  # not a measured pool refusal: the seat verdict stands
+    floor = size.min_generation or _CURATE_MIN_GEN_TOKENS
+    return size.prompt_tokens + floor + _POOL_STATIC_RESERVE_TOKENS <= size.limit
 
 
 def _estimate_doc_tokens(text: str) -> int:
@@ -1950,7 +1928,14 @@ _CURATE_OVER_SEAT_TRIES = 3
 
 
 class _CurateTransportFault(Exception):
-    """Server/transport failure — decline the round, book NOTHING."""
+    """Server/transport failure — decline the round, book NOTHING. ``failure``
+    and ``oversize`` are the failed call's (InferenceResult), None when the
+    fault is not a failed call (an empty answer, invalid charters)."""
+
+    def __init__(self, message: str, result: object = None) -> None:
+        super().__init__(message)
+        self.failure = getattr(result, "failure", None)
+        self.oversize = getattr(result, "oversize", None)
 
 
 #: consecutive faulted windows that read as an outage rather than a window
@@ -2488,7 +2473,7 @@ async def select_curate_paper(
         # theses sat in exactly that band for a whole run (2026-09-16),
         # scanned by six lanes every round and taken by none. A doc that
         # measures under the budget yet over the seat is still caught by the
-        # engine's own refusal (_is_oversize_fault → park), so the estimator's
+        # engine's own refusal (OVERSIZE, _is_oversize_fault → park), so the estimator's
         # error in the other direction costs nothing.
         over_every_seat = floor_chars > 0 and floor_chars > _largest_seat_budget_chars(
             largest_seat
@@ -2714,20 +2699,8 @@ async def _book_pack_failed_degenerate(effects, rec: dict, fault: str, n: int) -
     _CURATE_STARVED.pop(key, None)
 
 
-_REFUSAL_TOKENS_RE = re.compile(
-    r"prompt (\d+) tokens|Combined prompt length \((\d+)\)|prompt occupies (\d+) of"
-    r"|Prompt \((\d+) tokens\) exceeds context window"
-)
-#: The engine's minimum generation reserve, quoted in its own refusals.
+#: The engine's minimum generation reserve (its pool refusal reports its own).
 _CURATE_MIN_GEN_TOKENS = 512
-
-
-def _refusal_prompt_tokens(text: str) -> int:
-    """The prompt size the engine measured, read off its refusal; 0 if absent."""
-    m = _REFUSAL_TOKENS_RE.search(text or "")
-    if not m:
-        return 0
-    return int(next(g for g in m.groups() if g))
 
 
 def _lane_seat_tokens(effects) -> int:
@@ -2943,13 +2916,13 @@ async def _curate_turn(
     while True:
         result = await effects.run_inference(prompt, _turn_config(max_tokens, effort))
         err = str(getattr(result, "error", None) or "")
-        if err and retries > 0 and _is_degenerate_fault(err):
+        if err and retries > 0 and getattr(result, "degenerate", False):
             retries -= 1
             logger.info("degenerate abort -- retrying the turn once: %s", err[:120])
             continue
         break
     if getattr(result, "error", None):
-        raise _CurateTransportFault(str(result.error))
+        raise _CurateTransportFault(str(result.error), result)
     text = result.text or ""
     if not text.strip():
         # An empty response is an infrastructure symptom (contention,
@@ -2988,7 +2961,7 @@ async def _session_text(
         config_overrides=_turn_config(max_tokens, effort),
     )
     if getattr(result, "error", None):
-        raise _CurateTransportFault(str(result.error))
+        raise _CurateTransportFault(str(result.error), result)
     text = result.text or ""
     if not text.strip():
         raise _CurateTransportFault("empty response text")
@@ -3784,7 +3757,7 @@ async def _pack_windowed(
             # repair owes it. A seat refusal is deterministic (re-raised for
             # routing); a run of faults is an outage, not a window (re-raised,
             # nothing booked); so is a pack whose every window faulted.
-            if _is_oversize_fault(str(e)):
+            if _is_oversize_fault(e):
                 raise
             faulted.append(w.index)
             last_fault = e
@@ -4027,18 +4000,18 @@ async def action_curate_drain_batch(step_input):
                     else await _curate_stateless(effects, key, doc, rec=rec)
                 )
             except _CurateTransportFault as e:
-                if _is_oversize_fault(str(e)):
+                if _is_oversize_fault(e):
                     # The engine's own verdict that this doc cannot fit THIS
                     # seat — deterministic, so re-selection here is a loop,
                     # not a retry. If another lane's seat holds the prompt the
                     # engine measured, leave the paper for that lane; park
                     # only when no seat anywhere does.
-                    need = _refusal_prompt_tokens(str(e))
+                    need = e.oversize.prompt_tokens if e.oversize else 0
                     await _route_over_seat(
                         effects, key, need, f"engine refused the prompt: {e}"
                     )
                     continue
-                if _is_degenerate_fault(str(e)):
+                if _is_degenerate(e):
                     # See _CURATE_DEGENERATE_FAULTS: the same paper will orbit
                     # the same model again; count it, and at the cap take it
                     # out of this queue instead of handing it straight back.
@@ -4059,7 +4032,7 @@ async def action_curate_drain_batch(step_input):
                         continue
                 # a counted degenerate fault is bounded by its own strikes
                 # (above); only an uncounted fault needs the backoff
-                wait = 0 if _is_degenerate_fault(str(e)) else _note_transport_fault(key)
+                wait = 0 if _is_degenerate(e) else _note_transport_fault(key)
                 logger.warning(
                     "curate drain transport fault on %s: %s (not re-selected for %d min)",
                     key, e, wait // 60,
@@ -4917,7 +4890,7 @@ async def _window_repair_round(effects, databank: dict, _out):
     try:
         res = await _repair_missed_windows(effects, key)
     except _CurateTransportFault as e:
-        if _is_oversize_fault(str(e)) or _is_degenerate_fault(str(e)):
+        if _is_oversize_fault(e) or _is_degenerate(e):
             _WINDOW_REPAIR_DECLINED.add(key)
             logger.info("window repair: %s declined -- engine: %s", key, str(e)[:160])
             return _out(
@@ -5007,7 +4980,7 @@ async def _repack_drain_batch(step_input):
         try:
             state = await _pack_only_raw(effects, key, rec, doc_form="raw")
         except _CurateTransportFault as e:
-            if _is_oversize_fault(str(e)) or _is_degenerate_fault(str(e)):
+            if _is_oversize_fault(e) or _is_degenerate(e):
                 return _out([_decline_repack(key, f"engine: {str(e)[:160]}")])
             _note_transport_fault(key)
             logger.warning("repack drain transport fault on %s: %s", key, e)
@@ -5128,38 +5101,6 @@ _FIGTEXT_MAX_ATTEMPTS = 3
 #: done but flagged (translation's gap fraction, as a flag: figures are
 #: supplementary, the review reads the text either way).
 _FIGTEXT_UNREADABLE_FLAG = 0.5
-#: Server-state faults the vision endpoint names in a GraphQL error. Such an
-#: error reaches the tool as RuntimeError whatever it says, so the exception
-#: class proves nothing; these say the SERVER could not serve the read.
-_FIGTEXT_SERVER_FAULTS = (
-    "all inference instances are busy",
-    "try again later",
-    "engine is shut down",
-    "session manager not initialized",
-    "did not reach a step boundary",
-    "cannot build a vision context",
-    "broken pipe",
-    "urlopen error",
-)
-
-
-def figtext_transport_fault(err: str) -> bool:
-    """The machinery failed, not the paper's figures. NARROWER than the
-    extraction ladder's is_toolchain_fault, which also counts every
-    RuntimeError and traceback: a GraphQL error is a RuntimeError whatever it
-    says, so under that rule a figure the model could not read deferred its
-    paper forever -- and the in-progress-first selector brought it back every
-    round (doi_10.2475_09.2009.02, ~50 reads an hour, 2026-10-11)."""
-    from agent.actions.extraction_actions import _TOOLCHAIN_FAULT_MARKERS
-
-    low = (err or "").lower()
-    if any(m in low for m in _FIGTEXT_SERVER_FAULTS):
-        return True
-    return any(
-        m in low
-        for m in _TOOLCHAIN_FAULT_MARKERS
-        if m not in ("runtimeerror", "traceback")
-    )
 
 
 async def action_fig_review_batch(step_input):
@@ -5176,6 +5117,7 @@ async def action_fig_review_batch(step_input):
     """
     import os
 
+    from agent.actions.extraction_actions import is_toolchain_fault
     from agent.models import StepOutput
 
     effects = step_input.effects
@@ -5290,17 +5232,22 @@ async def action_fig_review_batch(step_input):
                 rec["figtext_quality"] = quality
                 unreadable += unread
                 done += 1
-        elif rep is not None and figtext_transport_fault(err):
+        elif is_toolchain_fault(rep):
             # TRANSPORT, NOT VERDICT — the same rule the extraction ladder
             # learned from the vlm-500 incident: a reported HTTP 5xx /
-            # connection failure says nothing about the paper's figures,
-            # and booking figtext_failed on it burned 34 papers terminally
-            # during the 2026-08-16 server outage. Leave the record
-            # untouched so a later sweep retries it. Deliberately NARROW:
-            # a tool that produced NO report (missing venv, misconfigured
-            # command) still books figtext_failed below — the curate pass
-            # proceeds md-only rather than the sweep spinning forever on a
-            # permanently absent tool (the curator e2e pins this).
+            # connection failure, a busy or retriable server, a model it does
+            # not serve, says nothing about the paper's figures (the tool's
+            # error_kind "toolchain"), and booking figtext_failed on it burned
+            # 34 papers terminally during the 2026-08-16 server outage. Leave
+            # the record untouched so a later sweep retries it. Deliberately
+            # NARROW: an error the server did not name as its own -- a
+            # figure the model could not read -- is the paper's (a GraphQL
+            # error is a RuntimeError whatever it says, so reading the class
+            # deferred such a paper forever: doi_10.2475_09.2009.02, ~50 reads
+            # an hour, 2026-10-11). A tool that produced NO report (missing
+            # venv, misconfigured command) still books figtext_failed below —
+            # the curate pass proceeds md-only rather than the sweep spinning
+            # forever on a permanently absent tool (the curator e2e pins this).
             skipped += 1
             continue
         elif rep is not None:

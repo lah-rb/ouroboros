@@ -20,6 +20,7 @@ package ouroboros
 
 patch_module: #FlowDefinition & {
 	flow:    "patch_module"
+	role:    "edit"
 	version: 1
 	description: """
 		Module-frame editor: the model edits a file's non-symbol frame
@@ -87,7 +88,9 @@ patch_module: #FlowDefinition & {
 		splice: #StepDefinition & {
 			action:      "splice_frame"
 			description: "Re-insert preserved bodies, validate (symbol-set + parse), write"
-			context: optional: ["target_file_path", "model_frame", "preserved_bodies"]
+			// frame_text: the frame the model was shown; the lines it wrote
+			// are the ones not in it (the write path's elision guard reads only those).
+			context: optional: ["target_file_path", "model_frame", "preserved_bodies", "frame_text"]
 			resolver: {
 				type: "rule"
 				rules: [

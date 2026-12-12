@@ -30,6 +30,9 @@ package ouroboros
 consumer_session: #FlowDefinition & {
 	flow:    "consumer_session"
 	version: 1
+	// run_session's shape and scaling: ~2 steps per turn, bounded by how much
+	// product there is to use rather than by a task list.
+	max_steps: 4000
 	description: """
 		Interactive session driven by a consumer persona over a
 		pre-launched program. No shell: the model can only talk to the

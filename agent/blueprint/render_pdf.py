@@ -396,7 +396,9 @@ def _html_system_diagrams(
     html = '<div class="landscape-section">\n'
     html += "<h2>System Diagrams</h2>\n"
 
-    html += "<h3>mission_control — Agent Orchestration Hub</h3>\n"
+    from agent.blueprint.mermaid import controller_flow
+
+    html += f"<h3>{_esc(controller_flow())} — Agent Orchestration Hub</h3>\n"
     html += '<div class="system-diagram">\n'
     html += _png_img(mc_png, "550pt")
     html += "</div>\n"
@@ -446,12 +448,15 @@ It operates as a pure GraphQL client — all inference flows through <code>{DEFA
 
 
 def _html_mission_lifecycle(ir: BlueprintIR) -> str:
-    mc = ir.flows.get("mission_control")
+    from agent.blueprint.mermaid import controller_flow
+
+    hub = controller_flow()
+    mc = ir.flows.get(hub)
     if not mc:
-        return '<div class="page-break"></div>\n<h2>Mission Lifecycle</h2>\n<p><em>mission_control not found.</em></p>'
+        return f'<div class="page-break"></div>\n<h2>Mission Lifecycle</h2>\n<p><em>{_esc(hub)} not found.</em></p>'
 
     html = '<div class="page-break"></div>\n<h2>Mission Lifecycle</h2>\n'
-    html += "<p><code>mission_control</code> is the hub flow orchestrating the entire agent lifecycle. "
+    html += f"<p><code>{_esc(hub)}</code> is the hub flow orchestrating the entire agent lifecycle. "
     html += "Child task flows tail-call back on completion, creating a continuous cycle.</p>\n"
 
     html += "<h3>Steps</h3>\n<ul>\n"
@@ -467,11 +472,11 @@ def _html_mission_lifecycle(ir: BlueprintIR) -> str:
         html += f"<li>{sym} <strong>{_esc(step_name)}</strong> {resolver} — {desc}{extra}</li>\n"
     html += "</ul>\n"
 
-    incoming = ir.tail_calls_into("mission_control")
+    incoming = ir.tail_calls_into(hub)
     if incoming:
         html += "<h3>Incoming Tail-Calls</h3>\n<ul>\n"
         for edge in incoming:
-            html += f"<li><code>{_esc(edge.source)}</code> → <code>mission_control</code> (from <code>{_esc(edge.from_step)}</code>)</li>\n"
+            html += f"<li><code>{_esc(edge.source)}</code> → <code>{_esc(hub)}</code> (from <code>{_esc(edge.from_step)}</code>)</li>\n"
         html += "</ul>\n"
 
     return html

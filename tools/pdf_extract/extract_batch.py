@@ -52,7 +52,9 @@ Full record: dev/EXTRACTION_GATE_CALIBRATION_2026-08-14.md
 
 Output: one JSON report line per paper on stdout. The agent action
 (extraction_actions.extract_pdf_batch) parses these and applies the
-quality policy; this script computes metrics, it does not judge.
+quality policy; this script computes metrics, it does not judge. A paper
+that failed carries ``error`` (for people) and ``error_kind`` (what the
+agent decides on, ERROR_KINDS).
 
 Usage:
   .venv/bin/python extract_batch.py --pdfs a.pdf b.pdf \
@@ -419,8 +421,7 @@ def _graphql(base_url: str, query: str, variables: dict | None, timeout: float) 
     """One GraphQL POST to the fleet server at ``base_url``; returns the `data` object.
 
     THE TOOL'S ONLY TRANSPORT to LLMVP (llmvp_wire.post_graphql): a GraphQL error
-    is a RuntimeError carrying the server's message verbatim, the routing verdict
-    callers branch on.
+    is an llmvp_wire.LLMVPError carrying the server's message and its code.
     """
     return llmvp_wire.post_graphql(
         llmvp_wire.graphql_url(base_url), query, variables, timeout
@@ -727,13 +728,13 @@ class _GraphQLVisionRecognizer:
                 temperature,
                 strict=self.strict,
             )
-        except RuntimeError as exc:
+        except llmvp_wire.LLMVPError as exc:
             # A RESIDENT SECONDARY IS COLD AFTER EVERY SERVER BOUNCE. The
             # preflight normally warms it, but a bounce mid-batch (or a
-            # sibling process unloading it) shows up here as "not hot".
+            # sibling process unloading it) shows up here as MODEL_NOT_LOADED.
             # Load it ONCE per recognizer and retry that request once —
             # preocr_triage's idiom; anything else propagates.
-            if "not hot" not in str(exc).lower():
+            if exc.code != "MODEL_NOT_LOADED":
                 raise
             with self._lock:
                 if not self._warmed:
@@ -1471,6 +1472,34 @@ def _collect_figures(
 # ── Per-paper extraction ──────────────────────────────────────────────
 
 
+#: A paper report's ``error_kind`` (the agent's extraction ladder decides on it;
+#: ``error`` is for people):
+#:   ""             no error
+#:   "toolchain"    the machinery failed, not the document: the wire or a server
+#:                  (llmvp_wire.wire_fault: a connection refused, reset, lost or timed
+#:                  out, an HTTP 5xx), any LLMVP refusal of a crop, the spawned VL
+#:                  server's client errors (openai), or a bare RuntimeError / OSError
+#:                  of this tool, the pipeline or this host
+#:   "missing_pdf"  the PDF is not on disk
+#:   "other"        anything else: the document, or a bug in this tool
+ERROR_KINDS = ("", "toolchain", "missing_pdf", "other")
+
+
+def error_kind(exc: BaseException) -> str:
+    """The ``error_kind`` of the error that stopped a paper (ERROR_KINDS)."""
+    if isinstance(exc, (FileNotFoundError, fitz.FileNotFoundError)):
+        return "missing_pdf"
+    openai = sys.modules.get("openai")  # loaded only by the spawned-server backends
+    if (
+        llmvp_wire.wire_fault(exc)
+        or isinstance(exc, llmvp_wire.LLMVPError)
+        or type(exc) in (RuntimeError, OSError)
+        or (openai is not None and isinstance(exc, openai.APIError))
+    ):
+        return "toolchain"
+    return "other"
+
+
 def extract_paper(
     pipe,
     pdf_path: str,
@@ -1525,6 +1554,7 @@ def extract_paper(
         "vision_model": "",
         "seconds": 0.0,
         "error": "",
+        "error_kind": "",
     }
     md_dir = os.path.join(databank_dir, "markdown")
     fig_dir = os.path.join(databank_dir, "figures", key)
@@ -1696,7 +1726,7 @@ def extract_paper(
         # the document instead of masquerading as a broken image.
         joined = re.sub(
             r'<img\s[^>]*src="imgs/[^"]+"[^>]*/?>',
-            "*[figure removed by extraction filter]*",
+            _loops.FIG_REMOVED,
             joined,
         )
         md_name = f"{key}.part_{page_range[0]:04d}.md" if page_range else f"{key}.md"
@@ -1769,6 +1799,7 @@ def extract_paper(
         report["layout"] = str(getattr(pipe, "_ouro_layout", "cpu"))
     except Exception as e:  # noqa: BLE001 - report, don't crash the batch
         report["error"] = f"{type(e).__name__}: {e}"
+        report["error_kind"] = error_kind(e)
         if os.path.isdir(fig_dir) and not os.listdir(fig_dir):
             shutil.rmtree(fig_dir, ignore_errors=True)
     report["seconds"] = round(time.time() - t0, 1)

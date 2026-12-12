@@ -24,6 +24,12 @@ oversize_cut_drain: #FlowDefinition & _drain_flow & {
 		plan, the shared apply for the cut. Returns an attempt summary.
 		"""
 
+	lane: {
+		drain:           "oversize"
+		pool:            "network"
+		local_backoff_s: 600
+	}
+
 	_action:  "oversize_cut_batch"
 	_summary: "oversize_cut_summary"
 	_what:    "Cut one undecided document that no local seat can review"

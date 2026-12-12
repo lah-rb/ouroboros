@@ -206,3 +206,32 @@ def test_a_graphql_error_is_surfaced_not_swallowed(monkeypatch):
     _capture(monkeypatch, {"data": None, "errors": [{"message": "unknown model 'x'"}]})
     with pytest.raises(RuntimeError, match="unknown model 'x'"):
         _MOD._graphql(_URL, "{ models { name } }", None, 3.0)
+
+
+# ── the report's error_kind ──────────────────────────────────────────
+
+
+def test_error_kind_classifies_by_the_exception_not_its_text():
+    """What the agent's extraction ladder decides on (extraction_actions.
+    is_toolchain_fault): the machinery is the toolchain's, a missing PDF is
+    acquisition's, anything else is the document's."""
+    import http.client
+    import urllib.error
+
+    import fitz
+
+    kind = _MOD.error_kind
+    wire = _MOD.llmvp_wire
+    assert kind(fitz.FileNotFoundError("no such file: 'x.pdf'")) == "missing_pdf"
+    assert kind(FileNotFoundError(2, "No such file")) == "missing_pdf"
+    assert kind(wire.LLMVPError("busy", {"code": "BUSY"})) == "toolchain"
+    assert kind(wire.LLMVPError("loop", {"code": "DEGENERATE"})) == "toolchain"
+    assert kind(wire.LLMVPError("unknown model 'x'")) == "toolchain"
+    assert kind(ConnectionRefusedError(111, "Connection refused")) == "toolchain"
+    assert kind(http.client.RemoteDisconnected("Remote end closed")) == "toolchain"
+    assert kind(TimeoutError("timed out")) == "toolchain"
+    assert kind(urllib.error.HTTPError("u", 503, "x", {}, None)) == "toolchain"
+    assert kind(RuntimeError("layout server: boom")) == "toolchain"
+    assert kind(OSError(28, "No space left on device")) == "toolchain"
+    assert kind(urllib.error.HTTPError("u", 404, "x", {}, None)) == "other"
+    assert kind(ValueError("the timeout of a dispatch")) == "other"

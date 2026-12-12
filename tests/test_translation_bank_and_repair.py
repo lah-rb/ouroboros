@@ -23,6 +23,7 @@ from agent.actions.translation_actions import (
     chunk_markdown,
 )
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import FailureKind
 from agent.models import FlowMeta, StepInput
 
 ERR = "GraphQL errors: cycle period 3 x 12 (aborted after 900 generated tokens)"
@@ -188,22 +189,48 @@ async def test_nothing_banked_at_the_cap_retires_the_paper_but_keeps_the_bank(
 
 DOWN = "Connection error: All connection attempts failed"
 
+#: Server-side faults as the effects layer reports them (the text, and the kind
+#: it read from the transport or from LLMVP's code). The last three are
+#: class-audit-textmatch-2: no marker list knew them, so each was banked
+#: against the paper (on the spectra databank: 44 "seat disagreed" / "shared
+#: context failed" rows and 8 model-not-loaded rows by 2026-12-12).
+SERVER_FAULTS = [
+    (DOWN, FailureKind.TRANSPORT),
+    ("GraphQL errors: All inference instances are busy [default]", FailureKind.BUSY),
+    ("GraphQL errors: engine shut down", FailureKind.RETRIABLE),
+    (
+        "GraphQL errors: seq 6 KV ends at 1854: the seat disagreed with the "
+        "cache; retry lands on a clean seat",
+        FailureKind.RETRIABLE,
+    ),
+    (
+        "GraphQL errors: model 'muse' is a local config but is not hot",
+        FailureKind.MODEL_NOT_LOADED,
+    ),
+]
+
 
 class _Down(MockEffects):
-    """LLMVP unreachable: every chunk fails the way run v50c's outage did."""
+    """LLMVP failing every call the way the server does: unreachable (run
+    v50c's outage), every seat busy, an engine fault, a model not loaded."""
+
+    fault = SERVER_FAULTS[0]
 
     async def run_inference(self, prompt, config=None, **k):  # noqa: D102
+        error, failure = self.fault
+
         class _R:
-            error = DOWN
             text = ""
 
+        _R.error, _R.failure = error, failure
         return _R()
 
 
 @pytest.mark.asyncio
-async def test_a_dead_server_spends_no_attempt_and_banks_nothing(monkeypatch):
+@pytest.mark.parametrize("fault", SERVER_FAULTS, ids=lambda f: f[1].value)
+async def test_a_dead_server_spends_no_attempt_and_banks_nothing(monkeypatch, fault):
     """Run v50c (2026-09-29): five hours against a dead server spent an attempt
-    on ~100 papers and retired two. A transport-only round must leave the
+    on ~100 papers and retired two. A server-side round must leave the
     paper exactly as it was, one attempt short of retirement or not."""
     _clear()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
@@ -215,6 +242,7 @@ async def test_a_dead_server_spends_no_attempt_and_banks_nothing(monkeypatch):
             "databank/markdown/p1.md": src,
         }
     )
+    fx.fault = fault
     out = await action_translate_drain_batch(_si(fx))
     assert out.result["status"] == "deferred"
     assert "databank/extraction.jsonl" not in fx._files  # nothing booked
@@ -227,18 +255,49 @@ async def test_a_dead_server_spends_no_attempt_and_banks_nothing(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_banked_transport_failures_do_not_gap_a_chunk():
-    """Parts files written during the outage hold connection errors; three of
-    them would gap a chunk. They are ignored; real failures still count."""
+async def test_a_server_fault_in_the_salvage_pass_gaps_nothing(monkeypatch):
+    """A chunk past its failure cap gets one salvage pass in pieces. A server
+    fault there says nothing about the chunk: the paper is deferred, with no
+    "salvage:" failure banked and no gap (on the spectra databank, four
+    retriable engine faults had turned chunks into gaps this way)."""
+    _clear()
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
+    src = "\n\n".join([_para(0), _para(1)])
+    chunks = chunk_markdown(src)
+    seeded = "".join(
+        json.dumps({"idx": 1, "n": len(chunks), "src_len": len(src), "attempt": 0,
+                    "failed": True, "reason": ERR}) + "\n"
+        for _ in range(3)
+    ) + json.dumps({"idx": 0, "n": len(chunks), "src_len": len(src), "attempt": 0,
+                    "text": chunks[0]}) + "\n"  # fmt: skip
+    fx = _Down(
+        files={
+            "databank/papers.jsonl": json.dumps(_rec()) + "\n",
+            "databank/markdown/p1.md": src,
+            _parts_path("p1"): seeded,
+        }
+    )
+    fx.fault = SERVER_FAULTS[2]  # RETRIABLE
+    out = await action_translate_drain_batch(_si(fx))
+    assert out.result["status"] == "deferred"
+    assert "salvage:" not in fx._files[_parts_path("p1")]
+    assert await _load_failures(fx, "p1", len(chunks), len(src), 0) == {1: [ERR] * 3}
+    _clear()
+
+
+@pytest.mark.asyncio
+async def test_banked_rows_are_read_as_booked():
+    """Every banked row is the paper's failure (a server fault is never
+    banked), so rows already on disk count as they were written."""
     src = "x" * 100
     lines = [
         {"idx": 1, "n": 3, "src_len": 100, "attempt": 0, "failed": True, "reason": r}
-        for r in (DOWN, DOWN, "Server disconnected without sending a response.", ERR)
+        for r in (DOWN, ERR)
     ]
     fx = MockEffects(
         files={_parts_path("p1"): "".join(json.dumps(d) + "\n" for d in lines)}
     )
-    assert await _load_failures(fx, "p1", 3, len(src), 0) == {1: [ERR]}
+    assert await _load_failures(fx, "p1", 3, len(src), 0) == {1: [DOWN, ERR]}
 
 
 @pytest.mark.asyncio

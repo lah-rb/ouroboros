@@ -16,6 +16,7 @@ model is shown the real file.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -213,17 +214,35 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
         context_updates={
             "data_patched_text": patched.text,
             "data_ops_summary": f"{len(patched.applied)} op(s)",
+            "data_ops_authored": _authored_values(ops),
         },
     )
+
+
+def _authored_values(ops: list[DataOp]) -> str:
+    """The values the model wrote into the file, one per line: the text the
+    write path's elision guard reads for a data edit."""
+    out = []
+    for o in ops:
+        if o.value is None:
+            continue
+        out.append(
+            o.value
+            if isinstance(o.value, str)
+            else json.dumps(o.value, ensure_ascii=False, default=str)
+        )
+    return "\n".join(out)
 
 
 async def action_apply_data_ops(step_input: StepInput) -> StepOutput:
     """Write the dry-run-validated patched text. Deterministic; no inference.
 
-    Scaffolding parse floor (shared with guarded_write_file): a patched
-    toml/json/yaml/ini must still parse — never hand the grader/toolchain a
-    broken config."""
-    from agent.actions.file_ops_actions import scaffold_parse_error
+    The write goes through ``write_edit`` (kind data_ops): the repair path
+    policy, elision on the values the ops wrote (``data_ops_authored``), and
+    the scaffolding parse floor (a patched toml/json/yaml/ini must still parse
+    — never hand the grader/toolchain a broken config). Every refusal defers
+    to the rewrite."""
+    from agent.actions.file_ops_actions import EDIT_DATA_OPS, write_edit
 
     effects = step_input.effects
     path = str(_param(step_input, "target_file_path"))
@@ -245,14 +264,14 @@ async def action_apply_data_ops(step_input: StepInput) -> StepOutput:
         # it, so a no-op here closes a goal that nothing has fixed.
         if existing_content is not None and text == existing_content:
             return _defer(f"{path} is already byte-identical — nothing to write", path)
-        parse_err = scaffold_parse_error(path, text, existing_content)
-        if parse_err:
-            return _defer(f"patched {path} would not parse ({parse_err})", path)
-        wr = await effects.write_file(path, text)
+        authored = str(step_input.context.get("data_ops_authored", "") or "")
+        out = await write_edit(effects, EDIT_DATA_OPS, path, text, authored)
     except Exception as e:  # noqa: BLE001
         return _defer(f"write raised ({type(e).__name__})", path)
-    if not getattr(wr, "success", False):
-        return _defer(f"write failed ({getattr(wr, 'error', '')})", path)
+    if out.guard == "write":
+        return _defer(f"write failed ({out.error or ''})", path)
+    if not out.written:
+        return _defer(str(out.error), path)
 
     summary = str(step_input.context.get("data_ops_summary", "data patch"))
     return StepOutput(

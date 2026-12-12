@@ -36,6 +36,7 @@ import re
 from typing import Any
 
 from agent import languages
+from agent.flow_facts import flow_role
 from agent.models import StepInput, StepOutput
 from agent.effects.protocol import command_output
 from agent.formatters import has_findings
@@ -51,6 +52,11 @@ logger = logging.getLogger(__name__)
 # environment fix has no edit target. Kept here because the warning below has to
 # phrase that case differently.
 ENV_ATTEMPT_TARGET = "<environment>"
+
+# A diagnosis's verdict on what fixes the goal (its recommended_flow): a code
+# edit (file_ops), an environment fix (project_ops), or a re-test with better
+# charter steps (retest, no code change).
+FIX_VERDICTS = ("file_ops", "project_ops", "retest")
 
 
 def repeat_target_warning(key: str, count: int) -> str:
@@ -464,7 +470,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             target = att.get("target_file", "") or "?"
             symbol = att.get("target_symbol", "") or ""
             pre = att.get("pre_headline", "") or ""
-            if att.get("flow") == "diagnose_issue":
+            if flow_role(att.get("flow")) == "diagnose":
                 # A rejected conclusion (§20.2), booked so the round counts:
                 # nothing was edited, and saying "patched" would send the
                 # next round looking for a change that was never made.
@@ -553,7 +559,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         # the current phrasing and why it is worded the way it is.
         target_counts: dict[str, int] = {}
         for att in recent:
-            if not isinstance(att, dict) or att.get("flow") == "diagnose_issue":
+            if not isinstance(att, dict) or flow_role(att.get("flow")) == "diagnose":
                 continue  # a rejected conclusion edited nothing
             tgt = att.get("target_file", "")
             sym = att.get("target_symbol", "")
@@ -1468,13 +1474,12 @@ async def action_conclude_diagnosis(
             obj = None
         if isinstance(obj, dict) and str(obj.get("choice", "")) == "conclude":
             payload = {k: v for k, v in obj.items() if k != "choice"}
-            substantive = any(
-                str(payload.get(k, "") or "").strip()
-                for k in ("target_file", "root_cause", "change_spec")
-            ) or payload.get("recommended_flow") in (
-                "file_ops",
-                "project_ops",
-                "retest",
+            substantive = (
+                any(
+                    str(payload.get(k, "") or "").strip()
+                    for k in ("target_file", "root_cause", "change_spec")
+                )
+                or payload.get("recommended_flow") in FIX_VERDICTS
             )
             if substantive:
                 import json as _json
@@ -1812,7 +1817,7 @@ async def _conclude_diagnosis(
         parsed = parse_llm_json(diagnosis_text)
         if isinstance(parsed, dict):
             candidate = parsed.get("recommended_flow")
-            if candidate in ("file_ops", "project_ops", "retest"):
+            if candidate in FIX_VERDICTS:
                 recommended_flow = candidate
             # Models emit test_guidance as either a string or a JSON array of
             # steps (hy3's phase-two verdict did the latter, and str() turned
@@ -2295,14 +2300,14 @@ async def _goal_test_block(effects: Any, goal: Any) -> str:
 
 
 def _streak_play_tests(goal: Any) -> list:
-    """The play-test reports behind the current retest streak: every interact
-    report since the goal's last code change, oldest first."""
+    """The play-test reports behind the current retest streak: every play-test
+    report since the goal's last code or environment change, oldest first."""
     plays: list = []
     for r in reversed(getattr(goal, "reports", None) or []):
-        flow = getattr(r, "flow", "")
-        if flow in ("file_ops", "project_ops"):
+        role = flow_role(getattr(r, "flow", ""))
+        if role in ("edit", "environment"):
             break
-        if flow == "interact":
+        if role == "play_test":
             plays.append(r)
     return list(reversed(plays))
 

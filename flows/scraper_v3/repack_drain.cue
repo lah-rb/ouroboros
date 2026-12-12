@@ -28,6 +28,17 @@ repack_drain: #FlowDefinition & _drain_flow & {
 		attempt summary.
 		"""
 
+	lane: {
+		drain:           "repack"
+		pool:            "text"
+		local_backoff_s: 30
+		// one pack window (10-25k tokens) plus its output, as a curate lane's
+		// pack turn holds
+		est_kv:     25000
+		seats:      1
+		dynamic_kv: true
+	}
+
 	_action:  "repack_drain_batch"
 	_summary: "repack_drain_summary"
 	_what:    "Claim + pack one paper owed a pack (book only a pass), else repair one partial pack's missed windows"

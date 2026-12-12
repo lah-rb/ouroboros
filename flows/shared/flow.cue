@@ -415,10 +415,49 @@ import "list"
 	required: bool | *true
 }
 
+// A drain flow's lane shape: how the worker pool runs it as a lane
+// (agent/scheduler/fleet.py builds the fleet's lanes from it). Which hosts
+// run how many lanes of it is the mission's fleet block, not the flow's.
+#Lane: {
+	// The fleet's name for the drain (config.fleet lanes.<drain>).
+	drain: string & =~"^[a-z][a-z0-9_]*$"
+	// The local pool its local lanes are admitted on; a network drain runs
+	// on the network host only.
+	pool: "text" | "vision" | "ocr" | "network"
+	// Idle backoff between rounds that found no work, local and remote lanes.
+	local_backoff_s:  number & >0 | *20
+	remote_backoff_s: number & >0 | *60
+	// A local lane's admission KV estimate and seats (0: admitted on the
+	// pool alone); dynamic_kv: the lane resizes its claim to the work.
+	est_kv:     int & >=0 | *0
+	seats:      int & >=0 | *0
+	dynamic_kv: bool | *false
+	// An intake lane: it brings new papers into the databank, and
+	// agent/intake_control.py opens and closes it by the milestones.
+	intake: bool | *false
+}
+
 #FlowDefinition: {
 	flow:        string & =~"^[a-z][a-z0-9_]*$"
 	version:     int & >= 1
 	description: string | *""
+
+	// What the flow does for the mission, as the readers of goal reports,
+	// notes and history commits ask it (agent/flow_facts.py flow_role):
+	//   edit        writes code into the workspace (file_ops and its writers)
+	//   environment provisions the project's tooling and dependencies
+	//   play_test   runs the product and judges the behaviour
+	//   diagnose    investigates a failure and proposes the fix
+	//   build       creates planned files in bulk (the structural batches)
+	// A flow none of them describes has no role.
+	role?: "edit" | "environment" | "play_test" | "diagnose" | "build"
+
+	// The step ceiling when the flow runs as a sub-flow or a parallel
+	// branch: a runaway backstop, set far above any real run. A flow whose
+	// length the model bounds (an exploration session) raises it.
+	max_steps: int & >=1 | *200
+
+	lane?: #Lane
 
 	// ── Context Contract ────────────────────────────────────────
 	//

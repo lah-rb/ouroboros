@@ -122,15 +122,25 @@ async def test_an_unrouted_turn_keeps_the_latest_generation_fallback(tmp_path):
 
 
 def test_a_wrong_model_refusal_is_a_toolchain_fault():
-    from agent.actions.extraction_actions import is_toolchain_fault
+    """A host serving another model refuses a named one (MODEL_NOT_LOADED):
+    the host's role is wrong, not the paper."""
+    import os
+    import sys
 
-    assert is_toolchain_fault(
-        "GraphQL errors: model 'muse-glimmer-30b-mac' is a local config but "
-        "'qwen3-next-80b-a3' is resident — run swapModel or loadModel first "
-        "(a completion never loads weights)"
+    sys.path.insert(
+        0, os.path.join(os.path.dirname(__file__), "..", "tools", "pdf_extract")
     )
-    assert is_toolchain_fault("unknown model 'figtext-mac' — see the models query")
-    assert not is_toolchain_fault("below quality threshold (numeric=0.73)")
+    import llmvp_wire
+
+    refusal = llmvp_wire.LLMVPError(
+        "model 'muse-glimmer-30b-mac' is a local config but 'qwen3-next-80b-a3' "
+        "is resident — run swapModel or loadModel first",
+        {"code": "MODEL_NOT_LOADED"},
+    )
+    assert llmvp_wire.wire_fault(refusal)
+    assert not llmvp_wire.wire_fault(
+        llmvp_wire.LLMVPError("too big", {"code": "OVERSIZE"})
+    )
 
 
 def test_an_unrouted_domain_warns_once(tmp_path, caplog):

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 
+from agent.actions.oracle_actions import ROUTER_DEFAULT, TASK_PROFILES
+from agent.flow_sets import ROUTABLE_FLOW_SETS
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
 from agent.effects.protocol import command_output
@@ -37,16 +39,6 @@ logger = logging.getLogger(__name__)
 # (_classify_budget, _classify_correction_limit), enforced by its
 # tool_loop_gate step; the seed states the budget from params.tool_budget
 # (agent/session_loop.py).
-
-VALID_FLOW_SETS = ("ops", "code_core")
-VALID_PROFILES = (
-    "service",
-    "data_transform",
-    "invertible",
-    "repair",
-    "answer",
-    "plain",
-)
 
 SYSTEM_PROMPT = load_prompt_text("personas/router")
 
@@ -199,7 +191,7 @@ async def action_conclude_route(step_input: StepInput) -> StepOutput:
     session_id = step_input.context.get("router_session_id") or step_input.context.get(
         "inference_session_id"
     )
-    flow_set, profile, findings, method = "ops", "plain", "", "default"
+    (flow_set, profile), findings, method = ROUTER_DEFAULT, "", "default"
     # Retry the conclude (3×) — a bespoke session_inference doesn't inherit the
     # turn primitive's retries: 3 (that only covers steps with a `turn:` block,
     # e.g. run_session's plan_interaction). Same hand-rolled backstop as
@@ -219,10 +211,13 @@ async def action_conclude_route(step_input: StepInput) -> StepOutput:
             )
             text = getattr(res, "text", None) or str(res or "")
             parsed = parse_llm_json(text)
-            if isinstance(parsed, dict) and parsed.get("flow_set") in VALID_FLOW_SETS:
+            if (
+                isinstance(parsed, dict)
+                and parsed.get("flow_set") in ROUTABLE_FLOW_SETS
+            ):
                 flow_set, method = parsed["flow_set"], "llm"
                 pr = parsed.get("profile")
-                profile = pr if pr in VALID_PROFILES else "plain"
+                profile = pr if pr in TASK_PROFILES else ROUTER_DEFAULT[1]
                 findings = str(parsed.get("findings", "") or "")
                 break
             logger.warning(

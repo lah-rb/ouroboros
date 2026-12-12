@@ -1946,6 +1946,7 @@ def _diagnose_batch_candidates(mission: Any, working_directory: str) -> list[tup
     import os
 
     from agent.actions.mission_actions import structural_block_reason
+    from agent.flow_facts import flow_role
 
     triaged: set[str] = set()
     for n in mission.notes:
@@ -1960,7 +1961,7 @@ def _diagnose_batch_candidates(mission: Any, working_directory: str) -> list[tup
         if not goal.reports or goal.id in triaged:
             continue
         last = goal.reports[-1]
-        if getattr(last, "flow", "") in ("diagnose_issue", "diagnose_batch"):
+        if flow_role(getattr(last, "flow", "")) == "diagnose":
             continue
         checks_failed = getattr(last, "checks_failed", []) or []
         block = structural_block_reason(goal, checks_failed)

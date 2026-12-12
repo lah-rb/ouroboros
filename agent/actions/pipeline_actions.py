@@ -2020,10 +2020,12 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
         # FIX attempts: a rejected diagnosis (§20.2) is booked on the goal so
         # it reaches the stuck-goal escalation, but it edited nothing and is
         # no evidence about the test.
+        from agent.flow_facts import flow_role
+
         attempts = sum(
             1
             for a in (getattr(goal, "failed_attempts", None) or [])
-            if getattr(a, "flow", "") != "diagnose_issue"
+            if flow_role(getattr(a, "flow", "")) != "diagnose"
         )
         armed = [
             c

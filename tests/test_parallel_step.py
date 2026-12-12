@@ -254,3 +254,45 @@ def test_ocr_claims_are_disjoint_and_release():
         assert set(third) == set(first)  # released keys selectable again
     finally:
         _OCR_CLAIMS.clear()
+
+
+def _looping(action: str, max_steps: int) -> FlowDefinition:
+    return FlowDefinition(
+        flow=f"{action}_flow",
+        entry="work",
+        max_steps=max_steps,
+        steps={
+            "work": StepDefinition(
+                action=action,
+                description="never finishes",
+                resolver={
+                    "type": "rule",
+                    "rules": [{"condition": "true", "transition": "work"}],
+                },
+            ),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_branch_runs_under_its_own_flows_step_ceiling():
+    """A branch's ceiling is its flow's max_steps (CUE), as for a sub-flow."""
+    calls = {"n": 0}
+
+    async def spin(step_input) -> StepOutput:
+        calls["n"] += 1
+        return StepOutput(result={}, observations="again")
+
+    flows = {
+        "parent": _parent([{"flow": "spin_flow"}]),
+        "spin_flow": _looping("spin", max_steps=7),
+    }
+    out = await execute_flow(
+        flow_def=flows["parent"],
+        inputs={},
+        action_registry={"spin": spin, "noop": _noop},
+        effects=MockEffects(),
+        flow_registry=flows,
+    )
+    assert out.context["spin_flow_result"]["_status"] == "failed"
+    assert calls["n"] == 7

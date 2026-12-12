@@ -1,21 +1,21 @@
 """Flow-set registry: which controller a mission runs and how its phases derive.
 
-A flow set is a directory of CUE flows (flows/<set>/) plus the Python-side
-spec registered here: the controller flow the agent loop enters, and the
-ordered phase rules its check-phase action evaluates. A mission selects a
-set via ``MissionConfig.flow_set``; the entry flow derives from the
-registry (never persisted per-mission, so a controller rename cannot
-strand old missions).
+A flow set is declared in CUE (flows/<set>/set.cue; the schema and the code
+pipeline's phase rules in flows/shared/flow_set.cue): the controller flow the
+agent loop enters, the ordered phase rules its check-phase action evaluates,
+and whether the worker pool runs it (`pooled`) or the classify router may
+pick it (`routable`). `cue-compile` exports the sets, the phase ladder and the
+retired set names into flows/compiled.json; this module builds FLOW_SETS
+from them and holds what each rule KIND means (evaluate_phases). A mission
+selects a set via ``MissionConfig.flow_set``; the entry flow derives from the
+registry (never persisted per-mission, so a controller rename cannot strand
+old missions).
 
-The phase NAMES in a set's spec are the contract with its controller
-flow's check_phase resolver — the CUE rules route on exactly these
-strings, so spec and resolver must stay in sync (documented in
-IMPLEMENTATION.md's "Flow sets" section).
-
-This module imports nothing from agent.* — it is consumed by
-ouroboros.py (CLI validation), agent/mission_config.py (YAML
-validation), and agent/actions/mission_actions.py (phase evaluation)
-without cycle risk.
+This module imports only the standard library and agent.flow_facts (itself
+stdlib + agent.paths): it is consumed by ouroboros.py (CLI validation),
+agent/mission_config.py (YAML validation), agent/persistence/models.py (the
+defaults) and agent/actions/mission_actions.py (phase evaluation) without
+cycle risk.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Any, Literal
+
+from agent import flow_facts
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,9 @@ class PhaseRule:
                             PTY session behind them). Self-limiting — a
                             dispatch marks the entry ``dispatched`` and,
                             once attempts are spent, ``abandoned``
+      polish_pending      — the mission has consumer passes left
+                            (``polish_entries < config.polish_max_entries``)
+                            -> ``phase``
       terminal            — always matches (the spec's final rule)
     """
 
@@ -66,6 +71,7 @@ class PhaseRule:
         "attr_truthy",
         "regression_pending",
         "warnings_pending",
+        "polish_pending",
         "terminal",
     ]
     phase: str
@@ -81,370 +87,93 @@ class PhaseRule:
     # A ranked rule is SKIPPED when its rank exceeds the mission's
     # config.top_phase ceiling — evaluate_phases then returns 'complete'
     # once every applicable rule is satisfied, so a mission can be run "up
-    # to structural" / "up to functional" etc. Default 0 keeps every
-    # existing rule set (scraper, ingest) byte-identical in behavior.
+    # to structural" / "up to functional" etc.
     rank: int = 0
-
-
-# Canonical phase ladder for the code pipeline: config.top_phase names one of
-# these; rules ranked above it are skipped. "quality" is today's terminal, so
-# the default ceiling reproduces existing behavior exactly. (The polish tier
-# reserves 60 — the gate itself lands in a later change.)
-PHASE_RANKS: dict[str, int] = {
-    "structural": 10,
-    "environment": 20,
-    # Evidenced warnings sit between the environment existing and the next
-    # functional goal — a deterministic finding is cheap to fix and its cost
-    # compounds if the functional phase builds on top of it. Deliberately
-    # RANKED (not rank 0 like replan/regression, which are uncappable): a
-    # top_phase that stops short of functional runs no behavioural sessions,
-    # so there is nothing observed worth diverting for.
-    "warning": 25,
-    "functional": 30,
-    "test_suite": 40,
-    "quality": 50,
-    "polish": 60,
-}
 
 
 @dataclass(frozen=True)
 class FlowSetSpec:
-    """A registered flow set: its controller flow and phase derivation."""
+    """A registered flow set: its controller flow, phase derivation, and
+    whether the worker pool runs it / the classify router may pick it."""
 
     name: str
     entry_flow: str
     phases: tuple[PhaseRule, ...]
+    pooled: bool = False
+    routable: bool = False
 
-
-# The code pipeline — semantics identical to the original hardcoded
-# action_check_pipeline_phase (observation strings included; tests pin them).
-CODE_CORE_PHASES: tuple[PhaseRule, ...] = (
-    # Brownfield re-entry: a directive added on reopen must be decomposed into
-    # goals before anything else. First so it intercepts a reopened-and-complete
-    # mission (which would otherwise route straight to the quality gate). Cleared
-    # by action_derive_directive_goals, after which this falls through.
-    PhaseRule(
-        kind="attr_truthy",
-        phase="replan",
-        flag="pending_directive",
-        observation="Pending directive — decomposing into goals (brownfield replan)",
-    ),
-    # Cross-goal regression suite (bidirectional): after an edit lands, run
-    # every completed goal's acceptance checks (auto-reopen on a break) AND
-    # re-run sweep-reopened goals' checks (auto-complete on a fix — re-clear a
-    # root fix's whole blast radius in one wave). High priority (right after
-    # replan) so a break is caught on the next cycle; inert until a grounded
-    # goal exists (complete to protect, or sweep-reopened to re-clear), so it
-    # never fires during the structural batch phase. Cleared by
-    # action_regression_sweep advancing last_regression_cycle. See
-    # evaluate_phases (regression_pending).
-    PhaseRule(
-        kind="regression_pending",
-        phase="regression",
-        observation="Edit since last sweep — running cross-goal regression suite",
-    ),
-    PhaseRule(kind="requires_planning", phase="plan"),
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="structural",
-        goal_type="structural",
-        observation="Structural phase: {incomplete}/{total} incomplete",
-        rank=PHASE_RANKS["structural"],
-    ),
-    PhaseRule(
-        kind="flag_unset",
-        phase="environment",
-        flag="environment_verified",
-        observation="All structural goals complete — environment needs verification",
-        rank=PHASE_RANKS["environment"],
-    ),
-    # Evidenced warnings — the second evidence channel. A deterministic check
-    # (unaccounted runtime file, unreachable room graph, cross-module type
-    # mismatch) has no PTY session behind it and therefore no route into the
-    # repair loop; before 2026-08-06 such findings were logged and dropped.
-    # Sits BEFORE functional so a finding is cleared before more work is built
-    # on it, and AFTER environment so the workspace exists first. Self-limiting
-    # via WarningRecord.attempts -> abandoned; see evaluate_phases
-    # (warnings_pending).
-    PhaseRule(
-        kind="warnings_pending",
-        phase="warning",
-        observation="Evidenced warning pending — diverting to diagnose before the next goal",
-        rank=PHASE_RANKS["warning"],
-    ),
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="functional",
-        goal_type="functional",
-        observation="Functional phase: {incomplete}/{total} incomplete",
-        rank=PHASE_RANKS["functional"],
-    ),
-    # Test-suite gate (Phase B.5): after functional goals complete, run the
-    # repo's OWN suite before the quality gate. Fires until tests_verified is
-    # set (the gate sets it when the suite passes / stands down; failures
-    # harvest functional fix goals, which the functional rule above works
-    # first, then this re-fires). Positioned after functional so harvested
-    # fixes route back through the fix loop, not into this gate.
-    PhaseRule(
-        kind="flag_unset",
-        phase="test_suite",
-        flag="tests_verified",
-        observation="Functional complete — running the repo's test suite",
-        rank=PHASE_RANKS["test_suite"],
-    ),
-    # Quality goals are harvested from gate findings (origin="quality_gate")
-    # for issues with no clean interact re-test; they're worked AFTER
-    # functional so the build is otherwise sound. functional/structural
-    # quality-origin goals are caught by the rules above and ride those
-    # sweeps.
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="quality_fix",
-        goal_type="quality",
-        observation="Quality-fix phase: {incomplete}/{total} incomplete",
-        rank=PHASE_RANKS["quality"],
-    ),
-    # The quality gate was the TERMINAL rule until 2026-08-23. It is now a
-    # flag_unset so a phase can sit ABOVE it: a gate pass sets quality_verified
-    # instead of finalizing the mission. At the default ceiling (quality, rank
-    # 50) the two rank-60 rules below are skipped and exhaustion completes the
-    # mission exactly as the old terminal did — one extra cycle, same end state.
-    PhaseRule(
-        kind="flag_unset",
-        phase="quality",
-        flag="quality_verified",
-        observation="All goals complete — ready for quality gate",
-        rank=PHASE_RANKS["quality"],
-    ),
-    # Polish: hand the finished product to a consumer who did not build it.
-    # Bounded by config.polish_max_entries because its findings land as
-    # FUNCTIONAL goals and clear quality_verified — the phase reopens work
-    # below itself and would otherwise re-enter forever by construction.
-    # Sits after the gate so a consumer never evaluates an unverified build.
-    PhaseRule(
-        kind="polish_pending",
-        phase="polish",
-        observation="Quality verified — handing the build to a consumer",
-        rank=PHASE_RANKS["polish"],
-    ),
-    # Terminal is "complete", not a gate name. The polish GATE is dispatched by
-    # polish_pending above; by the time control reaches here every applicable
-    # rule is satisfied and the entries are spent, so there is nothing left to
-    # dispatch. (Contrast the extractor and curator sets below, whose terminal
-    # IS their gate.)
-    # Returning "polish" here re-dispatched the gate forever — caught by
-    # test_spent_entries_fall_through_to_complete.
-    PhaseRule(
-        kind="terminal",
-        phase="complete",
-        observation="All goals complete and polish entries spent",
-        rank=PHASE_RANKS["polish"],
-    ),
-)
 
 DEFAULT_FLOW_SET = "code_core"
-
-# The FLAT scraper (scraper_v3, operator 2026-10-10): no phase ladder. Intake
-# is lanes (discover, catalog, recover, biblio) the controller opens and
-# closes by distance to the milestones (agent/intake_control.py); the only
-# phase left is the one-time research plan. Everything after it is
-# supervision, and completion is the controller's admission, not a phase.
-SCRAPER_FLAT_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(kind="requires_planning", phase="plan", attr="research_plan"),
-    PhaseRule(
-        kind="terminal",
-        phase="supervise",
-        observation="Planned -- intake runs as lanes under supervision",
-    ),
-)
-
-# The extractor set: the scraper's stage-pipeline sibling. Operates on an
-# EXISTING databank (working_dir shared with a completed scraper
-# mission): one corpus-level pdf_extract goal sweeps OA PDFs through the
-# PaddleOCR-VL toolchain in batches, then a fully deterministic gate
-# verifies every record reached a terminal extraction state. Contains
-# ZERO LLM turns — deterministic findings stay deterministic end-to-end.
-# (The toolchain is served by the fleet LLMVP since 2026-08-13, so it now
-# SHARES a GPU with whatever the primary is doing. Still zero LLM turns:
-# no judgement is delegated here, only pixels-to-text.)
-EXTRACTOR_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="pdf_extract",
-        goal_type="pdf_extract",
-        observation="Extraction phase: {incomplete}/{total} corpus goal(s) incomplete",
-    ),
-    PhaseRule(
-        kind="terminal",
-        phase="extract_gate",
-        observation="All extraction goals complete — ready for extraction gate",
-    ),
-)
-
-# The curator pipeline — stage 3 of the corpus pipeline (scrape ->
-# extract -> CURATE). fig_review sweeps VLM figure readings (sidecar
-# tool batches); curate reviews + packs one paper per dispatch (a paper
-# is a session lifecycle: ingest once, snapshot, review, pack, purge).
-# The gate is derived: every extracted record terminal for both passes.
-CURATOR_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="fig_review",
-        goal_type="fig_review",
-        observation="Figure-review phase: {incomplete}/{total} corpus goal(s) incomplete",
-    ),
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="curate",
-        goal_type="curate",
-        observation="Curation phase: {incomplete}/{total} corpus goal(s) incomplete",
-    ),
-    PhaseRule(
-        kind="terminal",
-        phase="curate_gate",
-        observation="All curation goals complete — ready for curation gate",
-    ),
-)
-
-# The ops pipeline — a single terminal task worked until done. The task goal
-# (one, type "task_exec") is incomplete until the completion judge marks it
-# complete; then the run finishes. No multi-phase sweep.
-OPS_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(
-        kind="goal_type_incomplete",
-        phase="task_exec",
-        goal_type="task_exec",
-        observation="Task in progress: {incomplete}/{total} task goal(s) incomplete",
-    ),
-    PhaseRule(
-        kind="terminal",
-        phase="complete",
-        observation="Task complete",
-    ),
-)
-
-# The `auto` router: entry is the in-graph `classify` flow, which picks the
-# real flow_set (ops|code_core) + profile via menu turns and rewrites
-# mission.config.flow_set to the concrete choice BEFORE any phase evaluation or
-# handoff. These phases are therefore never consulted (classify has no
-# check_phase step and tail-calls into the chosen controller); the lone terminal
-# rule is a safety net so evaluate_phases never returns None if reached.
-AUTO_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(kind="terminal", phase="complete", observation="Routing"),
-)
-
-# The synth controller never consults a phase ladder (it loops rounds until
-# the bank is complete), but evaluate_phases must still answer `mission
-# status` and the classify safety net: a lone terminal rule, like AUTO_PHASES.
-SYNTH_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(kind="terminal", phase="complete", observation="Template bank"),
-)
-
-# The chat set — the middle manager's conversational turns (chat-serve).
-# Each turn is one stateless run of chat_control with no goal ladder; the
-# lone terminal rule answers `mission status` like SYNTH_PHASES.
-CHAT_PHASES: tuple[PhaseRule, ...] = (
-    PhaseRule(kind="terminal", phase="complete", observation="Chat turn"),
-)
-
-FLOW_SETS: dict[str, FlowSetSpec] = {
-    "auto": FlowSetSpec(
-        name="auto",
-        entry_flow="classify",
-        phases=AUTO_PHASES,
-    ),
-    "code_core": FlowSetSpec(
-        name="code_core",
-        entry_flow="mission_control",
-        phases=CODE_CORE_PHASES,
-    ),
-    # Contract-swarm A/B variant: identical phase contract, controller
-    # retargets the parallel structural batch to build_contracts (the
-    # contract → review → concurrent symbol workers → splice pipeline).
-    "contract_swarm": FlowSetSpec(
-        name="contract_swarm",
-        entry_flow="mission_control_swarm",
-        phases=CODE_CORE_PHASES,
-    ),
-    # Ablation variant "batch + doctest & company": identical phase contract,
-    # controller retargets the parallel structural batch to
-    # build_structure_contracted (author contracts front → SINGLE batch
-    # completion implementing them → no worker fan-out). Isolates contract
-    # rigor from the swarm's parallelism.
-    "batch_contracted": FlowSetSpec(
-        name="batch_contracted",
-        entry_flow="mission_control_contracted",
-        phases=CODE_CORE_PHASES,
-    ),
-    # Coordination variant "integrated": full contract-swarm (author contracts →
-    # gate-review → parallel per-symbol workers → splice-assemble), then ONE
-    # seam-owning integrator pass (build_structure_integrated) re-emits the
-    # assembled package reconciled — replacing reliance on the diffuse
-    # per-goal repair loop. Isolates the coordination fix from the parallelism.
-    "integrated": FlowSetSpec(
-        name="integrated",
-        entry_flow="mission_control_integrated",
-        phases=CODE_CORE_PHASES,
-    ),
-    # The scraper (research-paper harvesting): the controller plans once and
-    # then supervises; intake and every corpus stage run as worker-pool lanes
-    # (agent/scheduler/fleet.py DRAIN_SPECS). Its flows live in
-    # flows/scraper_v3/. The set keeps the name a completed mission's state
-    # names; RETIRED_FLOW_SETS lists the generations before it.
-    "scraper_v3": FlowSetSpec(
-        name="scraper_v3",
-        entry_flow="research_control_v3",
-        phases=SCRAPER_FLAT_PHASES,
-    ),
-    "extractor": FlowSetSpec(
-        name="extractor",
-        entry_flow="extract_control",
-        phases=EXTRACTOR_PHASES,
-    ),
-    "ops": FlowSetSpec(
-        name="ops",
-        entry_flow="ops_control",
-        phases=OPS_PHASES,
-    ),
-    "curator": FlowSetSpec(
-        name="curator",
-        entry_flow="curate_control",
-        phases=CURATOR_PHASES,
-    ),
-    # Synthetic-corpus template bank (2026-09-11). A standalone set beside
-    # the scraper by operator ruling: the work is different enough that it
-    # must not expand the scraper's lane roster; reuse happens through shared
-    # modules (drain_lane, llm_json, cloud_limits) and the shared controller
-    # templates. No phase ladder -- the controller loops rounds until the
-    # bank meets its per-cell targets, and evaluate_phases on an empty spec
-    # answers 'complete', which is the right `mission status` for a set with
-    # no goal ladder.
-    "synth": FlowSetSpec(
-        name="synth",
-        entry_flow="synth_control",
-        phases=SYNTH_PHASES,
-    ),
-    # The middle manager: browser-driven conversational turns (ouroboros.py
-    # chat-serve). Entry is the single-turn flow; no phase ladder.
-    "chat": FlowSetSpec(
-        name="chat",
-        entry_flow="chat_control",
-        phases=CHAT_PHASES,
-    ),
-}
+#: The phase ceiling a mission pursues unless it names one: the full pipeline
+#: through the quality gate. A rung of the phase ladder (checked at load).
+DEFAULT_TOP_PHASE = "quality"
 
 
-# Flow sets this build no longer has: name -> (date retired, the set to use).
-# A persisted mission naming one must not run as another set's pipeline, so
-# get_flow_set raises for these instead of falling back.
-RETIRED_FLOW_SETS: dict[str, tuple[str, str]] = {
-    "scraper": ("2026-12-11", "scraper_v3"),
-    "scraper_v2": ("2026-12-11", "scraper_v3"),
-}
+class FlowSetError(ValueError):
+    """A mission names a flow set this build cannot run."""
 
 
-class RetiredFlowSetError(ValueError):
+class RetiredFlowSetError(FlowSetError):
     """A mission names a flow set listed in RETIRED_FLOW_SETS."""
+
+
+class UnknownFlowSetError(FlowSetError):
+    """A mission names a flow set that is neither registered nor retired."""
+
+
+def _load() -> (
+    tuple[dict[str, FlowSetSpec], dict[str, int], dict[str, tuple[str, str]], str]
+):
+    """(FLOW_SETS, PHASE_RANKS, RETIRED_FLOW_SETS, load error) from
+    compiled.json. A checkout whose compiled.json lacks them (never compiled,
+    or unreadable) gets empty registries and the error, so `cue-compile`
+    itself still runs; every lookup then fails naming the error."""
+    try:
+        sets = flow_facts.registry("flow_sets")
+        ladder = flow_facts.registry("phase_ladder")
+        retired = flow_facts.registry("retired_flow_sets")
+    except flow_facts.FlowFactsError as e:
+        logger.warning("flow sets unavailable: %s", e)
+        return {}, {}, {}, str(e)
+    flow_sets = {
+        name: FlowSetSpec(
+            name=name,
+            entry_flow=spec["entry_flow"],
+            phases=tuple(PhaseRule(**rule) for rule in spec["phases"]),
+            pooled=bool(spec.get("pooled", False)),
+            routable=bool(spec.get("routable", False)),
+        )
+        for name, spec in sets.items()
+    }
+    ranks = {str(k): int(v) for k, v in ladder.items()}
+    if DEFAULT_TOP_PHASE not in ranks:
+        error = (
+            f"DEFAULT_TOP_PHASE {DEFAULT_TOP_PHASE!r} is not a rung of the phase "
+            f"ladder {sorted(ranks)} (flows/shared/flow_set.cue)"
+        )
+        logger.error("flow sets unavailable: %s", error)
+        return {}, {}, {}, error
+    retired_sets = {
+        str(name): (str(r["on"]), str(r["successor"])) for name, r in retired.items()
+    }
+    return flow_sets, ranks, retired_sets, ""
+
+
+FLOW_SETS: dict[str, FlowSetSpec]
+#: The stackable-phase ladder (flows/shared/flow_set.cue phase_ladder):
+#: config.top_phase names one of these; rules ranked above it are skipped.
+PHASE_RANKS: dict[str, int]
+#: Flow sets this build no longer has: name -> (date retired, the set to use).
+#: A persisted mission naming one must not run as another set's pipeline.
+RETIRED_FLOW_SETS: dict[str, tuple[str, str]]
+FLOW_SETS, PHASE_RANKS, RETIRED_FLOW_SETS, _LOAD_ERROR = _load()
+
+#: Every legal top_phase, lowest rung first.
+TOP_PHASES: tuple[str, ...] = tuple(sorted(PHASE_RANKS, key=PHASE_RANKS.__getitem__))
+#: The sets the classify router may pick (an `auto` mission's choices).
+ROUTABLE_FLOW_SETS: tuple[str, ...] = tuple(
+    name for name, spec in FLOW_SETS.items() if spec.routable
+)
 
 
 def retired_flow_set_message(name: str) -> str | None:
@@ -455,24 +184,34 @@ def retired_flow_set_message(name: str) -> str | None:
     return f"flow set {name!r} was retired on {retired_on}; use {successor!r}"
 
 
-def get_flow_set(name: str) -> FlowSetSpec:
-    """Look up a flow set; unknown names fall back to the default.
+def flow_set_error(name: str) -> str | None:
+    """Why a mission cannot run on flow set ``name`` (retired, or unknown with
+    the known sets listed); None when it is a registered set."""
+    if name in FLOW_SETS:
+        return None
+    retired = retired_flow_set_message(name)
+    if retired is not None:
+        return retired
+    known = ", ".join(sorted(FLOW_SETS)) or f"none ({_LOAD_ERROR})"
+    return f"unknown flow_set {name!r} — known sets: {known}"
 
-    Runtime resilience over strictness: a persisted mission referencing a
-    set this build doesn't know should still run as the code pipeline
-    rather than crash the loop. Creation-time validation (CLI/YAML) is
-    where unknown names fail fast. A RETIRED name raises
-    RetiredFlowSetError instead: that mission's work is not code, and
-    running it as the code pipeline would rewrite its state.
+
+def get_flow_set(name: str) -> FlowSetSpec:
+    """Look up a registered flow set.
+
+    A retired name raises RetiredFlowSetError (that mission's work is not
+    another set's to run); any other unknown name raises
+    UnknownFlowSetError listing the known sets, so a mission persisted on a
+    name this build does not have fails at load instead of running as a
+    different pipeline.
     """
     spec = FLOW_SETS.get(name)
     if spec is not None:
         return spec
-    retired = retired_flow_set_message(name)
-    if retired is not None:
-        raise RetiredFlowSetError(retired)
-    logger.warning("Unknown flow set %r — falling back to %r", name, DEFAULT_FLOW_SET)
-    return FLOW_SETS[DEFAULT_FLOW_SET]
+    message = flow_set_error(name)
+    if name in RETIRED_FLOW_SETS:
+        raise RetiredFlowSetError(message)
+    raise UnknownFlowSetError(message)
 
 
 def flags_satisfied_at(completed_phase: str, spec: tuple) -> list[str]:
@@ -512,10 +251,10 @@ def reopen_for_raised_ceiling(mission: Any) -> tuple[str, str, list[str]] | None
     Returns ``(completed_at, top_phase, seeded_flags)``: the flags the
     mission already earned by completing at ``completed_at`` are set
     (flags_satisfied_at), so the reopen does not re-verify the tiers below
-    the new ceiling. A phase left empty reads as "quality".
+    the new ceiling. A phase left empty reads as DEFAULT_TOP_PHASE.
     """
-    top = str(mission.config.top_phase or "quality")
-    done_at = str(mission.completed_at_phase or "quality")
+    top = str(mission.config.top_phase or DEFAULT_TOP_PHASE)
+    done_at = str(mission.completed_at_phase or DEFAULT_TOP_PHASE)
     if PHASE_RANKS.get(top, 0) <= PHASE_RANKS.get(done_at, 0):
         return None
     mission.status = "active"
@@ -532,14 +271,15 @@ def evaluate_phases(mission: Any, phases: tuple[PhaseRule, ...]) -> tuple[str, s
     """Evaluate a phase spec against mission state -> (phase, observation).
 
     Stackable ceiling: ``mission.config.top_phase`` names the highest ladder
-    phase to pursue (PHASE_RANKS; default "quality" = the full pipeline).
+    phase to pursue (PHASE_RANKS; default DEFAULT_TOP_PHASE = the full
+    pipeline).
     Ranked rules above the ceiling are skipped; when the walk then exhausts,
     the mission is 'complete' AT THAT CEILING — mission_control's existing
     ``phase == 'complete'`` route finalizes it. Rule sets with no ranked
     rules (scraper, ingest) never skip and keep the legacy exhaustion path.
     """
     top_phase = str(
-        getattr(getattr(mission, "config", None), "top_phase", "") or "quality"
+        getattr(getattr(mission, "config", None), "top_phase", "") or DEFAULT_TOP_PHASE
     )
     ceiling = PHASE_RANKS.get(top_phase, max(PHASE_RANKS.values()))
     skipped_above_ceiling = False

@@ -114,13 +114,20 @@ def test_a_remote_server_gets_the_image_inline(tmp_path):
 def test_a_remote_paddle_restart_mid_request_is_a_toolchain_fault():
     """The ocr lane's server restarting mid-crop must send the paper back to
     pending, not down the quality ladder."""
-    from agent.actions.extraction_actions import is_toolchain_fault
+    import http.client
+    import os
+    import sys
 
-    assert is_toolchain_fault(
-        "RemoteDisconnected: Remote end closed connection without response"
+    sys.path.insert(
+        0, os.path.join(os.path.dirname(__file__), "..", "tools", "pdf_extract")
     )
-    assert is_toolchain_fault("Server disconnected without sending a response.")
-    assert not is_toolchain_fault("below quality threshold (numeric=0.73)")
+    import llmvp_wire
+
+    assert llmvp_wire.wire_fault(
+        http.client.RemoteDisconnected("Remote end closed connection without response")
+    )
+    assert llmvp_wire.wire_fault(ConnectionResetError(104, "Connection reset by peer"))
+    assert not llmvp_wire.wire_fault(ValueError("below quality threshold"))
 
 
 @pytest.mark.asyncio

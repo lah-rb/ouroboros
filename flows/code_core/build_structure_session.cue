@@ -50,6 +50,7 @@ package ouroboros
 
 build_structure_session: #FlowDefinition & {
 	flow:    "build_structure_session"
+	role:    "build"
 	version: 1
 	description: """
 		Session structural creation. Opens one inference session seeded with

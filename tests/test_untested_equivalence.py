@@ -226,7 +226,9 @@ async def test_an_all_suppressed_gate_satisfies_rather_than_finalises(monkeypatc
 async def test_the_ladder_then_reaches_polish_not_complete(monkeypatch):
     """The whole point: with entries left, the ceiling decides, not the gate."""
     import agent.actions.mission_actions as ma
-    from agent.flow_sets import CODE_CORE_PHASES, evaluate_phases
+    from agent.flow_sets import FLOW_SETS, evaluate_phases
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     async def _covered(effects, mission, text):
         return True
@@ -245,7 +247,9 @@ async def test_default_ceiling_still_completes(monkeypatch):
     """At top_phase=quality this must stay behaviour-identical to the old
     finalize — the ladder, not the branch, is what ends it."""
     import agent.actions.mission_actions as ma
-    from agent.flow_sets import CODE_CORE_PHASES, evaluate_phases
+    from agent.flow_sets import FLOW_SETS, evaluate_phases
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     async def _covered(effects, mission, text):
         return True

@@ -20,7 +20,7 @@ from agent.actions.file_ops_actions import (
     scaffold_parse_error,
 )
 from agent.effects.mock import MockEffects
-from agent.flow_sets import CODE_CORE_PHASES, evaluate_phases
+from agent.flow_sets import FLOW_SETS, evaluate_phases
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
     GoalRecord,
@@ -28,6 +28,8 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
 )
+
+CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
 VALID_TOML = '[project]\nname = "x"\nversion = "0.1"\n'
 BIG_VALID_TOML = (

@@ -203,7 +203,9 @@ async def test_replan_wins_over_incomplete_structural():
 
 
 def test_replan_rule_is_first_and_keyed_on_pending_directive():
-    from agent.flow_sets import CODE_CORE_PHASES
+    from agent.flow_sets import FLOW_SETS
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     first = CODE_CORE_PHASES[0]
     assert first.kind == "attr_truthy"
@@ -230,7 +232,9 @@ async def test_config_without_flow_set_attr_defaults():
 
 
 @pytest.mark.asyncio
-async def test_unknown_flow_set_falls_back_to_code_core():
+async def test_an_unknown_flow_set_fails_listing_the_known_sets():
+    from agent.flow_sets import UnknownFlowSetError
+
     class _Cfg:
         flow_set = "not-a-real-set"
 
@@ -240,8 +244,8 @@ async def test_unknown_flow_set_falls_back_to_code_core():
         goals = [_goal("structural")]
         environment_verified = False
 
-    out = await action_check_pipeline_phase(_si(_Mission()))
-    assert out.result["phase"] == "structural"
+    with pytest.raises(UnknownFlowSetError, match="not-a-real-set.*code_core"):
+        await action_check_pipeline_phase(_si(_Mission()))
 
 
 def test_registry_contract():

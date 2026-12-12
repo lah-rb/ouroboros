@@ -11,7 +11,7 @@
 // derivation. Targets terminal-bench, which grades by final container state
 // — the self-checks mirror the grader's shape.
 //
-// Phases (OPS_PHASES in agent/flow_sets.py — names must match):
+// Phases (flow set ops, flows/ops/set.cue — names must match):
 //   task_exec — the task goal is incomplete; run a work cycle
 //   complete  — the task goal is complete; finish
 
@@ -93,7 +93,8 @@ ops_control: #FlowDefinition & {
 			publishes: ["mission"]
 		}
 
-		// Phase names are the contract with OPS_PHASES in agent/flow_sets.py.
+		// Phase names are the contract with the ops set's phases (set.cue);
+		// lint-flows checks every routed name is declared.
 		check_phase: #StepDefinition & {
 			action:      "check_pipeline_phase"
 			description: "Task incomplete → work cycle; complete → finish"

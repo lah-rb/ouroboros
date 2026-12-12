@@ -23,6 +23,7 @@ from agent.cli_common import load_mission_or_exit as _load_mission_or_exit
 from agent.cli_common import resolve_working_dir
 from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import (
+    EFFECTS_PROFILES,
     HISTORY_MODES,
     Event,
     MissionState,
@@ -74,7 +75,7 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
                 sys.exit(1)
 
     # ── Resolve parameters (CLI flags override YAML) ──────────
-    from agent.flow_sets import FLOW_SETS, retired_flow_set_message
+    from agent.flow_sets import flow_set_error
     from agent.mission_config import merge_create_flags, mission_config_for
 
     merged = merge_create_flags(yaml_config, vars(args))
@@ -89,18 +90,11 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     # Flow set: OURO_FLOW_SET env (hard override) > --flow-set > YAML >
-    # default. "auto" routes in-graph via the `classify` flow (LLM picks
-    # flow_set + profile); any concrete value SKIPS routing — the override
-    # path for human/API-managed runs.
-    flow_set = merged.flow_set
-    if flow_set not in FLOW_SETS:
-        print(
-            "Error: "
-            + (
-                retired_flow_set_message(flow_set)
-                or f"unknown flow set '{flow_set}' — known: {sorted(FLOW_SETS)}"
-            )
-        )
+    # default (DEFAULT_FLOW_SET). "auto" routes in-graph via the `classify`
+    # flow (LLM picks flow_set + profile); any concrete value SKIPS routing.
+    problem = flow_set_error(merged.flow_set)
+    if problem:
+        print(f"Error: {problem}")
         sys.exit(1)
 
     principles = list(merged.principles)
@@ -278,9 +272,17 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
         # Phase stacking: a completed mission reopens when its ceiling has
         # been RAISED above the phase it completed at (set-top-phase, or an
         # edited config). Equal-or-below keeps the terminal state.
-        from agent.flow_sets import reopen_for_raised_ceiling
+        from agent.flow_sets import (
+            DEFAULT_TOP_PHASE,
+            FlowSetError,
+            reopen_for_raised_ceiling,
+        )
 
-        reopened = reopen_for_raised_ceiling(mission)
+        try:
+            reopened = reopen_for_raised_ceiling(mission)
+        except FlowSetError as e:
+            print(f"Error: {e}")
+            sys.exit(1)
         if reopened:
             done_at, top, seeded = reopened
             pm.save_mission(mission)
@@ -298,8 +300,8 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
             if seeded:
                 print(f"   Already earned at '{done_at}': {', '.join(seeded)}")
         else:
-            done_at = str(mission.completed_at_phase or "quality")
-            top = str(mission.config.top_phase or "quality")
+            done_at = str(mission.completed_at_phase or DEFAULT_TOP_PHASE)
+            top = str(mission.config.top_phase or DEFAULT_TOP_PHASE)
             print(
                 f"Mission completed at top_phase '{done_at}' and the ceiling "
                 f"is not higher ('{top}'). Raise it first: "
@@ -311,15 +313,15 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
 
 
 def cmd_mission_set_top_phase(args: argparse.Namespace) -> None:
-    """Set the mission's phase ceiling (see flow_sets.PHASE_RANKS)."""
-    from agent.flow_sets import PHASE_RANKS
+    """Set the mission's phase ceiling (a rung of flow_sets.TOP_PHASES)."""
+    from agent.flow_sets import TOP_PHASES
 
     pm, mission = _load_mission_or_exit(args)
     phase = args.phase
-    if phase not in PHASE_RANKS:
-        print(f"Unknown phase {phase!r}. Choose from: {', '.join(PHASE_RANKS)}")
+    if phase not in TOP_PHASES:
+        print(f"Unknown phase {phase!r}. Choose from: {', '.join(TOP_PHASES)}")
         sys.exit(1)
-    old = getattr(mission.config, "top_phase", "quality")
+    old = mission.config.top_phase
     mission.config.top_phase = phase
     pm.save_mission(mission)
     print(
@@ -524,12 +526,13 @@ def cmd_start(args: argparse.Namespace) -> None:
     print(f"   History: {history_mode} (.agent/history/)")
 
     # Entry flow derives from the mission's flow set (registry, not
-    # persisted — getattr keeps pre-flow-set mission.json files working).
-    from agent.flow_sets import RetiredFlowSetError, get_flow_set
+    # persisted). A set this build does not have (retired, or unknown)
+    # stops the start here.
+    from agent.flow_sets import FlowSetError, get_flow_set
 
     try:
-        flow_set = get_flow_set(getattr(mission.config, "flow_set", "code_core"))
-    except RetiredFlowSetError as e:
+        flow_set = get_flow_set(mission.config.flow_set)
+    except FlowSetError as e:
         print(f"Error: {e}")
         sys.exit(1)
     print(f"   Flow set: {flow_set.name} (entry: {flow_set.entry_flow})")
@@ -825,6 +828,7 @@ def build_parser() -> argparse.ArgumentParser:
     default ("module:function", imported only when that command runs);
     cli-smoke walks this tree and imports every handler."""
     from agent.cli_common import working_dir_parser
+    from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE, TOP_PHASES
     from agent.paths import DEFAULT_LLMVP_ENDPOINT
 
     wd = working_dir_parser()
@@ -985,7 +989,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tier_run.add_argument("--mission", default="game_challenge_tier")
     tier_run.add_argument("--wall", default="2h", help="Per-arm backstop")
-    tier_run.add_argument("--top-phase", default="quality")
+    tier_run.add_argument("--top-phase", default=DEFAULT_TOP_PHASE)
     tier_run.add_argument(
         "--budget-h",
         type=float,
@@ -1067,7 +1071,7 @@ def build_parser() -> argparse.ArgumentParser:
     tier_resume = tier_sub.add_parser(
         "resume", help="Pick a paused batch back up where it stopped"
     )
-    tier_resume.add_argument("--top-phase", default="quality")
+    tier_resume.add_argument("--top-phase", default=DEFAULT_TOP_PHASE)
     tier_resume.add_argument("--budget-h", type=float, default=11.0)
 
     tier_sub.add_parser(
@@ -1096,14 +1100,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Mission objective (required unless provided by --mission_config)",
     )
     create_p.add_argument("--principles", nargs="*", help="Guiding principles")
-    create_p.add_argument(
-        "--effects-profile", choices=["local", "git_managed", "dry_run"]
-    )
+    create_p.add_argument("--effects-profile", choices=EFFECTS_PROFILES)
     create_p.add_argument("--llmvp-endpoint", help="LLMVP GraphQL endpoint URL")
     create_p.add_argument(
         "--flow-set",
-        help="Flow set to run the mission with (default: 'auto' — the LLM routes "
-        "ops vs code_core in-graph; name a set to skip routing)",
+        help=f"Flow set to run the mission with (default: {DEFAULT_FLOW_SET}; "
+        "'auto' lets the LLM route between the routable sets in-graph)",
     )
     create_p.add_argument("--tasks", nargs="*", help="Initial task descriptions")
     create_p.add_argument(
@@ -1115,17 +1117,10 @@ def build_parser() -> argparse.ArgumentParser:
     create_p.add_argument(
         "--top-phase",
         dest="top_phase",
-        choices=[
-            "structural",
-            "environment",
-            "functional",
-            "test_suite",
-            "quality",
-            "polish",
-        ],
+        choices=TOP_PHASES,
         help="Stackable-phase ceiling: highest phase to pursue before "
-        "'complete' (default quality — the full pipeline). Experiments use "
-        "structural/functional for clean phase-boundary stops.",
+        f"'complete' (default {DEFAULT_TOP_PHASE} — the full pipeline). "
+        "Experiments use structural/functional for clean phase-boundary stops.",
     )
 
     # mission status / pause
@@ -1158,9 +1153,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         _here("cmd_mission_set_top_phase"),
     )
-    stp_p.add_argument(
-        "phase", help="structural|environment|functional|test_suite|quality|polish"
-    )
+    stp_p.add_argument("phase", help="|".join(TOP_PHASES))
 
     # mission abort
     _leaf(

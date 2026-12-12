@@ -27,6 +27,7 @@ package ouroboros
 
 rewrite: #FlowDefinition & {
 	flow:    "rewrite"
+	role:    "edit"
 	version: 2
 	description: """
 		Replace an existing file's entire content via inference.

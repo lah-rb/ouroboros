@@ -38,10 +38,11 @@ _GATE_STEPS_OUTSIDE_PROBES = 80
 
 
 def probe_capacity() -> int:
-    """How many probes fit under quality_gate's step ceiling."""
-    from agent.runtime import _subflow_max_steps
+    """How many probes fit under quality_gate's step ceiling (its CUE
+    max_steps)."""
+    from agent.flow_facts import flow_max_steps
 
-    ceiling = _subflow_max_steps("quality_gate")
+    ceiling = flow_max_steps("quality_gate")
     return max(1, (ceiling - _GATE_STEPS_OUTSIDE_PROBES) // _PROBE_STEPS)
 
 

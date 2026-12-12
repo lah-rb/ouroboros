@@ -85,6 +85,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CHAT_PORT = 8009
 CHAT_MISSION_ID = "chat"
+# The flow set chat-serve runs: each turn is one run of its entry flow.
+CHAT_FLOW_SET = "chat"
 # Where chat state (the history of turns) lives when no --working-dir or YAML
 # working_dir names a place. Under ~/ouroboros-runs like every mission; never
 # /tmp (tmp_cleaner) and never the repository.
@@ -133,6 +135,13 @@ class AskResult:
     """The non-streaming answer (the browser's HTTP fallback path)."""
 
     text: str
+
+
+def _chat_entry() -> str:
+    """The chat set's entry flow (flows/chat/set.cue)."""
+    from agent.flow_sets import get_flow_set
+
+    return get_flow_set(CHAT_FLOW_SET).entry_flow
 
 
 def step_notice(flow: str, step: str) -> Optional[str]:
@@ -198,7 +207,7 @@ class ChatDriver:
             working_directory=self.working_dir,
             llmvp_endpoint=self.llmvp_endpoint,
             history_snapshot=False,
-            history_meta={"flow_set": "chat", "entry_flow": "chat_control"},
+            history_meta={"flow_set": CHAT_FLOW_SET, "entry_flow": _chat_entry()},
         )
         try:
             local.history_open(CHAT_MISSION_ID)
@@ -279,7 +288,7 @@ class ChatDriver:
             outcome = run_mission_isolated(
                 effects,
                 mission_id=CHAT_MISSION_ID,
-                entry_flow="chat_control",
+                entry_flow=_chat_entry(),
                 max_cycles=1,
                 flows_dir=self.flows_dir,
                 prompts_dir=self.prompts_dir,
@@ -401,7 +410,7 @@ def build_app(driver: ChatDriver, port: int = DEFAULT_CHAT_PORT) -> FastAPI:
         def health(self) -> ChatHealth:
             return ChatHealth(
                 status="ok",
-                flow_set="chat",
+                flow_set=CHAT_FLOW_SET,
                 llmvp_endpoint=driver.llmvp_endpoint,
                 exa_key_present=driver.exa_key_present,
             )

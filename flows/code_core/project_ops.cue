@@ -14,6 +14,7 @@ package ouroboros
 
 project_ops: #FlowDefinition & {
 	flow:    "project_ops"
+	role:    "environment"
 	version: 4
 	description: """
 		Initialize project tooling and structure. Creates config files,
@@ -39,9 +40,10 @@ project_ops: #FlowDefinition & {
 
 
 	input: {
-		required: ["mission_id", "goal_id", "flow_directive"]
+		// working_directory: gather_context runs prepare_context, which
+		// cannot scan without it.
+		required: ["mission_id", "goal_id", "flow_directive", "working_directory"]
 		optional: [
-			"working_directory",
 			"project_setup_context", "setup_focus",
 		]
 	}

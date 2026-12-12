@@ -395,51 +395,6 @@ MAX_REPEAT_WORDS = 200
 # extent by a page.
 _TRUNCATED_FRACTION = 0.5
 
-# TOOLCHAIN FAULTS, as they appear in a report's `error` string. These name
-# the machinery — an HTTP status from the VLM server, a Python exception that
-# escaped the worker, a dead connection — never the document. Matching on text
-# is crude, and deliberately narrow: a phrase here wrongly makes a paper
-# immortal in the worklist, so the list holds only strings that cannot describe
-# a PDF.
-#
-# Checked against every `error` string the corpus has recorded (81 lifetime
-# extraction failures): these match the 2 real server faults and none of the
-# document-quality ones.
-_TOOLCHAIN_FAULT_MARKERS = (
-    "error code:",  # `Error code: 500 - {...}` from the VLM server
-    # urllib's spelling of a server-side failure (`HTTPError: HTTP Error
-    # 500`). 5xx only: the server broke, which says nothing about the
-    # document. A 4xx names the request and stays a real verdict.
-    "http error 5",
-    "runtimeerror",
-    "connectionerror",
-    "connection refused",
-    "connection reset",
-    # urllib's wording when the server goes away mid-request (http.client
-    # RemoteDisconnected): a remote paddle restarted under the ocr lane
-    # (2026-09-30, the 3060 box) reads like this, not like a refusal.
-    "remote end closed connection",
-    "remotedisconnected",
-    "server disconnected",
-    # "timed out", never the noun "timeout": the oversize verdict's own prose
-    # says "a dispatch shares one timeout, so a book takes its batch down with
-    # it", and a bare noun match made that 560-page book a permanent resident
-    # of the worklist. Caught by running this matcher over all 1,003 recorded
-    # failure strings, not by the unit fixtures — which used a short oversize
-    # string that happened not to contain the word.
-    "timed out",
-    "traceback",
-    "oserror",
-    "brokenpipeerror",
-    # LLMVP refusing a named model it does not have resident (2026-10-08):
-    # a request routed to a host serving another model. The host's role is
-    # wrong, not the paper -- never book these as the paper's failure.
-    # remote_router: "... is a local config but X is resident -- run swapModel
-    # or loadModel first (a completion never loads weights)" / "unknown model".
-    "never loads weights",
-    "unknown model",
-)
-
 
 async def _send_back_to_acquisition(effects, key: str, pdf: str, reason: str) -> None:
     """The papers-side half of a missing PDF: no stored document, so acquisition owns the paper again
@@ -471,15 +426,27 @@ async def _send_back_to_acquisition(effects, key: str, pdf: str, reason: str) ->
         logger.exception("failed to send %s back to acquisition", key)
 
 
-def is_toolchain_fault(error: str) -> bool:
-    """The machinery failed, not the paper.
+def report_error_kind(rep: dict | None) -> str:
+    """The ``error_kind`` of a host tool's paper report: the OCR tool's
+    (tools/pdf_extract/extract_batch.py ERROR_KINDS: "", "toolchain",
+    "missing_pdf", "other") or the figure reader's (tools/fig_review/
+    fig_review.py, the same words without "missing_pdf"). A report with an
+    error but no ``error_kind`` -- a report line written before the tools
+    wrote the field, a data format on disk -- is "other": its error stands as
+    the paper's, as nothing in it says otherwise."""
+    if not rep or not rep.get("error"):
+        return ""
+    return str(rep.get("error_kind") or "other")
+
+
+def is_toolchain_fault(rep: dict | None) -> bool:
+    """The machinery failed, not the paper (the report's error_kind).
 
     A paper rejected on its content has been JUDGED and the verdict stands.
     A paper whose extraction hit a 500 has not been judged at all, and the
     difference decides whether it stays in the corpus's future.
     """
-    low = (error or "").lower()
-    return any(marker in low for marker in _TOOLCHAIN_FAULT_MARKERS)
+    return report_error_kind(rep) == "toolchain"
 
 
 CORPUS_GOAL_SIGNATURE = "corpus-pdf-extract"
@@ -1730,7 +1697,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             unverifiable = (
                 bool(rep) and rep.get("verified_pages", 0) <= 0 and not language_routed
             )
-            toolchain_fault = bool(rep) and is_toolchain_fault(rep.get("error", ""))
+            toolchain_fault = is_toolchain_fault(rep)
             # NO DOCUMENT, NOT A DOCUMENT VERDICT (2026-10-15): the tool reports
             # a missing PDF with 0 verified pages, which the `unverifiable`
             # branch filed as extract_unverified -- a USABLE status with no
@@ -1740,8 +1707,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             # Only when the PDF's own directory is there: an unmounted drive
             # makes every PDF "missing", and that must not reset the corpus.
             missing_pdf = (
-                bool(rep)
-                and str(rep.get("error") or "").startswith("FileNotFoundError")
+                report_error_kind(rep) == "missing_pdf"
                 and not Path(pdf_path).exists()
                 and Path(pdf_path).parent.is_dir()
             )

@@ -139,7 +139,7 @@ async def test_sweep_skips_terminal_and_non_oa():
 # ── batch quality policy ──────────────────────────────────────────────
 
 
-def _report(key, num=0.92, span=0.85, error="", repeat=0):
+def _report(key, num=0.92, span=0.85, error="", repeat=0, error_kind=""):
     return json.dumps(
         {
             "paper_key": key,
@@ -154,6 +154,7 @@ def _report(key, num=0.92, span=0.85, error="", repeat=0):
             "figures_dropped": 2,
             "seconds": 70.0,
             "error": error,
+            "error_kind": error_kind or ("other" if error else ""),
         }
     )
 
@@ -607,7 +608,11 @@ async def test_a_server_fault_never_condemns_the_paper():
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
     fx._commands[tool] = CommandResult(
         return_code=0,
-        stdout=_report("a", error="RuntimeError: Error code: 500 - server_error"),
+        stdout=_report(
+            "a",
+            error="RuntimeError: Error code: 500 - server_error",
+            error_kind="toolchain",
+        ),
         stderr="",
         command="x",
     )
@@ -633,7 +638,9 @@ async def test_a_server_fault_outranks_a_zero_verified_reading():
 
     fx = _fx([_bank_line("a")])
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
-    rep = json.loads(_report("a", error="Error code: 500 - server_error"))
+    rep = json.loads(
+        _report("a", error="Error code: 500 - server_error", error_kind="toolchain")
+    )
     rep["verified_pages"] = 0
     fx._commands[tool] = CommandResult(
         return_code=0, stdout=json.dumps(rep), stderr="", command="x"
@@ -656,7 +663,9 @@ async def test_a_second_server_fault_still_does_not_condemn():
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
     fx._commands[tool] = CommandResult(
         return_code=0,
-        stdout=_report("a", error="Error code: 500 - server_error"),
+        stdout=_report(
+            "a", error="Error code: 500 - server_error", error_kind="toolchain"
+        ),
         stderr="",
         command="x",
     )
@@ -667,40 +676,23 @@ async def test_a_second_server_fault_still_does_not_condemn():
     assert bank["a"]["extraction_status"] != "extract_failed"
 
 
-def test_the_fault_markers_never_match_a_document_verdict():
-    """The narrowness of the marker list IS the safety property.
-
-    A phrase here wrongly makes a paper immortal in the worklist, so every
-    real document-quality string the corpus has produced must fall outside
-    it.
-    """
+def test_only_the_tools_error_kind_makes_a_toolchain_fault():
+    """The ladder decides on the report's error_kind, which the tool sets from
+    the exception (tools/pdf_extract/extract_batch.py error_kind). No error
+    text decides: a document verdict cannot read as a fault, and a report
+    without the field (written before the tool wrote it) is the paper's."""
     from agent.actions.extraction_actions import is_toolchain_fault
 
-    document_verdicts = [
-        "",
-        "below quality threshold (numeric=0.65, span=0.94)",
-        "degenerate decode — 3639 words of back-to-back repetition",
-        "truncated acquisition — the PDF holds 1 page(s) of an article",
-        "no verifiable text layer (1 page(s), 0 verified)",
-        # THE REAL STRING, not a paraphrase. A bare "timeout" marker matched
-        # the word inside this verdict's own explanation and made a 560-page
-        # book immortal in the worklist; the short paraphrase that used to sit
-        # here did not contain it and the fixture passed.
-        "oversize — 560 pages, referred for review before any OCR pass (a "
-        "dispatch shares one timeout, so a book takes its batch down with it)",
-    ]
-    for verdict in document_verdicts:
-        assert not is_toolchain_fault(verdict), verdict
-
-    faults = [
-        "RuntimeError: Exception from the 'vlm' worker: Error code: 500",
-        "ConnectionError: connection refused",
-        "Traceback (most recent call last):",
-        "OSError: [Errno 2]",
-        "HTTPSConnectionPool: Read timed out",
-    ]
-    for fault in faults:
-        assert is_toolchain_fault(fault), fault
+    assert is_toolchain_fault({"error": "x", "error_kind": "toolchain"})
+    for rep in (
+        None,
+        {},
+        {"error": ""},
+        {"error": "RuntimeError: Error code: 500", "error_kind": "other"},
+        {"error": "FileNotFoundError: x", "error_kind": "missing_pdf"},
+        {"error": "ConnectionError: connection refused"},  # no error_kind
+    ):
+        assert not is_toolchain_fault(rep), rep
 
 
 # ── per-item durability ───────────────────────────────────────────────
@@ -1341,7 +1333,7 @@ async def _run_missing_pdf(tmp_path, make_pdf_dir: bool):
     report = json.dumps(
         {"paper_key": "gone", "md_path": "", "pages": 0, "verified_pages": 0, "unverified_pages": 0,
          "numeric_match_rate": 0.0, "span_pass_rate": 0.0, "figures_kept": 0, "seconds": 0.0,
-         "error": f"FileNotFoundError: no such file: '{pdf}'"}
+         "error": f"FileNotFoundError: no such file: '{pdf}'", "error_kind": "missing_pdf"}
     )  # fmt: skip
     tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
     fx._commands[tool] = CommandResult(

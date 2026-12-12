@@ -10,8 +10,10 @@ sets (scraper, ingest) never skip and keep the legacy exhaustion error.
 from __future__ import annotations
 
 
-from agent.flow_sets import CODE_CORE_PHASES, PHASE_RANKS, evaluate_phases
+from agent.flow_sets import FLOW_SETS, PHASE_RANKS, evaluate_phases
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+
+CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
 
 def _mission(tmp_path, top_phase="quality", goals=None, **flags):

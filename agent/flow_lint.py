@@ -31,6 +31,9 @@ by ``lint()``:
   10. Duplicate classes: a top-level class name defined in two files under
       agent/, where an `except` or isinstance on one misses the other
       (WARNING).
+  11. Flow-set phases: a phase a set's controller routes on
+      (``result.phase == '<name>'`` after its check-phase action) that the
+      set's phase rules never return (ERROR).
 
 Usage:
     python -m agent.flow_lint [--verbose] [--compiled PATH]
@@ -757,7 +760,7 @@ def check_prompt_context_keys_declared(flows: dict) -> list[LintResult]:
     discover loops' `prior_queries`, which load_history published and
     refine_queries never saw.
 
-    Reported as WARNING.
+    Reported as ERROR.
     """
     results = []
     for flow_name, flow_def in _iter_flows(flows):
@@ -772,7 +775,7 @@ def check_prompt_context_keys_declared(flows: dict) -> list[LintResult]:
                     continue
                 results.append(
                     LintResult(
-                        level="WARNING",
+                        level="ERROR",
                         flow=flow_name,
                         step=step_name,
                         check="prompt_context_key_undeclared",
@@ -1422,6 +1425,46 @@ def check_resolver_conventions(flows: dict) -> list[LintResult]:
     return results
 
 
+# The controller step that evaluates a flow set's phase rules, and the
+# condition its resolver routes on.
+_CHECK_PHASE_ACTION = "check_pipeline_phase"
+_PHASE_ROUTE = re.compile(r"""result\.phase\s*[!=]=\s*['"]([a-z][a-z0-9_]*)['"]""")
+
+
+def check_flow_set_phases(flows: dict) -> list[LintResult]:
+    """Every phase a flow set's controller routes on is a phase its rules
+    return (flows/<set>/set.cue): a routed name that no rule returns is a
+    route that never fires, and a renamed phase leaves the controller
+    routing on the old name."""
+    results = []
+    for set_name, spec in sorted((flows.get("flow_sets") or {}).items()):
+        entry = spec.get("entry_flow", "")
+        controller = flows.get(entry)
+        if not is_flow(controller):
+            continue  # cue-compile refuses an entry flow that is not a flow
+        declared = {rule.get("phase") for rule in spec.get("phases") or []}
+        for step_name, step_def in controller["steps"].items():
+            if step_def.get("action") != _CHECK_PHASE_ACTION:
+                continue
+            for rule in (step_def.get("resolver") or {}).get("rules") or []:
+                for phase in _PHASE_ROUTE.findall(rule.get("condition", "")):
+                    if phase not in declared:
+                        results.append(
+                            LintResult(
+                                level="ERROR",
+                                flow=entry,
+                                step=step_name,
+                                check="flow_set_phase",
+                                message=(
+                                    f"routes on phase '{phase}', which flow set "
+                                    f"'{set_name}' never returns (its phases: "
+                                    f"{', '.join(sorted(declared))})"
+                                ),
+                            )
+                        )
+    return results
+
+
 # ── Shared helpers ───────────────────────────────────────────────────
 
 
@@ -1779,6 +1822,9 @@ def lint(
 
     # Strategy 10: one class name defined in two agent/ modules
     results.extend(check_duplicate_class_defs(actions.parent))
+
+    # Strategy 11: controllers route only on phases their set declares
+    results.extend(check_flow_set_phases(flows))
 
     if not verbose:
         results = [r for r in results if r.level != "INFO"]

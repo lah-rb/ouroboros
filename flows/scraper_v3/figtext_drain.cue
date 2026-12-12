@@ -1,5 +1,5 @@
 // figtext_drain.cue — a bounded figure-description drain, one round per run
-// of its worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS "figtext").
+// of its worker-pool lane (drain "figtext", its `lane` block below).
 //
 // WHY. The corpus audit (2026-08-16) found 14,345 extracted figures with
 // ZERO descriptions (every markdown embeds alt="Image"), while muse's
@@ -27,6 +27,11 @@ figtext_drain: #FlowDefinition & _drain_flow & {
 		the fig_review pipeline on muse's vision contexts. Runs as a
 		worker-pool lane; mission-clean; returns an attempt summary.
 		"""
+
+	lane: {
+		drain: "figtext"
+		pool:  "vision"
+	}
 
 	_action:  "figtext_drain_batch"
 	_summary: "figtext_summary"

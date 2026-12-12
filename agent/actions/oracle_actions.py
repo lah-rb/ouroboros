@@ -767,6 +767,13 @@ async def _check_regression(effects, criteria, objective) -> str | None:
     return None
 
 
+#: The capability profiles the classify router labels a task with. A profile
+#: in _PROFILE_CHECKS gates that completion-oracle rung; "answer" and "plain"
+#: gate none.
+TASK_PROFILES = ("service", "data_transform", "invertible", "repair", "answer", "plain")
+#: The route when the router gives no valid answer: (flow set, profile).
+ROUTER_DEFAULT = ("ops", "plain")
+
 _PROFILE_CHECKS = {
     "service": _check_liveness,
     "data_transform": _check_conservation,

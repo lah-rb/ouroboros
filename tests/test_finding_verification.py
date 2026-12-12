@@ -247,9 +247,9 @@ async def test_the_step_ceiling_overflows_to_tagged_passthrough(monkeypatch):
 
 def test_probe_capacity_follows_the_gate_ceiling():
     from agent.actions.verification_actions import probe_capacity
-    from agent.runtime import _subflow_max_steps
+    from agent.flow_facts import flow_max_steps
 
-    assert _subflow_max_steps("quality_gate") == 1000
+    assert flow_max_steps("quality_gate") == 1000
     assert probe_capacity() == (1000 - 80) // 4
 
 

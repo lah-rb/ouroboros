@@ -33,16 +33,25 @@ literal "ocr") see the same lanes; other pairs are named `{drain}_{host}{i}` on
 the route key `{host}`. A remote host's lanes run unadmitted (admission
 "none") unless its `admission` is liveness or full (P3).
 
-Standard library + the Lane type only.
+A drain's lane SHAPE (its pool, backoffs, KV estimate, seats, whether it is
+intake) is a property of its flow, declared in the drain flow's CUE `lane`
+block; DRAIN_SPECS is built from the compiled flows.
+
+Standard library, the Lane type and agent.flow_facts (the stdlib reader of
+the compiled flows) only.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
+from agent import flow_facts
 from agent.scheduler.worker_pool import Lane
+
+logger = logging.getLogger(__name__)
 
 LOCAL = "local"
 NETWORK = "network"
@@ -50,9 +59,10 @@ ADMISSION = ("none", "liveness", "full")
 MAX_LANES = 8
 
 
-#: Curate's minimum viable unit (a curate lane's admission `est_kv`): the
-#: smallest document worth curating plus the non-document cost of ONE curate
-#: turn. The review and pack turns are SEQUENTIAL and stateless, so the peak is
+#: Curate's minimum viable unit: the smallest document worth curating plus the
+#: non-document cost of ONE curate turn. Their sum is the curate_drain flow's
+#: lane est_kv (flows/scraper_v3/curate_drain.cue; tests/test_fleet.py checks
+#: the two agree). The review and pack turns are SEQUENTIAL and stateless, so the peak is
 #: one of them: the pack answer (8,192 -- the engine charges max_tokens at
 #: admission, not what is generated), the pack prompt with its key-registry
 #: block, and the tokenizer margin the client cannot measure.
@@ -62,7 +72,7 @@ CURATE_TURN_OVERHEAD_TOKENS = 14_000
 
 @dataclass(frozen=True)
 class DrainSpec:
-    """One drain's lane shape."""
+    """One drain's lane shape (its flow's CUE `lane` block)."""
 
     flow: str
     pool: str  # text | vision | ocr | network
@@ -72,29 +82,8 @@ class DrainSpec:
     est_kv: int = 0  # local lanes only; remote lanes are admitted elsewhere
     seats: int = 0
     dynamic_kv: bool = False
+    intake: bool = False  # brings new papers in; agent/intake_control.py steers it
 
-
-DRAIN_SPECS: dict[str, DrainSpec] = {
-    "ocr": DrainSpec("ocr_drain", "ocr", "paddle", 20.0, 20.0),
-    "figtext": DrainSpec("figtext_drain", "vision", "vision_ctx", 20.0, 60.0),
-    "table_triage": DrainSpec("table_triage_drain", "vision", "vision_ctx", 20.0, 60.0),
-    "translate": DrainSpec("translate_drain", "text", "text_seat", 20.0, 60.0, 12_000, 1),
-    "curate": DrainSpec("curate_drain", "text", "text_seat", 30.0, 30.0,
-                        CURATE_MIN_DOC_TOKENS + CURATE_TURN_OVERHEAD_TOKENS, 1, True),
-    # pack-only rounds, then missed-window repairs. Local since 2026-10-17 (operator: muse is the more
-    # competent packer; gemma on the box was the test of keeping work off the local PC): a muse lane
-    # holds one pack window (10-25k tokens) plus its output, as a curate lane's pack turn does.
-    "repack": DrainSpec("repack_drain", "text", "text_seat", 30.0, 60.0, 25_000, 1, True),
-    "recover": DrainSpec("oa_recover_drain", "network", "network", 300.0),
-    "biblio": DrainSpec("biblio_drain", "network", "network", 600.0),
-    # oversize stage B's post-OCR fallback: one boss-model call per document over the local seat
-    "oversize": DrainSpec("oversize_cut_drain", "network", "network", 600.0),
-    # the OCR-loop stage: a held document's marked pages re-read on the box, spliced, judged in the cloud
-    "ocr_loops": DrainSpec("ocr_loop_drain", "network", "network", 120.0),
-    # the flat scraper's intake lanes (flow set scraper_v3; agent/intake_control.py opens and closes them)
-    "discover": DrainSpec("discover_drain", "network", "network", 300.0),
-    "catalog": DrainSpec("catalog_drain", "network", "network", 120.0),
-}  # fmt: skip
 
 #: (drain, host) pairs whose lane-name prefix and route key predate the
 #: generic `{drain}_{host}{i}` naming; logs, OUROBOROS_DISABLE_LANES and the
@@ -117,6 +106,38 @@ LEGACY: dict[tuple[str, str], tuple[str, str]] = {
 LOCAL_POOL_RESOURCE = {"text": "text_seat", "vision": "vision_ctx", "ocr": "paddle",
                        "network": "network"}  # fmt: skip
 LOCAL_POOL_DEFAULT_CAP = {"text": 9, "vision": 8, "ocr": 1, "network": 1}
+
+
+def _drain_specs() -> dict[str, DrainSpec]:
+    """{drain: DrainSpec} from every compiled flow that declares a `lane`, in
+    compiled order (the order the pool starts lanes in). A local lane is
+    admitted on its pool's resource. A checkout whose compiled.json cannot be
+    read gets no drains (every fleet block then names unknown drains)."""
+    try:
+        lanes = flow_facts.drain_lanes()
+    except flow_facts.FlowFactsError as e:
+        logger.warning("drain lanes unavailable: %s", e)
+        return {}
+    return {
+        drain: DrainSpec(
+            flow=flow,
+            pool=lane["pool"],
+            local_resource=LOCAL_POOL_RESOURCE[lane["pool"]],
+            local_backoff=float(lane["local_backoff_s"]),
+            remote_backoff=float(lane["remote_backoff_s"]),
+            est_kv=int(lane["est_kv"]),
+            seats=int(lane["seats"]),
+            dynamic_kv=bool(lane["dynamic_kv"]),
+            intake=bool(lane["intake"]),
+        )
+        for drain, (flow, lane) in lanes.items()
+    }
+
+
+DRAIN_SPECS: dict[str, DrainSpec] = _drain_specs()
+#: The lanes that bring new papers into the databank (discovery, cataloguing,
+#: recovery, citation mining); agent/intake_control.py steers their counts.
+INTAKE_LANES: tuple[str, ...] = tuple(d for d, s in DRAIN_SPECS.items() if s.intake)
 
 
 def local_default_caps() -> dict[str, int]:

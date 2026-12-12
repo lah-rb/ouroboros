@@ -31,6 +31,7 @@ package ouroboros
 
 build_structure_integrated: #FlowDefinition & {
 	flow:    "build_structure_integrated"
+	role:    "build"
 	version: 1
 	description: """
 		Contract-driven parallel structural creation with a single seam-owning

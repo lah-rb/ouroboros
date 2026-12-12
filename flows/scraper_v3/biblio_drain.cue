@@ -26,6 +26,13 @@ biblio_drain: #FlowDefinition & {
 		provenance-stamped, capped pending the stop-criteria discussion.
 		"""
 
+	lane: {
+		drain:           "biblio"
+		pool:            "network"
+		local_backoff_s: 600
+		intake:          true
+	}
+
 	context_tier: "session_task"
 	returns: {
 		biblio_summary: {type: "dict", from: "context.biblio_summary", optional: true}

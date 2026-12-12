@@ -349,7 +349,7 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
             by_index[t["index"]] = entry
             continue
         prompt = tt.TRIAGE_PROMPT.format(table=tt.slim(t["html"]))
-        text, err = "", ""
+        text, err, res = "", "", None
         t0 = time.monotonic()
         for _ in range(MAX_READS):
             res = await effects.run_vision(
@@ -361,10 +361,9 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
                 break
         read += 1
         if err:
-            from agent.actions.curation_actions import _is_degenerate_fault
-
-            if not _is_degenerate_fault(err):
-                # Transport: nothing about the table is known. End the round;
+            if not getattr(res, "degenerate", False):
+                # Not a verdict on the table (the server, the wire, an image
+                # refusal): nothing about the table is known. End the round;
                 # the table is read again next time, nothing spent.
                 logger.warning(
                     "table triage: transport fault on %s: %s", paper_key, err[:160]

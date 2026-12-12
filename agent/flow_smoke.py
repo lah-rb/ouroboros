@@ -7,8 +7,9 @@ Catches runtime errors like:
   - Pydantic validation failures
   - Resolver errors on the first transition
 
-Updated for Context Contract Architecture (flow_directive inputs,
-current flow names, proper mock data shapes).
+Each flow runs with the inputs it declares as required (sample values by
+input name, SAMPLE_INPUTS); the flow sets' entry flows run on a fresh
+mission.
 
 Run from the repo root: `ouroboros.py smoke` (or `python -m agent.flow_smoke`).
 """
@@ -109,121 +110,58 @@ def make_effects(mission=None, inference_responses=None):
     return effects
 
 
-# ── Standard inputs for each flow ────────────────────────────────────
-# Keys match current compiled.json flow names and required inputs.
+# ── Sample inputs ───────────────────────────────────────────────────
+# A flow runs with the inputs it declares as required (flow.input.required),
+# each taking its sample value by INPUT NAME from SAMPLE_INPUTS; FLOW_SAMPLES
+# overrides a value for one flow where the shape must fit that flow. A
+# required input with no sample value fails the smoke for that flow.
 
-FLOW_INPUTS = {
-    # Orchestrator
-    "mission_control": {
-        "mission_id": "test-mission-001",
-    },
-    # Contract-swarm orchestrator (controller copy; same shape)
-    "mission_control_swarm": {
-        "mission_id": "test-mission-001",
-    },
-    # batch_contracted orchestrator (controller copy; same shape)
-    "mission_control_contracted": {
-        "mission_id": "test-mission-001",
-    },
-    # integrated orchestrator (controller copy; same shape)
-    "mission_control_integrated": {
-        "mission_id": "test-mission-001",
-    },
-    # Session structural mode (one file per turn, checked between turns)
-    "build_structure_session": {
-        "mission_id": "test-mission-001",
-        "goal_id": "",
-        "working_directory": "/tmp/smoke",
-        "flow_directive": "build everything",
-    },
-    # Contract-swarm structural flow
-    "build_contracts": {
-        "mission_id": "test-mission-001",
-        "goal_id": "",
-        "working_directory": "/tmp/smoke",
-        "flow_directive": "build everything",
-    },
-    # batch_contracted structural flow (contracts front + single-completion back)
-    "build_structure_contracted": {
-        "mission_id": "test-mission-001",
-        "goal_id": "",
-        "working_directory": "/tmp/smoke",
-        "flow_directive": "build everything",
-    },
-    # integrated structural flow (swarm fan-out front + single integrator back)
-    "build_structure_integrated": {
-        "mission_id": "test-mission-001",
-        "goal_id": "",
-        "working_directory": "/tmp/smoke",
-        "flow_directive": "build everything",
-    },
-    # Planning
-    "design_and_plan": {
-        "mission_id": "test-mission-001",
-    },
-    # Brownfield adoption — read a foreign workspace into mission.architecture
-    "ingest_workspace": {
-        "mission_id": "test-mission-001",
-    },
-    "revise_plan": {
-        "mission_id": "test-mission-001",
-        "observation": "Need to add database support",
-    },
-    # File operations (Context Contract Architecture — require flow_directive)
-    "file_ops": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "target_file_path": "main.py",
-        "flow_directive": "Create the main TODO application entry point with a Todo class that supports add, remove, and list operations.",
-        "working_directory": "/tmp/test-project",
-    },
-    "create": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "target_file_path": "main.py",
-        "flow_directive": "Create main.py with a Todo class supporting CRUD operations.",
-        "working_directory": "/tmp/test-project",
-    },
-    "rewrite": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "target_file_path": "main.py",
-        "flow_directive": "Rewrite main.py to add save/load methods to the Todo class.",
-        "working_directory": "/tmp/test-project",
-    },
-    "patch_module": {
-        "target_file_path": "main.py",
-        "file_content": "import os\n\n\nclass Todo:\n    def save(self):\n        pass\n",
-        "flow_directive": "Add the missing module-level line `import json` to this file.",
-        "module_directive": "Add the missing module-level line `import json` to this file.",
-    },
-    "data_patch": {
-        "target_file_path": "config.yaml",
-        "file_content": "name: app\nversion: 1\n",
-        "flow_directive": "Set version to 2 in config.yaml.",
-    },
-    # The middle-manager turn flow (chat-serve): one conversational turn.
-    "chat_control": {
-        "message": "What is the latest stable version of Python as of 2026?",
-        "charter": "You are the middle manager of a programming shop.",
-    },
-    "deep_search": {
-        "brief": "What is the standard library way to parse TOML in Python 3.11+?",
-    },
-    "deep_research": {
-        "brief": "Survey the current approaches to structured output in LLMs.",
-    },
-    "create_content_batch": {
-        "mission_id": "test-mission-001",
-        "flow_directive": "Generate every missing data file concurrently.",
-    },
-    "diagnose_batch": {
-        "mission_id": "test-mission-001",
-        "flow_directive": "Triage every gate-failed goal concurrently.",
-    },
+_TODO_CLASS = "class Todo:\n    pass\n"
+
+SAMPLE_INPUTS: dict[str, object] = {
+    "mission_id": "test-mission-001",
+    "goal_id": "goal-001",
+    "working_directory": "/tmp/test-project",
+    "flow_directive": "Create the main TODO application entry point with a Todo "
+    "class that supports add, remove, and list operations.",
+    "target_file_path": "main.py",
+    "file_path": "main.py",
+    "file_content": _TODO_CLASS,
+    "symbol_table": [
+        {
+            "name": "Todo",
+            "kind": "class",
+            "signature": "class Todo",
+            "line": 1,
+            "end_line": 2,
+            "body": _TODO_CLASS,
+            "parent": "",
+        }
+    ],
+    "target_symbol": "Todo.save",
+    "task_description": "Create main.py",
+    "execution_persona": "You are a QA tester. Run the app and check basic "
+    "functionality.",
+    "launch_command": "python main.py",
+    "commands": ["echo 'hello'"],
+    "brief": "What is the standard library way to parse TOML in Python 3.11+?",
+    "research_query": "Python TODO app best practices",
+    "failure_evidence": "[FAIL] syntax: main.py\n  stderr: SyntaxError",
+    "expected_outcome": "The validation checks pass for main.py.",
+    "message": "What is the latest stable version of Python as of 2026?",
+    "charter": "You are the middle manager of a programming shop.",
+    "paper_keys": ["doi_10.1000_x.1"],
+    "paper_key": "doi_10.1000_x.1",
+    "aspect_name": "grain boundaries",
+}
+
+# Flows whose input shapes must fit together: patch edits a symbol the
+# table holds (add_symbol, with the default table, adds one it lacks);
+# data_patch edits a data file.
+_TODO_SAVE = "class Todo:\n    def save(self):\n        pass\n"
+FLOW_SAMPLES: dict[str, dict[str, object]] = {
     "patch": {
-        "file_path": "main.py",
-        "file_content": "class Todo:\n    def save(self):\n        pass\n",
+        "file_content": _TODO_SAVE,
         "symbol_table": [
             {
                 "name": "Todo.save",
@@ -235,288 +173,71 @@ FLOW_INPUTS = {
                 "parent": "Todo",
             }
         ],
-        "target_symbol": "Todo.save",
-        "change_spec": "Write the Todo instance state to a JSON file at self.path.",
         "flow_directive": "Implement the save() method.",
-        "working_directory": "/tmp/test-project",
     },
-    # Phase D (patch redesign) — new sub-flow for inserting symbols
-    # that diagnose names but the file's AST doesn't contain yet.
-    "add_symbol": {
-        "file_path": "main.py",
-        "file_content": "class Todo:\n    pass\n",
-        "symbol_table": [
-            {
-                "name": "Todo",
-                "kind": "class",
-                "signature": "class Todo",
-                "line": 1,
-                "end_line": 2,
-                "body": "class Todo:\n    pass\n",
-                "parent": "",
-            }
-        ],
-        "flow_directive": "Add a save() method to the Todo class.",
-        "target_symbol": "Todo.save",
-        "change_spec": "Write the Todo instance to a JSON file at self.path.",
-        "working_directory": "/tmp/test-project",
-    },
-    # Parallel structural mode — one-shot batch creation
-    "build_structure": {
-        "mission_id": "test-mission-001",
-        "goal_id": "",
-        "flow_directive": "Create all architecture files in one batch generation.",
-        "working_directory": "/tmp/test-project",
-    },
-    # Diagnostics
-    "diagnose_issue": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Investigate why importing main.py fails with ModuleNotFoundError.",
-        "target_file_path": "main.py",
-        "error_output": "ModuleNotFoundError: No module named 'todo'",
-        "working_directory": "/tmp/test-project",
-    },
-    # Project infrastructure
-    "project_ops": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Set up project structure with pyproject.toml and install dependencies.",
-        "working_directory": "/tmp/test-project",
-    },
-    # Interactive testing
-    "interact": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Run the TODO app and verify that adding and listing items works correctly.",
-        "working_directory": "/tmp/test-project",
-    },
-    # Extractor flow set
-    "extract_control": {
-        "mission_id": "test-mission-001",
-    },
-    "extract_pdfs": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Extract markdown and figures from 1 PDF.",
-        "paper_keys": ["doi_10.1000_x.1"],
-        "working_directory": "/tmp/test-project",
-    },
-    "extract_gate": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    # Curator flow set (corpus stage 3)
-    "curate_control": {
-        "mission_id": "test-mission-001",
-    },
-    "fig_review": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "VLM figure readings for 1 paper.",
-        "paper_keys": ["doi_10.1000_x.1"],
-        "working_directory": "/tmp/test-project",
-    },
-    "curate_paper": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "flow_directive": "Review and pack paper doi_10.1000_x.1",
-        "paper_key": "doi_10.1000_x.1",
-        "working_directory": "/tmp/test-project",
-    },
-    "curate_gate": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    # Ops flow set
-    "ops_control": {
-        "mission_id": "test-mission-001",
-    },
-    "ops_task": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    # Scraper flow set
-    "research_control_v3": {
-        "mission_id": "test-mission-001",
-    },
-    "plan_research": {
-        "mission_id": "test-mission-001",
-    },
-    "research_gate": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    # Quality and validation
-    "quality_gate": {
-        "mission_id": "test-mission-001",
-        "mission_objective": "Build a simple TODO app with Python",
-        "working_directory": "/tmp/test-project",
-        "mode": "checkpoint",
-    },
-    "set_env": {
-        "mission_id": "test-mission-001",
-        "target_file_path": "main.py",
-        "working_directory": "/tmp/test-project",
-    },
-    # Context and research
-    "prepare_context": {
-        "working_directory": "/tmp/test-project",
-        "task_description": "Create main.py",
-        "target_file_path": "main.py",
-    },
-    "research": {
-        "research_query": "Python TODO app best practices",
-        "research_context": "Building a simple TODO app",
-    },
-    # Retrospective and learnings
-    "retrospective": {
-        "mission_id": "test-mission-001",
-        "goal_id": "goal-001",
-        "trigger_reason": "Task completed after overcoming difficulty",
-    },
-    "capture_learnings": {
-        "task_description": "Created main.py with TODO class",
-        "target_file_path": "main.py",
-    },
-    # Escalation layer (shared recovery primitive)
-    "escalate": {
-        "mission_id": "test-mission-001",
-        "failure_evidence": "[FAIL] syntax: main.py\n  stderr: SyntaxError",
-        "expected_outcome": "The validation checks pass for main.py.",
-        "target_file_path": "main.py",
-        "working_directory": "/tmp/test-project",
-        "invoking_flow": "file_ops",
-    },
-    # Terminal sub-flows
-    "run_commands": {
-        "commands": ["echo 'hello'"],
-        "working_directory": "/tmp/test-project",
-    },
-    "run_session": {
-        "execution_persona": "You are a QA tester. Run the app and check basic functionality.",
-        "working_directory": "/tmp/test-project",
-    },
-    # ── polish phase (rank 60) ──
-    "polish_gate": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-        "architecture_run_command": "python main.py",
-    },
-    "consumer_session": {
-        "execution_persona": "You were given this program free in exchange for honest feedback.",
-        "working_directory": "/tmp/test-project",
-        "launch_command": "python main.py",
-    },
-    # ── corpus lanes (scraper_v3) ──
-    "discover_round": {
-        "mission_id": "test-mission-001",
-        "aspect_name": "grain boundaries",
-        "working_directory": "/tmp/test-project",
-    },
-    "biblio_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "catalog_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "curate_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "discover_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "figtext_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "oa_recover_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "ocr_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "ocr_loop_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "oversize_cut_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "repack_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "table_triage_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
-    },
-    "translate_drain": {
-        "mission_id": "test-mission-001",
-        "working_directory": "/tmp/test-project",
+    "data_patch": {
+        "target_file_path": "config.yaml",
+        "file_content": "name: app\nversion: 1\n",
+        "flow_directive": "Set version to 2 in config.yaml.",
     },
 }
 
-# Flows that need special max_steps limits (complex sub-flow invocations
-# or mock data shape limitations). interact's mock path is a straight
-# 16-step run to report_with_issues.
-FLOW_MAX_STEPS = {"interact": 20}
-
-# Flows where hitting max_steps is expected with mock effects
-# (exploratory loops that need real LLM menu responses to terminate).
-# ops_task is an honestly-long straight DAG (~25 steps, no internal loop)
-# that also EMBEDS run_session as a subflow — under mocks it exhausts any
-# budget inside that loop, exactly like run_session itself.
-# consumer_session shares run_session's unbounded-exploration shape, so it
-# reaches the step ceiling in smoke for the same reason.
-EXPECTED_MAX_STEPS = {"run_session", "ops_task", "consumer_session"}
+# The step budget each flow gets: enough for every flow's mock path to reach
+# a terminal step or a tail call (the longest, quality_gate's completion
+# path, is a straight 23-step run). Reaching it fails the flow: under mocks
+# that is a loop.
+SMOKE_MAX_STEPS = 25
 
 
-async def smoke_test_flow(flow_name, flow_def, registry, all_flows, max_steps=15):
-    """Try to execute a flow for up to max_steps steps.
+def smoke_inputs(flow_name: str, flow_def) -> tuple[dict, list[str]]:
+    """(inputs, required inputs with no sample value) for one flow."""
+    samples = {**SAMPLE_INPUTS, **FLOW_SAMPLES.get(flow_name, {})}
+    required = list(flow_def.input.required)
+    missing = [k for k in required if k not in samples]
+    return {k: samples[k] for k in required if k in samples}, missing
+
+
+def controller_flows() -> set[str]:
+    """The flow sets' entry flows: each is smoked on a FRESH mission (no
+    goals, no architecture), so its phase machine routes to the set's first
+    phase (code pipeline: plan → dispatch_planning, a terminal tail call the
+    smoke can observe). The default fixture (goals but no architecture) is a
+    brownfield state that routes to the structural sweep, which cannot
+    progress under mock effects."""
+    from agent.flow_sets import FLOW_SETS
+
+    return {spec.entry_flow for spec in FLOW_SETS.values()}
+
+
+async def smoke_test_flow(flow_name, flow_def, registry, all_flows):
+    """Try to execute a flow for up to SMOKE_MAX_STEPS steps.
 
     Returns (success: bool, error: str | None, steps_executed: list)
     """
-    inputs = FLOW_INPUTS.get(flow_name, {"mission_id": "test-mission-001"})
-    # mission_control: use a FRESH mission (no goals, no architecture) so the
-    # phase machine routes to plan → dispatch_planning (a terminal tail-call
-    # the smoke can observe). The default fixture (goals but no architecture)
-    # is a brownfield state that now correctly routes to the structural sweep
-    # — which can't progress under mock effects and reads as a loop.
-    if flow_name in (
-        "mission_control",
-        "mission_control_swarm",
-        "mission_control_contracted",
-        "mission_control_integrated",
-    ):
+    inputs, missing = smoke_inputs(flow_name, flow_def)
+    if missing:
+        return (
+            False,
+            f"required input(s) {', '.join(missing)} have no sample value — add "
+            f"one to SAMPLE_INPUTS in agent/flow_smoke.py",
+            [],
+        )
+    if flow_name in controller_flows():
         effects = make_effects(mission=make_mock_mission(with_plan=False))
     else:
         effects = make_effects()
-
-    actual_max = FLOW_MAX_STEPS.get(flow_name, max_steps)
 
     try:
         result = await execute_flow(
             flow_def=flow_def,
             inputs=inputs,
             action_registry=registry,
-            max_steps=actual_max,
+            max_steps=SMOKE_MAX_STEPS,
             effects=effects,
             flow_registry=all_flows,
         )
         return True, None, result.steps_executed
     except Exception as e:
-        # MaxStepsExceeded is expected for exploratory loop flows
-        # when running with mock effects (no real LLM to pick "done")
-        if flow_name in EXPECTED_MAX_STEPS and "MaxStepsExceeded" in type(e).__name__:
-            return True, None, ["(loop hit max_steps — expected with mocks)"]
         return False, f"{type(e).__name__}: {e}", []
 
 
@@ -541,9 +262,7 @@ async def main():
 
     for flow_name in sorted(flows.keys()):
         flow_def = flows[flow_name]
-        ok, error, steps = await smoke_test_flow(
-            flow_name, flow_def, registry, flows, max_steps=15
-        )
+        ok, error, steps = await smoke_test_flow(flow_name, flow_def, registry, flows)
         if ok:
             print(f"  ✅ {flow_name}: {steps}")
             passed += 1

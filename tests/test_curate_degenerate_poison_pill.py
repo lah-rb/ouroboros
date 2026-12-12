@@ -19,10 +19,25 @@ from agent.actions import curation_actions as C
 from agent.actions.curation_actions import action_curate_drain_batch
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import FailureKind, InferenceResult
 from agent.models import FlowMeta, StepInput
 
 REMOTE = {"curate_remote": {"seat_tokens": 262144, "model": "qwen3-next-80b-a3"}}
 ORBIT = "GraphQL errors: cycle period 7 x 12 (aborted after 4149 generated tokens)"
+# class-audit-textmatch-6: the server's abort of a degenerate stream whose bytes
+# do not decode. The effects layer called it degenerate; curation re-matched the
+# text against its own list, which lacked it, and read a transport fault.
+DETOK = (
+    "GraphQL errors: detokenization failed: invalid continuation byte "
+    "(aborted after 812 generated tokens)"
+)
+
+
+def _failed(error: str, failure: FailureKind = FailureKind.OTHER) -> InferenceResult:
+    """A failed call as the effects layer returns it."""
+    return InferenceResult(
+        text="", tokens_generated=0, finished=False, error=error, failure=failure
+    )
 
 
 def _rec(key: str, **extra) -> dict:
@@ -80,15 +95,11 @@ class _RemoteOrbiting(MockEffects):
         self._llmvp_domains = dict(REMOTE)
         self._inference_domain = "curate_remote"
         self.n_calls = 0
+        self.abort = ORBIT
 
     async def run_inference(self, *a, **k):  # noqa: D102
         self.n_calls += 1
-
-        class _R:
-            error = ORBIT
-            text = ""
-
-        return _R()
+        return _failed(self.abort, FailureKind.DEGENERATE)
 
 
 def _reset():
@@ -101,11 +112,13 @@ def _reset():
 
 
 @pytest.mark.asyncio
-async def test_three_degenerate_faults_book_an_accepted_paper_pack_failed():
+@pytest.mark.parametrize("abort", [ORBIT, DETOK], ids=["cycle", "detok"])
+async def test_three_degenerate_faults_book_an_accepted_paper_pack_failed(abort):
     _reset()
     fx = _RemoteOrbiting(
         files=_files([_rec("p1", review_status="accepted", pack_status="needs_repack")])
     )
+    fx.abort = abort
     seen = []
     for _ in range(3):
         out = await action_curate_drain_batch(_si(fx))
@@ -115,7 +128,7 @@ async def test_three_degenerate_faults_book_an_accepted_paper_pack_failed():
     rec = db["p1"]
     assert rec["pack_status"] == "pack_failed"
     assert rec["pack_quality"]["degenerate_faults"] == 3
-    assert "cycle period" in rec["pack_quality"]["last_fault"]
+    assert rec["pack_quality"]["last_fault"] == abort[:200]
     assert rec["review_status"] == "accepted"  # a pack failure, not a denial
     assert (
         rec.get("md_path") and rec.get("extraction_status") == "extracted"
@@ -148,11 +161,9 @@ async def test_a_non_degenerate_transport_fault_is_not_counted():
 
     class _Disconnect(_RemoteOrbiting):
         async def run_inference(self, *a, **k):  # noqa: D102
-            class _R:
-                error = "GraphQL errors: client disconnected — generation retired server-side"
-                text = ""
-
-            return _R()
+            return _failed(
+                "GraphQL errors: client disconnected — generation retired server-side"
+            )
 
     fx = _Disconnect(
         files=_files([_rec("p3", review_status="accepted", pack_status="needs_repack")])

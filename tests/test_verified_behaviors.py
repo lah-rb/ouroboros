@@ -5,13 +5,13 @@ untested/broken just because the latest UX session didn't re-tour it —
 otherwise "untested: X" findings re-open completed goals on every gate
 pass (the harvester's fix-didn't-hold logic) and verified work
 ping-pongs forever. quality_overview projects the verified list;
-format_verified_behaviors renders it for the summarize prompt's
+format_quality_verified_behaviors renders it for the summarize prompt's
 do-not-relitigate rule.
 """
 
 from __future__ import annotations
 
-from agent.formatters import format_verified_behaviors
+from agent.formatters import format_quality_verified_behaviors
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from agent.projections import project_quality_overview
 
@@ -48,9 +48,9 @@ def test_quality_overview_projects_verified_functional_goals_only():
 
 def test_formatter_renders_block_and_empties_cleanly():
     overview = project_quality_overview(_mission(), {})
-    block = format_verified_behaviors({"source": overview}, namespaces={})
+    block = format_quality_verified_behaviors({"source": overview}, namespaces={})
     assert "VERIFIED passing play-test" in block
     assert "Player can move between rooms" in block
     assert "Save and load" not in block
 
-    assert format_verified_behaviors({"source": {}}, namespaces={}) == ""
+    assert format_quality_verified_behaviors({"source": {}}, namespaces={}) == ""

@@ -113,23 +113,6 @@ def render_turn_prompt(turn: Any, namespaces: dict[str, Any]) -> str:
     return _get_turn_renderer().render(turn, namespaces)
 
 
-def _safe_float_temp(val: Any) -> float:
-    """Safely convert a temperature value to float, handling t* specifiers."""
-    if isinstance(val, (int, float)):
-        return float(val)
-    if isinstance(val, str):
-        if val.startswith("t*"):
-            try:
-                return float(val[2:])
-            except ValueError:
-                return 0.0
-        try:
-            return float(val)
-        except ValueError:
-            return 0.0
-    return 0.0
-
-
 async def _history_checkpoint(
     effects: Any, source: str, trigger: str, ctx: dict
 ) -> None:
@@ -194,45 +177,6 @@ def _session_id(context: dict[str, Any]) -> Any:
 
 # Hard cap on the observations preview carried in every StepEnd trace event.
 _OBSERVATIONS_PREVIEW_CAP = 600
-
-# Sub-flow step ceilings. 200 is the infinite-loop backstop for ordinary
-# sub-flows, whose real bounds are internal (diagnose's check_budget, the
-# escalate/classify tool_loop_gate). run_session is different in kind: its
-# step count scales with how much PRODUCT there is to explore, at ~2 steps
-# per turn, so 200 silently capped exploration at ~95 turns.
-#
-# That ceiling was load-bearing in the wrong direction. It forced a
-# 90-turn graceful-close valve in interactive_actions, which closed the
-# 2026-08-21 quality-gate session on turn 90 of a ~92-turn game — the
-# tester was holding the weakness item at the last gate with the throne
-# room visible — and the gate then truthfully reported the endgame
-# "untested", spending probe and repair cycles on a coverage hole that
-# was the framework's, not the model's. It also penalised AMBITION: the
-# bigger the authored world, the likelier the gate could not finish it.
-#
-# The valve is gone (operator, 2026-08-21: "trust our degeneration tests
-# to detect a stuck model"). The real guards are unchanged and are the
-# right ones: the stuck detector closes on _STUCK_IDENTICAL_RUNS
-# byte-identical responses, process_exited closes on a dead child, the
-# model can close itself, and the mission wall clock bounds everything.
-# This number stays only as a runaway backstop, set far above any real
-# session.
-#
-# consumer_session shares run_session's shape and therefore its scaling: ~2
-# steps per turn, bounded by how much product there is to use rather than by
-# a task list. Same ceiling for the same reason.
-# quality_gate: 1000 (2026-09-26) — it probes EVERY functional finding with
-# a repro, 4 steps each (verification_actions.probe_capacity sizes its queue
-# from this); the default 200 held about 30.
-_SUBFLOW_MAX_STEPS = {
-    "run_session": 4000,
-    "consumer_session": 4000,
-    "quality_gate": 1000,
-}
-
-
-def _subflow_max_steps(flow_name: str) -> int:
-    return _SUBFLOW_MAX_STEPS.get(flow_name, 200)
 
 
 async def execute_flow(
@@ -837,7 +781,7 @@ async def _execute_subflow_action(
             action_registry=action_registry,
             effects=effects,
             flow_registry=flow_registry,
-            max_steps=_subflow_max_steps(target_flow_name),
+            max_steps=target_flow_def.max_steps,
         )
     except Exception as e:
         logger.warning("Sub-flow %s failed: %s", target_flow_name, e)
@@ -956,13 +900,14 @@ async def _execute_parallel_action(
             )
         started = time.monotonic()
         try:
+            branch_def = flow_registry[branch.flow]
             sub_result = await execute_flow(
-                flow_def=flow_registry[branch.flow],
+                flow_def=branch_def,
                 inputs=sub_inputs,
                 action_registry=action_registry,
                 effects=child_fx,
                 flow_registry=flow_registry,
-                max_steps=200,
+                max_steps=branch_def.max_steps,
             )
             status, result, context = (
                 sub_result.status,

@@ -17,7 +17,13 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, field_validator
 
+from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.paths import DEFAULT_LLMVP_ENDPOINT
+
+#: Where a mission's effects land: the working directory, a git-managed tree,
+#: or nowhere (dry run).
+EffectsProfile = Literal["local", "git_managed", "dry_run"]
+EFFECTS_PROFILES: tuple[str, ...] = get_args(EffectsProfile)
 
 #: How much of each turn the history store records (agent/history/store.py):
 #: the full content, metrics with the content blanked, or nothing.
@@ -63,20 +69,20 @@ class MissionConfig(BaseModel):
     # (OLMo 2026-07-23: the inference misread a greenfield arch-parse failure
     # as brownfield and functional-tested an empty repo for 80 minutes).
     origin: str = ""
-    # Stackable-phase ceiling (flow_sets.PHASE_RANKS): the highest ladder
-    # phase to pursue before the mission earns 'complete'. Default "quality"
-    # = today's full pipeline. Experiments set "structural"/"functional" to
+    # Stackable-phase ceiling (a rung of flow_sets.TOP_PHASES): the highest
+    # ladder phase to pursue before the mission earns 'complete'. The default
+    # (DEFAULT_TOP_PHASE) is the full pipeline. Experiments set "structural"/"functional" to
     # stop cleanly at a phase boundary (replaces poll-and-pause orchestrator
     # hacks); raising it on a completed mission + `mission resume` reopens
     # and continues the ladder (see completed_at_phase).
-    top_phase: str = "quality"
+    top_phase: str = DEFAULT_TOP_PHASE
     # How many times the polish gate may RUN on one mission. Each entry is a
     # full consumer session + questionnaire + reflection, and its findings
     # land as functional goals that reopen work — so the phase re-enters by
     # design and needs a bound, not a completion condition. 1 = one honest
     # consumer pass. See flow_sets.PhaseRule(kind="polish_pending").
     polish_max_entries: int = 1
-    effects_profile: Literal["local", "git_managed", "dry_run"] = "local"
+    effects_profile: EffectsProfile = "local"
     escalation_budget_usd: float | None = None
     escalation_tokens_used: int = 0
     llmvp_endpoint: str = DEFAULT_LLMVP_ENDPOINT
@@ -100,7 +106,7 @@ class MissionConfig(BaseModel):
     # Which flow set runs this mission (agent/flow_sets.py registry).
     # Selects the controller flow and phase derivation; additive default
     # keeps pre-flow-set mission.json files loading unchanged.
-    flow_set: str = "code_core"
+    flow_set: str = DEFAULT_FLOW_SET
     # Capability profile (adapters/tb/task_judge): service | data_transform |
     # invertible | repair | answer | plain. Gates which completion oracle rung
     # fires (agent/actions/oracle_actions). "" disables profile-gated rungs.

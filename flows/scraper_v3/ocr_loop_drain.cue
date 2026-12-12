@@ -24,6 +24,12 @@ ocr_loop_drain: #FlowDefinition & _drain_flow & {
 		against the page image. Returns an attempt summary.
 		"""
 
+	lane: {
+		drain:           "ocr_loops"
+		pool:            "network"
+		local_backoff_s: 120
+	}
+
 	_action:  "ocr_loop_batch"
 	_summary: "ocr_loop_summary"
 	_what:    "Repair one document held for collapsed OCR loops"

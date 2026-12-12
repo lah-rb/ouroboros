@@ -127,3 +127,52 @@ async def test_reasoning_off_drops_the_wrappers_effort(monkeypatch):
         _si_with_config(effects, session_id, {"effort": 75})
     )
     assert "effort" not in effects._mock_sessions[session_id][0]["config"]
+
+
+# ── "t*N" multiplies the model's default on the wrapper turns too ─────
+#
+# patch.cue's rewrite_symbol and capture_bail_reason turns say "t*0.4". The
+# wrappers used to strip the "t*" and send 0.4 as an absolute temperature; on
+# every runtime-owned turn the effects resolve it as 0.4 x the model default.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step_name", ["rewrite_symbol", "capture_bail_reason"])
+async def test_wrapper_turns_send_the_relative_temperature(step_name):
+    from agent.actions.ast_actions import action_capture_bail_turn
+    from agent.effects.inference import InferenceEffect
+    from tests.conftest import load_compiled_flow
+
+    flow = load_compiled_flow("patch")
+    step = flow.steps[step_name]
+    assert step.turn.config["temperature"] == "t*0.4"
+    action = {
+        "rewrite_symbol": action_rewrite_symbol_turn,
+        "capture_bail_reason": action_capture_bail_turn,
+    }[step_name]
+    effects = MockEffects(inference_responses=[_RESPONSE])
+    session_id = await effects.start_inference_session()
+    si = _si(
+        effects,
+        session_id,
+        kind_instruction_template="patch/rewrite_function_instruction",
+    ).model_copy(
+        update={
+            "turn": step.turn,
+            "config": {**flow.defaults.config, **step.config},
+            "meta": FlowMeta(flow_name="patch", step_id=step_name),
+        }
+    )
+    await action(si)
+    sent = effects._mock_sessions[session_id][0]["config"]
+    assert sent["temperature"] == "t*0.4"
+    wire = InferenceEffect(model_default_temperature=0.7)._sampling_vars(sent)
+    assert wire["temperature"] == pytest.approx(0.28)
+
+
+@pytest.mark.asyncio
+async def test_a_wrapper_turn_without_a_temperature_sends_the_relative_default():
+    effects = MockEffects(inference_responses=[_RESPONSE])
+    session_id = await effects.start_inference_session()
+    await action_rewrite_symbol_turn(_si_with_config(effects, session_id, {}))
+    assert effects._mock_sessions[session_id][0]["config"]["temperature"] == "t*0.4"

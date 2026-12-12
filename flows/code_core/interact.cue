@@ -27,6 +27,7 @@ package ouroboros
 
 interact: #FlowDefinition & {
 	flow:    "interact"
+	role:    "play_test"
 	version: 4
 	description: """
 		Route product interaction to the appropriate sub-flow.

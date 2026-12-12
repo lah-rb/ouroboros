@@ -15,7 +15,7 @@
 //   curate_gate — every extracted record terminal for both passes;
 //                the merged corpus.json is the next stage's contract
 //
-// Phases (CURATOR_PHASES in agent/flow_sets.py — names must match).
+// Phases (flow set curator, flows/curator/set.cue — names must match).
 
 package ouroboros
 
@@ -94,8 +94,8 @@ curate_control: #FlowDefinition & {
 			}
 		}
 
-		// Phase names are the contract with CURATOR_PHASES in
-		// agent/flow_sets.py — they must stay in sync.
+		// Phase names are the contract with the curator set's phases
+		// (set.cue); lint-flows checks every routed name is declared.
 		check_phase: #StepDefinition & {
 			action:      "check_pipeline_phase"
 			description: "Determine the curator phase from goal statuses"

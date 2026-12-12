@@ -29,6 +29,7 @@ package ouroboros
 
 build_contracts: #FlowDefinition & {
 	flow:    "build_contracts"
+	role:    "build"
 	version: 1
 	description: """
 		Contract-driven parallel structural creation: author per-module

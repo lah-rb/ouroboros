@@ -8,9 +8,8 @@ and no phase ladder at all.
 
 from __future__ import annotations
 
-from agent.flow_sets import FLOW_SETS, SYNTH_PHASES, evaluate_phases, get_flow_set
+from agent.flow_sets import FLOW_SETS, evaluate_phases, get_flow_set
 from agent.persistence.models import MissionConfig, MissionState
-from agent.scheduler.lifecycle import POOLED_FLOW_SETS
 from tests.conftest import compiled_flows as _compiled
 
 
@@ -18,9 +17,9 @@ def test_synth_registered_standalone_and_unpooled():
     assert "synth" in FLOW_SETS
     assert get_flow_set("synth").entry_flow == "synth_control"
     # A controller-driven set: no worker pool, no lane roster change.
-    assert "synth" not in POOLED_FLOW_SETS
+    assert not FLOW_SETS["synth"].pooled
     # No ladder: a lone terminal rule (the AUTO_PHASES safety-net shape).
-    assert [r.kind for r in SYNTH_PHASES] == ["terminal"]
+    assert [r.kind for r in FLOW_SETS["synth"].phases] == ["terminal"]
 
 
 def test_empty_phase_ladder_reads_complete():
@@ -29,7 +28,7 @@ def test_empty_phase_ladder_reads_complete():
         status="active",
         config=MissionConfig(working_directory="/tmp/x", flow_set="synth"),
     )
-    phase, _obs = evaluate_phases(m, SYNTH_PHASES)
+    phase, _obs = evaluate_phases(m, FLOW_SETS["synth"].phases)
     assert phase == "complete"
 
 

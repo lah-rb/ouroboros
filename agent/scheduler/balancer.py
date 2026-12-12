@@ -795,7 +795,6 @@ def chain_upstream(raw: dict, future: dict) -> dict[str, tuple[str, ...]]:
 
 
 #: The intake lanes that bring new PDFs toward OCR (agent/intake_control.py).
-PDF_INTAKE_LANES = ("catalog", "recover", "discover", "biblio")
 
 
 def intake_is_open(root: str) -> bool:
@@ -809,7 +808,9 @@ def intake_is_open(root: str) -> bool:
         return True
     if not isinstance(lanes, dict) or not lanes:
         return True
-    return any(int(lanes.get(x) or 0) > 0 for x in PDF_INTAKE_LANES)
+    from agent.scheduler.fleet import INTAKE_LANES
+
+    return any(int(lanes.get(x) or 0) > 0 for x in INTAKE_LANES)
 
 
 def held_below_batch(

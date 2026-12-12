@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from agent.flow_sets import CODE_CORE_PHASES, FLOW_SETS
+from agent.flow_sets import FLOW_SETS
+
+CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
+
 
 _REPO = Path(__file__).parent.parent
 
@@ -67,7 +70,7 @@ def test_director_return_routing():
 def test_flow_set_registered():
     spec = FLOW_SETS["contract_swarm"]
     assert spec.entry_flow == "mission_control_swarm"
-    assert spec.phases is CODE_CORE_PHASES
+    assert spec.phases == CODE_CORE_PHASES
 
 
 def test_actions_registered():

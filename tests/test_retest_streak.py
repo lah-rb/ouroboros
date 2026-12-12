@@ -142,7 +142,9 @@ def test_streak_survives_completion_but_not_a_passing_check():
     # reset the streak there (source-level pin: the block that sets
     # regression_autocompleted = False on interact success has no streak
     # write between status flip and flag clears)
-    block = src.split('if report_flow == "interact" and report_status == "success":')[1]
+    block = src.split('if report_role == "play_test" and report_status == "success":')[
+        1
+    ]
     head = block.split("logger.info")[0]
     assert "retest_streak" not in head
 

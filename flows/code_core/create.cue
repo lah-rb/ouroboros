@@ -21,6 +21,7 @@ import "list"
 
 create: #FlowDefinition & {
 	flow:    "create"
+	role:    "edit"
 	version: 2
 	description: """
 		Create a new source file. Uses file_context projection for

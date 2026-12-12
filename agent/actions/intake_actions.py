@@ -84,11 +84,13 @@ async def action_supervise_corpus(step_input: StepInput) -> StepOutput:
     met = ms is None or ms["all_met"]
     admitted = met and backlog == 0
     detail = ", ".join(f"{k} {v}" for k, v in by_stage.items() if v) or "nothing owed"
-    shape = (
-        f"milestones {'met' if ms['all_met'] else 'short'} ({ms['accepted']:,} accepted)"
-        if ms
-        else "no milestones"
-    )
+    if ms is None:
+        shape = "no milestones"
+    else:
+        # `accepted` is None when the charter sets no accepted_total milestone.
+        accepted = ms["accepted"]
+        counted = f" ({accepted:,} accepted)" if accepted is not None else ""
+        shape = f"milestones {'met' if ms['all_met'] else 'short'}{counted}"
     lanes = dec.summary() if dec else "intake unmanaged"
     return StepOutput(
         result={"admitted": admitted, "backlog": backlog, "by_stage": by_stage,

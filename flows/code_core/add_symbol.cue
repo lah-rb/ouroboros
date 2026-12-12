@@ -24,6 +24,7 @@ package ouroboros
 
 add_symbol: #FlowDefinition & {
 	flow:    "add_symbol"
+	role:    "edit"
 	version: 1
 	description: """
 		AST-aware insertion of a new symbol into an existing file.

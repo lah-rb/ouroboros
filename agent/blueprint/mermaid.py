@@ -176,14 +176,23 @@ def _mermaid_node(step_name: str, label: str, step_ir: StepIR) -> str:
 # ── System-Level Diagrams ─────────────────────────────────────────────
 
 
+def controller_flow() -> str:
+    """The flow the blueprint centers on: the default flow set's entry flow
+    (the hub every child flow of the code pipeline returns to)."""
+    from agent.flow_sets import DEFAULT_FLOW_SET, get_flow_set
+
+    return get_flow_set(DEFAULT_FLOW_SET).entry_flow
+
+
 def mission_control_mermaid(ir: BlueprintIR) -> str:
-    """Generate a detailed mission_control Mermaid diagram.
+    """Generate a detailed Mermaid diagram of the controller flow.
 
     Shows the full step graph with all transitions and tail-call targets.
     """
-    mc = ir.flows.get("mission_control")
+    name = controller_flow()
+    mc = ir.flows.get(name)
     if not mc:
-        return "flowchart TD\n    no_mc[mission_control not found]"
+        return f"flowchart TD\n    no_mc[{name} not found]"
     return flow_ir_to_mermaid(mc)
 
 
@@ -236,7 +245,7 @@ def system_view_mermaid(ir: BlueprintIR) -> str:
 
     # Style
     lines.append(
-        "    style mission_control fill:#e8f0e6,stroke:#2d5a27,stroke-width:3px"
+        f"    style {controller_flow()} fill:#e8f0e6,stroke:#2d5a27,stroke-width:3px"
     )
     lines.append("    style create_plan fill:#e8f0e6,stroke:#2d5a27,stroke-width:2px")
 

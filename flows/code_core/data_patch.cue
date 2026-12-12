@@ -18,6 +18,7 @@ package ouroboros
 
 data_patch: #FlowDefinition & {
 	flow:    "data_patch"
+	role:    "edit"
 	version: 1
 	description: """
 		Surgical path-scoped edit of a data file via data_ops. Translates
@@ -71,7 +72,7 @@ data_patch: #FlowDefinition & {
 					{condition: "true", transition:                     "request_rewrite"},
 				]
 			}
-			publishes: ["data_patched_text", "data_ops_summary", "data_edit_summary"]
+			publishes: ["data_patched_text", "data_ops_summary", "data_ops_authored", "data_edit_summary"]
 		}
 
 		apply_ops: #StepDefinition & {
@@ -82,7 +83,9 @@ data_patch: #FlowDefinition & {
 				// Op-count summary from translate_ops; without this
 				// declaration the runtime filtered it out and
 				// edit_summary always fell back to "data patch".
-				optional: ["data_ops_summary"]
+				// data_ops_authored: the values the ops wrote, the text the
+				// write path's elision guard reads.
+				optional: ["data_ops_summary", "data_ops_authored"]
 			}
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}

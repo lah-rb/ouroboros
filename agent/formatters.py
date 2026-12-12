@@ -388,8 +388,10 @@ def format_polish_findings(params: dict, namespaces: dict) -> str:
     return "\n".join(lines) if lines else "(the user reported nothing)"
 
 
-def format_verified_behaviours(params: dict, namespaces: dict) -> str:
-    """Completed behavioural goals, as triage's contention reference.
+def format_polish_verified_behaviors(params: dict, namespaces: dict) -> str:
+    """Completed behavioural goals, as the polish gate triage's contention
+    reference. Not the quality gate's list (format_quality_verified_behaviors,
+    functional goals only): polish also holds completed quality goals settled.
 
     Behavioural only (functional/quality) and complete only: structural goals
     describe modules — the architecture block already covers them — and an
@@ -577,8 +579,10 @@ def format_chat_search_block(params: dict, namespaces: dict) -> str:
     return f"## WEB SEARCH RESULTS\n\n{searched}\n\n" + "\n\n---\n\n".join(blocks)
 
 
-def format_verified_behaviors(params: dict, namespaces: dict) -> str:
-    """Render the verified-behaviors list from the quality_overview projection.
+def format_quality_verified_behaviors(params: dict, namespaces: dict) -> str:
+    """Render the verified-behaviors list from the quality_overview projection
+    (completed functional goals only; the polish gate's list,
+    format_polish_verified_behaviors, also counts completed quality goals).
 
     Fed to the quality gate's summarize turn with a do-not-relitigate
     rule: behaviors with a verified passing play-test must not be
@@ -1305,14 +1309,14 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_project_file_list": format_project_file_list,
     "format_project_listing": format_project_listing,
     "format_polish_findings": format_polish_findings,
-    "format_verified_behaviours": format_verified_behaviours,
+    "format_polish_verified_behaviors": format_polish_verified_behaviors,
     "format_project_docs": format_project_docs,
     "format_questionnaire_report": format_questionnaire_report,
     "format_modality_sidecars": format_modality_sidecars,
     "format_search_findings": format_search_findings,
     "format_chat_search_block": format_chat_search_block,
     "format_validation_results": format_validation_results,
-    "format_verified_behaviors": format_verified_behaviors,
+    "format_quality_verified_behaviors": format_quality_verified_behaviors,
     "format_aspect_definitions": format_aspect_definitions,
     "format_catalog_batch": format_catalog_batch,
     "format_session_history": format_session_history,

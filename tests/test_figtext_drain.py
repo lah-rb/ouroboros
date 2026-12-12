@@ -103,13 +103,27 @@ async def test_drain_declines_without_tool_venv(monkeypatch, tmp_path):
     assert not fx.calls_to("append_file")
 
 
+def _stub_fig_tool(monkeypatch, root) -> None:
+    """Point the drain's tool preflight at a stand-in interpreter under `root`,
+    so a test runs the same whether or not the gitignored
+    tools/fig_review/.venv exists in this checkout."""
+    import agent.actions.curation_actions as ca
+
+    tool = root / ca._FIG_TOOL_PY
+    tool.parent.mkdir(parents=True)
+    tool.write_text("")
+    monkeypatch.setattr(ca, "_repo_root", lambda: str(root))
+
+
 @pytest.mark.asyncio
-async def test_drain_delegates_and_releases_claims(monkeypatch):
+async def test_drain_delegates_and_releases_claims(monkeypatch, tmp_path):
     """The drain selects, delegates to fig_review_batch, and releases its
     claims even when the inner action fails."""
     import json
 
     import agent.actions.curation_actions as ca
+
+    _stub_fig_tool(monkeypatch, tmp_path)
 
     bank_lines = "\n".join(
         json.dumps(
@@ -312,8 +326,10 @@ async def test_unreadable_figures_are_booked_and_a_mostly_unreadable_paper_flagg
 @pytest.mark.asyncio
 async def test_a_verdict_error_spends_attempts_and_transport_spends_none():
     fx = _tool_fx({"v": {"figs": 1, "figs_total": 4, "described": 1, "remaining": 3,
-                         "error": "RuntimeError: Request cannot fit the KV pool: prompt 9000 tokens"},
-                   "t": {"figs": 0, "error": "RuntimeError: All inference instances are busy [vision]"}})  # fmt: skip
+                         "error": "LLMVPError: Request cannot fit the KV pool: prompt 9000 tokens",
+                         "error_kind": "other"},
+                   "t": {"figs": 0, "error": "LLMVPError: All inference instances are busy [vision]",
+                         "error_kind": "toolchain"}})  # fmt: skip
     for n in (1, 2):
         out, bank = await _round(fx, ["v", "t"])
         assert bank["v"]["figtext_attempts"] == n and "figtext_status" not in bank["v"]
@@ -342,13 +358,32 @@ def test_a_paper_that_failed_goes_behind_clean_ones():
         _FIGTEXT_CLAIMS.release(["fresh", "stuck"])
 
 
-def test_the_figtext_transport_rule_is_narrower_than_the_extraction_ladders():
-    from agent.actions.curation_actions import figtext_transport_fault
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        "LLMVPError: engine shut down",
+        "LLMVPError: model swap in progress (draining) — retry shortly",
+        "LLMVPError: Session manager not initialized",
+    ],
+)
+async def test_a_retriable_server_fault_spends_no_attempt(error):
+    """class-audit-textmatch-2: the figure reader reports LLMVP's RETRIABLE
+    refusals as "toolchain"; read by their wording they matched no marker
+    ("engine shut down" is one word away from "engine is shut down") and spent
+    one of the paper's three attempts, the third booking figtext_failed."""
+    fx = _tool_fx({"r": {"figs": 0, "error": error, "error_kind": "toolchain"}})
+    out, bank = await _round(fx, ["r"])
+    assert "figtext_attempts" not in bank.get("r", {})
+    assert "figtext_status" not in bank.get("r", {})
 
-    for e in ("HTTPError: HTTP Error 500: Internal Server Error", "TimeoutError: timed out",
-              "RemoteDisconnected: Remote end closed connection without response",
-              "RuntimeError: cannot build a vision context", "URLError: <urlopen error [Errno 111] Connection refused>"):  # fmt: skip
-        assert figtext_transport_fault(e), e
-    for e in ("RuntimeError: cycle period 4 x 12 (aborted after 142 generated tokens)",
-              "RuntimeError: image rejected: cannot identify image file", "HTTPError: HTTP Error 404: Not Found"):  # fmt: skip
-        assert not figtext_transport_fault(e), e
+
+@pytest.mark.asyncio
+async def test_a_report_without_an_error_kind_is_the_papers():
+    """A report line from before the tool wrote error_kind (a data format on
+    disk) carries nothing that names the server: its error is the paper's."""
+    fx = _tool_fx(
+        {"o": {"figs": 0, "error": "RuntimeError: All inference instances are busy"}}
+    )
+    out, bank = await _round(fx, ["o"])
+    assert bank["o"]["figtext_attempts"] == 1

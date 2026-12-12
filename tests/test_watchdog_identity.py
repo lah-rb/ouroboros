@@ -39,9 +39,9 @@ import pytest
 from agent.effects.inference import (
     COMPLETION_RUNAWAY_TOKEN_CEILING,
     InferenceEffect,
-    _degenerate_reason,
     _request_identity,
 )
+from agent.effects.protocol import FailureKind
 
 MINE = "ouro-mine"
 THEIRS = "ouro-someone-else"
@@ -313,36 +313,15 @@ class TestRequestIdentity:
         assert _request_identity({"variables": {"config": {}}}) == ""
         assert _request_identity({}) == ""
 
+    def test_a_vision_request_is_not_stamped(self):
+        """VisionCompletionRequest declares no requestId: GraphQL rejects the
+        whole request for one undeclared field."""
+        body = {"variables": {"request": {"prompt": "p", "images": []}}}
+        assert _request_identity(body, vision=True) == ""
+        assert "requestId" not in body["variables"]["request"]
+
 
 # ── the verdict relay ────────────────────────────────────────────────────
-
-
-class TestDegenerateReason:
-    @pytest.mark.parametrize(
-        "message",
-        [
-            "GraphQL errors: run-length 48 of token 271",
-            "GraphQL errors: cycle period 4 x 12",
-            "long-cycle: long-cycle repetition: 3/2048 distinct 24B n-grams",
-            "detokenization failed: invalid start byte",
-        ],
-    )
-    def test_every_guard_reason_is_recognised(self, message):
-        """One reason shape per server-side detector. A guard whose wording is
-        not matched here goes out as a generic failure — which is exactly the
-        state this replaces."""
-        assert _degenerate_reason(message)
-
-    def test_the_reason_is_carried_verbatim_from_its_marker(self):
-        reason = _degenerate_reason(
-            "GraphQL errors: long-cycle repetition: 3/2048 distinct"
-        )
-        assert reason == "long-cycle repetition: 3/2048 distinct"
-
-    def test_an_ordinary_error_is_not_a_degeneration_verdict(self):
-        assert _degenerate_reason("All inference instances are busy") == ""
-        assert _degenerate_reason("Cannot connect to LLMVP") == ""
-        assert _degenerate_reason("") == ""
 
 
 class TestVerdictReachesTheResult:
@@ -373,13 +352,26 @@ class TestVerdictReachesTheResult:
     @pytest.mark.asyncio
     async def test_a_guard_abort_arrives_classified(self):
         fx, client = self._effect_returning(
-            {"errors": [{"message": "cycle period 4 x 12"}]}
+            {
+                "errors": [
+                    {
+                        "message": "cycle period 4 x 12 (aborted after 48 generated tokens)",
+                        "extensions": {
+                            "code": "DEGENERATE",
+                            "reason": "cycle period 4 x 12",
+                            "tokens_generated": 48,
+                        },
+                    }
+                ]
+            }
         )
         result = await fx._request_once_with_watchdog(
             client, {"query": "q", "variables": {"request": {"prompt": "p"}}}
         )
+        assert result.failure is FailureKind.DEGENERATE
         assert result.degenerate is True
         assert result.degenerate_reason == "cycle period 4 x 12"
+        assert result.degenerate_tokens == 48
         assert result.error, "the raw error must still be carried"
 
     @pytest.mark.asyncio
@@ -390,8 +382,28 @@ class TestVerdictReachesTheResult:
         result = await fx._request_once_with_watchdog(
             client, {"query": "q", "variables": {"request": {"prompt": "p"}}}
         )
+        assert result.failure is FailureKind.OTHER
         assert result.degenerate is False
         assert result.degenerate_reason == ""
+        assert result.degenerate_tokens is None
+
+    @pytest.mark.asyncio
+    async def test_the_message_decides_nothing(self):
+        """A guard's wording in an uncoded error is not a verdict: the code is."""
+        fx, client = self._effect_returning(
+            {
+                "errors": [
+                    {
+                        "message": "cycle period 4 x 12 (aborted after 9 generated tokens)"
+                    }
+                ]
+            }
+        )
+        result = await fx._request_once_with_watchdog(
+            client, {"query": "q", "variables": {"request": {"prompt": "p"}}}
+        )
+        assert result.degenerate is False
+        assert result.degenerate_tokens is None
 
     @pytest.mark.asyncio
     async def test_a_successful_completion_is_not_classified(self):

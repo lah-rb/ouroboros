@@ -9,8 +9,10 @@ the polish tests come after.
 
 from __future__ import annotations
 
-from agent.flow_sets import CODE_CORE_PHASES, PHASE_RANKS, evaluate_phases
+from agent.flow_sets import FLOW_SETS, PHASE_RANKS, evaluate_phases
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+
+CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
 
 def _mission(**cfg) -> MissionState:
@@ -256,7 +258,9 @@ def test_a_repeated_finding_reopens_rather_than_duplicating():
 
 
 def test_completing_at_a_phase_earns_the_flags_below_it():
-    from agent.flow_sets import CODE_CORE_PHASES, flags_satisfied_at
+    from agent.flow_sets import FLOW_SETS, flags_satisfied_at
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     assert flags_satisfied_at("quality", CODE_CORE_PHASES) == [
         "environment_verified",
@@ -272,7 +276,9 @@ def test_completing_at_a_phase_earns_the_flags_below_it():
 def test_an_unknown_or_empty_completed_phase_earns_nothing():
     """A legacy mission carries completed_at_phase="" — it must not be read as
     a licence to skip verification."""
-    from agent.flow_sets import CODE_CORE_PHASES, flags_satisfied_at
+    from agent.flow_sets import FLOW_SETS, flags_satisfied_at
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     assert flags_satisfied_at("", CODE_CORE_PHASES) == []
     assert flags_satisfied_at("nonsense", CODE_CORE_PHASES) == []
@@ -284,7 +290,9 @@ def test_a_quality_completed_mission_reopened_at_polish_goes_straight_to_polish(
     Before it, this mission re-ran the quality gate whose fresh UX session
     harvested four `untested:` goals for features it had already verified.
     """
-    from agent.flow_sets import CODE_CORE_PHASES, flags_satisfied_at
+    from agent.flow_sets import FLOW_SETS, flags_satisfied_at
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     m = _mission(top_phase="polish")
     m.goals = [_done_goal()]
@@ -300,7 +308,9 @@ def test_a_quality_completed_mission_reopened_at_polish_goes_straight_to_polish(
 def test_seeding_does_not_skip_a_phase_the_mission_never_reached():
     """Reopened at polish having only completed at test_suite: quality is still
     owed and must run before the consumer ever sees the build."""
-    from agent.flow_sets import CODE_CORE_PHASES, flags_satisfied_at
+    from agent.flow_sets import FLOW_SETS, flags_satisfied_at
+
+    CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
 
     m = _mission(top_phase="polish")
     m.goals = [_done_goal()]
@@ -493,12 +503,12 @@ def test_an_empty_triage_falls_back_loudly(caplog):
     assert any("UNTRIAGED" in r.message for r in caplog.records)
 
 
-def test_triage_contention_reference_lists_only_verified_behaviours():
+def test_triage_contention_reference_lists_only_verified_behaviors():
     """The settled-behaviour half of triage's contention trigger checks
     against this list. Structural goals stay out (the architecture block
     already covers modules) and incomplete goals stay out (the product has
     committed to nothing an unfinished goal describes)."""
-    from agent.formatters import format_verified_behaviours
+    from agent.formatters import format_polish_verified_behaviors
 
     goals = [
         GoalRecord(
@@ -512,12 +522,12 @@ def test_triage_contention_reference_lists_only_verified_behaviours():
         GoalRecord(description="wip behaviour", type="functional", status="incomplete"),
         GoalRecord(description="engine module", type="structural", status="complete"),
     ]
-    out = format_verified_behaviours({"source": goals}, {})
+    out = format_polish_verified_behaviors({"source": goals}, {})
     assert "player can drop items" in out
     assert "death warns before restarting" in out
     assert "wip behaviour" not in out
     assert "engine module" not in out
-    assert format_verified_behaviours({"source": ""}, {}) == "(none verified yet)"
+    assert format_polish_verified_behaviors({"source": ""}, {}) == "(none verified yet)"
 
 
 def test_the_brief_writer_is_told_how_the_product_starts():

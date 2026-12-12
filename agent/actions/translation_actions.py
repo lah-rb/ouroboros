@@ -419,16 +419,49 @@ def table_problem(src: str, out: str) -> str:
         _TABLE_CLOSE_RE.findall(out)
     )
     if o_open - o_close > s_open - s_close:
-        return "table cut off (unclosed <table>)"
+        return SpanProblem("table cut off (unclosed <table>)", "table")
     if o_open != s_open:
-        return f"tables {o_open} != source {s_open}"
+        return SpanProblem(f"tables {o_open} != source {s_open}", "table")
     if s_open != s_close:
         return ""  # the source's own markup is broken: counts are all we can hold
     s_rows = [len(_TABLE_ROW_RE.findall(t)) for t in _TABLE_BLOCK_RE.findall(src)]
     o_rows = [len(_TABLE_ROW_RE.findall(t)) for t in _TABLE_BLOCK_RE.findall(out)]
     if s_rows != o_rows:
-        return f"table rows {sum(o_rows)} != source {sum(s_rows)}"
+        return SpanProblem(f"table rows {sum(o_rows)} != source {sum(s_rows)}", "table")
     return ""
+
+
+class SpanProblem(str):
+    """A span verdict: the reason as text (what parts files and logs carry)
+    and its ``kind``: "img", "table", "numeric", "language" or "truncated"."""
+
+    def __new__(cls, text: str, kind: str) -> "SpanProblem":
+        problem = super().__new__(cls, text)
+        problem.kind = kind
+        return problem
+
+
+#: Span verdicts never banked: they lose content -- or keep the wrong
+#: language -- where no gate downstream can see it (see translate_text).
+BLOCKING_KINDS = frozenset({"truncated", "table", "language"})
+
+
+def blocks_banking(problem: str) -> bool:
+    """The span verdict ``problem`` keeps its chunk out of the bank."""
+    return getattr(problem, "kind", "") in BLOCKING_KINDS
+
+
+class _ChunkRefused(RuntimeError):
+    """translate_text refused to bank its span; ``problem`` is the verdict."""
+
+    def __init__(self, problem: SpanProblem) -> None:
+        super().__init__(problem)
+        self.problem = problem
+
+
+class _ServerFault(RuntimeError):
+    """The wire or the server failed the call (FailureKind.server_side): it
+    says nothing about the paper, so it is never banked and spends nothing."""
 
 
 def _span_problem(text_src: str, text: str) -> str:
@@ -440,12 +473,13 @@ def _span_problem(text_src: str, text: str) -> str:
     assembly, where the warmer retry re-translates everything. Judged on
     prose (tag paths stripped)."""
     if len(_IMG_RE.findall(text)) != len(_IMG_RE.findall(text_src)):
-        return "img tags"
+        return SpanProblem("img tags", "img")
     if problem := table_problem(text_src, text):
         return problem
     if _numeric_preservation(text_src, text) < _CHUNK_MIN_NUMERIC:
-        return "numeric"
-    return _output_language_problem(_strip_img_tags(text)) or foreign_passage(text)
+        return SpanProblem("numeric", "numeric")
+    language = _output_language_problem(_strip_img_tags(text)) or foreign_passage(text)
+    return SpanProblem(language, "language") if language else ""
 
 
 #: Smallest output budget a span is offered, and the tokens kept free of the
@@ -600,32 +634,6 @@ def _render_translate_prompt(chunk: str, script_hint: str) -> str:
 # the first over-budget paper was re-selected and re-declined every
 # window, and `translated` froze while the lingual queue tripled.
 _PARTS_DIR = "databank/translations"
-
-
-#: TRANSPORT, NOT TRANSLATION (2026-09-29). A dead or unreachable server fails
-#: every chunk of every round. In run v50c LLMVP died on an NVLink fault and
-#: stayed down five hours; the lanes kept translating against it and
-#: - banked 533 connection errors in 100 parts files,
-#: - spent an attempt on ~100 papers,
-#: - retired two to translate_failed, which then failed their packs.
-#: None of it says anything about a paper. Such failures are never banked,
-#: never spend an attempt, and are ignored where already banked, so they
-#: cannot gap a chunk either. A watchdog abort for NO PROGRESS is the server
-#: stalling, not the model looping (loops abort as "cycle period" /
-#: "long-cycle", which still count).
-_TRANSPORT_MARKERS = (
-    "all connection attempts failed",
-    "cannot connect to llmvp",
-    "connection refused",
-    "server disconnected without sending a response",
-    "all inference instances are busy",
-    "aborted by watchdog (no progress)",
-)
-
-
-def _is_transport_failure(reason: str) -> bool:
-    r = str(reason or "").lower()
-    return any(m in r for m in _TRANSPORT_MARKERS)
 
 
 def _parts_path(key: str) -> str:
@@ -785,10 +793,9 @@ async def _load_failures(
             idx = int(d["idx"])
         except (TypeError, ValueError, KeyError):
             continue
-        reason = str(d.get("reason") or "")
-        if _is_transport_failure(reason):
-            continue  # banked before 2026-09-29; says nothing about the chunk
-        out.setdefault(idx, []).append(reason)
+        # Every row is the paper's failure: a server fault is never banked
+        # (_ServerFault). Rows already on disk are read as they were booked.
+        out.setdefault(idx, []).append(str(d.get("reason") or ""))
     return out
 
 
@@ -1092,8 +1099,10 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             the granularity where the defect happens; the assembly gate
             stays the authority on whatever this banks. Reference-list
             chunks strip to zero body tokens and score 1.0, so citation
-            reformatting never churns retries. Raises RuntimeError with the
-            engine's or the check's reason — the caller banks that."""
+            reformatting never churns retries. Raises _ServerFault when the
+            wire or the server failed the call (never banked), _ChunkRefused
+            for a span verdict that must not bank, RuntimeError with the
+            engine's reason otherwise — the caller banks those two."""
             text, problem, budget = "", "", out_tokens
             for temp in (temperature, 0.7):
                 # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
@@ -1105,6 +1114,9 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     {"temperature": temp, "max_tokens": budget, "effort": 0},
                 )
                 if getattr(result, "error", None):
+                    failure = getattr(result, "failure", None)
+                    if failure is not None and failure.server_side:
+                        raise _ServerFault(str(result.error))
                     raise RuntimeError(str(result.error))
                 text = unfence(text_src, str(getattr(result, "text", "") or ""))
                 if not text.strip():
@@ -1118,7 +1130,9 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 # (2026-10-05 audit). The retry gets ALL the room the lane's
                 # window has after the prompt; already there, nothing helps.
                 if getattr(result, "truncated", False):
-                    problem = "output truncated at the token budget"
+                    problem = SpanProblem(
+                        "output truncated at the token budget", "truncated"
+                    )
                     room = ceiling if ceiling is not None else budget * 2
                     if room <= budget:
                         break
@@ -1136,10 +1150,8 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             # 2026-10-08). The chunk is a recorded FAILURE: retried behind
             # untried chunks, then the salvage pass, then the gap policy
             # (source kept behind gap markers, flagged for repair).
-            if problem.startswith(
-                ("output truncated", "table", "tables", "output not English")
-            ):
-                raise RuntimeError(problem)
+            if blocks_banking(problem):
+                raise _ChunkRefused(problem)
             return text
 
         bank_rescued: list[int] = []
@@ -1157,27 +1169,37 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             return None
 
         async def one(idx: int):
+            """(idx, text, failure reason, server fault) for one chunk."""
             async with sem:
                 try:
                     text = await translate_text(chunks[idx], *budgets[idx])
+                except _ServerFault as exc:
+                    # TRANSPORT, NOT TRANSLATION (2026-09-29). A dead or
+                    # unreachable server fails every chunk of every round: in
+                    # run v50c LLMVP died on an NVLink fault for five hours and
+                    # the lanes banked 533 connection errors, spent an attempt
+                    # on ~100 papers and retired two. None of it says anything
+                    # about the paper: never banked, never an attempt, never a
+                    # gap. Loops (DEGENERATE) are the model's and still count.
+                    return idx, None, str(exc)[:200], True
                 except Exception as exc:  # noqa: BLE001 — a chunk failure is data
                     # BANK THE FAILURE: the reason and the chunk, so the next
                     # round tries the untried chunks first and a repair pass
                     # knows exactly what to redo.
                     reason = str(exc)[:200]
-                    if reason.startswith("output not English"):
+                    if (
+                        isinstance(exc, _ChunkRefused)
+                        and exc.problem.kind == "language"
+                    ):
                         rescued = await _rescue_from_bank(idx)
                         if rescued is not None:
                             bank_rescued.append(idx)
                             await _append_parts(
                                 effects, key, {idx: rescued}, n, len(src), epoch
                             )
-                            return idx, rescued, None
-                    if not _is_transport_failure(reason):
-                        await _append_failure(
-                            effects, key, idx, reason, n, len(src), epoch
-                        )
-                    return idx, None, reason
+                            return idx, rescued, None, False
+                    await _append_failure(effects, key, idx, reason, n, len(src), epoch)
+                    return idx, None, reason, False
                 # BANK THIS CHUNK NOW, not after the round's gather.
                 # A chunk is minutes of decode; under continuous
                 # scheduling a round of eight can run 20 minutes against a
@@ -1186,37 +1208,40 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 # are serialized per path by append_file's lock, so
                 # concurrent chunks appending is safe.
                 await _append_parts(effects, key, {idx: text}, n, len(src), epoch)
-                return idx, text, None
+                return idx, text, None, False
 
-        results = await asyncio.gather(*(one(i) for i in todo))
-        fresh = {i: t for i, t, err in results if err is None}
-        # the balancer's unit: source characters banked this round
-        round_chars = sum(len(chunks[i]) for i in fresh)
-        errs = {i: err for i, t, err in results if err is not None}
-        # Already banked by `one()` as each chunk landed — nothing to
-        # write here.
-        done.update(fresh)
-        for i, err in errs.items():
-            if not _is_transport_failure(err):
-                failed.setdefault(i, []).append(err)
-        tryable, gapped = _missing()
-
-        if errs and not fresh and all(_is_transport_failure(e) for e in errs.values()):
-            # The SERVER failed, not the paper: no attempt spent, nothing
-            # booked. Deferred, so the lane moves on instead of re-offering it.
+        def _deferred(reason: str) -> StepOutput:
+            """The SERVER failed, not the paper: no attempt spent, nothing
+            booked. Deferred, so the lane moves on instead of re-offering it."""
             _TRANSLATE_DEFERRED.add(key)
-            reason = str(next(iter(errs.values())))[:120]
             summary = {
                 "paper": key,
                 "chunks": n,
                 "status": "deferred",
-                "reason": reason,
+                "reason": reason[:120],
             }
             return StepOutput(
                 result=summary,
-                observations=f"translate drain: {key} deferred, server unreachable ({reason})",
+                observations=f"translate drain: {key} deferred, server unreachable ({reason[:120]})",
                 context_updates={"translate_summary": summary},
             )
+
+        results = await asyncio.gather(*(one(i) for i in todo))
+        fresh = {i: t for i, t, err, _ in results if err is None}
+        # the balancer's unit: source characters banked this round
+        round_chars = sum(len(chunks[i]) for i in fresh)
+        errs = {i: err for i, t, err, _ in results if err is not None}
+        server = {i for i, t, err, server_fault in results if server_fault}
+        # Already banked by `one()` as each chunk landed — nothing to
+        # write here.
+        done.update(fresh)
+        for i, err in errs.items():
+            if i not in server:
+                failed.setdefault(i, []).append(err)
+        tryable, gapped = _missing()
+
+        if errs and not fresh and set(errs) <= server:
+            return _deferred(str(next(iter(errs.values()))))
 
         what = (
             f"{len(errs)} chunk failure(s) ({str(next(iter(errs.values())))[:100]}), "
@@ -1315,6 +1340,11 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             for piece, (p_budget, p_ceiling) in zip(pieces, piece_budgets):
                 try:
                     out_pieces.append(await translate_text(piece, p_budget, p_ceiling))
+                except _ServerFault as exc:
+                    # the server, not the chunk: no gap, the paper comes back
+                    # (this round's attempt count, if it spent one, is kept)
+                    await append_extraction_records(effects, [rec])
+                    return _deferred(str(exc))
                 except Exception as exc:  # noqa: BLE001 — recorded, not raised
                     salvage_err = str(exc)[:120]
                     break

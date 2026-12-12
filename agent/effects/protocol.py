@@ -9,6 +9,7 @@ changing any action or flow logic.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Protocol, runtime_checkable
 
 # ── Return Type Models ────────────────────────────────────────────────
@@ -113,6 +114,80 @@ class DownloadResult:
     error: str | None = None
 
 
+class FailureKind(str, Enum):
+    """What an inference call failed on (``InferenceResult.failure``).
+
+    Set where agent/effects/inference.py builds the result: TRANSPORT from the
+    HTTP client's own exception (no connection, a connection lost mid-request,
+    an HTTP 5xx, a timeout) and from the watchdog's no-progress abort; the
+    other kinds from the ``extensions.code`` LLMVP sends with a GraphQL error
+    (llmvp/core/errors.py, whose codes are these members' NAMES); OTHER for an
+    error with no code (a 4xx, a GraphQL error LLMVP did not code)."""
+
+    TRANSPORT = "transport"
+    BUSY = "busy"
+    OVERSIZE = "oversize"
+    DEGENERATE = "degenerate"
+    RETRIABLE = "retriable"
+    MODEL_NOT_LOADED = "model_not_loaded"
+    SESSION_GONE = "session_gone"
+    IMAGE_REFUSED = "image_refused"
+    OTHER = "other"
+
+    @classmethod
+    def from_code(cls, code: Any) -> "FailureKind":
+        """The kind of an LLMVP error code; OTHER for a code it does not send."""
+        kind = cls.__members__.get(str(code or ""))
+        return kind if kind in _LLMVP_CODED else cls.OTHER
+
+    @property
+    def server_side(self) -> bool:
+        """The wire or the server failed, not the request: the same request
+        may succeed later, and a lane never counts it against its paper."""
+        return self in _SERVER_SIDE
+
+
+_LLMVP_CODED = frozenset(
+    {
+        FailureKind.BUSY,
+        FailureKind.OVERSIZE,
+        FailureKind.DEGENERATE,
+        FailureKind.RETRIABLE,
+        FailureKind.MODEL_NOT_LOADED,
+        FailureKind.SESSION_GONE,
+        FailureKind.IMAGE_REFUSED,
+    }
+)
+_SERVER_SIDE = frozenset(
+    {
+        FailureKind.TRANSPORT,
+        FailureKind.BUSY,
+        FailureKind.RETRIABLE,
+        FailureKind.MODEL_NOT_LOADED,
+        FailureKind.SESSION_GONE,
+    }
+)
+
+
+@dataclass(frozen=True)
+class Oversize:
+    """LLMVP's measure of a prompt it refused as too large (FailureKind.OVERSIZE).
+
+    ``scope`` is the bound: "room" (it fits the per-stream window but leaves
+    too little to generate), "stream" (over the per-stream context limit),
+    "window" (with what the seat holds, over the seat's window), "pool" (with
+    the minimum generation, over the KV pool even with every evictable stream
+    gone). ``limit`` is that bound in tokens (the pool's cells for "pool").
+    ``min_generation`` and ``pinned`` (cells held by resident and pinned
+    seats) come with a "pool" refusal only."""
+
+    scope: str
+    prompt_tokens: int
+    limit: int
+    min_generation: int = 0
+    pinned: int = 0
+
+
 @dataclass
 class InferenceResult:
     """Result of an inference call.
@@ -127,6 +202,10 @@ class InferenceResult:
     See llmvp/core/session_manager.py::session_turn_complete for how
     the flag is derived (generated_tokens >= max_tokens) and
     llmvp/api/graphql_api.py for the parallel completion-path wiring.
+
+    ``failure`` says what a failed call failed on, whenever ``error`` is set
+    (OTHER when whoever set the error named no kind); ``error`` is the text
+    for logs and people, never for a decision.
     """
 
     text: str
@@ -134,6 +213,13 @@ class InferenceResult:
     finished: bool = True
     error: str | None = None
     truncated: bool = False
+    failure: FailureKind | None = None
+    # The request never reached the server (the connection could not be
+    # made). The one TRANSPORT failure the effects retry ladder repeats:
+    # nothing was sent, so a retry cannot stack load on a server still working.
+    connect_failed: bool = False
+    # OVERSIZE only: LLMVP's numbers for the refused prompt.
+    oversize: Oversize | None = None
     # Cache-aware token accounting from the backend. All default 0/False so a
     # server that doesn't report them degrades gracefully (callers fall back to
     # whitespace counts). generated_tokens is the real completion token count
@@ -157,23 +243,22 @@ class InferenceResult:
     # Server-measured phase timing: prefill (prompt eval) vs decode (generation).
     prefill_ms: float = 0.0
     decode_ms: float = 0.0
-    # The SERVER's degeneration verdict, when it aborted the turn itself.
-    # LLMVP's guards (llmvp/inference/repetition.py RepetitionGuard, and the
-    # long-cycle distinct-ngram check in runaway_capture.py) name exactly what
-    # they saw — "long-cycle repetition: 12/2048 distinct 24B n-grams" — and
-    # dump the specimen. That reason arrived as an undifferentiated GraphQL
-    # error string, so flows saw a generic failure and the diagnosis was only
-    # ever recovered by grepping the run log afterwards. Carrying it here is
+    # The SERVER's degeneration verdict, when it aborted the turn itself
+    # (failure DEGENERATE; see the ``degenerate`` property). LLMVP's guards
+    # (llmvp/inference/repetition.py RepetitionGuard, and the long-cycle
+    # distinct-ngram check in runaway_capture.py) name exactly what they saw —
+    # "long-cycle repetition: 12/2048 distinct 24B n-grams" — and dump the
+    # specimen; the reason travels as the error's ``extensions.reason``. It is
     # what lets a flow tell "the model looped" from "the server was busy".
-    degenerate: bool = False
     degenerate_reason: str = ""
-    # Tokens the model really produced before the guard killed the generation.
-    # An aborted call returns no text, so `generated_tokens` above is 0 — and a
-    # 0 there made the trace report that nothing was generated, when in fact the
-    # run had burned tens of thousands of tokens and the wall clock to match.
-    # Every tokens-per-output figure therefore flattered exactly the models that
-    # degenerate most (laguna-s-2.1-apex traced 2,883 for a run whose single
-    # capture held 45,056). Recovered from the server's error message.
+    # Tokens the model really produced before the guard killed the generation
+    # (``extensions.tokens_generated``). An aborted call returns no text, so
+    # `generated_tokens` above is 0 — and a 0 there made the trace report that
+    # nothing was generated, when in fact the run had burned tens of thousands
+    # of tokens and the wall clock to match. Every tokens-per-output figure
+    # therefore flattered exactly the models that degenerate most
+    # (laguna-s-2.1-apex traced 2,883 for a run whose single capture held
+    # 45,056).
     #
     # None = NOT REPORTED, never 0. "We did not measure" and
     # "nothing was generated" are the two readings this exists to keep apart.
@@ -204,6 +289,15 @@ class InferenceResult:
     # What this client asked for — the resolved number it sent (a "t*0.1"
     # spec resolved against the client's base). None = no temperature sent.
     temperature_sent: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.error and self.failure is None:
+            self.failure = FailureKind.OTHER
+
+    @property
+    def degenerate(self) -> bool:
+        """The server aborted the generation as degenerate."""
+        return self.failure is FailureKind.DEGENERATE
 
 
 def command_output(res: Any) -> str:

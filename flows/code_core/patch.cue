@@ -27,6 +27,7 @@ package ouroboros
 
 patch: #FlowDefinition & {
 	flow:    "patch"
+	role:    "edit"
 	version: 3
 	description: """
 		Surgical AST-aware editing of the diagnose-named symbol plus

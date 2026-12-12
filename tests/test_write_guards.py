@@ -31,7 +31,7 @@ import pytest
 
 from agent.actions.file_ops_actions import (
     _MIN_SYMBOL_RETENTION,
-    _elision_marker,
+    elision_marker,
     _symbol_surface,
     guarded_write_file,
 )
@@ -76,11 +76,11 @@ def test_the_marker_that_actually_did_it_is_detected():
         "    def _handle_move(self, direction):\n"
         '        """\n        ...\n\n        (rest of file unchanged)\n'
     )
-    assert _elision_marker(body) == "rest of file unchanged"
+    assert elision_marker(body) == "rest of file unchanged"
 
 
 def test_a_complete_file_carries_no_marker():
-    assert _elision_marker(_REAL) == ""
+    assert elision_marker(_REAL) == ""
 
 
 @pytest.mark.asyncio

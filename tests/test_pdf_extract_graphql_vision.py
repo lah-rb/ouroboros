@@ -208,7 +208,8 @@ def test_a_cold_secondary_is_loaded_once_and_the_request_retried(server):
                 "errors": [
                     {
                         "message": "model 'paddle-ocr-vl-mac' is a local config but "
-                        "is not hot — run loadModel('paddle-ocr-vl-mac') first"
+                        "is not hot — run loadModel('paddle-ocr-vl-mac') first",
+                        "extensions": {"code": "MODEL_NOT_LOADED"},
                     }
                 ],
             }
@@ -230,6 +231,19 @@ def test_other_errors_propagate_to_the_per_page_fallback(server):
     with pytest.raises(RuntimeError, match="boom"):
         list(rec.predict([{"image": _crop(0, 0, 0), "query": "OCR:"}]))
     assert len(server["seen"]) == 1, "no loadModel for a non-'not hot' error"
+
+
+def test_the_message_alone_does_not_trigger_a_load(server):
+    """The code decides: an uncoded error whose text says "not hot" is not
+    a cold secondary."""
+    server["respond"] = lambda body: {
+        "data": None,
+        "errors": [{"message": "model 'x' is a local config but is not hot"}],
+    }
+    rec = _MOD._GraphQLVisionRecognizer(_URL, _MODEL, 1)
+    with pytest.raises(RuntimeError, match="not hot"):
+        list(rec.predict([{"image": _crop(0, 0, 0), "query": "OCR:"}]))
+    assert len(server["seen"]) == 1
 
 
 # ── page mode rides the same transport ───────────────────────────────

@@ -203,11 +203,11 @@ def test_run_session_gets_a_step_ceiling_above_any_real_session():
     MaxStepsExceeded with no evaluate turn. Removing the cap without lifting
     that ceiling would trade a graceful close for a hard crash five turns
     later."""
-    from agent.runtime import _subflow_max_steps
+    from agent.flow_facts import flow_max_steps
 
     STEPS_PER_TURN = 2
-    assert _subflow_max_steps("run_session") / STEPS_PER_TURN > 500
-    assert _subflow_max_steps("diagnose_issue") == 200
+    assert flow_max_steps("run_session") / STEPS_PER_TURN > 500
+    assert flow_max_steps("diagnose_issue") == 200
 
 
 # ── short-cycle orbits (2026-08-21, the qwen3-next-coder 324-turn loop) ──

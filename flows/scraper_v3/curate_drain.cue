@@ -1,6 +1,6 @@
 // curate_drain.cue — whole-paper curation on an idle batched text seat, one
-// round per run of its worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS
-// "curate").
+// round per run of its worker-pool lane (drain "curate", its `lane` block
+// below).
 //
 // WHY. The 3090 idles through every network-bound stretch of discovery and
 // cataloging while hundreds of extracted+figtext-ready papers sit uncurated
@@ -29,6 +29,19 @@ curate_drain: #FlowDefinition & _drain_flow & {
 		gates on an idle batched text seat. Runs as a worker-pool lane;
 		mission-clean; returns an attempt summary.
 		"""
+
+	lane: {
+		drain:            "curate"
+		pool:             "text"
+		local_backoff_s:  30
+		remote_backoff_s: 30
+		// the smallest document worth curating plus one curate turn's
+		// non-document cost (fleet.CURATE_MIN_DOC_TOKENS +
+		// CURATE_TURN_OVERHEAD_TOKENS)
+		est_kv:     18000
+		seats:      1
+		dynamic_kv: true
+	}
 
 	_action:  "curate_drain_batch"
 	_summary: "curate_drain_summary"

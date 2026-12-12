@@ -13,8 +13,10 @@ lane is, and the pool should not learn how missions are launched. This
 is the seam between them, and it is also the single place that decides
 whether a given mission gets continuous workers at all.
 
-OPT-IN BY FLOW SET. Only `scraper_v3` runs the pool. A mission on any other
-set gets no pool, no capacity feed, no behavioural change of any kind.
+OPT-IN BY FLOW SET. A set runs the pool when its CUE declaration says
+`pooled: true` (flows/<set>/set.cue; today scraper_v3). A mission on any
+other set, or on a name that is no registered set, gets no pool, no capacity
+feed, no behavioural change of any kind.
 """
 
 from __future__ import annotations
@@ -26,9 +28,13 @@ from typing import Any, AsyncIterator, Optional
 
 logger = logging.getLogger(__name__)
 
-# Flow sets whose drains are owned by the worker pool rather than by
-# parallel branches inside the controller's window.
-POOLED_FLOW_SETS = frozenset({"scraper_v3"})
+
+def is_pooled(flow_set: str) -> bool:
+    """Does a mission on ``flow_set`` run the worker pool?"""
+    from agent.flow_sets import FLOW_SETS
+
+    spec = FLOW_SETS.get(flow_set)
+    return bool(spec is not None and spec.pooled)
 
 
 async def _mission_flow_set(effects) -> str:
@@ -57,7 +63,7 @@ async def worker_pool_for(
     slower one.
     """
     flow_set = await _mission_flow_set(effects)
-    if flow_set not in POOLED_FLOW_SETS:
+    if not is_pooled(flow_set):
         yield None
         return
 

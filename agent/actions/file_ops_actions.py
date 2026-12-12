@@ -1,16 +1,17 @@
-"""file_ops actions — the guarded write for whole generated files.
+"""file_ops actions — the one write path for model-authored edits.
 
-``guarded_write_file`` is the write path for whole-file bodies a model
-generated:
-- the rewrite / integrate_modules / refactor flows, via
-  ``action_apply_multi_file_changes`` (the multi-file front door — parse a
-  ``=== FILE: ===`` blob, write each block);
-- the batch, session and swarm structural writers and the authored
-  regression test, which call it directly.
-
-The splice writers (ast_actions' symbol rewrite and insert, frame_actions'
-frame splice, data_ops_actions' data ops) write through ``effects.write_file``
-themselves: each validates its own splice before writing.
+``write_edit`` writes every edit a model authored, whole files and splices
+alike, through a table of guards per edit kind (``EDIT_GUARDS``): the
+repair-mission path policy, elision on the authored text, retention for
+whole-file writes, and the kind's syntax check. Its callers:
+- ``guarded_write_file``, the whole-file entry: the rewrite /
+  integrate_modules / refactor flows via ``action_apply_multi_file_changes``
+  (the multi-file front door — parse a ``=== FILE: ===`` blob, write each
+  block), the batch, session and swarm structural writers and the authored
+  regression test;
+- the four splice writers: ast_actions' symbol rewrite (write_patched_file)
+  and insert (insert_new_symbol), frame_actions' frame splice, and
+  data_ops_actions' data ops.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import logging
 import os
 import re
 import tomllib
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -371,7 +373,9 @@ def repair_write_reason(file_path: str) -> tuple[str | None, bool]:
 #   * symbol surface — losing most of a module's defs/classes is a gut
 #     regardless of how many bytes of docstring remain
 
-_ELISION_MARKERS = (
+# Abbreviation markers, matched case-insensitively. The one list: the write
+# path and escalation's propose_fix both check against it.
+ELISION_MARKERS = (
     "rest of file unchanged",
     "rest of the file unchanged",
     "rest of file omitted",
@@ -382,6 +386,7 @@ _ELISION_MARKERS = (
     "unchanged from the original",
     "implement this later",
     "code omitted",
+    "(unchanged)",
 )
 
 # Keep at least this share of the file's top-level defs/classes. Deliberately
@@ -390,10 +395,10 @@ _ELISION_MARKERS = (
 _MIN_SYMBOL_RETENTION = 0.50
 
 
-def _elision_marker(content: str) -> str:
-    """The first abbreviation marker in a body, or "" if it reads complete."""
+def elision_marker(content: str) -> str:
+    """The first abbreviation marker in a text, or "" if it reads complete."""
     low = content.lower()
-    for m in _ELISION_MARKERS:
+    for m in ELISION_MARKERS:
         if m in low:
             return m
     return ""
@@ -422,7 +427,305 @@ def _symbol_surface(source: str) -> set[str]:
     return out
 
 
-# ── The guarded write (the one safe write path) ───────────────────────
+# ── Syntax checks, one per edit kind ──────────────────────────────────
+# Each takes (path, content, existing) — existing is the file on disk, None
+# when absent — and returns an error string, or None when the write may go.
+# None is the strictest case: a file on disk can only make a check stand down.
+
+
+def _python_floor(path: str, content: str, existing: str | None) -> str | None:
+    """Rewritten symbols: a python file that parsed must still parse.
+
+    patch's rewrite turn holds every splice to this as it lands (and keeps a
+    splice into an already-broken file when the error lies outside the spliced
+    body), so the write refuses nothing the walk accepted; it stands down when
+    the file on disk does not parse either."""
+    import ast as stdlib_ast
+
+    if not path.endswith(".py"):
+        return None
+    try:
+        stdlib_ast.parse(content)
+    except SyntaxError as e:
+        if existing is not None:
+            try:
+                stdlib_ast.parse(existing)
+            except SyntaxError:
+                return None
+        return f"{e.msg} at line {e.lineno}"
+    return None
+
+
+def _python_parse(path: str, content: str, existing: str | None) -> str | None:
+    """A new symbol: the file with it inserted parses (stdlib ast)."""
+    import ast as stdlib_ast
+
+    try:
+        stdlib_ast.parse(content)
+    except SyntaxError as e:
+        return str(e)
+    return None
+
+
+def frame_parse_error(
+    path: str, content: str, existing: str | None = None
+) -> str | None:
+    """A module frame spliced back around its bodies parses: Python via stdlib
+    ast (precise, also when no path is known), other grammars via tree-sitter
+    error nodes, an unknown grammar skipped."""
+    import ast as stdlib_ast
+
+    if path.endswith(".py") or not path:
+        try:
+            stdlib_ast.parse(content)
+        except SyntaxError as e:
+            return f"parse error after splice: {e}"
+        return None
+    from agent.repomap import parse_has_error
+
+    if parse_has_error(path, content) is True:
+        return "parse error after splice (tree-sitter error nodes)"
+    return None
+
+
+# ── The one write path ────────────────────────────────────────────────
+#
+# Every model-authored edit reaches disk through ``write_edit``: a whole
+# generated file, or one of the four splices (patch's rewritten symbols,
+# add_symbol's new symbol, patch_module's module frame, data_patch's data
+# ops). The writer computes the new content and the text the model authored
+# for it, names its kind, and the guards in EDIT_GUARDS run in this order:
+#   repair     path policy on a repair mission (repair_write_reason)
+#   elision    the AUTHORED text carries no abbreviation marker: the whole
+#              body of a whole-file write, only the fragment of a splice, so a
+#              marker already in the code around a splice never blocks it
+#   retention  symbol surface, then the byte ratio: whole-file writes only
+#              (a splice keeps everything outside its fragment)
+#   syntax     the kind's own check (_SYNTAX)
+# then the write.
+
+EDIT_WHOLE_FILE = "whole_file"
+EDIT_SYMBOLS = "symbols"
+EDIT_INSERT = "insert"
+EDIT_FRAME = "frame"
+EDIT_DATA_OPS = "data_ops"
+
+EDIT_GUARDS: dict[str, tuple[str, ...]] = {
+    EDIT_WHOLE_FILE: ("repair", "elision", "retention", "syntax"),
+    EDIT_SYMBOLS: ("repair", "elision", "syntax"),
+    EDIT_INSERT: ("repair", "elision", "syntax"),
+    EDIT_FRAME: ("repair", "elision", "syntax"),
+    EDIT_DATA_OPS: ("repair", "elision", "syntax"),
+}
+
+# kind -> (check, the refusal as the kind's writer reports it). The splice
+# writers put their own prefix in front ("insert_new_symbol: ...",
+# "splice failed (...) → rewrite", "data_patch deferring to rewrite: ...").
+_SYNTAX: dict[str, tuple[Any, str]] = {
+    EDIT_WHOLE_FILE: (
+        scaffold_parse_error,
+        "Scaffold parse floor: the new content for {path} does not parse ({err}). "
+        "Fix the syntax — a broken config breaks every downstream install/build.",
+    ),
+    EDIT_SYMBOLS: (
+        _python_floor,
+        "Python parse floor: {path} would no longer parse ({err}).",
+    ),
+    EDIT_INSERT: (
+        _python_parse,
+        "generated code produced invalid syntax when spliced: {err}",
+    ),
+    EDIT_FRAME: (frame_parse_error, "{err}"),
+    EDIT_DATA_OPS: (scaffold_parse_error, "patched {path} would not parse ({err})"),
+}
+
+# What a splice's authored fragment is, for its elision refusal.
+_FRAGMENT = {
+    EDIT_SYMBOLS: "rewritten symbol",
+    EDIT_INSERT: "new symbol",
+    EDIT_FRAME: "module frame",
+    EDIT_DATA_OPS: "data values",
+}
+
+
+@dataclass(frozen=True)
+class EditWrite:
+    """What ``write_edit`` did. ``guard`` names the guard that refused
+    ("repair", "elision", "retention", "syntax"), "write" for a write the
+    effects failed, "" when written; ``error`` is the refusal a model is
+    shown, or the effects' own error for a failed write."""
+
+    written: bool
+    guard: str = ""
+    error: str | None = None
+
+
+class _Existing:
+    """The file on disk, read once and only when a guard asks."""
+
+    def __init__(self, effects, path: str) -> None:
+        self._effects, self._path = effects, path
+        self._read = False
+        self._text: str | None = None
+
+    async def text(self) -> str | None:
+        """The current content; None when the file is absent or empty."""
+        if not self._read:
+            self._read = True
+            fc = await self._effects.read_file(self._path)
+            if getattr(fc, "exists", False) and (fc.content or ""):
+                self._text = fc.content
+        return self._text
+
+
+async def _repair_refusal(
+    effects, path: str, existing: _Existing, repair_mode: bool | None
+) -> str | None:
+    """Config/CI/docs writes are refused outright on a repair mission (create
+    OR edit — never part of a code fix); a new test file is refused (the
+    grader supplies the test). Editing existing source is untouched."""
+    if repair_mode is None:
+        repair_mode = await _is_repair_mission(effects)
+    if not repair_mode:
+        return None
+    reason, block_edits = repair_write_reason(path)
+    if reason is None:
+        return None
+    if block_edits:
+        logger.warning("Repair write guard rejected config/CI/docs write %s", path)
+        return f"Repair write guard: {reason}"
+    if await existing.text() is None:
+        logger.warning("Repair write guard rejected NEW test file %s", path)
+        return f"Repair write guard: {reason}"
+    return None
+
+
+def _elision_refusal(kind: str, path: str, authored: str) -> str | None:
+    # Before any ratio, because an abbreviated body can be ANY size. The one
+    # that destroyed engine.py kept 24.2% of the bytes and would pass every
+    # threshold; what made it fatal was standing in for the 15 methods it
+    # dropped. The code_author persona forbids placeholders; this is where
+    # that becomes enforcement.
+    marker = elision_marker(authored)
+    if not marker:
+        return None
+    logger.warning(
+        "Elision guard rejected write to %s: %s contains %r",
+        path,
+        _FRAGMENT.get(kind, "body"),
+        marker,
+    )
+    if kind == EDIT_WHOLE_FILE:
+        return (
+            f"Elision guard: the content for {path} contains {marker!r}, so it "
+            f"is a SUMMARY of a file rather than a file. Applying it would delete "
+            f"everything the marker stands in for. Emit the complete file, or edit a "
+            f"single named symbol instead."
+        )
+    what = _FRAGMENT[kind]
+    return (
+        f"Elision guard: the {what} for {path} contains {marker!r}, so it stands "
+        f"in for code it does not contain. Applying it would delete everything the "
+        f"marker stands in for. Emit the complete {what}."
+    )
+
+
+def _retention_refusal(
+    path: str, content: str, existing: str, min_retention_ratio: float
+) -> str | None:
+    # SYMBOL SURFACE — the check with memory of what the file WAS. Bytes are
+    # noisy (docstrings, comments); defs and classes are the thing other
+    # modules import. Python only: _symbol_surface returns an empty set for
+    # anything it cannot parse, and an empty BEFORE set disables the check
+    # rather than failing open on a guess.
+    if path.endswith(".py"):
+        before = _symbol_surface(existing)
+        if before:
+            after = _symbol_surface(content)
+            kept = len(before & after) / len(before)
+            if kept < _MIN_SYMBOL_RETENTION:
+                lost = sorted(before - after)
+                logger.warning(
+                    "Symbol-surface guard rejected write to %s: "
+                    "%d→%d symbols (%.0f%% kept), losing %s",
+                    path,
+                    len(before),
+                    len(after),
+                    kept * 100,
+                    ", ".join(lost[:8]),
+                )
+                return (
+                    f"Symbol-surface guard: {path} would go from "
+                    f"{len(before)} to {len(after)} definitions "
+                    f"({kept:.0%} kept, minimum is "
+                    f"{_MIN_SYMBOL_RETENTION:.0%}), losing "
+                    f"{', '.join(lost[:8])}"
+                    f"{' and others' if len(lost) > 8 else ''}. If you "
+                    f"only meant to change part of this file, edit that "
+                    f"symbol instead of replacing the file."
+                )
+    ratio = len(content) / len(existing)
+    if ratio < min_retention_ratio:
+        logger.warning(
+            "Anti-gut guard rejected write to %s: %d→%d chars (%.0f%% retention)",
+            path,
+            len(existing),
+            len(content),
+            ratio * 100,
+        )
+        return (
+            f"Anti-gut guard: {path} would shrink from "
+            f"{len(existing)} to {len(content)} chars "
+            f"({ratio:.0%} retention, minimum is {min_retention_ratio:.0%})."
+        )
+    return None
+
+
+async def write_edit(
+    effects,
+    kind: str,
+    path: str,
+    content: str,
+    authored: str,
+    *,
+    min_retention_ratio: float = 0.20,
+    repair_mode: bool | None = None,
+) -> EditWrite:
+    """Write one model-authored edit through its kind's guards (EDIT_GUARDS).
+
+    ``content`` is the whole new file; ``authored`` is the text the model
+    wrote for it (the whole body for a whole-file write, the fragment for a
+    splice), the only text the elision guard reads. ``repair_mode`` None
+    resolves it from the mission. ``min_retention_ratio`` is the whole-file
+    anti-gut floor; 0 turns retention off. Effects exceptions propagate.
+    """
+    existing = _Existing(effects, path)
+    for guard in EDIT_GUARDS[kind]:
+        error = None
+        if guard == "repair":
+            error = await _repair_refusal(effects, path, existing, repair_mode)
+        elif guard == "elision":
+            error = _elision_refusal(kind, path, authored)
+        elif guard == "retention":
+            if min_retention_ratio > 0 and (old := await existing.text()) is not None:
+                error = _retention_refusal(path, content, old, min_retention_ratio)
+        elif guard == "syntax":
+            # Every check is strictest with no file on disk; the file is read
+            # only when the new content fails, to let the check stand down for
+            # a file that was already broken.
+            check, message = _SYNTAX[kind]
+            err = check(path, content, None)
+            if err:
+                err = check(path, content, await existing.text())
+            if err:
+                logger.warning("%s write to %s refused: %s", kind, path, err)
+                error = message.format(path=path, err=err)
+        if error:
+            return EditWrite(False, guard, error)
+    wr = await effects.write_file(path, content)
+    if getattr(wr, "success", False):
+        return EditWrite(True)
+    return EditWrite(False, "write", getattr(wr, "error", None))
 
 
 async def guarded_write_file(
@@ -430,126 +733,29 @@ async def guarded_write_file(
     file_path: str,
     content: str,
     min_retention_ratio: float = 0.20,
-    repair_mode: bool = False,
+    repair_mode: bool | None = None,
 ) -> tuple[bool, str | None]:
-    """Write a generated whole-file body through the write guards.
-
-    Three guards, in order of how directly they see a demolition:
-    ELISION (a body containing "(rest of file unchanged)" is a summary, not a
-    file — any size), SYMBOL SURFACE (a python write losing most of the file's
-    defs/classes is a gut regardless of bytes), then the byte ratio.
-    The byte ratio alone has no memory: a 17-method file was reduced to 2 by a
-    write that kept 24.2% of the bytes, and every write after it compared
-    itself to the wreck and looked healthy.
-
-    Anti-gut guard: reject a rewrite that would shrink an existing non-empty file
-    below ``min_retention_ratio`` of its current size — the stub-clobbers-a-real-
-    file hazard (a regeneration overwriting a brownfield file, or a catastrophic
-    gut). Scaffolding parse floor: content for a parseable config format
-    (toml/json/yaml/ini) must parse — never hand the grader/toolchain a broken
-    pyproject. Returns ``(written, error)``: ``error`` is set on a guard
-    rejection or a failed write, ``None`` on success.
+    """A generated whole-file body through ``write_edit``: the repair path
+    policy, elision on the whole body, symbol surface and byte ratio against
+    the file it replaces, and the scaffolding parse floor (content for a
+    parseable config format must parse — never hand the grader/toolchain a
+    broken pyproject). Returns ``(written, error)``: ``error`` is set on a
+    guard rejection or a failed write, ``None`` on success.
     """
-    existing_content: str | None = None
-    # Repair guard: config/CI/docs writes are blocked outright (create OR edit —
-    # never part of a code fix); a new test file is blocked (grader supplies the
-    # test). Editing existing source is untouched.
-    if repair_mode:
-        reason, block_edits = repair_write_reason(file_path)
-        if reason is not None:
-            if block_edits:
-                logger.warning(
-                    "Repair write guard rejected config/CI/docs write %s", file_path
-                )
-                return False, f"Repair write guard: {reason}"
-            existing = await effects.read_file(file_path)
-            if not (getattr(existing, "exists", False) and (existing.content or "")):
-                logger.warning(
-                    "Repair write guard rejected NEW test file %s", file_path
-                )
-                return False, f"Repair write guard: {reason}"
-    # ELISION FIRST — before any ratio, because an abbreviated body can be
-    # ANY size. The one that destroyed engine.py kept 24.2% of the bytes and
-    # would pass every threshold; what made it fatal was standing in for the
-    # 15 methods it dropped. The code_author persona already forbids
-    # placeholders; this is where that becomes enforcement.
-    marker = _elision_marker(content)
-    if marker:
-        logger.warning(
-            "Elision guard rejected write to %s: body contains %r", file_path, marker
-        )
-        return False, (
-            f"Elision guard: the content for {file_path} contains {marker!r}, so it "
-            f"is a SUMMARY of a file rather than a file. Applying it would delete "
-            f"everything the marker stands in for. Emit the complete file, or edit a "
-            f"single named symbol instead."
-        )
-
-    if min_retention_ratio > 0:
-        existing = await effects.read_file(file_path)
-        if existing.exists and len(existing.content) > 0:
-            existing_content = existing.content
-
-            # SYMBOL SURFACE — the check with memory of what the file WAS.
-            # Bytes are noisy (docstrings, comments); defs and classes are the
-            # thing other modules import. Python only: _symbol_surface returns
-            # an empty set for anything it cannot parse, and an empty BEFORE
-            # set disables the check rather than failing open on a guess.
-            if file_path.endswith(".py"):
-                before = _symbol_surface(existing.content)
-                if before:
-                    after = _symbol_surface(content)
-                    kept = len(before & after) / len(before)
-                    if kept < _MIN_SYMBOL_RETENTION:
-                        lost = sorted(before - after)
-                        logger.warning(
-                            "Symbol-surface guard rejected write to %s: "
-                            "%d→%d symbols (%.0f%% kept), losing %s",
-                            file_path,
-                            len(before),
-                            len(after),
-                            kept * 100,
-                            ", ".join(lost[:8]),
-                        )
-                        return False, (
-                            f"Symbol-surface guard: {file_path} would go from "
-                            f"{len(before)} to {len(after)} definitions "
-                            f"({kept:.0%} kept, minimum is "
-                            f"{_MIN_SYMBOL_RETENTION:.0%}), losing "
-                            f"{', '.join(lost[:8])}"
-                            f"{' and others' if len(lost) > 8 else ''}. If you "
-                            f"only meant to change part of this file, edit that "
-                            f"symbol instead of replacing the file."
-                        )
-
-            ratio = len(content) / len(existing.content)
-            if ratio < min_retention_ratio:
-                logger.warning(
-                    "Anti-gut guard rejected write to %s: %d→%d chars (%.0f%% retention)",
-                    file_path,
-                    len(existing.content),
-                    len(content),
-                    ratio * 100,
-                )
-                return False, (
-                    f"Anti-gut guard: {file_path} would shrink from "
-                    f"{len(existing.content)} to {len(content)} chars "
-                    f"({ratio:.0%} retention, minimum is {min_retention_ratio:.0%})."
-                )
-    parse_err = scaffold_parse_error(file_path, content, existing_content)
-    if parse_err:
-        logger.warning(
-            "Scaffold parse floor rejected write to %s: %s", file_path, parse_err
-        )
-        return False, (
-            f"Scaffold parse floor: the new content for {file_path} does not "
-            f"parse ({parse_err}). Fix the syntax — a broken config breaks "
-            f"every downstream install/build."
-        )
-    wr = await effects.write_file(file_path, content)
-    if wr.success:
+    out = await write_edit(
+        effects,
+        EDIT_WHOLE_FILE,
+        file_path,
+        content,
+        content,
+        min_retention_ratio=min_retention_ratio,
+        repair_mode=repair_mode,
+    )
+    if out.written:
         return True, None
-    return False, f"Write failed for {file_path}: {wr.error}"
+    if out.guard == "write":
+        return False, f"Write failed for {file_path}: {out.error}"
+    return False, out.error
 
 
 # ── Multi-file front door ─────────────────────────────────────────────

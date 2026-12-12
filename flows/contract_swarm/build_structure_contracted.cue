@@ -17,6 +17,7 @@ package ouroboros
 
 build_structure_contracted: #FlowDefinition & {
 	flow:    "build_structure_contracted"
+	role:    "build"
 	version: 1
 	description: """
 		Author per-module contracts (typed stubs + DbC docstrings + doctests +

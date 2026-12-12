@@ -1,7 +1,7 @@
 """The pool's lifecycle around a mission run.
 
-The pool is opt-in by flow set: a mission on a set outside POOLED_FLOW_SETS
-gets no pool, no capacity feed, and no behavioural change whatsoever. A
+The pool is opt-in by flow set: a mission on a set its CUE does not mark
+`pooled` gets no pool, no capacity feed, and no behavioural change whatsoever. A
 pooled mission runs its fleet block's lanes and does not start without one.
 """
 
@@ -11,7 +11,8 @@ from __future__ import annotations
 import pytest
 
 from agent.scheduler.fleet import FleetError, derive_fleet
-from agent.scheduler.lifecycle import POOLED_FLOW_SETS, worker_pool_for
+from agent.flow_sets import FLOW_SETS
+from agent.scheduler.lifecycle import worker_pool_for
 
 
 class _Fx:
@@ -140,7 +141,7 @@ async def test_the_deadline_is_handed_to_the_pool():
 
 
 def test_only_the_lane_scrapers_are_pooled():
-    assert POOLED_FLOW_SETS == {"scraper_v3"}
+    assert {n for n, s in FLOW_SETS.items() if s.pooled} == {"scraper_v3"}
 
 
 @pytest.mark.asyncio

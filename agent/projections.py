@@ -19,7 +19,12 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from agent.flow_facts import flow_role
 from agent.persistence.models import MissionState
+
+# Roles (flows/shared/flow.cue) whose report means the workspace changed: a
+# code edit, or the environment provisioned.
+_CHANGE_ROLES = ("edit", "environment")
 
 logger = logging.getLogger(__name__)
 
@@ -476,20 +481,21 @@ def _proposal_status(mission: MissionState, note) -> tuple[str, str]:
         (
             i
             for i, r in enumerate(reports)
-            if r.flow == "diagnose_issue" and r.timestamp >= note.timestamp
+            if flow_role(r.flow) == "diagnose" and r.timestamp >= note.timestamp
         ),
         None,
     )
     if start is None:
         return goal.description, "what became of it was not recorded"
     for r in reports[start + 1 :]:
-        if r.flow in ("file_ops", "project_ops"):
+        role = flow_role(r.flow)
+        if role in _CHANGE_ROLES:
             return goal.description, (
                 "APPLIED — an edit followed it"
                 if r.status == "success"
                 else "attempted — the edit did not land"
             )
-        if r.flow == "diagnose_issue":
+        if role == "diagnose":
             break  # a newer diagnosis replaced it before any edit
     return goal.description, "NOT APPLIED — no edit followed it"
 
@@ -515,11 +521,12 @@ def _recent_issues(mission: MissionState) -> list[str]:
         for report in goal.reports:
             if report.status != "failed" or not report.summary:
                 continue
-            if report.flow == "interact":
+            role = flow_role(report.flow)
+            if role == "play_test":
                 text = f"Play-test of {about} — observed: {report.summary}"
-            elif report.flow in ("file_ops", "project_ops"):
+            elif role in _CHANGE_ROLES:
                 text = f"Fix attempt on {about} did not land: {report.summary}"
-            elif report.flow == "diagnose_issue":
+            elif role == "diagnose":
                 text = f"Diagnosis of {about} gave no conclusion: {report.summary}"
             else:
                 text = f"{report.flow} on {about} failed: {report.summary}"
@@ -527,7 +534,7 @@ def _recent_issues(mission: MissionState) -> list[str]:
     for note in mission.notes:
         if note.category != "failure_analysis":
             continue
-        if note.source_flow == "diagnose_issue":
+        if flow_role(note.source_flow) == "diagnose":
             described, status = _proposal_status(mission, note)
             whose = f" of '{described}'" if described else ""
             text = (

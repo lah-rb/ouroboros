@@ -79,14 +79,26 @@ async def test_a_run_of_faults_or_nothing_passed_raises_unbooked(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_seat_refusal_still_propagates(monkeypatch):
+    from agent.effects.protocol import FailureKind, InferenceResult, Oversize
+
+    calls = []
+
     async def refuse(effects, w, total, registry, aliases, prior_keys, **kw):
-        raise ca._CurateTransportFault(
-            "GraphQL errors: Combined prompt length (146344) exceeds the model's per-stream context limit"
+        calls.append(w.index)
+        refused = InferenceResult(
+            text="",
+            tokens_generated=0,
+            error="GraphQL errors: Combined prompt length (146344) exceeds the "
+            "model's per-stream context limit",
+            failure=FailureKind.OVERSIZE,
+            oversize=Oversize(scope="stream", prompt_tokens=146344, limit=131072),
         )
+        raise ca._CurateTransportFault(str(refused.error), refused)
 
     monkeypatch.setattr(ca, "_pack_one_window", refuse)
     with pytest.raises(ca._CurateTransportFault):
         await ca._pack_windowed(MockEffects(), DOC, {})
+    assert len(calls) == 1, "re-raised at the first window, for routing"
 
 
 def test_fault_backoff_doubles_and_caps(monkeypatch):

@@ -218,7 +218,7 @@ async def run_agent(
     effects: Any,
     flows_dir: str | None = None,
     prompts_dir: str | None = None,
-    entry_flow: str = "mission_control",
+    entry_flow: str | None = None,
     entry_inputs: dict[str, Any] | None = None,
     max_cycles: int | None = 50,
     max_wall_clock_s: float | None = None,
@@ -232,7 +232,8 @@ async def run_agent(
             repository's flows/).
         prompts_dir: Directory containing prompt templates (default: the
             repository's prompts/).
-        entry_flow: The flow to start with (default: mission_control).
+        entry_flow: The flow to start with (default: the entry flow of the
+            default flow set, DEFAULT_FLOW_SET).
         entry_inputs: Override initial inputs (default: {mission_id}).
         max_cycles: Maximum number of work flow executions; None runs
             until the mission's flow terminates (run_until="completed").
@@ -246,6 +247,10 @@ async def run_agent(
     registry = _load_flows(flows_dir or paths.flows_dir())
     actions = build_action_registry()
     init_renderers(prompts_dir)
+    if entry_flow is None:
+        from agent.flow_sets import DEFAULT_FLOW_SET, get_flow_set
+
+        entry_flow = get_flow_set(DEFAULT_FLOW_SET).entry_flow
 
     current_flow = entry_flow
     current_inputs = entry_inputs or {"mission_id": mission_id}

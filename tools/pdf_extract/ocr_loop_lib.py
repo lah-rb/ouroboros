@@ -53,7 +53,9 @@ _CHAR_LOOP_RE = re.compile(
 )
 _TAG_RE = re.compile(r"<[^>]+>")
 _MARKER_RE = re.compile(r"\*\[degenerate OCR run collapsed:.*?\]\*", re.S)
-_FIG_REMOVED = "*[figure removed by extraction filter]*"
+#: What extract_batch writes where it dropped a figure (dedup / junk filter): a
+#: marker in the banked markdown, so a file format, read back by text.
+FIG_REMOVED = "*[figure removed by extraction filter]*"
 
 
 def prose_unit(unit: str) -> bool:
@@ -266,7 +268,7 @@ def _line_key(line: str) -> str | None:
     separators and bare markup."""
     ln = line.strip()
     if (
-        _FIG_REMOVED in ln
+        FIG_REMOVED in ln
         or "<img" in ln
         or _MARKER_RE.search(ln)
         or not _TAG_RE.sub("", ln).strip(" -|")

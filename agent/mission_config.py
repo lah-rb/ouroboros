@@ -23,14 +23,19 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import Mapping, Literal
+from typing import Literal, Mapping
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from agent.flow_sets import DEFAULT_FLOW_SET
+from agent.flow_sets import DEFAULT_FLOW_SET, DEFAULT_TOP_PHASE
 from agent.paths import DEFAULT_LLMVP_ENDPOINT, repo_root
-from agent.persistence.models import HISTORY_MODES, HistoryMode, MissionConfig
+from agent.persistence.models import (
+    HISTORY_MODES,
+    EffectsProfile,
+    HistoryMode,
+    MissionConfig,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +92,7 @@ class MissionYAMLConfig(BaseModel):
 
     # Optional mission settings
     working_dir: str = "."
-    effects_profile: Literal["local", "git_managed", "dry_run"] = "local"
+    effects_profile: EffectsProfile = "local"
     llmvp_endpoint: str = DEFAULT_LLMVP_ENDPOINT
     # Chat server (ouroboros.py chat-serve): the port serving the page and
     # /graphql. Ignored by mission create; read only on the chat path.
@@ -114,11 +119,9 @@ class MissionYAMLConfig(BaseModel):
     # "session": one file per turn in ONE inference session, with a
     # deterministic cross-file check between turns. See MissionConfig for why.
     structural_mode: Literal["batch", "parallel", "serial", "session"] = "batch"
-    # Stackable-phase ceiling (flow_sets.PHASE_RANKS keys): highest phase to
-    # pursue before 'complete'. Default = the full pipeline through quality.
-    top_phase: Literal[
-        "structural", "environment", "functional", "test_suite", "quality", "polish"
-    ] = "quality"
+    # Stackable-phase ceiling (a rung of flow_sets.TOP_PHASES): highest phase
+    # to pursue before 'complete'. Default = the full pipeline through quality.
+    top_phase: str = DEFAULT_TOP_PHASE
     # How many times the polish gate may run (top_phase: polish only). Each
     # entry is one consumer session whose findings reopen functional work, so
     # the phase re-enters by design; this is the bound that makes it terminate.
@@ -158,6 +161,18 @@ class MissionYAMLConfig(BaseModel):
     def normalize_wall_clock(cls, v):
         return None if v is None else parse_duration(v)
 
+    @field_validator("top_phase")
+    @classmethod
+    def validate_top_phase(cls, v: str) -> str:
+        from agent.flow_sets import TOP_PHASES
+
+        if v not in TOP_PHASES:
+            raise ValueError(
+                f"unknown top_phase {v!r} — the phase ladder's rungs: "
+                f"{', '.join(TOP_PHASES)}"
+            )
+        return v
+
     # Lifecycle commands — executed in the invoking cwd (not working_dir)
     pre_create: list[str] = Field(default_factory=list)
     post_create: list[str] = Field(default_factory=list)
@@ -170,22 +185,13 @@ class MissionYAMLConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_flow_set_registered(self) -> "MissionYAMLConfig":
-        # Fail fast at create time; runtime lookups fall back instead.
-        from agent.flow_sets import FLOW_SETS, retired_flow_set_message
+        # Fail fast at create time, as a stored mission fails at start.
+        from agent.flow_sets import flow_set_error
 
-        if self.flow_set not in FLOW_SETS:
-            raise ValueError(
-                retired_flow_set_message(self.flow_set)
-                or f"unknown flow_set {self.flow_set!r} — known sets: "
-                f"{sorted(FLOW_SETS)}"
-            )
+        problem = flow_set_error(self.flow_set)
+        if problem:
+            raise ValueError(problem)
         return self
-
-
-# `mission create` without --mission_config: "auto" (the classify flow picks
-# the flow set in-graph). A YAML that names no flow_set gets the model's
-# default instead (DEFAULT_FLOW_SET).
-FLAGS_ONLY_FLOW_SET = "auto"
 
 
 def merge_create_flags(
@@ -193,14 +199,13 @@ def merge_create_flags(
 ) -> MissionYAMLConfig:
     """The `mission create` settings: each flag given on the command line
     (a non-empty value named like a YAML field) over the YAML config, or over
-    the model defaults when there is none; OURO_FLOW_SET over both.
+    the model defaults when there is none (flow_set: DEFAULT_FLOW_SET either
+    way); OURO_FLOW_SET over both.
 
     Not validated here: the caller checks the objective and the flow set and
     reports them in its own words.
     """
-    base = yaml_config or MissionYAMLConfig.model_construct(
-        objective="", flow_set=FLAGS_ONLY_FLOW_SET
-    )
+    base = yaml_config or MissionYAMLConfig.model_construct(objective="")
     update = {
         k: v for k, v in flags.items() if v and k in MissionYAMLConfig.model_fields
     }
@@ -215,7 +220,7 @@ def mission_config_for(merged: MissionYAMLConfig, working_dir: str) -> MissionCo
         working_directory=working_dir,
         # `mission create` builds projects: greenfield by definition. The
         # ingest/adoption path stamps "ingest" via its own flow.
-        origin=("ingest" if merged.flow_set == "ingest_workspace" else "greenfield"),
+        origin="greenfield",
         top_phase=merged.top_phase,
         effects_profile=merged.effects_profile,
         llmvp_endpoint=merged.llmvp_endpoint,

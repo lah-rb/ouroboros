@@ -1,9 +1,9 @@
 // drain_flow.cue — the single-batch drain flow, one definition.
 //
-// A worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS) runs its drain
-// flow once per round: one action claims and works one batch and publishes
-// a summary dict, which the flow returns. An instance sets `flow`,
-// `description` and:
+// A worker-pool lane runs its drain flow once per round: one action claims
+// and works one batch and publishes a summary dict, which the flow returns.
+// An instance sets `flow`, `description`, `lane` (its lane shape,
+// flows/shared/flow.cue #Lane) and:
 //   _action   the batch action
 //   _summary  the context key the action publishes and the flow returns
 //   _what     the drain step's description

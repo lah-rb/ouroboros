@@ -1,5 +1,5 @@
 // translate_drain.cue — a bounded lingual-translation drain, one round per
-// run of its worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS "translate").
+// run of its worker-pool lane (drain "translate", its `lane` block below).
 //
 // WHY. The lingual verdict (extract_lingual) preserves faithful non-Latin
 // extractions whose numerics verified but whose span score measured
@@ -25,6 +25,13 @@ translate_drain: #FlowDefinition & _drain_flow & {
 		text seats, verify with the deterministic gate, and book it back
 		as extracted (md_en_path) or translate_failed with reasons.
 		"""
+
+	lane: {
+		drain:  "translate"
+		pool:   "text"
+		est_kv: 12000
+		seats:  1
+	}
 
 	_action:  "translate_drain_batch"
 	_summary: "translate_summary"

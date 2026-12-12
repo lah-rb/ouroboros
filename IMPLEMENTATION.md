@@ -478,23 +478,41 @@ cue.mod). Per-set exports merge into the single flat `flows/compiled.json`:
 deep-equal duplicates (the shared flows) dedupe, differing duplicates are a
 build error — flow names are globally unique.
 
-The Python side of a set lives in `agent/flow_sets.py`: a `FlowSetSpec` naming
-the controller (entry) flow and the ordered `PhaseRule` spec its check-phase
-action evaluates. Missions select a set via `MissionConfig.flow_set` (YAML
-`flow_set:` or `mission create --flow-set`); the entry flow derives from the
-registry at `start` time. The phase NAMES in a spec are the contract with the
-controller's `check_phase` resolver rules — they must stay in sync. A retired
-set's name moves to `RETIRED_FLOW_SETS` (date + the set to use): a mission
-persisted on it then fails with that message instead of running as `code_core`
-(the fallback for a name that was never a set).
+A flow set is declared in CUE, in its directory's `set.cue` (schema
+`#FlowSet` / `#PhaseRule` in `flows/shared/flow_set.cue`): the controller
+(entry) flow, the ordered phase rules its check-phase action evaluates,
+`pooled` (the worker pool runs its drain flows as lanes) and `routable` (the
+`auto` router may pick it). `flows/shared/flow_set.cue` also holds the phase
+ladder (`phase_ladder`: the rungs `top_phase` may name), the code pipeline's
+phase rules (shared by code_core and the three contract_swarm arms) and the
+retired set names. `cue-compile` exports them under `flow_sets`,
+`phase_ladder` and `retired_flow_sets` in compiled.json and checks each set's
+entry flow is a flow; `agent/flow_sets.py` builds `FLOW_SETS` from them and
+holds what each rule kind means (`evaluate_phases`). Missions select a set via
+`MissionConfig.flow_set` (YAML `flow_set:` or `mission create --flow-set`,
+default `code_core` either way); the entry flow derives from the registry at
+`start` time. The phase NAMES are the contract with the controller's
+`check_phase` resolver rules; `lint-flows` reports a routed name the set does
+not declare. A mission whose stored flow set this build does not have fails at
+`start`: a retired name with the date and the set to use, any other name with
+the list of known sets.
+
+Flow-level facts other code reads also live in the flow's CUE: `role` (edit,
+environment, play_test, diagnose, build — what the readers of goal reports,
+notes and history commits ask instead of matching flow names), `max_steps`
+(the step ceiling as a sub-flow or parallel branch) and, on a drain flow,
+`lane` (its lane shape: pool, backoffs, KV estimate, seats, intake;
+`agent/scheduler/fleet.py` builds `DRAIN_SPECS` from it). `agent/flow_facts.py`
+reads them.
 
 **Adding a flow set** (e.g. a scraper pipeline):
 
 1. Create `flows/<set>/` with a controller flow (the set's `mission_control`
    counterpart) and its pipeline flows; reuse shared sub-flows freely.
-2. Register a `FlowSetSpec` in `agent/flow_sets.py` — entry flow + phase rules.
-3. Keep the controller's check-phase resolver rules matching the spec's phase
-   names exactly.
+2. Declare the set in `flows/<set>/set.cue` — entry flow + phase rules
+   (+ `pooled` / `routable`).
+3. Route the controller's check-phase rules on the declared phase names
+   (`lint-flows` checks it).
 4. Widen `GoalRecord.type` literals if the set introduces new goal types.
 5. Ship a mission YAML with `flow_set: <set>`.
 
@@ -506,7 +524,9 @@ persisted on it then fails with that message instead of running as `code_core`
 | `flows/shared/templates.cue` | Reusable step templates (inherited via CUE unification) |
 | `flows/shared/turn.cue` | The `#Turn` schema — response shapes, prompt sections, menu options, transitions |
 | `agent/flow_lint.py` | The flow contract linter (`ouroboros.py lint-flows`; its docstring lists the rules) |
-| `agent/flow_sets.py` | Flow-set registry — entry flows and declarative phase specs |
+| `flows/shared/flow_set.cue` | Flow-set schema, phase ladder, the code pipeline's phase rules, retired set names (each set's own `set.cue` declares it) |
+| `agent/flow_sets.py` | Flow-set registry built from the compiled sets; what each phase-rule kind means (`evaluate_phases`) |
+| `agent/flow_facts.py` | Reads the facts the compiled flows declare (role, step ceiling, lane shape) |
 | `flows/compiled.json` | Build artifact — all flows compiled from CUE (do not edit directly) |
 
 For the current flow inventory, inspect the `flows/` set directories directly or run

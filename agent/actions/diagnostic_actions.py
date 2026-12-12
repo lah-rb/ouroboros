@@ -34,8 +34,10 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
 
     # Read recommended fix flow from context (set by classify_fix_type LLM menu).
     # Falls back to "file_ops" if the menu step was skipped or produced no result.
+    from agent.actions.diagnosis_session_actions import FIX_VERDICTS
+
     recommended_flow = step_input.context.get("recommended_flow", "file_ops")
-    if recommended_flow not in ("file_ops", "project_ops", "retest"):
+    if recommended_flow not in FIX_VERDICTS:
         recommended_flow = "file_ops"
     logger.info("Diagnosis recommended flow: %s", recommended_flow)
 

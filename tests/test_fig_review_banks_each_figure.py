@@ -31,6 +31,11 @@ def _load():
 
 
 _M = _load()
+_LLMVPError = _M.llmvp_wire.LLMVPError
+
+
+def _busy():
+    return _LLMVPError("All inference instances are busy [vision]", {"code": "BUSY"})
 
 
 def _paper(tmp_path, n=3):
@@ -51,14 +56,14 @@ def test_a_failure_mid_paper_keeps_the_figures_already_read(tmp_path, monkeypatc
     def chat(endpoint, model, image_path, caption, send_model):
         calls.append(os.path.basename(image_path))
         if len(calls) == 3:
-            raise RuntimeError("All inference instances are busy [vision]")
+            raise _busy()
         return f"reading of {calls[-1]}", "muse"
 
     monkeypatch.setattr(_M, "_chat_figure", chat)
     rep = _M.review_paper(
         "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
     )
-    assert "busy" in rep["error"]
+    assert "busy" in rep["error"] and rep["error_kind"] == "toolchain"
     assert rep["described"] == 2 and rep["remaining"] == 1 and rep["figs"] == 2
     bank = json.load(open(os.path.join(out_dir, "k1.json")))
     assert [e["fig"] for e in bank["figs"]] == ["fig_0.png", "fig_1.png"]
@@ -92,8 +97,9 @@ def test_a_figure_that_loops_twice_is_unreadable_and_the_paper_finishes(
     def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
         calls.append((os.path.basename(image_path), temperature))
         if calls[-1][0] == "fig_1.png":
-            raise RuntimeError(
-                "cycle period 4 x 12 (aborted after 142 generated tokens)"
+            raise _LLMVPError(
+                "cycle period 4 x 12 (aborted after 142 generated tokens)",
+                {"code": "DEGENERATE", "reason": "cycle period 4 x 12"},
             )
         return f"reading of {calls[-1][0]}", "muse"
 
@@ -130,8 +136,9 @@ def test_a_sampling_accident_clears_on_the_warm_re_ask(tmp_path, monkeypatch):
 
     def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
         if temperature < 0.5:
-            raise RuntimeError(
-                "long-cycle repetition: 12/2048 distinct (aborted after 900 generated tokens)"
+            raise _LLMVPError(
+                "long-cycle repetition: 12/2048 distinct (aborted after 900 generated tokens)",
+                {"code": "DEGENERATE"},
             )
         return "a clean reading", "muse"
 
@@ -157,7 +164,9 @@ def test_an_image_the_server_refuses_is_unreadable_without_a_re_ask(
     def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
         calls.append(os.path.basename(image_path))
         if calls[-1] == "fig_0.png":
-            raise RuntimeError("bitmap init failed (bad image?)")
+            raise _LLMVPError(
+                "image rejected: image is empty", {"code": "IMAGE_REFUSED"}
+            )
         return "fine", "muse"
 
     monkeypatch.setattr(_M, "_chat_figure", chat)
@@ -175,13 +184,59 @@ def test_a_transport_fault_still_stops_the_paper_for_a_retry(tmp_path, monkeypat
     figures_root, md_dir, out_dir = _paper(tmp_path)
 
     def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
-        raise RuntimeError("All inference instances are busy [vision]")
+        raise _busy()
 
     monkeypatch.setattr(_M, "_chat_figure", chat)
     rep = _M.review_paper(
         "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
     )
-    assert "busy" in rep["error"]
+    assert "busy" in rep["error"] and rep["error_kind"] == "toolchain"
     assert not os.path.exists(
         os.path.join(out_dir, "k1.json")
     ) or "unreadable" not in json.load(open(os.path.join(out_dir, "k1.json")))
+
+
+def test_a_failure_the_message_names_a_loop_is_not_a_verdict_without_the_code(
+    tmp_path, monkeypatch
+):
+    """The code decides, not the wording: an uncoded error stops the paper."""
+    figures_root, md_dir, out_dir = _paper(tmp_path, n=1)
+
+    def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
+        raise _LLMVPError("cycle period 4 x 12 (aborted after 142 generated tokens)")
+
+    monkeypatch.setattr(_M, "_chat_figure", chat)
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert rep["error"] and rep["error_kind"] == "other"
+    assert not rep.get("unreadable")
+
+
+def test_error_kind_names_the_wire_and_the_server_as_the_toolchain():
+    """NARROWER than the OCR tool's: a GraphQL error is a RuntimeError whatever
+    it says, and reading the class deferred a paper whose figure the model
+    could not read forever (doi_10.2475_09.2009.02, 2026-10-11). Only the wire
+    and a refusal the server names as its own state are the toolchain's."""
+    import http.client
+    import urllib.error
+
+    def http_error(code):
+        return urllib.error.HTTPError("http://x", code, "status", {}, None)
+
+    assert _M.error_kind(ConnectionRefusedError(111, "refused")) == "toolchain"
+    assert _M.error_kind(urllib.error.URLError("refused")) == "toolchain"
+    assert _M.error_kind(TimeoutError("timed out")) == "toolchain"
+    assert _M.error_kind(http.client.RemoteDisconnected("closed")) == "toolchain"
+    assert _M.error_kind(http_error(500)) == "toolchain"
+    assert _M.error_kind(http_error(404)) == "other"
+    assert _M.error_kind(_LLMVPError("loop", {"code": "DEGENERATE"})) == "other"
+    assert _M.error_kind(_LLMVPError("bad", {"code": "IMAGE_REFUSED"})) == "other"
+    assert _M.error_kind(_LLMVPError("engine shut down", {"code": "RETRIABLE"})) == (
+        "toolchain"
+    )
+    assert _M.error_kind(_LLMVPError("not hot", {"code": "MODEL_NOT_LOADED"})) == (
+        "toolchain"
+    )
+    assert _M.error_kind(_LLMVPError("too big", {"code": "OVERSIZE"})) == "other"
+    assert _M.error_kind(RuntimeError("vision: not served")) == "other"

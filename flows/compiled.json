@@ -3,6 +3,7 @@
     "flow": "chat_control",
     "version": 1,
     "description": "One middle-manager turn: decide (answer directly vs web search),\nsearch when needed, compose the Markdown answer.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "answer": {
@@ -256,6 +257,7 @@
     "flow": "classify",
     "version": 1,
     "description": "In-graph task router: pick flow_set (ops|code_core) + capability profile\nvia two menu turns, persist them onto the mission, and hand off to the\nchosen controller. The full-local autonomy entry (flow_set==\"auto\");\nexplicit config skips it.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {},
     "projections": {},
@@ -639,6 +641,7 @@
     "flow": "consumer_session",
     "version": 1,
     "description": "Interactive session driven by a consumer persona over a\npre-launched program. No shell: the model can only talk to the\nproduct. The inference session outlives the PTY so the caller\ncan put the questionnaire to the same consumer.",
+    "max_steps": 4000,
     "context_tier": "session_task",
     "returns": {
       "terminal_output": {
@@ -972,6 +975,8 @@
     "flow": "create_content_batch",
     "version": 1,
     "description": "Fan out one stateless completion per missing data-file goal \u2014 the\ncontent analog of build_contracts' symbol swarm. Parse-gated,\nper-goal booked; failures degrade to the serial create path.",
+    "role": "build",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -1115,6 +1120,7 @@
     "flow": "deep_research",
     "version": 1,
     "description": "Parallel stateless research sweep: decompose the brief into independent\nangles, fan them out (search+condense per angle) on the batched engine,\nreflect on the merged ledger between waves, synthesize with citations.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "research_summary": {
@@ -1426,6 +1432,7 @@
     "flow": "deep_search",
     "version": 1,
     "description": "Bounded reflect-and-refine web-research loop: name the missing fact,\nsearch it, condense the hits into the session, repeat, then synthesize a\ngrounded summary. The shared deep-search primitive.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "research_summary": {
@@ -1760,6 +1767,7 @@
     "flow": "escalate",
     "version": 1,
     "description": "Bounded READ-ONLY recovery loop for a failed deterministic step:\nread/run/propose with a small budget, then conclude resolved\n(invoker re-validates) or\ndeferred (invoker's failure path). The shared escalation primitive.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "escalation_summary": {
@@ -2328,6 +2336,7 @@
     "flow": "run_commands",
     "version": 2,
     "description": "Execute shell commands deterministically via MCP terminal.\nStart PTY session, run each command in sequence, capture output,\nclose. Zero inference.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "output": {
@@ -2489,6 +2498,7 @@
     "flow": "run_session",
     "version": 3,
     "description": "Interactive terminal session driven by an execution persona.\nThe model acts as a user \u2014 tries things, observes, adapts.\nMulti-turn with memoryful inference session. Uses PTY via MCP\nfor true interactive program support.\n\nThe inference session is kept alive after the PTY closes so\nthe calling flow can run evaluation in the same KV cache context.\nThe caller is responsible for ending the inference session.",
+    "max_steps": 4000,
     "context_tier": "session_task",
     "returns": {
       "terminal_output": {
@@ -2826,10 +2836,660 @@
     },
     "entry": "start_session"
   },
+  "flow_sets": {
+    "chat": {
+      "name": "chat",
+      "entry_flow": "chat_control",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Chat turn",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    },
+    "auto": {
+      "name": "auto",
+      "entry_flow": "classify",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Routing",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    },
+    "code_core": {
+      "name": "code_core",
+      "entry_flow": "mission_control",
+      "pooled": false,
+      "routable": true,
+      "phases": [
+        {
+          "kind": "attr_truthy",
+          "phase": "replan",
+          "goal_type": "",
+          "flag": "pending_directive",
+          "observation": "Pending directive \u2014 decomposing into goals (brownfield replan)",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "regression_pending",
+          "phase": "regression",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Edit since last sweep \u2014 running cross-goal regression suite",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "requires_planning",
+          "phase": "plan",
+          "goal_type": "",
+          "flag": "",
+          "observation": "",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "structural",
+          "goal_type": "structural",
+          "flag": "",
+          "observation": "Structural phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 10
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "environment",
+          "goal_type": "",
+          "flag": "environment_verified",
+          "observation": "All structural goals complete \u2014 environment needs verification",
+          "attr": "architecture",
+          "rank": 20
+        },
+        {
+          "kind": "warnings_pending",
+          "phase": "warning",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
+          "attr": "architecture",
+          "rank": 25
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "functional",
+          "goal_type": "functional",
+          "flag": "",
+          "observation": "Functional phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 30
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "test_suite",
+          "goal_type": "",
+          "flag": "tests_verified",
+          "observation": "Functional complete \u2014 running the repo's test suite",
+          "attr": "architecture",
+          "rank": 40
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "quality_fix",
+          "goal_type": "quality",
+          "flag": "",
+          "observation": "Quality-fix phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "quality",
+          "goal_type": "",
+          "flag": "quality_verified",
+          "observation": "All goals complete \u2014 ready for quality gate",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "polish_pending",
+          "phase": "polish",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Quality verified \u2014 handing the build to a consumer",
+          "attr": "architecture",
+          "rank": 60
+        },
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "All goals complete and polish entries spent",
+          "attr": "architecture",
+          "rank": 60
+        }
+      ]
+    },
+    "contract_swarm": {
+      "name": "contract_swarm",
+      "entry_flow": "mission_control_swarm",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "attr_truthy",
+          "phase": "replan",
+          "goal_type": "",
+          "flag": "pending_directive",
+          "observation": "Pending directive \u2014 decomposing into goals (brownfield replan)",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "regression_pending",
+          "phase": "regression",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Edit since last sweep \u2014 running cross-goal regression suite",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "requires_planning",
+          "phase": "plan",
+          "goal_type": "",
+          "flag": "",
+          "observation": "",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "structural",
+          "goal_type": "structural",
+          "flag": "",
+          "observation": "Structural phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 10
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "environment",
+          "goal_type": "",
+          "flag": "environment_verified",
+          "observation": "All structural goals complete \u2014 environment needs verification",
+          "attr": "architecture",
+          "rank": 20
+        },
+        {
+          "kind": "warnings_pending",
+          "phase": "warning",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
+          "attr": "architecture",
+          "rank": 25
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "functional",
+          "goal_type": "functional",
+          "flag": "",
+          "observation": "Functional phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 30
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "test_suite",
+          "goal_type": "",
+          "flag": "tests_verified",
+          "observation": "Functional complete \u2014 running the repo's test suite",
+          "attr": "architecture",
+          "rank": 40
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "quality_fix",
+          "goal_type": "quality",
+          "flag": "",
+          "observation": "Quality-fix phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "quality",
+          "goal_type": "",
+          "flag": "quality_verified",
+          "observation": "All goals complete \u2014 ready for quality gate",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "polish_pending",
+          "phase": "polish",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Quality verified \u2014 handing the build to a consumer",
+          "attr": "architecture",
+          "rank": 60
+        },
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "All goals complete and polish entries spent",
+          "attr": "architecture",
+          "rank": 60
+        }
+      ]
+    },
+    "batch_contracted": {
+      "name": "batch_contracted",
+      "entry_flow": "mission_control_contracted",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "attr_truthy",
+          "phase": "replan",
+          "goal_type": "",
+          "flag": "pending_directive",
+          "observation": "Pending directive \u2014 decomposing into goals (brownfield replan)",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "regression_pending",
+          "phase": "regression",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Edit since last sweep \u2014 running cross-goal regression suite",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "requires_planning",
+          "phase": "plan",
+          "goal_type": "",
+          "flag": "",
+          "observation": "",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "structural",
+          "goal_type": "structural",
+          "flag": "",
+          "observation": "Structural phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 10
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "environment",
+          "goal_type": "",
+          "flag": "environment_verified",
+          "observation": "All structural goals complete \u2014 environment needs verification",
+          "attr": "architecture",
+          "rank": 20
+        },
+        {
+          "kind": "warnings_pending",
+          "phase": "warning",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
+          "attr": "architecture",
+          "rank": 25
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "functional",
+          "goal_type": "functional",
+          "flag": "",
+          "observation": "Functional phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 30
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "test_suite",
+          "goal_type": "",
+          "flag": "tests_verified",
+          "observation": "Functional complete \u2014 running the repo's test suite",
+          "attr": "architecture",
+          "rank": 40
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "quality_fix",
+          "goal_type": "quality",
+          "flag": "",
+          "observation": "Quality-fix phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "quality",
+          "goal_type": "",
+          "flag": "quality_verified",
+          "observation": "All goals complete \u2014 ready for quality gate",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "polish_pending",
+          "phase": "polish",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Quality verified \u2014 handing the build to a consumer",
+          "attr": "architecture",
+          "rank": 60
+        },
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "All goals complete and polish entries spent",
+          "attr": "architecture",
+          "rank": 60
+        }
+      ]
+    },
+    "integrated": {
+      "name": "integrated",
+      "entry_flow": "mission_control_integrated",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "attr_truthy",
+          "phase": "replan",
+          "goal_type": "",
+          "flag": "pending_directive",
+          "observation": "Pending directive \u2014 decomposing into goals (brownfield replan)",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "regression_pending",
+          "phase": "regression",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Edit since last sweep \u2014 running cross-goal regression suite",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "requires_planning",
+          "phase": "plan",
+          "goal_type": "",
+          "flag": "",
+          "observation": "",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "structural",
+          "goal_type": "structural",
+          "flag": "",
+          "observation": "Structural phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 10
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "environment",
+          "goal_type": "",
+          "flag": "environment_verified",
+          "observation": "All structural goals complete \u2014 environment needs verification",
+          "attr": "architecture",
+          "rank": 20
+        },
+        {
+          "kind": "warnings_pending",
+          "phase": "warning",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
+          "attr": "architecture",
+          "rank": 25
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "functional",
+          "goal_type": "functional",
+          "flag": "",
+          "observation": "Functional phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 30
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "test_suite",
+          "goal_type": "",
+          "flag": "tests_verified",
+          "observation": "Functional complete \u2014 running the repo's test suite",
+          "attr": "architecture",
+          "rank": 40
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "quality_fix",
+          "goal_type": "quality",
+          "flag": "",
+          "observation": "Quality-fix phase: {incomplete}/{total} incomplete",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "flag_unset",
+          "phase": "quality",
+          "goal_type": "",
+          "flag": "quality_verified",
+          "observation": "All goals complete \u2014 ready for quality gate",
+          "attr": "architecture",
+          "rank": 50
+        },
+        {
+          "kind": "polish_pending",
+          "phase": "polish",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Quality verified \u2014 handing the build to a consumer",
+          "attr": "architecture",
+          "rank": 60
+        },
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "All goals complete and polish entries spent",
+          "attr": "architecture",
+          "rank": 60
+        }
+      ]
+    },
+    "curator": {
+      "name": "curator",
+      "entry_flow": "curate_control",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "fig_review",
+          "goal_type": "fig_review",
+          "flag": "",
+          "observation": "Figure-review phase: {incomplete}/{total} corpus goal(s) incomplete",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "curate",
+          "goal_type": "curate",
+          "flag": "",
+          "observation": "Curation phase: {incomplete}/{total} corpus goal(s) incomplete",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "terminal",
+          "phase": "curate_gate",
+          "goal_type": "",
+          "flag": "",
+          "observation": "All curation goals complete \u2014 ready for curation gate",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    },
+    "extractor": {
+      "name": "extractor",
+      "entry_flow": "extract_control",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "pdf_extract",
+          "goal_type": "pdf_extract",
+          "flag": "",
+          "observation": "Extraction phase: {incomplete}/{total} corpus goal(s) incomplete",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "terminal",
+          "phase": "extract_gate",
+          "goal_type": "",
+          "flag": "",
+          "observation": "All extraction goals complete \u2014 ready for extraction gate",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    },
+    "ops": {
+      "name": "ops",
+      "entry_flow": "ops_control",
+      "pooled": false,
+      "routable": true,
+      "phases": [
+        {
+          "kind": "goal_type_incomplete",
+          "phase": "task_exec",
+          "goal_type": "task_exec",
+          "flag": "",
+          "observation": "Task in progress: {incomplete}/{total} task goal(s) incomplete",
+          "attr": "architecture",
+          "rank": 0
+        },
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Task complete",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    },
+    "scraper_v3": {
+      "name": "scraper_v3",
+      "entry_flow": "research_control_v3",
+      "pooled": true,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "requires_planning",
+          "phase": "plan",
+          "goal_type": "",
+          "flag": "",
+          "observation": "",
+          "attr": "research_plan",
+          "rank": 0
+        },
+        {
+          "kind": "terminal",
+          "phase": "supervise",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Planned -- intake runs as lanes under supervision",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    },
+    "synth": {
+      "name": "synth",
+      "entry_flow": "synth_control",
+      "pooled": false,
+      "routable": false,
+      "phases": [
+        {
+          "kind": "terminal",
+          "phase": "complete",
+          "goal_type": "",
+          "flag": "",
+          "observation": "Template bank",
+          "attr": "architecture",
+          "rank": 0
+        }
+      ]
+    }
+  },
+  "phase_ladder": {
+    "structural": 10,
+    "environment": 20,
+    "warning": 25,
+    "functional": 30,
+    "test_suite": 40,
+    "quality": 50,
+    "polish": 60
+  },
+  "retired_flow_sets": {
+    "scraper": {
+      "on": "2026-12-11",
+      "successor": "scraper_v3"
+    },
+    "scraper_v2": {
+      "on": "2026-12-11",
+      "successor": "scraper_v3"
+    }
+  },
   "research": {
     "flow": "research",
     "version": 2,
     "description": "Search for information and summarize into dense, actionable text.\nThe caller provides a specific research_query. This flow plans\nsearch queries, executes them, and returns a summary.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "summary": {
@@ -3103,6 +3763,8 @@
     "flow": "add_symbol",
     "version": 1,
     "description": "AST-aware insertion of a new symbol into an existing file.\nInfers placement from the symbol's qualified name (method\ngoes into parent class; top-level function goes end of file).\nProduces a single-symbol-shaped inference call \u2014 never a full\nfile rewrite.",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "files_changed": {
@@ -3333,6 +3995,8 @@
     "flow": "build_structure",
     "version": 1,
     "description": "One-shot batch creation of all architecture files. Generates the\nwhole project in shared context, slices per-file, gates each file\ndeterministically, completes passing structural goals, and chains\ninto project_ops on success (declare artifacts + verify env while\nthe files are freshly written); failure returns to mission_control.",
+    "role": "build",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -3725,6 +4389,8 @@
     "flow": "build_structure_session",
     "version": 1,
     "description": "Session structural creation. Opens one inference session seeded with\nthe architecture blueprint, writes each declared file in its own turn\nin creation order, checks every file against the contracts and against\nwhat the earlier files declared, repairs in-session on a violation,\nand chains into project_ops on success.",
+    "role": "build",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -4226,6 +4892,8 @@
     "flow": "create",
     "version": 2,
     "description": "Create a new source file. Uses file_context projection for\narchitecture-guided dependency content, generates content via\ninference, writes to disk. Called by file_ops when the target\nfile does not exist.",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "files_changed": {
@@ -4611,6 +5279,8 @@
     "flow": "data_patch",
     "version": 1,
     "description": "Surgical path-scoped edit of a data file via data_ops. Translates\nthe prose change_spec into structured operations (set/add/remove/move at\nRFC-6901 pointers), dry-runs them, and writes the result \u2014 preserving\ncomments and key order. Falls back to full rewrite on any miss.",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "files_changed": {
@@ -4700,6 +5370,7 @@
         "publishes": [
           "data_patched_text",
           "data_ops_summary",
+          "data_ops_authored",
           "data_edit_summary"
         ],
         "terminal": false
@@ -4712,7 +5383,8 @@
             "data_patched_text"
           ],
           "optional": [
-            "data_ops_summary"
+            "data_ops_summary",
+            "data_ops_authored"
           ]
         },
         "params": {
@@ -4788,6 +5460,7 @@
     "flow": "design_and_plan",
     "version": 5,
     "description": "Design or reconcile project architecture, then derive project goals.\nGoals are the plan \u2014 no separate task list. Auto-detects whether\nfull architecture design is needed (no architecture), reconciliation\nis needed (drift detected), or goals can be derived directly.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
       "architecture_updated": {
@@ -5099,7 +5772,6 @@
             "mission_objective",
             "repo_map_formatted",
             "project_file_list",
-            "existing_architecture",
             "design_gate_feedback",
             "research_summary"
           ],
@@ -5173,9 +5845,9 @@
             "mission_objective",
             "repo_map_formatted",
             "project_file_list",
-            "existing_architecture",
             "design_gate_feedback",
-            "research_summary"
+            "research_summary",
+            "existing_architecture"
           ],
           "input_keys": []
         },
@@ -5548,6 +6220,8 @@
     "flow": "diagnose_issue",
     "version": 13,
     "description": "Trace-and-conclude investigation. Opens a memoryful session,\nseeds it with goal + test result + transcript + project + prior\nattempts, then loops on a single compound menu (trace a symbol,\nor conclude). Each trace injects cross-file evidence into the\nsession's KV cache. Model decides when it has enough signal to\nconclude; otherwise the flow auto-concludes after 8 turns.",
+    "role": "diagnose",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "root_cause": {
@@ -6413,6 +7087,8 @@
     "flow": "file_ops",
     "version": 3,
     "description": "File operations lifecycle. Routes to create/patch/rewrite,\nvalidates output, self-corrects on failure, reports to\nmission_control via structured returns.",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "target_file": {
@@ -7735,6 +8411,7 @@
     "flow": "ingest_workspace",
     "version": 1,
     "description": "Adopt an existing (non-Ouroboros) workspace: scan the code, build a\ndependency map, extract the existing architecture into\nmission.architecture, then hand off to mission_control so the\npending directive can be repaired against the real files. No\ngreenfield design, no build-everything goal derivation.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
       "architecture_ingested": {
@@ -8091,6 +8768,8 @@
     "flow": "interact",
     "version": 4,
     "description": "Route product interaction to the appropriate sub-flow.\nDeterministic goals use run_commands + exit code evaluation (zero inference).\nExploratory goals use persona-driven run_session + inference evaluation.",
+    "role": "play_test",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "terminal_output": {
@@ -9452,6 +10131,7 @@
     "flow": "mission_control",
     "version": 9,
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -10905,6 +11585,8 @@
     "flow": "patch",
     "version": 3,
     "description": "Surgical AST-aware editing of the diagnose-named symbol plus\nrelated symbols, spanning files when related_symbols are\nfile-qualified. Generates single-symbol bodies; the splicer\nplaces each at AST-computed line offsets; each file is written\nonce as its queue drains. Relies on diagnose naming the exact\ntarget_symbol and file_ops routing guaranteeing AST presence.",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "files_changed": {
@@ -11453,6 +12135,8 @@
     "flow": "patch_module",
     "version": 1,
     "description": "Module-frame editor: the model edits a file's non-symbol frame\n(imports, docstring, top-level, __main__) while function/class\nbodies are preserved and spliced back deterministically. Fired for\nimport-class fixes the symbol patch can't express. Any splice\nmismatch \u2192 full_rewrite_requested (file_ops falls back to rewrite).",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "files_changed": {
@@ -11557,7 +12241,8 @@
           "optional": [
             "target_file_path",
             "model_frame",
-            "preserved_bodies"
+            "preserved_bodies",
+            "frame_text"
           ]
         },
         "params": {},
@@ -11631,6 +12316,7 @@
     "flow": "polish_gate",
     "version": 1,
     "description": "A consumer uses the finished product and says what it was like.\nProduces goals, not a verdict \u2014 there is no pass/fail here, only\nwhat a user wanted that they did not get.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
       "terminal_output": {
@@ -12084,7 +12770,7 @@
             }
           },
           {
-            "formatter": "format_verified_behaviours",
+            "formatter": "format_polish_verified_behaviors",
             "output_key": "verified_behaviours",
             "params": {
               "source": {
@@ -12180,6 +12866,7 @@
     "flow": "prepare_context",
     "version": 4,
     "description": "Lightweight project scan. Walks the workspace to build a file\nmanifest and AST-based dependency map. Zero inference calls.\nFile content loading is handled by projection materializers\nwith architecture-guided selection.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "project_manifest": {
@@ -12329,6 +13016,8 @@
     "flow": "project_ops",
     "version": 4,
     "description": "Initialize project tooling and structure. Creates config files,\ndirectories, installs dependencies, and detects validation tooling.",
+    "role": "environment",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -12362,10 +13051,10 @@
       "required": [
         "mission_id",
         "goal_id",
-        "flow_directive"
+        "flow_directive",
+        "working_directory"
       ],
       "optional": [
-        "working_directory",
         "project_setup_context",
         "setup_focus"
       ]
@@ -13023,6 +13712,7 @@
     "flow": "quality_gate",
     "version": 7,
     "description": "Project-wide quality validation. Four-phase gate:\n1. Deterministic checks \u2014 file scan, cross-file consistency, lint\n2. Behavioral validation \u2014 run_commands (fast-fail), then\n   run_session (UX verification, completion mode only)\n3. Summary \u2014 LLM reviews all results and emits findings\n4. Verification \u2014 findings with repros are probed against the\n   live program; the verdict is derived from surviving claims",
+    "max_steps": 1000,
     "context_tier": "mission_objective",
     "returns": {
       "verdict": {
@@ -13916,7 +14606,7 @@
             }
           },
           {
-            "formatter": "format_verified_behaviors",
+            "formatter": "format_quality_verified_behaviors",
             "output_key": "verified_behaviors_block",
             "params": {
               "source": {
@@ -14369,6 +15059,7 @@
     "flow": "replan",
     "version": 1,
     "description": "Decompose a pending directive into additions to the existing codebase.\nAppend-only goal derivation against the current architecture \u2014 new files\nbecome structural goals, everything else becomes functional capability\ngoals to build. No greenfield re-design.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
       "goals_derived": {
@@ -14793,6 +15484,8 @@
     "flow": "rewrite",
     "version": 2,
     "description": "Replace an existing file's entire content via inference.\nUses file_context projection for target content and dependency\ncontext. Generates a complete replacement and writes to disk.",
+    "role": "edit",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "files_changed": {
@@ -15275,6 +15968,7 @@
     "flow": "set_env",
     "version": 2,
     "description": "Detect project validation tooling. Scans the project, makes one\ninference call to determine language-appropriate syntax, lint,\nand format commands, and persists to .agent/env.json.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "env_detected": {
@@ -15458,6 +16152,8 @@
     "flow": "build_contracts",
     "version": 1,
     "description": "Contract-driven parallel structural creation: author per-module\nsymbol contracts, gate-review them, fan out one worker per top-level\nsymbol concurrently, assemble files via sentinel splice, gate the\nresults, and book the batch to mission_control_swarm.",
+    "role": "build",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -16178,6 +16874,8 @@
     "flow": "build_structure_contracted",
     "version": 1,
     "description": "Author per-module contracts (typed stubs + DbC docstrings + doctests +\nentity-id registry), then generate the whole project in ONE completion\nthat implements those contracts \u2014 no worker fan-out. Slices per-file,\ngates each file, completes passing structural goals, returns a batch\nsummary to mission_control_contracted.",
+    "role": "build",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -16818,6 +17516,8 @@
     "flow": "build_structure_integrated",
     "version": 1,
     "description": "Contract-driven parallel structural creation with a single seam-owning\nintegrator: author per-module symbol contracts, gate-review them, fan out\none worker per top-level symbol concurrently, assemble files via sentinel\nsplice, then reconcile the whole assembled package in one integrator\ncompletion, gate the reconciled result, and book the batch.",
+    "role": "build",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "files_changed": {
@@ -17684,6 +18384,8 @@
     "flow": "diagnose_batch",
     "version": 1,
     "description": "Fan out one stateless triage diagnosis per gate-failed goal \u2014\nconfidence-gated; confident triages pre-fill the patch dispatch,\nthe rest fall back to interactive diagnose_issue.",
+    "role": "diagnose",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "directive_report": {
@@ -17821,6 +18523,7 @@
     "flow": "mission_control_contracted",
     "version": 9,
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -19237,6 +19940,7 @@
     "flow": "mission_control_integrated",
     "version": 9,
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -20653,6 +21357,7 @@
     "flow": "mission_control_swarm",
     "version": 9,
     "description": "Deterministic pipeline. Computes the current phase from goal\nstatuses and dispatches the appropriate work without LLM routing.\nPhases: plan \u2192 structural sweep \u2192 environment \u2192 functional sweep \u2192 quality gate.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -22069,6 +22774,7 @@
     "flow": "curate_control",
     "version": 1,
     "description": "Curator pipeline controller. Bootstraps the fig-review and\ncuration goals from the databank, sweeps both worklists, and\ncompletes when the deterministic curation gate passes and the\ncorpus dataset is built.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -22510,6 +23216,7 @@
     "flow": "curate_gate",
     "version": 1,
     "description": "Deterministic curation gate: every extracted paper terminal,\ncorpus.json built. The dataset + key registry are the next\nstage's input contract; zero silent inclusions by construction.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "gate_passed": {
@@ -22615,6 +23322,7 @@
     "flow": "curate_paper",
     "version": 1,
     "description": "Review one extracted paper (accept/deny as a data reference)\nand, if accepted, pack its raw data into the open-key dataset\nbehind deterministic gates. Ingest once, snapshot, branch.",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "directive_report": {
@@ -22776,6 +23484,7 @@
     "flow": "fig_review",
     "version": 1,
     "description": "VLM figure readings (figtext) for a batch of extracted papers\nvia the fig_review sidecar; book results into the databank.",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "directive_report": {
@@ -22883,6 +23592,7 @@
     "flow": "extract_control",
     "version": 1,
     "description": "Extractor pipeline controller. Bootstraps the corpus extraction\ngoal from the databank, sweeps pending OA PDFs through the\nPaddleOCR-VL toolchain in batches, and completes when the\ndeterministic extraction gate passes.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -23256,6 +23966,7 @@
     "flow": "extract_gate",
     "version": 1,
     "description": "Deterministic extraction gate: every OA PDF terminal. The\nper-record extraction_quality distribution is the stage's\nscorecard and the dataset stage's input contract.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "gate_passed": {
@@ -23336,6 +24047,7 @@
     "flow": "extract_pdfs",
     "version": 1,
     "description": "Extract markdown + figures from a batch of OA PDFs via the\nPaddleOCR-VL toolchain; verify against the publisher text layer;\nupdate databank records by quality policy.",
+    "max_steps": 200,
     "context_tier": "flow_directive",
     "returns": {
       "directive_report": {
@@ -23443,6 +24155,7 @@
     "flow": "ops_control",
     "version": 1,
     "description": "Ops pipeline controller. Derives one task goal from the objective,\nthen drives run_session work cycles (which derive the grounded\ndefinition-of-done) and judges completion against the done-checks\nuntil the task is complete.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -23717,6 +24430,7 @@
     "flow": "ops_task",
     "version": 1,
     "description": "One ops work cycle: accomplish-charter \u2192 run_session \u2192 completion\nchecks \u2192 judge \u2192 complete or loop-with-feedback.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "task_done": {
@@ -25014,6 +25728,17 @@
     "flow": "biblio_drain",
     "version": 1,
     "description": "Mine reference DOIs from curator-accepted papers' markdown, then\npromote repeatedly-cited unheld works into candidates. Bounded,\nprovenance-stamped, capped pending the stop-criteria discussion.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "biblio",
+      "pool": "network",
+      "local_backoff_s": 600,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": true
+    },
     "context_tier": "session_task",
     "returns": {
       "biblio_summary": {
@@ -25106,6 +25831,17 @@
     "flow": "catalog_drain",
     "version": 1,
     "description": "Acquire and catalog one batch from the candidate worklist: OA\nresolution, PDF download, references, aspect tagging.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "catalog",
+      "pool": "network",
+      "local_backoff_s": 120,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": true
+    },
     "context_tier": "session_task",
     "returns": {
       "catalog_summary": {
@@ -25379,6 +26115,17 @@
     "flow": "curate_drain",
     "version": 1,
     "description": "Review + pack one seat-sized extracted paper through the curator\ngates on an idle batched text seat. Runs as a worker-pool lane;\nmission-clean; returns an attempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "curate",
+      "pool": "text",
+      "local_backoff_s": 30,
+      "remote_backoff_s": 30,
+      "est_kv": 18000,
+      "seats": 1,
+      "dynamic_kv": true,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "curate_drain_summary": {
@@ -25443,6 +26190,17 @@
     "flow": "discover_drain",
     "version": 1,
     "description": "One discovery round for the charter the milestones most need,\nmerged into the databank and booked in the discovery state.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "discover",
+      "pool": "network",
+      "local_backoff_s": 300,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": true
+    },
     "context_tier": "session_task",
     "returns": {
       "discover_summary": {
@@ -25620,6 +26378,7 @@
     "flow": "discover_round",
     "version": 1,
     "description": "One scholarly discovery round for one aspect: refine queries,\nsearch, snowball, merge candidates into the databank.",
+    "max_steps": 200,
     "context_tier": "session_task",
     "returns": {
       "discovery_stats": {
@@ -25880,6 +26639,17 @@
     "flow": "figtext_drain",
     "version": 1,
     "description": "Describe a bounded, claimed slice of undescribed figures through\nthe fig_review pipeline on muse's vision contexts. Runs as a\nworker-pool lane; mission-clean; returns an attempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "figtext",
+      "pool": "vision",
+      "local_backoff_s": 20,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "figtext_summary": {
@@ -25944,6 +26714,17 @@
     "flow": "oa_recover_drain",
     "version": 1,
     "description": "Walk a bounded slice of oa_unresolved papers through Wayback,\ncitation_pdf_url, and CORE-by-DOI recovery routes, plus a few stale\nacquisition retries and monthly re-checks of earlier misses. A\nsuccess flips the record to oa_pdf so the OCR lane picks it up.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "recover",
+      "pool": "network",
+      "local_backoff_s": 300,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": true
+    },
     "context_tier": "session_task",
     "returns": {
       "recover_summary": {
@@ -26008,6 +26789,17 @@
     "flow": "ocr_drain",
     "version": 1,
     "description": "Drain a bounded, claimed slice of the OCR backlog through the\nresident paddle model. Runs as a worker-pool lane;\nmission-clean; returns an attempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "ocr",
+      "pool": "ocr",
+      "local_backoff_s": 20,
+      "remote_backoff_s": 20,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "ocr_summary": {
@@ -26072,6 +26864,17 @@
     "flow": "ocr_loop_drain",
     "version": 1,
     "description": "Repair the next document held for collapsed OCR loops: a backup read\nof each marked page, a splice at the marker, a judgement of the splice\nagainst the page image. Returns an attempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "ocr_loops",
+      "pool": "network",
+      "local_backoff_s": 120,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "ocr_loop_summary": {
@@ -26136,6 +26939,17 @@
     "flow": "oversize_cut_drain",
     "version": 1,
     "description": "Plan and apply a chapter cut for the smallest undecided document whose\ncurator floor exceeds the local seat: one escalated call for the unit\nplan, the shared apply for the cut. Returns an attempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "oversize",
+      "pool": "network",
+      "local_backoff_s": 600,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "oversize_cut_summary": {
@@ -26200,6 +27014,7 @@
     "flow": "plan_research",
     "version": 1,
     "description": "Decompose the mission's research abstract into aspects with seed\nqueries and coverage targets (mission.research_plan), then derive\nper-aspect discovery goals plus one corpus catalog goal.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
       "plan_parsed": {
@@ -26397,6 +27212,17 @@
     "flow": "repack_drain",
     "version": 1,
     "description": "Pack one accepted paper that still owes a pack, on the lane's remote\nengine; book only a pack that passed the gates, leave every failure\nfor the muse lanes. With none owed, re-pack one booked partial pack's\nmissed windows and merge the passes. Mission-clean; returns an\nattempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "repack",
+      "pool": "text",
+      "local_backoff_s": 30,
+      "remote_backoff_s": 60,
+      "est_kv": 25000,
+      "seats": 1,
+      "dynamic_kv": true,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "repack_drain_summary": {
@@ -26461,6 +27287,7 @@
     "flow": "research_control_v3",
     "version": 1,
     "description": "Flat scraper controller: supervises milestones and the intake lanes\nevery cycle; completes through the research gate once every corpus\nmilestone is met and nothing is owed downstream.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {
@@ -26829,6 +27656,7 @@
     "flow": "research_gate",
     "version": 1,
     "description": "Research completion gate: aspect coverage (exact+close tags vs\ntargets), corpus cross-link finalization, and tag-grounding\nprobes. Verdict derived from probed facts.",
+    "max_steps": 200,
     "context_tier": "mission_objective",
     "returns": {
       "verdict": {
@@ -27107,6 +27935,17 @@
     "flow": "table_triage_drain",
     "version": 1,
     "description": "Read a bounded slice of one accepted paper's OCR'd tables against\ntheir pages on muse's vision path, keep the corrections the gate\naccepts in the paper's sidecar, and release the paper's pack when\nevery table has an outcome. Mission-clean; returns an attempt summary.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "table_triage",
+      "pool": "vision",
+      "local_backoff_s": 20,
+      "remote_backoff_s": 60,
+      "est_kv": 0,
+      "seats": 0,
+      "dynamic_kv": false,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "table_triage_summary": {
@@ -27171,6 +28010,17 @@
     "flow": "translate_drain",
     "version": 1,
     "description": "Translate one claimed extract_lingual paper to English on muse\ntext seats, verify with the deterministic gate, and book it back\nas extracted (md_en_path) or translate_failed with reasons.",
+    "max_steps": 200,
+    "lane": {
+      "drain": "translate",
+      "pool": "text",
+      "local_backoff_s": 20,
+      "remote_backoff_s": 60,
+      "est_kv": 12000,
+      "seats": 1,
+      "dynamic_kv": false,
+      "intake": false
+    },
     "context_tier": "session_task",
     "returns": {
       "translate_summary": {
@@ -27235,6 +28085,7 @@
     "flow": "synth_control",
     "version": 1,
     "description": "Round-driven controller for the synthetic-corpus template bank.\nEach round asks the text model(s) for placeholder templates in the\ncells with the largest deficits, gates them deterministically, and\nappends the survivors to the bank; loops until the bank is complete.",
+    "max_steps": 200,
     "context_tier": "project_goal",
     "returns": {
       "final_status": {

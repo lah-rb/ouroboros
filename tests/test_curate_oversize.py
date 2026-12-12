@@ -17,6 +17,7 @@ import json
 
 import pytest
 
+from agent.effects.protocol import FailureKind, InferenceResult, Oversize
 from agent.actions.curation_actions import (
     _CURATE_CHARS_PER_TOKEN,
     _CURATE_CLAIMS,
@@ -149,16 +150,27 @@ async def test_parked_paper_is_not_reselected():
 # ── Drain-time backstop: the engine's own refusal ────────────────────
 
 
+def _oversize(message: str, scope: str, prompt: int, limit: int) -> InferenceResult:
+    """LLMVP's OVERSIZE refusal as the effects layer returns it."""
+    return InferenceResult(
+        text="",
+        tokens_generated=0,
+        finished=False,
+        error=f"GraphQL errors: {message}",
+        failure=FailureKind.OVERSIZE,
+        oversize=Oversize(scope=scope, prompt_tokens=prompt, limit=limit),
+    )
+
+
 class _OverSeatEffects(MockEffects):
     async def run_inference(self, *a, **k):  # noqa: D102
-        class _R:
-            error = (
-                "GraphQL errors: Combined prompt length (70868) exceeds "
-                "the model's per-stream context limit of 65536 tokens."
-            )
-            text = ""
-
-        return _R()
+        return _oversize(
+            "Combined prompt length (70868) exceeds the model's per-stream "
+            "context limit of 65536 tokens.",
+            "stream",
+            70868,
+            65536,
+        )
 
 
 class _NoRoomEffects(MockEffects):
@@ -167,14 +179,13 @@ class _NoRoomEffects(MockEffects):
     2026-09-12/13 because only the older spelling parked."""
 
     async def run_inference(self, *a, **k):  # noqa: D102
-        class _R:
-            error = (
-                "GraphQL errors: No room to generate: prompt occupies 130933 of "
-                "131072 tokens, leaving 75 after slack — below the 128-token floor."
-            )
-            text = ""
-
-        return _R()
+        return _oversize(
+            "No room to generate: prompt occupies 130933 of 131072 tokens, "
+            "leaving 75 after slack — below the 128-token floor.",
+            "room",
+            130933,
+            131072,
+        )
 
 
 @pytest.mark.asyncio
@@ -209,11 +220,13 @@ async def test_drain_books_engine_over_seat_refusal():
 
 class _TransientDownEffects(MockEffects):
     async def run_inference(self, *a, **k):  # noqa: D102
-        class _R:
-            error = "connection reset by peer"
-            text = ""
-
-        return _R()
+        return InferenceResult(
+            text="",
+            tokens_generated=0,
+            finished=False,
+            error="Transport error (ReadError): connection reset by peer",
+            failure=FailureKind.TRANSPORT,
+        )
 
 
 @pytest.mark.asyncio
@@ -369,19 +382,21 @@ async def test_pack_only_work_is_selected_before_ordinary_reviews():
     _CURATE_CLAIMS.clear()
 
 
-def test_oversize_fault_markers_cover_every_engine_refusal_spelling():
-    from agent.actions.curation_actions import _is_oversize_fault
+def test_only_an_oversize_refusal_is_an_oversize_fault():
+    from agent.actions.curation_actions import _CurateTransportFault, _is_oversize_fault
 
-    for text in (
-        "Combined prompt length (70868) exceeds the model's per-stream context limit",
-        "No room to generate: prompt occupies 130933 of 131072 tokens",
-        "Request cannot fit the KV pool: prompt 126461 tokens + a minimum 512-token generation",
-    ):
-        assert _is_oversize_fault("GraphQL errors: " + text), text
-    assert not _is_oversize_fault(
-        "long-cycle: long-cycle repetition: 23/8161 distinct 32B n-grams"
-    )
-    assert not _is_oversize_fault("connection reset by peer")
+    def fault(result):
+        return _CurateTransportFault(str(result.error), result)
+
+    assert _is_oversize_fault(fault(_oversize("refused", "stream", 70868, 65536)))
+    for failure in (FailureKind.DEGENERATE, FailureKind.TRANSPORT, FailureKind.OTHER):
+        result = InferenceResult(
+            text="",
+            tokens_generated=0,
+            error="GraphQL errors: Combined prompt length (70868) exceeds",
+            failure=failure,
+        )
+        assert not _is_oversize_fault(fault(result)), failure
 
 
 def test_greek_is_sized_like_the_engine_counts_it():

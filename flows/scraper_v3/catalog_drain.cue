@@ -19,6 +19,13 @@ catalog_drain: #FlowDefinition & {
 		resolution, PDF download, references, aspect tagging.
 		"""
 
+	lane: {
+		drain:           "catalog"
+		pool:            "network"
+		local_backoff_s: 120
+		intake:          true
+	}
+
 	context_tier: "session_task"
 	returns: {
 		catalog_summary: {type: "dict", from: "context.catalog_summary", optional: true}

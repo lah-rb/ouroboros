@@ -30,6 +30,7 @@ from agent.actions.pack_windows import is_bibliography
 from agent.databank import read_databank
 from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import FailureKind, InferenceResult
 from agent.models import FlowMeta, StepInput
 
 REFS = (
@@ -182,9 +183,11 @@ class _Engine:
     async def run_inference(self, prompt, config=None, **kw):
         self.calls += 1
         if self.calls <= self.aborts:
-            return SimpleNamespace(
-                error="GraphQL errors: long-cycle: long-cycle repetition: 16/8161",
+            return InferenceResult(
                 text="",
+                tokens_generated=0,
+                error="GraphQL errors: long-cycle: long-cycle repetition: 16/8161",
+                failure=FailureKind.DEGENERATE,
             )
         return SimpleNamespace(error=None, text='{"laser_nm": 532}')
 

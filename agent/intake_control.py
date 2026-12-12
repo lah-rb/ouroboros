@@ -39,10 +39,10 @@ from datetime import datetime, timezone
 
 from agent.fsio import atomic_write_json
 from agent.persistence.manager import AGENT_DIR, INTAKE_STATE_FILE
+from agent.scheduler.fleet import INTAKE_LANES
 
 logger = logging.getLogger(__name__)
 
-INTAKE_LANES = ("discover", "catalog", "recover", "biblio")
 HOST = "network"
 STATE_PATH = os.path.join(AGENT_DIR, INTAKE_STATE_FILE)
 DISCOVERY_PATH = ".agent/discovery_state.json"

@@ -9,14 +9,57 @@ and imports it as ``llmvp_wire``.
 ``VISION_MUTATION`` is the agent's own (agent/effects/inference.py VISION_MUTATION): the
 selected fields are what LLMVP's VisionCompletionResponse offers, and ``visionModel`` names
 the model that answered. A caller declares the effort it expects (0-100, the effort line).
+
+A GraphQL error is raised as ``LLMVPError``: the server's message, and the ``code`` (with
+its numbers) LLMVP sends in the error's ``extensions`` (llmvp/core/errors.py). A tool
+decides on the code, never on the message; ``wire_fault`` is the shared test for "the
+wire or the server failed, not the request".
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import time
+import urllib.error
 import urllib.request
+
+#: LLMVP's codes for a refusal that names the server's state, not the request: no free
+#: seat, a fault a retry may cure (an engine stall or rebuild, a model swap), a model it
+#: does not serve now, a session it does not hold. The agent's FailureKind.server_side
+#: (agent/effects/protocol.py) is the same set.
+SERVER_SIDE_CODES = frozenset({"BUSY", "RETRIABLE", "MODEL_NOT_LOADED", "SESSION_GONE"})
+
+
+class LLMVPError(RuntimeError):
+    """A GraphQL error from LLMVP: its message, and ``code`` and ``extensions`` (the
+    numbers beside the code; ``code`` "" when the server sent none)."""
+
+    def __init__(self, message: str, extensions: dict | None = None) -> None:
+        super().__init__(message)
+        self.extensions = dict(extensions) if isinstance(extensions, dict) else {}
+        self.code = str(self.extensions.get("code") or "")
+
+
+def wire_fault(exc: BaseException) -> bool:
+    """The wire or the server failed, not the request: a connection refused, reset, lost
+    or timed out, an HTTP 5xx, or an LLMVP refusal whose code names the server's state.
+    """
+    if isinstance(exc, LLMVPError):
+        return exc.code in SERVER_SIDE_CODES
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500
+    return isinstance(
+        exc,
+        (
+            ConnectionError,
+            TimeoutError,
+            urllib.error.URLError,
+            http.client.HTTPException,
+        ),
+    )
+
 
 VISION_MUTATION = """
 mutation VisionCompletion($request: VisionCompletionRequest!) {
@@ -42,9 +85,8 @@ def post_graphql(
 ) -> dict:
     """One GraphQL POST to the endpoint ``url``; returns the response's `data` object.
 
-    A GraphQL error is raised as a RuntimeError carrying the server's message verbatim:
-    the message IS the verdict ("model 'x' is a local config but is not hot", "unknown
-    model 'y'") and callers branch on it. Transport errors propagate as they are.
+    A GraphQL error is raised as LLMVPError (the first error's message and extensions).
+    Transport errors propagate as they are.
     """
     body: dict = {"query": query}
     if variables is not None:
@@ -59,8 +101,11 @@ def post_graphql(
     errors = out.get("errors") if isinstance(out, dict) else None
     if errors:
         first = errors[0] if isinstance(errors, list) and errors else errors
-        msg = first.get("message") if isinstance(first, dict) else str(first)
-        raise RuntimeError(str(msg or "GraphQL error"))
+        if isinstance(first, dict):
+            raise LLMVPError(
+                str(first.get("message") or "GraphQL error"), first.get("extensions")
+            )
+        raise LLMVPError(str(first or "GraphQL error"))
     return (out.get("data") or {}) if isinstance(out, dict) else {}
 
 

@@ -77,10 +77,14 @@ def _render_legend() -> str:
 
 
 def _render_system_diagrams(ir: BlueprintIR) -> str:
-    from agent.blueprint.mermaid import mission_control_mermaid, system_view_mermaid
+    from agent.blueprint.mermaid import (
+        controller_flow,
+        mission_control_mermaid,
+        system_view_mermaid,
+    )
 
     lines = ["## System Diagrams", ""]
-    lines.append("### mission_control — Agent Orchestration Hub")
+    lines.append(f"### {controller_flow()} — Agent Orchestration Hub")
     lines.append("")
     lines.append("```mermaid")
     lines.append(mission_control_mermaid(ir))
@@ -130,21 +134,22 @@ It operates as a pure GraphQL client — all inference flows through `{DEFAULT_L
 
 
 def _render_mission_lifecycle(ir: BlueprintIR) -> str:
-    mc = ir.flows.get("mission_control")
+    from agent.blueprint.mermaid import controller_flow
+
+    hub = controller_flow()
+    mc = ir.flows.get(hub)
     if not mc:
-        return "## Mission Lifecycle\n\n*mission_control flow not found.*"
+        return f"## Mission Lifecycle\n\n*{hub} flow not found.*"
 
     lines = ["## Mission Lifecycle", ""]
+    lines.append(f"`{hub}` is the hub flow orchestrating the entire agent lifecycle.")
     lines.append(
-        "`mission_control` is the hub flow orchestrating the entire agent lifecycle."
-    )
-    lines.append(
-        "Child task flows tail-call back to `mission_control` on completion, creating a continuous cycle."
+        f"Child task flows tail-call back to `{hub}` on completion, creating a continuous cycle."
     )
     lines.append("")
 
     # Show steps in order
-    lines.append("### mission_control Steps")
+    lines.append(f"### {hub} Steps")
     lines.append("")
     for step_name, step_ir in mc.steps.items():
         sym = STEP_TYPE_SYMBOL.get(step_ir.action_type, SYM_ACTION)
@@ -159,14 +164,12 @@ def _render_mission_lifecycle(ir: BlueprintIR) -> str:
 
     # Show tail-call targets
     lines.append("")
-    lines.append("### Tail-Call Targets (flows that return to mission_control)")
+    lines.append(f"### Tail-Call Targets (flows that return to {hub})")
     lines.append("")
-    incoming = ir.tail_calls_into("mission_control")
+    incoming = ir.tail_calls_into(hub)
     if incoming:
         for edge in incoming:
-            lines.append(
-                f"- `{edge.source}` → `mission_control` (from step `{edge.from_step}`)"
-            )
+            lines.append(f"- `{edge.source}` → `{hub}` (from step `{edge.from_step}`)")
     else:
         lines.append("*No incoming tail-calls found.*")
 

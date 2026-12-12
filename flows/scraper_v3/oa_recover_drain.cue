@@ -31,6 +31,13 @@ oa_recover_drain: #FlowDefinition & _drain_flow & {
 		success flips the record to oa_pdf so the OCR lane picks it up.
 		"""
 
+	lane: {
+		drain:           "recover"
+		pool:            "network"
+		local_backoff_s: 300
+		intake:          true
+	}
+
 	_action:  "recover_oa_locations"
 	_summary: "recover_summary"
 	_what:    "Try archive/aggregator routes for unresolved papers"

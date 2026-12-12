@@ -520,10 +520,9 @@ async def test_supervision_admits_the_gate_only_when_met_and_nothing_is_owed(
 
 def test_scraper_v3_is_a_pooled_flow_set_with_compiled_lane_flows():
     from agent.flow_sets import FLOW_SETS
-    from agent.scheduler.lifecycle import POOLED_FLOW_SETS
 
     spec = FLOW_SETS["scraper_v3"]
-    assert spec.entry_flow == "research_control_v3" and "scraper_v3" in POOLED_FLOW_SETS
+    assert spec.entry_flow == "research_control_v3" and spec.pooled
     assert [p.phase for p in spec.phases] == ["plan", "supervise"]
     flows = json.loads((ROOT / "flows" / "compiled.json").read_text())
     names = set(flows) if isinstance(flows, dict) else {f["flow"] for f in flows}

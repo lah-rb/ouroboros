@@ -28,6 +28,7 @@ package ouroboros
 
 create_content_batch: #FlowDefinition & {
 	flow:    "create_content_batch"
+	role:    "build"
 	version: 1
 	description: """
 		Fan out one stateless completion per missing data-file goal — the

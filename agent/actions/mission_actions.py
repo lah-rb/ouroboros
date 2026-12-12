@@ -15,10 +15,12 @@ from collections import Counter
 from typing import Any
 
 from agent import languages
+from agent.flow_facts import flow_role
 from agent.loader import load_prompt_text
 from agent.models import StepInput, StepOutput
 from agent.goal_factory import functional_goal, quality_goal, structural_goal
 from agent.actions.reporting_actions import (
+    STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
     structural_block_reason,
 )
@@ -908,17 +910,6 @@ async def action_ground_design_gate_verdict(step_input: StepInput) -> StepOutput
         observations=f"design_gate: incoherent (attempt {attempt}) — {reason}",
         context_updates={"mission": mission, "design_gate_feedback": feedback},
     )
-
-
-# B5: Stale flow names the model sometimes produces from memory.
-# Maps old names → current canonical names.
-_FLOW_NAME_REMAP: dict[str, str] = {
-    "file_write": "file_ops",
-    "create_file": "file_ops",
-    "create": "file_ops",
-    "modify_file": "rewrite",
-    "ast_edit_session": "patch",
-}
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -2190,7 +2181,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             block_reason = structural_block_reason(goal, checks_failed)
 
             if (
-                report_flow in ("file_ops", "build_structure")
+                flow_role(report_flow) in STRUCTURAL_WRITER_ROLES
                 and report_status == "success"
                 and block_reason is None
             ):
@@ -2216,7 +2207,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             # diagnose_batch books the same structured diagnosis contract
             # as diagnose_issue (one-shot triage burst) — both map to a
             # file_ops patch here.
-            if last_flow in ("diagnose_issue", "diagnose_batch"):
+            if flow_role(last_flow) == "diagnose":
                 # HONOR recommended_flow=project_ops (2026-08-03, the title-
                 # match root cause). The functional sweep has honored it since
                 # b75; THIS branch forced every diagnosis into a file_ops
@@ -3011,20 +3002,10 @@ async def _sweep_capability_build(goal: Any, last_report: Any) -> StepOutput:
 # (reject the fix, revert the tree, re-diagnose with the failure); a green
 # test is the behavioural check a syntax-and-startup "pass" never was.
 
-# Flows whose writes are "the fix" when the history store's commits are read
+# The fix round is the trailing run of history commits written by flows whose
+# role is "edit" (file_ops and its writers, flows/shared/flow.cue), read
 # backwards from a landed edit. Any other flow's workspace change ends the
 # walk: no revert rather than a wrong one.
-_FIX_FLOWS = frozenset(
-    {
-        "file_ops",
-        "patch",
-        "rewrite",
-        "add_symbol",
-        "create_file",
-        "patch_module",
-        "data_patch",
-    }
-)
 
 
 def _fix_round_parent(commits: list[dict]) -> str:
@@ -3036,7 +3017,7 @@ def _fix_round_parent(commits: list[dict]) -> str:
     for row in reversed(commits or []):
         if not row.get("workspace_changed", True):
             continue
-        if str(row.get("flow", "") or "") not in _FIX_FLOWS:
+        if flow_role(str(row.get("flow", "") or "")) != "edit":
             break
         parent = str(row.get("parent_sha", "") or "")
     return parent
@@ -3490,10 +3471,10 @@ def _prior_diagnosis_context(goal: Any) -> tuple[str, str]:
     saw_diag = False
     for prev_report in reversed(goal.reports[:-1]):
         flow = getattr(prev_report, "flow", "")
-        if flow == "diagnose_issue" and not prior_diag_summary:
+        if flow_role(flow) == "diagnose" and not prior_diag_summary:
             prior_diag_summary = getattr(prev_report, "summary", "")
             saw_diag = True
-        elif saw_diag and flow == "interact":
+        elif saw_diag and flow_role(flow) == "play_test":
             prior_interact_headline = getattr(prev_report, "headline", "")
             break
     return prior_diag_summary, prior_interact_headline
@@ -3634,7 +3615,7 @@ async def _sweep_after_diagnose(
                         (
                             getattr(r, "headline", "") or ""
                             for r in reversed(goal.reports)
-                            if getattr(r, "flow", "") == "interact"
+                            if flow_role(getattr(r, "flow", "")) == "play_test"
                         ),
                         "",
                     ),
@@ -4119,7 +4100,11 @@ async def _sweep_rediagnose_from_play_test(
     at all.
     """
     evidence = next(
-        (r for r in reversed(goal.reports) if getattr(r, "flow", "") == "interact"),
+        (
+            r
+            for r in reversed(goal.reports)
+            if flow_role(getattr(r, "flow", "")) == "play_test"
+        ),
         None,
     )
     out = await _sweep_interact_failure(
@@ -4284,6 +4269,7 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
 
         last_report = goal.reports[-1]
         report_flow = getattr(last_report, "flow", "")
+        report_role = flow_role(report_flow)
         report_status = getattr(last_report, "status", "")
 
         # capability_absent goal, BUILD phase: the explore-interact session
@@ -4294,13 +4280,15 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
         # completes it like any functional goal.
         if (
             getattr(goal, "capability_absent", False)
-            and report_flow == "interact"
-            and not any(getattr(r, "flow", "") == "file_ops" for r in goal.reports)
+            and report_role == "play_test"
+            and not any(
+                flow_role(getattr(r, "flow", "")) == "edit" for r in goal.reports
+            )
         ):
             return await _sweep_capability_build(goal, last_report)
 
         # interact success means goal_met was true (the flow routes on this)
-        if report_flow == "interact" and report_status == "success":
+        if report_role == "play_test" and report_status == "success":
             goal.status = "complete"
             # Bidirectional regression sweep: a genuine full-bar re-cert clears
             # the sweep-provenance marker (MANDATORY — a later harvester/test-gate
@@ -4338,7 +4326,7 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
             continue
 
         # Last report was file_ops — check if it succeeded or failed
-        if report_flow == "file_ops":
+        if report_role == "edit":
             return await _sweep_after_file_ops(
                 goal,
                 mission,
@@ -4351,7 +4339,7 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
             )
 
         # Last report was project_ops — env/dep fix applied, re-test
-        if report_flow == "project_ops":
+        if report_role == "environment":
             return await _sweep_after_project_ops(
                 goal,
                 last_report,
@@ -4362,7 +4350,7 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
             )
 
         # Last report was diagnose_issue — extract fix target and dispatch
-        if report_flow == "diagnose_issue":
+        if report_role == "diagnose":
             return await _sweep_after_diagnose(
                 goal,
                 mission,
@@ -6134,7 +6122,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
         )
 
     last = goal.reports[-1] if goal.reports else None
-    last_flow = _rget(last, "flow", "") if last is not None else ""
+    last_role = flow_role(_rget(last, "flow", "")) if last is not None else ""
 
     # After project_ops. THIS BRANCH USED NOT TO EXIST, and its absence was the
     # live-lock: a project_ops report matched neither case below, fell through
@@ -6151,7 +6139,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
     # legitimately write nothing at all. `files_affected` is the honest signal
     # and it was empty on all six of those successes. An attempt is recorded
     # either way — as file_ops does — and discarded with the goal if the fix held.
-    if last_flow == "project_ops":
+    if last_role == "environment":
         from agent.persistence.models import FailedAttempt
 
         touched = list(_rget(last, "files_affected", []) or [])
@@ -6183,7 +6171,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
 
     # After file_ops: the patch landed -> complete (no interact re-test for a
     # cosmetic/content fix). Re-evaluate via check_phase for the next goal.
-    if last_flow == "file_ops":
+    if last_role == "edit":
         goal.status = "complete"
         if effects:
             await effects.save_mission(mission)
@@ -6193,7 +6181,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
         )
 
     # After diagnose: map to a file_ops fix.
-    if last_flow == "diagnose_issue":
+    if last_role == "diagnose":
         fileops = _fileops_dispatch_from_quality_diagnosis(
             last, goal_id=goal.id, goal_description=goal.description
         )
@@ -6335,17 +6323,8 @@ async def action_record_unresolved_fix_target(step_input: StepInput) -> StepOutp
 # (routed_flow_set / routed_profile); this action writes them onto the mission
 # so the chosen controller derives the right phases, then the handoff tail-calls
 # the set's entry flow. Full-local autonomy: reached when flow_set=="auto";
-# explicit config skips the whole flow. Label sets mirror adapters.tb.task_judge
-# (the router this generalizes) — kept inline to avoid an agent→adapters.tb dep.
-_ROUTABLE_FLOW_SETS = ("ops", "code_core")
-_ROUTABLE_PROFILES = (
-    "service",
-    "data_transform",
-    "invertible",
-    "repair",
-    "answer",
-    "plain",
-)
+# explicit config skips the whole flow. The sets it may pick are the routable
+# ones (flows/<set>/set.cue), the profiles oracle_actions.TASK_PROFILES.
 
 
 async def action_persist_routing(step_input: StepInput) -> StepOutput:
@@ -6362,16 +6341,22 @@ async def action_persist_routing(step_input: StepInput) -> StepOutput:
     Context: mission (required), routed_flow_set / routed_profile (optional).
     Publishes: mission. Result carries flow_set for the handoff resolver.
     """
+    from agent.actions.oracle_actions import ROUTER_DEFAULT, TASK_PROFILES
+    from agent.flow_sets import ROUTABLE_FLOW_SETS
+
     mission = step_input.context.get("mission")
     effects = step_input.effects
     if not mission:
-        return StepOutput(result={"flow_set": "ops"}, observations="No mission")
+        return StepOutput(
+            result={"flow_set": ROUTER_DEFAULT[0]}, observations="No mission"
+        )
 
     picked_fs = str(step_input.context.get("routed_flow_set", "") or "")
     picked_pr = str(step_input.context.get("routed_profile", "") or "")
-    flow_set = picked_fs if picked_fs in _ROUTABLE_FLOW_SETS else "ops"
-    profile = picked_pr if picked_pr in _ROUTABLE_PROFILES else "plain"
-    method = "llm" if picked_fs in _ROUTABLE_FLOW_SETS else "default"
+    routed = picked_fs in ROUTABLE_FLOW_SETS
+    flow_set = picked_fs if routed else ROUTER_DEFAULT[0]
+    profile = picked_pr if picked_pr in TASK_PROFILES else ROUTER_DEFAULT[1]
+    method = "llm" if routed else "default"
 
     # NO deterministic repair floor: flow_set is now decided by conclude_route
     # AFTER the router investigated the workspace (localized single-file →

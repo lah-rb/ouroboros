@@ -264,3 +264,29 @@ def test_the_curate_view_separates_running_seats_from_the_catalog():
     view = F.curate_view(fleet)
     assert view["assigned_curate_seats"] == {"local": 131072}
     assert view["catalog_curate_max"] == 262144 and view["local_seat"] == 131072
+
+
+# ── lane shapes come from the drain flows' CUE ───────────────────────
+
+
+def test_every_drain_is_a_compiled_flow_declaring_its_lane():
+    from agent.loader import load_compiled
+    from agent.paths import flows_dir
+
+    flows = load_compiled(flows_dir())
+    assert len(F.DRAIN_SPECS) == 12
+    for drain, spec in F.DRAIN_SPECS.items():
+        lane = flows[spec.flow].lane
+        assert lane is not None and lane.drain == drain
+        assert spec.local_resource == F.LOCAL_POOL_RESOURCE[lane.pool]
+
+
+def test_the_intake_lanes_are_the_four_that_bring_papers_in():
+    assert set(F.INTAKE_LANES) == {"discover", "catalog", "recover", "biblio"}
+
+
+def test_curate_lane_admits_its_minimum_viable_unit():
+    """The curate_drain flow's est_kv restates the action's two constants."""
+    assert F.DRAIN_SPECS["curate"].est_kv == (
+        F.CURATE_MIN_DOC_TOKENS + F.CURATE_TURN_OVERHEAD_TOKENS
+    )

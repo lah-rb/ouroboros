@@ -17,11 +17,13 @@ Pipeline per invocation:
      set-local symbol fails here (the cross-set guard).
   2. each set vets + exports as shared + the set's file list.
   3. exports merge into one flat flows/compiled.json; shared keys dedupe
-     (deep-equal), differing duplicates are an error.
+     (deep-equal), differing duplicates are an error. ``flow_sets`` merges
+     per set (each directory declares its own sets, flows/<set>/set.cue).
   4. every transition target (resolver and turn) names a step of its flow,
-     and every flow loads into the Pydantic models (agent/models.py) — CUE
-     accepts some shapes the models reject. The deep contract checks live
-     in agent/flow_lint.py.
+     every flow loads into the Pydantic models (agent/models.py) — CUE
+     accepts some shapes the models reject — and every flow set's entry
+     flow is a compiled flow. The deep contract checks live in
+     agent/flow_lint.py.
 """
 
 from __future__ import annotations
@@ -55,13 +57,23 @@ def _find_cue_binary(project_root: str) -> str:
     )
 
 
+# The top-level key whose entries (one per flow set) each set directory
+# declares; it merges per entry rather than as one value.
+FLOW_SETS_KEY = "flow_sets"
+
+
 def structural_errors(merged: dict) -> list[str]:
     """Step 4's findings over the merged export, one line each.
 
-    Every transition target must name a step of its flow, and every flow
-    must load into FlowDefinition.
+    Every transition target must name a step of its flow, every flow must
+    load into FlowDefinition, and every flow set's entry flow must be a
+    compiled flow.
     """
     errors = []
+    for set_name, spec in (merged.get(FLOW_SETS_KEY) or {}).items():
+        entry = spec.get("entry_flow", "")
+        if not is_flow(merged.get(entry)):
+            errors.append(f"  flow set {set_name}: entry_flow '{entry}' is not a flow")
     for name, flow_def in merged.items():
         if not is_flow(flow_def):
             continue
@@ -79,6 +91,25 @@ def structural_errors(merged: dict) -> list[str]:
         except ValidationError as e:
             errors.append(f"  {name}: does not load into FlowDefinition: {e}")
     return errors
+
+
+def _merge_flow_sets(
+    merged: dict, provenance: dict[str, str], sets: dict, source: str
+) -> None:
+    """Merge one export's flow sets into ``merged[FLOW_SETS_KEY]``: a set
+    declared identically twice (the shared ones) dedupes; declared
+    differently, it is an error."""
+    into = merged.setdefault(FLOW_SETS_KEY, {})
+    for name, spec in sets.items():
+        where = f"{FLOW_SETS_KEY}.{name}"
+        if name not in into:
+            into[name] = spec
+            provenance[where] = source
+        elif into[name] != spec:
+            raise FlowCompileError(
+                f"flow set '{name}' differs between '{provenance[where]}' and "
+                f"'{source}' — declare it once."
+            )
 
 
 def compile_flows(
@@ -149,6 +180,9 @@ def compile_flows(
                 f"CUE export for '{set_name}' produced invalid JSON: {e}"
             ) from e
         for key, value in data.items():
+            if key == FLOW_SETS_KEY:
+                _merge_flow_sets(merged, provenance, value, set_name)
+                continue
             if key not in merged:
                 merged[key] = value
                 provenance[key] = set_name

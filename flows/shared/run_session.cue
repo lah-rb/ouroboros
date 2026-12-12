@@ -25,6 +25,12 @@ package ouroboros
 run_session: #FlowDefinition & {
 	flow:    "run_session"
 	version: 3
+	// Its step count scales with how much PRODUCT there is to explore (~2
+	// steps per turn), so the default ceiling capped exploration at ~95
+	// turns; the real guards are the stuck detector, process_exited, the
+	// model closing the session and the mission wall clock. This ceiling is a
+	// runaway backstop only.
+	max_steps: 4000
 	description: """
 		Interactive terminal session driven by an execution persona.
 		The model acts as a user — tries things, observes, adapts.

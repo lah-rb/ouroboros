@@ -20,6 +20,13 @@ discover_drain: #FlowDefinition & {
 		merged into the databank and booked in the discovery state.
 		"""
 
+	lane: {
+		drain:           "discover"
+		pool:            "network"
+		local_backoff_s: 300
+		intake:          true
+	}
+
 	context_tier: "session_task"
 	returns: {
 		discover_summary: {type: "dict", from: "context.discover_summary", optional: true}

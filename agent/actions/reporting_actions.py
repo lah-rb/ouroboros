@@ -16,6 +16,7 @@ import logging
 import os
 from typing import Any
 
+from agent.flow_facts import flow_role
 from agent.models import StepInput, StepOutput
 
 # Non-application files: build/config, tests, dotfiles, and package
@@ -217,14 +218,15 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     acceptance_vetoed = bool(ctx.get("acceptance_vetoed", False))
     verdict_headline = str(ctx.get("headline", "") or "").strip()
     verdict_summary = str(ctx.get("summary", "") or "").strip()
-    has_verdict = flow_name == "interact" and bool(verdict_headline and verdict_summary)
+    play_test = flow_role(flow_name) == "play_test"
+    has_verdict = play_test and bool(verdict_headline and verdict_summary)
     # A LOST verdict: the evaluation turn produced no answer (an over-window
     # prompt, no free seat, a degenerate generation), so parse_evaluation
     # never ran and neither key exists. The session's behaviour was never
     # judged — the report says so, names the cause from the turn's own
     # error, and the sweep retests instead of diagnosing.
     verdict_lost = (
-        flow_name == "interact"
+        play_test
         and status == "failed"
         and not verdict_headline
         and not verdict_summary
@@ -247,7 +249,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             f"The evaluator returned no verdict: {reason}. "
             "The session's behaviour was not judged."
         )
-    elif flow_name == "diagnose_issue" and status == "failed" and bail_reason:
+    elif flow_role(flow_name) == "diagnose" and status == "failed" and bail_reason:
         # A diagnosis that ended on a stated reason (a conclusion the project
         # contradicted twice — §16.6/§20.2) reports that reason verbatim: the
         # next round is seeded from it, and a re-telling is how a refutation
@@ -439,6 +441,11 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
 # ══════════════════════════════════════════════════════════════════════
 
 
+#: Roles (flows/shared/flow.cue) whose success report can complete a
+#: structural goal: the flow wrote the goal's file (an edit, or a batch build).
+STRUCTURAL_WRITER_ROLES = ("edit", "build")
+
+
 def structural_block_reason(goal: Any, checks_failed: list) -> str | None:
     """Why a structural goal must NOT auto-complete yet — or None to complete.
 
@@ -523,7 +530,8 @@ def block_reason_from_checks(
 def _maybe_complete_goal(goal: Any) -> None:
     """Check if a structural goal should be marked complete based on its reports.
 
-    Structural goals complete when file_ops reports success and no blocking
+    Structural goals complete when a flow that writes the goal's file (role
+    edit or build, STRUCTURAL_WRITER_ROLES) reports success and no blocking
     validation check failed (see structural_block_reason: syntax always blocks;
     a never-reviewed import failure blocks for one decision pass).
 
@@ -547,7 +555,7 @@ def _maybe_complete_goal(goal: Any) -> None:
     report_flow = getattr(last_report, "flow", "")
     report_status = getattr(last_report, "status", "")
 
-    if report_flow == "file_ops" and report_status == "success":
+    if flow_role(report_flow) in STRUCTURAL_WRITER_ROLES and report_status == "success":
         checks_failed = getattr(last_report, "checks_failed", [])
         if structural_block_reason(goal, checks_failed) is None:
             goal.status = "complete"
@@ -570,7 +578,7 @@ def _backfill_untracked_file_goals(mission: Any, report: Any) -> int:
     covers gets a generic structural goal, so the standard gates force
     the agent to bring its own creation to standard — or remove it.
 
-    Scoped to file_ops reports: that is the code-authoring flow. Other
+    Scoped to reports of edit-role flows (file_ops): the code authoring. Other
     flows report artifacts that are outputs, not code — downloaded PDFs
     (acquire_catalog), runtime save files (interact) — and must not
     accrete structural goals.
@@ -579,7 +587,7 @@ def _backfill_untracked_file_goals(mission: Any, report: Any) -> int:
     """
     from agent.goal_factory import structural_goal
 
-    if getattr(report, "flow", "") != "file_ops":
+    if flow_role(getattr(report, "flow", "")) != "edit":
         return 0
     files = [str(f).strip() for f in (getattr(report, "files_affected", None) or [])]
     if not files:
@@ -760,7 +768,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
                         mission.regression_dirty = True
                         mission.last_edit_cycle = int(sc.get("cycle", 0) or 0)
                     # ── Goal completion check ──
-                    # Structural goals: complete when file_ops reports success
+                    # Structural goals: complete when an edit or build reports success
                     # and all validation checks pass.
                     # Functional goals: complete when interact reports goal_met.
                     if goal.status == "incomplete":
@@ -783,7 +791,7 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
     # which can recommend another project_ops cycle with better context.
     # Without this, project_ops failure loops forever in the environment phase.
     if report_data and isinstance(report_data, dict):
-        if report_data.get("flow") == "project_ops":
+        if flow_role(report_data.get("flow")) == "environment":
             first_env_flip = hasattr(mission, "environment_verified") and not (
                 mission.environment_verified
             )

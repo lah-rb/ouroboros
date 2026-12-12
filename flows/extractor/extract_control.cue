@@ -12,7 +12,7 @@
 // action is policy/bookkeeping. Deterministic findings stay
 // deterministic end-to-end.
 //
-// Phases (EXTRACTOR_PHASES in agent/flow_sets.py — names must match):
+// Phases (flow set extractor, flows/extractor/set.cue — names must match):
 //   pdf_extract  — batch sweep over pending OA PDFs
 //   extract_gate — every record terminal (extracted | extract_failed)
 
@@ -93,8 +93,8 @@ extract_control: #FlowDefinition & {
 			}
 		}
 
-		// Phase names are the contract with EXTRACTOR_PHASES in
-		// agent/flow_sets.py — they must stay in sync.
+		// Phase names are the contract with the extractor set's phases
+		// (set.cue); lint-flows checks every routed name is declared.
 		check_phase: #StepDefinition & {
 			action:      "check_pipeline_phase"
 			description: "Determine the extractor phase from goal statuses"

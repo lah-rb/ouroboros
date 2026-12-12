@@ -1,0 +1,88 @@
+"""Facts the compiled flows declare, read with the standard library.
+
+flows/compiled.json (the CUE export, agent/flow_compile.py) carries, besides
+each flow's steps, what the rest of the agent needs to know ABOUT a flow: its
+role, its step ceiling, its lane shape when it is a drain; and the flow sets,
+the phase ladder and the retired set names (agent/flow_sets.py). The CUE
+under flows/ is where these are written; this module only reads them.
+
+Standard library + agent.paths only, so agent/flow_sets.py and the scheduler
+can import it without a cycle.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from typing import Any
+
+from agent.paths import compiled_flows_path
+
+#: The default step ceiling (flows/shared/flow.cue #FlowDefinition.max_steps).
+DEFAULT_MAX_STEPS = 200
+
+
+class FlowFactsError(RuntimeError):
+    """flows/compiled.json is missing, unreadable, or lacks a declared fact."""
+
+
+@lru_cache(maxsize=1)
+def compiled() -> dict[str, Any]:
+    """flows/compiled.json as loaded (read once per process)."""
+    path = compiled_flows_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise FlowFactsError(
+            f"{path} is unreadable ({e}) — run 'ouroboros.py cue-compile'"
+        ) from e
+    if not isinstance(data, dict):
+        raise FlowFactsError(f"{path} is not an object of flow name → definition")
+    return data
+
+
+def _flow(name: str) -> dict[str, Any]:
+    value = compiled().get(str(name or ""))
+    return value if isinstance(value, dict) and "flow" in value else {}
+
+
+def flow_role(name: str) -> str:
+    """The role flow ``name`` declares (edit, environment, play_test,
+    diagnose, build), or "" for a flow without one or a name that is not a
+    compiled flow (a report label such as fix_target_resolution, an old
+    history row)."""
+    return str(_flow(name).get("role", "") or "")
+
+
+def flow_max_steps(name: str) -> int:
+    """Flow ``name``'s step ceiling as a sub-flow or parallel branch."""
+    return int(_flow(name).get("max_steps") or DEFAULT_MAX_STEPS)
+
+
+def drain_lanes() -> dict[str, tuple[str, dict[str, Any]]]:
+    """``{drain: (flow name, lane shape)}`` for every flow that declares a
+    lane, in compiled order. Two flows naming one drain is an error."""
+    out: dict[str, tuple[str, dict[str, Any]]] = {}
+    for name, value in compiled().items():
+        lane = value.get("lane") if isinstance(value, dict) else None
+        if not isinstance(lane, dict):
+            continue
+        drain = str(lane["drain"])
+        if drain in out:
+            raise FlowFactsError(
+                f"drain {drain!r} is declared by both {out[drain][0]!r} and {name!r}"
+            )
+        out[drain] = (name, lane)
+    return out
+
+
+def registry(key: str) -> Any:
+    """A top-level non-flow entry of compiled.json (flow_sets, phase_ladder,
+    retired_flow_sets)."""
+    data = compiled()
+    if key not in data:
+        raise FlowFactsError(
+            f"{compiled_flows_path()} has no {key!r} — run 'ouroboros.py cue-compile'"
+        )
+    return data[key]

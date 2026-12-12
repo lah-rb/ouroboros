@@ -198,8 +198,22 @@ design_and_plan: #FlowDefinition & {
 		//
 		// Both design_initial and design_reconcile share most of their
 		// shape. Differences: reconcile has an extra pre_compute formatter
-		// (format_existing_architecture) and routes to a different parser
-		// step on success.
+		// (format_existing_architecture), so only its prompt names
+		// existing_architecture, and it routes to a different parser step on
+		// success.
+
+		let _design_context_keys = [
+			"mission_objective", "repo_map_formatted",
+			"project_file_list",
+			// WAS MISSING — the gate published its verdict and no step
+			// ever consumed it, so every reconcile attempt was blind to
+			// the defect it was meant to fix. See the gate_feedback
+			// section in design_architecture.yaml.
+			"design_gate_feedback",
+			// What domain research found (Phase 1c) — "" when research
+			// was off or empty, and the template section is conditional.
+			"research_summary",
+		]
 
 		let _design_step = {
 			action: "inference"
@@ -213,18 +227,6 @@ design_and_plan: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "design_and_plan/design_architecture"
-				context_keys: [
-					"mission_objective", "repo_map_formatted",
-					"project_file_list", "existing_architecture",
-					// WAS MISSING — the gate published its verdict and no step
-					// ever consumed it, so every reconcile attempt was blind to
-					// the defect it was meant to fix. See the gate_feedback
-					// section in design_architecture.yaml.
-					"design_gate_feedback",
-					// What domain research found (Phase 1c) — "" when research
-					// was off or empty, and the template section is conditional.
-					"research_summary",
-				]
 				input_keys: []
 			}
 			config: temperature: "t*0.2"
@@ -245,6 +247,7 @@ design_and_plan: #FlowDefinition & {
 			// the research sandwich puts the ceiling at plan/verify ends, never in
 			// the loop body; families without xhigh serve HIGH via the server clamp.
 			config: effort: 100
+			prompt_template: context_keys: _design_context_keys
 			pre_compute: _design_base_precompute
 			resolver: {
 				type: "rule"
@@ -278,6 +281,7 @@ design_and_plan: #FlowDefinition & {
 
 		design_reconcile: #StepDefinition & _design_step & {
 			description: "Reconcile architecture with drifted codebase"
+			prompt_template: context_keys: list.Concat([_design_context_keys, ["existing_architecture"]])
 			pre_compute: list.Concat([_design_base_precompute, [
 				{formatter: "format_existing_architecture", output_key: "existing_architecture"
 					params: {source: {$ref: "context.mission.architecture"}}},

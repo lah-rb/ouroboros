@@ -2,9 +2,9 @@
 //
 // One definition, four instances: code_core/mission_control.cue and the
 // three contract_swarm arms (mission_control_swarm, _contracted,
-// _integrated). Every arm uses CODE_CORE_PHASES (agent/flow_sets.py), so the
-// phase strings check_phase routes on and every step that serves a phase
-// are shared here by construction.
+// _integrated). Every arm's set runs _code_pipeline_phases
+// (flows/shared/flow_set.cue), so the phase strings check_phase routes on
+// and every step that serves a phase are shared here by construction.
 //
 // An instance sets:
 //   _self             its flow name (the idle step re-enters it)

@@ -224,6 +224,37 @@ def test_smoke_fails_when_a_flow_fails_validation(tmp_path, monkeypatch):
     assert exc.value.code == 1
 
 
+def test_smoke_fails_a_flow_requiring_an_input_with_no_sample_value():
+    from agent import flow_smoke
+    from agent.models import FlowDefinition
+
+    flow = FlowDefinition.model_validate(
+        _flow({"a": _done()}) | {"input": {"required": ["mission_id", "grommet"]}}
+    )
+    ok, error, _ = asyncio.run(flow_smoke.smoke_test_flow("f", flow, {}, {"f": flow}))
+    assert not ok
+    assert "grommet" in error and "no sample value" in error
+    assert "mission_id" not in error
+
+
+def test_smoke_runs_each_flow_on_exactly_its_required_inputs():
+    from agent import flow_smoke
+
+    flows = load_compiled(REPO_ROOT / "flows")
+    for name, flow in flows.items():
+        inputs, missing = flow_smoke.smoke_inputs(name, flow)
+        assert missing == [], name
+        assert sorted(inputs) == sorted(flow.input.required), name
+
+
+def test_smoke_takes_the_controllers_from_the_flow_sets():
+    from agent import flow_smoke
+    from agent.flow_sets import FLOW_SETS
+
+    assert flow_smoke.controller_flows() == {s.entry_flow for s in FLOW_SETS.values()}
+    assert "mission_control" in flow_smoke.controller_flows()
+
+
 def test_lint_reports_a_nested_shape_the_models_reject():
     turn = _turn("b", "b")
     turn["sections"] = [{"type": "problem", "ref": {"$ref": "context.x", "default": 1}}]
@@ -278,6 +309,20 @@ def test_prompt_context_keys_must_be_delivered(step, flagged):
     flow = _flow({"a": step, "done": _done()})
     results = check_prompt_context_keys_declared({"f": flow})
     assert bool(results) is flagged, results
+    assert all(r.level == "ERROR" for r in results)
+
+
+def test_no_compiled_prompt_names_an_undelivered_context_key():
+    """CTX-004 is an ERROR, so the tree must be clean: design_initial's prompt
+    no longer names existing_architecture, which only design_reconcile's
+    pre_compute produces (the two share _design_step)."""
+    flows = json.loads((REPO_ROOT / "flows" / "compiled.json").read_text())
+    assert check_prompt_context_keys_declared(flows) == []
+    steps = flows["design_and_plan"]["steps"]
+    initial = steps["design_initial"]["prompt_template"]["context_keys"]
+    reconcile = steps["design_reconcile"]["prompt_template"]["context_keys"]
+    assert "existing_architecture" not in initial
+    assert set(reconcile) == set(initial) | {"existing_architecture"}
 
 
 def test_refine_queries_sees_the_query_history():
@@ -414,3 +459,49 @@ def test_a_name_cannot_be_registered_twice():
     registry = build_action_registry()
     with pytest.raises(ValueError, match="already registered"):
         registry.register("noop", action_noop)
+
+
+# ── flow sets: declared in CUE, checked against their controllers ────
+
+
+def _compiled_dict() -> dict:
+    return json.loads((REPO_ROOT / "flows" / "compiled.json").read_text())
+
+
+def test_every_controller_routes_only_on_its_sets_declared_phases():
+    from agent.flow_lint import check_flow_set_phases
+
+    assert check_flow_set_phases(_compiled_dict()) == []
+
+
+def test_lint_flags_a_routed_phase_the_set_no_longer_returns():
+    from agent.flow_lint import check_flow_set_phases
+
+    data = _compiled_dict()
+    data["flow_sets"]["ops"]["phases"][0]["phase"] = "task_run"
+    results = check_flow_set_phases(data)
+    assert [(r.level, r.flow, r.step, r.check) for r in results] == [
+        ("ERROR", "ops_control", "check_phase", "flow_set_phase")
+    ]
+    assert "'task_exec'" in results[0].message
+
+
+def test_compile_refuses_a_flow_set_whose_entry_is_not_a_flow():
+    data = _compiled_dict()
+    data["flow_sets"]["ops"]["entry_flow"] = "ops_controller"
+    assert any(
+        "flow set ops: entry_flow 'ops_controller' is not a flow" in e
+        for e in structural_errors(data)
+    )
+
+
+def test_flow_sets_from_two_directories_merge_and_a_conflict_is_refused():
+    from agent.flow_compile import FLOW_SETS_KEY, _merge_flow_sets
+
+    merged, provenance = {}, {}
+    _merge_flow_sets(merged, provenance, {"a": {"entry_flow": "x"}}, "one")
+    _merge_flow_sets(merged, provenance, {"a": {"entry_flow": "x"}}, "two")
+    _merge_flow_sets(merged, provenance, {"b": {"entry_flow": "y"}}, "two")
+    assert sorted(merged[FLOW_SETS_KEY]) == ["a", "b"]
+    with pytest.raises(FlowCompileError, match="flow set 'a' differs"):
+        _merge_flow_sets(merged, provenance, {"a": {"entry_flow": "z"}}, "three")

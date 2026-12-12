@@ -1,5 +1,5 @@
 // ocr_drain.cue — a bounded OCR backlog drain, one round per run of its
-// worker-pool lane (agent/scheduler/fleet.py DRAIN_SPECS "ocr").
+// worker-pool lane (drain "ocr", its `lane` block below).
 //
 // WHY. OCR runs on paddle (the 3060) only inside acquire-dispatch
 // overlaps, and the mission spends long stretches in discovery where no
@@ -22,6 +22,13 @@ ocr_drain: #FlowDefinition & _drain_flow & {
 		resident paddle model. Runs as a worker-pool lane;
 		mission-clean; returns an attempt summary.
 		"""
+
+	lane: {
+		drain:            "ocr"
+		pool:             "ocr"
+		local_backoff_s:  20
+		remote_backoff_s: 20
+	}
 
 	_action:  "ocr_drain_batch"
 	_summary: "ocr_summary"

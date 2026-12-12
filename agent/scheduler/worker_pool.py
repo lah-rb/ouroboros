@@ -734,6 +734,7 @@ class WorkerPool:
         step — and the drains stay inspectable as flows.
         """
         from agent.effects.child import ChildEffects
+        from agent.flow_facts import flow_max_steps
         from agent.runtime import execute_flow
 
         flow_def = self.flow_registry.get(lane.flow)
@@ -751,7 +752,7 @@ class WorkerPool:
             action_registry=self.action_registry,
             effects=child_fx,
             flow_registry=self.flow_registry,
-            max_steps=200,
+            max_steps=flow_max_steps(lane.flow),
         )
         result, context = dict(out.result or {}), dict(out.context or {})
         self._last_units[lane.name] = _work_units(lane.flow, result, context)

@@ -55,6 +55,7 @@ package ouroboros
 
 diagnose_issue: #FlowDefinition & {
 	flow:    "diagnose_issue"
+	role:    "diagnose"
 	version: 13
 	description: """
 		Trace-and-conclude investigation. Opens a memoryful session,

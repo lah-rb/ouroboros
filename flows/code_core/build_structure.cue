@@ -34,6 +34,7 @@ package ouroboros
 
 build_structure: #FlowDefinition & {
 	flow:    "build_structure"
+	role:    "build"
 	version: 1
 	description: """
 		One-shot batch creation of all architecture files. Generates the

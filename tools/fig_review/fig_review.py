@@ -31,7 +31,9 @@ inlined figtext in context.
 
 Output: databank/figtext/<paper_key>.json per paper, one JSON report
 line per paper on stdout:
-  {"paper_key": ..., "figtext_path": ..., "figs": N, "seconds": ..., "error": ""}
+  {"paper_key": ..., "figtext_path": ..., "figs": N, "seconds": ...,
+   "error": "", "error_kind": ""}
+``error`` is for people; ``error_kind`` is what a caller decides on (ERROR_KINDS).
 
 Usage:
   .venv/bin/python fig_review.py --keys k1 k2 \
@@ -224,7 +226,7 @@ def _graphql_vision(
     given (the figtext default is the fleet's PRIMARY — muse vision — which
     is what an unnamed request routes to). `effort` is _FIG_EFFORT (0).
     `served` is `visionModel`, the provenance figtext records per paper.
-    GraphQL errors are raised with the server's message verbatim.
+    GraphQL errors are raised as llmvp_wire.LLMVPError (message and code).
     """
     request: dict = {
         "prompt": prompt,
@@ -362,25 +364,32 @@ def _chat_figure(
     return text, str(data.get("model") or model)
 
 
-def _is_degenerate_abort(message: str) -> bool:
-    """The server's repetition guard aborted the read: LLMVP appends
-    "(aborted after N generated tokens)" to every degenerate abort and names
-    the guard ("cycle period", "repetition"). A verdict on the figure, never a
-    transport fault -- those stay exceptions, so the caller defers and retries."""
-    low = (message or "").lower()
-    return "aborted after" in low or "repetition" in low or "cycle period" in low
+def _is_degenerate_abort(exc: BaseException) -> bool:
+    """LLMVP's repetition guard aborted the read (code DEGENERATE). A verdict on
+    the figure, never a transport fault -- those stay exceptions, so the caller
+    defers and retries."""
+    return getattr(exc, "code", "") == "DEGENERATE"
 
 
-#: The server refused the IMAGE itself (llmvp image intake / vision install):
-#: the same file fails the same way every time, so it is a verdict on that
-#: figure. Server-state faults (busy, shut down, no vision context) are not
-#: here -- they stay exceptions and the paper is retried later.
-_IMAGE_VERDICTS = ("image rejected", "bad image", "image is empty")
+def _is_image_verdict(exc: BaseException) -> bool:
+    """LLMVP refused the IMAGE itself (code IMAGE_REFUSED): the same file fails
+    the same way every time, so it is a verdict on that figure. Server-state
+    faults (busy, shut down) are not -- they stay exceptions and the paper is
+    retried later."""
+    return getattr(exc, "code", "") == "IMAGE_REFUSED"
 
 
-def _is_image_verdict(message: str) -> bool:
-    low = (message or "").lower()
-    return any(m in low for m in _IMAGE_VERDICTS)
+#: A report's ``error_kind``: "" (no error), "toolchain" (the wire, the server or
+#: this host failed, not the paper's figures: llmvp_wire.wire_fault, or an OSError of
+#: this host's own I/O) or "other" (anything else, the figures' or this tool's).
+ERROR_KINDS = ("", "toolchain", "other")
+
+
+def error_kind(exc: BaseException) -> str:
+    """The ``error_kind`` of an error that stopped a paper (ERROR_KINDS)."""
+    if llmvp_wire.wire_fault(exc) or type(exc) is OSError:
+        return "toolchain"
+    return "other"
 
 
 def review_paper(
@@ -413,6 +422,7 @@ def review_paper(
         "remaining": 0,
         "seconds": 0.0,
         "error": "",
+        "error_kind": "",
     }
     try:
         fig_dir = os.path.join(figures_root, key)
@@ -497,20 +507,19 @@ def review_paper(
                             endpoint, model, path, caption, send_model
                         )
                     except Exception as exc:  # noqa: BLE001
-                        if not _is_degenerate_abort(str(exc)):
+                        if not _is_degenerate_abort(exc):
                             raise
                         warm = _WARM_TEMPERATURE
                         figtext, served = _chat_figure(
                             endpoint, model, path, caption, send_model, temperature=warm
                         )
                 except Exception as exc:  # noqa: BLE001
-                    msg = str(exc)
-                    if not (_is_degenerate_abort(msg) or _is_image_verdict(msg)):
+                    if not (_is_degenerate_abort(exc) or _is_image_verdict(exc)):
                         raise
                     unreadable[fig] = {
                         "fig": fig,
                         "caption": caption,
-                        "reason": msg[:300],
+                        "reason": str(exc)[:300],
                     }
                     if warm is not None:
                         unreadable[fig]["retried_at"] = warm
@@ -546,6 +555,7 @@ def review_paper(
         report["remaining"] = len(figs) - len(entries) - len(unreadable)
     except Exception as e:  # noqa: BLE001 - report, don't crash the batch
         report["error"] = f"{type(e).__name__}: {e}"
+        report["error_kind"] = error_kind(e)
     report["seconds"] = round(time.time() - t0, 1)
     return report
 

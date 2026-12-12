@@ -20,6 +20,7 @@ package ouroboros
 
 diagnose_batch: #FlowDefinition & {
 	flow:    "diagnose_batch"
+	role:    "diagnose"
 	version: 1
 	description: """
 		Fan out one stateless triage diagnosis per gate-failed goal —

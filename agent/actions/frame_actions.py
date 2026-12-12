@@ -137,13 +137,12 @@ def build_frame(file_path, content):
     return "".join(out), preserved, True, ""
 
 
-def splice_frame(model_frame, preserved, file_path=""):
+def assemble_frame(model_frame, preserved):
     """Replace each sentinel line in the model's edited frame with its preserved
     body. Returns (content, ok, reason). ok=False → caller falls back to rewrite.
 
-    Validates: every preserved symbol's sentinel appears exactly once, no unknown
-    sentinels, and the spliced file parses — Python via stdlib ast (precise),
-    other languages via tree-sitter error nodes, unknown grammars skipped.
+    Validates the sentinel round-trip: every preserved symbol's sentinel appears
+    exactly once and no unknown sentinel appears.
     """
     out = []
     seen = set()
@@ -165,20 +164,23 @@ def splice_frame(model_frame, preserved, file_path=""):
     missing = set(preserved) - seen
     if missing:
         return "", False, f"missing sentinels: {sorted(missing)}"
-    content = "".join(out)
-    # Language-aware validity: Python via stdlib ast (precise); other grammars via
-    # tree-sitter error nodes; unknown/unsupported grammar skips (the sentinel
-    # round-trip above already guarantees every body is intact + placed once).
-    if file_path.endswith(".py") or not file_path:
-        try:
-            stdlib_ast.parse(content)
-        except SyntaxError as e:
-            return "", False, f"parse error after splice: {e}"
-    else:
-        from agent.repomap import parse_has_error
+    return "".join(out), True, ""
 
-        if parse_has_error(file_path, content) is True:
-            return "", False, "parse error after splice (tree-sitter error nodes)"
+
+def splice_frame(model_frame, preserved, file_path=""):
+    """``assemble_frame``, then the spliced file must parse (the frame kind's
+    syntax check, ``file_ops_actions.frame_parse_error``: Python via stdlib ast,
+    other languages via tree-sitter error nodes, unknown grammars skipped).
+    Returns (content, ok, reason). For a caller that writes the result some
+    other way than ``action_splice_frame`` (the swarm's contract assembly)."""
+    from agent.actions.file_ops_actions import frame_parse_error
+
+    content, ok, reason = assemble_frame(model_frame, preserved)
+    if not ok:
+        return content, ok, reason
+    err = frame_parse_error(file_path, content)
+    if err:
+        return "", False, err
     return content, True, ""
 
 
@@ -417,9 +419,14 @@ async def action_rewrite_frame_turn(step_input: StepInput) -> StepOutput:
 async def action_splice_frame(step_input: StepInput) -> StepOutput:
     """Re-insert preserved bodies into the edited frame, validate, write.
 
-    On any mismatch (missing/unknown/duplicate sentinel or parse error) signals
-    splice_failed=True so the flow falls back to a full rewrite.
+    The write goes through ``write_edit`` (kind frame): the repair path policy,
+    elision on the frame lines the model wrote (not the lines it was shown),
+    the parse check. A sentinel mismatch, a parse error or an elided frame
+    signals splice_failed=True so the flow falls back to a full rewrite; a
+    repair-guard refusal or a failed write ends the step failed.
     """
+    from agent.actions.file_ops_actions import EDIT_FRAME, write_edit
+
     effects = step_input.effects
     file_path = _ctx(step_input, "target_file_path") or _ctx(step_input, "file_path")
     model_frame = _ctx(step_input, "model_frame")
@@ -432,7 +439,17 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
             context_updates={},
         )
 
-    content, ok, reason = splice_frame(model_frame, preserved, file_path)
+    if effects:
+        content, ok, reason = assemble_frame(model_frame, preserved)
+    else:
+        content, ok, reason = splice_frame(model_frame, preserved, file_path)
+    out = None
+    if ok and effects:
+        shown = set(_ctx(step_input, "frame_text").splitlines())
+        authored = "\n".join(ln for ln in model_frame.splitlines() if ln not in shown)
+        out = await write_edit(effects, EDIT_FRAME, file_path, content, authored)
+        if out.guard in ("elision", "syntax"):
+            ok, reason = False, out.error
     if not ok:
         logger.warning("splice_frame: %s → falling back to rewrite", reason)
         return StepOutput(
@@ -440,15 +457,14 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
             observations=f"splice failed ({reason}) → rewrite",
             context_updates={},
         )
-
-    wrote = True
-    if effects:
-        wr = await effects.write_file(file_path, content)
-        wrote = getattr(wr, "success", True)
-    if not wrote:
+    if out is not None and not out.written:
         return StepOutput(
             result={"status": "failed"},
-            observations="frame splice write failed",
+            observations=(
+                "frame splice write failed"
+                if out.guard == "write"
+                else f"frame splice refused: {out.error}"
+            ),
             context_updates={},
         )
 

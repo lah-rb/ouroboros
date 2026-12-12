@@ -14,6 +14,7 @@ from agent.actions import curation_actions as ca
 from agent.actions import table_triage_actions as tl
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import FailureKind, InferenceResult
 from agent.models import FlowMeta, StepInput
 
 TABLE = (
@@ -68,9 +69,16 @@ class _Vision(MockEffects):
     async def run_vision(self, prompt, image_path, **kw):
         self.vision_calls.append((image_path, kw))
         a = self.answers.pop(0) if self.answers else ""
-        if isinstance(a, Exception):
-            return SimpleNamespace(text="", error=str(a))
+        if isinstance(a, InferenceResult):
+            return a
         return SimpleNamespace(text=a, error=None)
+
+
+def _failed(error: str, failure: FailureKind) -> InferenceResult:
+    """A failed vision call as the effects layer returns it."""
+    return InferenceResult(
+        text="", tokens_generated=0, finished=False, error=error, failure=failure
+    )
 
 
 def _pdf(root, pages: int) -> None:
@@ -198,7 +206,10 @@ async def test_an_empty_answer_is_read_again(tmp_path):
 
 @pytest.mark.asyncio
 async def test_degenerate_reads_give_up_after_two_and_keep_the_ocr(tmp_path):
-    loop = RuntimeError("cycle period 8 x 12 (aborted after 463 generated tokens)")
+    loop = _failed(
+        "GraphQL errors: cycle period 8 x 12 (aborted after 463 generated tokens)",
+        FailureKind.DEGENERATE,
+    )
     fx = _fx(tmp_path, [loop])
     out = await tl.action_table_triage_drain_batch(_si(fx))
     assert out.result["outcomes"][0]["outcome"] == "0/1 tables"
@@ -212,8 +223,30 @@ async def test_degenerate_reads_give_up_after_two_and_keep_the_ocr(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_detokenization_abort_spends_a_read_like_any_loop(tmp_path):
+    """class-audit-textmatch-6: the server aborts a degenerate stream whose
+    bytes do not decode as "detokenization failed"; the effects layer called it
+    degenerate, but the lane re-matched the text against curation's list,
+    which lacked it, and ended the round as a transport fault -- the table came
+    back every round instead of spending its two reads."""
+    detok = _failed(
+        "GraphQL errors: detokenization failed: invalid continuation byte "
+        "(aborted after 12 generated tokens)",
+        FailureKind.DEGENERATE,
+    )
+    fx = _fx(tmp_path, [detok])
+    out = await tl.action_table_triage_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["outcome"] == "0/1 tables"
+    side = json.loads((await fx.read_file("databank/table_triage/p.json")).content)
+    assert side["tables"][0]["errors"] == 1, "the read was spent on the table"
+
+
+@pytest.mark.asyncio
 async def test_a_transport_fault_spends_nothing(tmp_path):
-    fx = _fx(tmp_path, [RuntimeError("connection error: server unreachable")])
+    fx = _fx(
+        tmp_path,
+        [_failed("Connection error: server unreachable", FailureKind.TRANSPORT)],
+    )
     out = await tl.action_table_triage_drain_batch(_si(fx))
     assert out.result["outcomes"][0]["outcome"] == "0/1 tables"
     side = json.loads((await fx.read_file("databank/table_triage/p.json")).content)

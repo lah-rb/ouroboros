@@ -317,7 +317,7 @@ polish_gate: #FlowDefinition & {
 					params: source: {$ref: "input.architecture", default: ""}
 				},
 				{
-					formatter:  "format_verified_behaviours"
+					formatter:  "format_polish_verified_behaviors"
 					output_key: "verified_behaviours"
 					params: source: {$ref: "input.mission_goals", default: ""}
 				},

@@ -20,6 +20,10 @@ package ouroboros
 quality_gate: #FlowDefinition & {
 	flow:    "quality_gate"
 	version: 7
+	// It probes EVERY functional finding with a repro, 4 steps each
+	// (verification_actions.probe_capacity sizes its queue from this
+	// ceiling); the default 200 held about 30.
+	max_steps: 1000
 	description: """
 		Project-wide quality validation. Four-phase gate:
 		1. Deterministic checks — file scan, cross-file consistency, lint
@@ -582,7 +586,7 @@ quality_gate: #FlowDefinition & {
 					// forbids reporting these as untested/broken without
 					// fresh failing evidence (prevents the untested→reopen
 					// ping-pong on completed functional goals).
-					formatter:  "format_verified_behaviors"
+					formatter:  "format_quality_verified_behaviors"
 					output_key: "verified_behaviors_block"
 					params: {source: {$ref: "input.quality_overview"}}
 				},

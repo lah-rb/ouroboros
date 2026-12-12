@@ -55,14 +55,18 @@ def add_fleet_parser(mission_sub, wd: argparse.ArgumentParser) -> None:
     )
     fs_model.add_argument("host")
     fs_model.add_argument("model")
+    from agent.scheduler.fleet import ADMISSION
+
     fs_adm = _leaf(
         fleet_sub.add_parser(
-            "set-admission", parents=[fleet_wd], help="none | liveness | full for HOST"
+            "set-admission",
+            parents=[fleet_wd],
+            help=f"{' | '.join(ADMISSION)} for HOST",
         ),
         fleet_handler,
     )
     fs_adm.add_argument("host")
-    fs_adm.add_argument("mode", choices=("none", "liveness", "full"))
+    fs_adm.add_argument("mode", choices=ADMISSION)
     fs_eta = _leaf(
         fleet_sub.add_parser(
             "eta",
