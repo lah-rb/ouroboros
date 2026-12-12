@@ -63,6 +63,9 @@ discover_v2: #FlowDefinition & {
 		refine_queries: #StepDefinition & {
 			action:      "inference"
 			description: "Refine scholarly queries for the aspect"
+			// The step input carries only declared context: without this the
+			// prompt's prior_queries section never sees load_history's block.
+			context: optional: ["prior_queries"]
 			prompt_template: {
 				template: "scraper/refine_queries"
 				context_keys: ["prior_queries"]

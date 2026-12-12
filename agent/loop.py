@@ -12,17 +12,16 @@ which dispatches the next task.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
-from pathlib import Path
 from typing import Any
 
 from agent.actions.registry import build_action_registry
 from agent.loader import (
     resolve_value,
-    resolve_input_map,
+    resolve_mapping,
     assemble_returns,
+    load_compiled,
 )
 from agent.errors import FlowRuntimeError
 from agent.models import FlowDefinition, FlowResult
@@ -77,7 +76,7 @@ async def _materialize_projections(
         required = proj_def.get("required", True)
 
         # Resolve $ref params against current inputs
-        resolved_params = resolve_input_map(
+        resolved_params = resolve_mapping(
             raw_params,
             {
                 "input": inputs,
@@ -111,41 +110,13 @@ async def _materialize_projections(
 
 
 def _load_flows(flows_dir: str) -> dict[str, FlowDefinition]:
-    """Load all flows from CUE-exported compiled.json.
+    """Every flow in ``<flows_dir>/compiled.json`` by name.
 
-    Args:
-        flows_dir: Directory containing flows/compiled.json.
-
-    Returns:
-        Dict of flow_name → FlowDefinition.
+    Raises loader.FlowLoadError when the file is missing or any flow fails
+    validation: the agent does not start with a flow missing.
     """
-    flows_dir = Path(flows_dir)
-    flows: dict[str, FlowDefinition] = {}
-
-    compiled = flows_dir / "compiled.json"
-    if not compiled.exists():
-        logger.error(
-            "compiled.json not found in %s — run 'ouroboros.py cue-compile' first",
-            flows_dir,
-        )
-        return flows
-
-    with open(compiled) as f:
-        data = json.load(f)
-
-    if not isinstance(data, dict):
-        logger.error("compiled.json is not a dict of flow_name → flow_definition")
-        return flows
-
-    for name, flow_data in data.items():
-        if isinstance(flow_data, dict) and "flow" in flow_data:
-            try:
-                flow = FlowDefinition(**flow_data)
-                flows[flow.flow] = flow
-            except Exception as e:
-                logger.error("Failed to load flow %r: %s", name, e)
-
-    logger.info("Loaded %d flows from %s", len(flows), compiled)
+    flows = load_compiled(flows_dir)
+    logger.info("Loaded %d flows from %s", len(flows), flows_dir)
     return flows
 
 
@@ -214,7 +185,7 @@ def _resolve_tail_call(
 
         # Resolve input_map
         input_map = tc.get("input_map", {})
-        resolved_inputs = resolve_input_map(input_map, namespaces)
+        resolved_inputs = resolve_mapping(input_map, namespaces)
 
         # Assemble structured returns as last_result
         if flow_def.returns and "last_result" not in resolved_inputs:
@@ -226,10 +197,7 @@ def _resolve_tail_call(
             if structured_result:
                 resolved_inputs["last_result"] = structured_result
 
-        # Resolve delay
-        delay = tc.get("delay")
-        if isinstance(delay, dict) and "$ref" in delay:
-            delay = resolve_value(delay, namespaces)
+        delay = tc.get("delay")  # a number: CUE's #TailCall.delay
 
         return FlowTailCall(
             target_flow=str(target_flow),

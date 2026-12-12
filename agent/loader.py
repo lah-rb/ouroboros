@@ -1,37 +1,85 @@
-"""Loader pipeline for CUE-exported flow definitions.
+"""Loading and runtime plumbing for CUE-compiled flow definitions.
 
 Pipeline:
-  CUE export → JSON → load_flow_json() → FlowDefinition
+  CUE export → flows/compiled.json → load_compiled() → FlowDefinition
 
 Responsibilities:
-  - Parse CUE-exported JSON into FlowDefinition (Pydantic)
-  - Run semantic validation (transitions, context reachability, terminals)
+  - Load compiled.json into FlowDefinition (Pydantic), failing loudly on any
+    flow the models reject
   - Resolve $ref values in params / input_map at runtime
   - Run pre-compute formatters before prompt rendering
   - Render section-based YAML prompt templates
   - Assemble structured returns at terminal steps
 
 CUE has already validated types, cross-field constraints, template
-unification, and entry-step existence by the time Python sees the JSON.
+unification, and entry-step existence by the time Python sees the JSON;
+`cue-compile` has also checked every transition target and that every flow
+loads into the models (agent/flow_compile.py).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import ValidationError
 
 from agent.errors import FlowRuntimeError
+from agent.models import FlowDefinition, is_flow
 
 logger = logging.getLogger(__name__)
 
 
-# ── Stage 1: Ref Resolution ─────────────────────────────────────────
+# ── Loading compiled.json ───────────────────────────────────────────
+
+
+class FlowLoadError(Exception):
+    """compiled.json is missing or malformed, or holds a flow the models reject."""
+
+
+def load_compiled(flows_dir: str | Path) -> dict[str, FlowDefinition]:
+    """Every flow in ``<flows_dir>/compiled.json``, validated, by flow name.
+
+    Raises FlowLoadError when the file is missing or not a JSON object, or
+    when any flow fails validation; the message lists every failing flow.
+    """
+    compiled = Path(flows_dir) / "compiled.json"
+    if not compiled.exists():
+        raise FlowLoadError(
+            f"{compiled} not found — run 'ouroboros.py cue-compile' first"
+        )
+    with open(compiled) as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise FlowLoadError(f"{compiled} is not an object of flow name → definition")
+
+    flows: dict[str, FlowDefinition] = {}
+    failures: list[str] = []
+    for name, flow_data in data.items():
+        if not is_flow(flow_data):
+            continue
+        try:
+            flow = FlowDefinition.model_validate(flow_data)
+        except ValidationError as e:
+            failures.append(f"  {name}: {e}")
+            continue
+        flows[flow.flow] = flow
+    if failures:
+        raise FlowLoadError(
+            f"{len(failures)} flow(s) in {compiled} do not load into "
+            f"FlowDefinition (re-run 'ouroboros.py cue-compile'):\n"
+            + "\n".join(failures)
+        )
+    return flows
+
+
+# ── Ref resolution ──────────────────────────────────────────────────
 #
-# Called by: runtime._build_step_input() and runtime._execute_subflow()
+# Called by: runtime._build_step_input() and runtime._execute_subflow_action()
 # Input:    A value that may be a $ref dict, a literal, or nested
 # Output:   The resolved value
 #
@@ -49,6 +97,47 @@ logger = logging.getLogger(__name__)
 #   - If the value is None/missing and "default" is set → return default
 #   - If the value is None/missing and "fallback" is set → try each fallback in order
 #   - If all resolution fails → return None (not an error — optional refs are common)
+
+
+def resolve_path(path: str, namespaces: dict[str, Any]) -> Any:
+    """The value at a dotted path ("context.a.b") in ``namespaces``, or None.
+
+    Each segment is a dict key, else an attribute (object-ish values); a
+    missing segment gives None.
+    """
+    parts = path.split(".")
+    current = namespaces.get(parts[0])
+    for part in parts[1:]:
+        if current is None:
+            return None
+        if isinstance(current, dict):
+            current = current.get(part)
+        elif hasattr(current, part):
+            current = getattr(current, part)
+        else:
+            return None
+    return current
+
+
+# {input.X}, {context.X}, {meta.X} and {loop.X} (loop items of a
+# PromptRenderer loop section). A known namespace prefix plus a dot is
+# required, so JSON examples ({"key": 1}), code braces and single-word
+# placeholders ({file}) pass through untouched; no escaping is needed.
+REF_PATTERN = re.compile(r"\{((?:input|context|meta|loop)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}")
+
+
+def substitute(
+    text: str, namespaces: dict[str, Any], pattern: re.Pattern = REF_PATTERN
+) -> str:
+    """Replace each ``pattern`` match (``{namespace.path}``) in ``text`` with
+    the str() of its value, or "" when the path resolves to None. No
+    expressions, filters or calls."""
+
+    def _replacer(match: re.Match) -> str:
+        value = resolve_path(match.group(1), namespaces)
+        return "" if value is None else str(value)
+
+    return pattern.sub(_replacer, text)
 
 
 def resolve_value(value: Any, namespaces: dict[str, Any]) -> Any:
@@ -84,29 +173,9 @@ def _resolve_ref(ref: dict, namespaces: dict[str, Any]) -> Any:
     Returns:
         The resolved value, or None if unresolvable.
     """
-    path_str = ref["$ref"]
-    parts = path_str.split(".")
-    namespace_name = parts[0]  # "input", "context", or "meta"
-    key_path = parts[1:]  # ["mission_id"] or ["dispatch_config", "flow"]
-
-    # Navigate into the namespace
-    current = namespaces.get(namespace_name)
-    if current is None:
-        return _apply_fallbacks(ref, namespaces)
-
-    for part in key_path:
-        if isinstance(current, dict):
-            current = current.get(part)
-        elif hasattr(current, part):
-            current = getattr(current, part)
-        else:
-            current = None
-        if current is None:
-            break
-
+    current = resolve_path(ref["$ref"], namespaces)
     if current is not None:
         return current
-
     return _apply_fallbacks(ref, namespaces)
 
 
@@ -128,43 +197,17 @@ def _apply_fallbacks(ref: dict, namespaces: dict[str, Any]) -> Any:
     return None
 
 
-def resolve_params(
-    params: dict[str, Any], namespaces: dict[str, Any]
+def resolve_mapping(
+    mapping: dict[str, Any], namespaces: dict[str, Any]
 ) -> dict[str, Any]:
-    """Resolve all $ref values in a params dictionary.
-
-    Drop-in replacement for render_params().
-
-    Args:
-        params: Step params dict (may contain $ref values).
-        namespaces: Available namespaces.
-
-    Returns:
-        New dict with all refs resolved.
-    """
-    return {k: resolve_value(v, namespaces) for k, v in params.items()}
+    """A new dict with every value of ``mapping`` resolved (resolve_value):
+    a step's params, a pre_compute's params, a sub-flow or tail-call
+    input_map. The mapping itself is never read as a $ref."""
+    return {k: resolve_value(v, namespaces) for k, v in mapping.items()}
 
 
-def resolve_input_map(
-    input_map: dict[str, Any], namespaces: dict[str, Any]
-) -> dict[str, Any]:
-    """Resolve all $ref values in an input_map (tail_call or sub-flow).
-
-    Drop-in replacement for Jinja2 rendering of input_map values.
-
-    Args:
-        input_map: Mapping of target input names → values (may contain $refs).
-        namespaces: Available namespaces.
-
-    Returns:
-        New dict with all refs resolved to runtime values.
-    """
-    return {k: resolve_value(v, namespaces) for k, v in input_map.items()}
-
-
-# ── Stage 3: Pre-Compute Formatters ─────────────────────────────────
+# ── Pre-compute formatters ──────────────────────────────────────────
 #
-# Replaces: Complex Jinja2 loops and filters inside prompt templates
 # Called by: runtime._execute_inference_action() before prompt rendering
 # Input:    pre_compute list from step definition + live context
 # Output:   Additional context keys injected into the namespace
@@ -220,7 +263,7 @@ def run_pre_compute(
             )
 
         # Resolve any $refs in the formatter's params
-        resolved_params = resolve_params(raw_params, namespaces)
+        resolved_params = resolve_mapping(raw_params, namespaces)
 
         # Look up and call the formatter
         formatter_fn = _formatter_registry.get(formatter_name)
@@ -242,9 +285,8 @@ def run_pre_compute(
     return computed
 
 
-# ── Stage 4: Prompt Template Rendering ───────────────────────────────
+# ── Prompt template rendering ───────────────────────────────────────
 #
-# Replaces: Jinja2 render_template() for prompt: | blocks
 # Called by: runtime._execute_inference_action()
 # Input:    Prompt template file (YAML sections) + resolved namespaces
 # Output:   Assembled prompt string
@@ -261,7 +303,25 @@ def run_pre_compute(
 
 
 class PromptRenderer:
-    """Loads and renders structured prompt templates."""
+    """Loads and renders section-based prompt templates (prompt_template steps).
+
+    This class is the definition of the file format; no schema checks it.
+    A template is ``prompts/<template_id>.yaml`` holding a ``sections:``
+    list, rendered top to bottom and joined with blank lines. Each section:
+
+      content    text; ``{input.X}``, ``{context.X}``, ``{meta.X}`` (dotted
+                 paths) are replaced by regex substitution, a missing value
+                 rendering as ""; other braces pass through
+      when       optional dotted path; the section renders only if it is truthy
+      loop       optional dotted path to a list; ``content`` repeats per item
+                 with ``{loop.X}`` (or ``{loop}``), joined by ``separator``
+                 (default newline), wrapped in optional ``header``/``footer``
+      cache      ``true`` on the leading sections marks the static head that
+                 render_with_cache_split returns separately
+
+    Other top-level keys (id, description, output_contract) are not read
+    here; flow_lint reads ``output_contract``.
+    """
 
     def __init__(self, prompts_dir: str | Path):
         """Initialize with the prompts directory path.
@@ -364,7 +424,7 @@ class PromptRenderer:
         """
         # Check `when` condition
         if "when" in section:
-            condition_value = self._resolve_path(section["when"], namespaces)
+            condition_value = resolve_path(section["when"], namespaces)
             if not condition_value:
                 return None
 
@@ -374,13 +434,13 @@ class PromptRenderer:
 
         # Render content with variable substitution
         content = section.get("content", "")
-        return self._substitute(content, namespaces)
+        return substitute(content, namespaces)
 
     def _render_loop_section(
         self, section: dict, namespaces: dict[str, Any]
     ) -> str | None:
         """Render a loop section by iterating over a list."""
-        loop_source = self._resolve_path(section["loop"], namespaces)
+        loop_source = resolve_path(section["loop"], namespaces)
         if not loop_source or not isinstance(loop_source, list):
             return None
 
@@ -396,73 +456,19 @@ class PromptRenderer:
             # simple string lists).
             loop_namespaces = {**namespaces, "loop": item}
 
-            rendered = self._substitute(content_template, loop_namespaces)
+            rendered = substitute(content_template, loop_namespaces)
             rendered_items.append(rendered)
 
         body = separator.join(rendered_items)
 
         parts = []
         if header:
-            parts.append(self._substitute(header, namespaces))
+            parts.append(substitute(header, namespaces))
         parts.append(body)
         if footer:
-            parts.append(self._substitute(footer, namespaces))
+            parts.append(substitute(footer, namespaces))
 
         return "\n".join(parts)
-
-    # Compiled regex for variable substitution.
-    # Only matches {namespace.path} where namespace is one of the four
-    # known prefixes and there's at least one dot. This naturally avoids:
-    #   - JSON examples: {"key": value}, {} → quotes/colons don't match
-    #   - Placeholders: {file}, {module_name} → no dot, no namespace prefix
-    #   - Code snippets: any braces without namespace.key pattern
-    # No escape mechanism needed — the namespace prefix is the discriminator.
-    _REF_PATTERN = re.compile(
-        r"\{((?:input|context|meta|loop)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}"
-    )
-
-    def _substitute(self, template: str, namespaces: dict[str, Any]) -> str:
-        """Simple variable substitution in a content string.
-
-        Replaces {input.X}, {context.X}, {meta.X}, {loop.X} with values.
-        No expressions, no filters, no method calls.
-        Missing values resolve to empty string.
-
-        Literal braces in JSON examples, code snippets, and single-word
-        placeholders pass through untouched because the regex requires
-        a known namespace prefix followed by a dot.
-        """
-
-        def _replacer(match: re.Match) -> str:
-            path = match.group(1)
-            value = self._resolve_path(path, namespaces)
-            if value is None:
-                return ""
-            return str(value)
-
-        return self._REF_PATTERN.sub(_replacer, template)
-
-    def _resolve_path(self, path: str, namespaces: dict[str, Any]) -> Any:
-        """Resolve a dotted path against namespaces.
-
-        "input.mission_id" → namespaces["input"]["mission_id"]
-        "context.repo_map_formatted" → namespaces["context"]["repo_map_formatted"]
-        "loop.path" → namespaces["loop"]["path"] or namespaces["loop"].path
-        """
-        parts = path.split(".")
-        current = namespaces.get(parts[0])
-
-        for part in parts[1:]:
-            if current is None:
-                return None
-            if isinstance(current, dict):
-                current = current.get(part)
-            elif hasattr(current, part):
-                current = getattr(current, part)
-            else:
-                return None
-
-        return current
 
 
 # ── Verbatim prompt text (for plain action code) ─────────────────────

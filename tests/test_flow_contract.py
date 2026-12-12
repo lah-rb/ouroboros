@@ -1,0 +1,345 @@
+"""The Python–CUE contract: what CUE accepts, Python loads, and both check.
+
+A flow can pass CUE and still be unusable from Python. These tests pin the
+checks that close that gap, each on the smallest input that shows it:
+
+* the CUE schema itself (probe files vetted against flows/shared/) refuses a
+  bad entry step, a section ref with default/fallback, and a json_document
+  turn without a schema_id — shapes the Pydantic models reject — and states
+  the turn-step rules the runtime acts on (who routes, where effort lives);
+* `cue-compile`'s step 4 (``structural_errors``) checks every transition
+  target, turn transitions included, and that every flow loads into
+  FlowDefinition;
+* the agent's loader, the smoke and lint fail on a compiled flow the models
+  reject instead of dropping it;
+* lint's graph checks see turn transitions, and a prompt_template context key
+  the step does not declare is reported (the discover loops' prior_queries).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import subprocess
+
+import pytest
+
+from agent.flow_compile import FlowCompileError, _find_cue_binary, structural_errors
+from agent.flow_lint import (
+    check_prompt_context_keys_declared,
+    check_pydantic_model_drift,
+    check_unguarded_cycles,
+    step_successors,
+    step_transitions,
+)
+from agent.loader import FlowLoadError, PromptRenderer, load_compiled
+from tests.conftest import REPO_ROOT, load_compiled_flow
+
+
+def _rule(target: str, condition: str = "true") -> dict:
+    return {"type": "rule", "rules": [{"condition": condition, "transition": target}]}
+
+
+def _turn(default: str, no_answer: str, options: dict | None = None) -> dict:
+    transitions = {"default": default, "no_answer": no_answer}
+    if options:
+        transitions["options"] = options
+    return {
+        "response_shape": "prose",
+        "sections": [{"type": "instruction", "literal": "go"}],
+        "transitions": transitions,
+        "response": {},
+    }
+
+
+def _flow(steps: dict, entry: str = "a") -> dict:
+    return {"flow": "f", "context_tier": "session_task", "steps": steps, "entry": entry}
+
+
+def _done() -> dict:
+    return {"action": "noop", "terminal": True, "status": "done"}
+
+
+# ── the CUE schema refuses what the models reject ───────────────────
+
+
+def _cue_or_skip() -> str:
+    try:
+        return _find_cue_binary(str(REPO_ROOT))
+    except FlowCompileError as e:
+        pytest.skip(f"cue binary not found the way agent/flow_compile.py finds it: {e}")
+
+
+def _vet(tmp_path, probe: str) -> subprocess.CompletedProcess:
+    cue = _cue_or_skip()
+    path = tmp_path / "probe.cue"
+    path.write_text("package ouroboros\n" + probe)
+    shared = sorted(str(p) for p in (REPO_ROOT / "flows" / "shared").glob("*.cue"))
+    return subprocess.run(
+        [cue, "vet", "-c", *shared, str(path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+_FLOW_PROBE = """
+probe_flow: #FlowDefinition & {
+	flow:         "probe_flow"
+	version:      1
+	context_tier: "session_task"
+	returns: {}
+	steps: a: {action: "noop", terminal: true, status: "done"}
+	entry: "%s"
+}
+"""
+
+
+@pytest.mark.parametrize("entry, ok", [("a", True), ("no_such_step", False)])
+def test_cue_refuses_an_entry_that_is_not_a_step(tmp_path, entry, ok):
+    proc = _vet(tmp_path, _FLOW_PROBE % entry)
+    assert (proc.returncode == 0) is ok, proc.stderr[-2000:]
+
+
+_TURN_PROBE = """
+probe_turn: #Turn & {
+	response_shape: "json_document"
+	response: %s
+	sections: [%s]
+	transitions: {default: "a", no_answer: "b"}
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "section, response, ok",
+    [
+        ('{type: "problem", ref: {$ref: "context.x"}}', '{schema_id: "s"}', True),
+        ('{type: "problem", template: {$ref: "context.x"}}', '{schema_id: "s"}', True),
+        (
+            '{type: "problem", ref: {$ref: "context.x", default: "none"}}',
+            '{schema_id: "s"}',
+            False,
+        ),
+        (
+            '{type: "problem", template: {$ref: "context.x", fallback: ["y"]}}',
+            '{schema_id: "s"}',
+            False,
+        ),
+        ('{type: "instruction", literal: "go"}', "{inline_schema: {a: 1}}", False),
+        ('{type: "instruction", literal: "go"}', "{}", False),
+    ],
+)
+def test_cue_refuses_turn_shapes_the_models_reject(tmp_path, section, response, ok):
+    proc = _vet(tmp_path, _TURN_PROBE % (response, section))
+    assert (proc.returncode == 0) is ok, proc.stderr[-2000:]
+
+
+# ── cue-compile step 4 ───────────────────────────────────────────────
+
+
+def test_step_transitions_cover_rules_and_turns():
+    step = {"resolver": _rule("r"), "turn": _turn("d", "n", {"k": "o"})}
+    assert step_transitions(step) == [
+        ("resolver.rules[0].transition", "r"),
+        ("turn.transitions.default", "d"),
+        ("turn.transitions.no_answer", "n"),
+        ("turn.transitions.options.k", "o"),
+    ]
+    assert step_successors(step) == ["r", "d", "n", "o"]
+
+
+def test_compile_accepts_a_sound_flow():
+    flow = _flow(
+        {
+            "a": {"action": "inference", "turn": _turn("b", "b", {"x": "b"})},
+            "b": {"action": "noop", "resolver": _rule("c")},
+            "c": _done(),
+        }
+    )
+    assert structural_errors({"f": flow}) == []
+
+
+@pytest.mark.parametrize("field", ["default", "no_answer", "option"])
+def test_compile_refuses_a_missing_turn_target(field):
+    targets = {"default": "b", "no_answer": "b", "option": "b"}
+    targets[field] = "no_such_step"
+    turn = _turn(targets["default"], targets["no_answer"], {"x": targets["option"]})
+    flow = _flow({"a": {"action": "inference", "turn": turn}, "b": _done()})
+    errors = structural_errors({"f": flow})
+    assert len(errors) == 1 and "'no_such_step' not in steps" in errors[0], errors
+
+
+def test_compile_refuses_a_missing_rule_target():
+    flow = _flow({"a": {"action": "noop", "resolver": _rule("nope")}, "b": _done()})
+    errors = structural_errors({"f": flow})
+    assert errors == ["  f.a: resolver.rules[0].transition 'nope' not in steps"]
+
+
+def test_compile_refuses_a_flow_the_models_reject():
+    turn = _turn("b", "b")
+    turn["sections"] = [{"type": "problem", "ref": {"$ref": "context.x", "default": 1}}]
+    flow = _flow({"a": {"action": "inference", "turn": turn}, "b": _done()})
+    errors = structural_errors({"f": flow, "lint_rules": {"x": 1}})
+    assert len(errors) == 1 and "does not load into FlowDefinition" in errors[0]
+
+
+# ── loader, smoke and lint fail on a flow the models reject ─────────
+
+
+def _bad_compiled(tmp_path):
+    """flows/compiled.json under tmp_path: one good flow, one the models reject."""
+    good = _flow({"a": _done()})
+    bad = copy.deepcopy(good)
+    bad["flow"] = "bad"
+    bad["steps"]["a"]["surprise"] = 1
+    flows_dir = tmp_path / "flows"
+    flows_dir.mkdir()
+    (flows_dir / "compiled.json").write_text(json.dumps({"f": good, "bad": bad}))
+    return flows_dir
+
+
+def test_the_agent_does_not_start_with_a_flow_missing(tmp_path):
+    from agent.loop import _load_flows
+
+    with pytest.raises(FlowLoadError, match="bad"):
+        _load_flows(str(_bad_compiled(tmp_path)))
+
+
+def test_load_compiled_raises_on_a_missing_file(tmp_path):
+    with pytest.raises(FlowLoadError, match="cue-compile"):
+        load_compiled(tmp_path)
+
+
+def test_smoke_fails_when_a_flow_fails_validation(tmp_path, monkeypatch):
+    from agent import flow_smoke
+
+    _bad_compiled(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        asyncio.run(flow_smoke.main())
+    assert exc.value.code == 1
+
+
+def test_lint_reports_a_nested_shape_the_models_reject():
+    turn = _turn("b", "b")
+    turn["sections"] = [{"type": "problem", "ref": {"$ref": "context.x", "default": 1}}]
+    flow = _flow({"a": {"action": "inference", "turn": turn}, "b": _done()})
+    results = check_pydantic_model_drift({"f": flow})
+    assert [(r.level, r.flow, r.check) for r in results] == [
+        ("ERROR", "f", "pydantic_drift")
+    ]
+
+
+# ── lint sees turn edges and undeclared prompt context keys ─────────
+
+
+def test_cycle_check_sees_turn_transitions():
+    """a → b → a with no exit, the a → b edge only in a turn's transitions."""
+    flow = _flow(
+        {
+            "a": {"action": "inference", "turn": _turn("b", "b")},
+            "b": {"action": "noop", "resolver": _rule("a")},
+        }
+    )
+    results = check_unguarded_cycles({"f": flow}, {}, {})
+    assert [(r.level, r.check) for r in results] == [("WARNING", "unguarded_cycle")]
+
+
+def _legacy_step(context: dict, pre_compute: list | None = None) -> dict:
+    return {
+        "action": "inference",
+        "context": context,
+        "pre_compute": pre_compute or [],
+        "prompt_template": {"template": "t/x", "context_keys": ["k"]},
+        "resolver": _rule("done"),
+    }
+
+
+@pytest.mark.parametrize(
+    "step, flagged",
+    [
+        (_legacy_step({"required": [], "optional": []}), True),
+        (_legacy_step({"required": [], "optional": ["k"]}), False),
+        (_legacy_step({"required": ["k"], "optional": []}), False),
+        (
+            _legacy_step(
+                {"required": [], "optional": []},
+                [{"formatter": "fmt", "output_key": "k", "params": {}}],
+            ),
+            False,
+        ),
+    ],
+)
+def test_prompt_context_keys_must_be_delivered(step, flagged):
+    flow = _flow({"a": step, "done": _done()})
+    results = check_prompt_context_keys_declared({"f": flow})
+    assert bool(results) is flagged, results
+
+
+@pytest.mark.parametrize("flow_name", ["discover_v2", "discover_round"])
+def test_refine_queries_sees_the_query_history(flow_name):
+    """load_history publishes prior_queries; the refine prompt must render it."""
+    from agent.runtime import _build_step_input
+
+    flow = load_compiled_flow(flow_name)
+    step = flow.steps["refine_queries"]
+    history = "- grain boundary segregation (12 hits)"
+    step_input = _build_step_input(
+        step, "refine_queries", flow, {"prior_queries": history}, {}
+    )
+    assert step_input.context.get("prior_queries") == history
+    rendered = PromptRenderer(REPO_ROOT / "prompts").render(
+        step.prompt_template.template,
+        {"input": {}, "context": step_input.context, "meta": {}},
+    )
+    assert history in rendered
+
+
+_STEP_PROBE = """
+probe_step: #StepDefinition & {
+	action: "%s"
+	turn: {
+		response_shape: "prose"
+		response: {}
+		sections: []
+		transitions: {default: "a", no_answer: "b"}
+	}
+	%s
+}
+"""
+
+_RESOLVER = 'resolver: {type: "rule", rules: [{condition: "true", transition: "a"}]}'
+
+
+@pytest.mark.parametrize(
+    "action, extra, ok",
+    [
+        # a custom action driving a turn routes through its resolver
+        ("rewrite_symbol_turn", _RESOLVER, True),
+        ("rewrite_symbol_turn", "", False),
+        # a runtime-owned turn routes through turn.transitions only
+        ("inference", "", True),
+        ("inference", _RESOLVER, False),
+        # a turn step's effort lives in turn.config
+        ("inference", "turn: config: effort: 50", True),
+        ("inference", "config: effort: 50", False),
+    ],
+)
+def test_cue_states_the_turn_step_rules(tmp_path, action, extra, ok):
+    proc = _vet(tmp_path, _STEP_PROBE % (action, extra))
+    assert (proc.returncode == 0) is ok, proc.stderr[-2000:]
+
+
+def test_lint_maps_every_registered_action_to_its_function():
+    """Read from the live registry: black-split registrations and aliases
+    (action_check_architecture_drift = action_design_gate) included."""
+    from agent.flow_lint import _action_name_map
+
+    names = _action_name_map()
+    assert names["parse_and_store_architecture"] == (
+        "action_parse_and_store_architecture"
+    )
+    assert names["check_architecture_drift"] == "action_design_gate"
+    assert all(fn.startswith("action_") for fn in names.values())

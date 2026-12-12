@@ -41,14 +41,15 @@ package ouroboros
 // Every inference turn falls into exactly one shape. The shape
 // determines the expected envelope, how the response is parsed, what
 // retry semantics apply, and whether stock options can be attached.
-
-#ResponseShape:
-	"menu_single" | // One choice from a list. Response: {"choice": "key"}
-	"menu_compound" | // Choice plus one string argument.
-	// Response: {"choice": "key", "<arg_name>": "value"}
-	"json_document" | // Structured JSON matching a declared schema.
-	"code" | // Code body inside a required markdown fence.
-	"prose" // Free-form text. No envelope, no parsing.
+// The #Turn disjunction at the end of this file lists the shapes, each
+// paired with its response contract:
+//
+//   menu_single    one choice from a list; reply {"choice": "key"}
+//   menu_compound  a choice plus one string argument;
+//                  reply {"choice": "key", "<arg_name>": "value"}
+//   json_document  structured JSON matching a registered schema
+//   code           code inside a required markdown fence
+//   prose          free-form text; no envelope, no parsing
 
 // ══════════════════════════════════════════════════════════════════════
 // Mode banner
@@ -87,23 +88,21 @@ package ouroboros
 // ══════════════════════════════════════════════════════════════════════
 //
 // Sections are the building blocks of a rendered prompt. The renderer
-// enforces a fixed ordering regardless of declaration order in the
-// turn — sections appear in the stable hierarchy below so the model
-// sees the same structure every call:
+// emits them in DECLARATION order, after the mode banner. The
+// conventional order, which turns follow so the model sees the same
+// structure every call, is:
 //
 //     role → problem → evidence → context_files → target_entity →
 //     dependencies → prior_attempts → observations → raw →
 //     instruction → options → envelope
 //
-// Each section type renders with its own conventional formatting:
-//   - `role` uses the ---ACT AS--- / ---PEERS--- block convention
-//     (persona priming — matches existing project style)
-//   - `envelope` renders as the mode banner + response-shape
-//     declaration at the very end
-//   - `raw` renders inline at declaration position (it's the escape
-//     hatch — it doesn't participate in the ordering discipline)
-//   - All other types render as `## Title` + content, blank-line
-//     separated
+// How sections render (blank-line separated):
+//   - `options` and `envelope` are produced by the renderer from the
+//     response contract (the menu's options; the shape's response
+//     declaration)
+//   - every other type renders its content (ref / template / literal),
+//     under `## <title>` when `title` is set; a `role` template carries
+//     the ---ACT AS--- / ---PEERS--- convention in its own text
 //
 // Sections whose underlying content is empty are omitted entirely from
 // the rendered prompt unless `required: true` is set.
@@ -123,10 +122,6 @@ package ouroboros
 	"raw" // Escape hatch: an arbitrary template partial rendered inline.
 	// Use sparingly; flagged by lint to encourage normalization.
 
-// Sections whose content is produced by the renderer itself (not from
-// context/template/literal): these may omit source declarations.
-#RendererSection: "options" | "envelope"
-
 // A section declaration. Exactly one of `ref` / `template` / `literal`
 // is required for content-bearing section types (everything except
 // `options` and `envelope`, which the renderer produces).
@@ -134,12 +129,13 @@ package ouroboros
 	type: #SectionType
 
 	// Content source — exactly one of these for content-bearing types.
-	ref?:      #Ref
-	template?: string | #Ref
+	// A section ref is a bare path: no default or fallback.
+	ref?:      #PathRef
+	template?: string | #PathRef
 	literal?:  string
 
-	// Optional custom header. If omitted, renderer uses the section
-	// type's default header ("problem" → "## What happened", etc.).
+	// Optional header: the section renders as `## <title>` above its
+	// content. Omitted, the content renders without a header.
 	title?: string
 
 	// If true, the section always renders even when content is empty.
@@ -163,7 +159,7 @@ package ouroboros
 
 	// A fitted section is always ref-sourced.
 	if fit != _|_ {
-		ref:       #Ref
+		ref:       #PathRef
 		template?: _|_
 		literal?:  _|_
 	}
@@ -328,7 +324,7 @@ _stock_options: {
 // The declared shape of the response. Varies by response_shape:
 //   menu_single / menu_compound → options (embedded or sourced),
 //                                 plus stock options from the catalog
-//   json_document                → a schema reference or inline schema
+//   json_document                → a schema reference (schema_id)
 //   code                         → language tag for the fence
 //   prose                        → empty; prose has no declared shape
 
@@ -352,15 +348,10 @@ _stock_options: {
 })
 
 #JsonDocumentResponse: close({
-	// A schema-id reference. Schemas live in a shared registry
-	// (to be created in Step C alongside the renderer). Referencing
-	// by id keeps shared shapes (e.g. the action envelope schema)
-	// DRY across turns that produce the same structure.
-	schema_id?: string & =~"^[a-z][a-z0-9_]*$"
-
-	// Alternatively, an inline schema can be declared for one-off
-	// shapes. Prefer schema_id for anything reused.
-	inline_schema?: {[string]: _}
+	// A schema-id reference into the schema registry. Referencing by id
+	// keeps shared shapes (e.g. the action envelope schema) DRY across
+	// turns that produce the same structure.
+	schema_id: string & =~"^[a-z][a-z0-9_]*$"
 })
 
 #CodeResponse: close({
@@ -412,9 +403,10 @@ _stock_options: {
 //
 //   no_answer  — Where to go when the response is empty (zero tokens,
 //                or tokens but all FSM-stripped) OR when retries are
-//                exhausted after parse failures. MUST be distinct from
-//                default. Addresses the silent-empty-resolves-to-first-
-//                rule failure mode identified in the 892 trace.
+//                exhausted after parse failures. Always declared, so an
+//                empty reply has an explicit route (the silent-empty-
+//                resolves-to-first-rule failure of the 892 trace); it may
+//                name the same step as default.
 //
 //   options    — For menu shapes: per-option-key transition targets.
 //                Option keys without an entry fall back to `default`.
@@ -433,11 +425,6 @@ _stock_options: {
 	default:   string
 	no_answer: string
 	options?: {[string]: string}
-
-	// Lint contract enforced in Python (CUE can't express "these
-	// two fields must be distinct values" cleanly):
-	//   default != no_answer
-	// The linter flags violations as ErrSameTransition.
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -470,9 +457,8 @@ _stock_options: {
 	// renderer derives the banner from response_shape by default.
 	mode_banner?: #ModeBanner
 
-	// Ordered list of section declarations. Renderer composes the
-	// prompt from these in the fixed hierarchy (see #SectionType
-	// docstring). `instruction` is required — renderer asserts.
+	// Ordered list of section declarations, rendered in this order
+	// after the mode banner (see the Prompt sections comment above).
 	sections: [...#Section]
 
 	// Transition map. All three fields per #TurnTransitions.

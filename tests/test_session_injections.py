@@ -177,7 +177,7 @@ def test_queue_then_consume_round_trip():
 # ── Ambient carry-through (runtime integration) ──────────────────────
 #
 # session_injections is on the runtime's ambient-context whitelist
-# (agent.runtime._AMBIENT_CONTEXT_KEYS). The whitelist exists so flows
+# (agent.models.AMBIENT_CONTEXT_KEYS). The whitelist exists so flows
 # do NOT have to declare session_injections in context.optional /
 # publishes on every step that touches a memoryful session — the key
 # flows through automatically. The tests below verify that contract:
@@ -191,9 +191,9 @@ def test_ambient_whitelist_contains_session_injections():
     If this ever fails, the per-flow declarations for session_injections
     would have to be reintroduced everywhere.
     """
-    from agent.runtime import _AMBIENT_CONTEXT_KEYS
+    from agent.models import AMBIENT_CONTEXT_KEYS
 
-    assert "session_injections" in _AMBIENT_CONTEXT_KEYS
+    assert "session_injections" in AMBIENT_CONTEXT_KEYS
 
 
 def test_ambient_carry_through_across_undeclared_steps():
@@ -274,7 +274,7 @@ def test_ambient_carry_through_across_undeclared_steps():
 
     assert observed["session_injections"] == ["SEED CONTEXT"], (
         "Consumer step did not receive session_injections via ambient "
-        "carry-through. Either _AMBIENT_CONTEXT_KEYS no longer includes "
+        "carry-through. Either AMBIENT_CONTEXT_KEYS no longer includes "
         "the key, or _build_step_input's filter regressed."
     )
     assert "session_injections" in observed["context_keys"]

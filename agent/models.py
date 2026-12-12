@@ -15,30 +15,105 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# Recognized step action-type categories. A step's `action` field either
-# matches one of these special values or is treated as a regular action
-# registered in the ActionRegistry.
-_SPECIAL_ACTION_TYPES = {"inference", "flow", "noop"}
+# The step actions the runtime executes itself (runtime.execute_flow); every
+# other action name is looked up in the ActionRegistry.
+RUNTIME_ACTIONS: frozenset[str] = frozenset({"inference", "flow", "parallel"})
+
+# Display categories for traces and the blueprint. "noop" is shown as its own
+# category although it runs through the registry; "parallel" shows as "action".
+_DISPLAY_ACTION_TYPES = {"inference", "flow", "noop"}
 
 
 def action_type_for(action: str) -> str:
-    """Classify an action string into its type category.
-
-    Returns one of: "inference", "flow", "noop", or "action".
-
-    Used by runtime tracing and blueprint analysis to categorize steps
-    for display and handling.
-    """
-    if action in _SPECIAL_ACTION_TYPES:
+    """The display category of a step action: "inference", "flow", "noop",
+    or "action" (runtime traces, trace_cli and the blueprint)."""
+    if action in _DISPLAY_ACTION_TYPES:
         return action
     return "action"
 
 
+# ── Ambient context keys ─────────────────────────────────────────────
+#
+# Keys in this whitelist bypass the per-step context filter (runtime
+# _build_step_input) — they flow through every step of a flow execution
+# without each step having to declare them in `context.optional`, and the
+# flow linter counts them as declared. The mechanism is deliberately
+# narrow: ambient context is for cross-step bookkeeping that is an
+# implementation detail of a subsystem (session memory, etc.), not a
+# substitute for declared data plumbing.
+#
+# Adding a key here is an explicit act — resist making this a dumping
+# ground. The name should read as "this is infrastructure, not
+# application data." Before adding, ask: does every consumer of this
+# key know it's ambient, or does declaring it in CUE make the data
+# flow clearer? When in doubt, declare it.
+#
+# Current ambient keys:
+#
+#   session_injections — per-session prompt-injection queue. Producers
+#     (actions that want to feed text into a memoryful session without
+#     wasting an inference turn) call `agent.session_injections.queue()`
+#     which writes this key. Consumers (actions about to call
+#     session_inference) call `consume()` which reads and clears it.
+#     Ambient because it is a correctness-critical side channel for
+#     the session memory protocol, not application data the flow
+#     author reasons about. See agent/session_injections.py.
+#
+#   inference_session_id — handle for a memoryful inference session
+#     started by an upstream action (start_diagnosis_session,
+#     start_interactive_session, etc.). Ambient because runtime's
+#     turn-inference dispatcher (_execute_turn_inference) uses it to
+#     decide between stateless `run_inference` and memoryful
+#     `session_inference`. Forcing every turn step in every flow to
+#     redeclare this in `context.optional` was actively harmful: the
+#     a85f381e trace showed 14 diagnose_issue cycles where pick_file
+#     and pick_action each hit a 180s timeout because the filter
+#     stripped inference_session_id, the turn went stateless, seed
+#     injections never consumed, and the model sat thinking on a
+#     bare menu. Ambient is the right treatment — like
+#     session_injections, this is infrastructure plumbing for the
+#     session protocol, not flow-author-visible data.
+
+AMBIENT_CONTEXT_KEYS: frozenset[str] = frozenset(
+    {"session_injections", "inference_session_id"}
+)
+
+
+# ── Keys the runtime publishes ──────────────────────────────────────
+#
+# Besides a step's own `publishes`, the runtime writes these into the
+# context of an inference step (agent/runtime.py, the step's
+# context_updates): INFERENCE_RUNTIME_KEYS after a prompt_template step,
+# TURN_RUNTIME_KEYS after a runtime-owned turn step. A menu turn's
+# `publish_selection: k` adds `k`, and on menu_compound `k_arg`. The flow
+# linter counts all of these as published by such steps.
+
+INFERENCE_RUNTIME_KEYS: frozenset[str] = frozenset(
+    {"inference_response", "inference_error"}
+)
+TURN_RUNTIME_KEYS: frozenset[str] = INFERENCE_RUNTIME_KEYS | frozenset(
+    {
+        "inference_truncated",
+        "inference_tokens_generated",
+        "inference_degenerate",
+        "inference_request_id",
+        "inference_session_turn_id",
+        "inference_turn_committed",
+    }
+)
+
+
+def is_flow(value: Any) -> bool:
+    """True for a flow definition among compiled.json's top-level values."""
+    return isinstance(value, dict) and "flow" in value
+
+
 # ══════════════════════════════════════════════════════════════════════
 # Flow-definition models — loaded from compiled.json (CUE output).
-# These use extra="forbid" so that new CUE fields that aren't mirrored
-# in Pydantic cause a loud ValidationError instead of being silently
-# dropped. The linter (lint_flows.py) also cross-checks these.
+# These use extra="forbid" so that a CUE field that isn't mirrored here
+# fails validation loudly. `cue-compile` and `lint-flows` validate every
+# compiled flow against them, so a flow CUE accepts and these reject
+# never reaches compiled.json.
 # ══════════════════════════════════════════════════════════════════════
 
 
@@ -206,25 +281,17 @@ class ProseResponseContract(BaseModel):
 
 
 class TurnTransitions(BaseModel):
-    """Where each possible turn outcome routes."""
+    """Where each possible turn outcome routes.
+
+    Both ``default`` and ``no_answer`` are required, so an empty response
+    has an explicit route; they may name the same step (classify's explore
+    and escalate's work do).
+    """
 
     model_config = ConfigDict(extra="forbid")
     default: str
     no_answer: str
     options: dict[str, str] | None = None
-
-    @model_validator(mode="after")
-    def default_distinct_from_no_answer(self) -> "TurnTransitions":
-        # The invariant that matters is that BOTH fields are declared,
-        # so an empty response has an explicit route (not "silent empty
-        # → first matching rule"). Having both point at the same target
-        # is a legitimate graceful-degradation pattern — e.g. Site #17's
-        # run_session.evaluate routes both default and no_answer to
-        # close_session ("a session that can't decide is better closed
-        # cleanly"). The field presence (enforced by TurnTransitions
-        # requiring both as required fields) is sufficient; we don't
-        # enforce target distinctness.
-        return self
 
 
 # Type alias for response contract — the concrete type depends on shape.
@@ -236,6 +303,8 @@ ResponseContract = (
 )
 
 
+# The response shapes (flows/shared/turn.cue's #Turn disjunction) and the
+# contract each one takes.
 _RESPONSE_CONTRACT_BY_SHAPE: dict[str, type[BaseModel]] = {
     "menu_single": MenuResponseContract,
     "menu_compound": MenuResponseContract,
@@ -243,6 +312,9 @@ _RESPONSE_CONTRACT_BY_SHAPE: dict[str, type[BaseModel]] = {
     "code": CodeResponseContract,
     "prose": ProseResponseContract,
 }
+
+# The shapes whose reply is a choice among options.
+MENU_SHAPES: frozenset[str] = frozenset({"menu_single", "menu_compound"})
 
 
 class TurnDefinition(BaseModel):
@@ -255,7 +327,7 @@ class TurnDefinition(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    response_shape: str
+    response_shape: Literal[tuple(_RESPONSE_CONTRACT_BY_SHAPE)]  # type: ignore[valid-type]
     sections: list[Section]
     transitions: TurnTransitions
     config: dict[str, Any] = Field(default_factory=dict)
@@ -265,6 +337,11 @@ class TurnDefinition(BaseModel):
     rewind_on_retry: bool = False
     mode_banner: str | None = None
     response: ResponseContract
+
+    @property
+    def is_menu(self) -> bool:
+        """A menu_single or menu_compound turn."""
+        return self.response_shape in MENU_SHAPES
 
     @model_validator(mode="before")
     @classmethod
@@ -280,7 +357,7 @@ class TurnDefinition(BaseModel):
             return data
         contract_cls = _RESPONSE_CONTRACT_BY_SHAPE.get(shape)
         if contract_cls is None:
-            # Unknown shape — let the inner validator raise a clear error.
+            # Unknown shape — the response_shape Literal raises a clear error.
             return data
         raw_resp = data.get("response", {})
         if isinstance(raw_resp, dict):

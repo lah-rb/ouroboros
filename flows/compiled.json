@@ -2962,152 +2962,6 @@
       "fallback": "reorganize"
     }
   },
-  "lint_rules": {
-    "context": {
-      "CTX_001": {
-        "id": "CTX-001",
-        "severity": "error",
-        "description": "Required context key is never published by any reachable upstream step",
-        "category": "context_reachability"
-      },
-      "CTX_002": {
-        "id": "CTX-002",
-        "severity": "warning",
-        "description": "Optional context key referenced in prompt template but never published upstream",
-        "category": "context_reachability"
-      },
-      "CTX_003": {
-        "id": "CTX-003",
-        "severity": "info",
-        "description": "Published context key is never consumed by any downstream step",
-        "category": "context_hygiene"
-      },
-      "CTX_004": {
-        "id": "CTX-004",
-        "severity": "error",
-        "description": "Prompt template references context key not declared in step's context requirements",
-        "category": "context_scoping"
-      },
-      "CTX_005": {
-        "id": "CTX-005",
-        "severity": "error",
-        "description": "Prompt template references input key not declared in flow's input specification",
-        "category": "context_scoping"
-      },
-      "CTX_006": {
-        "id": "CTX-006",
-        "severity": "warning",
-        "description": "Required context key is only published on some execution paths",
-        "category": "context_reachability"
-      }
-    },
-    "refs": {
-      "REF_001": {
-        "id": "REF-001",
-        "severity": "error",
-        "description": "$ref references an input key not declared in flow input specification",
-        "category": "ref_validity"
-      },
-      "REF_002": {
-        "id": "REF-002",
-        "severity": "warning",
-        "description": "$ref references a context key not published by any reachable upstream step",
-        "category": "ref_validity"
-      },
-      "REF_003": {
-        "id": "REF-003",
-        "severity": "info",
-        "description": "Dynamic flow reference in tail_call \u2014 target flow cannot be statically validated",
-        "category": "ref_validity"
-      }
-    },
-    "transitions": {
-      "TRN_001": {
-        "id": "TRN-001",
-        "severity": "error",
-        "description": "Resolver transition targets a step that does not exist",
-        "category": "graph_integrity"
-      },
-      "TRN_002": {
-        "id": "TRN-002",
-        "severity": "warning",
-        "description": "Step is unreachable from entry",
-        "category": "graph_integrity"
-      },
-      "TRN_003": {
-        "id": "TRN-003",
-        "severity": "error",
-        "description": "No terminal step or tail_call reachable from entry \u2014 flow never completes",
-        "category": "graph_integrity"
-      },
-      "TRN_004": {
-        "id": "TRN-004",
-        "severity": "warning",
-        "description": "Step has no outgoing transitions and is not terminal",
-        "category": "graph_integrity"
-      },
-      "TRN_005": {
-        "id": "TRN-005",
-        "severity": "error",
-        "description": "LLM menu option implies transition to non-existent step",
-        "category": "graph_integrity"
-      }
-    },
-    "prompts": {
-      "PRM_001": {
-        "id": "PRM-001",
-        "severity": "error",
-        "description": "Prompt template file not found on disk",
-        "category": "prompt_integrity"
-      },
-      "PRM_002": {
-        "id": "PRM-002",
-        "severity": "warning",
-        "description": "Prompt template file references undeclared variable",
-        "category": "prompt_integrity"
-      },
-      "PRM_003": {
-        "id": "PRM-003",
-        "severity": "info",
-        "description": "Declared prompt context key is never referenced in template file",
-        "category": "prompt_hygiene"
-      }
-    },
-    "contracts": {
-      "CON_001": {
-        "id": "CON-001",
-        "severity": "error",
-        "description": "Generated function/class signature does not match architecture blueprint",
-        "category": "contract_adherence"
-      },
-      "CON_002": {
-        "id": "CON-002",
-        "severity": "error",
-        "description": "Generated data structure does not match architecture data shape",
-        "category": "contract_adherence"
-      },
-      "CON_003": {
-        "id": "CON-003",
-        "severity": "error",
-        "description": "Generated file missing required imports declared in architecture",
-        "category": "contract_adherence"
-      },
-      "CON_004": {
-        "id": "CON-004",
-        "severity": "warning",
-        "description": "Architecture declares a module that no plan task creates",
-        "category": "plan_coverage"
-      }
-    },
-    "dispatch": {
-      "DSP_001": {
-        "id": "DSP-001",
-        "severity": "error",
-        "description": "File-write flow does not check target existence before proceeding",
-        "category": "dispatch_safety"
-      }
-    }
-  },
   "research": {
     "flow": "research",
     "version": 2,
@@ -28551,7 +28405,9 @@
         "description": "Refine scholarly queries for the aspect",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "prior_queries"
+          ]
         },
         "params": {},
         "prompt_template": {
@@ -30196,7 +30052,9 @@
         "description": "Refine scholarly queries for the aspect",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "prior_queries"
+          ]
         },
         "params": {},
         "prompt_template": {

@@ -1,30 +1,33 @@
 """Flow context linter — static analysis of compiled CUE flow definitions.
 
-Operates directly on flows/compiled.json and action source code.
-No dependency on the old YAML loader or BlueprintIR.
+Operates on flows/compiled.json, the prompt files and the action sources.
+This docstring is the list of rules; each is one ``check_*`` function, run
+by ``lint()``:
 
-Checks (new):
-  1. Action contract: action code reads context/param keys not declared by step
-  2. Cycle guards: step graph cycles without meta.attempt or action-level guards
-  3. Publish/consume chains: required context keys with no upstream publisher
-  4. Prompt/parser contracts: LLM response field names vs parsing code
-
-Checks (ported from blueprint/lint.py):
-  5. Unused optional inputs: flow accepts optional inputs no step references
-  6. Prompt conventions: inference prompts missing ✅/❌ examples
-  7. Resolver conventions: rule conditions using string-match anti-patterns
-
-Checks (auditability of the flow layer — added 2026-08-05):
-  8. Dead publishes: a context key published and consumed by NOTHING, once
-     flow returns / prompt keys / resolver conditions / Python reads have
-     been resolved away. This is the `design_gate_feedback` class, where
-     the coherence gate named a defect that design_reconcile was never
-     shown, so models DNF'd on what looked like their own incapacity.
-  8b. context_key_python_only (INFO): the flow declares nothing about a key
-     but Python reads it — it works, yet the wiring is invisible to anyone
-     auditing the .cue, which is where the data contract should be legible.
-  9. Prompt text in Python: prompt literals outside prompts/, which no
-     reviewer can diff and no prompt/parser contract check can parse.
+  1. Action contract: action code reads context/param keys the step does not
+     declare (WARNING / INFO).
+  2. Cycle guards: step-graph cycles (resolver and turn edges) with no
+     meta.attempt guard, action-level counter, or exit (WARNING).
+  3. Publish/consume chains: a required context key nothing in the flow
+     publishes (ERROR); parallel branches that are missing, tail-call, or use
+     mission-mutating actions (ERROR / WARNING).
+  3a. Declared context: a pre_compute $ref to an undeclared context key
+     (ERROR); a prompt_template context_key the step neither declares nor
+     computes, so it renders empty (WARNING).
+  3b. Path reachability: a required context key not published on every path
+     reaching the step (ERROR).
+  3c. Dead publishes: a key published and consumed by nothing — no step
+     context, $ref, prompt key, resolver condition, flow return or Python
+     read (WARNING); consumed only by Python (INFO, context_key_python_only).
+  4. Prompt/parser contracts: JSON keys a prompt's example asks for vs the keys
+     its parser reads (WARNING / INFO).
+  5. Unused optional inputs (INFO).
+  6. Prompt conventions: a parsed-output prompt missing ✅/❌ examples (INFO), a
+     missing template file (WARNING).
+  7. Resolver conventions: string matching on result.text, a catch-all rule
+     not last, result conditions on a noop (WARNING).
+  8. Model load: a compiled flow FlowDefinition rejects (ERROR).
+  9. Prompt text in Python: prompt literals outside prompts/ (WARNING).
 
 Usage:
     python -m agent.flow_lint [--verbose] [--compiled PATH]
@@ -39,6 +42,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from pydantic import ValidationError
+
+from agent.models import (
+    AMBIENT_CONTEXT_KEYS,
+    INFERENCE_RUNTIME_KEYS,
+    RUNTIME_ACTIONS,
+    TURN_RUNTIME_KEYS,
+    FlowDefinition,
+    is_flow,
+)
 
 # ── Result dataclass ─────────────────────────────────────────────────
 
@@ -67,63 +81,57 @@ def _find_enclosing_action(source: str, pos: int) -> str | None:
     return best
 
 
-def _extract_action_context_reads(action_dir: Path) -> dict[str, set[str]]:
-    """Extract context keys each action function reads via step_input.context.get()."""
-    reads: dict[str, set[str]] = {}
-    for f in action_dir.glob("*.py"):
-        if f.name in ("__init__.py", "registry.py"):
-            continue
-        source = f.read_text()
-        for match in re.finditer(r"step_input\.context\.get\([\"'](\w+)[\"']", source):
-            func = _find_enclosing_action(source, match.start())
-            if func:
-                reads.setdefault(func, set()).add(match.group(1))
-    return reads
+# What the action scanners look for. Each captures one key name per match.
+#   step_input.context.get("k") / step_input.params.get("k")
+_ACTION_CONTEXT_GET = re.compile(r"step_input\.context\.get\([\"'](\w+)[\"']")
+_ACTION_PARAM_GET = re.compile(r"step_input\.params\.get\([\"'](\w+)[\"']")
+#   a context-based loop counter used as a guard:
+#     selection_turn = int(step_input.context.get("selection_turn", 0)) + 1
+_ACTION_COUNTER = re.compile(r'context\.get\(["\'](\w+)["\'].*\)\s*\+\s*1')
+#   a flow input read straight off the step input (escalation_actions'
+#   `inputs.get("target_file_path")`), with nothing in the .cue to show for it
+_ACTION_INPUT_GET = re.compile(r"""(?:step_input\.)?inputs\.get\(\s*["'](\w+)["']""")
 
 
-def _extract_action_param_reads(action_dir: Path) -> dict[str, set[str]]:
-    """Extract param keys each action function reads via step_input.params.get()."""
-    reads: dict[str, set[str]] = {}
-    for f in action_dir.glob("*.py"):
-        if f.name in ("__init__.py", "registry.py"):
-            continue
-        source = f.read_text()
-        for match in re.finditer(r"step_input\.params\.get\([\"'](\w+)[\"']", source):
-            func = _find_enclosing_action(source, match.start())
-            if func:
-                reads.setdefault(func, set()).add(match.group(1))
-    return reads
+def _reads_by_action(action_dir: Path, pattern: re.Pattern) -> dict[str, set[str]]:
+    """action function name -> the keys ``pattern`` captures in its body.
 
-
-def _extract_action_internal_guards(action_dir: Path) -> dict[str, list[str]]:
-    """Extract context-based loop counters from action code.
-
-    Recognizes patterns like:
-        selection_turn = int(step_input.context.get("selection_turn", 0)) + 1
-        if selection_turn > max_turns:
-
-    Returns: func_name -> list of counter key names used as guards.
+    Scans action_dir/*.py except __init__ and registry. A match belongs to
+    the enclosing ``async def action_*``; a module-level helper defined after
+    an action is attributed to that action — an over-attribution, which can
+    only silence a finding, never invent one.
     """
-    guards: dict[str, list[str]] = {}
-    counter_re = re.compile(r'context\.get\(["\'](\w+)["\'].*\)\s*\+\s*1')
-    for f in action_dir.glob("*.py"):
+    reads: dict[str, set[str]] = {}
+    if not action_dir.exists():
+        return reads
+    for f in sorted(action_dir.glob("*.py")):
         if f.name in ("__init__.py", "registry.py"):
             continue
-        source = f.read_text()
-        for match in counter_re.finditer(source):
-            func = _find_enclosing_action(source, match.start())
+        try:
+            source = f.read_text()
+        except OSError:
+            continue
+        for m in pattern.finditer(source):
+            func = _find_enclosing_action(source, m.start())
             if func:
-                guards.setdefault(func, []).append(match.group(1))
-    return guards
+                reads.setdefault(func, set()).add(next(g for g in m.groups() if g))
+    return reads
 
 
-def _build_action_name_map(registry_path: Path) -> dict[str, str]:
-    """Map registered action names to function names."""
-    source = registry_path.read_text()
-    mapping = {}
-    for match in re.finditer(r'registry\.register\(["\'](\w+)["\'],\s*(\w+)', source):
-        mapping[match.group(1)] = match.group(2)
-    return mapping
+def _action_name_map() -> dict[str, str]:
+    """Registered action name -> the name of the function that runs it.
+
+    Read from the live registry, so a registration black split over lines or
+    an alias (``action_x = action_y``) maps to the function the source
+    scanners attribute reads to.
+    """
+    from agent.actions.registry import build_action_registry
+
+    registry = build_action_registry()
+    return {
+        name: getattr(registry.get(name), "__name__", "")
+        for name in registry.registered_actions
+    }
 
 
 # ── Check 1: Action contract violations ──────────────────────────────
@@ -145,7 +153,7 @@ def check_action_contracts(
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
             action = step_def.get("action", "")
-            if action in ("inference", "flow", "noop"):
+            if action in RUNTIME_ACTIONS:
                 continue
 
             func_name = action_name_map.get(action, "")
@@ -153,10 +161,7 @@ def check_action_contracts(
                 continue
 
             # Check context reads
-            declared_ctx = set(
-                step_def.get("context", {}).get("required", [])
-                + step_def.get("context", {}).get("optional", [])
-            )
+            declared_ctx = _declared_context(step_def)
             action_ctx_reads = context_reads.get(func_name, set())
             undeclared_ctx = action_ctx_reads - declared_ctx
             if undeclared_ctx:
@@ -204,7 +209,7 @@ def check_action_contracts(
 def check_unguarded_cycles(
     flows: dict,
     action_name_map: dict[str, str],
-    internal_guards: dict[str, list[str]],
+    internal_guards: dict[str, set[str]],
 ) -> list[LintResult]:
     """Detect cycles in step graphs that lack loop guards.
 
@@ -299,26 +304,8 @@ def check_unguarded_cycles(
 
 
 def _build_adjacency(steps: dict) -> dict[str, list[str]]:
-    """Build step adjacency list from resolver transitions."""
-    adj: dict[str, list[str]] = {}
-    for step_name, step_def in steps.items():
-        targets: list[str] = []
-        resolver = step_def.get("resolver", {})
-        for rule in resolver.get("rules", []):
-            t = rule.get("transition", "")
-            if t:
-                targets.append(t)
-        dt = resolver.get("default_transition", "")
-        if dt:
-            targets.append(dt)
-        if resolver.get("options"):
-            for opt_name, opt_def in resolver["options"].items():
-                if isinstance(opt_def, dict):
-                    targets.append(opt_def.get("target", opt_name))
-                else:
-                    targets.append(opt_name)
-        adj[step_name] = targets
-    return adj
+    """Step adjacency list over every transition (resolver and turn)."""
+    return {name: step_successors(step_def) for name, step_def in steps.items()}
 
 
 def _find_cycles(adj: dict[str, list[str]]) -> list[list[str]]:
@@ -361,14 +348,41 @@ def _find_cycles(adj: dict[str, list[str]]) -> list[list[str]]:
 # ── Check 3: Publish/consume chain validation ────────────────────────
 
 
-# Published by runtime machinery after every inference/turn step and read
-# back by that same machinery, never by a flow declaration.
-_RUNTIME_KEYS = frozenset({"inference_response", "inference_error", "events"})
+# Published by machinery (the runtime after inference steps; `events` by
+# the mission loader) and read back by it, never by a flow declaration: a
+# step that also lists one in `publishes` is not a dead channel.
+_RUNTIME_KEYS = TURN_RUNTIME_KEYS | {"events"}
+
+
+def _publish_selection(step_def: dict) -> str | None:
+    """A menu turn's `publish_selection` key, if it declares one."""
+    return ((step_def.get("turn") or {}).get("response") or {}).get("publish_selection")
+
+
+def _step_publishes(step_def: dict, implicit: bool = True) -> set[str]:
+    """Context keys a step publishes: its `publishes` and its menu turn's
+    `publish_selection`; with ``implicit``, also what the runtime adds on its
+    own (the inference keys, and `<selection>_arg` on a menu_compound turn).
+    """
+    out = set(step_def.get("publishes") or [])
+    turn = step_def.get("turn") or {}
+    selection = _publish_selection(step_def)
+    if selection:
+        out.add(selection)
+    if implicit:
+        # Without these, any consumer of the raw turn text lints as an
+        # unpublished-key error.
+        if step_def.get("action") == "inference":
+            out |= TURN_RUNTIME_KEYS if turn else INFERENCE_RUNTIME_KEYS
+        if selection and turn.get("response_shape") == "menu_compound":
+            out.add(f"{selection}_arg")
+    return out
+
 
 # `context.get("x")` / `context["x"]` anywhere under agent/. Deliberately
-# broader than _extract_action_context_reads (which requires the
-# `step_input.` prefix and lives per-action): for the dead-publish question
-# we only need to know SOMETHING reads the key, not which action does.
+# broader than _ACTION_CONTEXT_GET (which requires the `step_input.`
+# prefix): for the dead-publish question we only need to know SOMETHING
+# reads the key.
 _PY_CONTEXT_READ_RE = re.compile(
     r"""context\.get\(\s*["'](\w+)["']|context\[\s*["'](\w+)["']"""
 )
@@ -389,33 +403,6 @@ def _python_context_reads(agent_dir: Path) -> dict[str, set[str]]:
         for m in _PY_CONTEXT_READ_RE.finditer(source):
             key = m.group(1) or m.group(2)
             reads.setdefault(key, set()).add(f.as_posix())
-    return reads
-
-
-def _python_reads_by_function(agent_dir: Path) -> dict[str, set[str]]:
-    """action function name -> context keys it reads.
-
-    Attribution is by enclosing `async def action_*`, reusing
-    _find_enclosing_action. A module-level helper defined after an action
-    attributes to that action — an over-attribution, which is the SAFE
-    direction here: it can only suppress a warning, never invent one.
-    """
-    reads: dict[str, set[str]] = {}
-    actions = agent_dir / "actions"
-    if not actions.exists():
-        return reads
-    for f in sorted(actions.glob("*.py")):
-        if f.name in ("__init__.py", "registry.py"):
-            continue
-        try:
-            source = f.read_text()
-        except OSError:
-            continue
-        for m in _PY_CONTEXT_READ_RE.finditer(source):
-            func = _find_enclosing_action(source, m.start())
-            if func:
-                key = m.group(1) or m.group(2)
-                reads.setdefault(func, set()).add(key)
     return reads
 
 
@@ -444,16 +431,18 @@ def _flow_reader_keys(
     return keys
 
 
-def _condition_context_keys(condition: str) -> set[str]:
-    """Context keys a resolver condition reads, in BOTH spellings.
+def _condition_keys(condition: str, namespace: str) -> set[str]:
+    """Keys of ``namespace`` (context / input) a resolver condition reads,
+    in BOTH spellings.
 
     `context.foo` and `context.get('foo')` are both live in the tree, and a
     bare `context\\.(\\w+)` scan captures the literal word `get` from the
     second — so `project_ops.all_passed` linted as dead while its own
-    resolver consumed it (project_ops.cue:322).
+    resolver consumed it (project_ops.cue:322). Conditions route on flow
+    inputs the same way (interact.cue: `input.get('charter_mode', '')`).
     """
-    keys = set(re.findall(r"context\.get\(\s*[\"'](\w+)[\"']", condition))
-    keys.update(k for k in re.findall(r"context\.(\w+)", condition) if k != "get")
+    keys = set(re.findall(rf"{namespace}\.get\(\s*[\"'](\w+)[\"']", condition))
+    keys.update(k for k in re.findall(rf"{namespace}\.(\w+)", condition) if k != "get")
     return keys
 
 
@@ -482,17 +471,15 @@ def _declared_consumers(flow_def: dict) -> set[str]:
     for step_def in (flow_def.get("steps") or {}).values():
         if not isinstance(step_def, dict):
             continue
-        ctx = step_def.get("context") or {}
-        consumed.update(ctx.get("required") or [])
-        consumed.update(ctx.get("optional") or [])
-        consumed.update(_extract_context_refs(step_def))
+        consumed.update(_declared_context(step_def))
+        consumed.update(_walk_refs(step_def, "context"))
 
         tpl = step_def.get("prompt_template") or {}
         consumed.update(tpl.get("context_keys") or [])
         consumed.update(tpl.get("input_keys") or [])
 
         for rule in (step_def.get("resolver") or {}).get("rules") or []:
-            consumed.update(_condition_context_keys(str(rule.get("condition", ""))))
+            consumed.update(_condition_keys(str(rule.get("condition", "")), "context"))
 
     return consumed
 
@@ -575,48 +562,17 @@ def check_parallel_branches(flows: dict) -> list[LintResult]:
 
 
 def check_publish_consume_chains(flows: dict) -> list[LintResult]:
-    """Verify required context keys have an upstream publisher.
-
-    Also flags keys published but never consumed (INFO only \u2014 sub-flow
-    exports are expected to be consumed by parent flows).
+    """Verify required context keys have an upstream publisher (a step of the
+    flow, the runtime after an inference step, or a flow input). Keys
+    published and never consumed are check_dead_publishes' question.
     """
     results = []
 
     for flow_name, flow_def in _iter_flows(flows):
         steps = flow_def["steps"]
-        flow_inputs = _flow_input_keys(flow_def)
-
-        all_published: dict[str, list[str]] = {}
-        all_consumed: set[str] = set()
-
-        for step_name, step_def in steps.items():
-            for key in step_def.get("publishes", []):
-                all_published.setdefault(key, []).append(step_name)
-
-            # Runtime machinery publishes these after EVERY inference/turn
-            # step regardless of the publishes declaration (runtime.py
-            # context_updates) — without modelling this, any consumer of the
-            # raw turn text lints as an unpublished-key error.
-            if step_def.get("action") == "inference":
-                for key in ("inference_response", "inference_error"):
-                    all_published.setdefault(key, []).append(step_name)
-
-            # Turn-based menu steps use publish_selection as their
-            # authoritative publisher for the chosen option key.
-            turn = step_def.get("turn")
-            if turn:
-                sel = (turn.get("response") or {}).get("publish_selection")
-                if sel:
-                    all_published.setdefault(sel, []).append(step_name)
-
-            ctx = step_def.get("context", {})
-            all_consumed.update(ctx.get("required", []))
-            all_consumed.update(ctx.get("optional", []))
-
-            # $ref to context.* in input_map and pre_compute
-            all_consumed.update(_extract_context_refs(step_def))
-
-        available = set(all_published.keys()) | flow_inputs
+        available = _flow_input_keys(flow_def)
+        for step_def in steps.values():
+            available |= _step_publishes(step_def)
 
         # Required keys with no publisher
         for step_name, step_def in steps.items():
@@ -655,7 +611,9 @@ def check_publish_consume_chains(flows: dict) -> list[LintResult]:
 # stated plainly.
 
 
-def check_dead_publishes(flows: dict, agent_dir: Path) -> list[LintResult]:
+def check_dead_publishes(
+    flows: dict, agent_dir: Path, name_map: dict[str, str] | None = None
+) -> list[LintResult]:
     """Published context keys that nothing consumes.
 
     Two verdicts, because they call for different responses:
@@ -672,8 +630,9 @@ def check_dead_publishes(flows: dict, agent_dir: Path) -> list[LintResult]:
     """
     results: list[LintResult] = []
     py_reads = _python_context_reads(agent_dir)
-    name_map = _build_action_name_map(agent_dir / "actions" / "registry.py")
-    reads_by_func = _python_reads_by_function(agent_dir)
+    if name_map is None:
+        name_map = _action_name_map()
+    reads_by_func = _reads_by_action(agent_dir / "actions", _PY_CONTEXT_READ_RE)
 
     for flow_name, flow_def in _iter_flows(flows):
         consumed = _declared_consumers(flow_def)
@@ -684,22 +643,23 @@ def check_dead_publishes(flows: dict, agent_dir: Path) -> list[LintResult]:
         for step_name, step_def in (flow_def.get("steps") or {}).items():
             if not isinstance(step_def, dict):
                 continue
-            for key in step_def.get("publishes") or []:
+            keys = _step_publishes(step_def, implicit=False)
+            selection = _publish_selection(step_def)
+            # `publish_selection: k` makes the runtime emit BOTH `k` (the
+            # chosen option) and `k_arg` (that option's argument). When the
+            # arg is consumed, the declaration is load-bearing and the bare
+            # `k` is an unavoidable by-product, not a dead channel. Flagging
+            # it would be pure noise: five of the six menu steps in the tree
+            # are this shape (router/search/investigation/escalation/
+            # context_request), each with a consumed `_arg`.
+            if (
+                selection
+                and f"{selection}_arg" in consumed
+                and selection not in (step_def.get("publishes") or [])
+            ):
+                keys.discard(selection)
+            for key in keys:
                 published.setdefault(key, []).append(step_name)
-            turn = step_def.get("turn") or {}
-            selection = (turn.get("response") or {}).get("publish_selection")
-            if selection:
-                # `publish_selection: k` makes the runtime emit BOTH `k` (the
-                # chosen option) and `k_arg` (that option's argument) —
-                # runtime.py:1459/1475. When the arg is consumed, the
-                # declaration is load-bearing and the bare `k` is an
-                # unavoidable by-product, not a dead channel. Flagging it
-                # would be pure noise: five of the six menu steps in the tree
-                # are this shape (router/search/investigation/escalation/
-                # context_request), each with a consumed `_arg`.
-                if f"{selection}_arg" in consumed:
-                    continue
-                published.setdefault(selection, []).append(step_name)
 
         for key, publishers in sorted(published.items()):
             if key in consumed or key in flow_inputs or key in _RUNTIME_KEYS:
@@ -757,20 +717,10 @@ def check_precompute_context_declared(flows: dict) -> list[LintResult]:
     declared only validation_strategy, so it rendered an empty
     definition-of-done and bypassed the completion gate entirely.
     """
-    ambient_keys = frozenset({"session_injections", "inference_session_id"})
-    try:
-        from agent.runtime import _AMBIENT_CONTEXT_KEYS as _runtime_ambient
-
-        ambient_keys = frozenset(_runtime_ambient)
-    except Exception:
-        pass
-
     results = []
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
-            ctx = step_def.get("context", {})
-            declared = set(ctx.get("required", [])) | set(ctx.get("optional", []))
-            declared |= ambient_keys
+            declared = _declared_context(step_def) | AMBIENT_CONTEXT_KEYS
             # Pre-compute params only (input_map refs resolve against the
             # tail-call/sub-flow namespace, not this step's filtered context).
             for pc in step_def.get("pre_compute", []):
@@ -791,12 +741,52 @@ def check_precompute_context_declared(flows: dict) -> list[LintResult]:
                                 message=(
                                     f"pre_compute references 'context.{key}' but "
                                     f"the step declares only "
-                                    f"{sorted(declared - ambient_keys) or '(none)'}; "
+                                    f"{sorted(declared - AMBIENT_CONTEXT_KEYS) or '(none)'}; "
                                     f"the context filter hides it and the $ref "
                                     f"resolves to None"
                                 ),
                             )
                         )
+    return results
+
+
+def check_prompt_context_keys_declared(flows: dict) -> list[LintResult]:
+    """Flag prompt_template.context_keys the step's context does not deliver.
+
+    The legacy prompt renders from the step's filtered context: declared
+    keys (required + optional), its own pre_compute outputs, and the
+    ambient keys. A context key the template names outside that set renders
+    empty on every run, whatever the accumulator holds — the shape of the
+    discover loops' `prior_queries`, which load_history published and
+    refine_queries never saw.
+
+    Reported as WARNING.
+    """
+    results = []
+    for flow_name, flow_def in _iter_flows(flows):
+        for step_name, step_def in flow_def["steps"].items():
+            keys = (step_def.get("prompt_template") or {}).get("context_keys") or []
+            delivered = _declared_context(step_def) | AMBIENT_CONTEXT_KEYS
+            delivered |= {
+                pc.get("output_key") for pc in step_def.get("pre_compute") or []
+            }
+            for key in keys:
+                if key in delivered:
+                    continue
+                results.append(
+                    LintResult(
+                        level="WARNING",
+                        flow=flow_name,
+                        step=step_name,
+                        check="prompt_context_key_undeclared",
+                        message=(
+                            f"prompt_template.context_keys names '{key}' but "
+                            f"the step neither declares it in context nor "
+                            f"computes it in pre_compute; the context filter "
+                            f"hides it and the prompt renders it empty"
+                        ),
+                    )
+                )
     return results
 
 
@@ -914,18 +904,6 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
     path. This is the difference between "publisher exists somewhere
     in the flow" and "publisher has run by the time we get here."
     """
-    # Keep in sync with _AMBIENT_CONTEXT_KEYS in agent/runtime.py.
-    # Adding a key in one place and forgetting the other would
-    # re-introduce the a85-class bug, so we pin this set here with
-    # an explicit import fallback.
-    ambient_keys = frozenset({"session_injections", "inference_session_id"})
-    try:
-        from agent.runtime import _AMBIENT_CONTEXT_KEYS as _runtime_ambient
-
-        ambient_keys = frozenset(_runtime_ambient)
-    except Exception:
-        pass
-
     results: list[LintResult] = []
 
     for flow_name, flow_def in _iter_flows(flows):
@@ -934,45 +912,25 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
         if not entry or entry not in steps:
             continue
 
-        seed = set(_flow_input_keys(flow_def)) | set(ambient_keys)
+        seed = set(_flow_input_keys(flow_def)) | AMBIENT_CONTEXT_KEYS
 
         def publishes_of(step_name: str) -> set[str]:
-            step = steps.get(step_name, {})
-            out = set(step.get("publishes", []) or [])
-            # Implicit runtime publications after any inference/turn step
-            # (see check_publish_consume_chains).
-            if step.get("action") == "inference":
-                out |= {"inference_response", "inference_error"}
-            turn = step.get("turn")
-            if turn:
-                sel = (turn.get("response") or {}).get("publish_selection")
-                if sel:
-                    out.add(sel)
-                    # menu_compound publishes {sel}_arg for the chosen
-                    # option's argument — match runtime _extract_menu_arg.
-                    if turn.get("response_shape") == "menu_compound":
-                        out.add(f"{sel}_arg")
-            return out
+            return _step_publishes(steps.get(step_name, {}))
 
         def required_of(step_name: str) -> set[str]:
             step = steps.get(step_name, {})
             return set((step.get("context") or {}).get("required", []) or [])
 
         def successors_of(step_name: str, published: frozenset[str]) -> list[str]:
+            # Rule targets go through condition evaluation; every other
+            # edge (menu resolver, turn transitions) is always possible.
             step = steps.get(step_name, {})
-            targets: list[str] = []
-            resolver = step.get("resolver") or {}
-            if resolver.get("type") == "rule" or resolver.get("rules"):
-                targets.extend(_resolver_possible_targets(resolver, published))
-            turn = step.get("turn") or {}
-            transitions = turn.get("transitions") or {}
-            if transitions.get("default"):
-                targets.append(transitions["default"])
-            if transitions.get("no_answer"):
-                targets.append(transitions["no_answer"])
-            for tgt in (transitions.get("options") or {}).values():
-                if tgt:
-                    targets.append(tgt)
+            targets = _resolver_possible_targets(step.get("resolver") or {}, published)
+            targets.extend(
+                target
+                for field, target in step_transitions(step)
+                if not field.startswith("resolver.rules")
+            )
             return targets
 
         # Per-flow gap set: (step, missing_keys_tuple) → sample_path.
@@ -1251,38 +1209,11 @@ def _template_input_refs(step_def: dict, prompts_dir: Path) -> set[str]:
     return refs
 
 
-def _action_input_reads(action_dir: Path) -> dict[str, set[str]]:
-    """action function name -> input keys it reads off step_input.inputs.
-
-    The sixth consumption path. An action can read a flow input directly —
-    escalation_actions does `inputs.get("target_file_path")` to write its
-    "## Focus" seed section — with nothing in the .cue to show for it.
-    Attributed per function so it can be scoped to the flow, exactly like
-    _python_reads_by_function: an action bound to some OTHER flow reading
-    the same name proves nothing here.
-    """
-    reads: dict[str, set[str]] = {}
-    if not action_dir.exists():
-        return reads
-    pattern = re.compile(r"""(?:step_input\.)?inputs\.get\(\s*["'](\w+)["']""")
-    for f in sorted(action_dir.glob("*.py")):
-        if f.name in ("__init__.py", "registry.py"):
-            continue
-        try:
-            source = f.read_text()
-        except OSError:
-            continue
-        for m in pattern.finditer(source):
-            func = _find_enclosing_action(source, m.start())
-            if func:
-                reads.setdefault(func, set()).add(m.group(1))
-    return reads
-
-
 def check_unused_optional_inputs(
     flows: dict,
     prompts_dir: Path = Path("prompts"),
     action_dir: Path = Path("agent/actions"),
+    name_map: dict[str, str] | None = None,
 ) -> list[LintResult]:
     """Warn about flow optional inputs that no step references.
 
@@ -1291,8 +1222,9 @@ def check_unused_optional_inputs(
     without updating the input declaration.
     """
     results = []
-    name_map = _build_action_name_map(action_dir / "registry.py")
-    input_reads = _action_input_reads(action_dir)
+    if name_map is None:
+        name_map = _action_name_map()
+    input_reads = _reads_by_action(action_dir, _ACTION_INPUT_GET)
 
     for flow_name, flow_def in _iter_flows(flows):
         optional_inputs = set(flow_def.get("input", {}).get("optional", []))
@@ -1309,9 +1241,7 @@ def check_unused_optional_inputs(
             # declaring it in context.required/optional consumes it just as
             # surely as an `input.` $ref. Missing this called `patch.mode`
             # unused while patch.cue:154 declares it.
-            ctx = step_def.get("context") or {}
-            referenced.update(ctx.get("required") or [])
-            referenced.update(ctx.get("optional") or [])
+            referenced.update(_declared_context(step_def))
             func = name_map.get(step_def.get("action", ""))
             if func:
                 referenced.update(input_reads.get(func, set()))
@@ -1497,27 +1427,59 @@ def check_resolver_conventions(flows: dict) -> list[LintResult]:
 
 
 def _iter_flows(flows: dict):
-    """Yield (flow_name, flow_def) for valid flow definitions."""
+    """Yield (flow_name, flow_def) for the flow definitions in ``flows``."""
     for flow_name, flow_def in sorted(flows.items()):
-        if isinstance(flow_def, dict) and "steps" in flow_def:
+        if is_flow(flow_def):
             yield flow_name, flow_def
+
+
+def step_transitions(step_def: dict) -> list[tuple[str, str]]:
+    """Every statically known transition target of one compiled step, as
+    ``(field, target)`` pairs, the field naming where the target is written.
+
+    Covers rule-resolver transitions; an llm_menu resolver's
+    ``default_transition`` and, in route mode, each static option's
+    ``target`` (else its key); and a turn's ``transitions`` (default,
+    no_answer, options). Flow names (sub-flow, tail call, branches) are not
+    step targets. `cue-compile` checks every target exists; the lint graph
+    checks walk the same edges.
+    """
+    found: list[tuple[str, str]] = []
+    resolver = step_def.get("resolver") or {}
+    for i, rule in enumerate(resolver.get("rules") or []):
+        if rule.get("transition"):
+            found.append((f"resolver.rules[{i}].transition", rule["transition"]))
+    if resolver.get("default_transition"):
+        found.append(("resolver.default_transition", resolver["default_transition"]))
+    if resolver.get("mode", "route") == "route":
+        for key, opt in (resolver.get("options") or {}).items():
+            target = (opt.get("target") if isinstance(opt, dict) else None) or key
+            found.append((f"resolver.options.{key}", target))
+    transitions = (step_def.get("turn") or {}).get("transitions") or {}
+    for field in ("default", "no_answer"):
+        if transitions.get(field):
+            found.append((f"turn.transitions.{field}", transitions[field]))
+    for key, target in (transitions.get("options") or {}).items():
+        if target:
+            found.append((f"turn.transitions.options.{key}", target))
+    return found
+
+
+def step_successors(step_def: dict) -> list[str]:
+    """The step names a compiled step can transition to (see step_transitions)."""
+    return [target for _, target in step_transitions(step_def)]
+
+
+def _declared_context(step_def: dict) -> set[str]:
+    """The context keys a step declares (required + optional)."""
+    ctx = step_def.get("context") or {}
+    return set(ctx.get("required") or []) | set(ctx.get("optional") or [])
 
 
 def _flow_input_keys(flow_def: dict) -> set[str]:
     """Get all input key names (required + optional) for a flow."""
     inp = flow_def.get("input", {})
     return set(inp.get("required", []) + inp.get("optional", []))
-
-
-def _extract_context_refs(step_def: dict) -> set[str]:
-    """Every context.* this step reads, at any depth.
-
-    Was top-level-only over input_map and pre_compute.params, which made
-    a $ref nested in a list or a turn block read as "nothing consumes
-    this" — the exact shape check_dead_publishes exists to catch, in the
-    check itself.
-    """
-    return _walk_refs(step_def, "context")
 
 
 def _walk_refs(node: Any, namespace: str) -> set[str]:
@@ -1549,19 +1511,6 @@ def _walk_refs(node: Any, namespace: str) -> set[str]:
     return found
 
 
-def _condition_input_keys(condition: str) -> set[str]:
-    """input.* keys a resolver condition reads, in BOTH spellings.
-
-    The input twin of _condition_context_keys. Resolver conditions route
-    on flow inputs directly — interact.cue:153 is
-    `input.get('charter_mode', '') == 'explore'` — and scanning only
-    params/input_map/templates missed every one of them.
-    """
-    keys = set(re.findall(r"input\.get\(\s*[\"']([\w]+)[\"']", condition))
-    keys.update(k for k in re.findall(r"input\.(\w+)", condition) if k != "get")
-    return keys
-
-
 def _extract_input_refs(step_def: dict) -> set[str]:
     """Every input.* this step reads, plus declared prompt input_keys."""
     refs = _walk_refs(step_def, "input")
@@ -1569,100 +1518,34 @@ def _extract_input_refs(step_def: dict) -> set[str]:
     for key in pt.get("input_keys", []):
         refs.add(key)
     for rule in (step_def.get("resolver") or {}).get("rules") or []:
-        refs |= _condition_input_keys(str(rule.get("condition", "")))
-    for section in (step_def.get("turn") or {}).get("sections") or []:
-        if isinstance(section, dict):
-            refs |= _condition_input_keys(str(section.get("when", "")))
+        refs |= _condition_keys(str(rule.get("condition", "")), "input")
     return refs
 
 
-# ── Strategy 8: Pydantic model drift ────────────────────────────────
+# ── Strategy 8: every compiled flow loads into the Pydantic models ──
 
 
 def check_pydantic_model_drift(flows: dict) -> list[LintResult]:
-    """Check that all fields in compiled.json are accepted by Pydantic models.
+    """ERROR for each compiled flow that ``FlowDefinition`` rejects.
 
-    Compares the keys present in compiled flow JSON against the fields
-    declared on the corresponding Pydantic models (FlowDefinition,
-    StepDefinition, ResolverDefinition). Any key present in the JSON
-    but missing from the Pydantic model would be silently dropped at
-    load time, which can cause subtle bugs.
+    The models are ``extra="forbid"`` at every depth, so a flow CUE accepts
+    but Python does not (a field the models lack, a shape they type
+    differently) fails here, as it would fail to load at agent start.
     """
-    # Ensure agent package is importable (linter may run from dev/ or project root)
-
-    project_root = str(Path(__file__).resolve().parent.parent)
-    if project_root not in sys.path:
-        sys.path.insert(0, project_root)
-
-    try:
-        from agent.models import FlowDefinition, StepDefinition, ResolverDefinition
-    except ImportError as e:
-        return [
-            LintResult(
-                level="WARNING",
-                flow="(global)",
-                step=None,
-                check="pydantic_drift",
-                message=f"Could not import agent.models — skipping drift check: {e}",
-            )
-        ]
-
-    flow_fields = set(FlowDefinition.model_fields.keys())
-    step_fields = set(StepDefinition.model_fields.keys())
-    resolver_fields = set(ResolverDefinition.model_fields.keys())
-
     results: list[LintResult] = []
-
-    for flow_name, flow_def in flows.items():
-        if not isinstance(flow_def, dict) or "steps" not in flow_def:
-            continue
-
-        # Check flow-level keys
-        for key in flow_def:
-            if key == "steps":
-                continue
-            if key not in flow_fields:
-                results.append(
-                    LintResult(
-                        level="ERROR",
-                        flow=flow_name,
-                        step=None,
-                        check="pydantic_drift",
-                        message=f"CUE field '{key}' not in FlowDefinition model — will be silently dropped",
-                    )
+    for flow_name, flow_def in _iter_flows(flows):
+        try:
+            FlowDefinition.model_validate(flow_def)
+        except ValidationError as e:
+            results.append(
+                LintResult(
+                    level="ERROR",
+                    flow=flow_name,
+                    step=None,
+                    check="pydantic_drift",
+                    message=f"compiled flow does not load into FlowDefinition: {e}",
                 )
-
-        # Check step-level keys
-        for step_name, step_def in flow_def.get("steps", {}).items():
-            if not isinstance(step_def, dict):
-                continue
-            for key in step_def:
-                if key not in step_fields:
-                    results.append(
-                        LintResult(
-                            level="ERROR",
-                            flow=flow_name,
-                            step=step_name,
-                            check="pydantic_drift",
-                            message=f"CUE field '{key}' not in StepDefinition model — will be silently dropped",
-                        )
-                    )
-
-            # Check resolver keys
-            resolver = step_def.get("resolver")
-            if isinstance(resolver, dict):
-                for key in resolver:
-                    if key not in resolver_fields:
-                        results.append(
-                            LintResult(
-                                level="ERROR",
-                                flow=flow_name,
-                                step=step_name,
-                                check="pydantic_drift",
-                                message=f"CUE resolver field '{key}' not in ResolverDefinition model — will be silently dropped",
-                            )
-                        )
-
+            )
     return results
 
 
@@ -1812,10 +1695,10 @@ def lint(
         flows = json.load(f)
 
     # Build introspection data
-    action_name_map = _build_action_name_map(actions / "registry.py")
-    context_reads = _extract_action_context_reads(actions)
-    param_reads = _extract_action_param_reads(actions)
-    internal_guards = _extract_action_internal_guards(actions)
+    action_name_map = _action_name_map()
+    context_reads = _reads_by_action(actions, _ACTION_CONTEXT_GET)
+    param_reads = _reads_by_action(actions, _ACTION_PARAM_GET)
+    internal_guards = _reads_by_action(actions, _ACTION_COUNTER)
 
     results: list[LintResult] = []
 
@@ -1833,10 +1716,11 @@ def lint(
     # avoid mission-mutating actions)
     results.extend(check_parallel_branches(flows))
     results.extend(check_precompute_context_declared(flows))
+    results.extend(check_prompt_context_keys_declared(flows))
 
     # Strategy 3c: Dead publishes (the design_gate_feedback class), and
     # keys the flow layer declares nothing about but Python reads.
-    results.extend(check_dead_publishes(flows, actions.parent))
+    results.extend(check_dead_publishes(flows, actions.parent, action_name_map))
 
     # Strategy 3b: Path reachability of required context (stronger —
     # catches gaps where the publisher exists but isn't on the taken path)
@@ -1846,7 +1730,9 @@ def lint(
     results.extend(check_prompt_parser_contracts(prompts, actions))
 
     # Ported 5: Unused optional inputs
-    results.extend(check_unused_optional_inputs(flows, prompts, actions))
+    results.extend(
+        check_unused_optional_inputs(flows, prompts, actions, action_name_map)
+    )
 
     # Ported 6: Prompt conventions
     results.extend(check_prompt_conventions(flows, prompts))
@@ -1854,7 +1740,7 @@ def lint(
     # Ported 7: Resolver conventions
     results.extend(check_resolver_conventions(flows))
 
-    # Strategy 8: Pydantic model drift (CUE fields vs Pydantic fields)
+    # Strategy 8: every flow loads into the Pydantic models
     results.extend(check_pydantic_model_drift(flows))
 
     # Strategy 9: Prompt text that has drifted out of the prompts/ store

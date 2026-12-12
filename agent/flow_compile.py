@@ -18,8 +18,10 @@ Pipeline per invocation:
   2. each set vets + exports as shared + the set's file list.
   3. exports merge into one flat flows/compiled.json; shared keys dedupe
      (deep-equal), differing duplicates are an error.
-  4. quick structural sanity pass (entry/transition targets exist) — a
-     fast fail-safe; the deep contract checks live in agent/flow_lint.py.
+  4. every transition target (resolver and turn) names a step of its flow,
+     and every flow loads into the Pydantic models (agent/models.py) — CUE
+     accepts some shapes the models reject. The deep contract checks live
+     in agent/flow_lint.py.
 """
 
 from __future__ import annotations
@@ -29,6 +31,11 @@ import json
 import os
 import subprocess
 from typing import Callable
+
+from pydantic import ValidationError
+
+from agent.flow_lint import step_transitions
+from agent.models import FlowDefinition, is_flow
 
 
 class FlowCompileError(Exception):
@@ -45,6 +52,32 @@ def _find_cue_binary(project_root: str) -> str:
     raise FlowCompileError(
         "'cue' not found. Install from https://cuelang.org/docs/install/"
     )
+
+
+def structural_errors(merged: dict) -> list[str]:
+    """Step 4's findings over the merged export, one line each.
+
+    Every transition target must name a step of its flow, and every flow
+    must load into FlowDefinition.
+    """
+    errors = []
+    for name, flow_def in merged.items():
+        if not is_flow(flow_def):
+            continue
+        steps = flow_def.get("steps", {})
+        for step_name, step_def in steps.items():
+            if not isinstance(step_def, dict):
+                continue  # reported by the model validation below
+            for field, target in step_transitions(step_def):
+                if target not in steps:
+                    errors.append(
+                        f"  {name}.{step_name}: {field} '{target}' not in steps"
+                    )
+        try:
+            FlowDefinition.model_validate(flow_def)
+        except ValidationError as e:
+            errors.append(f"  {name}: does not load into FlowDefinition: {e}")
+    return errors
 
 
 def compile_flows(
@@ -137,30 +170,11 @@ def compile_flows(
                 f"'{set_name}' — flow names must be globally unique."
             )
 
-    flow_count = sum(1 for v in merged.values() if isinstance(v, dict) and "flow" in v)
+    flow_count = sum(1 for v in merged.values() if is_flow(v))
 
-    # Step 4: quick structural sanity BEFORE writing — a broken graph should
-    # never replace a good compiled.json. (The CLI previously wrote first and
-    # exited 1 after, leaving the bad artifact in place.)
-    errors = []
-    for name, flow_def in merged.items():
-        if not isinstance(flow_def, dict) or "flow" not in flow_def:
-            continue
-        entry = flow_def.get("entry", "")
-        steps = flow_def.get("steps", {})
-        if entry and entry not in steps:
-            errors.append(f"  {name}: entry step '{entry}' not in steps")
-        for step_name, step_def in steps.items():
-            if not isinstance(step_def, dict):
-                continue
-            resolver = step_def.get("resolver", {})
-            if resolver.get("type") == "rule":
-                for rule in resolver.get("rules", []):
-                    target = rule.get("transition", "")
-                    if target and target not in steps:
-                        errors.append(
-                            f"  {name}.{step_name}: transition '{target}' not in steps"
-                        )
+    # Step 4: checks BEFORE writing — a flow that fails one would replace a
+    # good compiled.json and then fail when the agent loads it.
+    errors = structural_errors(merged)
     if errors:
         raise FlowCompileError("Structural issues found:\n" + "\n".join(errors))
 

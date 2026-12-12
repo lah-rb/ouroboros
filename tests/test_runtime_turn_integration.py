@@ -231,6 +231,29 @@ async def test_turn_inference_non_empty_response_returns_default_outcome(
 
 
 @pytest.mark.asyncio
+async def test_a_turn_step_publishes_the_runtime_keys_lint_counts(
+    demo_schema_registry, prompts_dir
+) -> None:
+    """flow_lint counts agent.models.TURN_RUNTIME_KEYS as published by every
+    runtime-owned turn step; this pins that list to what the runtime writes."""
+    from agent.models import TURN_RUNTIME_KEYS
+
+    flow = _demo_flow_def()
+    effects = StubInferenceEffects(
+        responses=[InferenceResult(text="ok", tokens_generated=1, finished=True)]
+    )
+    step_output = await _execute_turn_inference(
+        step_def=flow.steps["generate"],
+        step_input=_make_step_input(),
+        flow_def=flow,
+        inputs={},
+        effects=effects,
+        _step_name="generate",
+    )
+    assert set(step_output.context_updates) == TURN_RUNTIME_KEYS
+
+
+@pytest.mark.asyncio
 async def test_turn_inference_publishes_keys_map_to_response(
     demo_schema_registry, prompts_dir
 ) -> None:
@@ -923,7 +946,7 @@ def _make_meta():
 
 
 def test_inference_session_id_flows_through_context_filter() -> None:
-    """Regression: before this fix, _AMBIENT_CONTEXT_KEYS held only
+    """Regression: before this fix, AMBIENT_CONTEXT_KEYS held only
     ``session_injections``. Turn-inference steps that declared only
     a flow-specific session key (like ``diagnosis_session_id``) and
     omitted ``inference_session_id`` from context.optional would have
@@ -939,16 +962,16 @@ def test_inference_session_id_flows_through_context_filter() -> None:
     This test pins the allowlist so a future refactor doesn't silently
     re-break the behavior.
     """
-    from agent.runtime import _AMBIENT_CONTEXT_KEYS
+    from agent.models import AMBIENT_CONTEXT_KEYS
 
-    assert "inference_session_id" in _AMBIENT_CONTEXT_KEYS, (
+    assert "inference_session_id" in AMBIENT_CONTEXT_KEYS, (
         "inference_session_id must be ambient so it reaches the turn "
         "inference dispatcher regardless of whether a flow step's CUE "
         "declares it in context.required/optional"
     )
     # session_injections was already ambient; keep it pinned too since
     # the two keys together form the session-memory ambient protocol.
-    assert "session_injections" in _AMBIENT_CONTEXT_KEYS
+    assert "session_injections" in AMBIENT_CONTEXT_KEYS
 
 
 @pytest.mark.asyncio

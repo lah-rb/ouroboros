@@ -7,9 +7,8 @@
 //   - required: whether materialization failure blocks flow execution
 //
 // Projection SCHEMAS are documented here in comments.
-// Python materializer return types must conform to these shapes.
-// The linter cross-references materializer output against prompt
-// template field references to ensure the chain is complete.
+// Python materializer return types must conform to these shapes; nothing
+// checks them against the materializers, so keep the two in step by hand.
 //
 // Consumer flows reference projections via:
 //   projections: {

@@ -14,11 +14,9 @@ Run from the repo root: `ouroboros.py smoke` (or `python -m agent.flow_smoke`).
 """
 
 import asyncio
-import json
 import sys
-from pathlib import Path
 
-from agent.models import FlowDefinition
+from agent.loader import FlowLoadError, load_compiled
 from agent.actions.registry import build_action_registry
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
@@ -431,11 +429,84 @@ FLOW_INPUTS = {
         "working_directory": "/tmp/test-project",
         "launch_command": "python main.py",
     },
+    # ── corpus lanes (scraper_v2 / scraper_v3) ──
+    "discover_v2": {
+        "mission_id": "test-mission-001",
+        "aspect_name": "grain boundaries",
+    },
+    "discover_work": {
+        "mission_id": "test-mission-001",
+        "aspect_name": "grain boundaries",
+    },
+    "discover_round": {
+        "mission_id": "test-mission-001",
+        "aspect_name": "grain boundaries",
+        "working_directory": "/tmp/test-project",
+    },
+    "acquire_catalog_v2": {
+        "mission_id": "test-mission-001",
+        "paper_keys": ["doi_10.1000_x.1"],
+        "working_directory": "/tmp/test-project",
+    },
+    "catalog_work": {
+        "mission_id": "test-mission-001",
+        "paper_keys": ["doi_10.1000_x.1"],
+        "working_directory": "/tmp/test-project",
+    },
+    "biblio_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "catalog_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "curate_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "discover_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "figtext_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "oa_recover_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "ocr_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "ocr_loop_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "oversize_cut_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "repack_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "table_triage_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
+    "translate_drain": {
+        "mission_id": "test-mission-001",
+        "working_directory": "/tmp/test-project",
+    },
 }
 
 # Flows that need special max_steps limits (complex sub-flow invocations
-# or mock data shape limitations)
-FLOW_MAX_STEPS = {}
+# or mock data shape limitations). interact's mock path is a straight
+# 16-step run to report_with_issues.
+FLOW_MAX_STEPS = {"interact": 20}
 
 # Flows where hitting max_steps is expected with mock effects
 # (exploratory loops that need real LLM menu responses to terminate).
@@ -489,25 +560,13 @@ async def smoke_test_flow(flow_name, flow_def, registry, all_flows, max_steps=15
 
 
 async def main():
-    # Load compiled.json
-    compiled_path = Path("flows/compiled.json")
-    if not compiled_path.exists():
-        print(
-            "ERROR: flows/compiled.json not found. Run 'ouroboros.py cue-compile' first."
-        )
+    # A flow that fails validation fails the smoke: it would fail the agent's
+    # start the same way.
+    try:
+        flows = load_compiled("flows")
+    except FlowLoadError as e:
+        print(f"ERROR: {e}")
         sys.exit(1)
-
-    with open(compiled_path) as f:
-        data = json.load(f)
-
-    # Parse all flows
-    flows = {}
-    for name, flow_data in data.items():
-        if isinstance(flow_data, dict) and "flow" in flow_data:
-            try:
-                flows[name] = FlowDefinition(**flow_data)
-            except Exception as e:
-                print(f"  PARSE FAIL: {name}: {e}")
 
     print(f"Loaded {len(flows)} flows from compiled.json\n")
 

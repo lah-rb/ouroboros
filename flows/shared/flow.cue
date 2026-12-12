@@ -85,6 +85,12 @@ import "list"
 	fallback?: [...(#Ref | string | number | bool)]
 }
 
+// A bare path reference, without default or fallback: what a turn section's
+// `ref` and `template` take (agent/models.py Ref accepts only "$ref").
+#PathRef: {
+	"$ref": string & =~"^(input|context|meta)\\."
+}
+
 // A value in input_map or params: either a literal or a reference.
 #Value: #Ref | string | number | bool | [...#Value] | {[string]: _, "$ref"?: _}
 
@@ -183,7 +189,9 @@ import "list"
 //   5. Passes to the tail-call as `last_result` (replacing formatted strings)
 //
 // The director's prompt template formats the structured dict for display.
-// The CUE linter validates that `from` paths are reachable in context.
+// CUE checks only that `from` starts with input. or context.; a required
+// field that resolves to None is logged at the terminal step
+// (agent/loader.py assemble_returns).
 //
 // Usage:
 //
@@ -244,9 +252,27 @@ import "list"
 // values: dev/REASONING_DEPTH_POLICY_2026-08-16.md.
 #Effort: int & >=0 & <=100
 
+// ── Pre-compute formatters ──────────────────────────────────────────
+//
+// A step's pre_compute entries run registered Python formatters before
+// its prompt renders: each reads its params (literals or $refs into
+// input/context), returns a string, and the runtime injects it into the
+// step's context under output_key, where the prompt references it as
+// {context.<output_key>}. The registry is PRE_COMPUTE_FORMATTERS in
+// agent/formatters.py, plus the projection renderers (agent/renderers.py).
+
+#PreComputeStep: {
+	formatter:  string & =~"^[a-z][a-z0-9_]*$" // Registered function name
+	output_key: string & =~"^[a-z][a-z0-9_]*$" // Key injected into context
+	params:     {[string]: _} | *{}            // Arguments to the formatter
+}
+
 // ── Step Definition ─────────────────────────────────────────────────
 
-#ActionType: "inference" | "flow" | "noop" | string
+// A step's action: "inference", "flow" and "parallel" are executed by the
+// runtime itself; any other name is a registered action
+// (agent/actions/registry.py), "noop" included.
+#ActionType: string
 
 #StepDefinition: {
 	action:      #ActionType
@@ -275,14 +301,14 @@ import "list"
 	// by agent/turn_renderer.py). When present, replaces prompt_template
 	// + config + resolver for inference steps. See turn.cue for #Turn.
 	//
-	// Inference steps must have exactly one of `prompt_template` or
-	// `turn`. Non-inference steps must have neither.
+	// An inference step without a turn needs a `prompt_template`. A step
+	// with a custom action may also carry a turn: the action renders and
+	// drives it (patch's rewrite_symbol, capture_bail_reason), and its
+	// resolver routes.
 	turn?: #Turn
 
-	// Pre-compute steps — run registered Python formatters before
-	// template rendering. Each formatter reads from input/context,
-	// produces a string, and injects it as a context key.
-	// See prompt.cue for formatter registry documentation.
+	// Pre-compute steps — registered Python formatters run before the
+	// prompt renders (see #PreComputeStep).
 	pre_compute?: [...#PreComputeStep]
 
 	// Parameter schema — carried from templates for documentation/validation
@@ -294,7 +320,7 @@ import "list"
 		max_tokens?:  int & > 0
 		// How much reasoning the step asks for — see #Effort. Read from the
 		// step's config on prompt_template steps; a TURN step's effort lives
-		// in turn.config (a step-level one there compiles and is never read).
+		// in turn.config (a step-level one beside a turn is refused, below).
 		effort?: #Effort
 		// The named levels are retired (2026-12-04): a leftover
 		// `reasoning: "high"` fails here instead of silently serving the
@@ -368,10 +394,22 @@ import "list"
 
 	// Non-terminal steps need a resolver unless:
 	//   - they tail-call (noop + tail_call is the standard routing pattern)
-	//   - they declare a turn (turn.transitions carries routing directly;
-	//     resolver would be redundant for turn-based inference steps)
-	if terminal == false && tail_call == _|_ && turn == _|_ {
+	//   - they are runtime-owned turn steps (turn + action "inference"):
+	//     turn.transitions routes them. A turn step with a custom action
+	//     (the action drives the turn itself) routes through its resolver.
+	if terminal == false && tail_call == _|_ && (turn == _|_ || action != "inference") {
 		resolver: #Resolver
+	}
+
+	// A runtime-owned turn step never consults a resolver.
+	if turn != _|_ && action == "inference" {
+		resolver?: _|_
+	}
+
+	// A turn step states its effort in turn.config, where the runtime reads
+	// it; a step-level effort beside a turn is refused.
+	if turn != _|_ {
+		config: effort?: _|_
 	}
 }
 
@@ -472,29 +510,23 @@ import "list"
 	known_personas?: [...string]
 
 	steps: {[string]: #StepDefinition}
-	entry: string
+	// The entry step must be one of the declared steps: a name that is not a
+	// key of `steps` fails unification ("conflicting values").
+	entry: or([for k, _ in steps {k}])
 
 	overflow: #OverflowConfig | *{strategy: "split", fallback: "reorganize"}
 
 	// ── Context Tier Constraints ────────────────────────────────
 	//
-	// CUE-level enforcement of tier boundaries on input declarations.
-	// Prevents structural violations at compile time.
-	//
-	// - flow_directive tier flows MUST declare flow_directive as required input
-	// - session_task tier flows MUST NOT declare mission_objective as required
-	//
-	// Runtime provides belt-and-suspenders enforcement for dynamic context.
+	// CUE states one tier rule on input declarations: a flow_directive
+	// tier flow must list flow_directive in input.required. At tail calls
+	// the agent loop (agent/loop.py) logs a warning when a flow_directive
+	// flow receives no flow_directive, or a session_task flow receives
+	// mission_objective.
 
 	if context_tier == "flow_directive" {
 		input: required: list.Contains("flow_directive")
 	}
-
-	// ── Structural Invariant ────────────────────────────────────
-	// Entry step must exist in steps map.
-	// CUE evaluates steps[entry] — if entry is not a key in steps,
-	// this produces bottom (_|_) and the validation fails.
-	_entry_valid: steps[entry]
 }
 
 // ── Step Templates (CUE Native Unification) ─────────────────────────

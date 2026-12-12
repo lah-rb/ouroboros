@@ -274,9 +274,9 @@ class TestNoPromptTextCreptBackIntoPython:
 
 
 class TestEveryReferencedIdResolves:
-    """Implements PRM-001. flows/shared/lint.cue:161-167 has declared
-    'Prompt template file not found on disk' as an ERROR since the rule
-    catalogue was written, and nothing ever implemented it."""
+    """Implements PRM-001: a prompt template id must name a file on disk.
+    The CUE rule catalogue declared it as an ERROR and nothing implemented
+    it."""
 
     def test_every_load_prompt_text_id_exists(self):
         pattern = re.compile(r"""load_prompt_text\(\s*["']([^"']+)["']""")

@@ -24,19 +24,12 @@ The existing PromptRenderer operates on the legacy `sections:`-at-top
 format and continues to serve any StepDefinition that still uses
 `prompt_template`. Both formats live side-by-side in prompts/.
 
-Phase 3 scope — what this module currently implements:
-  - json_document response shape (envelope rendering)
-  - All five banner derivations (they're pure mapping)
-  - role / problem / evidence / context_files / target_entity /
-    dependencies / prior_attempts / observations / instruction sections
-  - envelope section for json_document
-  - ref / template / literal / dynamic-template-ref content sources
-  - Conditional section omission when ref resolves empty
-
-Deferred to later phases:
-  - menu_single / menu_compound envelope and options rendering (Phase with first menu site)
-  - code envelope
-  - prose envelope (optional; may be empty)
+It renders all five response shapes: the banner (derived from the shape,
+or turn.mode_banner), the options section and envelope of menu_single /
+menu_compound, and the envelopes of json_document and code (prose has
+none). Content comes from a ref, a template file, a literal, or a template
+named by a ref; a section whose content is empty is omitted unless it is
+`required`.
 """
 
 from __future__ import annotations
@@ -49,6 +42,7 @@ from typing import Any
 import yaml
 
 from agent import languages
+from agent.loader import resolve_path, substitute
 from agent.models import OptionSource, Ref, Section, TurnDefinition
 from agent.schema_registry import SchemaRegistry, get_default_registry
 
@@ -81,11 +75,8 @@ _BANNERS: dict[str, str] = {
 # the canonical agent/languages.py registry (languages.ext_for_name /
 # fence_for_ext), keyed there as a name→ext map + an ext→fence map.
 
-# Namespace reference pattern — matches {input.x}, {context.y}, {meta.z}.
-# Deliberately compatible with the existing PromptRenderer pattern so
-# templates authored for one renderer can reference variables the same
-# way in the other. Does NOT match single-word placeholders like {file}
-# or JSON examples — a known namespace prefix plus a dot is required.
+# Namespace reference pattern — loader.REF_PATTERN without `loop.` (turns
+# have no loop sections): {input.x}, {context.y}, {meta.z}.
 _REF_PATTERN = re.compile(r"\{((?:input|context|meta)\.[a-zA-Z_][a-zA-Z0-9_.]*)\}")
 
 
@@ -168,7 +159,7 @@ class TurnRenderer:
         elif section.template is not None:
             content = self._render_template_section(section, namespaces)
         elif section.literal is not None:
-            content = self._substitute(section.literal, namespaces)
+            content = substitute(section.literal, namespaces, _REF_PATTERN)
         else:
             raise TurnRenderError(
                 f"Content-bearing section {section.type!r} has no source "
@@ -179,7 +170,7 @@ class TurnRenderer:
             return None
 
         if section.title:
-            title = self._substitute(section.title, namespaces)
+            title = substitute(section.title, namespaces, _REF_PATTERN)
             return f"## {title}\n{content}"
         return content
 
@@ -201,7 +192,7 @@ class TurnRenderer:
         retries across ~23 symbol rewrites).
         """
         assert section.ref is not None
-        resolved = self._resolve_path(section.ref.ref, namespaces)
+        resolved = resolve_path(section.ref.ref, namespaces)
         if resolved is None or (isinstance(resolved, str) and resolved == ""):
             if section.required:
                 return ""  # Emit with empty content
@@ -251,7 +242,7 @@ class TurnRenderer:
         template_spec = section.template
 
         if isinstance(template_spec, Ref):
-            template_id = self._resolve_path(template_spec.ref, namespaces)
+            template_id = resolve_path(template_spec.ref, namespaces)
             if not template_id:
                 if section.required:
                     raise TurnRenderError(
@@ -267,7 +258,7 @@ class TurnRenderer:
     def _render_template(self, template_id: str, namespaces: dict[str, Any]) -> str:
         template = self._load_template(template_id)
         content = template.get("content", "")
-        return self._substitute(content, namespaces)
+        return substitute(content, namespaces, _REF_PATTERN)
 
     def _load_template(self, template_id: str) -> dict:
         """Load a turn-format template file. Cached after first load."""
@@ -329,7 +320,7 @@ class TurnRenderer:
         if shape == "code":
             return self._render_code_envelope(turn, namespaces)
 
-        if shape in ("menu_single", "menu_compound"):
+        if turn.is_menu:
             return self._render_menu_envelope(turn, namespaces)
 
         raise NotImplementedError(
@@ -435,7 +426,7 @@ class TurnRenderer:
                     "Symbol-scope code envelope requires "
                     "turn.response.language — got empty."
                 )
-            current_symbol = self._resolve_path("context.current_symbol", namespaces)
+            current_symbol = resolve_path("context.current_symbol", namespaces)
             kind = None
             if isinstance(current_symbol, dict):
                 kind = current_symbol.get("kind")
@@ -532,7 +523,7 @@ class TurnRenderer:
         JSON whole-file writes to their dedicated marker-free envelope.
         """
         for ref in ("context.target_file_path", "input.target_file_path"):
-            val = self._resolve_path(ref, namespaces)
+            val = resolve_path(ref, namespaces)
             if isinstance(val, str) and "." in val:
                 return val.rsplit(".", 1)[-1].lower()
         return ""
@@ -655,7 +646,7 @@ class TurnRenderer:
                 )
             # Projections land in inputs keyed by projection name
             # (see agent/loop.py::_materialize_projections).
-            value = self._resolve_path(f"input.{source.projection}", namespaces)
+            value = resolve_path(f"input.{source.projection}", namespaces)
             if value is None:
                 raise TurnRenderError(
                     f"Projection {source.projection!r} not found in "
@@ -670,7 +661,7 @@ class TurnRenderer:
                     "OptionSource source='context' requires `context_key` "
                     "field naming the context entry."
                 )
-            value = self._resolve_path(f"context.{source.context_key}", namespaces)
+            value = resolve_path(f"context.{source.context_key}", namespaces)
             if value is None:
                 raise TurnRenderError(
                     f"Context key {source.context_key!r} not present; "
@@ -832,37 +823,3 @@ class TurnRenderer:
             f"{valid_keys_line}"
             "> "
         )
-
-    # ── Substitution / path resolution ────────────────────────────────
-
-    def _substitute(self, template: str, namespaces: dict[str, Any]) -> str:
-        """Substitute {namespace.path} references in a string.
-
-        Missing values resolve to empty string. JSON braces and
-        single-word placeholders pass through (the pattern requires a
-        known namespace prefix followed by a dot)."""
-
-        def _replacer(match: re.Match) -> str:
-            value = self._resolve_path(match.group(1), namespaces)
-            return "" if value is None else str(value)
-
-        return _REF_PATTERN.sub(_replacer, template)
-
-    def _resolve_path(self, path: str, namespaces: dict[str, Any]) -> Any:
-        """Resolve a dotted path against namespaces.
-
-        Identical semantics to PromptRenderer._resolve_path — dict-key
-        lookup first, attribute lookup as fallback for object-ish
-        namespace values."""
-        parts = path.split(".")
-        current = namespaces.get(parts[0])
-        for part in parts[1:]:
-            if current is None:
-                return None
-            if isinstance(current, dict):
-                current = current.get(part)
-            elif hasattr(current, part):
-                current = getattr(current, part)
-            else:
-                return None
-        return current

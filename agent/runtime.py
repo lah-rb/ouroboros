@@ -41,13 +41,13 @@ from agent.models import (
     StepDefinition,
     StepInput,
     StepOutput,
+    AMBIENT_CONTEXT_KEYS,
     action_type_for,
 )
 from agent.reasoning_router import resolve_effort
 from agent.resolvers import resolve, ResolverError
 from agent.loader import (
-    resolve_params,
-    resolve_input_map,
+    resolve_mapping,
     resolve_value,
     run_pre_compute,
     assemble_returns,
@@ -57,51 +57,6 @@ from agent.context_fit import OUTPUT_RESERVE as _FIT_OUTPUT_RESERVE
 from agent.turn_renderer import TurnRenderer, TurnRenderError
 
 logger = logging.getLogger(__name__)
-
-# ── Ambient context keys ─────────────────────────────────────────────
-#
-# Keys in this whitelist bypass the per-step context filter — they flow
-# through every step of a flow execution without each step having to
-# declare them in `context.optional`. The mechanism is deliberately
-# narrow: ambient context is for cross-step bookkeeping that is an
-# implementation detail of a subsystem (session memory, etc.), not a
-# substitute for declared data plumbing.
-#
-# Adding a key here is an explicit act — resist making this a dumping
-# ground. The name should read as "this is infrastructure, not
-# application data." Before adding, ask: does every consumer of this
-# key know it's ambient, or does declaring it in CUE make the data
-# flow clearer? When in doubt, declare it.
-#
-# Current ambient keys:
-#
-#   session_injections — per-session prompt-injection queue. Producers
-#     (actions that want to feed text into a memoryful session without
-#     wasting an inference turn) call `agent.session_injections.queue()`
-#     which writes this key. Consumers (actions about to call
-#     session_inference) call `consume()` which reads and clears it.
-#     Ambient because it is a correctness-critical side channel for
-#     the session memory protocol, not application data the flow
-#     author reasons about. See agent/session_injections.py.
-#
-#   inference_session_id — handle for a memoryful inference session
-#     started by an upstream action (start_diagnosis_session,
-#     start_interactive_session, etc.). Ambient because runtime's
-#     turn-inference dispatcher (_execute_turn_inference) uses it to
-#     decide between stateless `run_inference` and memoryful
-#     `session_inference`. Forcing every turn step in every flow to
-#     redeclare this in `context.optional` was actively harmful: the
-#     a85f381e trace showed 14 diagnose_issue cycles where pick_file
-#     and pick_action each hit a 180s timeout because the filter
-#     stripped inference_session_id, the turn went stateless, seed
-#     injections never consumed, and the model sat thinking on a
-#     bare menu. Ambient is the right treatment — like
-#     session_injections, this is infrastructure plumbing for the
-#     session protocol, not flow-author-visible data.
-
-_AMBIENT_CONTEXT_KEYS: frozenset[str] = frozenset(
-    {"session_injections", "inference_session_id"}
-)
 
 # Module-level prompt renderer — initialized lazily
 _prompt_renderer: PromptRenderer | None = None
@@ -213,6 +168,37 @@ async def _history_checkpoint(
         logger.warning("history checkpoint (%s) failed", source, exc_info=True)
 
 
+def _namespaces(
+    inputs: dict[str, Any], context: dict[str, Any], flow_name: str, step_id: str
+) -> dict[str, Any]:
+    """The input/context/meta namespaces a step's $refs, pre_compute and
+    prompt resolve against."""
+    return {
+        "input": inputs,
+        "context": context,
+        "meta": {"flow_name": flow_name, "step_id": step_id},
+    }
+
+
+def _session_id(context: dict[str, Any]) -> Any:
+    """The memoryful inference session a step's inference routes to, if any.
+
+    Prefers inference_session_id: actions like run_in_terminal publish BOTH a
+    terminal session_id (for shell commands) and an inference_session_id (for
+    LLM calls), and using the terminal id for inference causes "session not
+    found" errors. Flows with one session (patch, mission_control) publish it
+    as session_id or edit_session_id, which still work as the fallback.
+    """
+    return (
+        context.get("inference_session_id")
+        or context.get("edit_session_id")
+        or context.get("session_id")
+    )
+
+
+# Hard cap on the observations preview carried in every StepEnd trace event.
+_OBSERVATIONS_PREVIEW_CAP = 600
+
 # Sub-flow step ceilings. 200 is the infinite-loop backstop for ordinary
 # sub-flows, whose real bounds are internal (diagnose's check_budget, the
 # escalate/classify tool_loop_gate). run_session is different in kind: its
@@ -235,9 +221,7 @@ async def _history_checkpoint(
 # model can close itself, and the mission wall clock bounds everything.
 # This number stays only as a runaway backstop, set far above any real
 # session.
-# Hard cap on the observations preview carried in every StepEnd trace event.
-_OBSERVATIONS_PREVIEW_CAP = 600
-
+#
 # consumer_session shares run_session's shape and therefore its scaling: ~2
 # steps per turn, bounded by how much product there is to use rather than by
 # a task list. Same ceiling for the same reason.
@@ -319,6 +303,41 @@ async def execute_flow(
     _trace_mission_id = inputs.get("mission_id") or _parent_ctx.get("mission_id", "")
     _trace_cycle = inputs.get("_trace_cycle", _parent_ctx.get("cycle", 0))
     _can_trace = trace_enabled(effects)
+
+    async def _step_end(
+        step_name: str,
+        step_output: StepOutput,
+        step_start_time: float,
+        resolver_type: str,
+        decision: str,
+        **extra: Any,
+    ) -> None:
+        """A step's StepEnd trace (when tracing) and its history checkpoint."""
+        if _can_trace:
+            await effects.emit_trace(
+                StepEnd(
+                    mission_id=_trace_mission_id,
+                    cycle=_trace_cycle,
+                    flow=flow_def.flow,
+                    step=step_name,
+                    published=list((step_output.context_updates or {}).keys()),
+                    resolver_type=resolver_type,
+                    resolver_decision=decision,
+                    step_duration_ms=(time.monotonic() - step_start_time) * 1000,
+                    **extra,
+                )
+            )
+        await _history_checkpoint(
+            effects,
+            "step_end",
+            step_name,
+            {
+                "mission_id": _trace_mission_id,
+                "cycle": _trace_cycle,
+                "flow": flow_def.flow,
+                "step": step_name,
+            },
+        )
 
     # Main execution loop
     try:
@@ -454,14 +473,12 @@ async def execute_flow(
                     # kind_instruction_template keys vanished from
                     # rendered prompts entirely.
                     if step_def.pre_compute:
-                        _pc_namespaces = {
-                            "input": dict(inputs),
-                            "context": dict(step_input.context),
-                            "meta": {
-                                "flow_name": flow_def.flow,
-                                "step_id": step_input.meta.step_id,
-                            },
-                        }
+                        _pc_namespaces = _namespaces(
+                            dict(inputs),
+                            dict(step_input.context),
+                            flow_def.flow,
+                            step_input.meta.step_id,
+                        )
                         _pc_computed = run_pre_compute(
                             step_def.pre_compute, _pc_namespaces
                         )
@@ -492,32 +509,12 @@ async def execute_flow(
 
             # Check for terminal step
             if step_def.terminal:
-                # ── Trace: StepEnd (terminal) ─────────────────────────
-                if _can_trace:
-                    await effects.emit_trace(
-                        StepEnd(
-                            mission_id=_trace_mission_id,
-                            cycle=_trace_cycle,
-                            flow=flow_def.flow,
-                            step=step_name,
-                            published=list((step_output.context_updates or {}).keys()),
-                            resolver_type="terminal",
-                            resolver_decision=step_def.status or "completed",
-                            step_duration_ms=(
-                                (time.monotonic() - step_start_time) * 1000
-                            ),
-                        )
-                    )
-                await _history_checkpoint(
-                    effects,
-                    "step_end",
+                await _step_end(
                     step_name,
-                    {
-                        "mission_id": _trace_mission_id,
-                        "cycle": _trace_cycle,
-                        "flow": flow_def.flow,
-                        "step": step_name,
-                    },
+                    step_output,
+                    step_start_time,
+                    "terminal",
+                    step_def.status or "completed",
                 )
                 logger.info(
                     "Flow %r reached terminal step %r with status %r",
@@ -555,12 +552,7 @@ async def execute_flow(
                 tail_flow_raw = step_def.tail_call.get("flow")
                 resolved_tail = resolve_value(
                     tail_flow_raw,
-                    {
-                        "input": inputs,
-                        "context": execution.accumulator,
-                        "result": step_output.result,
-                        "meta": {},
-                    },
+                    {"input": inputs, "context": execution.accumulator, "meta": {}},
                 )
                 tail_flow_display = (
                     resolved_tail
@@ -568,32 +560,12 @@ async def execute_flow(
                     else str(tail_flow_raw) if tail_flow_raw is not None else "unknown"
                 )
 
-                # ── Trace: StepEnd (tail_call) ────────────────────────
-                if _can_trace:
-                    await effects.emit_trace(
-                        StepEnd(
-                            mission_id=_trace_mission_id,
-                            cycle=_trace_cycle,
-                            flow=flow_def.flow,
-                            step=step_name,
-                            published=list((step_output.context_updates or {}).keys()),
-                            resolver_type="tail_call",
-                            resolver_decision=tail_flow_display,
-                            step_duration_ms=(
-                                (time.monotonic() - step_start_time) * 1000
-                            ),
-                        )
-                    )
-                await _history_checkpoint(
-                    effects,
-                    "step_end",
+                await _step_end(
                     step_name,
-                    {
-                        "mission_id": _trace_mission_id,
-                        "cycle": _trace_cycle,
-                        "flow": flow_def.flow,
-                        "step": step_name,
-                    },
+                    step_output,
+                    step_start_time,
+                    "tail_call",
+                    tail_flow_display,
                 )
                 logger.info(
                     "Flow %r: step %r triggers tail call to %r",
@@ -662,7 +634,9 @@ async def execute_flow(
                     f"{next_step!r} which doesn't exist in the flow."
                 )
 
-            # ── Trace: StepEnd (transition) ───────────────────────────
+            # StepEnd for a transition also carries the options the step had,
+            # the resolver's own time and an observations preview.
+            resolver_type, transition_extra = "", {}
             if _can_trace:
                 if turn_runtime_owned:
                     # Turn-based step: resolver_type is "turn_transitions",
@@ -684,33 +658,20 @@ async def execute_flow(
                             options = [r.get("transition", "") for r in rd["rules"]]
                         elif rd.get("options"):
                             options = list(rd["options"].keys())
-                await effects.emit_trace(
-                    StepEnd(
-                        mission_id=_trace_mission_id,
-                        cycle=_trace_cycle,
-                        flow=flow_def.flow,
-                        step=step_name,
-                        published=list((step_output.context_updates or {}).keys()),
-                        resolver_type=resolver_type,
-                        resolver_decision=next_step,
-                        options_available=options,
-                        step_duration_ms=((time.monotonic() - step_start_time) * 1000),
-                        resolver_ms=((time.monotonic() - _resolver_start) * 1000),
-                        observations_preview=str(step_output.observations or "")[
-                            :_OBSERVATIONS_PREVIEW_CAP
-                        ],
-                    )
-                )
-            await _history_checkpoint(
-                effects,
-                "step_end",
+                transition_extra = {
+                    "options_available": options,
+                    "resolver_ms": (time.monotonic() - _resolver_start) * 1000,
+                    "observations_preview": str(step_output.observations or "")[
+                        :_OBSERVATIONS_PREVIEW_CAP
+                    ],
+                }
+            await _step_end(
                 step_name,
-                {
-                    "mission_id": _trace_mission_id,
-                    "cycle": _trace_cycle,
-                    "flow": flow_def.flow,
-                    "step": step_name,
-                },
+                step_output,
+                step_start_time,
+                resolver_type,
+                next_step,
+                **transition_extra,
             )
 
             logger.debug(
@@ -844,21 +805,14 @@ async def _execute_subflow_action(
     target_flow_def = flow_registry[target_flow_name]
 
     # Build sub-flow inputs from input_map via $ref resolution
-    namespaces = {
-        "input": inputs,
-        "context": accumulator,
-        "meta": {
-            "flow_name": flow_def.flow,
-            "step_id": step_name,
-        },
-    }
+    namespaces = _namespaces(inputs, accumulator, flow_def.flow, step_name)
 
     sub_inputs: dict[str, Any] = {}
     if step_def.input_map:
-        sub_inputs = resolve_input_map(step_def.input_map, namespaces)
+        sub_inputs = resolve_mapping(step_def.input_map, namespaces)
 
     # Also pass through any params as additional inputs
-    rendered_params = resolve_params(step_def.params, namespaces)
+    rendered_params = resolve_mapping(step_def.params, namespaces)
     for key, value in rendered_params.items():
         if key not in sub_inputs:
             sub_inputs[key] = value
@@ -988,19 +942,15 @@ async def _execute_parallel_action(
                 f"registry. Available: {sorted(flow_registry)}"
             )
 
-    namespaces = {
-        "input": inputs,
-        "context": accumulator,
-        "meta": {"flow_name": flow_def.flow, "step_id": step_name},
-    }
+    namespaces = _namespaces(inputs, accumulator, flow_def.flow, step_name)
     _can_trace = trace_enabled(effects)
 
     async def one(branch) -> dict[str, Any]:
         sub_inputs = (
-            resolve_input_map(branch.input_map, namespaces) if branch.input_map else {}
+            resolve_mapping(branch.input_map, namespaces) if branch.input_map else {}
         )
         # Children are stateless: session plumbing must not leak in.
-        for ambient in _AMBIENT_CONTEXT_KEYS:
+        for ambient in AMBIENT_CONTEXT_KEYS:
             sub_inputs.pop(ambient, None)
         child_fx = ChildEffects(effects, branch=branch.flow)
         if _can_trace:
@@ -1140,15 +1090,9 @@ async def _execute_inference_action(
             "(or a 'turn' field for new-format steps)."
         )
 
-    # Build namespaces for resolution
-    namespaces = {
-        "input": inputs,
-        "context": dict(step_input.context),
-        "meta": {
-            "flow_name": flow_def.flow,
-            "step_id": step_input.meta.step_id,
-        },
-    }
+    namespaces = _namespaces(
+        inputs, dict(step_input.context), flow_def.flow, step_input.meta.step_id
+    )
 
     # Run pre_compute formatters — inject computed values into context. Timed
     # for the finite breakdown (carried on the InferenceCall below).
@@ -1200,22 +1144,9 @@ async def _execute_inference_action(
     if model_override:
         config_overrides["model"] = str(model_override)
 
-    # Call inference with tracing
-    # Session-aware: if an inference session ID is in the step's context, route
-    # through the memoryful session instead of making a stateless call.  This
-    # avoids deadlocking when the session has already pinned the only pool instance.
-    #
-    # IMPORTANT: prefer inference_session_id over session_id.  Flows like
-    # run_in_terminal publish BOTH a terminal session_id (for shell commands)
-    # and an inference_session_id (for LLM calls).  Using the terminal ID
-    # for inference causes "session not found" errors.  Flows that only have
-    # one session (patch, mission_control) publish it as session_id
-    # or edit_session_id, which still works as the fallback.
-    session_id = (
-        step_input.context.get("inference_session_id")
-        or step_input.context.get("edit_session_id")
-        or step_input.context.get("session_id")
-    )
+    # Call inference with tracing. With an inference session id in the step's
+    # context, route through the memoryful session instead of a stateless call.
+    session_id = _session_id(step_input.context)
     # actually_session = did we ROUTE to a memoryful session (which self-emits
     # its own InferenceCall)? Distinct from "session_id is set": when session_id
     # is set but effects lacks session_inference we fall through to run_inference
@@ -1648,15 +1579,9 @@ async def _execute_turn_inference(
     assert step_def.turn is not None  # dispatched only when turn present
     turn = step_def.turn
 
-    # Build namespaces (same shape as legacy path).
-    namespaces = {
-        "input": inputs,
-        "context": dict(step_input.context),
-        "meta": {
-            "flow_name": flow_def.flow,
-            "step_id": step_input.meta.step_id,
-        },
-    }
+    namespaces = _namespaces(
+        inputs, dict(step_input.context), flow_def.flow, step_input.meta.step_id
+    )
 
     # Pre-compute formatters — unchanged from legacy path. Timed for the
     # finite breakdown (one-time cost, attributed to the first attempt below).
@@ -1696,13 +1621,9 @@ async def _execute_turn_inference(
     if "max_tokens" in merged_config:
         config_overrides["max_tokens"] = merged_config["max_tokens"]
 
-    # Session routing — unchanged from legacy path. Session inference
-    # when a session id is in context, stateless otherwise.
-    session_id = (
-        step_input.context.get("inference_session_id")
-        or step_input.context.get("edit_session_id")
-        or step_input.context.get("session_id")
-    )
+    # Session routing, as on the legacy path: session inference when a
+    # session id is in context, stateless otherwise.
+    session_id = _session_id(step_input.context)
 
     # Session injections — seed prompts and error-correction notices
     # queued by upstream actions (e.g. start_diagnosis_session,
@@ -1811,7 +1732,7 @@ async def _execute_turn_inference(
             # a valid option choice. An unparseable menu response gets
             # retried — same as if it were empty — because a menu that
             # can't yield a choice is indistinguishable from no answer.
-            if turn.response_shape in ("menu_single", "menu_compound"):
+            if turn.is_menu:
                 menu_choice = _extract_menu_choice(turn, namespaces, response_text)
                 if menu_choice is not None:
                     last_error = None
@@ -1857,7 +1778,7 @@ async def _execute_turn_inference(
     # parse, this re-runs cheaply; if we exhausted retries without a
     # parse, this returns None and we classify as no_answer.
     menu_choice: str | None = None
-    if turn.response_shape in ("menu_single", "menu_compound") and non_empty:
+    if turn.is_menu and non_empty:
         menu_choice = _extract_menu_choice(turn, namespaces, response_text)
 
     if result and result.error:
@@ -1865,7 +1786,7 @@ async def _execute_turn_inference(
         observations = (
             f"Turn inference error after {attempts_made} attempt(s): {last_error}"
         )
-    elif turn.response_shape in ("menu_single", "menu_compound"):
+    elif turn.is_menu:
         if menu_choice is not None:
             turn_outcome = f"option:{menu_choice}"
             observations = (
@@ -2212,13 +2133,13 @@ def _build_step_input(
         MissingContextError: If required context keys are missing.
     """
     # Filter context to declared keys, plus ambient keys (see
-    # _AMBIENT_CONTEXT_KEYS module doc). Ambient keys flow through
+    # AMBIENT_CONTEXT_KEYS in agent/models.py). Ambient keys flow through
     # every step without needing declaration — reserved for
     # infrastructure-level cross-step state like session_injections.
     # Required-key validation below is unchanged: ambient status
     # does not let a key satisfy a required declaration.
     declared_keys = set(step_def.context.required + step_def.context.optional)
-    effective_keys = declared_keys | _AMBIENT_CONTEXT_KEYS
+    effective_keys = declared_keys | AMBIENT_CONTEXT_KEYS
     filtered_context = {
         key: accumulator[key] for key in effective_keys if key in accumulator
     }
@@ -2235,18 +2156,10 @@ def _build_step_input(
     # Merge config: flow defaults + step overrides
     merged_config = {**flow_def.defaults.config, **step_def.config}
 
-    # Build namespaces for $ref resolution
-    namespaces = {
-        "input": inputs,
-        "context": filtered_context,
-        "meta": {
-            "flow_name": flow_def.flow,
-            "step_id": step_name,
-        },
-    }
+    namespaces = _namespaces(inputs, filtered_context, flow_def.flow, step_name)
 
     # Resolve $ref values in params
-    rendered_params = resolve_params(step_def.params, namespaces)
+    rendered_params = resolve_mapping(step_def.params, namespaces)
 
     return StepInput(
         task=step_def.description,
