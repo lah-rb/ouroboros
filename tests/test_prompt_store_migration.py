@@ -70,12 +70,15 @@ MIGRATED = [
     # the project's tests itself (FIX_LIST tier_20260924 §18.1) — a tester
     # told to run `pytest … -v` retyped the declared command, and its
     # import error was counted against the product. Text change only.
+    # Re-frozen 2026-12-12: gained module_operation (remove | replace), the
+    # typed way to say a TOP-LEVEL line must come out (only such a line;
+    # most fixes leave it out); file_ops sends it to the whole-file rewrite.
     (
         "diagnose/conclude",
         "diagnosis_session_actions",
         "CONCLUDE_PROMPT",
-        8646,
-        "92a3db357e",
+        9245,
+        "73a04ca978",
     ),
     (
         "diagnose/systemic_scan",
@@ -205,18 +208,24 @@ MIGRATED = [
         573,
         "c12f0099b7",
     ),
-    ("file_ops/localize", "frame_actions", "LOCALIZE_PROMPT", 822, "6cb436ae67"),
+    # Re-frozen 2026-12-12: the rung also takes a diagnosed target that is not
+    # a symbol name (`<module>`, a module-level line), so its first line no
+    # longer says the dispatch named no target. Re-frozen again 2026-12-12:
+    # gained module_operation (remove | replace) for a top-level line.
+    ("file_ops/localize", "frame_actions", "LOCALIZE_PROMPT", 1165, "5224399d02"),
     # Re-frozen 2026-11-18: gained the `no_change` answer (FIX_LIST
     # tier_20260924 §9.1). The only empty answer used to be "needs full
     # rewrite", so a data file named as CONTEXT for a code change had no
     # honest reply.
     ("data_patch/translate", "data_ops_actions", "DATA_OPS_PROMPT", 1425, "63e04bbce5"),
+    # Re-frozen 2026-12-12: gained module_operation (remove | replace), for a
+    # top-level line only.
     (
         "diagnose_batch/worker",
         "contract_swarm_actions",
         "_DIAGNOSE_WORKER_PROMPT",
-        647,
-        "8417ae2048",
+        1153,
+        "e7f16d89c8",
     ),
 ]
 

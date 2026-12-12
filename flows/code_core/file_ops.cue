@@ -3,7 +3,7 @@
 // Owns the complete file operation lifecycle:
 //   1. Route: check exists → create | (read + extract → patch | rewrite)
 //   2. Validate: deterministic syntax/import/lint checks
-//   3. Self-correct: retry loop on validation failure
+//   3. Diagnose: a failed check goes to one nested diagnosis
 //   4. Report: tail-call to mission_control with structured returns
 //
 // Three sub-flows, named after git semantics:
@@ -22,7 +22,7 @@ file_ops: #FlowDefinition & {
 	version: 3
 	description: """
 		File operations lifecycle. Routes to create/patch/rewrite,
-		validates output, self-corrects on failure, reports to
+		validates output, diagnoses a failed check, reports to
 		mission_control via structured returns.
 		"""
 
@@ -59,6 +59,9 @@ file_ops: #FlowDefinition & {
 			// accompanying diagnosis_kind == "module_fix". Routed on by
 			// check_module_fix — no heuristic extraction from prose.
 			"module_statement",
+			// What happens to that line: add | remove | replace
+			// (persistence.models.ModuleOperation; absent = add).
+			"module_operation",
 			// Multi-symbol patching (505 round). List of co-dependent
 			// symbols in the same file that must change alongside
 			// target_symbol. Forwarded to the patch sub-flow where
@@ -145,6 +148,7 @@ file_ops: #FlowDefinition & {
 				file_content:     {$ref: "context.target_file.content", default: ""}
 				diagnosis_kind:   {$ref: "input.diagnosis_kind", default: ""}
 				module_statement: {$ref: "input.module_statement", default: ""}
+				module_operation: {$ref: "input.module_operation", default: ""}
 				// Multi-part detection: a diagnosis that names a symbol
 				// alongside the module line needs BOTH edits — the flag
 				// routes the pass onward to symbol routing after the
@@ -154,6 +158,17 @@ file_ops: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
+					// A module-level line to remove or replace (a star import,
+					// a wrong import): the frame editor only adds or moves a
+					// line, the patch edits symbols, so nothing else on this
+					// path can take one out. The whole-file rewrite does, with
+					// the directive and the diagnosis's change (its size gate
+					// refuses a file too large; its retention guard passes an
+					// edit that keeps every definition). Only for a line the
+					// FILE holds at the top level (module_line_top_level, read
+					// from the file by the action): a reply naming a line inside
+					// a function is not a module fix and takes symbol routing.
+					{condition: "result.is_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true", transition: "run_rewrite"},
 					{condition: "result.is_module_fix == true", transition: "run_module_frame_edit"},
 					{condition: "true", transition:                          "extract_symbols"},
 				]
@@ -170,6 +185,7 @@ file_ops: #FlowDefinition & {
 				file_content:      {$ref: "context.target_file.content"}
 				flow_directive:    {$ref: "input.flow_directive"}
 				module_directive:  {$ref: "context.module_directive", default: ""}
+				module_statement:  {$ref: "context.module_statement", default: ""}
 				change_spec:       {$ref: "input.change_spec", default: ""}
 			}
 			resolver: {
@@ -189,7 +205,9 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary"]
+			// module_frame_edited (true once the splice wrote): the dispatch's
+			// latch, read by extract_symbols.
+			publishes: ["files_changed", "edit_summary", "module_frame_edited"]
 		}
 
 		// Refresh the file snapshot between the two halves of a multi-part
@@ -234,13 +252,52 @@ file_ops: #FlowDefinition & {
 			// the action so it can report whether the diagnose-named
 			// symbol exists in the file's AST. The result flags drive
 			// the routing decision below.
-			context: optional: ["target_symbol"]
+			context: optional: ["target_symbol", "module_frame_edited"]
 			params: {
 				target_symbol: {$ref: "input.target_symbol", default: ""}
 			}
 			resolver: {
 				type: "rule"
 				rules: [
+					// After this dispatch's module-frame edit (the second half
+					// of a multi-part fix) the pass goes on only into a plain
+					// symbol edit: the named symbol patched or added. Anything
+					// else symbol routing would do (the localization rung, the
+					// whole-file rewrite, a data patch) goes to validation with
+					// what was written. This is what bounds the dispatch: the
+					// module frame is edited at most once (check_module_fix or
+					// the localization rung, and the rung only runs before it),
+					// so the rung runs at most once too. Without it a target
+					// that is not a symbol name went round localize -> frame
+					// edit -> re-read -> localize: 24 localize and 25 frame
+					// turns in one dispatch (lint-policy probe, F405-typo).
+					{condition: "context.module_frame_edited == true and result.target_is_plain_symbol != true", transition: "lookup_env"},
+					// Diagnose named a target that is not a symbol name
+					// (`<module>`, a module-level line, a sentence describing
+					// a deletion): a dispatch with no usable symbol. The
+					// localization rung reads it beside the evidence and
+					// routes to patch, to the module-frame editor (a
+					// module-level change) or to the whole-file rewrite (the
+					// floor). add_symbol can only insert: it took all three
+					// in December and made none of the changes (one run
+					// appended a second copy of the module).
+					{condition: "result.target_symbol_named == true and result.target_symbol_is_identifier == false and result.symbols_extracted > 0", transition: "run_localize"},
+					// The named symbol is defined more than once in the file (a
+					// stub, a placeholder or a second copy beside the real one):
+					// patch rewrites one definition and cannot delete the other,
+					// and both such dispatches in the lint-policy probe looped 29
+					// turns (F811-stub-wins, F811-placeholder-first). The whole-
+					// file rewrite, given the diagnosis's change, can remove a
+					// copy (F811-second-copy was repaired there); the module-frame
+					// editor cannot (it must keep every body it is given).
+					{condition: "result.target_symbol_named == true and result.target_symbol_redefined == true and result.symbols_extracted > 0", transition: "run_rewrite"},
+					// A name the file already binds without defining it as a
+					// symbol (an import, a local variable, a parameter) is not
+					// a symbol to add: add_symbol defined it a second time in
+					// the lint-policy probe (an imported VERSION, F401-init-
+					// reexport; a loop variable `O`, E741-loop: both F811).
+					// The localization rung reads it beside the evidence.
+					{condition: "result.target_symbol_named == true and result.target_name_bound == true and result.symbols_extracted > 0", transition: "run_localize"},
 					// Diagnose named a symbol AND it's missing from the
 					// file's AST → add_symbol (new capability; avoids
 					// routing enhancement-shaped fixes through full
@@ -283,16 +340,26 @@ file_ops: #FlowDefinition & {
 			description: "Eval error evidence → most likely in-file target (pre-rewrite rung)"
 			context: {
 				required: ["symbol_table"]
+				// The file, to tell a top-level line from one inside a symbol.
+				optional: ["target_file"]
 			}
 			params: {
 				target_file_path: {$ref: "input.target_file_path"}
 				error_output:     {$ref: "input.error_output", default: ""}
 				flow_directive:   {$ref: "input.flow_directive", default: ""}
+				// A diagnosed target that is not a symbol name, and the
+				// change it asked for: evidence beside error_output.
+				named_target: {$ref: "input.target_symbol", default: ""}
+				change_spec:  {$ref: "input.change_spec", default: ""}
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					{condition: "result.localized_symbol_in_ast == true", transition: "run_patch"},
+					// A top-level line to remove or replace: the whole-file
+					// rewrite (see check_module_fix); any other line the rung
+					// names is a module-frame edit, as before.
+					{condition: "result.localized_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true", transition: "run_rewrite"},
 					{condition: "result.localized_module_fix == true", transition: "run_module_frame_edit"},
 					// No evidence / no parse / invented symbol → the old
 					// behavior: whole-file rewrite as the floor.
@@ -333,14 +400,13 @@ file_ops: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.status == 'success'", transition: "lookup_env"},
-					{condition: "result.status == 'full_rewrite_requested'", transition: "run_rewrite"},
-					{condition: "result.status == 'unchanged'", transition: "compile_report_bail"},
+					// patch ends success, bail or failed (its terminals).
+					{condition: "result.status == 'success'", transition: "next_import_fix"},
 					{condition: "result.status == 'bail'", transition: "compile_report_bail"},
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "bail_reason"]
+			publishes: ["files_changed", "edit_summary", "bail_reason", "needed_imports"]
 		}
 
 		// Phase D (patch redesign): insert a new symbol into an
@@ -372,11 +438,60 @@ file_ops: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.status == 'success'", transition: "lookup_env"},
+					{condition: "result.status == 'success'", transition: "next_import_fix"},
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary"]
+			publishes: ["files_changed", "edit_summary", "needed_imports"]
+		}
+
+		// ── An import a symbol edit asked for ─────────────────────
+		//
+		// A symbol edit splices one symbol; an import it needs cannot live
+		// there. add_symbol and patch take a reply's leading import lines
+		// off the symbol and publish them as needed_imports ({file,
+		// statement}); here each file's imports go through the module-frame
+		// editor (the same patch_module the module_fix route uses), one file
+		// per lap, on the file as the symbol edit left it. The list only
+		// shrinks, so the lap ends; then validation, as after any edit.
+		next_import_fix: #StepDefinition & {
+			action:      "next_import_fix"
+			description: "Take the next file whose symbol edit asked for an import"
+			context: optional: ["needed_imports"]
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.has_import_fix == true", transition: "run_import_frame_edit"},
+					{condition: "true", transition: "lookup_env"},
+				]
+			}
+			publishes: ["needed_imports", "import_fix_file", "import_fix_content", "module_statement", "module_directive"]
+		}
+
+		// Publishes nothing: the symbol edit's files_changed and edit_summary
+		// already name the file and stand as the pass's record. An import that
+		// does not land is a failed edit: the symbol now names something its
+		// module does not bind.
+		run_import_frame_edit: #StepDefinition & {
+			action:      "flow"
+			description: "Add the import a symbol edit asked for (module-frame edit)"
+			flow:        "patch_module"
+			context: optional: ["import_fix_file", "import_fix_content", "module_directive", "module_statement"]
+			input_map: {
+				target_file_path: {$ref: "context.import_fix_file"}
+				file_content:     {$ref: "context.import_fix_content"}
+				flow_directive:   {$ref: "input.flow_directive"}
+				module_directive: {$ref: "context.module_directive", default: ""}
+				module_statement: {$ref: "context.module_statement", default: ""}
+				change_spec:      {$ref: "input.change_spec", default: ""}
+			}
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.status == 'success'", transition: "next_import_fix"},
+					{condition: "true", transition: "compile_report_failure"},
+				]
+			}
 		}
 
 		// Data file — surgical path-scoped patch via data_ops. On any
@@ -427,6 +542,14 @@ file_ops: #FlowDefinition & {
 				// error_output so the fix prompt sees the actual gate output
 				// (import traceback / lint finding) instead of an empty section.
 				validation_errors: {$ref: "context.validation_results", fallback: [{$ref: "input.error_output"}, ""]}
+				// The change the diagnosis (or the localization rung) asked for:
+				// a dispatch the patch cannot carry (a target defined twice)
+				// keeps its instruction on the way to the whole-file rewrite.
+				change_spec: {$ref: "context.localized_change_spec", fallback: [{$ref: "input.change_spec"}, ""]}
+				// The module-level line the rewrite is for, when one routed
+				// here: a line to remove or replace, or one the frame editor
+				// could not splice.
+				module_directive: {$ref: "context.module_directive", default: ""}
 			}
 			resolver: {
 				type: "rule"
@@ -472,8 +595,8 @@ file_ops: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.all_passing == true", transition: "compile_report_success"},
-					// Malformed data file blocks like a syntax error → self-correct.
-					{condition: "result.syntax_failed == true", transition: "check_retry"},
+					// Malformed data file blocks like a syntax error → diagnosis.
+					{condition: "result.syntax_failed == true", transition: "check_diagnose_budget"},
 					{condition: "true", transition: "compile_report_success"},
 				]
 			}
@@ -510,46 +633,37 @@ file_ops: #FlowDefinition & {
 			params: {
 				target: {$ref: "input.target_file_path"}
 				files:  {$ref: "context.files_changed", default: []}
-				// target_symbol lets a check failure on a LARGE file re-diagnose a
-				// fresh symbol-scoped patch instead of whole-file self-correcting
-				// (the rewrite flow regenerated a 19KB qdp.py twice; that's where
-				// an invalid py3.9 `str | None` annotation entered).
-				target_symbol: {$ref: "input.target_symbol", default: ""}
+				// The goal whose review record the check policy reads (and
+				// whose one-pass kinds a block spends).
+				goal_id: {$ref: "input.goal_id", default: ""}
 			}
 			resolver: {
 				type: "rule"
 				rules: [
 					{condition: "result.all_passing == true", transition: "compile_report_success"},
-					// Oversized target + known symbol: escalate to diagnose (fresh
-					// symbol-scoped patch), never whole-file self-correct.
-					{condition: "result.syntax_failed == true and result.oversized_symbol_fix == true", transition: "check_diagnose_budget"},
-					{condition: "result.syntax_failed == true", transition: "check_retry"},
+					// Every failure that blocks goes to one nested diagnosis
+					// (check_diagnose_budget → escalate_diagnose), whose report the
+					// next sweep maps to the fix. A file that does not parse:
+					{condition: "result.syntax_failed == true", transition: "check_diagnose_budget"},
 					// The edit broke program startup (smoke command fails on a
-					// previously-bootable program) — correct it in THIS dispatch
+					// previously-bootable program) — diagnosed in THIS dispatch
 					// rather than letting the gate find the wreck N cycles later
 					// (observed live: one bad edit cascaded into 9 reopened goals).
-					{condition: "result.smoke_failed == true and result.oversized_symbol_fix == true", transition: "check_diagnose_budget"},
-					{condition: "result.smoke_failed == true", transition: "check_retry"},
-					// A BLOCKING non-required finding gets ONE repair pass, the same
-					// contract mission_control applies on the batch path. Both now
-					// read the SAME precedence — `block_reason` is computed by
-					// reporting_actions.block_reason_from_checks, which
-					// structural_block_reason also calls.
-					//
-					// This edge did not exist until 2026-07-31 and the gap cost a
-					// tier-3 artifact. `has_issues` is true for EVERY non-required
-					// finding, so lint was indistinguishable here and fell through to
-					// log_and_report_success: the write was reported a SUCCESS with
-					// `lint: game_engine.py` sitting in checks_failed. glm-4.7-flash
-					// shipped `F821 Undefined name 'Parser'` that way, its goal
-					// "Program starts cleanly and exits without errors" then failed
-					// NINE times with the answer already in its own record, and a
-					// blind judge killed the artifact on the first keystroke.
-					//
-					// Bounded by check_retry's own budget, so an unfixable finding
-					// costs one look and cannot deadlock — the deadlock that made
-					// lint purely advisory in the first place.
-					{condition: "result.block_reason != '' and result.block_reason != 'syntax'", transition: "check_retry"},
+					{condition: "result.smoke_failed == true", transition: "check_diagnose_budget"},
+					// Any other finding that blocks. `block_reason` is the check
+					// policy's verdict (flows/shared/check_policy.cue,
+					// agent/check_policy.py), the one the structural sweep and the
+					// re-certification reach for the same findings, with the
+					// dispatch goal's review record: a one-pass kind or code
+					// blocks once per goal (spent by this check) and then proceeds
+					// with a note; a code that blocks until fixed (F821, F811...)
+					// blocks every time; a note never blocks.
+					// `has_issues` is true for every non-required failure, so it
+					// cannot tell a blocking finding from a note: routing on it
+					// reported `F821 Undefined name 'Parser'` as a success
+					// (glm-4.7-flash, 2026-07-31).
+					{condition: "result.block_reason != '' and result.block_reason != 'syntax'", transition: "check_diagnose_budget"},
+					// Failures that do not block now: recorded as notes.
 					{condition: "result.has_issues == true", transition: "log_and_report_success"},
 				]
 			}
@@ -557,54 +671,18 @@ file_ops: #FlowDefinition & {
 		}
 
 		// ══════════════════════════════════════════════════════════
-		// Phase 3: Self-correction loop
+		// Phase 3: Diagnose a failed check
 		// ══════════════════════════════════════════════════════════
-
-		check_retry: #StepDefinition & {
-			action:      "noop"
-			description: "Check if retries remain (max 2 attempts)"
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "meta.attempt <= 2", transition: "self_correct"},
-					{condition: "true", transition: "check_diagnose_budget"},
-				]
-			}
-		}
-
-		// Escalation layer v1: the self-correct reflex is no longer a
-		// hardcoded whole-file rewrite (2×102s regenerations chasing an
-		// unappeasable check on astropy). The failure hands to the shared
-		// escalate flow — a bounded read-only read/run/propose loop — and
-		// rejoins here:
-		//   resolved → lookup_env (re-validate; NOT straight to run_checks —
-		//              it re-selects the validator by file type, the data-file
-		//              missing-context crash of old)
-		//   deferred → check_diagnose_budget (the existing diagnose
-		//              escalation; never a dead end)
-		self_correct: #StepDefinition & {
-			action:      "flow"
-			description: "Validation failed — escalate (bounded read/run/propose recovery)"
-			flow:        "escalate"
-			context: required: ["validation_output"]
-			input_map: {
-				target_file_path:  {$ref: "input.target_file_path"}
-				failure_evidence:  {$ref: "context.validation_output"}
-				expected_outcome:  "The deterministic validation checks pass for the changed file(s)."
-				invoking_flow:     "file_ops"
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.status == 'resolved'", transition: "lookup_env"},
-					{condition: "true", transition: "check_diagnose_budget"},
-				]
-			}
-		}
-
-		// ══════════════════════════════════════════════════════════
-		// Phase 3b: Diagnose escalation
-		// ══════════════════════════════════════════════════════════
+		//
+		// A failed check goes straight to the diagnosis, which can act: its
+		// report becomes the next dispatch's fix. There is no read-only
+		// escalation before it. That hop (the shared `escalate` flow) could
+		// not write, and "resolved" needed a passing command, so on a code
+		// fault it always deferred: in the lint-policy probe (2026-12-12) it
+		// ran in 12 of 73 cases and, with the diagnosis behind it, took 262 of
+		// 561 model turns; in the December runs all 4 of its firings ended
+		// deferred. Nothing after the diagnosis returns to the checks, so one
+		// dispatch runs the checks once and diagnoses at most once.
 
 		check_diagnose_budget: #StepDefinition & {
 			action:      "noop"
@@ -618,28 +696,34 @@ file_ops: #FlowDefinition & {
 			}
 		}
 
+		// A completed diagnosis ends at diagnose_issue's `done`, whose
+		// declared status is "diagnosed". Its directive_report (the
+		// structured diagnosis) is published here so report_diagnosed hands
+		// it to mission_control, which attaches it to the goal; the next
+		// sweep maps it to the fix.
 		escalate_diagnose: #StepDefinition & {
 			action:      "flow"
-			description: "Self-correction failed — deep diagnosis"
+			description: "A check failed after the edit — deep diagnosis"
 			flow:        "diagnose_issue"
 			context: optional: ["validation_results", "validation_output"]
 			input_map: {
 				mission_id:        {$ref: "input.mission_id"}
 				goal_id:           {$ref: "input.goal_id"}
 				target_file_path:  {$ref: "input.target_file_path"}
-				flow_directive:    "Diagnose why validation keeps failing after self-correction"
+				flow_directive:    "Diagnose why the validation checks fail after this edit"
 				working_directory: {$ref: "input.working_directory"}
-				error_description: "Self-correction retries exhausted — validation still failing"
+				error_description: "The validation checks failed after the edit"
 				error_output:      {$ref: "context.validation_output", default: ""}
 				file_context:      {$ref: "input.file_context"}
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.status == 'success'", transition: "report_diagnosed"},
+					{condition: "result.status == 'diagnosed'", transition: "report_diagnosed"},
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
+			publishes: ["directive_report"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -691,6 +775,7 @@ file_ops: #FlowDefinition & {
 				change_spec:      {$ref: "input.change_spec", default: ""}
 				diagnosis_kind:   {$ref: "input.diagnosis_kind", default: ""}
 				module_statement: {$ref: "input.module_statement", default: ""}
+				module_operation: {$ref: "input.module_operation", default: ""}
 				related_symbols:  {$ref: "input.related_symbols", default: []}
 			}
 			resolver: {
@@ -712,6 +797,7 @@ file_ops: #FlowDefinition & {
 				change_spec:      {$ref: "input.change_spec", default: ""}
 				diagnosis_kind:   {$ref: "input.diagnosis_kind", default: ""}
 				module_statement: {$ref: "input.module_statement", default: ""}
+				module_operation: {$ref: "input.module_operation", default: ""}
 				related_symbols:  {$ref: "input.related_symbols", default: []}
 			}
 			resolver: {
@@ -736,7 +822,8 @@ file_ops: #FlowDefinition & {
 		}
 
 		report_diagnosed: #StepDefinition & _templates.return_to_director & {
-			description: "Diagnosis complete — fix task created"
+			description: "Diagnosis complete — its report goes to the goal"
+			context: optional: ["directive_report"]
 			tail_call: input_map: last_status: "diagnosed"
 		}
 

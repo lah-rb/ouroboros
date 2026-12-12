@@ -40,9 +40,10 @@ patch: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed: {type: "list",   from: "context.files_changed", optional: true}
-		edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
-		bail_reason:   {type: "string", from: "context.bail_reason",   optional: true}
+		files_changed:  {type: "list",   from: "context.files_changed",  optional: true}
+		edit_summary:   {type: "string", from: "context.edit_summary",   optional: true}
+		bail_reason:    {type: "string", from: "context.bail_reason",    optional: true}
+		needed_imports: {type: "list",   from: "context.needed_imports", optional: true}
 	}
 
 	input: {
@@ -152,7 +153,7 @@ patch: #FlowDefinition & {
 			description: "Model produces complete rewritten symbol body"
 			context: {
 				required: ["edit_session_id", "current_symbol"]
-				optional: ["rewrite_queue", "file_content", "file_content_updated", "file_path", "mode", "call_graph_block", "already_rewritten", "already_rewritten_block", "dropped_rewrites"]
+				optional: ["rewrite_queue", "file_content", "file_content_updated", "file_path", "mode", "call_graph_block", "already_rewritten", "already_rewritten_block", "dropped_rewrites", "needed_imports"]
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: symbol-scoped rewrite — dev/REASONING_DEPTH_POLICY_2026-08-16.md
@@ -240,7 +241,10 @@ patch: #FlowDefinition & {
 			// unresolved_symbols — those never existed in the AST; these were
 			// found, queued, and then silently lost. LOAD-BEARING: undeclared,
 			// _build_step_input filters it out and finalize can't warn on it.
-			publishes: ["current_symbol", "rewrite_queue", "file_content_updated", "already_rewritten", "dropped_rewrites"]
+			// needed_imports: import lines replies put above their symbols,
+			// per file, taken off them; file_ops hands them to the
+			// module-frame editor once the batch is written.
+			publishes: ["current_symbol", "rewrite_queue", "file_content_updated", "already_rewritten", "dropped_rewrites", "needed_imports"]
 		}
 
 		// Current file's queue drained — persist its accumulated

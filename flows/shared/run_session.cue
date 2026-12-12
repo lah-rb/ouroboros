@@ -48,8 +48,8 @@ run_session: #FlowDefinition & {
 		commands_run:         {type: "int",    from: "context.command_count",         optional: true}
 		inference_session_id: {type: "string", from: "context.inference_session_id",  optional: true}
 		// The session's actual interactive launch command (captured by
-		// send_interaction; the pre-close notice names it as the relaunch
-		// line). Callers that re-run the
+		// send_interaction; the close question names it as the command that
+		// starts the program again). Callers that re-run the
 		// program deterministically — the quality gate's finding probes —
 		// need this, NOT architecture.run_command, which may be the
 		// self-terminating startup-check variant (`printf "quit\n" | ...`).
@@ -86,7 +86,7 @@ run_session: #FlowDefinition & {
 
 		plan_interaction: #StepDefinition & {
 			action:      "inference"
-			description: "Model decides what to do next — shell command, send input, or close"
+			description: "Model decides what to do next — shell command, send input, relaunch, or close"
 			context: {
 				required: ["mcp_session_id", "session_history"]
 				optional: ["inference_session_id"]
@@ -114,12 +114,18 @@ run_session: #FlowDefinition & {
 						}
 						send_input: #MenuOption & {
 							key:         "send_input"
-							description: "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end."
+							description: "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end; \\n alone presses Enter on an empty line."
 							arg: {name:  "text", description: "The text to send to the running program"}
+						}
+						// No argument: the framework runs the session's saved
+						// launch command (the first shell_command) again.
+						relaunch: #MenuOption & {
+							key:         "relaunch"
+							description: "After the program has EXITED: start it again with the command that launched it in this session (no argument needed). Refused while the program is still running."
 						}
 						close: #MenuOption & {
 							key:         "close"
-							description: "End the session — ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close."
+							description: "End the session — ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it."
 							arg: {name:  "reason", description: "Brief explanation of why closing"}
 						}
 					}
@@ -129,11 +135,11 @@ run_session: #FlowDefinition & {
 					options: {
 						shell_command: "execute_interaction"
 						send_input:    "execute_interaction"
-						// NOT close_session: every MODEL-CHOSEN close is
-						// confirmed first (operator, 2026-08-09). The tester
-						// routinely closes with its brief half-done; the gate
-						// injects a brief-check notice into the NEXT plan turn
-						// and returns here — no second menu (the 779 lesson).
+						relaunch:      "execute_interaction"
+						// NOT close_session: the gate asks once whether the
+						// model wants to end the session (the question rides
+						// into the NEXT plan turn, no second menu) and a close
+						// on that turn ends it.
 						close: "confirm_close"
 					}
 					// Safety — assume shell_command-like intent if
@@ -200,18 +206,17 @@ run_session: #FlowDefinition & {
 				// the action falls back to re-parsing inference_response
 				// when these aren't available (tests, legacy paths).
 				// launch_command: read to avoid re-capturing after the
-				// first shell command; the pre-close notice names it as the
-				// relaunch line, and quality_gate's finding probes replay it.
+				// first shell command; the close question names it as the
+				// command that starts the program again, and quality_gate's
+				// finding probes replay it.
 				// See action_send_interaction in interactive_actions.py.
-				// close_confirmations: read so a RELAUNCH can reset the
-				// pre-close notice budget. Without this declaration the
-				// action's reset guard read a permanent 0 and was a silent
-				// no-op through two fix attempts (5d559a9, 3dc9648) — the
-				// step context is a FILTER, and an undeclared key is not
-				// absent-with-default, it is invisible.
+				// close_question_pending: read so any action other than close
+				// clears it (the model chose to keep going). The step context
+				// is a FILTER: an undeclared key is not absent-with-default,
+				// it is invisible.
 				optional: [
 					"planned_action", "planned_action_arg", "launch_command",
-					"close_confirmations",
+					"close_question_pending",
 				]
 			}
 			resolver: {
@@ -225,12 +230,11 @@ run_session: #FlowDefinition & {
 					{condition: "result.stuck_detected == true", transition: "close_session"},
 					// Program exited (e.g. the tester quit it). Don't force-
 					// close: charters can require state spanning program runs
-					// (save → relaunch → load → verify). The gate injects the
-					// brief-check notice and returns to the plan menu, where
-					// the model can relaunch with its own shell_command.
-					// Before this, the forced close made multi-run arcs
-					// structurally impossible and the gate reported the
-					// untested features as broken.
+					// (save → relaunch → load → verify). The gate asks the
+					// same question as on a close; to keep going the model
+					// chooses relaunch (the saved launch command) or its own
+					// shell_command. A forced close here made multi-run arcs
+					// impossible.
 					{condition: "result.process_exited == true", transition: "confirm_close"},
 					// Loop back to plan_interaction after a successful
 					// command. Previously there was an intermediate
@@ -250,74 +254,71 @@ run_session: #FlowDefinition & {
 					// change log / archived evaluate step definition if
 					// we need to restore the cold-reflection checkpoint.
 					{condition: "result.command_sent == true", transition: "plan_interaction"},
+					// A choice the action does not carry out (apply_patch, a
+					// relaunch while the program runs): the reason is the
+					// turn's recorded output and the session goes on, as the
+					// refusal tells the model.
+					{condition: "result.refused == true", transition: "plan_interaction"},
 					{condition: "true", transition: "close_failure"},
 				]
 			}
 			publishes: [
 				"mcp_session_id", "session_history", "launch_command",
-				"close_confirmations",
+				"close_question_pending",
 			]
 		}
 
-		// ── Pre-close confirmation (operator, 2026-08-09; ONE-MENU rework
-		//     same day) ──────────────────────────────────────────────
+		// ── Close confirmation: one question per close ──────────────────
 		//
-		// EVERY model-chosen close passes through here first. The original
-		// trigger (`process_exited` → ask_relaunch) was true ZERO times in
-		// 5,162 interactions across the hy3 run (a settle/exit race, fixed
-		// in pty_session), so the save → quit → relaunch → load → verify
-		// arc had never once been offered.
+		// A model-chosen close and a program exit both come here. The gate
+		// asks ONE question in the next plan turn (queued via
+		// session_injections): end the session, or keep going? The model
+		// answers with the plan menu itself. A close on that turn ends the
+		// session at once; any other action clears close_question_pending
+		// and the session goes on (send_input to a running program, or
+		// relaunch, which the question names, if it has exited). There is no
+		// second menu: one tried in 2026-08 (ask_resume) drew 2 of 3 answers
+		// in plan vocabulary, unparseable, so "keep testing" fell through to
+		// close_session.
 		//
-		// v1 of this gate asked through a SECOND menu (ask_resume:
-		// resume/conclude) — and reproduced the 779 menu-confusion class
-		// within an hour of first firing: 2 of 3 ask_resume turns came back
-		// in PLAN vocabulary ({"choice":"send_input", ...}), unparseable,
-		// vs 0 of 66 at plan_interaction. Two menu shapes in one session KV
-		// and the model reverts to the dominant one; worse, a plan-shape
-		// answer plainly means "keep testing" but fell to no_answer →
-		// close_session — asking to continue got the session shut down.
-		//
-		// v2 (this): NO second menu. The gate queues a NOTICE into the next
-		// plan_interaction turn via session_injections — "the session has
-		// NOT closed; program exited/running; check your brief; relaunch
-		// with shell_command `<launch_command>` if items remain; close
-		// again to confirm" — and loops back to the ONE menu the model
-		// never fumbles. Relaunch is the model's ordinary shell_command
-		// (the notice names the captured launch command), so the
-		// resume_session/do_relaunch machinery is gone. A later close is
-		// honoured without another notice (_MAX_CLOSE_NOTICES bounds the
-		// cycle; the close_session exit satisfies check_unguarded_cycles).
+		// Backstop: at most _MAX_CLOSE_QUESTIONS questions per session, never
+		// reset; past it a close or an exit ends the session without one. A
+		// close that answers a question does not count. The close_session
+		// exit satisfies check_unguarded_cycles.
 
 		confirm_close: #StepDefinition & {
 			action:      "confirm_close_gate"
-			description: "First close: inject the brief-check notice and return to the plan menu; later closes: honour"
+			description: "Ask once whether to end the session; a close that answers it, or any close past the backstop, ends it"
 			context: {
 				required: ["mcp_session_id"]
 				optional: [
-					"session_history", "close_confirmations",
-					// The injection target: the notice is queued onto this
+					// Questions asked this session (the backstop's count) and
+					// whether one is waiting for its answer.
+					"close_questions", "close_question_pending",
+					// Whether the program is still running, from the last turn.
+					"session_history",
+					// The injection target: the question is queued onto this
 					// inference session so the NEXT plan turn carries it.
 					"inference_session_id",
-					// Named verbatim in the notice's relaunch line.
+					// Named verbatim as the command that starts the program again.
 					"launch_command",
-					// The model's own close reason (plan menu `close` arg) —
-					// echoed back so the notice engages its stated rationale.
-					// planned_action tells the entry paths apart: on
-					// session_done/process_exited the arg is STALE (the
-					// previous send_input's text — a live notice told a model
-					// its close reason was "attack"), so the gate only echoes
-					// it when planned_action == "close".
+					// The model's own close reason (plan menu `close` arg),
+					// echoed in the question. planned_action tells the entry
+					// paths apart: on the exit path the arg is stale (the
+					// previous send_input's text; a live question once called
+					// "attack" the close reason), so it is echoed only when
+					// planned_action == "close".
 					"planned_action", "planned_action_arg",
 				]
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.should_notice == true", transition: "plan_interaction"},
+					{condition: "result.question_asked == true", transition: "plan_interaction"},
 					{condition: "true", transition: "close_session"},
 				]
 			}
-			publishes: ["close_confirmations"]
+			publishes: ["close_questions", "close_question_pending"]
 		}
 
 		// PTY closes but inference session stays alive for the caller

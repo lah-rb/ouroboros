@@ -118,10 +118,126 @@ async def test_smoke_skipped_when_syntax_already_failed():
     assert sh_calls == [], "smoke must not run once syntax has already failed"
 
 
-def test_compiled_routing_smoke_to_retry():
+def test_compiled_routing_smoke_to_the_diagnosis():
     compiled = json.loads(
         (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
     )
     rules = compiled["file_ops"]["steps"]["run_checks"]["resolver"]["rules"]
     transitions = {r["condition"]: r["transition"] for r in rules}
-    assert transitions["result.smoke_failed == true"] == "check_retry"
+    assert transitions["result.smoke_failed == true"] == "check_diagnose_budget"
+
+
+# ── One smoke run per change ─────────────────────────────────────────
+#
+# The startup goal ("Program starts cleanly") is verified by the same smoke
+# command file_ops runs after every write; re-verifying it right after a fix
+# ran the command again on the same files (GLM placement cycles 15 and 23).
+# file_ops records its result with the program's fingerprint, and the
+# startup goal keeps a pass while no program file changed.
+
+
+def _startup_mission():
+    from agent.persistence.models import GoalRecord, ModuleSpec
+
+    m = _mission()
+    m.architecture.modules = [ModuleSpec(file="main.py", responsibility="entry")]
+    m.goals = [
+        GoalRecord(description="main", type="structural", associated_files=["main.py"]),
+        GoalRecord(
+            description="Program starts cleanly and exits without errors",
+            type="functional",
+            interaction_mode="deterministic",
+        ),
+    ]
+    m.goals[0].status = "complete"
+    return m
+
+
+@pytest.mark.asyncio
+async def test_the_smoke_result_is_recorded_with_the_program_fingerprint():
+    from agent.actions.mission_actions import program_fingerprint
+
+    mission = _startup_mission()
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": _OK},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    assert await fx.read_state("smoke_boot") == {
+        "command": _SMOKE,
+        "exit_ok": True,
+        "errors": [],
+        "fingerprint": await program_fingerprint(fx, mission),
+    }
+
+
+def _sweep_si(fx, mission) -> StepInput:
+    return StepInput(
+        context={"mission": mission},
+        meta=FlowMeta(flow_name="mission_control", step_id="functional_sweep_next"),
+        effects=fx,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_startup_goal_keeps_file_ops_smoke_pass_while_nothing_changed():
+    from agent.actions.mission_actions import action_functional_sweep_next
+
+    mission = _startup_mission()
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": _OK},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    smoke_runs = fx.call_count("run_command")
+
+    out = await action_functional_sweep_next(_sweep_si(fx, mission))
+    startup = mission.goals[1]
+    assert startup.status == "complete"
+    assert "dispatch_config" not in (out.context_updates or {})
+    assert fx.call_count("run_command") == smoke_runs  # not run again
+
+
+@pytest.mark.asyncio
+async def test_a_changed_program_file_sends_the_startup_goal_to_its_test():
+    from agent.actions.mission_actions import action_functional_sweep_next
+
+    mission = _startup_mission()
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": _OK},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    await fx.write_file("main.py", "print('changed')\n")
+
+    out = await action_functional_sweep_next(_sweep_si(fx, mission))
+    assert mission.goals[1].status == "incomplete"
+    assert out.result.get("needs_test") is True
+    assert out.context_updates["dispatch_config"]["run_command"] == _SMOKE
+
+
+@pytest.mark.asyncio
+async def test_a_smoke_run_whose_output_shows_an_error_is_not_kept():
+    """The startup goal's own verdict fails a clean exit whose output shows
+    an error; the recorded result is held to the same bar."""
+    from agent.actions.mission_actions import action_functional_sweep_next
+
+    mission = _startup_mission()
+    noisy = CommandResult(
+        return_code=0,
+        stdout="Traceback (most recent call last):\n  ...\nKeyError: 'x'\n",
+        stderr="",
+        command="x",
+    )
+    fx = MockEffects(
+        mission=mission,
+        files={"main.py": "print('hi')\n"},
+        commands={"python -m py_compile main.py": _OK, "/bin/sh": noisy},
+    )
+    await action_run_validation_checks_from_env(_si(fx))
+    out = await action_functional_sweep_next(_sweep_si(fx, mission))
+    assert mission.goals[1].status == "incomplete"
+    assert out.result.get("needs_test") is True

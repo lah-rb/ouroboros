@@ -114,14 +114,35 @@ class TestScope:
         assert plain == ["lookup_env"]
 
     def test_the_other_edit_paths_still_terminate_at_validation(self, steps):
-        """run_module_frame_edit -> symbol routing is the only arc in file_ops
-        where one edit sub-flow is followed by another in the same pass. If a
-        second one ever appears it needs this same refresh."""
-        for name in ("run_patch", "run_add_symbol", "run_data_patch"):
+        """Two arcs in file_ops follow one edit sub-flow with another in the
+        same pass: run_module_frame_edit -> symbol routing (above), and a
+        symbol edit -> the import it asked for (next below). Every other edit
+        path goes straight to validation. A new arc needs the same refresh."""
+        for name in ("run_data_patch",):
             success = [
                 t for c, t in _rules(steps[name]) if c == "result.status == 'success'"
             ]
             assert success == ["lookup_env"], f"{name} now chains — audit it"
+        for name in ("run_patch", "run_add_symbol"):
+            success = [
+                t for c, t in _rules(steps[name]) if c == "result.status == 'success'"
+            ]
+            assert success == ["next_import_fix"], f"{name} chains — audit it"
+
+    def test_the_import_after_a_symbol_edit_edits_the_file_as_it_is_now(self, steps):
+        """The symbol edit has just written the file, so the frame edit for
+        its import must not start from read_target's snapshot (that would
+        revert the symbol, the bug above in the other order): next_import_fix
+        re-reads the file and the frame edit takes that content."""
+        im = steps["run_import_frame_edit"]["input_map"]
+        assert im["file_content"] == {"$ref": "context.import_fix_content"}
+        assert im["target_file_path"] == {"$ref": "context.import_fix_file"}
+        assert "import_fix_content" in steps["next_import_fix"]["publishes"]
+        assert _rules(steps["next_import_fix"])[-1] == ("true", "lookup_env")
+        assert _rules(steps["run_import_frame_edit"])[0] == (
+            "result.status == 'success'",
+            "next_import_fix",
+        )
 
 
 # ── Why the snapshot, and not merely run_patch's file_content ────────

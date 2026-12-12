@@ -1,25 +1,15 @@
 id: run_in_terminal/close_notice
 content: |
-  [SESSION NOTICE — the session has NOT closed yet.]
+  [The session has NOT closed yet. One question first.]
 
   {entry_line}
 
   {state_line}
 
-  Before the close is accepted, check your brief against what you ACTUALLY
-  did — not what you intended. Go through it item by item and ask of each:
-  did I type the command, and did I see the result?
+  Do you want to end the session, or keep going?
 
-  Two things are easy to miss:
+  - End it: choose close. The session ends now, with no further question.
+  - Keep going: choose any other action. {resume_line}
 
-  - Items you never got to. A session that explored thoroughly in one
-    direction can still leave whole features untouched.
-  - Items that need a SECOND run. Verifying that saved state restores
-    correctly means quitting, starting the program again, and loading what
-    you saved. Files written earlier — saves, logs, exports — are still on
-    disk.
-
-  If anything remains, simply keep testing. {resume_line}
-
-  If every item in your brief has genuinely been exercised, or another run
-  cannot help, choose close again and the session will end.
+  A check that needs a second run, such as saved state restoring after a
+  restart, needs the program started again.

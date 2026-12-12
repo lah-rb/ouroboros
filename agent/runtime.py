@@ -46,6 +46,7 @@ from agent.models import (
     AMBIENT_CONTEXT_KEYS,
     action_type_for,
 )
+from agent.persistence.models import OperatorWarningTag
 from agent.reasoning_router import resolve_effort
 from agent.resolvers import resolve, ResolverError
 from agent.loader import (
@@ -1222,6 +1223,50 @@ async def _rewind_failed_attempt(
     )
 
 
+#: The operator-warning tag (persistence.models.OperatorWarningTag) of the
+#: note below: `mission status` lists it under "Warnings".
+_TOKEN_LIMIT_TAG: OperatorWarningTag = "token_limit"
+
+
+async def _warn_capped_empty_reply(
+    effects: Any, *, flow: str, step: str, max_tokens: Any, generated: int
+) -> str:
+    """Report a turn whose reply was empty because generation stopped at its
+    token limit, and return the observation.
+
+    The same request at the same limit ends the same way, so the turn is not
+    resent; the cause is a limit too small for the step (or a model that
+    spends it all reasoning), which only the operator can change. The fact
+    goes out twice: a WARNING in the run log, and a mission note tagged
+    ``token_limit`` (``effects.push_note``, the channel run-level warnings
+    such as the intake controller's already use)."""
+    limit = (
+        f"max_tokens {int(max_tokens)}"
+        if max_tokens is not None
+        else "the server's default max_tokens"
+    )
+    message = (
+        f"Turn {flow}/{step}: empty reply, generation stopped at the token limit "
+        f"({limit}) after {generated} tokens. Not resent; the step takes its "
+        f"no-answer route. Raise the step's max_tokens or lower its effort."
+    )
+    logger.warning("%s", message)
+    push_note = getattr(effects, "push_note", None)
+    if push_note is not None:
+        try:
+            await push_note(
+                content=message,
+                category="general",
+                tags=[_TOKEN_LIMIT_TAG, flow, step],
+                source_flow=flow,
+            )
+        except Exception:  # noqa: BLE001 — the log line above already carries it
+            logger.warning(
+                "token-limit note for %s/%s failed", flow, step, exc_info=True
+            )
+    return message
+
+
 # ── A rejected menu reply ────────────────────────────────────────────
 #
 # A menu reply with no valid choice used to be retried by re-sending the
@@ -1246,15 +1291,21 @@ def _menu_rejection_note(
     rejections: int,
     *,
     retry: bool,
+    missing_arg: str | None = None,
 ) -> str:
     """Why a menu reply was rejected, as one bracketed note: the choice it
-    named (or that it named none), that nothing was done, and — for a retry —
-    the options it may pick from."""
+    named (or that it named none, or the argument it left out), that nothing
+    was done, and — for a retry — the options it may pick from."""
     from agent.llm_json import parse_llm_json
 
     data = parse_llm_json(response_text)
     choice = data.get("choice") if isinstance(data, dict) else None
-    if choice:
+    if choice and missing_arg:
+        why = (
+            f"chose {str(choice).strip()[:60]!r} without its "
+            f"{missing_arg!r} argument"
+        )
+    elif choice:
         why = f"chose {str(choice).strip()[:60]!r}, which is not one of this step's options"
     else:
         why = 'had no JSON object with a "choice" field'
@@ -1263,7 +1314,12 @@ def _menu_rejection_note(
     else:
         head = f"Your last reply to this menu was rejected: it {why}"
     note = f"[{head}, so nothing was done."
-    if retry:
+    if retry and missing_arg:
+        note += (
+            f' Answer again with the "{missing_arg}" field beside "choice" (an '
+            f"empty string is a value), or choose another option."
+        )
+    elif retry:
         try:
             keys = [
                 o["key"] for o in _get_turn_renderer().resolve_options(turn, namespaces)
@@ -1488,7 +1544,10 @@ async def _execute_turn_inference(
        step_input.config (turn.config is authoritative for turn-based
        steps; flow.defaults still apply as a floor).
     3. Empty responses trigger retries up to `turn.retries` additional
-       attempts. If all attempts come back empty, the step publishes
+       attempts, except an empty response whose generation stopped at the
+       token limit: that one is not resent (the same request ends the same
+       way) and is reported loudly (_warn_capped_empty_reply). If all
+       attempts come back empty, the step publishes
        `turn_outcome="no_answer"` and the transition loop routes to
        `turn.transitions.no_answer`. Non-empty responses publish
        `turn_outcome="default"` and route to `turn.transitions.default`.
@@ -1581,6 +1640,8 @@ async def _execute_turn_inference(
     attempt_prompt = rendered_prompt
     menu_rejected = False
     menu_rejections = 0
+    # An empty reply whose generation ended at the token limit.
+    capped_empty = False
 
     for attempt in range(max_attempts):
         attempts_made = attempt + 1
@@ -1642,7 +1703,13 @@ async def _execute_turn_inference(
             # can't yield a choice is indistinguishable from no answer.
             if turn.is_menu:
                 menu_choice = _extract_menu_choice(turn, namespaces, response_text)
-                if menu_choice is not None:
+                # A menu_compound reply that leaves out its option's argument
+                # is rejected like one that names no option: the previous
+                # turn's argument must never stand in for it.
+                missing_arg = _missing_menu_arg(
+                    turn, menu_choice, response_text, namespaces
+                )
+                if menu_choice is not None and missing_arg is None:
                     last_error = None
                     break
                 menu_rejected = True
@@ -1650,7 +1717,12 @@ async def _execute_turn_inference(
                 attempt_prompt = _with_turn_feedback(
                     rendered_prompt,
                     _menu_rejection_note(
-                        turn, namespaces, response_text, menu_rejections, retry=True
+                        turn,
+                        namespaces,
+                        response_text,
+                        menu_rejections,
+                        retry=True,
+                        missing_arg=missing_arg,
                     ),
                 )
                 logger.info(
@@ -1669,6 +1741,12 @@ async def _execute_turn_inference(
             # Non-menu shape with non-empty text — accept and exit loop.
             last_error = None
             break
+        if getattr(result, "truncated", False):
+            # Empty because generation ran into the token limit: the same
+            # request at the same limit ends the same way, so it is not
+            # resent. The turn takes its no-answer outcome now, loudly.
+            capped_empty = True
+            break
         logger.info(
             "Turn inference step %r: empty response on attempt %d/%d — %s",
             _step_name,
@@ -1686,13 +1764,28 @@ async def _execute_turn_inference(
     # parse, this re-runs cheaply; if we exhausted retries without a
     # parse, this returns None and we classify as no_answer.
     menu_choice: str | None = None
+    missing_arg: str | None = None
     if turn.is_menu and non_empty:
         menu_choice = _extract_menu_choice(turn, namespaces, response_text)
+        missing_arg = _missing_menu_arg(turn, menu_choice, response_text, namespaces)
+        if missing_arg is not None:
+            menu_choice = None
 
     if result and result.error:
         turn_outcome = "no_answer"
         observations = (
             f"Turn inference error after {attempts_made} attempt(s): {last_error}"
+        )
+    elif capped_empty:
+        turn_outcome = "no_answer"
+        observations = await _warn_capped_empty_reply(
+            effects,
+            flow=flow_def.flow,
+            step=_step_name or step_input.meta.step_id,
+            max_tokens=config_overrides.get("max_tokens"),
+            generated=int(
+                getattr(result, "generated_tokens", 0) or result.tokens_generated or 0
+            ),
         )
     elif turn.is_menu:
         if menu_choice is not None:
@@ -1771,7 +1864,12 @@ async def _execute_turn_inference(
             context_updates,
             step_input.context,
             _menu_rejection_note(
-                turn, namespaces, response_text, menu_rejections, retry=False
+                turn,
+                namespaces,
+                response_text,
+                menu_rejections,
+                retry=False,
+                missing_arg=missing_arg,
             ),
         )
     for key in step_def.publishes:
@@ -1798,10 +1896,14 @@ async def _execute_turn_inference(
             # pick_action's `__run_command__` choice published the verb
             # but the command string was lost, so execute_investigation_tool
             # silently no-op'd.
+            # Published on EVERY menu_compound turn — None for an option that
+            # takes no argument — so the previous turn's argument can never be
+            # read as this one's (a send_input that named no text would have
+            # resent the last input).
             if turn.response_shape == "menu_compound":
-                arg_value = _extract_menu_arg(turn, menu_choice, response_text)
-                if arg_value is not None:
-                    context_updates[f"{publish_selection}_arg"] = arg_value
+                context_updates[f"{publish_selection}_arg"] = _extract_menu_arg(
+                    turn, menu_choice, response_text, namespaces
+                )
 
         # ── Acceptance signal (e39 round) ──────────────────────
         #
@@ -1839,7 +1941,9 @@ async def _execute_turn_inference(
         if session_id:
             arg_suffix = ""
             if turn.response_shape == "menu_compound":
-                arg_value_for_msg = _extract_menu_arg(turn, menu_choice, response_text)
+                arg_value_for_msg = _extract_menu_arg(
+                    turn, menu_choice, response_text, namespaces
+                )
                 if arg_value_for_msg:
                     arg_suffix = f" with argument {arg_value_for_msg!r}"
             queue_injection(
@@ -1903,44 +2007,47 @@ def _extract_menu_choice(
     return extract_choice(response_text, valid_keys)
 
 
-def _extract_menu_arg(
+def _menu_arg_name(
     turn: Any,  # TurnDefinition
-    menu_choice: str,
-    response_text: str,
+    menu_choice: str | None,
+    namespaces: dict[str, Any] | None,
 ) -> str | None:
-    """Extract the argument for a menu_compound choice from the response.
-
-    menu_compound schema is ``{"choice": "<key>", "<arg_name>": "<value>"}``.
-    After the choice has been resolved to a known option key, look up
-    that option's `arg.name` (the schema declares it), then pull that
-    key out of the parsed JSON.
-
-    Returns:
-        The arg value as a string, or None if the arg can't be extracted
-        (choice has no arg declared, option not in the turn's options map,
-        JSON unparseable, or the arg key is missing from the response).
-        None tells the caller "no arg to publish" — not an error.
-    """
-    # Look the arg up in the full options list (sourced + embedded), the
-    # same way the renderer and choice extractor do.
-    renderer = _get_turn_renderer()
-    try:
-        options = renderer.resolve_options(turn, {})
-    except Exception:
-        # Mirror _extract_menu_choice: if option resolution fails,
-        # we can't know the arg name, so skip publishing.
+    """The argument name the chosen option declares (``arg.name``), looked up
+    in the full option list (sourced + embedded) the way the renderer and
+    the choice extractor resolve it. None: no choice, a shape other than
+    menu_compound, an option without an argument, or options that cannot be
+    resolved."""
+    if menu_choice is None or turn.response_shape != "menu_compound":
         return None
-
-    arg_name: str | None = None
+    try:
+        options = _get_turn_renderer().resolve_options(turn, namespaces or {})
+    except Exception:
+        # Mirror _extract_menu_choice: if option resolution fails, the arg
+        # name cannot be known.
+        return None
     for opt in options:
         if opt.get("key") == menu_choice:
             arg_spec = opt.get("arg")
-            if isinstance(arg_spec, dict):
-                arg_name = arg_spec.get("name")
-            break
+            return arg_spec.get("name") if isinstance(arg_spec, dict) else None
+    return None
 
+
+def _extract_menu_arg(
+    turn: Any,  # TurnDefinition
+    menu_choice: str | None,
+    response_text: str,
+    namespaces: dict[str, Any] | None = None,
+) -> str | None:
+    """The argument of a menu_compound choice, from the reply.
+
+    menu_compound schema is ``{"choice": "<key>", "<arg_name>": "<value>"}``:
+    the chosen option's declared ``arg.name`` (_menu_arg_name), read from
+    the parsed JSON. An explicit empty string is a value (a bare Enter for
+    send_input). None: the option takes no argument, or the reply did not
+    carry it — which _missing_menu_arg makes a rejected reply.
+    """
+    arg_name = _menu_arg_name(turn, menu_choice, namespaces)
     if not arg_name:
-        # Chosen option doesn't declare an arg — nothing to publish.
         return None
 
     from agent.llm_json import parse_llm_json
@@ -1953,6 +2060,24 @@ def _extract_menu_arg(
     if value is None:
         return None
     return str(value)
+
+
+def _missing_menu_arg(
+    turn: Any,  # TurnDefinition
+    menu_choice: str | None,
+    response_text: str,
+    namespaces: dict[str, Any] | None,
+) -> str | None:
+    """The argument name a menu_compound reply left out: its option declares
+    one and the reply has no value for it (the key absent or null). None
+    when nothing is missing. Every declared argument is required; an
+    explicit empty string is present."""
+    arg_name = _menu_arg_name(turn, menu_choice, namespaces)
+    if not arg_name:
+        return None
+    if _extract_menu_arg(turn, menu_choice, response_text, namespaces) is None:
+        return arg_name
+    return None
 
 
 def _resolve_turn_transition(

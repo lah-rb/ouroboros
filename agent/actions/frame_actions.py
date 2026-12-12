@@ -22,10 +22,13 @@ never live (this trapped Mistral in a 6× loop). This module keeps the project's
 import ast as stdlib_ast
 import logging
 import re
+import textwrap
+from enum import StrEnum
 
 from agent import languages
 from agent.markdown_fence import extract_code
 from agent.models import StepInput, StepOutput
+from agent.persistence.models import ModuleOperation, module_operation_of
 from agent.repomap import extract_file_symbols
 from agent.loader import load_prompt_text
 
@@ -90,6 +93,169 @@ def _statement_present(file_path, content, statement):
     want = [ln.strip() for ln in stmt.splitlines() if ln.strip()]
     have = {ln.strip() for ln in content.splitlines() if ln.strip()}
     return bool(want) and all(ln in have for ln in want)
+
+
+# ── Where a Python import sits ───────────────────────────────────────
+#
+# The import block is the place the Python placement rule names
+# (languages.module_fix_placement_for_path: "with the other imports, after any
+# `from __future__` imports and the module docstring"), read the way
+# pycodestyle's E402 reads it: the leading top-level statements that are the
+# docstring, imports, dunder assignments (`__all__`, `__version__`) and
+# `if`/`try` blocks that hold imports (TYPE_CHECKING, optional dependencies).
+# The first other statement ends it.
+
+
+class ImportPlacement(StrEnum):
+    """Where the bindings of a Python import statement sit in a module."""
+
+    PLACED = "placed"  # each bound once, inside the import block
+    MISPLACED = "misplaced"  # bound once, but below the import block
+    DUPLICATED = "duplicated"  # bound by more than one top-level import
+    MISSING = "missing"  # not bound by any top-level import
+
+
+_IMPORT_NODES = (stdlib_ast.Import, stdlib_ast.ImportFrom)
+
+
+def _import_keys(node) -> set[tuple]:
+    """What one import node binds, keyed so equal bindings compare equal."""
+    if isinstance(node, stdlib_ast.Import):
+        return {("import", a.name, a.asname or "") for a in node.names}
+    return {
+        ("from", node.level, node.module or "", a.name, a.asname or "")
+        for a in node.names
+    }
+
+
+def _in_import_block(index: int, node) -> bool:
+    """True when top-level statement ``node`` at ``index`` does not end the
+    import block (see the comment above ImportPlacement)."""
+    if isinstance(node, _IMPORT_NODES):
+        return True
+    if (
+        index == 0
+        and isinstance(node, stdlib_ast.Expr)
+        and isinstance(node.value, stdlib_ast.Constant)
+        and isinstance(node.value.value, str)
+    ):
+        return True  # the module docstring
+    if isinstance(node, (stdlib_ast.Assign, stdlib_ast.AnnAssign)):
+        targets = node.targets if isinstance(node, stdlib_ast.Assign) else [node.target]
+        return all(
+            isinstance(t, stdlib_ast.Name)
+            and t.id.startswith("__")
+            and t.id.endswith("__")
+            for t in targets
+        )
+    if isinstance(node, (stdlib_ast.If, stdlib_ast.Try, stdlib_ast.TryStar)):
+        return any(isinstance(n, _IMPORT_NODES) for n in node.body)
+    return False
+
+
+def import_placement(file_path, content, statement) -> ImportPlacement | None:
+    """Where ``statement`` (one or more Python import statements) stands in
+    ``content``. None when there is no answer: not a ``.py`` file, a statement
+    that is not made only of imports, or a file or statement that does not
+    parse."""
+    if not str(file_path).endswith(".py"):
+        return None
+    try:
+        wanted = stdlib_ast.parse(textwrap.dedent(statement or "").strip()).body
+        tree = stdlib_ast.parse(content)
+    except SyntaxError:
+        return None
+    if not wanted or not all(isinstance(n, _IMPORT_NODES) for n in wanted):
+        return None
+    block_end = next(
+        (i for i, n in enumerate(tree.body) if not _in_import_block(i, n)),
+        len(tree.body),
+    )
+    states = []
+    for key in set().union(*(_import_keys(n) for n in wanted)):
+        at = [
+            i
+            for i, n in enumerate(tree.body)
+            if isinstance(n, _IMPORT_NODES) and key in _import_keys(n)
+        ]
+        if not at:
+            states.append(ImportPlacement.MISSING)
+        elif len(at) > 1:
+            states.append(ImportPlacement.DUPLICATED)
+        elif at[0] >= block_end:
+            states.append(ImportPlacement.MISPLACED)
+        else:
+            states.append(ImportPlacement.PLACED)
+    for state in (
+        ImportPlacement.MISSING,
+        ImportPlacement.DUPLICATED,
+        ImportPlacement.MISPLACED,
+    ):
+        if state in states:
+            return state
+    return ImportPlacement.PLACED
+
+
+def statement_bindings(file_path, statement) -> set[str] | None:
+    """The names a module-level ``statement`` binds in a Python file: what its
+    imports bind (``import a.b`` binds ``a``, an ``as`` name its alias), its
+    assignment targets and its def/class names. None when there is no answer:
+    not a ``.py`` file, or a statement that does not parse."""
+    if not str(file_path).endswith(".py"):
+        return None
+    try:
+        body = stdlib_ast.parse(textwrap.dedent(statement or "").strip()).body
+    except SyntaxError:
+        return None
+    names: set[str] = set()
+    for node in body:
+        if isinstance(node, _IMPORT_NODES):
+            for a in node.names:
+                names.add(a.asname or a.name.split(".")[0])
+        elif isinstance(
+            node,
+            (stdlib_ast.FunctionDef, stdlib_ast.AsyncFunctionDef, stdlib_ast.ClassDef),
+        ):
+            names.add(node.name)
+        elif isinstance(node, (stdlib_ast.Assign, stdlib_ast.AnnAssign)):
+            targets = (
+                node.targets if isinstance(node, stdlib_ast.Assign) else [node.target]
+            )
+            for t in targets:
+                names.update(
+                    n.id for n in stdlib_ast.walk(t) if isinstance(n, stdlib_ast.Name)
+                )
+    return names
+
+
+def split_leading_imports(file_path, code) -> tuple[list[str], str]:
+    """The import statements a symbol reply puts above its symbol, and the
+    reply without them: ``(imports, rest)``.
+
+    The symbol edits (add_symbol, patch) splice a reply where the symbol
+    goes, which is no place for an import (inside a class it binds a class
+    attribute, at the end of a module it is E402). Their prompts ask for a
+    needed import as leading lines, and file_ops hands those to the
+    module-frame editor. Python only; a reply with no leading import, or one
+    that does not parse, comes back unchanged."""
+    if not str(file_path).endswith(".py"):
+        return [], code
+    body = textwrap.dedent(code)
+    try:
+        tree = stdlib_ast.parse(body)
+    except SyntaxError:
+        return [], code
+    lines = body.splitlines()
+    imports: list[str] = []
+    end = 0
+    for node in tree.body:
+        if not isinstance(node, _IMPORT_NODES):
+            break
+        imports.append("\n".join(lines[node.lineno - 1 : node.end_lineno]).strip())
+        end = node.end_lineno
+    if not imports:
+        return [], code
+    return imports, "\n".join(lines[end:]).strip("\n") + "\n"
 
 
 # ── Frame build / splice (deterministic, model-free) ─────────────────
@@ -184,14 +350,38 @@ def splice_frame(model_frame, preserved, file_path=""):
     return content, True, ""
 
 
+def module_line_top_level(file_path, content, statement) -> bool:
+    """Is ``statement`` a top-level line of the file — a line of its module
+    frame (build_frame: the file outside every top-level function and class
+    body), each of its lines found there? The frame editor's own notion of
+    the module level, so it holds for any language build_frame reads. In a
+    ``.py`` statement comment lines are guidance and are not looked for.
+    False for an empty statement, a line inside a def or class, a line the
+    file does not hold, and a file build_frame cannot frame."""
+    lines = [ln.strip() for ln in str(statement or "").splitlines() if ln.strip()]
+    if str(file_path).endswith(".py"):
+        lines = [ln for ln in lines if not ln.startswith("#")]
+    if not lines or not content:
+        return False
+    frame_text, _, ok, _ = build_frame(file_path, content)
+    if not ok:
+        return False
+    frame = {
+        ln.strip()
+        for ln in frame_text.splitlines()
+        if ln.strip() and not _SENTINEL_RE.search(ln)
+    }
+    return all(ln in frame for ln in lines)
+
+
 # ── Actions ──────────────────────────────────────────────────────────
 def _ctx(step_input, key, default=""):
     return step_input.params.get(key) or step_input.context.get(key) or default
 
 
-def _not_module_fix(observation: str) -> StepOutput:
+def _not_module_fix(observation: str, **result) -> StepOutput:
     return StepOutput(
-        result={"is_module_fix": False},
+        result={"is_module_fix": False, **result},
         observations=observation,
         context_updates={
             "module_statement": "",
@@ -201,35 +391,31 @@ def _not_module_fix(observation: str) -> StepOutput:
     )
 
 
-async def action_check_module_fix(step_input: StepInput) -> StepOutput:
-    """Pure reader of the diagnosis's structured module-fix declaration.
+def _plan_module_fix(
+    target: str,
+    file_content: str,
+    stmt: str,
+    operation: ModuleOperation = "add",
+) -> tuple[str, str, str]:
+    """``(code_stmt, directive, declined)`` for a module-level line of
+    ``target``: the executable statement, the writer's directive, or — when
+    the line cannot or need not be written — ``declined``, the reason
+    (code_stmt and directive then empty).
 
-    Honored only when diagnosis_kind == "module_fix". Validates the literal
-    ``module_statement`` (for ``.py``, that it parses as module-level code; other
-    languages are validated by the splice parse-gate downstream) plus an
-    idempotency check, then routes to the module-frame editor for any file type —
-    a Python/Go/JS-TS import, a shell shebang/``source``/``set`` line.
-    Degenerate declarations (missing/unparseable statement, comments-only
-    statement, line already present) fall through to normal symbol routing.
-    Comment lines inside the statement are guidance smuggled in by the
-    diagnosis, not code: they are stripped from the splice and appended to
-    module_directive instead. When the diagnosis also names a target_symbol,
-    module_fix_symbol_continue routes the pass onward to symbol routing after
-    the frame edit (multi-part fixes). Pure routing — no file is written
-    here. Publishes is_module_fix + module_statement/directive/continue-flag.
-
-    NOTE: this action is on file_ops' hot path — read_target routes EVERY
-    existing-file edit through it — so the ``kind != "module_fix"`` early-return
-    below must stay first and cheap.
+    ``operation`` (ModuleOperation) is what happens to the line. ``add``: it
+    goes in through the frame editor. Declined: a declarative config (it has
+    no frame), a statement with no usable executable line, and a line already
+    in place. For a Python import "in place" means bound once inside the
+    import block (import_placement); one that is present but below other
+    code, or present twice, is planned as a move. Other statements are in
+    place when every line is already a line of the file (_statement_present).
+    ``remove`` / ``replace``: the line comes out (for what the change spec
+    names), which the whole-file rewrite does; declined as for ``add``. Only
+    for a top-level line: action_check_module_fix decides that from the file
+    (module_line_top_level) before it plans. Comment lines in a ``.py``
+    statement are the diagnosis's guidance, not code: they go into the
+    directive, not the splice.
     """
-    kind = _ctx(step_input, "diagnosis_kind")
-    if kind != "module_fix":
-        return _not_module_fix("not declared a module fix")
-
-    target = _ctx(step_input, "target_file_path")
-    file_content = _ctx(step_input, "file_content")
-    stmt = _ctx(step_input, "module_statement").strip()
-
     # THE FRAME EDITOR IS FOR CODE. A DECLARATIVE MANIFEST HAS NO FRAME.
     # Its whole vocabulary is "add a module-level line", which in a config
     # file means appending a bare top-level key — syntactically valid and
@@ -249,9 +435,11 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
     # 08-03, functional b75, quality 08-10), but routing is a preference and
     # this is the floor: a config file never reaches the frame editor.
     if languages.is_declarative_config(target):
-        return _not_module_fix(
+        return (
+            "",
+            "",
             f"module fix declined — {target} is a declarative config, not code; "
-            f"it has no module frame (route to project_ops)"
+            f"it has no module frame (route to project_ops)",
         )
 
     # Diagnoses smuggle multi-part instructions into module_statement as
@@ -290,27 +478,146 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
             stmt,
             target,
         )
-        return _not_module_fix(
-            f"module_fix declared but statement unusable ({stmt!r}) — symbol routing"
+        return (
+            "",
+            "",
+            f"module_fix declared but statement unusable ({stmt!r}) — symbol routing",
         )
-    if _statement_present(target, file_content, code_stmt):
-        return _not_module_fix(f"module-level line already present: {code_stmt}")
+
+    if operation != "add":
+        directive = (
+            f"Remove the module-level line `{code_stmt}` from this file."
+            if operation == "remove"
+            else f"Replace the module-level line `{code_stmt}` as the change "
+            f"asks; the file must not keep that line."
+        )
+        if guidance_lines:
+            directive += (
+                "\nDiagnosis guidance (context, not code to insert):\n"
+                + "\n".join(guidance_lines)
+            )
+        return code_stmt, directive, ""
 
     placement = languages.module_fix_placement_for_path(target)
-    directive = f"Add the missing module-level line `{code_stmt}` to this file."
-    if placement:
-        directive += f" Place it {placement}."
+    where = f" Place it {placement}." if placement else ""
+    state = import_placement(target, file_content, code_stmt)
+    if state is ImportPlacement.PLACED or (
+        state is None and _statement_present(target, file_content, code_stmt)
+    ):
+        return (
+            "",
+            "",
+            (
+                f"module-level line already present in the import block: {code_stmt}"
+                if state is ImportPlacement.PLACED
+                else f"module-level line already present: {code_stmt}"
+            ),
+        )
+    if state is ImportPlacement.MISPLACED:
+        directive = (
+            f"The module-level line `{code_stmt}` is already in this file, but "
+            f"below other code instead of with the imports. Move it.{where} "
+            f"Delete it from where it is now: the file must hold it once."
+        )
+    elif state is ImportPlacement.DUPLICATED:
+        directive = (
+            f"The module-level line `{code_stmt}` appears more than once at "
+            f"module level. Keep one copy.{where} Delete the others."
+        )
+    else:
+        directive = (
+            f"Add the missing module-level line `{code_stmt}` to this file.{where}"
+        )
     if guidance_lines:
         directive += (
             "\nDiagnosis guidance (context, not code to insert):\n"
             + "\n".join(guidance_lines)
+        )
+    return code_stmt, directive, ""
+
+
+async def action_check_module_fix(step_input: StepInput) -> StepOutput:
+    """Pure reader of the diagnosis's structured module-fix declaration.
+
+    Honored only when diagnosis_kind == "module_fix". The statement is planned
+    by _plan_module_fix (validation, the placement check, the directive) and
+    routed to the module-frame editor for any file type — a Python/Go/JS-TS
+    import, a shell shebang/``source``/``set`` line. A declined plan (unusable
+    statement, declarative config, line already in place) falls through to
+    normal symbol routing. When the diagnosis also names a target_symbol,
+    module_fix_symbol_continue routes the pass onward to symbol routing after
+    the frame edit (multi-part fixes). A line the diagnosis says to remove or
+    replace (module_operation) cannot go through the frame editor, which only
+    adds or moves a line: when the file holds it at the top level
+    (module_line_top_level, decided from the file), results
+    ``module_operation`` and ``module_line_top_level`` route it to the
+    whole-file rewrite, which takes the directive and the change spec and
+    makes the whole change; any other line named for removal is not a module
+    fix, and the dispatch takes symbol routing. Pure routing — no file is
+    written here. Publishes is_module_fix, module_operation,
+    module_line_top_level, and module_statement/directive/continue-flag.
+
+    NOTE: this action is on file_ops' hot path — read_target routes EVERY
+    existing-file edit through it — so the ``kind != "module_fix"`` early-return
+    below must stay first and cheap.
+    """
+    kind = _ctx(step_input, "diagnosis_kind")
+    if kind != "module_fix":
+        return _not_module_fix("not declared a module fix")
+
+    target = _ctx(step_input, "target_file_path")
+    content = _ctx(step_input, "file_content")
+    stmt = _ctx(step_input, "module_statement").strip()
+    operation = module_operation_of(_ctx(step_input, "module_operation"))
+    if operation != "add" and not module_line_top_level(target, content, stmt):
+        # The model's word does not decide: a line inside a function or class
+        # (or not in the file at all) is a symbol fix, whatever operation the
+        # reply named (the lint-policy probe, live4: replies "replaced"
+        # indented lines of `smoke` and `other`, and twenty 3-turn patches
+        # became 7-turn whole-file rewrites). Ordinary symbol routing takes it.
+        return _not_module_fix(
+            f"the line to {operation} is not a top-level line of {target}: "
+            f"{stmt!r} — symbol routing",
+            module_operation=operation,
+            module_line_top_level=False,
+        )
+    code_stmt, directive, declined = _plan_module_fix(target, content, stmt, operation)
+    if declined:
+        return _not_module_fix(declined)
+    if operation != "add":
+        logger.info(
+            "check_module_fix: %s the module-level line %s of %s → whole-file rewrite",
+            operation,
+            code_stmt,
+            target,
+        )
+        return StepOutput(
+            result={
+                "is_module_fix": True,
+                "module_operation": operation,
+                "module_line_top_level": True,
+            },
+            observations=f"module-class fix ({operation}): {code_stmt}",
+            context_updates={
+                "module_statement": code_stmt,
+                "module_directive": directive,
+                "module_fix_symbol_continue": False,
+            },
         )
     # Multi-part fixes: when the diagnosis ALSO names a concrete symbol to
     # change, the module line is only half the fix — after a successful
     # module-frame edit, file_ops routes onward to symbol routing (patch)
     # instead of finishing the pass. Symbol-less remainders can't do this
     # (patch structurally requires a target symbol).
-    symbol_continue = bool(_ctx(step_input, "target_symbol").strip())
+    #
+    # Unless the line itself binds the target (`from util import qty_of` for
+    # target qty_of): then the line is the whole fix for that name. Continuing
+    # found no definition of the name, sent it to add_symbol, and the model
+    # defined it again beside the import (lint-policy probe, F821-smoke: an
+    # F811 and a wrapper around a name util does not have).
+    target_symbol = _ctx(step_input, "target_symbol").strip()
+    bound = statement_bindings(target, code_stmt) or set()
+    symbol_continue = bool(target_symbol) and target_symbol.split(".")[0] not in bound
     logger.info(
         "check_module_fix: module-class fix for %s → %s%s",
         target,
@@ -318,13 +625,68 @@ async def action_check_module_fix(step_input: StepInput) -> StepOutput:
         " (+ symbol continuation)" if symbol_continue else "",
     )
     return StepOutput(
-        result={"is_module_fix": True},
+        result={"is_module_fix": True, "module_operation": operation},
         observations=f"module-class fix: {code_stmt}",
         context_updates={
             "module_statement": code_stmt,
             "module_directive": directive,
             "module_fix_symbol_continue": symbol_continue,
         },
+    )
+
+
+async def action_next_import_fix(step_input: StepInput) -> StepOutput:
+    """The next file whose symbol edit asked for an import it does not have.
+
+    add_symbol and patch take a reply's leading import lines off the symbol
+    (split_leading_imports) and publish them as ``needed_imports``: a list of
+    ``{"file", "statement"}``. This action takes the first file's statements
+    off that list, re-reads the file (the symbol edit has just written it) and
+    plans the frame edit with _plan_module_fix, the planner check_module_fix
+    uses. A file whose imports are already in place is skipped. Publishes the
+    rest of the list, and for the file to edit: import_fix_file,
+    import_fix_content, module_statement, module_directive. Result
+    has_import_fix routes file_ops to the module-frame editor or on to
+    validation; the list only shrinks, so the loop ends.
+    """
+    effects = step_input.effects
+    pending = [
+        p
+        for p in (step_input.context.get("needed_imports") or [])
+        if isinstance(p, dict) and p.get("file") and p.get("statement")
+    ]
+    skipped: list[str] = []
+    while pending:
+        path = str(pending[0]["file"])
+        statements: list[str] = []
+        for p in [p for p in pending if p["file"] == path]:
+            if p["statement"] not in statements:
+                statements.append(str(p["statement"]))
+        pending = [p for p in pending if p["file"] != path]
+        fc = await effects.read_file(path) if effects else None
+        content = getattr(fc, "content", "") if getattr(fc, "exists", False) else ""
+        code_stmt, directive, declined = _plan_module_fix(
+            path, content, "\n".join(statements)
+        )
+        if declined:
+            skipped.append(f"{path}: {declined}")
+            continue
+        logger.info("next_import_fix: %s needs %s", path, code_stmt)
+        return StepOutput(
+            result={"has_import_fix": True},
+            observations=f"import for {path}: {code_stmt}",
+            context_updates={
+                "needed_imports": pending,
+                "import_fix_file": path,
+                "import_fix_content": content,
+                "module_statement": code_stmt,
+                "module_directive": directive,
+            },
+        )
+    return StepOutput(
+        result={"has_import_fix": False},
+        observations="; ".join(skipped) or "no import asked for",
+        context_updates={"needed_imports": []},
     )
 
 
@@ -421,8 +783,10 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
 
     The write goes through ``write_edit`` (kind frame): the repair path policy,
     elision on the frame lines the model wrote (not the lines it was shown),
-    the parse check. A sentinel mismatch, a parse error or an elided frame
-    signals splice_failed=True so the flow falls back to a full rewrite; a
+    the parse check. When the edit was for a Python import (``module_statement``),
+    the result must hold it once, inside the import block (import_placement).
+    A sentinel mismatch, a parse error, an elided frame or a misplaced or
+    doubled import signals splice_failed=True so the flow falls back; a
     repair-guard refusal or a failed write ends the step failed.
     """
     from agent.actions.file_ops_actions import EDIT_FRAME, write_edit
@@ -431,6 +795,7 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
     file_path = _ctx(step_input, "target_file_path") or _ctx(step_input, "file_path")
     model_frame = _ctx(step_input, "model_frame")
     preserved = step_input.context.get("preserved_bodies") or {}
+    statement = _ctx(step_input, "module_statement")
 
     if not model_frame.strip():
         return StepOutput(
@@ -443,6 +808,13 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
         content, ok, reason = assemble_frame(model_frame, preserved)
     else:
         content, ok, reason = splice_frame(model_frame, preserved, file_path)
+    if ok and statement:
+        state = import_placement(file_path, content, statement)
+        if state is not None and state is not ImportPlacement.PLACED:
+            ok, reason = False, (
+                f"after the edit `{statement}` is {state}; it must sit once "
+                f"in the import block"
+            )
     out = None
     if ok and effects:
         shown = set(_ctx(step_input, "frame_text").splitlines())
@@ -478,6 +850,8 @@ async def action_splice_frame(step_input: StepInput) -> StepOutput:
             "files_changed": [file_path],
             "file_content_updated": content,
             "write_action": "module_frame_edit",
+            # file_ops' latch: one module-frame edit per dispatch.
+            "module_frame_edited": True,
             "edit_summary": f"Edited module frame of {file_path} (bodies preserved)",
         },
     )
@@ -511,13 +885,18 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     """Evaluate error evidence → most likely in-file fix target.
 
     Context: symbol_table (from extract_symbol_bodies).
-    Params: target_file_path, error_output, flow_directive.
+    Params: target_file_path, error_output, flow_directive, named_target and
+    change_spec (a diagnosed target that is not a symbol name, e.g.
+    ``<module>`` or a module-level line, and the change it asked for: evidence
+    as much as a traceback, so the rung runs on it alone).
     Publishes: localized_symbol, localized_change_spec, module_statement,
     module_directive (when module-scope).
 
     Result flags drive file_ops routing: localized_symbol_in_ast → patch,
-    localized_module_fix → module-frame edit, neither → rewrite (the old
-    behavior, now the floor instead of the fallback).
+    localized_module_fix → module-frame edit, or the whole-file rewrite for a
+    remove / replace of a top-level line (module_line_top_level, from the
+    file in context.target_file; the frame editor only adds or moves a line),
+    neither → rewrite (the floor).
     """
     from agent.llm_json import parse_llm_json
 
@@ -528,6 +907,19 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     directive = str(params.get("flow_directive") or "")
     symbol_table = step_input.context.get("symbol_table") or []
     names = {s.get("name") for s in symbol_table if s.get("name")}
+    named = str(params.get("named_target") or "").strip()
+    if named:
+        asked = str(params.get("change_spec") or "").strip()
+        error_output = "\n\n".join(
+            p
+            for p in (
+                f"The diagnosis named the target `{named}`, which is not a "
+                f"symbol of {file_path}."
+                + (f"\nThe change it asked for: {asked}" if asked else ""),
+                error_output,
+            )
+            if p
+        )
 
     fallthrough = StepOutput(
         result={
@@ -539,8 +931,17 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     if not effects or not error_output or not names:
         return fallthrough
 
+    # Each symbol with the lines it spans: the evidence names a line
+    # (`feature.py:11: F821 ...`), and without the spans the localizer picked
+    # the wrong function three times out of three in the lint-policy probe.
+    def _span(s: dict) -> str:
+        start, end = s.get("line"), s.get("end_line")
+        if isinstance(start, int) and isinstance(end, int) and 0 < start <= end:
+            return f", lines {start}-{end}" if end > start else f", line {start}"
+        return ""
+
     sigs = "\n".join(
-        f"  - {s['name']}  ({s.get('kind', '')})  {s.get('signature', '')}"
+        f"  - {s['name']}  ({s.get('kind', '')}{_span(s)})  {s.get('signature', '')}"
         for s in symbol_table
         if s.get("name")
     )
@@ -590,22 +991,43 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     symbol = str(parsed.get("target_symbol") or "").strip()
     change_spec = str(parsed.get("change_spec") or "")
     module_statement = str(parsed.get("module_statement") or "").strip()
+    operation = module_operation_of(parsed.get("module_operation"))
 
     if scope == "module" and module_statement:
+        # A remove / replace counts only for a top-level line of the file
+        # (module_line_top_level); for any other line the operation is ignored
+        # and the answer is a module-frame edit, as the rung's answers were.
+        content = str(
+            (step_input.context.get("target_file") or {}).get("content") or ""
+        )
+        top_level = operation != "add" and module_line_top_level(
+            file_path, content, module_statement
+        )
         logger.info(
-            "Localization: %s → module-frame fix (%s)",
+            "Localization: %s → module-level line, %s%s (%s)",
             file_path,
+            operation,
+            "" if operation == "add" or top_level else " (not top level: ignored)",
             module_statement[:60],
         )
+        if top_level:
+            verb = "Remove" if operation == "remove" else "Replace"
+            module_directive = f"{verb} the module-level line `{module_statement}`."
+        else:
+            module_directive = change_spec or directive
         return StepOutput(
             result={
                 "localized_symbol_in_ast": False,
                 "localized_module_fix": True,
+                "module_operation": operation,
+                "module_line_top_level": top_level,
             },
-            observations=f"Localized to module frame: {module_statement[:60]}",
+            observations=(
+                f"Localized to module frame ({operation}): {module_statement[:60]}"
+            ),
             context_updates={
                 "module_statement": module_statement,
-                "module_directive": change_spec or directive,
+                "module_directive": module_directive,
                 "localized_change_spec": change_spec,
             },
         )

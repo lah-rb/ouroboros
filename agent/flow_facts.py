@@ -81,10 +81,40 @@ def drain_lanes() -> dict[str, tuple[str, dict[str, Any]]]:
     return out
 
 
+def drain_queues() -> dict[str, tuple[str, ...]]:
+    """``{drain: its queues}`` for every balanced drain (lane.balance,
+    flows/shared/flow.cue #LaneBalance), in the balancer's declared order
+    (balance.order, 1 first). A balanced lane without its balance, or two
+    drains declaring one place, is an error."""
+    ranked: list[tuple[int, str, tuple[str, ...]]] = []
+    for drain, (name, lane) in drain_lanes().items():
+        if not lane.get("balanced"):
+            continue
+        balance = lane.get("balance")
+        if not isinstance(balance, dict):
+            raise FlowFactsError(
+                f"{name!r}: its lane is balanced but declares no balance "
+                "(queues, order) — run 'ouroboros.py cue-compile'"
+            )
+        ranked.append(
+            (int(balance["order"]), drain, tuple(str(q) for q in balance["queues"]))
+        )
+    places: dict[int, list[str]] = {}
+    for order, drain, _ in ranked:
+        places.setdefault(order, []).append(drain)
+    shared = {o: ds for o, ds in places.items() if len(ds) > 1}
+    if shared:
+        raise FlowFactsError(
+            "balanced drains share a place in the balancer's order "
+            f"(lane.balance.order): {shared}"
+        )
+    return {drain: queues for _, drain, queues in sorted(ranked)}
+
+
 def balanced_drains() -> tuple[str, ...]:
     """The drains whose lane is balanced (the balancer staffs them and their
-    flows return WORK_UNITS), in compiled order."""
-    return tuple(d for d, (_, lane) in drain_lanes().items() if lane.get("balanced"))
+    flows return WORK_UNITS), in the balancer's declared order."""
+    return tuple(drain_queues())
 
 
 def registry(key: str) -> Any:

@@ -191,10 +191,14 @@ class TestGateWiring:
             "holders and holders <= _dead" in src
         ), "an empty holder set must fail the suppression test"
 
-    def test_missing_definition_gets_an_add_directive(self):
+    def test_a_missing_member_is_stated_as_a_mismatch_with_two_sides(self):
+        """The directive states the mismatch and leaves the side to the model:
+        on MiMo the call site was the typo (`self.nnpcs`), and "the call sites
+        are correct" made it add an alias instead of fixing the typo."""
         src = self._src()
-        assert "are CALLED but never DEFINED" in src
-        assert "do not edit them" in src
+        assert "A mismatch has two" in src
+        assert "Decide which side is" in src
+        assert "do not edit them" not in src
 
     def test_cruft_is_reported_without_spending_an_attempt(self):
         src = self._src()

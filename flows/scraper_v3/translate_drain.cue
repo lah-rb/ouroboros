@@ -31,7 +31,7 @@ translate_drain: #FlowDefinition & _drain_flow & {
 		pool:     "text"
 		est_kv:   12000
 		seats:    1
-		balanced: true
+		balance: {order: 3, queues: ["translate"]}
 	}
 
 	_action:  "translate_drain_batch"

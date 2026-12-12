@@ -34,13 +34,19 @@ def test_sections_match_record(compiled_rewrite_flow) -> None:
     assert [s.type for s in turn.sections] == [
         "role",
         "problem",
+        "evidence",
+        "evidence",
         "target_entity",
         "dependencies",
         "instruction",
         "envelope",
     ]
+    # the diagnosis's change, when one was dispatched
+    assert turn.sections[2].ref.ref == "input.change_spec"
+    # the module-level line the rewrite is for, when one routed here
+    assert turn.sections[3].ref.ref == "input.module_directive"
     # target_entity carries the dynamic title template
-    target = turn.sections[2]
+    target = turn.sections[4]
     assert target.title == "Current File: {input.target_file_path}"
     assert target.ref.ref == "context.target_file_content"
 

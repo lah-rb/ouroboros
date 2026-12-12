@@ -37,7 +37,12 @@ repack_drain: #FlowDefinition & _drain_flow & {
 		est_kv:     25000
 		seats:      1
 		dynamic_kv: true
-		balanced:   true
+		// Packs, then REPAIRS (2026-10-12): accepted papers whose booked pack
+		// still owes missed windows (curation_actions.missed_windows_owed).
+		// Only the repack drain repairs them, after the packs it may take.
+		// Uncounted, 331 windows in 183 papers were invisible to the plan and
+		// the box was never sent to gemma.
+		balance: {order: 5, queues: ["packs", "repairs"]}
 	}
 
 	_action:  "repack_drain_batch"

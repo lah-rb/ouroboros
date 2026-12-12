@@ -1,6 +1,6 @@
 id: file_ops/localize
 content: |
-  A fix was dispatched for `{file}` without a named target symbol. Using the error evidence, name the most likely place in THIS file to make the fix.
+  A fix was dispatched for `{file}` without a target that names one of its symbols. Using the error evidence, name the most likely place in THIS file to make the fix.
 
   ## Fix directive
   {directive}
@@ -14,5 +14,6 @@ content: |
   Return a JSON object in a fenced code block:
     target_symbol — the ONE symbol from the list above most likely to need the change (qualified name exactly as listed). Empty string if the fix is not inside any listed symbol.
     scope — "symbol" (fix lives inside target_symbol), "module" (fix is a top-level line: import, constant, module statement), or "file" (genuinely needs whole-file restructuring).
-    module_statement — when scope is "module": the exact top-level line to add or correct. Otherwise empty.
+    module_statement — when scope is "module": the exact top-level line to add, or the line to remove or replace exactly as the file holds it now. Otherwise empty.
+    module_operation — only when scope is "module" and a TOP-LEVEL line (an import, a module-level assignment, __all__) must come out: "remove", or "replace" (out for what change_spec names). Never for a line inside a function or class (scope "symbol"). Usually left out.
     change_spec — one or two sentences: what must be true after the change.

@@ -34,6 +34,9 @@ content: |
       ❌ "module_statement": "add an import for InventoryCommand at the top"
       ❌ "module_statement": "ITEMS = {}\n# then assign ITEMS inside __init__" (guidance smuggled as comments — put it in change_spec)
 
+    module_operation — only for a line at the TOP LEVEL of ``target_file`` (an import, a module-level assignment, `__all__`) that must come out: `remove` takes it out, `replace` takes it out for what ``change_spec`` names, and ``module_statement`` is that line exactly as the file holds it. Never for a line inside a function or class: that is a fix to the symbol (kind `fix`, its ``target_symbol``). Most fixes leave this field out.
+      ✅ "kind": "module_fix", "module_statement": "from util import *", "module_operation": "replace", "change_spec": "import label and join from util by name instead"
+
     confidence — one of: `HIGH`, `MEDIUM`, `LOW`.
 
     recommended_flow — `file_ops` for code or data file changes (covers create, patch, add, rewrite internally); `project_ops` for environment or dependency fixes only (missing package, Python path, build tooling); `retest` for the narrow verdict described under ``test_guidance`` — the code is already correct and the test session simply never reached the behavior. Do NOT pick project_ops as a fallback when you're unsure — if you can't identify a target, pick file_ops with your best-evidence guess at target_file.

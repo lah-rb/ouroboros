@@ -1,10 +1,10 @@
 """§21 drill-down menu — the fetch half (action_fetch_symbol_body).
 
-The rewrite flow's scope-don't-truncate loop: pull up to 3 FULL symbol
-bodies by file.py:Symbol ref; malformed/unresolvable refs burn a
-CORRECTION (never a pick) and set feedback; both capped at 3. The menu
-side is embedded-options (EmptyMenu unreachable) and is exercised by
-lint-flows + smoke.
+The rewrite flow's scope-don't-truncate loop: pull FULL symbol bodies by
+file.py:Symbol ref; malformed/unresolvable refs, bodies too large and
+repeats count a CORRECTION (never a pick) and set feedback. No count is
+capped; a correction right after a correction ends the drill-down. The
+loop itself is run over the compiled steps at the end of this file.
 """
 
 from __future__ import annotations
@@ -99,16 +99,18 @@ async def test_there_is_no_pick_cap():
         "drilldown_bodies": [{"ref": f"r{i}", "body": "x"} for i in range(7)],
     }
     out = await action_fetch_symbol_body(_si(ctx))
-    assert out.result == {"fetched": True}
+    assert out.result["fetched"] is True
     assert out.context_updates["drilldown_picks"] == 8
 
 
 @pytest.mark.asyncio
 async def test_there_is_no_correction_cap():
+    """The tenth correction is a correction like the first: only one right
+    after another ends the drill-down (refused_again)."""
     out = await action_fetch_symbol_body(
         _si({"context_request_arg": "nope", "drilldown_corrections": 9})
     )
-    assert out.result == {"fetched": False}
+    assert out.result == {"fetched": False, "refused_again": False}
     assert out.context_updates["drilldown_corrections"] == 10
 
 
@@ -129,7 +131,7 @@ async def test_a_body_too_large_to_pull_whole_answers_with_the_outline():
         meta=FlowMeta(flow_name="rewrite", step_id="fetch_symbol"),
     )
     out = await action_fetch_symbol_body(si)
-    assert out.result == {"fetched": False}
+    assert out.result["fetched"] is False
     fb = out.context_updates["drilldown_feedback"]
     assert "too large to pull whole here" in fb and "small" in fb
 
@@ -160,3 +162,89 @@ class TestFormatter:
         assert render_drilldown_bodies({"source": []}, {}) == ""
         assert render_drilldown_bodies({"source": None}, {}) == ""
         assert render_drilldown_bodies({"source": [{"ref": "x"}]}, {}) == ""
+
+
+# ── The drill-down loop ends by construction ─────────────────────────
+
+
+def _drilldown_region():
+    """rewrite's offer_context_menu <-> fetch_symbol loop, generate_rewrite a
+    terminal stub."""
+    from agent.models import FlowDefinition
+    from tests.conftest import compiled_flow
+
+    rw = compiled_flow("rewrite")
+    steps = {
+        "offer_context_menu": rw["steps"]["offer_context_menu"],
+        "fetch_symbol": rw["steps"]["fetch_symbol"],
+        "generate_rewrite": {
+            "action": "noop",
+            "description": "end",
+            "terminal": True,
+            "status": "generate_rewrite",
+        },
+    }
+    return FlowDefinition.model_validate(
+        {**rw, "steps": steps, "entry": "offer_context_menu", "returns": {}}
+    )
+
+
+def _run_drilldown(replies):
+    import asyncio
+
+    from agent.actions.registry import build_action_registry
+    from agent.runtime import execute_flow
+
+    fx = MockEffects(files={"ui.py": UI_PY}, inference_responses=replies)
+    result = asyncio.run(
+        execute_flow(
+            flow_def=_drilldown_region(),
+            inputs={
+                "mission_id": "m",
+                "goal_id": "g",
+                "target_file_path": "game.py",
+                "flow_directive": "fix the prompt call",
+                "working_directory": "",
+                "file_context": {},
+                "validation_errors": "",
+            },
+            action_registry=build_action_registry(),
+            effects=fx,
+            max_steps=40,
+        )
+    )
+    return result, fx
+
+
+def _pull(ref):
+    return '```json\n{"choice": "pull_symbol", "symbol_ref": "%s"}\n```' % ref
+
+
+def test_a_refusal_after_a_refusal_ends_the_drill_down():
+    """A model that keeps naming symbols that are not there gets one
+    correction, then the rewrite proceeds with what it has."""
+    result, fx = _run_drilldown([_pull("ui.py:Nope")] * 30)
+    assert result.status == "generate_rewrite", result.steps_executed
+    assert result.steps_executed.count("fetch_symbol") == 2
+    assert fx.call_count("run_inference") == 2
+
+
+def test_a_pull_that_lands_resets_the_refusal():
+    """Refused, pulled, refused, refused: the landed pull in between lets
+    the drill-down go on, so a correction is not a cap on corrections."""
+    result, _ = _run_drilldown(
+        [_pull("ui.py:Nope"), _pull("ui.py:helper")] + [_pull("ui.py:Nope")] * 30
+    )
+    assert result.status == "generate_rewrite", result.steps_executed
+    assert result.steps_executed.count("fetch_symbol") == 4
+    bodies = result.context["drilldown_bodies"]
+    assert [b["ref"] for b in bodies] == ["ui.py:helper"]
+
+
+def test_pulling_the_same_symbol_again_is_refused():
+    """A pull that would add nothing new (the body is already pulled) is a
+    refusal, so the loop cannot spin on one symbol either."""
+    result, _ = _run_drilldown([_pull("ui.py:helper")] * 30)
+    assert result.status == "generate_rewrite", result.steps_executed
+    assert [b["ref"] for b in result.context["drilldown_bodies"]] == ["ui.py:helper"]
+    assert "already pulled" in result.context["drilldown_feedback"]

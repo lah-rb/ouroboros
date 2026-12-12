@@ -486,6 +486,29 @@ def test_lint_flags_a_routed_phase_the_set_no_longer_returns():
     assert "'task_exec'" in results[0].message
 
 
+def test_every_subflow_step_routes_only_on_statuses_its_child_returns():
+    from agent.flow_lint import check_subflow_status_routes
+
+    assert check_subflow_status_routes(_compiled_dict()) == []
+
+
+def test_lint_flags_a_route_on_a_status_the_child_never_returns():
+    """diagnose_issue ends in tail calls: a parent routing on 'success' never
+    takes that edge (file_ops reported every finished nested diagnosis as a
+    failure). Its tail-call steps declare 'diagnosed' / 'failed'."""
+    from agent.flow_lint import check_subflow_status_routes, subflow_statuses
+
+    data = _compiled_dict()
+    assert subflow_statuses(data["diagnose_issue"]) == {"diagnosed", "failed"}
+    rule = data["file_ops"]["steps"]["escalate_diagnose"]["resolver"]["rules"][0]
+    rule["condition"] = "result.status == 'success'"
+    results = check_subflow_status_routes(data)
+    assert [(r.level, r.flow, r.step, r.check) for r in results] == [
+        ("ERROR", "file_ops", "escalate_diagnose", "subflow_status_route")
+    ]
+    assert "'success'" in results[0].message
+
+
 def test_compile_refuses_a_flow_set_whose_entry_is_not_a_flow():
     data = _compiled_dict()
     data["flow_sets"]["ops"]["entry_flow"] = "ops_controller"

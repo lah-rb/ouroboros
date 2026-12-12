@@ -4,7 +4,7 @@ The parallel structural mode generates every architecture file in one
 completion; these tests pin the deterministic half: manifest-disciplined
 slicing (declared files written, extras skipped, basename rescue),
 mixed code/data gate routing, and per-goal report/completion semantics
-that reuse the same structural_block_reason gate as serial mode.
+that reuse the same check-policy gate as serial mode (agent/check_policy.py).
 """
 
 from __future__ import annotations

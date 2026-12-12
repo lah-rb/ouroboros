@@ -13,5 +13,7 @@ content: |-
   FILE CONTENT:
   {content}
 
+  module_operation is only for a line at the TOP LEVEL of the file (an import, a module-level assignment, __all__) that must come out: "remove" takes it out, "replace" takes it out for what change_spec names, and module_statement is that line exactly as the file holds it. Never for a line inside a function or class: that is a fix to the symbol (diagnosis_kind "fix", its target_symbol). Most fixes leave module_operation out.
+
   Return ONLY a fenced JSON object:
-  {{"confident": true|false, "root_cause": "one-paragraph diagnosis", "target_symbol": "symbol to change or empty", "change_spec": "the specific change to make", "diagnosis_kind": "fix"|"module_fix", "module_statement": "exact module-level line when module_fix, else empty", "related_symbols": []}}
+  {{"confident": true|false, "root_cause": "one-paragraph diagnosis", "target_symbol": "symbol to change or empty", "change_spec": "the specific change to make", "diagnosis_kind": "fix"|"module_fix", "module_statement": "exact module-level line when module_fix, else empty", "module_operation": "remove"|"replace" (only for a top-level line, else omit), "related_symbols": []}}

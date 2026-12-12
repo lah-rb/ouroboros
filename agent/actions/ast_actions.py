@@ -114,6 +114,106 @@ def _build_symbol_table(file_path: str, file_content: str) -> list[dict[str, Any
     return symbol_table
 
 
+_ACCESSOR_DECORATORS = ("setter", "getter", "deleter")
+
+
+def _rebinds_on_purpose(node: Any) -> bool:
+    """A Python definition that rebinds its name by design rather than
+    replacing an earlier one: a property accessor (``@x.setter`` over
+    ``def x``) or a ``typing.overload`` stub."""
+    for d in getattr(node, "decorator_list", []):
+        if (
+            isinstance(d, stdlib_ast.Attribute)
+            and isinstance(d.value, stdlib_ast.Name)
+            and d.value.id == node.name
+            and d.attr in _ACCESSOR_DECORATORS
+        ):
+            return True
+        if (isinstance(d, stdlib_ast.Name) and d.id == "overload") or (
+            isinstance(d, stdlib_ast.Attribute) and d.attr == "overload"
+        ):
+            return True
+    return False
+
+
+def _definition_count(
+    file_path: str, file_content: str, symbol_table: list, target: str
+) -> int:
+    """How many definitions of ``target`` the file holds in the target's own
+    scope: the module for a bare name, the class for ``Class.method``.
+
+    Python is read with stdlib ast, where a definition that rebinds on purpose
+    (_rebinds_on_purpose) does not count. A file that does not parse, and any
+    other language, counts the symbol table's function, method and class
+    entries of that name."""
+    if file_path.endswith(".py"):
+        try:
+            body = stdlib_ast.parse(file_content).body
+        except SyntaxError:
+            body = None
+        if body is not None:
+            *parents, name = target.split(".")
+            for parent in parents:
+                cls = next(
+                    (
+                        n
+                        for n in body
+                        if isinstance(n, stdlib_ast.ClassDef) and n.name == parent
+                    ),
+                    None,
+                )
+                if cls is None:
+                    return 0
+                body = cls.body
+            return sum(
+                1
+                for n in body
+                if isinstance(
+                    n,
+                    (
+                        stdlib_ast.FunctionDef,
+                        stdlib_ast.AsyncFunctionDef,
+                        stdlib_ast.ClassDef,
+                    ),
+                )
+                and n.name == name
+                and not _rebinds_on_purpose(n)
+            )
+    return sum(
+        1
+        for s in symbol_table
+        if s.get("name") == target and s.get("kind") in ("function", "method", "class")
+    )
+
+
+def _name_bound_in_file(file_path: str, file_content: str, target: str) -> bool:
+    """True when a Python file binds the bare name ``target`` somewhere other
+    than as a definition the symbol table lists: an import, a local variable,
+    a loop or ``with`` target, a parameter, an ``except ... as`` name. Such a
+    name is in the file already, so it is not a symbol to add. False for a
+    dotted target, another language, or a file that does not parse."""
+    if "." in target or not file_path.endswith(".py"):
+        return False
+    try:
+        tree = stdlib_ast.parse(file_content)
+    except SyntaxError:
+        return False
+    for node in stdlib_ast.walk(tree):
+        if isinstance(node, (stdlib_ast.Import, stdlib_ast.ImportFrom)):
+            if any((a.asname or a.name.split(".")[0]) == target for a in node.names):
+                return True
+        elif isinstance(node, stdlib_ast.Name):
+            if node.id == target and isinstance(node.ctx, stdlib_ast.Store):
+                return True
+        elif isinstance(node, stdlib_ast.arg):
+            if node.arg == target:
+                return True
+        elif isinstance(node, stdlib_ast.ExceptHandler):
+            if node.name == target:
+                return True
+    return False
+
+
 def _lookup_symbol(symbol_table: list, qname: str) -> dict | None:
     """Resolve a (possibly qualified) symbol name against a symbol table.
 
@@ -218,17 +318,53 @@ async def action_extract_symbol_bodies(step_input: StepInput) -> StepOutput:
     target_symbol_in_ast = False
     if target_symbol:
         target_symbol_in_ast = any(s.get("name") == target_symbol for s in symbol_table)
+    # Only a name (or a dotted name) can be a symbol to add: `<module>`, a
+    # module-level line or a sentence describing a deletion is not one, and
+    # file_ops routes such a target to localization instead of add_symbol.
+    target_symbol_is_identifier = bool(target_symbol) and languages.is_symbol_name(
+        file_path, target_symbol
+    )
+    # A target defined more than once (a stub or a second copy beside the real
+    # one): patch rewrites one definition and cannot delete another, so
+    # file_ops sends it to the whole-file rewrite.
+    target_symbol_redefined = (
+        target_symbol_in_ast
+        and _definition_count(file_path, file_content, symbol_table, target_symbol) > 1
+    )
+    # A name the file binds without defining it as a symbol (an import, a
+    # local, a parameter): not a symbol to add, so file_ops sends it to the
+    # localization rung instead of add_symbol.
+    target_name_bound = (
+        bool(target_symbol)
+        and not target_symbol_in_ast
+        and _name_bound_in_file(file_path, file_content, target_symbol)
+    )
+    # A target the symbol edits take directly: a symbol name, defined once
+    # (patched) or not at all and not otherwise bound (added). After a
+    # module-frame edit file_ops continues only into such an edit.
+    target_is_plain_symbol = (
+        target_symbol_is_identifier
+        and not target_symbol_redefined
+        and not target_name_bound
+    )
 
     return StepOutput(
         result={
             "symbols_extracted": len(symbol_table),
             "target_symbol_in_ast": target_symbol_in_ast,
             "target_symbol_named": bool(target_symbol),
+            "target_symbol_is_identifier": target_symbol_is_identifier,
+            "target_symbol_redefined": target_symbol_redefined,
+            "target_name_bound": target_name_bound,
+            "target_is_plain_symbol": target_is_plain_symbol,
         },
         observations=(
             f"Extracted {len(symbol_table)} editable symbols from {file_path}"
             + (
-                f"; target_symbol={target_symbol!r} " f"in_ast={target_symbol_in_ast}"
+                f"; target_symbol={target_symbol!r} in_ast={target_symbol_in_ast}"
+                f" identifier={target_symbol_is_identifier}"
+                f" redefined={target_symbol_redefined}"
+                f" bound={target_name_bound}"
                 if target_symbol
                 else ""
             )
@@ -1192,8 +1328,19 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             },
         )
 
-    # Extract code from response
-    new_body = extract_code(response)
+    # Extract code from response. Import lines the reply puts above the
+    # symbol are not part of it: they go to the module-frame editor
+    # (needed_imports, file_ops' next_import_fix), never into the splice.
+    from agent.actions.frame_actions import split_leading_imports
+
+    reply_imports: list[str] = []
+
+    def _symbol_code(text: str) -> str:
+        nonlocal reply_imports
+        reply_imports, code = split_leading_imports(file_path, extract_code(text))
+        return code
+
+    new_body = _symbol_code(response)
 
     if not new_body.strip():
         logger.warning("Empty rewrite response for %s", name)
@@ -1235,7 +1382,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
 
         try:
             retry_response = await _do_inference(correction_prompt)
-            new_body = extract_code(retry_response)
+            new_body = _symbol_code(retry_response)
             kind_ok = (
                 _validate_symbol_kind(new_body, kind) if new_body.strip() else False
             )
@@ -1298,13 +1445,14 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                 f"would be spliced into the target's line range, creating "
                 f"duplicate definitions that corrupt the file.\n\n"
                 f"Produce ONLY the rewritten '{name}' {kind_label} — no "
-                f"imports, no surrounding code, no other functions or "
-                f"classes. Exactly one top-level definition:\n"
+                f"surrounding code, no other functions or classes. Exactly "
+                f"one top-level definition (an import it needs may stand "
+                f"above it):\n"
                 f"```\n{body}\n```"
             )
             try:
                 retry_response = await _do_inference(scope_prompt)
-                retry_body = extract_code(retry_response)
+                retry_body = _symbol_code(retry_response)
                 retry_count = (
                     _count_top_level_defs(retry_body) if retry_body.strip() else 0
                 )
@@ -1536,18 +1684,23 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
     if qual:
         already_rewritten[f"{file_path}:{qual}" if file_path else qual] = new_body
 
+    needed_imports = list(step_input.context.get("needed_imports") or []) + [
+        {"file": file_path, "statement": s} for s in reply_imports
+    ]
     return StepOutput(
         result={
             "rewrite_success": True,
             "has_next": has_next or next_symbol is not None,
         },
-        observations=f"Rewrote {name} ({len(new_body)} chars)",
+        observations=f"Rewrote {name} ({len(new_body)} chars)"
+        + (f"; it needs {'; '.join(reply_imports)}" if reply_imports else ""),
         context_updates={
             **injection_clears,
             "current_symbol": next_symbol,
             "rewrite_queue": queue,
             "file_content_updated": updated_content,
             "already_rewritten": already_rewritten,
+            "needed_imports": needed_imports,
         },
     )
 
@@ -2212,8 +2365,15 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
             ),
         )
 
-    # Strip code fences / commentary from the model's response.
-    symbol_code = extract_code(inference_response).strip()
+    # Strip code fences / commentary from the model's response. Import lines
+    # the reply puts above the symbol are not part of it: they go to the
+    # module-frame editor (needed_imports), never into the splice.
+    from agent.actions.frame_actions import split_leading_imports
+
+    reply_imports, symbol_code = split_leading_imports(
+        file_path, extract_code(inference_response)
+    )
+    symbol_code = symbol_code.strip()
     if not symbol_code:
         return StepOutput(
             result={"inserted": False},
@@ -2369,6 +2529,8 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
         f"Inserted new symbol {target_symbol} into {file_path} "
         f"at line {insertion_line}"
     )
+    if reply_imports:
+        edit_summary += f"; it needs {'; '.join(reply_imports)}"
     return StepOutput(
         result={"inserted": True, "status": "success"},
         observations=edit_summary,
@@ -2376,6 +2538,9 @@ async def action_insert_new_symbol(step_input: StepInput) -> StepOutput:
             "files_changed": [file_path],
             "edit_summary": edit_summary,
             "file_content_updated": new_content,
+            "needed_imports": [
+                {"file": file_path, "statement": s} for s in reply_imports
+            ],
         },
     )
 
@@ -2451,12 +2616,17 @@ async def action_fetch_symbol_body(step_input: StepInput) -> StepOutput:
     table, and accumulates bodies in context.
 
     Discipline mirrors diagnose's trace corrections: a malformed or
-    unresolvable ref sets ``drilldown_feedback`` and burns a CORRECTION,
-    never a PICK; both are capped at 3 so the loop is bounded (worst case
-    seven small turns, typical one).
+    unresolvable ref, a body too large to pull whole, or a body already
+    pulled sets ``drilldown_feedback`` and counts a CORRECTION, never a PICK.
+    Neither count is capped. The loop ends by construction: every pick adds
+    a body not already pulled (the project's symbols are finite, and each
+    body takes room in the window), and a correction right after a
+    correction ends the drill-down (result ``refused_again``; the rewrite
+    goes on with what was pulled), so the menu never repeats without one.
 
     Context: context_request_arg (the ref), working_directory,
-             drilldown_bodies / drilldown_picks / drilldown_corrections
+             drilldown_bodies / drilldown_picks / drilldown_corrections /
+             drilldown_feedback (non-empty: the last pull was refused)
     Publishes: drilldown_bodies, drilldown_picks, drilldown_feedback,
                drilldown_corrections
     """
@@ -2471,11 +2641,12 @@ async def action_fetch_symbol_body(step_input: StepInput) -> StepOutput:
     bodies: list = list(ctx.get("drilldown_bodies") or [])
     picks = int(ctx.get("drilldown_picks") or 0)
     corrections = int(ctx.get("drilldown_corrections") or 0)
+    last_refused = bool(str(ctx.get("drilldown_feedback") or "").strip())
 
     def _correct(feedback: str) -> StepOutput:
         n = corrections + 1
         return StepOutput(
-            result={"fetched": False},
+            result={"fetched": False, "refused_again": last_refused},
             observations=f"Drill-down correction {n}: {feedback[:120]}",
             context_updates={
                 "drilldown_bodies": bodies,
@@ -2522,6 +2693,11 @@ async def action_fetch_symbol_body(step_input: StepInput) -> StepOutput:
             f"No symbol '{symbol_part}' in {file_part}. Available: "
             f"{available or '(none — file has no extractable symbols)'}"
         )
+    if any(b.get("body") == sym["body"] for b in bodies):
+        return _correct(
+            f"{ref} is already pulled: its body is under the symbols you "
+            "already pulled. Pull another symbol, or proceed."
+        )
 
     # Sized by the whole-if-it-fits rule against what the drill-down has
     # already pulled into the rewrite prompt (agent/context_fit.py).
@@ -2541,7 +2717,7 @@ async def action_fetch_symbol_body(step_input: StepInput) -> StepOutput:
     bodies.append({"ref": ref, "body": sym["body"]})
     picks += 1
     return StepOutput(
-        result={"fetched": True},
+        result={"fetched": True, "refused_again": False},
         observations=f"Drill-down pick {picks}: {ref}",
         context_updates={
             "drilldown_bodies": bodies,

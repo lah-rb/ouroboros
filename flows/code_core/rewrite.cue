@@ -20,8 +20,8 @@
 //     files live in a container (the terminal-bench adapter) target_content was
 //     empty and the model regenerated the file from the directive instead of
 //     fixing the actual code. Reading through effects is container-routed AND
-//     re-reads the CURRENT bytes each pass — correct for self_correct, which
-//     must see the edit the first rewrite already wrote.
+//     re-reads the CURRENT bytes each pass, so a later rewrite of the same
+//     file sees what an earlier one wrote.
 
 package ouroboros
 
@@ -54,6 +54,11 @@ rewrite: #FlowDefinition & {
 			"working_directory",
 			"file_context",
 			"validation_errors",
+			// The diagnosis's change for this file, when one was dispatched.
+			"change_spec",
+			// The module-level line this rewrite is for (file_ops: a line to
+			// remove or replace, or one the frame editor could not splice).
+			"module_directive",
 		]
 	}
 
@@ -109,9 +114,9 @@ rewrite: #FlowDefinition & {
 		// EMBEDDED, so resolve_options can never come back empty — the
 		// EmptyMenuError park path is unreachable from this step — and both
 		// default and no_answer fall through to generate_rewrite, so a mute
-		// model costs nothing. No pick or correction cap (2026-09-26): each
-		// pulled body is sized by the whole-if-it-fits rule, and degeneration
-		// monitoring is the backstop for a model that will not proceed.
+		// model costs nothing. No pick or correction count cap (2026-09-26):
+		// each pulled body is sized by the whole-if-it-fits rule; the loop's
+		// bound is fetch_symbol's (no repeat pull, no second refusal in a row).
 		offer_context_menu: #StepDefinition & {
 			// The validation errors (whole check output since 2026-09-26) are
 			// sized to the window at render: whole beside the prompt, else
@@ -200,12 +205,18 @@ rewrite: #FlowDefinition & {
 				"drilldown_bodies",
 				"drilldown_picks",
 				"drilldown_corrections",
+				// Non-empty: the previous pull was refused.
+				"drilldown_feedback",
 			]
-			// No pick or correction cap (2026-09-26): the model proceeds when it
-			// has what it needs; degeneration monitoring is the backstop.
+			// No pick or correction count cap (2026-09-26): the model proceeds
+			// when it has what it needs. The loop ends by construction: a pick
+			// adds a body not already pulled (a repeat is refused), and a
+			// refusal right after a refusal (refused_again) goes on to the
+			// rewrite with what was pulled.
 			resolver: {
 				type: "rule"
 				rules: [
+					{condition: "result.refused_again == true", transition: "generate_rewrite"},
 					{condition: "true", transition: "offer_context_menu"},
 				]
 			}
@@ -230,6 +241,12 @@ rewrite: #FlowDefinition & {
 				sections: [
 					{type: "role", template: "personas/code_author"},
 					{type: "problem", template: "rewrite/task_with_validation_errors"},
+					{type: "evidence",
+						ref:   {$ref: "input.change_spec"},
+						title: "What must change"},
+					{type: "evidence",
+						ref:   {$ref: "input.module_directive"},
+						title: "Module-level line"},
 					{type: "target_entity",
 						ref:   {$ref:  "context.target_file_content"},
 						title: "Current File: {input.target_file_path}"},

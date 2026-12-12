@@ -435,15 +435,32 @@ import "list"
 	// An intake lane: it brings new papers into the databank, and
 	// agent/intake_control.py opens and closes it by the milestones.
 	intake: bool | *false
-	// A balanced drain: the balancer staffs its lanes (its queues are
-	// agent/scheduler/balancer.py QUEUES_OF), and the flow returns
-	// `work_units`, the int its round summary books: what the round moved,
-	// in the balancer's unit for the drain. The worker pool records that
-	// return as the round's work; a round that books none (a decline)
-	// records 0, and so does every drain that is not balanced. A balanced
-	// lane without the return, or the return without a balanced lane, does
-	// not compile (agent/models.py FlowDefinition).
+	// A balanced drain declares `balance`: the balancer staffs its lanes for
+	// the queues it names (agent/scheduler/balancer.py reads them here,
+	// through agent/flow_facts.py), and the flow returns `work_units`, the
+	// int its round summary books: what the round moved, in the balancer's
+	// unit for the drain. The worker pool records that return as the round's
+	// work; a round that books none (a decline) records 0, and so does every
+	// drain that is not balanced. `balanced` follows `balance` (it is not
+	// written by hand); a balanced lane without the return, or the return
+	// without a balanced lane, does not compile (agent/models.py
+	// FlowDefinition).
+	balance?: #LaneBalance
 	balanced: bool | *false
+	if balance != _|_ {balanced: true}
+	if balance == _|_ {balanced: false}
+}
+
+// A balanced drain's place in the balancer.
+#LaneBalance: {
+	// The queues its lanes serve, in the balancer's names (balancer.UNITS);
+	// the first is the drain's single-queue view (min_batch, the rate rows).
+	queues: [string, ...string]
+	// Its place in the balancer's drain order, 1 first, one drain per place
+	// (agent/flow_facts.py drain_queues refuses a shared place). The order
+	// is the options' order, and the allocator breaks a tie between options
+	// of equal rate by it (max() keeps the first).
+	order: int & >=1
 }
 
 #FlowDefinition: {

@@ -74,29 +74,12 @@ ESTIMATOR = (
     "(2026-10-11 OCR in pages; review/pack stages, calibrated acceptance)"
 )
 
-#: The drains the balancer staffs, and the queues each serves. They are exactly
-#: the drains whose flow declares a balanced lane (flows/shared/flow.cue
-#: #Lane.balanced; _check_balanced below), so every round of them reports its
-#: work units. REVIEWS AND PACKS ARE TWO STAGES (operator, 2026-10-11): a
-#: paper's tables, translation and post-review figure reads exist only once its
-#: review accepts it, so review sits UPSTREAM of them and packs downstream of
-#: everything. Under one
-#: "papers" queue review was the last stage, never credited for feeding the
-#: rest: curate held 3 lanes over 755 waiting reviews while table triage and
-#: translation idled on work predicted from those very reviews. A curate lane
-#: serves both (its capacity is shared, see finish_hours); repack only packs.
-QUEUES_OF: dict[str, tuple[str, ...]] = {
-    "figtext": ("figures",),
-    "table_triage": ("tables",),
-    "translate": ("translate",),
-    "curate": ("reviews", "packs"),
-    # REPAIRS (2026-10-12): accepted papers whose booked pack still owes missed
-    # windows (curation_actions.missed_windows_owed). Only the repack drain
-    # repairs them, after the packs it may take. Uncounted, 331 windows in 183
-    # papers were invisible to the plan and the box was never sent to gemma.
-    "repack": ("packs", "repairs"),
-    "ocr": ("ocr",),
-}
+#: The drains the balancer staffs and the queues each serves, in the
+#: balancer's order: exactly the drains whose flow declares a balanced lane,
+#: each with its `balance` (flows/scraper_v3/*_drain.cue lane.balance; the
+#: queue semantics are written there). The order is the options' order, which
+#: breaks a tie between options of equal rate in the allocator.
+QUEUES_OF: dict[str, tuple[str, ...]] = flow_facts.drain_queues()
 #: SEAT-AWARE QUEUES (2026-10-15). A review is served only by a curate lane whose seat holds the paper: the
 #: queue `reviews_big` holds the unreviewed papers whose deepest compression (by the engine's own count, plus
 #: the turn) needs more than the LOCAL curate seat, and only a curate option whose catalog seat is larger
@@ -108,26 +91,6 @@ BIG_SEAT_QUEUES: dict[str, tuple[str, ...]] = {"curate": ("reviews_big",)}
 #: Each drain's first queue (the single-queue view: min_batch, the rate table).
 QUEUE_OF = {d: qs[0] for d, qs in QUEUES_OF.items()}
 BALANCED = tuple(QUEUES_OF)
-
-
-def _check_balanced(queues_of: dict) -> None:
-    """Raise unless `queues_of` names exactly the drains whose flow declares
-    a balanced lane. Without compiled flows there are no drains to check
-    (fleet.DRAIN_SPECS is empty and every fleet block names the error)."""
-    try:
-        declared = set(flow_facts.balanced_drains())
-    except flow_facts.FlowFactsError:
-        return
-    if declared != set(queues_of):
-        raise flow_facts.FlowFactsError(
-            "the balancer's drains (balancer.QUEUES_OF) and the balanced lanes "
-            "(flows/scraper_v3/*_drain.cue lane.balanced) differ: queues for "
-            f"no balanced lane {sorted(set(queues_of) - declared)}, balanced "
-            f"lanes with no queues {sorted(declared - set(queues_of))}"
-        )
-
-
-_check_balanced(QUEUES_OF)
 UNITS = {
     "figures": "figures",
     "tables": "tables",

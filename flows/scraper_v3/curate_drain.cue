@@ -41,7 +41,15 @@ curate_drain: #FlowDefinition & _drain_flow & {
 		est_kv:     18000
 		seats:      1
 		dynamic_kv: true
-		balanced:   true
+		// REVIEWS AND PACKS ARE TWO STAGES (operator, 2026-10-11): a paper's
+		// tables, translation and post-review figure reads exist only once
+		// its review accepts it, so review sits UPSTREAM of them and packs
+		// downstream of everything. Under one "papers" queue review was the
+		// last stage, never credited for feeding the rest: curate held 3
+		// lanes over 755 waiting reviews while table triage and translation
+		// idled on work predicted from those very reviews. A curate lane
+		// serves both (its capacity is shared, balancer.finish_hours).
+		balance: {order: 4, queues: ["reviews", "packs"]}
 	}
 
 	_action:  "curate_drain_batch"

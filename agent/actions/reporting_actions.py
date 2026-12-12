@@ -16,6 +16,7 @@ import logging
 import os
 from typing import Any
 
+from agent import check_policy
 from agent.flow_facts import flow_role
 from agent.models import StepInput, StepOutput
 
@@ -195,13 +196,19 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
                 else:
                     checks_failed.append(name)
                     detail = (
-                        str(check.get("stderr", "") or "").strip()
+                        check_policy.detail(check)
+                        or str(check.get("stderr", "") or "").strip()
                         or str(check.get("stdout", "") or "").strip()
                     )
                     gate_error_blocks.append(
                         f"[FAIL] {name}" + (f"\n{detail}" if detail else "")
                     )
     gate_error = "\n".join(gate_error_blocks)
+    check_findings = (
+        check_policy.findings_of_rows(validation_results)
+        if isinstance(validation_results, list)
+        else []
+    )
 
     # Files affected as list of strings
     files_list = _coerce_files_list(files_changed)
@@ -291,6 +298,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     change_spec = ""
     diagnosis_kind = ""
     module_statement = ""
+    module_operation = ""
     # Multi-symbol patching (505 round) — carry related_symbols
     # through so the dispatcher can thread them into subsequent
     # fix dispatches. Non-diagnose flows leave this empty.
@@ -307,6 +315,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         change_spec = str(diagnosis.get("change_spec", "") or "")
         diagnosis_kind = str(diagnosis.get("kind", "") or "")
         module_statement = str(diagnosis.get("module_statement", "") or "")
+        module_operation = str(diagnosis.get("module_operation", "") or "")
         test_guidance = str(diagnosis.get("test_guidance", "") or "")
         raw_rel = diagnosis.get("related_symbols", []) or []
         if isinstance(raw_rel, list):
@@ -334,6 +343,8 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         diagnosis_kind = str(params.get("diagnosis_kind", "") or "")
     if not module_statement:
         module_statement = str(params.get("module_statement", "") or "")
+    if not module_operation:
+        module_operation = str(params.get("module_operation", "") or "")
     if not related_symbols:
         params_rel = params.get("related_symbols", []) or []
         if isinstance(params_rel, list):
@@ -367,7 +378,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             f"conclusion, and the diagnosis stood by it: {contradiction}"
         )
 
-    from agent.persistence.models import DirectiveReport
+    from agent.persistence.models import DirectiveReport, module_operation_of
 
     report = DirectiveReport(
         flow=flow_name,
@@ -377,6 +388,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         files_affected=files_list,
         checks_passed=checks_passed,
         checks_failed=checks_failed,
+        check_findings=check_findings,
         terminal_output=(str(terminal_output) if terminal_output else gate_error),
         recommended_flow=recommended_flow,
         target_file=target_file,
@@ -385,6 +397,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         change_spec=change_spec,
         diagnosis_kind=diagnosis_kind,
         module_statement=module_statement,
+        module_operation=module_operation_of(module_operation),
         test_guidance=test_guidance,
         acceptance_vetoed=acceptance_vetoed,
         edit_refused=edit_refused,
@@ -446,94 +459,13 @@ async def action_build_directive_report(step_input: StepInput) -> StepOutput:
 STRUCTURAL_WRITER_ROLES = ("edit", "build")
 
 
-def structural_block_reason(goal: Any, checks_failed: list) -> str | None:
-    """Why a structural goal must NOT auto-complete yet — or None to complete.
-
-    - ``"syntax"`` — the file doesn't compile. Always blocks.
-    - ``"import"`` — the file compiles but fails to import, AND the model hasn't
-      yet had a fix-or-defer decision pass (``goal.import_reviewed`` is False).
-      Surfacing import failures at the structural gate catches real import bugs
-      (relative imports without a package, circular imports, importing a name
-      that doesn't exist) where they're cheap to fix, instead of leaking into
-      the functional phase as "program won't start". It's bounded to ONE pass:
-      once reviewed, an unresolved import is accepted (an expected first-pass
-      cross-module import resolves on its own; a genuine residual is caught by
-      functional). This avoids looping on imports that can't be fixed yet.
-    - ``"lint"`` — the file compiles and imports but fails lint, AND the model
-      hasn't yet had a fix-or-defer decision pass (``goal.lint_reviewed``).
-      Same one-pass contract as import, for the same reason.
-
-    ON LINT, WHICH HAS BEEN BOTH WAYS. It originally blocked hard: every
-    finding had to be fixed or the file never cleared the gate. That deadlocked
-    a run on a ruff error the model could not fix, so lint was made purely
-    advisory — which overshot in the other direction. `ruff check --fix` has
-    already auto-fixed whatever it can, so a residual finding is usually real:
-    the 2026-07-27 poolside run recorded `F821 Undefined name 'random'`, scored
-    the file as passing, closed the goal, and paid for it later in the
-    functional phase as a diagnose loop. Blocking for ONE pass gets the defect
-    looked at while it is cheap, and cannot deadlock: the flag is set when the
-    question is asked, not when it is answered, so an unfixable finding costs
-    exactly one look. The mini-diagnose that receives it can also decline
-    outright (``confident: false``), which is a second, independent bound.
-    """
-    return block_reason_from_checks(
-        checks_failed,
-        import_reviewed=bool(getattr(goal, "import_reviewed", False)),
-        lint_reviewed=bool(getattr(goal, "lint_reviewed", False)),
-    )
-
-
-def block_reason_from_checks(
-    checks_failed: list,
-    *,
-    import_reviewed: bool = False,
-    lint_reviewed: bool = False,
-) -> str | None:
-    """THE tier precedence, in one place, for every caller.
-
-    Split out of ``structural_block_reason`` on 2026-07-31 because the two
-    write paths had DRIFTED and the drift cost a tier-3 artifact.
-
-    The batch path decided in Python (``structural_block_reason``, which honours
-    the one-pass lint contract). The serial path decided in CUE — file_ops'
-    validate resolver routed on ``has_issues``, which lumps lint together with
-    every other non-required finding, and sent it to ``log_and_report_success``.
-    So a lint failure BLOCKED FOR ONE PASS under batch and was reported as a
-    SUCCESS under serial, for the same finding on the same kind of file.
-
-    It bit glm-4.7-flash on 2026-07-31: its batch collapsed 1-of-11, everything
-    fell to serial fallback, and `game_engine.py` shipped with
-    ``F821 Undefined name 'Parser'`` recorded in ``checks_failed`` and the write
-    reported as a success. The goal "Program starts cleanly and exits without
-    errors" then failed NINE times with the answer sitting in its own record,
-    and the artifact was judged TIER 3 — dead on the first keystroke.
-
-    Callers that hold a goal pass its review flags; callers that do not (the
-    validation action, which sees only files and commands) leave them False,
-    which is the correct default: "not yet reviewed" is what makes the one-pass
-    contract fire. The flags bound the loop, not the detection.
-
-    KEEP BOTH PATHS ON THIS FUNCTION. If a new tier is added or a precedence
-    changes, changing it here is the whole change.
-    """
-    if any(str(c).startswith("syntax:") for c in checks_failed):
-        return "syntax"
-    if any(str(c).startswith("import:") for c in checks_failed):
-        if not import_reviewed:
-            return "import"
-    if any(str(c).startswith("lint:") for c in checks_failed):
-        if not lint_reviewed:
-            return "lint"
-    return None
-
-
 def _maybe_complete_goal(goal: Any) -> None:
     """Check if a structural goal should be marked complete based on its reports.
 
     Structural goals complete when a flow that writes the goal's file (role
-    edit or build, STRUCTURAL_WRITER_ROLES) reports success and no blocking
-    validation check failed (see structural_block_reason: syntax always blocks;
-    a never-reviewed import failure blocks for one decision pass).
+    edit or build, STRUCTURAL_WRITER_ROLES) reports success and none of its
+    findings blocks (agent/check_policy.py block_reason, with the goal's own
+    review record).
 
     Functional goals are NOT completed here — they are completed by the
     functional sweep in mission_control v9, which invokes interact and
@@ -556,8 +488,7 @@ def _maybe_complete_goal(goal: Any) -> None:
     report_status = getattr(last_report, "status", "")
 
     if flow_role(report_flow) in STRUCTURAL_WRITER_ROLES and report_status == "success":
-        checks_failed = getattr(last_report, "checks_failed", [])
-        if structural_block_reason(goal, checks_failed) is None:
+        if check_policy.block_reason(goal, last_report.check_findings) is None:
             goal.status = "complete"
             # failed_attempts are NOT cleared here anymore: the archive
             # sweep relocates them to .agent/archive/goals/<id>.jsonl —

@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from typing import Any
 
-from agent import languages, pytest_output
+from agent import check_policy, languages, pytest_output
 from agent.flow_facts import flow_role
 from agent.loader import load_prompt_text
 from agent.models import StepInput, StepOutput
@@ -22,7 +22,6 @@ from agent.goal_factory import functional_goal, quality_goal, structural_goal
 from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
-    structural_block_reason,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,7 +54,11 @@ def _regress_startup_goal(mission) -> bool:
 
 
 def _reopen_structural_goal(
-    mission, file_path: str, triggering_goal_id: str, source_flow: str
+    mission,
+    file_path: str,
+    triggering_goal_id: str,
+    source_flow: str,
+    why: str = "",
 ) -> bool:
     """Reopen the complete structural goal owning ``file_path`` ahead of a
     diagnosis-driven fix edit — WITH regression provenance.
@@ -67,7 +70,8 @@ def _reopen_structural_goal(
     2026-07-23). It also hides the goal from the bidirectional sweep's
     auto-complete direction (flow_sets ``regression_pending``), which keys on
     ``regression_reopened``. So: set the same flag the regression sweep sets
-    (honoring the flip-flop guard) and drop a note naming the trigger.
+    (honoring the flip-flop guard) and drop a note naming the trigger:
+    ``why``, or by default a diagnosis that named the file for a fix edit.
     Returns True if a complete goal was reopened.
     """
     from agent.persistence.models import NoteRecord
@@ -83,9 +87,13 @@ def _reopen_structural_goal(
                     NoteRecord(
                         content=(
                             f"regression: structural goal '{sg.description[:80]}' "
-                            f"reopened — a diagnosis for goal_id="
-                            f"{triggering_goal_id or 'n/a'} named its file "
-                            f"{file_path} for a fix edit."
+                            f"reopened — "
+                            + (
+                                why
+                                or f"a diagnosis for goal_id="
+                                f"{triggering_goal_id or 'n/a'} named its file "
+                                f"{file_path} for a fix edit."
+                            )
                         ),
                         category="failure_analysis",
                         tags=[
@@ -1685,6 +1693,54 @@ def _get_sweep_files(arch: Any) -> list[str]:
     return ordered
 
 
+# ── The smoke command's last result, and whether it still holds ──────
+#
+# file_ops runs the architecture's smoke command after every write once the
+# environment is verified (pipeline_actions smoke_boot) and records the result
+# here with the fingerprint of the program's files it ran on. The startup goal
+# ("Program starts cleanly") is verified by that same command; when it comes
+# up for re-verification and the files are unchanged since a PASSING smoke
+# run, the recorded pass stands and the command does not run again.
+SMOKE_RESULT_STATE_KEY = "smoke_boot"
+
+
+async def program_fingerprint(effects: Any, mission: Any) -> str:
+    """sha256 over the program's files as they stand: the architecture's
+    files (creation order, modules, data shapes, minus declared-transient
+    runtime state) and every structural goal's files, each by path, presence
+    and content. Equal fingerprints mean no program file changed between."""
+    arch = getattr(mission, "architecture", None)
+    files = set(_get_sweep_files(arch)) if arch else set()
+    for g in getattr(mission, "goals", []) or []:
+        if getattr(g, "type", "") == "structural":
+            files.update(g.associated_files or [])
+    h = hashlib.sha256()
+    for f in sorted(files):
+        try:
+            fc = await effects.read_file(f)
+        except Exception:  # noqa: BLE001 — an unreadable file hashes as absent
+            fc = None
+        present = bool(getattr(fc, "exists", False))
+        h.update(f"{f}\x00{int(present)}\x00".encode())
+        h.update((getattr(fc, "content", "") or "").encode() if present else b"")
+        h.update(b"\x00")
+    return h.hexdigest()
+
+
+async def _smoke_pass_still_holds(effects: Any, mission: Any, command: str) -> bool:
+    """True when file_ops' last smoke run was ``command``, exited cleanly with
+    no error in its output (the deterministic evaluator's pass), and ran on
+    the program files as they are now (program_fingerprint)."""
+    if effects is None or not command:
+        return False
+    rec = await effects.read_state(SMOKE_RESULT_STATE_KEY)
+    if not isinstance(rec, dict) or rec.get("command") != command:
+        return False
+    if rec.get("exit_ok") is not True or rec.get("errors"):
+        return False
+    return rec.get("fingerprint") == await program_fingerprint(effects, mission)
+
+
 async def action_check_pipeline_phase(step_input: StepInput) -> StepOutput:
     """Compute the current pipeline phase from the mission's flow-set spec.
 
@@ -1705,12 +1761,31 @@ async def action_check_pipeline_phase(step_input: StepInput) -> StepOutput:
     return StepOutput(result={"phase": phase}, observations=observation)
 
 
+def _note_accepted_findings(mission: Any, file_path: str, decision: Any) -> None:
+    """Record the findings a structural goal completes with (a one-pass kind
+    already spent, or a rule that does not block) as a lint_warning note on
+    the file, the channel _filter_notes_for_file reads when it is next
+    touched. The caller saves the mission."""
+    if not decision.notes:
+        return
+    from agent.persistence.models import NoteRecord
+
+    mission.notes.append(
+        NoteRecord(
+            content=check_policy.notes_text(decision.notes),
+            category="lint_warning",
+            tags=["lint", "non_blocking", file_path],
+            source_flow="mission_control",
+        )
+    )
+
+
 def _repair_failure_class(report: Any) -> str:
-    """Coarse failure class from a report's checks_failed prefixes."""
-    checks = getattr(report, "checks_failed", None) or []
-    for prefix in ("syntax", "import", "smoke"):
-        if any(str(c).startswith(f"{prefix}:") for c in checks):
-            return prefix
+    """Coarse failure class from the kinds of a report's failed checks."""
+    kinds = {f.kind for f in getattr(report, "check_findings", None) or []}
+    for kind in ("syntax", "import", "smoke"):
+        if kind in kinds:
+            return kind
     return "other"
 
 
@@ -1792,6 +1867,25 @@ def _related_goal_context(mission: Any, goal: Any, files: list[str]) -> str:
             "that breaks one reopens it:\n" + "\n".join(f"  - {d}" for d in done_sibs)
         )
     return "\n\n".join(parts)
+
+
+def _diagnosis_awaiting_its_fix(mission: Any, mode: str) -> bool:
+    """True when the structural walk would dispatch a goal's diagnosis now:
+    batch or session mode, the goal incomplete, and its last report a
+    diagnosis the walk maps to a fix (a file_ops target, or project_ops)."""
+    if mode not in ("batch", "session"):
+        return False
+    for goal in getattr(mission, "goals", []) or []:
+        if goal.type != "structural" or goal.status == "complete" or not goal.reports:
+            continue
+        last = goal.reports[-1]
+        if flow_role(getattr(last, "flow", "")) != "diagnose":
+            continue
+        if (getattr(last, "recommended_flow", "") or "") == "project_ops" or (
+            _fileops_dispatch_from_quality_diagnosis(last) is not None
+        ):
+            return True
+    return False
 
 
 async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
@@ -2038,8 +2132,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         lint_blocked = [
             g
             for g, _, last in diag_candidates
-            if structural_block_reason(g, getattr(last, "checks_failed", []) or [])
-            == "lint"
+            if check_policy.block_reason(g, last.check_findings) == "lint"
         ]
         if len(diag_candidates) >= 2 or lint_blocked:
             # DO NOT mark lint_reviewed here. Marking at dispatch clears the
@@ -2074,9 +2167,16 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             )
 
     # ── §19 cadence: seam-gate every fileset change, not only phase exit ──
-    seam_dispatch = await _seam_gate_cadence(mission, effects, sweep_files)
-    if seam_dispatch is not None:
-        return seam_dispatch
+    # Not while a structural goal's diagnosis waits for its fix: the walk
+    # below dispatches it. A failed edit changes the fileset, so the gate
+    # found the same broken edit from the outside and its directive (one
+    # typecheck line) replaced the diagnosis that had already named the fix
+    # (lint-policy probe, F821-smoke cycle 2). The gate runs on the next pass
+    # with no diagnosis waiting, and at phase exit.
+    if not _diagnosis_awaiting_its_fix(mission, mode):
+        seam_dispatch = await _seam_gate_cadence(mission, effects, sweep_files)
+        if seam_dispatch is not None:
+            return seam_dispatch
 
     # Walk files in order, find the first incomplete structural goal
     for file_path in sweep_files:
@@ -2160,6 +2260,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 action_run_batch_file_checks,
             )
             from agent.models import StepInput as _StepInput
+            from agent.persistence.models import CheckFinding
 
             check_out = await action_run_batch_file_checks(
                 _StepInput(context={"files_changed": [file_path]}, effects=effects)
@@ -2169,7 +2270,14 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 .get("batch_check_results", {})
                 .get(file_path, {})
             )
-            if per_file.get("passed"):
+            # The same decision the write flow and the report gate make: a
+            # finding that blocks (an F821, or a one-pass kind this goal has
+            # not spent) keeps the goal open and goes to repair.
+            recert = check_policy.goal_verdict(
+                goal,
+                [CheckFinding(**f) for f in per_file.get("findings") or []],
+            )
+            if per_file and recert.block is None:
                 goal.status = "complete"
                 goal.regression_reopened = False
                 logger.info(
@@ -2177,6 +2285,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                     "(verify-only rung — checks pass, no LLM dispatch)",
                     file_path,
                 )
+                _note_accepted_findings(mission, file_path, recert)
                 if effects:
                     await effects.save_mission(mission)
                 continue
@@ -2197,21 +2306,22 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             last_report = goal.reports[-1]
             report_flow = getattr(last_report, "flow", "")
             report_status = getattr(last_report, "status", "")
-            checks_failed = getattr(last_report, "checks_failed", [])
 
-            # Gate: syntax always blocks; a never-reviewed import failure blocks
-            # for one fix-or-defer decision pass; lint is optional. See
-            # structural_block_reason.
-            block_reason = structural_block_reason(goal, checks_failed)
+            # The gate (flows/shared/check_policy.cue through
+            # agent/check_policy.py): which of the report's findings block,
+            # with this goal's review record.
+            gate = check_policy.goal_verdict(goal, last_report.check_findings)
+            block_reason = gate.block
 
             if (
                 flow_role(report_flow) in STRUCTURAL_WRITER_ROLES
                 and report_status == "success"
                 and block_reason is None
             ):
-                # Required checks pass — auto-complete this goal
+                # Nothing blocks — auto-complete this goal
                 goal.status = "complete"
                 logger.info("Structural sweep: %s auto-completed", file_path)
+                _note_accepted_findings(mission, file_path, gate)
                 if effects:
                     await effects.save_mission(mission)
                 continue  # Move to next file
@@ -2331,7 +2441,7 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             # Surface the import failure as a fix-or-defer DECISION, and mark it
             # reviewed so it won't be re-litigated (one pass only).
             last = goal.reports[-1]
-            goal.import_reviewed = True
+            check_policy.spend(goal, ["import"])
             # Persist the one-shot flag NOW so a reload next cycle doesn't
             # re-trigger the review (which would loop).
             if effects:
@@ -2352,25 +2462,28 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
             # (serial mode; a goal already in the triaged ledger). Same
             # one-pass contract: flag set on ASK, persisted before dispatch.
             #
-            # Framed as a DECISION rather than an order because the history
-            # here is a hard-blocking gate that deadlocked on an unfixable
-            # finding. "Fix it if you can, say so if you can't" is the whole
-            # point; declining is a legitimate, terminal answer.
+            # Framed as a DECISION rather than an order: a finding the model
+            # cannot fix without changing behaviour may be left. What leaving
+            # it costs is the table's rule for its code (pass_terms states
+            # it): a one-pass code lets the goal proceed with a note, a code
+            # that blocks until fixed does not.
             last = goal.reports[-1]
-            goal.lint_reviewed = True
+            check_policy.spend(goal, ["lint"])
             if effects:
                 await effects.save_mission(mission)
             lint_out = getattr(last, "terminal_output", "") or ""
+            codes = sorted(
+                {f.code or "lint" for f in gate.blocking if f.kind == "lint"}
+            )
             fix_directive = (
                 f"{file_path} compiles and imports but FAILS LINT "
-                f"({', '.join(getattr(last, 'checks_failed', []))}). The "
-                f"auto-fixable findings have already been applied, so what "
-                f"remains needed a human-shaped decision. Decide: if this is a "
-                f"real defect — an undefined name, an unused or missing "
-                f"import, a shadowed binding — FIX it now. If it is a style "
-                f"preference, or a finding you cannot resolve without changing "
-                f"behaviour, make NO change and say why. You get ONE pass; the "
-                f"goal proceeds either way."
+                f"({', '.join(codes)}). The auto-fixable findings have already "
+                f"been applied. Decide for each finding: if it is a real "
+                f"defect — an undefined name, an unused or missing import, a "
+                f"shadowed binding — FIX it now. If it is a style preference, "
+                f"or a finding you cannot resolve without changing behaviour, "
+                f"make NO change to it and say why. "
+                + check_policy.pass_terms(gate, "lint")
                 + (f"\n\nLint output:\n{lint_out}" if lint_out else "")
             )
             logger.info("Structural sweep: lint review for %s", file_path)
@@ -2444,12 +2557,14 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
     # deterministic gates once here, over the assembled fileset, before the
     # phase may close.
     #
-    # Failure dispatches a fix WITHOUT reopening the goal — reopening would
-    # ping-pong with the verify-only rung above (single-file checks cannot
-    # see seams, so it would blindly re-certify). The gate itself blocks
-    # phase exit until the seams clear, bounded by _SEAM_GATE_MAX_ATTEMPTS
-    # (then fail-open with a note: a stubborn false positive must not wedge
-    # the mission; the gates are conservative so this should be rare).
+    # Failure dispatches a fix for one failing file WITHOUT reopening that
+    # file's goal — reopening it would ping-pong with the verify-only rung
+    # above (single-file checks cannot see seams, so it would blindly
+    # re-certify). The goals of the OTHER failing files are reopened, so the
+    # structural phase, and this gate, run again until each has been
+    # dispatched. Bounded per file by _SEAM_GATE_MAX_ATTEMPTS (then fail-open
+    # with a note: a stubborn false positive must not wedge the mission; the
+    # gates are conservative so this should be rare).
     seam_dispatch = await _seam_gate_cadence(
         mission, effects, sweep_files, at_exit=True
     )
@@ -2562,9 +2677,11 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
     """Cross-module seam gate at serial structural-phase exit.
 
     Runs the deterministic transfer-shape and typecheck analyses over the
-    assembled structural fileset. Returns a fixing-dispatch StepOutput when
-    seams are found (goals stay COMPLETE — the gate itself blocks phase
-    exit), or None when clean, inert (<2 py files), or attempt-bounded.
+    assembled structural fileset. Returns a fixing-dispatch StepOutput for
+    one failing file when seams are found (its goal stays COMPLETE; the other
+    failing files' goals are reopened so the gate runs again for them), or
+    None when clean, inert (<2 py files), or every failing file is
+    attempt-bounded.
 
     EVERY outcome logs. The gate originally returned None silently on all
     three pass paths, which made it unobservable in run logs: "no seam-gate
@@ -2598,20 +2715,6 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
             len(files),
         )
         return None
-
-    attempts = sum(
-        1
-        for n in (getattr(mission, "notes", []) or [])
-        if "seam_gate" in (getattr(n, "tags", None) or [])
-    )
-    if attempts >= _SEAM_GATE_MAX_ATTEMPTS:
-        logger.warning(
-            "Seam gate: attempt bound reached (%d/%d) — failing OPEN, phase "
-            "exits with UNRESOLVED seams (evidence in the seam_gate notes)",
-            attempts,
-            _SEAM_GATE_MAX_ATTEMPTS,
-        )
-        return None  # fail-open: earlier notes carry the unresolved seams
 
     sources: dict[str, str] = {}
     for f in files:
@@ -2728,8 +2831,10 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
     # they are not typecheck mismatches, so the suppression logic above never
     # sees them (and must not: suppressing a regression because the symbol is
     # dead would be circular — dead is what the regression IS).
+    regressed_in: dict[str, list[str]] = {}
     for f, qs in regressed_by_file.items():
         tgt = f if f in sources else sorted(sources)[0]
+        regressed_in.setdefault(tgt, []).extend(qs)
         blocking.setdefault(tgt, []).extend(
             f"REGRESSION: {q} was reachable at the previous seam check and "
             f"now has no callers — an edit removed the last call to it"
@@ -2748,25 +2853,82 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         return None
     problems = blocking
 
-    target = sorted(problems)[0]
-    # Every problem, whole (2026-09-26). The old global [:800] truncated
-    # later problems out of the fix directive entirely on multi-problem
-    # gates, and the per-problem 300/1,600 caps that replaced it still cut
-    # the file:line evidence a repair needs. Regressions lead — they are
-    # the highest-signal entries — then everything else.
+    # EVERY FAILING FILE IS DISPATCHED, one file_ops dispatch per file per
+    # cycle, in the structural sweep's creation order, the file with the
+    # fewest seam dispatches first (so each failing file gets one before any
+    # gets a second). The other failing files' goals are reopened, which
+    # keeps the structural phase (and so this gate) running until each is
+    # dispatched; with one dispatch per firing and the phase free to exit,
+    # GLM placement cycle 14 named combat.py AND engine.py, fixed combat.py,
+    # and rediscovered engine.py's defect by play-test in cycles 15-21.
+    #
+    # The bound is per file: every dispatch books a note tagged seam_gate +
+    # its file, and a file with _SEAM_GATE_MAX_ATTEMPTS of them fails OPEN
+    # (loudly): a stubborn false positive must not wedge the mission.
+    seam_notes = [
+        n
+        for n in (getattr(mission, "notes", []) or [])
+        if "seam_gate" in (getattr(n, "tags", None) or [])
+    ]
+    attempts = {f: sum(1 for n in seam_notes if f in n.tags) for f in problems}
+    spent = sorted(f for f, a in attempts.items() if a >= _SEAM_GATE_MAX_ATTEMPTS)
+    for f in spent:
+        logger.warning(
+            "Seam gate: attempt bound reached for %s (%d/%d) — failing OPEN "
+            "for that file, its seams stay UNRESOLVED (evidence in the "
+            "seam_gate notes)",
+            f,
+            attempts[f],
+            _SEAM_GATE_MAX_ATTEMPTS,
+        )
+    arch = getattr(mission, "architecture", None)
+    order = {f: i for i, f in enumerate(_get_sweep_files(arch))} if arch else {}
+    queue = sorted(
+        (f for f in problems if f not in spent),
+        key=lambda f: (attempts[f], order.get(f, len(order)), f),
+    )
+    if not queue:
+        logger.warning(
+            "Seam gate: attempt bound reached (%d/%d) — failing OPEN, phase "
+            "exits with UNRESOLVED seams (evidence in the seam_gate notes)",
+            max(attempts.values()),
+            _SEAM_GATE_MAX_ATTEMPTS,
+        )
+        return None
+    target = queue[0]
+    for f in queue[1:]:
+        _reopen_structural_goal(
+            mission,
+            f,
+            "",
+            "structural_sweep",
+            why=(
+                f"the seam gate found a cross-module mismatch in {f} and "
+                f"dispatched {target} first; {f} is next."
+            ),
+        )
+
+    # This file's findings, whole (2026-09-26: no truncation). Regressions
+    # lead — they are the highest-signal entries — then everything else.
     _ordered = sorted(
-        (v for vs in problems.values() for v in vs),
-        key=lambda v: 0 if v.startswith("REGRESSION:") else 1,
+        problems[target], key=lambda v: 0 if v.startswith("REGRESSION:") else 1
     )
     seams = "\n".join(_ordered)
-    # Direction: a missing DEFINITION is not a wrong call. The old directive
-    # said "fix {target} so its cross-module calls match", which points the
-    # model at the call site — so a missing method got its caller re-edited
-    # three times and the definition was never written (devstral, 3 identical
-    # attempts). Name the absent members and say where they belong.
-    missing = sorted(
-        {a for vs in problems.values() for a in (_missing_attr(v) for v in vs) if a}
+    all_seams = "\n".join(
+        v
+        for f in [target, *queue[1:], *spent]
+        for v in sorted(
+            problems[f], key=lambda v: 0 if v.startswith("REGRESSION:") else 1
+        )
     )
+    # A member that does not resolve is a MISMATCH with two sides: the use
+    # may misname a member the class has, or the class may lack it. The
+    # directive states the mismatch and leaves the side to the model: a
+    # caller can be re-edited when the method is what is missing (devstral,
+    # 3 identical attempts), and the call site can be the defect (MiMo arm 1,
+    # cycle 3: `self.nnpcs`, a typo for `npcs`; told the call sites were
+    # correct, the model added an alias attribute instead of fixing it).
+    missing = sorted({a for a in (_missing_attr(v) for v in problems[target]) if a})
     goal = next(
         (
             g
@@ -2780,11 +2942,11 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         NoteRecord(
             content=(
                 f"seam gate: cross-module interface check failed at structural "
-                f"phase exit (attempt {attempts + 1}/{_SEAM_GATE_MAX_ATTEMPTS}): "
-                f"{seams}"
+                f"phase exit (attempt {attempts[target] + 1}/"
+                f"{_SEAM_GATE_MAX_ATTEMPTS} for {target}): {all_seams}"
             ),
             category="failure_analysis",
-            tags=["seam_gate"],
+            tags=["seam_gate", target],
             source_flow="structural_sweep",
         )
     )
@@ -2806,22 +2968,23 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
                 # deliberate-removal exit (deleting the dead definition also
                 # clears the check), so an intentional cut cannot wedge.
                 f"A recent edit severed the last call to: "
-                f"{', '.join(q for qs in regressed_by_file.values() for q in qs)}. "
+                f"{', '.join(regressed_in.get(target, []))}. "
                 f"The definition(s) still exist and are now unreachable. "
                 f"Restore the call path the edit removed — look at what "
                 f"recently changed in {target}, not at the definitions. If "
                 f"the removal was intentional, delete the now-dead "
                 f"definition(s) as well:\n{seams}"
             )
-            if any(v.startswith("REGRESSION:") for v in problems.get(target, []))
+            if regressed_in.get(target)
             else (
                 (
-                    f"Interface check failed at structural phase exit. The "
-                    f"following members are CALLED but never DEFINED: "
-                    f"{', '.join(missing)}. Add the missing definition(s) to the "
-                    f"class that should own them in {target}. The call sites are "
-                    f"correct — do not edit them, and do not delete the calls:\n"
-                    f"{seams}"
+                    f"Interface check failed at structural phase exit. Code in "
+                    f"{target} uses {', '.join(missing)}, which the class it is "
+                    f"used on does not define (each finding below names that "
+                    f"class and the members it does define). A mismatch has two "
+                    f"sides: the use may misname a member the class has, or "
+                    f"the class may be missing the member. Decide which side is "
+                    f"wrong and fix that side:\n{seams}"
                 )
                 if missing
                 else (
@@ -2835,10 +2998,11 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         "recent_reports": [],
     }
     logger.info(
-        "Structural sweep: seam gate failed — fixing %s (attempt %d/%d)",
+        "Structural sweep: seam gate failed — fixing %s (attempt %d/%d)%s",
         target,
-        attempts + 1,
+        attempts[target] + 1,
         _SEAM_GATE_MAX_ATTEMPTS,
+        f"; next: {', '.join(queue[1:])}" if queue[1:] else "",
     )
     return _dispatch_out(
         dispatch_config,
@@ -2988,6 +3152,26 @@ async def _sweep_first_test(
             "root cause and identify the specific file and symbol to "
             "change:\n",
             "reported defect",
+        )
+    # The startup goal is verified by the smoke command file_ops already ran
+    # after the last write: an unchanged program keeps that pass.
+    if goal_mode == "deterministic" and await _smoke_pass_still_holds(
+        effects, mission, run_command
+    ):
+        goal.status = "complete"
+        if effects:
+            await effects.save_mission(mission)
+        logger.info(
+            "Functional sweep: '%s' — the smoke command passed after the last "
+            "edit and no program file changed since; complete without re-running",
+            goal.description[:50],
+        )
+        return StepOutput(
+            result={"sweep_complete": False, "needs_test": False, "needs_fix": False},
+            observations=(
+                f"Functional sweep: '{goal.description[:50]}' kept file_ops' "
+                f"smoke pass (program unchanged since) — re-checking"
+            ),
         )
     # design-origin: reproduce/verify the capability via interact
     dispatch_config = _goal_dispatch(
@@ -3765,6 +3949,7 @@ async def _sweep_after_diagnose(
     # accompanying kind == "module_fix"; file_ops's
     # check_module_fix routes on it.
     struct_module_statement = getattr(last_report, "module_statement", "") or ""
+    struct_module_operation = str(getattr(last_report, "module_operation", "") or "")
     # Multi-symbol patching (505 round). When diagnose
     # emits a list of co-dependent symbols, we thread them
     # through to file_ops → patch so the rewrite_queue
@@ -3907,6 +4092,7 @@ async def _sweep_after_diagnose(
             change_spec=struct_change_spec,
             diagnosis_kind=struct_kind,
             module_statement=struct_module_statement,
+            module_operation=struct_module_operation,
             # Multi-symbol patching (505 round). Passed
             # through file_ops input_map → patch input_map
             # → prepare_next_rewrite, which seeds the
@@ -4842,6 +5028,7 @@ def _fileops_dispatch_from_quality_diagnosis(
         "change_spec": change_spec,
         "diagnosis_kind": str(_rget(report, "diagnosis_kind", "") or ""),
         "module_statement": str(_rget(report, "module_statement", "") or ""),
+        "module_operation": str(_rget(report, "module_operation", "") or ""),
         "related_symbols": list(_rget(report, "related_symbols", []) or []),
     }
 

@@ -710,6 +710,9 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
         tgt_entry["checks_failed"] = list(tgt_entry.get("checks_failed") or []) + [
             "cross_file"
         ]
+        tgt_entry["findings"] = list(tgt_entry.get("findings") or []) + [
+            {"kind": "cross_file", "file": target, "message": msg}
+        ]
         tgt_entry["output"] = (tgt_entry.get("output") or "") + "\n" + msg
 
     # Repair only what THIS turn can fix. A violation owned by another file

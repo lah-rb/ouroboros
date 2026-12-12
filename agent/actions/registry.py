@@ -445,6 +445,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "frame_actions",
         (
             "check_module_fix",
+            "next_import_fix",
             "localize_fix_target",
             "prepare_frame",
             "rewrite_frame_turn",

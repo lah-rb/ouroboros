@@ -17,6 +17,7 @@ content: |
        "change_spec": "<what to change, concretely>",
        "kind": "<code_fix | module_fix | enhancement>",
        "module_statement": "<kind module_fix ONLY: the literal module-level line(s), exactly as they should appear in the file — else empty>",
+       "module_operation": "<only to take out a TOP-LEVEL line: remove | replace — else leave it out>",
        "related_symbols": ["file.py:co_dependent_symbol"],
        "recommended_flow": "<file_ops | project_ops | retest>",
        "test_guidance": "<optional for any flow: the steps a player takes to reach the behavior — commands typed into the running program>"}
@@ -30,6 +31,15 @@ content: |
          "change_spec": "add an import for InventoryCommand at the top"
       ❌ "module_statement": "ITEMS = {}\n# then assign ITEMS inside __init__"
          (guidance smuggled as comments — put it in change_spec)
+  "module_operation" is only for a line at the TOP LEVEL of the file (an
+  import, a module-level assignment, `__all__`) that must come out: `remove`
+  takes it out, `replace` takes it out for what change_spec names, and
+  "module_statement" is that line exactly as the file holds it. Never for a
+  line inside a function or class: that is a fix to the symbol (kind
+  `code_fix`, its target_symbol). Most fixes leave the field out.
+      ✅ "kind": "module_fix", "module_statement": "from util import *",
+         "module_operation": "replace",
+         "change_spec": "import label and join from util by name instead"
 
   `conclude` carries the diagnosis IN THE SAME OBJECT — there is no
   separate diagnosis turn. A bare {"choice": "conclude"} is not a

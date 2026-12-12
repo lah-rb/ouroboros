@@ -27,8 +27,8 @@ import ast as stdlib_ast
 import logging
 from typing import Any
 
-from agent import languages
-from agent.actions.check_result import check_line, check_result
+from agent import check_policy, languages
+from agent.actions.check_result import check_result
 from agent.actions.file_ops_actions import guarded_write_file
 from agent.actions.pipeline_actions import (
     _load_env_config,
@@ -1403,11 +1403,15 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
 
     def _record(file_path: str, checks: list[dict], output: str) -> None:
         failed = [c["name"] for c in checks if not c.get("passed")]
+        for c in checks:
+            c.setdefault("file", file_path)
         per_file[file_path] = {
             "passed": not any(
                 not c.get("passed") and c.get("required") for c in checks
             ),
             "checks_failed": failed,
+            # The failures typed (agent/check_policy.py decides on these).
+            "findings": [f.model_dump() for f in check_policy.findings_of_rows(checks)],
             "output": output,
         }
         flat_results.extend(checks)
@@ -1476,7 +1480,7 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
                             stderr=v,
                         )
                     )
-            _record(f, checks, "\n".join(check_line(c) for c in checks))
+            _record(f, checks, "\n".join(check_policy.check_text(c) for c in checks))
         elif ext in env_config:
             code_by_ext.setdefault(ext, []).append(f)
         else:
@@ -1555,7 +1559,7 @@ async def action_run_batch_file_checks(step_input: StepInput) -> StepOutput:
                         stderr=v,
                     )
                 )
-            _record(f, mine, "\n".join(check_line(c) for c in mine))
+            _record(f, mine, "\n".join(check_policy.check_text(c) for c in mine))
 
     all_passed = all(v["passed"] for v in per_file.values()) if per_file else True
     any_syntax_failed = any(
@@ -1583,14 +1587,14 @@ async def action_apply_batch_results(step_input: StepInput) -> StepOutput:
     Publishes: directive_report, mission
 
     Each structural goal whose file was written gets a DirectiveReport
-    (flow="build_structure"); goals passing structural_block_reason —
-    the same gate serial auto-completion uses — complete immediately.
+    (flow="build_structure"); goals none of whose findings block
+    (check_policy.block_reason, the gate serial auto-completion uses) complete
+    immediately, with a note for the findings they proceed with.
     Missing files get no report, leaving the sweep's needs_create path
     to build them serially. One summary NoteRecord records the batch
     economics (manifest counts, generation tokens, truncation).
     """
-    from agent.actions.reporting_actions import structural_block_reason
-    from agent.persistence.models import DirectiveReport, NoteRecord
+    from agent.persistence.models import CheckFinding, DirectiveReport, NoteRecord
 
     effects = step_input.effects
     ctx = step_input.context
@@ -1648,12 +1652,23 @@ async def action_apply_batch_results(step_input: StepInput) -> StepOutput:
             + ("" if passed else " (gate failed)"),
             files_affected=[file_path],
             checks_failed=checks_failed,
+            check_findings=[CheckFinding(**f) for f in checks.get("findings") or []],
             terminal_output=(checks.get("output") or ""),
         )
         goal.reports.append(report)
-        if passed and structural_block_reason(goal, checks_failed) is None:
+        decision = check_policy.goal_verdict(goal, report.check_findings)
+        if passed and decision.block is None:
             goal.status = "complete"
             completed += 1
+            if decision.notes:
+                mission.notes.append(
+                    NoteRecord(
+                        content=check_policy.notes_text(decision.notes),
+                        category="lint_warning",
+                        tags=["lint", "non_blocking", file_path],
+                        source_flow=flow_label,
+                    )
+                )
         elif not passed:
             failed_files.append(file_path)
 

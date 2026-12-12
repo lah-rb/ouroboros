@@ -14,7 +14,7 @@ import os
 import re
 import sys
 
-from agent import languages, pytest_output
+from agent import check_policy, languages, pytest_output
 from agent.actions.check_result import check_line, check_result
 from agent.models import StepInput, StepOutput
 from agent.persistence.manager import ENV_FILE, QUARANTINE_DIR
@@ -701,6 +701,8 @@ async def action_run_validation_checks_from_env(
             cmd = _substitute_command(commands.get(tier), file_path, module_name)
             if not cmd:
                 continue
+            if tier == "lint":
+                cmd = check_policy.lint_command(cmd)
 
             try:
                 result = await effects.run_command(cmd, timeout=30)
@@ -714,12 +716,17 @@ async def action_run_validation_checks_from_env(
 
             check = {
                 "name": f"{tier}: {file_path}",
+                "file": file_path,
                 "passed": passed,
                 "tier": tier,
                 "required": tier == "syntax",
                 "stdout": ((result.stdout) if hasattr(result, "stdout") else ""),
                 "stderr": ((result.stderr) if hasattr(result, "stderr") else ""),
             }
+            if tier == "lint" and not passed:
+                found = check_policy.lint_findings(cmd, check["stdout"], file_path)
+                if found:
+                    check["findings"] = [f.model_dump() for f in found]
             results.append(check)
 
             if not passed:
@@ -733,17 +740,8 @@ async def action_run_validation_checks_from_env(
     # seeding prompt) can interpolate it directly as terminal output.
     # validation_results remains available as structured data for
     # consumers that need to reason over pass/fail tiers.
-    output_lines: list[str] = []
-    for r in results:
-        tier_name = r.get("name", "?")
-        status = "PASS" if r.get("passed") else "FAIL"
-        output_lines.append(f"[{status}] {tier_name}")
-        stdout = r.get("stdout", "")
-        stderr = r.get("stderr", "")
-        if stdout:
-            output_lines.append(f"  stdout: {stdout}")
-        if stderr:
-            output_lines.append(f"  stderr: {stderr}")
+    # A lint row whose findings were read shows them, one line each.
+    output_lines: list[str] = [check_policy.check_text(r) for r in results]
     # ── Smoke-boot check: does the program still start? ───────────
     # A syntactically valid edit can still break startup (the gate later
     # re-reports it and reopens goals — observed live: one bad edit
@@ -778,6 +776,15 @@ async def action_run_validation_checks_from_env(
             )
             smoke_cmd = ""
         if smoke_cmd:
+            from agent.actions.mission_actions import (
+                SMOKE_RESULT_STATE_KEY,
+                program_fingerprint,
+            )
+
+            # The files the command runs on, fingerprinted BEFORE it runs: the
+            # startup goal's re-verification reuses this result only while
+            # the program is unchanged (mission_actions._smoke_pass_still_holds).
+            fingerprint = await program_fingerprint(effects, mission)
             try:
                 smoke = await effects.run_command(
                     ["/bin/sh", "-c", smoke_cmd], timeout=20
@@ -788,6 +795,20 @@ async def action_run_validation_checks_from_env(
                     "R", (), {"stdout": "", "stderr": str(e), "return_code": 1}
                 )()
                 passed = False
+            # The startup goal's own verdict (action_evaluate_deterministic_
+            # result) also fails a clean exit whose output shows an error, so
+            # the record carries both halves.
+            await effects.write_state(
+                SMOKE_RESULT_STATE_KEY,
+                {
+                    "command": smoke_cmd,
+                    "exit_ok": passed,
+                    "errors": liveness_scan(
+                        f"{getattr(smoke, 'stdout', '')}\n{getattr(smoke, 'stderr', '')}"
+                    ),
+                    "fingerprint": fingerprint,
+                },
+            )
             row = check_result(
                 f"smoke_boot: {smoke_cmd}",
                 "",
@@ -809,37 +830,39 @@ async def action_run_validation_checks_from_env(
 
     validation_output = "\n".join(output_lines)
 
-    # Oversized-symbol-fix signal (M4 defense-in-depth): a large target file
-    # with a known symbol should re-diagnose a fresh symbol-scoped patch on a
-    # check failure, NOT whole-file self-correct (swe-bench-astropy regenerated
-    # a 19KB qdp.py twice, ~102s each, and that regeneration is where an
-    # invalid `str | None` py3.9 annotation crept in). The whole-file rewrite
-    # path is fine for small files; it's the escalation on big ones that hurts.
-    oversized_symbol_fix = False
-    tgt_symbol = str(step_input.params.get("target_symbol", "") or "").strip()
-    if tgt_symbol and target:
+    # THE SHARED DECISION (agent/check_policy.py): the table, and the review
+    # record of the goal this dispatch serves, that the structural sweep and
+    # the re-certification decide with. `has_issues` is true for every
+    # non-required failure, so file_ops routes on the block reason instead.
+    # A one-pass kind blocking now has its pass spent HERE, where the finding
+    # goes to the model for repair: the next check of this goal's work lets it
+    # through with a note, so a finding the model leaves costs one pass, not a
+    # loop.
+    findings = check_policy.findings_of_rows(results)
+    goal_id = str(step_input.params.get("goal_id", "") or "")
+    goal, owner = None, None
+    if goal_id and findings:
         try:
-            fc = await effects.read_file(target)
-            if getattr(fc, "exists", False):
-                if len((fc.content or "").splitlines()) > 300:
-                    oversized_symbol_fix = True
-        except Exception:
-            pass
-
-    # THE SHARED DECISION. `has_issues` is true for EVERY non-required finding,
-    # so a resolver routing on it cannot tell a lint failure from anything else
-    # — which is exactly how the serial path came to report a lint failure as a
-    # success while the batch path blocked on it for one pass. Publishing the
-    # reason lets file_ops route on the same precedence mission_control uses,
-    # from the same function. See block_reason_from_checks for the incident.
-    #
-    # Review flags default False here (this action sees files and commands, not
-    # goals). That is the right default: "not yet reviewed" is what makes the
-    # one-pass contract fire, and the bound is enforced by the retry budget.
-    from agent.actions.reporting_actions import block_reason_from_checks
-
-    failed_names = [r.get("name", "") for r in results if not r.get("passed")]
-    block_reason = block_reason_from_checks(failed_names)
+            owner = await effects.load_mission()
+        except Exception as e:  # noqa: BLE001 — decided with no review record
+            logger.warning("Validation: cannot load the mission (%s)", e)
+        goal = next(
+            (g for g in getattr(owner, "goals", None) or [] if g.id == goal_id), None
+        )
+        if goal is None:
+            logger.warning(
+                "Validation: goal %s is not in the mission; its review record "
+                "cannot be read or spent",
+                goal_id,
+            )
+    decision = check_policy.goal_verdict(goal, findings)
+    review_spent = check_policy.spend(goal, decision.asks) if goal else []
+    if review_spent and not await effects.save_mission(owner):
+        logger.warning(
+            "Validation: the spent %s pass of goal %s was not saved",
+            "/".join(review_spent),
+            goal_id,
+        )
 
     return StepOutput(
         result={
@@ -847,9 +870,11 @@ async def action_run_validation_checks_from_env(
             "syntax_failed": syntax_failed,
             "smoke_failed": smoke_failed,
             "has_issues": has_issues,
-            "oversized_symbol_fix": oversized_symbol_fix,
-            # "syntax" | "import" | "lint" | None — None means nothing blocking.
-            "block_reason": block_reason or "",
+            # The blocking check kind ("syntax", "import", "lint", "smoke"),
+            # or "" when nothing blocks.
+            "block_reason": decision.block or "",
+            # The one-pass kinds whose pass this check spent.
+            "review_spent": review_spent,
         },
         observations=f"Validation: {sum(1 for r in results if r['passed'])}/{len(results)} checks passed",
         context_updates={
@@ -879,7 +904,8 @@ async def action_check_data_file(step_input: StepInput) -> StepOutput:
     malformed data file exactly as it blocks a syntax error — instead of letting
     it pass and break (and get mis-diagnosed) at runtime. Parse-only, not
     style/lint. Output shape mirrors ``action_run_validation_checks_from_env``
-    so the file_ops routing + ``structural_block_reason`` logic is unchanged.
+    so the file_ops routing and the check policy (agent/check_policy.py) read it
+    like any syntax check.
     """
     effects = step_input.effects
     target = step_input.params.get("target", "")
@@ -903,6 +929,7 @@ async def action_check_data_file(step_input: StepInput) -> StepOutput:
     check = check_result(
         f"syntax: {target}", "", ok, stderr="" if ok else detail, tier="syntax"
     )
+    check["file"] = target
     status = "PASS" if ok else "FAIL"
     validation_output = check_line(check)
     return StepOutput(
@@ -1072,10 +1099,15 @@ async def action_log_validation_notes(step_input: StepInput) -> StepOutput:
             observations="No non-blocking issues to log",
         )
 
-    # Format issues into a note
+    # Format issues into a note (a lint row shows its findings, one per line).
     lines = ["Validation issues (non-blocking):"]
     for issue in issues:
-        lines.append(f"  - {issue.get('name', '?')}: {issue.get('stderr', '')}")
+        shown = check_policy.detail(issue)
+        if shown:
+            lines.append(f"  - {issue.get('name', '?')}:")
+            lines.extend(f"      {ln}" for ln in shown.splitlines())
+        else:
+            lines.append(f"  - {issue.get('name', '?')}: {issue.get('stderr', '')}")
 
     note_content = "\n".join(lines)
 

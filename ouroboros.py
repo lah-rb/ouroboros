@@ -181,6 +181,36 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
             sys.exit(1)
 
 
+#: How many operator warnings `mission status` lists (the newest).
+_STATUS_WARNINGS = 5
+
+
+def _print_operator_warnings(notes: list) -> None:
+    """The "Warnings" section of `mission status`: the newest notes carrying
+    an operator-warning tag (persistence.models.OPERATOR_WARNING_TAGS), at
+    most _STATUS_WARNINGS, each as its time, where it happened (the note's
+    other tags, else its source flow) and its first line. Nothing when there
+    are none."""
+    from agent.persistence.models import OPERATOR_WARNING_TAGS
+
+    warnings = [n for n in notes if set(n.tags) & set(OPERATOR_WARNING_TAGS)]
+    if not warnings:
+        return
+    warnings.sort(key=lambda n: n.timestamp, reverse=True)
+    shown = warnings[:_STATUS_WARNINGS]
+    count = (
+        f"{len(shown)} newest of {len(warnings)}"
+        if len(warnings) > len(shown)
+        else str(len(shown))
+    )
+    print(f"\n  Warnings ({count}):")
+    for n in shown:
+        when = n.timestamp[:19].replace("T", " ")
+        where = "/".join(t for t in n.tags if t not in OPERATOR_WARNING_TAGS)
+        line = (n.content.strip().splitlines() or [""])[0]
+        print(f"    {when}  {where or n.source_flow}  {line}")
+
+
 def cmd_mission_status(args: argparse.Namespace) -> None:
     """Show mission status."""
     pm, mission = _load_mission_or_exit(args)
@@ -194,6 +224,7 @@ def cmd_mission_status(args: argparse.Namespace) -> None:
     print(f"  Updated: {mission.updated_at}")
     print(f"  Effects: {mission.config.effects_profile}")
     print(f"  LLMVP: {mission.config.llmvp_endpoint}")
+    _print_operator_warnings(mission.notes)
 
     if mission.goals:
         complete = sum(1 for g in mission.goals if g.status == "complete")

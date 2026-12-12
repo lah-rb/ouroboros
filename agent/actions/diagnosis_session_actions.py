@@ -39,6 +39,7 @@ from agent import languages, pytest_output
 from agent.flow_facts import flow_role
 from agent.models import StepInput, StepOutput
 from agent.persistence.manager import output_path
+from agent.persistence.models import module_operation_of
 from agent.effects.protocol import command_output
 from agent.formatters import has_findings
 from agent.loader import load_prompt_text
@@ -1518,6 +1519,28 @@ async def action_conclude_diagnosis(
         effects, session_id, turn, traced_symbols, inline_text=inline_text
     )
 
+    # NOTHING CONCLUDED IS NOT A DIAGNOSIS. The conclude inference failed (its
+    # session gone after a degenerate turn) or its reply carried none of the
+    # fields: the round ends failed with the reason, so the sweep re-diagnoses
+    # instead of dispatching a fix with no target and no change. It used to go
+    # on to `done` and report "diagnosed" (lint-policy probe, F821-other: an
+    # empty diagnosis became the directive "Fix feature.py: diagnose_issue
+    # completed with status: diagnosed").
+    if (out.result or {}).get("conclusion_empty"):
+        text = str((out.context_updates or {}).get("diagnosis_text", "") or "")
+        logger.warning("Conclude: no diagnosis fields — the round ends failed")
+        return StepOutput(
+            result={"conclusion_empty": True, "investigation_complete": True},
+            observations="conclusion carried no diagnosis — round ends failed",
+            context_updates={
+                "bail_reason": (
+                    "the conclusion carried no target, root cause or change"
+                    + (f" ({text[:300]})" if text.strip() else "")
+                ),
+                "investigation_turn": turn + 1,
+            },
+        )
+
     # The project checks the conclusion before anything dispatches on it
     # (§16.6 / §20.2). The two checks do not carry the same weight, so they
     # do not carry the same consequence:
@@ -1792,6 +1815,7 @@ async def _conclude_diagnosis(
     change_spec: str = ""
     kind: str = ""
     module_statement: str = ""
+    module_operation = module_operation_of("")
     confidence: str = ""
     root_cause: str = ""
     # Should-raise contract (deterministic-evaluator support). Non-empty only
@@ -1855,6 +1879,7 @@ async def _conclude_diagnosis(
             change_spec = str(parsed.get("change_spec", "") or "")
             kind = str(parsed.get("kind", "") or "")
             module_statement = str(parsed.get("module_statement", "") or "")
+            module_operation = module_operation_of(parsed.get("module_operation"))
             confidence = str(parsed.get("confidence", "") or "")
             root_cause = str(parsed.get("root_cause", "") or "")
             expected_error = str(parsed.get("expected_error", "") or "").strip()
@@ -1892,6 +1917,7 @@ async def _conclude_diagnosis(
         "change_spec": change_spec,
         "diagnosis_kind": kind,
         "module_statement": module_statement,
+        "module_operation": module_operation,
         "diagnosis_confidence": confidence,
         "root_cause": root_cause,
         "expected_error": expected_error,
@@ -1904,12 +1930,25 @@ async def _conclude_diagnosis(
         f"Turn {turn + 1}: conclude — diagnosis {len(diagnosis_text)} "
         f"chars, target={target_file}:{target_symbol or '<whole file>'}, "
         f"kind={kind!r}, related={len(related_symbols)}, "
-        f"module_statement={module_statement!r}, "
+        f"module_statement={module_statement!r} ({module_operation}), "
         f"recommended_flow={recommended_flow!r}"
     )
 
     return StepOutput(
-        result={"investigation_complete": True, "concluded": True},
+        result={
+            "investigation_complete": True,
+            "concluded": True,
+            # No field of the schema came back (the inference failed or its
+            # reply did not parse): there is nothing to dispatch on.
+            "conclusion_empty": not (
+                target_file
+                or target_symbol
+                or change_spec
+                or root_cause
+                or module_statement
+                or recommended_flow
+            ),
+        },
         observations=obs,
         context_updates=context_updates,
     )
@@ -2117,11 +2156,16 @@ async def _find_systemic_access_sites(
 async def action_systemic_scan(step_input: StepInput) -> StepOutput:
     """Optional post-conclude pass: catch sibling symbols sharing the defect class.
 
-    Runs ONE inference in the still-open diagnosis session (so the model reasons
-    over the trace evidence + its own conclusion already in the KV cache),
-    names file-qualified sibling symbols, existence-checks them, and appends the
-    survivors to ``related_symbols`` — generalizing ``change_spec`` to the
+    A structural pre-scan (tree-sitter, _find_systemic_access_sites) first looks
+    for the diagnosis's access pattern at sites outside the target. Only when it
+    finds candidates does ONE inference run in the still-open diagnosis session
+    (so the model reasons over the trace evidence + its own conclusion already
+    in the KV cache) to name file-qualified sibling symbols and the pattern's
+    change_spec; the candidates and the model's siblings are existence-checked
+    and appended to ``related_symbols`` — generalizing ``change_spec`` to the
     pattern — so the existing multi-symbol patch fixes the whole class at once.
+    With no candidates the pass records "no candidates" and continues: the
+    model-only turn answered "not systemic" on 14 of 14 December runs.
 
     Trace-grounded, not a gate: a wrongly-included but real sibling is harmless
     (the patch's rewrite turn sees its body and no-ops it). Skipped cheaply for
@@ -2170,8 +2214,13 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
         )
     except Exception:  # noqa: BLE001 - evidence is a bonus, never break the scan
         pass
+    if not mech_siblings:
+        return _passthrough(
+            "no candidates (the structural pre-scan found the pattern at no "
+            "site outside the target) — model turn skipped"
+        )
 
-    scan_prompt = f"{SCAN_PROMPT}\n\n{mech_evidence}" if mech_evidence else SCAN_PROMPT
+    scan_prompt = f"{SCAN_PROMPT}\n\n{mech_evidence}"
     try:
         # t* task-scaled (same rationale as conclude) — was a flat 0.3 overwrite;
         # this scan runs on the same large session and is equally loop-exposed.
@@ -2189,13 +2238,10 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
     from agent.llm_json import parse_llm_json
 
     parsed = parse_llm_json(text)
-    model_systemic = isinstance(parsed, dict) and bool(parsed.get("systemic"))
-    # Proceed when the model confirms OR the structural scan already found the
-    # pattern repeating — mechanical recall isn't gated by model conservatism
-    # (step37's command.name×7 was missed by the model-only scan 6 times).
-    if not model_systemic and not mech_siblings:
-        return _passthrough("local (no systemic pattern)", scanned=True)
-
+    # The structural scan found the pattern repeating, so the scan proceeds
+    # whatever the model's verdict — mechanical recall isn't gated by model
+    # conservatism (step37's command.name×7 was missed by the model-only scan
+    # 6 times). The model adds precision: siblings and the pattern's spec.
     raw = parsed.get("siblings", []) if isinstance(parsed, dict) else []
     model_named = [
         str(s).strip() for s in (raw if isinstance(raw, list) else []) if str(s).strip()
@@ -2203,9 +2249,6 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
     # Merge model-named (precision) with structurally-found siblings (recall);
     # both are existence-checked below.
     named = list(dict.fromkeys(model_named + mech_siblings))
-    if not named:
-        return _passthrough("systemic flagged but no siblings named", scanned=True)
-
     confirmed = await _existence_check_siblings(effects, named)
 
     # Dedupe against the primary target + existing related. Every confirmed

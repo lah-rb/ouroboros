@@ -34,12 +34,17 @@ patch_module: #FlowDefinition & {
 	returns: {
 		files_changed: {type: "list",   from: "context.files_changed", optional: true}
 		edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
+		// True once the splice wrote: file_ops edits the frame once a dispatch.
+		module_frame_edited: {type: "bool", from: "context.module_frame_edited", optional: true}
 	}
 
 	input: {
 		required: ["target_file_path", "file_content", "flow_directive"]
 		optional: [
 			"module_directive",
+			// The literal line(s) the edit is for: a Python import must end
+			// up once, in the import block, or the splice is refused.
+			"module_statement",
 			"change_spec",
 			"root_cause",
 		]
@@ -90,7 +95,7 @@ patch_module: #FlowDefinition & {
 			description: "Re-insert preserved bodies, validate (symbol-set + parse), write"
 			// frame_text: the frame the model was shown; the lines it wrote
 			// are the ones not in it (the write path's elision guard reads only those).
-			context: optional: ["target_file_path", "model_frame", "preserved_bodies", "frame_text"]
+			context: optional: ["target_file_path", "model_frame", "preserved_bodies", "frame_text", "module_statement"]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -102,7 +107,9 @@ patch_module: #FlowDefinition & {
 			// NOT declared: `file_content_updated` — see add_symbol.cue and the
 			// non-propagation note at file_ops.cue:200-214. The reader lives in
 			// `patch`, which publishes and declares it itself (patch.cue:231/154).
-			publishes: ["files_changed", "edit_summary"]
+			// module_frame_edited: file_ops reads it to edit the frame at most
+			// once per dispatch (see file_ops.extract_symbols).
+			publishes: ["files_changed", "edit_summary", "module_frame_edited"]
 		}
 
 		// ── Terminal reporting ───────────────────────────────────

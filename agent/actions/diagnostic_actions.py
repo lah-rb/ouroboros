@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 
 from agent.models import StepInput, StepOutput
+from agent.persistence.models import module_operation_of
 from agent.markdown_fence import extract_first_text_content
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
     change_spec = step_input.context.get("change_spec", "") or ""
     diagnosis_kind = step_input.context.get("diagnosis_kind", "") or ""
     module_statement = step_input.context.get("module_statement", "") or ""
+    module_operation = module_operation_of(step_input.context.get("module_operation"))
     diagnosis_confidence = step_input.context.get("diagnosis_confidence", "") or ""
     root_cause_struct = step_input.context.get("root_cause", "") or ""
     # Multi-symbol patching (505 round). conclude_diagnosis publishes
@@ -108,6 +110,7 @@ async def action_compile_diagnosis(step_input: StepInput) -> StepOutput:
         "change_spec": change_spec,
         "kind": diagnosis_kind,
         "module_statement": str(module_statement),
+        "module_operation": module_operation,
         "test_guidance": test_guidance,
     }
 

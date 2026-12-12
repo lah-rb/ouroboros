@@ -169,3 +169,26 @@ def test_pydantic_validation_passes_with_isolated_recovery() -> None:
     assert result is not None
     assert result.choice == "send_input"
     assert result.text == "\n"
+
+
+# ── Prose BEFORE the object ──────────────────────────────────────────
+#
+# json_repair strips trailing whitespace from string values whenever the
+# object does not stand alone, prose before it included. A planned bare Enter
+# ({"text": "\n"}) after a sentence became "" and the play-test session closed
+# as a failure on the "press Enter" goal itself (GLM placement cycle 6).
+
+
+def test_prose_before_the_object_keeps_a_bare_newline() -> None:
+    raw = 'I will press Enter now.\n{"choice": "send_input", "text": "\\n"}'
+    assert parse_llm_json(raw) == {"choice": "send_input", "text": "\n"}
+
+
+def test_prose_before_the_object_keeps_a_trailing_newline() -> None:
+    raw = 'Going north.\n{"choice": "send_input", "text": "go north\\n"}'
+    assert parse_llm_json(raw)["text"] == "go north\n"
+
+
+def test_braces_in_the_prose_do_not_replace_the_object() -> None:
+    raw = 'The prompt shows {room} first. {"choice": "send_input", "text": "\\n"}'
+    assert parse_llm_json(raw) == {"choice": "send_input", "text": "\n"}

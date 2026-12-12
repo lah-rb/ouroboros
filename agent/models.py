@@ -418,6 +418,15 @@ class FlowDefaults(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+class LaneBalance(BaseModel):
+    """A balanced drain's queues and place in the balancer's order
+    (flows/shared/flow.cue #LaneBalance)."""
+
+    model_config = ConfigDict(extra="forbid")
+    queues: list[str]
+    order: int
+
+
 class FlowLane(BaseModel):
     """A drain flow's lane shape (flows/shared/flow.cue #Lane)."""
 
@@ -430,6 +439,7 @@ class FlowLane(BaseModel):
     seats: int = 0
     dynamic_kv: bool = False
     intake: bool = False
+    balance: LaneBalance | None = None
     balanced: bool = False
 
 

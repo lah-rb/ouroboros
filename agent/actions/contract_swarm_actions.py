@@ -1203,6 +1203,9 @@ async def action_run_contract_doctests(step_input: StepInput) -> StepOutput:
             entry["checks_failed"] = list(entry.get("checks_failed") or []) + [
                 f"doctest: {f}"
             ]
+            entry["findings"] = list(entry.get("findings") or []) + [
+                {"kind": "doctest", "file": f}
+            ]
             entry["output"] = (
                 (entry.get("output") or "") + f"\n[FAIL] doctest: {f}\n" + output
             )
@@ -1558,6 +1561,9 @@ async def action_run_contract_typecheck(step_input: StepInput) -> StepOutput:
             entry["checks_failed"] = list(entry.get("checks_failed") or []) + [
                 f"typecheck: {f}"
             ]
+            entry["findings"] = list(entry.get("findings") or []) + [
+                {"kind": "typecheck", "file": f}
+            ]
             detail = "\n".join(f"  - {p}" for p in probs)
             entry["output"] = (
                 entry.get("output") or ""
@@ -1668,7 +1674,7 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
 
     from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
     from agent.actions.pipeline_actions import _parse_data_file
-    from agent.persistence.models import DirectiveReport, NoteRecord
+    from agent.persistence.models import CheckFinding, DirectiveReport, NoteRecord
 
     effects = step_input.effects
     ctx = step_input.context
@@ -1855,6 +1861,9 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
                 headline=f"Content batch: {path}" + ("" if passed else " (failed)"),
                 files_affected=[path],
                 checks_failed=[] if passed else [f"syntax: {path}"],
+                check_findings=(
+                    [] if passed else [CheckFinding(kind="syntax", file=path)]
+                ),
                 terminal_output=(detail),
             )
         )
@@ -1930,7 +1939,7 @@ def _diagnose_batch_candidates(mission: Any, working_directory: str) -> list[tup
     not an import-decision case, and not already triaged by a prior burst."""
     import os
 
-    from agent.actions.mission_actions import structural_block_reason
+    from agent.check_policy import block_reason
     from agent.flow_facts import flow_role
 
     triaged: set[str] = set()
@@ -1948,8 +1957,7 @@ def _diagnose_batch_candidates(mission: Any, working_directory: str) -> list[tup
         last = goal.reports[-1]
         if flow_role(getattr(last, "flow", "")) == "diagnose":
             continue
-        checks_failed = getattr(last, "checks_failed", []) or []
-        block = structural_block_reason(goal, checks_failed)
+        block = block_reason(goal, last.check_findings)
         # The import decision is a judgment call, not a defect investigation —
         # it stays on the interactive file_ops path.
         if block == "import":
@@ -2054,7 +2062,11 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
     import os
 
     from agent.actions.fanout import FanoutPerf, estimate_draw, pool_fit_width
-    from agent.persistence.models import DirectiveReport, NoteRecord
+    from agent.persistence.models import (
+        DirectiveReport,
+        NoteRecord,
+        module_operation_of,
+    )
 
     effects = step_input.effects
     ctx = step_input.context
@@ -2184,6 +2196,7 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
                 change_spec=str(parsed.get("change_spec", "") or ""),
                 diagnosis_kind=kind,
                 module_statement=str(parsed.get("module_statement", "") or ""),
+                module_operation=module_operation_of(parsed.get("module_operation")),
                 related_symbols=[str(s) for s in (parsed.get("related_symbols") or [])],
             )
         )

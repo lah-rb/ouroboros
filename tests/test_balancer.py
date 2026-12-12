@@ -447,15 +447,74 @@ def test_a_balanced_lane_without_the_work_units_return_does_not_load():
     FlowDefinition.model_validate(base)
 
 
-def test_the_balancer_refuses_queues_that_differ_from_the_balanced_lanes(monkeypatch):
-    B._check_balanced(B.QUEUES_OF)
-    with pytest.raises(
-        flow_facts.FlowFactsError, match=r"no balanced lane \['biblio'\]"
-    ):
-        B._check_balanced({**B.QUEUES_OF, "biblio": ("papers",)})
-    fewer = {d: q for d, q in B.QUEUES_OF.items() if d != "ocr"}
-    with pytest.raises(flow_facts.FlowFactsError, match=r"with no queues \['ocr'\]"):
-        B._check_balanced(fewer)
+def test_the_balancer_reads_its_drains_queues_and_order_from_the_lanes():
+    """One listing: each balanced lane's `balance` block. The order is the one
+    the balancer's table had (its options' order, which breaks rate ties),
+    and the queues are the table's."""
+    assert B.QUEUES_OF == flow_facts.drain_queues()
+    assert B.BALANCED == (
+        "figtext",
+        "table_triage",
+        "translate",
+        "curate",
+        "repack",
+        "ocr",
+    )
+    assert B.QUEUES_OF == {
+        "figtext": ("figures",),
+        "table_triage": ("tables",),
+        "translate": ("translate",),
+        "curate": ("reviews", "packs"),
+        "repack": ("packs", "repairs"),
+        "ocr": ("ocr",),
+    }
+
+
+def _lanes(*lanes):
+    return {
+        f"{lane['drain']}_drain": {"flow": f"{lane['drain']}_drain", "lane": lane}
+        for lane in lanes
+    }
+
+
+def test_two_drains_in_one_place_or_a_balance_missing_is_refused(monkeypatch):
+    def lane(drain, order):
+        return {
+            "drain": drain,
+            "pool": "text",
+            "balanced": True,
+            "balance": {"order": order, "queues": [drain]},
+        }
+
+    monkeypatch.setattr(
+        flow_facts, "compiled", lambda: _lanes(lane("a", 2), lane("b", 1))
+    )
+    assert flow_facts.drain_queues() == {"b": ("b",), "a": ("a",)}
+    monkeypatch.setattr(
+        flow_facts, "compiled", lambda: _lanes(lane("a", 1), lane("b", 1))
+    )
+    with pytest.raises(flow_facts.FlowFactsError, match="share a place"):
+        flow_facts.drain_queues()
+    bare = {"drain": "c", "pool": "text", "balanced": True}
+    monkeypatch.setattr(flow_facts, "compiled", lambda: _lanes(bare))
+    with pytest.raises(flow_facts.FlowFactsError, match="declares no balance"):
+        flow_facts.drain_queues()
+
+
+def test_a_rate_tie_goes_to_the_drain_declared_first():
+    """curate (place 4) and repack (place 5) both serve packs. At an equal
+    rate the allocator's max() keeps the first option, and options follow the
+    declared order: the one lane goes to curate. Reversed, it would go to
+    repack, which is why the order is declared rather than left to the
+    compiled order (curate_drain compiles before figtext_drain)."""
+    packers = [d for d in B.BALANCED if "packs" in B.QUEUES_OF[d]]
+    assert packers == ["curate", "repack"]
+    opts = [B.Option(d, "local", "m", 2.0, 3, "", B.QUEUES_OF[d]) for d in packers]
+    limits = {"total": 1, "hosts": {"local": {"total": 1}}}
+    assert B.allocate(opts, {}, {"packs": 10.0}, limits, {}) == {("curate", "local"): 1}
+    assert B.allocate(opts[::-1], {}, {"packs": 10.0}, limits, {}) == {
+        ("repack", "local"): 1
+    }
 
 
 # ── the in-mission cycle ─────────────────────────────────────────────

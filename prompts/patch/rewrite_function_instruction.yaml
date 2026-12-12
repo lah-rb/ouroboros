@@ -13,7 +13,11 @@ content: |
   - Preserve indentation as it appears in the file (top-level
     function → no indent; method → one level of indent)
   - Do NOT include anything outside the function — no surrounding
-    class, no imports, no other code
+    class, no other code
+  - If the function needs a module-level import that the file does
+    not have yet, put that import line first, at column 0, above the
+    function. It is taken off the function and added to the file's
+    imports; it is never spliced in with the function.
 
   The splicer uses AST positions to place your output — extra
   scaffolding will break the replacement.

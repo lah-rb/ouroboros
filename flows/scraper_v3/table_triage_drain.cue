@@ -31,7 +31,7 @@ table_triage_drain: #FlowDefinition & _drain_flow & {
 	lane: {
 		drain:    "table_triage"
 		pool:     "vision"
-		balanced: true
+		balance: {order: 2, queues: ["tables"]}
 	}
 
 	_action:  "table_triage_drain_batch"

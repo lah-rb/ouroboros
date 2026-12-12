@@ -255,6 +255,38 @@ class MissionConfig(BaseModel):
 
 # ── Directive Reports ─────────────────────────────────────────────────
 
+#: What a module-level fix does with its line (``module_statement``): ``add``
+#: puts it in (the module-frame editor), ``remove`` takes it out, ``replace``
+#: takes it out for what the change spec names (both by the whole-file
+#: rewrite: the frame editor only adds or moves a line).
+ModuleOperation = Literal["add", "remove", "replace"]
+MODULE_OPERATIONS: tuple[str, ...] = get_args(ModuleOperation)
+
+
+def module_operation_of(value: Any) -> ModuleOperation:
+    """A model-written ``module_operation`` as a ModuleOperation: one of the
+    named values as written, anything else (absent, empty, unknown) ``add``:
+    a module fix that names no operation adds its line."""
+    text = str(value or "").strip().lower()
+    return text if text in MODULE_OPERATIONS else "add"  # type: ignore[return-value]
+
+
+class CheckFinding(BaseModel):
+    """One failed check, typed: what the check-policy table
+    (flows/shared/check_policy.cue, agent/check_policy.py) decides on.
+
+    ``kind`` is the check's tier (syntax, import, lint, smoke, ...). A lint
+    check the linter's findings could be read for gives one finding per rule
+    violation (``code``: ruff's rule code, ``line``, ``message``: ruff's own
+    text); any other failed check gives one finding with no code.
+    """
+
+    kind: str
+    file: str = ""
+    code: str = ""
+    line: int = 0
+    message: str = ""
+
 
 class DirectiveReport(BaseModel):
     """Structured report from a flow_directive execution.
@@ -284,6 +316,9 @@ class DirectiveReport(BaseModel):
     files_affected: list[str] = Field(default_factory=list)
     checks_passed: list[str] = Field(default_factory=list)
     checks_failed: list[str] = Field(default_factory=list)
+    # The failed checks typed, one entry per finding: what the gate decides on
+    # (agent/check_policy.py). checks_failed keeps their display names.
+    check_findings: list[CheckFinding] = Field(default_factory=list)
     terminal_output: str = ""
     recommended_flow: str = ""  # "file_ops" or "project_ops", set by diagnose_issue
     # Phase A (patch redesign) — structured operation spec from the flat
@@ -314,6 +349,9 @@ class DirectiveReport(BaseModel):
     # InventoryCommand" or "#!/usr/bin/env bash"). file_ops routes on this — no
     # heuristic extraction from prose. Empty for all other kinds.
     module_statement: str = ""
+    # What the module fix does with module_statement (ModuleOperation). For
+    # remove and replace the statement is the line as the file holds it now.
+    module_operation: ModuleOperation = "add"
     # Acceptance veto (operator, 2026-08-07). True when this failed interact
     # report's behaviour PASSED (goal_met) and only the deterministic replay
     # check vetoed. The checks were conceived as a replay guard, not a
@@ -467,7 +505,7 @@ class GoalRecord(BaseModel):
     # Structural import gate: set once a structural goal's import failure has
     # been surfaced to the model for a fix-or-defer decision, so it isn't
     # re-litigated (prevents looping on an expected first-pass cross-module
-    # import). See structural_block_reason in agent/actions/reporting_actions.py.
+    # import). The check policy reads it: agent/check_policy.py REVIEW_FLAGS.
     import_reviewed: bool = False
     # Structural lint gate: the same one-pass contract as import_reviewed, for
     # lint. Linting used to block HARD — every finding had to be fixed or the
@@ -478,7 +516,8 @@ class GoalRecord(BaseModel):
     # resurfaced in the functional phase at diagnose-loop cost instead of being
     # a one-line fix at write time. This is the middle path — ASK once, accept
     # whatever comes back — so an unfixable finding costs one cheap look rather
-    # than a run. See structural_block_reason in agent/actions/reporting_actions.py.
+    # than a run. Codes that block until fixed (F821...) are not bounded by it:
+    # flows/shared/check_policy.cue.
     lint_reviewed: bool = False
     # Brownfield "absent = the task" marker. A functional goal that names a
     # capability which does NOT exist yet and must be BUILT (not verified or
@@ -649,6 +688,14 @@ class FailedAttempt(BaseModel):
 
 
 # ── Notes ─────────────────────────────────────────────────────────────
+
+
+#: Note tags that warn the operator: a fault of the run that only the operator
+#: can fix (``token_limit``: a step's reply was cut at its token limit). Every
+#: other note is a working note for the agent. `mission status` lists the
+#: newest notes carrying one of these under "Warnings".
+OperatorWarningTag = Literal["token_limit"]
+OPERATOR_WARNING_TAGS: tuple[str, ...] = get_args(OperatorWarningTag)
 
 
 class NoteRecord(BaseModel):

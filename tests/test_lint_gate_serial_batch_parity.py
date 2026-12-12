@@ -2,7 +2,7 @@
 
 THE INCIDENT (2026-07-31). The two write paths had drifted:
 
-  * BATCH decided in Python — `structural_block_reason`, which honours the
+  * BATCH decided in Python (now agent/check_policy.py), which honours the
     one-pass contract: a never-reviewed lint failure blocks for exactly one
     decision pass.
   * SERIAL decided in CUE — file_ops' validate resolver routed on `has_issues`,
@@ -26,11 +26,13 @@ from __future__ import annotations
 
 import pytest
 
-from agent.actions.reporting_actions import (
-    block_reason_from_checks,
-    structural_block_reason,
-)
+from agent import check_policy
+from agent.persistence.models import CheckFinding
 from tests.conftest import compiled_flows as _compiled
+
+
+def _failed(*names: str) -> list[CheckFinding]:
+    return [CheckFinding(kind=n.split(": ", 1)[0], file="a.py") for n in names]
 
 
 class TestOnePrecedenceForEveryCaller:
@@ -44,14 +46,12 @@ class TestOnePrecedenceForEveryCaller:
         ],
     )
     def test_tier_precedence(self, failed, expected):
-        assert block_reason_from_checks(failed) == expected
+        assert check_policy.verdict(_failed(*failed)).block == expected
 
     def test_syntax_always_blocks_regardless_of_review_flags(self):
         """Only syntax is unconditional — review flags cannot wave it through."""
         assert (
-            block_reason_from_checks(
-                ["syntax: a.py"], import_reviewed=True, lint_reviewed=True
-            )
+            check_policy.verdict(_failed("syntax: a.py"), {"import", "lint"}).block
             == "syntax"
         )
 
@@ -59,17 +59,21 @@ class TestOnePrecedenceForEveryCaller:
     def test_one_pass_contract_releases_after_review(self, tier):
         """The flag bounds the LOOP, not the detection: once the question has
         been asked, the finding stops blocking even if still unfixed."""
-        failed = [f"{tier}: a.py"]
-        assert block_reason_from_checks(failed) == tier
-        assert block_reason_from_checks(failed, **{f"{tier}_reviewed": True}) is None
+        failed = _failed(f"{tier}: a.py")
+        assert check_policy.verdict(failed).block == tier
+        assert check_policy.verdict(failed, {tier}).block is None
 
-    def test_the_goal_wrapper_delegates_rather_than_reimplements(self):
-        """structural_block_reason must not carry a second copy of the ladder."""
-        import inspect
+    def test_no_gate_reads_check_kinds_from_their_names(self):
+        """One decision: no module re-derives a check's kind from the text of
+        its name (the old name-prefix ladder was copied into three sites)."""
+        import pathlib
 
-        src = inspect.getsource(structural_block_reason)
-        assert "block_reason_from_checks" in src
-        assert 'startswith("syntax:")' not in src, "precedence duplicated again"
+        root = pathlib.Path(__file__).resolve().parents[1] / "agent"
+        for path in root.rglob("*.py"):
+            src = path.read_text(encoding="utf-8")
+            for kind in ("syntax", "import", "lint", "smoke"):
+                assert f'startswith("{kind}:")' not in src, (path, kind)
+                assert 'startswith(f"{prefix}:")' not in src, path
 
 
 class TestSerialRoutesABlockingFindingToRepair:
@@ -82,10 +86,12 @@ class TestSerialRoutesABlockingFindingToRepair:
             (r["condition"], r["transition"]) for r in steps[step]["resolver"]["rules"]
         ]
 
-    def test_a_blocking_non_syntax_finding_reaches_check_retry(self):
+    def test_a_blocking_non_syntax_finding_reaches_the_diagnosis(self):
         rules = self._rules("run_checks")
         hit = [t for c, t in rules if "block_reason" in c]
-        assert hit == ["check_retry"], f"lint/import must route to repair: {rules}"
+        assert hit == [
+            "check_diagnose_budget"
+        ], f"lint/import must route to repair: {rules}"
 
     def test_it_is_ordered_BEFORE_the_has_issues_success_edge(self):
         """`has_issues` is true for every non-required finding, so a rule after
@@ -96,8 +102,8 @@ class TestSerialRoutesABlockingFindingToRepair:
         assert block < issues
 
     def test_syntax_keeps_its_own_earlier_edges(self):
-        """Syntax must not be swallowed by the new rule — it has dedicated
-        handling (oversized -> diagnose, else retry) that must still win."""
+        """Syntax must not be swallowed by the new rule — its own edge comes
+        first."""
         conds = [c for c, _ in self._rules("run_checks")]
         first_syntax = next(i for i, c in enumerate(conds) if "syntax_failed" in c)
         block = next(i for i, c in enumerate(conds) if "block_reason" in c)
@@ -117,5 +123,5 @@ class TestTheValidationActionPublishesTheReason:
         )
 
         src = inspect.getsource(action_run_validation_checks_from_env)
-        assert "block_reason_from_checks" in src
+        assert "check_policy.goal_verdict" in src
         assert '"block_reason"' in src

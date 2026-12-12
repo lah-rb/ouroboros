@@ -395,9 +395,9 @@ project_ops: #FlowDefinition & {
 		// commands, and its own prompt tells it to re-run the failing signal
 		// before changing anything. It shipped with exactly one caller
 		// (file_ops.self_correct); OPEN_TASKS §2 records wiring it to the
-		// stalled fix-loop as the fix. Invoked as a SUB-FLOW, exactly as
-		// file_ops does — escalate's terminals are `terminal: true` with a
-		// status, so it returns to its invoker and cannot be tail-called.
+		// stalled fix-loop as the fix. Invoked as a SUB-FLOW, as every caller
+		// does — escalate's terminals are `terminal: true` with a status, so
+		// it returns to its invoker and cannot be tail-called.
 		//
 		// NOTE this is a different sub-case from TRAP_BRIEF §7's A′. There the
 		// ground truth was present and IGNORED (static tracing mis-localised to

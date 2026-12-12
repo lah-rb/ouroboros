@@ -6,9 +6,8 @@ refused proposal) spend only the corrections counter; escalation is
 read-only (propose_fix records, nothing reaches disk) and every prompt says
 so; conclude is fail-safe (unparseable → deferred) and defers a "resolved"
 the loop cannot back; a rejected menu choice is taken back and re-asked
-with a note, never re-sent identically; and the compiled wiring —
-escalate's loop + file_ops' self_correct handing to escalate with
-resolved→lookup_env / deferred→check_diagnose_budget.
+with a note, never re-sent identically; escalate's compiled loop; and
+file_ops' nested diagnosis reaching the goal as a diagnosis.
 """
 
 from __future__ import annotations
@@ -294,12 +293,12 @@ def test_escalate_work_menu_has_web_search():
     assert fold_targets["true"] == "check_budget"
 
 
-def test_a_resolved_escalation_keeps_the_invokers_files_changed():
-    """file_ops wrote engine.py and parser.py, their checks failed, and the
-    escalation it handed the failure to resolved: the re-check after it must
-    still validate both files. Runs the real escalate steps (open, one passing
-    command, conclude, the resolved terminal) under file_ops' real
-    self_correct step, through the runtime's sub-flow publish."""
+def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
+    """file_ops' escalate_diagnose runs diagnose_issue as a sub-flow, and a
+    diagnosis that completed must take report_diagnosed, carrying the
+    diagnosis's own report for mission_control to attach to the goal. Runs
+    file_ops' real escalate_diagnose and report_diagnosed over diagnose_issue's
+    real compile_report_done and done steps."""
     import asyncio
 
     from agent.actions.registry import build_action_registry
@@ -307,87 +306,61 @@ def test_a_resolved_escalation_keeps_the_invokers_files_changed():
     from agent.runtime import execute_flow
 
     compiled = _compiled()
-    esc = json.loads(json.dumps(compiled["escalate"]))
-    steps = esc["steps"]
-    steps["start_session"]["resolver"]["rules"] = [
-        {"condition": "true", "transition": "do_run"}
-    ]
-    steps["do_run"]["resolver"]["rules"] = [
-        {"condition": "true", "transition": "conclude"}
-    ]
-    self_correct = json.loads(json.dumps(compiled["file_ops"]["steps"]["self_correct"]))
-    self_correct["input_map"]["escalation_choice_arg"] = "pytest -q"
-    self_correct["resolver"]["rules"] = [{"condition": "true", "transition": "end"}]
+    diag = json.loads(json.dumps(compiled["diagnose_issue"]))
+    diag["steps"] = {
+        name: diag["steps"][name]
+        for name in ("compile_report_done", "done", "compile_report_failure", "failed")
+    }
+    diag["entry"] = "compile_report_done"
+    fo_steps = compiled["file_ops"]["steps"]
     parent = FlowDefinition.model_validate(
         {
-            "flow": "self_correct_probe",
+            "flow": "escalate_diagnose_probe",
             "version": 1,
-            "description": "file_ops' self_correct, alone",
-            "input": {"required": [], "optional": ["target_file_path"]},
+            "description": "file_ops' escalate_diagnose, alone",
+            "input": {
+                "required": [],
+                "optional": [
+                    "mission_id",
+                    "goal_id",
+                    "target_file_path",
+                    "working_directory",
+                    "file_context",
+                ],
+            },
             "steps": {
-                "self_correct": self_correct,
-                "end": {
+                "escalate_diagnose": fo_steps["escalate_diagnose"],
+                "report_diagnosed": fo_steps["report_diagnosed"],
+                "compile_report_failure": {
                     "action": "noop",
-                    "description": "end",
+                    "description": "the failure path",
                     "terminal": True,
-                    "status": "success",
+                    "status": "reported_failed",
                 },
             },
-            "entry": "self_correct",
+            "entry": "escalate_diagnose",
         }
     )
-    fx = MockEffects(
-        commands={
-            "/bin/sh": CommandResult(
-                return_code=0, stdout="2 passed\n", stderr="", command="pytest -q"
-            )
-        },
-        inference_responses=[
-            '{"outcome": "resolved", "summary": "the import is fixed",'
-            ' "key_change": "engine.py"}'
-        ],
-    )
-    # The accumulator starts from the inputs: file_ops' own changed files and
-    # the failed validation's output, as they stand when self_correct runs.
     result = asyncio.run(
         execute_flow(
             flow_def=parent,
             inputs={
-                "target_file_path": "engine.py",
-                "files_changed": ["engine.py", "parser.py"],
-                "validation_output": "parser.py:3: error",
+                "mission_id": "m1",
+                "goal_id": "g1",
+                "target_file_path": "parser.py",
+                "working_directory": ".",
+                "file_context": {},
+                "validation_output": "parser.py:9: E402",
             },
             action_registry=build_action_registry(),
-            effects=fx,
-            flow_registry={"escalate": FlowDefinition.model_validate(esc)},
+            effects=MockEffects(),
+            flow_registry={"diagnose_issue": FlowDefinition.model_validate(diag)},
         )
     )
-    assert result.steps_executed == ["self_correct", "end"]
-    assert result.context["files_changed"] == ["engine.py", "parser.py"]
-
-
-def test_file_ops_self_correct_escalates():
-    steps = _compiled()["file_ops"]["steps"]
-    sc = steps["self_correct"]
-    assert sc["flow"] == "escalate"
-    assert sc["input_map"]["failure_evidence"]["$ref"] == "context.validation_output"
-    rules = {r["condition"]: r["transition"] for r in sc["resolver"]["rules"]}
-    assert rules["result.status == 'resolved'"] == "lookup_env"  # re-validate
-    assert rules["true"] == "check_diagnose_budget"  # never a dead end
-    # the retry budget + oversized-symbol diagnose routing are intact
-    cr = {
-        r["condition"]: r["transition"]
-        for r in steps["check_retry"]["resolver"]["rules"]
-    }
-    assert cr["meta.attempt <= 2"] == "self_correct"
-    rc = {
-        r["condition"]: r["transition"]
-        for r in steps["run_checks"]["resolver"]["rules"]
-    }
-    assert (
-        rc["result.syntax_failed == true and result.oversized_symbol_fix == true"]
-        == "check_diagnose_budget"
-    )
+    assert result.steps_executed == ["escalate_diagnose", "report_diagnosed"]
+    assert result.tail_call["input_map"]["last_status"] == "diagnosed"
+    report = result.context["directive_report"]
+    assert (report["flow"], report["status"]) == ("diagnose_issue", "diagnosed")
 
 
 # ══════════════════════════════════════════════════════════════════════

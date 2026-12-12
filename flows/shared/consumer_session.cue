@@ -2,8 +2,10 @@
 //
 // run_session with two deliberate removals, for the polish phase (rank 60).
 //
-// 1. NO SHELL. run_session offers shell_command / send_input / close; this
-//    offers send_input / close. A consumer has no shell — and shell access
+// 1. NO SHELL. run_session offers shell_command / send_input / relaunch /
+//    close; this offers send_input / relaunch / close. relaunch runs the
+//    command that started the product again, after it has exited (the way a
+//    consumer starts a program they quit). A consumer has no shell — and shell access
 //    invites reading the source, which is exactly what the premise forbids.
 //    Everything the consumer knows must come from the product and its own
 //    shipped documentation.
@@ -19,11 +21,11 @@
 // the model there is software "under test" that it must not modify. A consumer
 // knows neither of those things; they were handed a product.
 //
-// Everything else is deliberately identical to run_session — the two-notice
-// confirm_close gate, stuck/orbit detection, and keeping the inference session
-// alive after the PTY closes so the caller can question the consumer inside
-// the same KV cache (which is how the report and the reflection see the run's
-// own chain of thought, not a re-read transcript).
+// Everything else is deliberately identical to run_session — the confirm_close
+// gate (one question per close), stuck/orbit detection, and keeping the
+// inference session alive after the PTY closes so the caller can question the
+// consumer inside the same KV cache (which is how the report and the
+// reflection see the run's own chain of thought, not a re-read transcript).
 
 package ouroboros
 
@@ -105,9 +107,13 @@ consumer_session: #FlowDefinition & {
 							description: "Type something to the program and see what it does. Include \\n at the end."
 							arg: {name:  "text", description: "What you want to type"}
 						}
+						relaunch: #MenuOption & {
+							key:         "relaunch"
+							description: "After the program has closed: start it again, the same way it was started for you (no argument needed). Not available while it is still running."
+						}
 						close: #MenuOption & {
 							key:         "close"
-							description: "Stop using it — when you have formed a real impression of what it is like to use, or when it has stopped being usable."
+							description: "Stop using it — when you have formed a real impression of what it is like to use, or when it has stopped being usable. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it."
 							arg: {name:  "reason", description: "Why you are stopping"}
 						}
 					}
@@ -116,6 +122,7 @@ consumer_session: #FlowDefinition & {
 				transitions: {
 					options: {
 						send_input: "execute_interaction"
+						relaunch:   "execute_interaction"
 						close:      "confirm_close"
 					}
 					default:   "execute_interaction"
@@ -160,7 +167,8 @@ consumer_session: #FlowDefinition & {
 				required: ["mcp_connection_id", "mcp_session_id", "session_history", "inference_response"]
 				optional: [
 					"planned_action", "planned_action_arg", "launch_command",
-					"close_confirmations",
+					// Cleared by any input: the consumer chose to keep going.
+					"close_question_pending",
 				]
 			}
 			resolver: {
@@ -172,37 +180,42 @@ consumer_session: #FlowDefinition & {
 					{condition: "result.stuck_detected == true", transition: "close_session"},
 					// The program exited — for a consumer that usually means
 					// they quit it, which is a legitimate way to finish. The
-					// notice gate asks once whether they are really done.
+					// gate asks once whether they are really done.
 					{condition: "result.process_exited == true", transition: "confirm_close"},
 					{condition: "result.command_sent == true", transition: "plan_interaction"},
+					// A relaunch while the program runs is refused: the reason
+					// is the turn's output, and the session goes on.
+					{condition: "result.refused == true", transition: "plan_interaction"},
 					{condition: "true", transition: "close_failure"},
 				]
 			}
 			publishes: [
 				"mcp_session_id", "session_history", "launch_command",
-				"close_confirmations",
+				"close_question_pending",
 			]
 		}
 
+		// run_session's gate: one question per stop or exit, a close that
+		// answers it ends the session, at most _MAX_CLOSE_QUESTIONS a session.
 		confirm_close: #StepDefinition & {
 			action:      "confirm_close_gate"
-			description: "First stop: ask once whether they are done; later: honour it"
+			description: "Ask once whether they are done; a close that answers it, or any close past the backstop, ends it"
 			context: {
 				required: ["mcp_session_id"]
 				optional: [
-					"session_history", "close_confirmations",
-					"inference_session_id", "launch_command",
+					"close_questions", "close_question_pending",
+					"session_history", "inference_session_id", "launch_command",
 					"planned_action", "planned_action_arg",
 				]
 			}
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.should_notice == true", transition: "plan_interaction"},
+					{condition: "result.question_asked == true", transition: "plan_interaction"},
 					{condition: "true", transition: "close_session"},
 				]
 			}
-			publishes: ["close_confirmations"]
+			publishes: ["close_questions", "close_question_pending"]
 		}
 
 		// The PTY closes; the INFERENCE session does not. The questionnaire and

@@ -475,6 +475,10 @@ diagnose_issue: #FlowDefinition & {
 					// (bail_reason), the sweep books it as an attempt and
 					// re-diagnoses from the play-test (§11.3).
 					{condition: "result.conclusion_rejected == true", transition: "end_session_failure"},
+					// The conclusion carried no field at all (its inference
+					// failed, or the reply did not parse): not a diagnosis. The
+					// round ends failed with the reason (bail_reason).
+					{condition: "result.conclusion_empty == true", transition: "end_session_failure"},
 					// A refuted conclusion is re-asked THROUGH the budget gate: a
 					// re-ask is a lap, bounded by the one engine guard.
 					{condition: "result.conclusion_refuted == true", transition: "check_budget"},
@@ -493,8 +497,9 @@ diagnose_issue: #FlowDefinition & {
 				"target_file", "target_symbol", "change_spec",
 				"diagnosis_kind", "diagnosis_confidence", "root_cause",
 				// Structured module-fix declaration: the literal module-level
-				// line accompanying kind == "module_fix".
-				"module_statement",
+				// line accompanying kind == "module_fix", and what happens to
+				// it (add | remove | replace).
+				"module_statement", "module_operation",
 				// NOT declared: `expected_error`, the should-raise contract
 				// naming the exception a retest may accept as PASS. It is
 				// written straight onto the goal by conclude_diagnosis and
@@ -532,7 +537,9 @@ diagnose_issue: #FlowDefinition & {
 		// appended to related_symbols (change_spec generalized to the
 		// pattern) so the existing multi-symbol patch fixes the class in
 		// one cycle instead of one-per-run. Cheap no-op on local fixes;
-		// trace-grounded, not a gate.
+		// trace-grounded, not a gate. The model turn runs only when the
+		// structural pre-scan finds the pattern at a site outside the
+		// target; with no candidates the step records that and moves on.
 
 		systemic_scan: #StepDefinition & {
 			action:      "systemic_scan"
@@ -737,7 +744,7 @@ diagnose_issue: #FlowDefinition & {
 					"target_file", "target_symbol", "change_spec",
 					"diagnosis_kind", "diagnosis_confidence", "root_cause",
 					// Structured module-fix declaration
-					"module_statement",
+					"module_statement", "module_operation",
 					// Multi-symbol patching (505 round)
 					"related_symbols",
 					// Retest verdict (2026-08-06)
@@ -795,15 +802,20 @@ diagnose_issue: #FlowDefinition & {
 			publishes: ["directive_report"]
 		}
 
+		// `status` is what a parent that runs this flow as a sub-flow
+		// (file_ops' escalate_diagnose) reads as result.status; without it
+		// a tail-call step returns "tail_call" whichever way it ended.
 		done: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis complete — fix task created"
 			context: optional: ["directive_report"]
+			status: "diagnosed"
 			tail_call: input_map: last_status: "diagnosed"
 		}
 
 		failed: #StepDefinition & _templates.return_to_director & {
 			description: "Diagnosis failed"
 			context: optional: ["directive_report"]
+			status: "failed"
 			tail_call: input_map: last_status: "failed"
 		}
 	}

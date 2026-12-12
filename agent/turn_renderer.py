@@ -447,8 +447,10 @@ class TurnRenderer:
             fenced_example = f"```{language}\n{example_body.rstrip()}\n```"
             return (
                 f"Respond with a fenced code block containing the complete "
-                f"rewritten {kind}. No imports, no surrounding scaffolding, "
-                f"no `# === FILE: ===` marker — only the {kind} body:"
+                f"rewritten {kind}. No surrounding scaffolding, no "
+                f"`# === FILE: ===` marker — only the {kind} body, below any "
+                f"module-level import it needs that the file lacks (those "
+                f"lines go to the file's imports):"
                 f"\n\n{fenced_example}\n\n"
                 "> "
             )

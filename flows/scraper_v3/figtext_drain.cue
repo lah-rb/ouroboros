@@ -31,7 +31,7 @@ figtext_drain: #FlowDefinition & _drain_flow & {
 	lane: {
 		drain:    "figtext"
 		pool:     "vision"
-		balanced: true
+		balance: {order: 1, queues: ["figures"]}
 	}
 
 	_action:  "figtext_drain_batch"

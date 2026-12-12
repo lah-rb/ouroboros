@@ -6,11 +6,9 @@ first-pass cross-module import). The gate surfaces the import failure to the
 model for exactly one fix-or-defer pass, then accepts.
 """
 
-from agent.actions.reporting_actions import (
-    _maybe_complete_goal,
-    structural_block_reason,
-)
-from agent.persistence.models import DirectiveReport, GoalRecord
+from agent.actions.reporting_actions import _maybe_complete_goal
+from agent.check_policy import block_reason
+from agent.persistence.models import CheckFinding, DirectiveReport, GoalRecord
 
 
 def _goal(
@@ -25,36 +23,43 @@ def _goal(
     g.import_reviewed = reviewed
     g.reports.append(
         DirectiveReport(
-            flow=flow, status=status, summary="", checks_failed=checks_failed
+            flow=flow,
+            status=status,
+            summary="",
+            checks_failed=checks_failed,
+            check_findings=[
+                CheckFinding(kind=k, file=f)
+                for k, f in (n.split(": ", 1) for n in checks_failed)
+            ],
         )
     )
     return g
 
 
-# ── structural_block_reason ──────────────────────────────────────────
+# ── block_reason ──────────────────────────────────────────
 def test_syntax_always_blocks():
     g = _goal(["syntax: main.py"])
-    assert structural_block_reason(g, g.reports[-1].checks_failed) == "syntax"
+    assert block_reason(g, g.reports[-1].check_findings) == "syntax"
 
 
 def test_syntax_beats_import():
     g = _goal(["syntax: main.py", "import: main.py"])
-    assert structural_block_reason(g, g.reports[-1].checks_failed) == "syntax"
+    assert block_reason(g, g.reports[-1].check_findings) == "syntax"
 
 
 def test_import_blocks_until_reviewed():
     g = _goal(["import: main.py"], reviewed=False)
-    assert structural_block_reason(g, g.reports[-1].checks_failed) == "import"
+    assert block_reason(g, g.reports[-1].check_findings) == "import"
 
 
 def test_import_accepted_after_review():
     g = _goal(["import: main.py"], reviewed=True)
-    assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+    assert block_reason(g, g.reports[-1].check_findings) is None
 
 
 def test_clean_does_not_block():
     g = _goal([])
-    assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+    assert block_reason(g, g.reports[-1].check_findings) is None
 
 
 def test_lint_blocks_until_reviewed():
@@ -65,24 +70,24 @@ def test_lint_blocks_until_reviewed():
     into the functional phase).
     """
     g = _goal(["lint: main.py"])
-    assert structural_block_reason(g, g.reports[-1].checks_failed) == "lint"
+    assert block_reason(g, g.reports[-1].check_findings) == "lint"
 
 
 def test_lint_accepted_after_review():
     g = _goal(["lint: main.py"])
     g.lint_reviewed = True
-    assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+    assert block_reason(g, g.reports[-1].check_findings) is None
 
 
 def test_import_is_asked_before_lint():
     """Two different questions; import is the one that stops the program
     running, so it goes first. Each still costs one pass."""
     g = _goal(["import: main.py", "lint: main.py"])
-    assert structural_block_reason(g, g.reports[-1].checks_failed) == "import"
+    assert block_reason(g, g.reports[-1].check_findings) == "import"
     g.import_reviewed = True
-    assert structural_block_reason(g, g.reports[-1].checks_failed) == "lint"
+    assert block_reason(g, g.reports[-1].check_findings) == "lint"
     g.lint_reviewed = True
-    assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+    assert block_reason(g, g.reports[-1].check_findings) is None
 
 
 # ── _maybe_complete_goal end-to-end ──────────────────────────────────

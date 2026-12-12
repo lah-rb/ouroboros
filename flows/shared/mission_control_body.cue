@@ -336,6 +336,7 @@ _mission_control: {
 					change_spec:       {$ref: "context.dispatch_config.change_spec", default: ""}
 					diagnosis_kind:    {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
 					module_statement:  {$ref: "context.dispatch_config.module_statement", default: ""}
+					module_operation:  {$ref: "context.dispatch_config.module_operation", default: ""}
 					related_symbols:   {$ref: "context.dispatch_config.related_symbols", default: []}
 				}
 			}
@@ -581,6 +582,7 @@ _mission_control: {
 					// Structured module-fix declaration — the literal
 					// module-level line accompanying kind == "module_fix".
 					module_statement:         {$ref: "context.dispatch_config.module_statement", default: ""}
+					module_operation:         {$ref: "context.dispatch_config.module_operation", default: ""}
 					// Multi-symbol patching (505 round). List of
 					// co-dependent symbols in the same file that must
 					// change alongside target_symbol to keep the
@@ -841,6 +843,7 @@ _mission_control: {
 					change_spec:       {$ref: "context.dispatch_config.change_spec", default: ""}
 					diagnosis_kind:    {$ref: "context.dispatch_config.diagnosis_kind", default: ""}
 					module_statement:  {$ref: "context.dispatch_config.module_statement", default: ""}
+					module_operation:  {$ref: "context.dispatch_config.module_operation", default: ""}
 					related_symbols:   {$ref: "context.dispatch_config.related_symbols", default: []}
 				}
 			}

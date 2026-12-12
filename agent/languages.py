@@ -50,6 +50,9 @@ class LanguageSpec:
     #    per spec (a comment prefix, a placement rule). Intentionally unpopulated. ──
     comment_prefix: str | None = None
     module_fix_placement: str | None = None
+    # Characters a symbol name may hold besides an identifier's letters, digits
+    # and underscores (JavaScript's `$`): read by is_symbol_name.
+    name_extra_chars: str = ""
 
 
 # ── The catalog. Only languages with a grammar (and thus a frame label/fence)
@@ -96,6 +99,7 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
         frame_fence="javascript",
         comment_prefix="//",
         module_fix_placement="at the top of the file, after any existing imports",
+        name_extra_chars="$",
     ),
     LanguageSpec(
         name="typescript",
@@ -113,6 +117,7 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
         frame_fence="typescript",
         comment_prefix="//",
         module_fix_placement="at the top of the file, after any existing imports",
+        name_extra_chars="$",
     ),
     LanguageSpec(
         name="tsx",
@@ -128,6 +133,7 @@ LANGUAGES: tuple[LanguageSpec, ...] = (
         frame_fence="tsx",
         comment_prefix="//",
         module_fix_placement="at the top of the file, after any existing imports",
+        name_extra_chars="$",
     ),
     LanguageSpec(
         name="go",
@@ -373,6 +379,18 @@ def module_fix_placement_for_path(path: str) -> str | None:
     frame-edit directive for `module_fix`."""
     spec = spec_for_path(path)
     return spec.module_fix_placement if spec else None
+
+
+def is_symbol_name(path: str, name: str) -> bool:
+    """Is ``name`` a symbol name in ``path``'s language: an identifier, or
+    identifiers joined by dots (``Class.method``)? A typed test on the string,
+    each dotted part an identifier (``str.isidentifier``) once the characters
+    the language also allows in a name (``name_extra_chars``) stand in for an
+    underscore. A path with no language spec takes the plain rule. ``<module>``,
+    ``parser.py:module-level `import re``` and a sentence are not."""
+    spec = spec_for_path(path)
+    extra = {ord(c): "_" for c in (spec.name_extra_chars if spec else "")}
+    return all(part.translate(extra).isidentifier() for part in (name or "").split("."))
 
 
 def ext_of(path: str) -> str:

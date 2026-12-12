@@ -337,3 +337,58 @@ def test_smallest_period_wins_the_report():
     out = _run(hx, "python main.py")
     assert out.result.get("stuck_detected") is True
     assert "period-2" in out.observations
+
+
+# ── A bare Enter is input ────────────────────────────────────────────
+#
+# An empty line is input a program can wait for ("press Enter", an
+# empty-command check). Only a send with no text at all is empty.
+
+
+def _sent_texts(fx):
+    return [
+        c.args.get("text")
+        for c in fx.calls_to("mcp_call_tool")
+        if c.args.get("tool") == "send_input"
+    ]
+
+
+def _send(arg):
+    fx = MockEffects()
+    context = {
+        "mcp_connection_id": "c1",
+        "mcp_session_id": "s1",
+        "session_history": [],
+        "planned_action": "send_input",
+    }
+    if arg is not None:
+        context["planned_action_arg"] = arg
+    out = asyncio.run(
+        action_send_interaction(
+            StepInput(
+                context=context,
+                params={},
+                meta=FlowMeta(flow_name="run_session", step_id="execute_interaction"),
+                effects=fx,
+            )
+        )
+    )
+    return out, fx
+
+
+def test_a_newline_alone_is_sent_as_enter():
+    out, fx = _send("\n")
+    assert out.result["command_sent"] is True
+    assert _sent_texts(fx) == ["\n"]
+
+
+def test_an_empty_text_is_a_bare_enter():
+    out, fx = _send("")
+    assert out.result["command_sent"] is True
+    assert _sent_texts(fx) == ["\n"]
+
+
+def test_a_send_with_no_text_is_empty():
+    out, fx = _send(None)
+    assert out.result["command_sent"] is False
+    assert out.observations == "Empty input text"

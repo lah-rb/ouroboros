@@ -27,11 +27,14 @@ and its triaged-goal ledger prevents re-triage of the same goal id.
 
 from __future__ import annotations
 
-from agent.actions.reporting_actions import (
-    _maybe_complete_goal,
-    structural_block_reason,
+from agent.actions.reporting_actions import _maybe_complete_goal
+from agent.check_policy import block_reason
+from agent.persistence.models import (
+    CheckFinding,
+    DirectiveReport,
+    GoalRecord,
+    NoteRecord,
 )
-from agent.persistence.models import DirectiveReport, GoalRecord, NoteRecord
 
 
 def _goal(checks_failed, *, status="success", flow="file_ops", files=("engine.py",)):
@@ -49,6 +52,10 @@ def _goal(checks_failed, *, status="success", flow="file_ops", files=("engine.py
             status=status,
             summary="",
             checks_failed=list(checks_failed),
+            check_findings=[
+                CheckFinding(kind=k, file=f)
+                for k, f in (n.split(": ", 1) for n in checks_failed)
+            ],
             terminal_output="F821 Undefined name `random`\n --> engine.py:496:29",
         )
     )
@@ -64,22 +71,22 @@ class TestTheGate:
 
     def test_lint_blocks_once(self):
         g = _goal(["lint: engine.py"])
-        assert structural_block_reason(g, g.reports[-1].checks_failed) == "lint"
+        assert block_reason(g, g.reports[-1].check_findings) == "lint"
 
     def test_and_is_accepted_forever_after(self):
         """The whole safety argument. Whatever the answer was — fixed, refused,
         or never even attempted — the goal proceeds."""
         g = _goal(["lint: engine.py"])
         g.lint_reviewed = True
-        assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+        assert block_reason(g, g.reports[-1].check_findings) is None
 
     def test_syntax_still_outranks_it(self):
         g = _goal(["syntax: engine.py", "lint: engine.py"])
-        assert structural_block_reason(g, g.reports[-1].checks_failed) == "syntax"
+        assert block_reason(g, g.reports[-1].check_findings) == "syntax"
 
     def test_a_clean_run_still_does_not_block(self):
         g = _goal([])
-        assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+        assert block_reason(g, g.reports[-1].check_findings) is None
 
 
 class TestCompletion:
@@ -270,7 +277,6 @@ class TestTheSweepActuallyAsks:
         """
         import asyncio
 
-        from agent.actions.reporting_actions import structural_block_reason
         from agent.persistence.models import NoteRecord
 
         mission = self._mission(tmp_path, ["lint: engine.py"])
@@ -286,7 +292,7 @@ class TestTheSweepActuallyAsks:
         )
         asyncio.run(self._sweep(mission))
         assert g.lint_reviewed is True, "the per-file ask is the terminal bound"
-        assert structural_block_reason(g, g.reports[-1].checks_failed) is None
+        assert block_reason(g, g.reports[-1].check_findings) is None
 
     def test_serial_mode_asks_via_the_per_file_decision(self, tmp_path):
         """The burst is batch-only, so serial gets the fallback ask — framed as

@@ -1465,6 +1465,65 @@ def check_flow_set_phases(flows: dict) -> list[LintResult]:
     return results
 
 
+# A parent's resolver condition on its sub-flow's status.
+_STATUS_ROUTE = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
+
+
+def subflow_statuses(child: dict) -> set[str]:
+    """Every ``result.status`` a parent can see from ``child`` run as a
+    sub-flow (runtime._execute_sub_flow): a terminal's declared status, a
+    tail-call step's declared status or ``"tail_call"``, a terminal action's
+    ``params.return_status`` (the action's result status wins the merge), and
+    ``"failed"``, which the runtime returns when the child raises."""
+    found = {"failed"}
+    for step_def in child["steps"].values():
+        if step_def.get("terminal"):
+            found.add(step_def.get("status") or "completed")
+        elif step_def.get("tail_call"):
+            found.add(step_def.get("status") or "tail_call")
+        else:
+            continue
+        returned = (step_def.get("params") or {}).get("return_status")
+        if isinstance(returned, str):
+            found.add(returned)
+    return found
+
+
+def check_subflow_status_routes(flows: dict) -> list[LintResult]:
+    """Every status an ``action: "flow"`` step routes on is one its child can
+    return: a route on a status the child never ends with never fires, and
+    the step's catch-all takes the case instead (file_ops reported every
+    completed nested diagnosis as a failure that way)."""
+    results = []
+    for flow_name, flow_def in _iter_flows(flows):
+        for step_name, step_def in flow_def["steps"].items():
+            child = (
+                flows.get(step_def.get("flow"))
+                if step_def.get("action") == "flow"
+                else None
+            )
+            if not is_flow(child):
+                continue
+            returned = subflow_statuses(child)
+            for rule in (step_def.get("resolver") or {}).get("rules") or []:
+                for status in _STATUS_ROUTE.findall(rule.get("condition", "")):
+                    if status not in returned:
+                        results.append(
+                            LintResult(
+                                level="ERROR",
+                                flow=flow_name,
+                                step=step_name,
+                                check="subflow_status_route",
+                                message=(
+                                    f"routes on status '{status}', which sub-flow "
+                                    f"'{step_def['flow']}' never returns (it returns: "
+                                    f"{', '.join(sorted(returned))})"
+                                ),
+                            )
+                        )
+    return results
+
+
 # ── Shared helpers ───────────────────────────────────────────────────
 
 
@@ -1825,6 +1884,9 @@ def lint(
 
     # Strategy 11: controllers route only on phases their set declares
     results.extend(check_flow_set_phases(flows))
+
+    # Strategy 12: a sub-flow step routes only on statuses its child returns
+    results.extend(check_subflow_status_routes(flows))
 
     if not verbose:
         results = [r for r in results if r.level != "INFO"]

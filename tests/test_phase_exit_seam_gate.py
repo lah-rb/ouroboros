@@ -160,9 +160,11 @@ async def test_seam_gate_inert_below_two_files_says_so(tmp_path, caplog):
 
 @pytest.mark.asyncio
 async def test_seam_gate_fails_open_after_attempt_bound(tmp_path, caplog):
+    """The bound is per file: each dispatch books a note tagged seam_gate and
+    the file it dispatched."""
     _touch(tmp_path, ["combat.py", "engine.py"])
     notes = [
-        NoteRecord(content=f"seam gate attempt {i}", tags=["seam_gate"])
+        NoteRecord(content=f"seam gate attempt {i}", tags=["seam_gate", "engine.py"])
         for i in range(3)
     ]
     mission = _mission(tmp_path, notes=notes)
@@ -176,3 +178,133 @@ async def test_seam_gate_fails_open_after_attempt_bound(tmp_path, caplog):
     # ...but it must be LOUD: the phase is exiting with known-bad seams.
     assert "failing OPEN" in caplog.text
     assert "3/3" in caplog.text
+
+
+# ── Every failing file is dispatched ─────────────────────────────────
+#
+# GLM placement (tier_20261206-213314) cycle 14: the gate named combat.py AND
+# engine.py, dispatched only the alphabetically first, and once that fix
+# completed the structural phase exited without re-gating; cycles 15-21
+# rediscovered engine.py's defect by play-test.
+
+COMBAT3_SRC = """\
+class CombatEngine:
+    def run(self):
+        return 1
+"""
+WORLD_SRC = """\
+from combat import CombatEngine
+
+
+def look():
+    return CombatEngine().on_look()
+
+
+def main():
+    c = CombatEngine()
+    return c.on_look()
+
+
+main()
+"""
+WORLD_FIXED_SRC = WORLD_SRC.replace("on_look", "run")
+ENGINE3_SRC = WORLD_SRC.replace("on_look", "show_room")
+
+
+def _three_file_mission(tmp_path: Path, notes=None) -> MissionState:
+    files = ["combat.py", "world.py", "engine.py"]
+    _touch(tmp_path, files)
+    return MissionState(
+        objective="t",
+        status="active",
+        config=MissionConfig(working_directory=str(tmp_path), structural_mode="serial"),
+        architecture=ArchitectureState(
+            run_command="python world.py",
+            creation_order=files,
+            modules=[ModuleSpec(file=f, responsibility=f) for f in files],
+        ),
+        goals=[
+            GoalRecord(
+                description=f,
+                type="structural",
+                associated_files=[f],
+                status="complete",
+            )
+            for f in files
+        ],
+        notes=notes or [],
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_gate_dispatches_every_failing_file_in_creation_order(tmp_path):
+    mission = _three_file_mission(tmp_path)
+    files = {"combat.py": COMBAT3_SRC, "world.py": WORLD_SRC, "engine.py": ENGINE3_SRC}
+    out = await action_structural_sweep_next(_si(mission, files))
+    dc = out.context_updates["dispatch_config"]
+    # Creation order (combat, world, engine), not alphabetical (engine first).
+    assert dc["target_file_path"] == "world.py"
+    assert "on_look" in dc["error_output"] and "show_room" not in dc["error_output"]
+    goals = {g.associated_files[0]: g for g in mission.goals}
+    # The dispatched file's goal stays complete; the next one's is reopened,
+    # so the structural phase (and this gate) runs again for it.
+    assert goals["world.py"].status == "complete"
+    assert goals["engine.py"].status == "incomplete"
+    assert goals["engine.py"].regression_reopened is True
+
+    # world.py's fix landed; the next sweep sends engine.py.
+    files["world.py"] = WORLD_FIXED_SRC
+    out = await action_structural_sweep_next(_si(mission, files))
+    dc = out.context_updates["dispatch_config"]
+    assert dc["target_file_path"] == "engine.py"
+    assert "show_room" in dc["error_output"]
+
+
+@pytest.mark.asyncio
+async def test_a_file_at_its_bound_does_not_stop_the_others(tmp_path):
+    notes = [
+        NoteRecord(content=f"seam gate attempt {i}", tags=["seam_gate", "world.py"])
+        for i in range(3)
+    ]
+    mission = _three_file_mission(tmp_path, notes=notes)
+    out = await action_structural_sweep_next(
+        _si(
+            mission,
+            {"combat.py": COMBAT3_SRC, "world.py": WORLD_SRC, "engine.py": ENGINE3_SRC},
+        )
+    )
+    assert out.context_updates["dispatch_config"]["target_file_path"] == "engine.py"
+
+
+@pytest.mark.asyncio
+async def test_the_directive_states_the_mismatch_and_leaves_the_side_open(tmp_path):
+    """MiMo arm 1: `self.nnpcs` was a typo for `npcs`. The directive used to
+    say the call sites were correct, and the fix added an alias attribute."""
+    game = (
+        "class Game:\n"
+        "    def __init__(self):\n"
+        "        self.npcs = {}\n\n"
+        "    def talk(self):\n"
+        "        return self.nnpcs\n"
+    )
+    main = (
+        "from game import Game\n\n\ndef run():\n    return Game().talk()\n\n\nrun()\n"
+    )
+    _touch(tmp_path, ["game.py", "main.py"])
+    mission = _mission(tmp_path)
+    mission.goals = [
+        GoalRecord(
+            description=f, type="structural", associated_files=[f], status="complete"
+        )
+        for f in ("game.py", "main.py")
+    ]
+    mission.architecture.creation_order = ["game.py", "main.py"]
+    out = await action_structural_sweep_next(
+        _si(mission, {"game.py": game, "main.py": main})
+    )
+    dc = out.context_updates["dispatch_config"]
+    assert dc["target_file_path"] == "game.py"
+    directive = dc["flow_directive"]
+    assert "nnpcs" in directive and "npcs" in directive
+    assert "Decide which side is wrong" in directive
+    assert "do not edit" not in directive and "correct" not in directive

@@ -772,6 +772,7 @@
             "no_answer": "close_session",
             "options": {
               "send_input": "execute_interaction",
+              "relaunch": "execute_interaction",
               "close": "confirm_close"
             }
           },
@@ -791,9 +792,13 @@
                   "description": "What you want to type"
                 }
               },
+              "relaunch": {
+                "key": "relaunch",
+                "description": "After the program has closed: start it again, the same way it was started for you (no argument needed). Not available while it is still running."
+              },
               "close": {
                 "key": "close",
-                "description": "Stop using it \u2014 when you have formed a real impression of what it is like to use, or when it has stopped being usable.",
+                "description": "Stop using it \u2014 when you have formed a real impression of what it is like to use, or when it has stopped being usable. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it.",
                 "arg": {
                   "name": "reason",
                   "description": "Why you are stopping"
@@ -843,7 +848,7 @@
             "planned_action",
             "planned_action_arg",
             "launch_command",
-            "close_confirmations"
+            "close_question_pending"
           ]
         },
         "params": {},
@@ -868,6 +873,10 @@
               "transition": "plan_interaction"
             },
             {
+              "condition": "result.refused == true",
+              "transition": "plan_interaction"
+            },
+            {
               "condition": "true",
               "transition": "close_failure"
             }
@@ -877,20 +886,21 @@
           "mcp_session_id",
           "session_history",
           "launch_command",
-          "close_confirmations"
+          "close_question_pending"
         ],
         "terminal": false
       },
       "confirm_close": {
         "action": "confirm_close_gate",
-        "description": "First stop: ask once whether they are done; later: honour it",
+        "description": "Ask once whether they are done; a close that answers it, or any close past the backstop, ends it",
         "context": {
           "required": [
             "mcp_session_id"
           ],
           "optional": [
+            "close_questions",
+            "close_question_pending",
             "session_history",
-            "close_confirmations",
             "inference_session_id",
             "launch_command",
             "planned_action",
@@ -903,7 +913,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.should_notice == true",
+              "condition": "result.question_asked == true",
               "transition": "plan_interaction"
             },
             {
@@ -913,7 +923,8 @@
           ]
         },
         "publishes": [
-          "close_confirmations"
+          "close_questions",
+          "close_question_pending"
         ],
         "terminal": false
       },
@@ -2586,7 +2597,7 @@
       },
       "plan_interaction": {
         "action": "inference",
-        "description": "Model decides what to do next \u2014 shell command, send input, or close",
+        "description": "Model decides what to do next \u2014 shell command, send input, relaunch, or close",
         "context": {
           "required": [
             "mcp_session_id",
@@ -2629,6 +2640,7 @@
             "options": {
               "shell_command": "execute_interaction",
               "send_input": "execute_interaction",
+              "relaunch": "execute_interaction",
               "close": "confirm_close"
             }
           },
@@ -2650,15 +2662,19 @@
               },
               "send_input": {
                 "key": "send_input",
-                "description": "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end.",
+                "description": "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end; \\n alone presses Enter on an empty line.",
                 "arg": {
                   "name": "text",
                   "description": "The text to send to the running program"
                 }
               },
+              "relaunch": {
+                "key": "relaunch",
+                "description": "After the program has EXITED: start it again with the command that launched it in this session (no argument needed). Refused while the program is still running."
+              },
               "close": {
                 "key": "close",
-                "description": "End the session \u2014 ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close.",
+                "description": "End the session \u2014 ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it.",
                 "arg": {
                   "name": "reason",
                   "description": "Brief explanation of why closing"
@@ -2708,7 +2724,7 @@
             "planned_action",
             "planned_action_arg",
             "launch_command",
-            "close_confirmations"
+            "close_question_pending"
           ]
         },
         "params": {},
@@ -2733,6 +2749,10 @@
               "transition": "plan_interaction"
             },
             {
+              "condition": "result.refused == true",
+              "transition": "plan_interaction"
+            },
+            {
               "condition": "true",
               "transition": "close_failure"
             }
@@ -2742,20 +2762,21 @@
           "mcp_session_id",
           "session_history",
           "launch_command",
-          "close_confirmations"
+          "close_question_pending"
         ],
         "terminal": false
       },
       "confirm_close": {
         "action": "confirm_close_gate",
-        "description": "First close: inject the brief-check notice and return to the plan menu; later closes: honour",
+        "description": "Ask once whether to end the session; a close that answers it, or any close past the backstop, ends it",
         "context": {
           "required": [
             "mcp_session_id"
           ],
           "optional": [
+            "close_questions",
+            "close_question_pending",
             "session_history",
-            "close_confirmations",
             "inference_session_id",
             "launch_command",
             "planned_action",
@@ -2768,7 +2789,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.should_notice == true",
+              "condition": "result.question_asked == true",
               "transition": "plan_interaction"
             },
             {
@@ -2778,7 +2799,8 @@
           ]
         },
         "publishes": [
-          "close_confirmations"
+          "close_questions",
+          "close_question_pending"
         ],
         "terminal": false
       },
@@ -3475,6 +3497,228 @@
     "quality": 50,
     "polish": 60
   },
+  "check_policy": {
+    "rules": [
+      {
+        "kind": "syntax",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "import",
+        "blocks": true,
+        "passes": 1,
+        "shown": "output",
+        "codes": {}
+      },
+      {
+        "kind": "lint",
+        "blocks": true,
+        "passes": 1,
+        "shown": "findings",
+        "codes": {
+          "E402": {
+            "blocks": false,
+            "passes": 0
+          },
+          "E741": {
+            "blocks": false,
+            "passes": 0
+          },
+          "E742": {
+            "blocks": false,
+            "passes": 0
+          },
+          "E743": {
+            "blocks": false,
+            "passes": 0
+          },
+          "F401": {
+            "blocks": false,
+            "passes": 0
+          },
+          "E711": {
+            "blocks": true,
+            "passes": 1
+          },
+          "E712": {
+            "blocks": true,
+            "passes": 1
+          },
+          "E721": {
+            "blocks": true,
+            "passes": 1
+          },
+          "E722": {
+            "blocks": true,
+            "passes": 1
+          },
+          "E731": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F402": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F403": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F405": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F601": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F602": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F631": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F634": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F722": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F822": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F841": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F842": {
+            "blocks": true,
+            "passes": 1
+          },
+          "F501": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F502": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F503": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F505": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F506": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F507": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F509": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F521": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F524": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F525": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F633": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F823": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F821": {
+            "blocks": true,
+            "passes": "until_fixed"
+          },
+          "F811": {
+            "blocks": true,
+            "passes": "until_fixed"
+          }
+        }
+      },
+      {
+        "kind": "smoke",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "graph_placement",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "data_boundary",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "transfer_shape",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "field_vocabulary",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "typecheck",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "doctest",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      },
+      {
+        "kind": "cross_file",
+        "blocks": true,
+        "shown": "output",
+        "codes": {},
+        "passes": "until_fixed"
+      }
+    ]
+  },
   "retired_flow_sets": {
     "scraper": {
       "on": "2026-12-11",
@@ -3776,6 +4020,11 @@
         "type": "string",
         "from": "context.edit_summary",
         "optional": true
+      },
+      "needed_imports": {
+        "type": "list",
+        "from": "context.needed_imports",
+        "optional": true
       }
     },
     "projections": {},
@@ -3945,7 +4194,8 @@
         },
         "publishes": [
           "files_changed",
-          "edit_summary"
+          "edit_summary",
+          "needed_imports"
         ],
         "terminal": false
       },
@@ -6585,6 +6835,10 @@
               "transition": "end_session_failure"
             },
             {
+              "condition": "result.conclusion_empty == true",
+              "transition": "end_session_failure"
+            },
+            {
               "condition": "result.conclusion_refuted == true",
               "transition": "check_budget"
             },
@@ -6611,6 +6865,7 @@
           "diagnosis_confidence",
           "root_cause",
           "module_statement",
+          "module_operation",
           "related_symbols",
           "test_guidance",
           "conclusion_refuted",
@@ -6915,6 +7170,7 @@
             "diagnosis_confidence",
             "root_cause",
             "module_statement",
+            "module_operation",
             "related_symbols",
             "test_guidance"
           ]
@@ -7039,6 +7295,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "diagnosed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -7066,6 +7323,7 @@
         "config": {},
         "publishes": [],
         "terminal": false,
+        "status": "failed",
         "tail_call": {
           "flow": "mission_control",
           "input_map": {
@@ -7086,7 +7344,7 @@
   "file_ops": {
     "flow": "file_ops",
     "version": 3,
-    "description": "File operations lifecycle. Routes to create/patch/rewrite,\nvalidates output, self-corrects on failure, reports to\nmission_control via structured returns.",
+    "description": "File operations lifecycle. Routes to create/patch/rewrite,\nvalidates output, diagnoses a failed check, reports to\nmission_control via structured returns.",
     "role": "edit",
     "max_steps": 200,
     "context_tier": "flow_directive",
@@ -7157,6 +7415,7 @@
         "change_spec",
         "diagnosis_kind",
         "module_statement",
+        "module_operation",
         "related_symbols"
       ]
     },
@@ -7308,6 +7567,10 @@
             "$ref": "input.module_statement",
             "default": ""
           },
+          "module_operation": {
+            "$ref": "input.module_operation",
+            "default": ""
+          },
           "target_symbol": {
             "$ref": "input.target_symbol",
             "default": ""
@@ -7317,6 +7580,10 @@
         "resolver": {
           "type": "rule",
           "rules": [
+            {
+              "condition": "result.is_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true",
+              "transition": "run_rewrite"
+            },
             {
               "condition": "result.is_module_fix == true",
               "transition": "run_module_frame_edit"
@@ -7366,7 +7633,8 @@
         },
         "publishes": [
           "files_changed",
-          "edit_summary"
+          "edit_summary",
+          "module_frame_edited"
         ],
         "terminal": false,
         "flow": "patch_module",
@@ -7382,6 +7650,10 @@
           },
           "module_directive": {
             "$ref": "context.module_directive",
+            "default": ""
+          },
+          "module_statement": {
+            "$ref": "context.module_statement",
             "default": ""
           },
           "change_spec": {
@@ -7429,7 +7701,8 @@
             "target_file"
           ],
           "optional": [
-            "target_symbol"
+            "target_symbol",
+            "module_frame_edited"
           ]
         },
         "params": {
@@ -7442,6 +7715,22 @@
         "resolver": {
           "type": "rule",
           "rules": [
+            {
+              "condition": "context.module_frame_edited == true and result.target_is_plain_symbol != true",
+              "transition": "lookup_env"
+            },
+            {
+              "condition": "result.target_symbol_named == true and result.target_symbol_is_identifier == false and result.symbols_extracted > 0",
+              "transition": "run_localize"
+            },
+            {
+              "condition": "result.target_symbol_named == true and result.target_symbol_redefined == true and result.symbols_extracted > 0",
+              "transition": "run_rewrite"
+            },
+            {
+              "condition": "result.target_symbol_named == true and result.target_name_bound == true and result.symbols_extracted > 0",
+              "transition": "run_localize"
+            },
             {
               "condition": "result.target_symbol_named == true and result.target_symbol_in_ast == false and result.symbols_extracted > 0",
               "transition": "run_add_symbol"
@@ -7476,7 +7765,9 @@
           "required": [
             "symbol_table"
           ],
-          "optional": []
+          "optional": [
+            "target_file"
+          ]
         },
         "params": {
           "target_file_path": {
@@ -7489,6 +7780,14 @@
           "flow_directive": {
             "$ref": "input.flow_directive",
             "default": ""
+          },
+          "named_target": {
+            "$ref": "input.target_symbol",
+            "default": ""
+          },
+          "change_spec": {
+            "$ref": "input.change_spec",
+            "default": ""
           }
         },
         "config": {},
@@ -7498,6 +7797,10 @@
             {
               "condition": "result.localized_symbol_in_ast == true",
               "transition": "run_patch"
+            },
+            {
+              "condition": "result.localized_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true",
+              "transition": "run_rewrite"
             },
             {
               "condition": "result.localized_module_fix == true",
@@ -7531,15 +7834,7 @@
           "rules": [
             {
               "condition": "result.status == 'success'",
-              "transition": "lookup_env"
-            },
-            {
-              "condition": "result.status == 'full_rewrite_requested'",
-              "transition": "run_rewrite"
-            },
-            {
-              "condition": "result.status == 'unchanged'",
-              "transition": "compile_report_bail"
+              "transition": "next_import_fix"
             },
             {
               "condition": "result.status == 'bail'",
@@ -7554,7 +7849,8 @@
         "publishes": [
           "files_changed",
           "edit_summary",
-          "bail_reason"
+          "bail_reason",
+          "needed_imports"
         ],
         "terminal": false,
         "flow": "patch",
@@ -7628,7 +7924,7 @@
           "rules": [
             {
               "condition": "result.status == 'success'",
-              "transition": "lookup_env"
+              "transition": "next_import_fix"
             },
             {
               "condition": "true",
@@ -7638,7 +7934,8 @@
         },
         "publishes": [
           "files_changed",
-          "edit_summary"
+          "edit_summary",
+          "needed_imports"
         ],
         "terminal": false,
         "flow": "add_symbol",
@@ -7680,6 +7977,93 @@
               },
               ""
             ]
+          }
+        }
+      },
+      "next_import_fix": {
+        "action": "next_import_fix",
+        "description": "Take the next file whose symbol edit asked for an import",
+        "context": {
+          "required": [],
+          "optional": [
+            "needed_imports"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.has_import_fix == true",
+              "transition": "run_import_frame_edit"
+            },
+            {
+              "condition": "true",
+              "transition": "lookup_env"
+            }
+          ]
+        },
+        "publishes": [
+          "needed_imports",
+          "import_fix_file",
+          "import_fix_content",
+          "module_statement",
+          "module_directive"
+        ],
+        "terminal": false
+      },
+      "run_import_frame_edit": {
+        "action": "flow",
+        "description": "Add the import a symbol edit asked for (module-frame edit)",
+        "context": {
+          "required": [],
+          "optional": [
+            "import_fix_file",
+            "import_fix_content",
+            "module_directive",
+            "module_statement"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.status == 'success'",
+              "transition": "next_import_fix"
+            },
+            {
+              "condition": "true",
+              "transition": "compile_report_failure"
+            }
+          ]
+        },
+        "publishes": [],
+        "terminal": false,
+        "flow": "patch_module",
+        "input_map": {
+          "target_file_path": {
+            "$ref": "context.import_fix_file"
+          },
+          "file_content": {
+            "$ref": "context.import_fix_content"
+          },
+          "flow_directive": {
+            "$ref": "input.flow_directive"
+          },
+          "module_directive": {
+            "$ref": "context.module_directive",
+            "default": ""
+          },
+          "module_statement": {
+            "$ref": "context.module_statement",
+            "default": ""
+          },
+          "change_spec": {
+            "$ref": "input.change_spec",
+            "default": ""
           }
         }
       },
@@ -7794,6 +8178,19 @@
               },
               ""
             ]
+          },
+          "change_spec": {
+            "$ref": "context.localized_change_spec",
+            "fallback": [
+              {
+                "$ref": "input.change_spec"
+              },
+              ""
+            ]
+          },
+          "module_directive": {
+            "$ref": "context.module_directive",
+            "default": ""
           }
         }
       },
@@ -7858,7 +8255,7 @@
             },
             {
               "condition": "result.syntax_failed == true",
-              "transition": "check_retry"
+              "transition": "check_diagnose_budget"
             },
             {
               "condition": "true",
@@ -7928,8 +8325,8 @@
             "$ref": "context.files_changed",
             "default": []
           },
-          "target_symbol": {
-            "$ref": "input.target_symbol",
+          "goal_id": {
+            "$ref": "input.goal_id",
             "default": ""
           }
         },
@@ -7942,24 +8339,16 @@
               "transition": "compile_report_success"
             },
             {
-              "condition": "result.syntax_failed == true and result.oversized_symbol_fix == true",
-              "transition": "check_diagnose_budget"
-            },
-            {
               "condition": "result.syntax_failed == true",
-              "transition": "check_retry"
-            },
-            {
-              "condition": "result.smoke_failed == true and result.oversized_symbol_fix == true",
               "transition": "check_diagnose_budget"
             },
             {
               "condition": "result.smoke_failed == true",
-              "transition": "check_retry"
+              "transition": "check_diagnose_budget"
             },
             {
               "condition": "result.block_reason != '' and result.block_reason != 'syntax'",
-              "transition": "check_retry"
+              "transition": "check_diagnose_budget"
             },
             {
               "condition": "result.has_issues == true",
@@ -7972,69 +8361,6 @@
           "validation_output"
         ],
         "terminal": false
-      },
-      "check_retry": {
-        "action": "noop",
-        "description": "Check if retries remain (max 2 attempts)",
-        "context": {
-          "required": [],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "meta.attempt <= 2",
-              "transition": "self_correct"
-            },
-            {
-              "condition": "true",
-              "transition": "check_diagnose_budget"
-            }
-          ]
-        },
-        "publishes": [],
-        "terminal": false
-      },
-      "self_correct": {
-        "action": "flow",
-        "description": "Validation failed \u2014 escalate (bounded read/run/propose recovery)",
-        "context": {
-          "required": [
-            "validation_output"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.status == 'resolved'",
-              "transition": "lookup_env"
-            },
-            {
-              "condition": "true",
-              "transition": "check_diagnose_budget"
-            }
-          ]
-        },
-        "publishes": [],
-        "terminal": false,
-        "flow": "escalate",
-        "input_map": {
-          "target_file_path": {
-            "$ref": "input.target_file_path"
-          },
-          "failure_evidence": {
-            "$ref": "context.validation_output"
-          },
-          "expected_outcome": "The deterministic validation checks pass for the changed file(s).",
-          "invoking_flow": "file_ops"
-        }
       },
       "check_diagnose_budget": {
         "action": "noop",
@@ -8063,7 +8389,7 @@
       },
       "escalate_diagnose": {
         "action": "flow",
-        "description": "Self-correction failed \u2014 deep diagnosis",
+        "description": "A check failed after the edit \u2014 deep diagnosis",
         "context": {
           "required": [],
           "optional": [
@@ -8077,7 +8403,7 @@
           "type": "rule",
           "rules": [
             {
-              "condition": "result.status == 'success'",
+              "condition": "result.status == 'diagnosed'",
               "transition": "report_diagnosed"
             },
             {
@@ -8086,7 +8412,9 @@
             }
           ]
         },
-        "publishes": [],
+        "publishes": [
+          "directive_report"
+        ],
         "terminal": false,
         "flow": "diagnose_issue",
         "input_map": {
@@ -8099,11 +8427,11 @@
           "target_file_path": {
             "$ref": "input.target_file_path"
           },
-          "flow_directive": "Diagnose why validation keeps failing after self-correction",
+          "flow_directive": "Diagnose why the validation checks fail after this edit",
           "working_directory": {
             "$ref": "input.working_directory"
           },
-          "error_description": "Self-correction retries exhausted \u2014 validation still failing",
+          "error_description": "The validation checks failed after the edit",
           "error_output": {
             "$ref": "context.validation_output",
             "default": ""
@@ -8174,6 +8502,10 @@
             "$ref": "input.module_statement",
             "default": ""
           },
+          "module_operation": {
+            "$ref": "input.module_operation",
+            "default": ""
+          },
           "related_symbols": {
             "$ref": "input.related_symbols",
             "default": []
@@ -8229,6 +8561,10 @@
           },
           "module_statement": {
             "$ref": "input.module_statement",
+            "default": ""
+          },
+          "module_operation": {
+            "$ref": "input.module_operation",
             "default": ""
           },
           "related_symbols": {
@@ -8310,10 +8646,12 @@
       },
       "report_diagnosed": {
         "action": "noop",
-        "description": "Diagnosis complete \u2014 fix task created",
+        "description": "Diagnosis complete \u2014 its report goes to the goal",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "directive_report"
+          ]
         },
         "params": {},
         "config": {},
@@ -10697,6 +11035,10 @@
               "$ref": "context.dispatch_config.module_statement",
               "default": ""
             },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
+              "default": ""
+            },
             "related_symbols": {
               "$ref": "context.dispatch_config.related_symbols",
               "default": []
@@ -11095,6 +11437,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -11517,6 +11863,10 @@
               "$ref": "context.dispatch_config.module_statement",
               "default": ""
             },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
+              "default": ""
+            },
             "related_symbols": {
               "$ref": "context.dispatch_config.related_symbols",
               "default": []
@@ -11602,6 +11952,11 @@
       "bail_reason": {
         "type": "string",
         "from": "context.bail_reason",
+        "optional": true
+      },
+      "needed_imports": {
+        "type": "list",
+        "from": "context.needed_imports",
         "optional": true
       }
     },
@@ -11772,7 +12127,8 @@
             "call_graph_block",
             "already_rewritten",
             "already_rewritten_block",
-            "dropped_rewrites"
+            "dropped_rewrites",
+            "needed_imports"
           ]
         },
         "params": {},
@@ -11860,7 +12216,8 @@
           "rewrite_queue",
           "file_content_updated",
           "already_rewritten",
-          "dropped_rewrites"
+          "dropped_rewrites",
+          "needed_imports"
         ],
         "terminal": false
       },
@@ -12148,6 +12505,11 @@
         "type": "string",
         "from": "context.edit_summary",
         "optional": true
+      },
+      "module_frame_edited": {
+        "type": "bool",
+        "from": "context.module_frame_edited",
+        "optional": true
       }
     },
     "projections": {},
@@ -12159,6 +12521,7 @@
       ],
       "optional": [
         "module_directive",
+        "module_statement",
         "change_spec",
         "root_cause"
       ]
@@ -12242,7 +12605,8 @@
             "target_file_path",
             "model_frame",
             "preserved_bodies",
-            "frame_text"
+            "frame_text",
+            "module_statement"
           ]
         },
         "params": {},
@@ -12266,7 +12630,8 @@
         },
         "publishes": [
           "files_changed",
-          "edit_summary"
+          "edit_summary",
+          "module_frame_edited"
         ],
         "terminal": false
       },
@@ -15515,7 +15880,9 @@
       "optional": [
         "working_directory",
         "file_context",
-        "validation_errors"
+        "validation_errors",
+        "change_spec",
+        "module_directive"
       ]
     },
     "defaults": {
@@ -15760,7 +16127,8 @@
             "working_directory",
             "drilldown_bodies",
             "drilldown_picks",
-            "drilldown_corrections"
+            "drilldown_corrections",
+            "drilldown_feedback"
           ]
         },
         "params": {},
@@ -15768,6 +16136,10 @@
         "resolver": {
           "type": "rule",
           "rules": [
+            {
+              "condition": "result.refused_again == true",
+              "transition": "generate_rewrite"
+            },
             {
               "condition": "true",
               "transition": "offer_context_menu"
@@ -15809,6 +16181,22 @@
             {
               "type": "problem",
               "template": "rewrite/task_with_validation_errors",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "input.change_spec"
+              },
+              "title": "What must change",
+              "required": false
+            },
+            {
+              "type": "evidence",
+              "ref": {
+                "$ref": "input.module_directive"
+              },
+              "title": "Module-level line",
               "required": false
             },
             {
@@ -19052,6 +19440,10 @@
               "$ref": "context.dispatch_config.module_statement",
               "default": ""
             },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
+              "default": ""
+            },
             "related_symbols": {
               "$ref": "context.dispatch_config.related_symbols",
               "default": []
@@ -19450,6 +19842,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -19870,6 +20266,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -20469,6 +20869,10 @@
               "$ref": "context.dispatch_config.module_statement",
               "default": ""
             },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
+              "default": ""
+            },
             "related_symbols": {
               "$ref": "context.dispatch_config.related_symbols",
               "default": []
@@ -20867,6 +21271,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -21287,6 +21695,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -21886,6 +22298,10 @@
               "$ref": "context.dispatch_config.module_statement",
               "default": ""
             },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
+              "default": ""
+            },
             "related_symbols": {
               "$ref": "context.dispatch_config.related_symbols",
               "default": []
@@ -22284,6 +22700,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -22704,6 +23124,10 @@
             },
             "module_statement": {
               "$ref": "context.dispatch_config.module_statement",
+              "default": ""
+            },
+            "module_operation": {
+              "$ref": "context.dispatch_config.module_operation",
               "default": ""
             },
             "related_symbols": {
@@ -26127,6 +26551,13 @@
       "seats": 1,
       "dynamic_kv": true,
       "intake": false,
+      "balance": {
+        "queues": [
+          "reviews",
+          "packs"
+        ],
+        "order": 4
+      },
       "balanced": true
     },
     "context_tier": "session_task",
@@ -26658,6 +27089,12 @@
       "seats": 0,
       "dynamic_kv": false,
       "intake": false,
+      "balance": {
+        "queues": [
+          "figures"
+        ],
+        "order": 1
+      },
       "balanced": true
     },
     "context_tier": "session_task",
@@ -26815,6 +27252,12 @@
       "seats": 0,
       "dynamic_kv": false,
       "intake": false,
+      "balance": {
+        "queues": [
+          "ocr"
+        ],
+        "order": 6
+      },
       "balanced": true
     },
     "context_tier": "session_task",
@@ -27246,6 +27689,13 @@
       "seats": 1,
       "dynamic_kv": true,
       "intake": false,
+      "balance": {
+        "queues": [
+          "packs",
+          "repairs"
+        ],
+        "order": 5
+      },
       "balanced": true
     },
     "context_tier": "session_task",
@@ -27975,6 +28425,12 @@
       "seats": 0,
       "dynamic_kv": false,
       "intake": false,
+      "balance": {
+        "queues": [
+          "tables"
+        ],
+        "order": 2
+      },
       "balanced": true
     },
     "context_tier": "session_task",
@@ -28056,6 +28512,12 @@
       "seats": 1,
       "dynamic_kv": false,
       "intake": false,
+      "balance": {
+        "queues": [
+          "translate"
+        ],
+        "order": 3
+      },
       "balanced": true
     },
     "context_tier": "session_task",

@@ -315,3 +315,327 @@ def test_check_shell_shebang_not_treated_as_guidance():
     )
     assert out.result["is_module_fix"] is True
     assert out.context_updates["module_statement"] == "#!/usr/bin/env bash"
+
+
+# ── An import that is present but in the wrong place ─────────────────
+#
+# check_module_fix declined any module_fix whose line was present anywhere,
+# so an `import re` below a class (ruff E402) could never reach the one editor
+# that can move a module-level line (GLM rerun, tier_20261207-104917, c3-c12).
+# Decline now means "bound once, in the import block".
+
+PARSER = '''"""Parse commands."""
+import json
+
+
+class Parser:
+    def parse(self, text):
+        return re.split(r"\\s+", text)
+
+
+import re
+'''
+
+PARSER_FIXED = '''"""Parse commands."""
+import json
+import re
+
+
+class Parser:
+    def parse(self, text):
+        return re.split(r"\\s+", text)
+'''
+
+
+def test_import_placement_reads_the_import_block():
+    from agent.actions.frame_actions import ImportPlacement, import_placement
+
+    assert import_placement("p.py", PARSER, "import re") is ImportPlacement.MISPLACED
+    assert import_placement("p.py", PARSER_FIXED, "import re") is (
+        ImportPlacement.PLACED
+    )
+    assert import_placement("p.py", PARSER_FIXED + "import re\n", "import re") is (
+        ImportPlacement.DUPLICATED
+    )
+    assert import_placement("p.py", PARSER, "import os") is ImportPlacement.MISSING
+    # The docstring, `from __future__`, dunders and a TYPE_CHECKING block are
+    # all part of the block; the first other statement ends it.
+    head = (
+        '"""Doc."""\nfrom __future__ import annotations\n__all__ = ["X"]\n'
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import os\n"
+    )
+    assert import_placement("p.py", head + "import re\nX = 1\n", "import re") is (
+        ImportPlacement.PLACED
+    )
+    assert import_placement("p.py", head + "X = 1\nimport re\n", "import re") is (
+        ImportPlacement.MISPLACED
+    )
+    # Not an answer: another language, a statement that is not an import.
+    assert import_placement("p.go", PARSER, "import re") is None
+    assert import_placement("p.py", PARSER, "X = 1") is None
+
+
+def test_check_an_import_below_a_class_is_routed_to_be_moved():
+    out = _check(kind="module_fix", module_statement="import re", file_content=PARSER)
+    assert out.result["is_module_fix"] is True
+    directive = out.context_updates["module_directive"]
+    assert "Move it" in directive and "hold it once" in directive
+
+
+def test_check_an_import_bound_twice_is_routed_to_keep_one():
+    out = _check(
+        kind="module_fix",
+        module_statement="import re",
+        file_content=PARSER_FIXED + "\nimport re\n",
+    )
+    assert out.result["is_module_fix"] is True
+    assert "Keep one copy" in out.context_updates["module_directive"]
+
+
+def test_check_an_import_already_in_the_block_is_declined():
+    out = _check(
+        kind="module_fix", module_statement="import re", file_content=PARSER_FIXED
+    )
+    assert out.result["is_module_fix"] is False
+    assert "already present in the import block" in out.observations
+
+
+def _run_patch_module(content, model_frame):
+    """The real patch_module flow over one file, the model's frame scripted."""
+    from agent.actions.registry import build_action_registry
+    from agent.effects.mock import MockEffects
+    from agent.runtime import execute_flow
+    from tests.conftest import load_compiled_flow
+
+    flow = load_compiled_flow("patch_module")
+    check = _check(
+        kind="module_fix", module_statement="import re", file_content=content
+    )
+    fx = MockEffects(
+        files={"parser.py": content},
+        inference_responses=[f"```python\n{model_frame}```"],
+    )
+    result = asyncio.run(
+        execute_flow(
+            flow_def=flow,
+            inputs={
+                "target_file_path": "parser.py",
+                "file_content": content,
+                "flow_directive": "fix lint",
+                "module_directive": check.context_updates["module_directive"],
+                "module_statement": check.context_updates["module_statement"],
+            },
+            action_registry=build_action_registry(),
+            effects=fx,
+            flow_registry={},
+        )
+    )
+    return result, fx
+
+
+def test_an_import_below_a_class_is_hoisted_once():
+    from agent.actions.frame_actions import ImportPlacement, import_placement
+
+    frame, _, _, _ = build_frame("parser.py", PARSER)
+    moved = frame.replace("import json\n", "import json\nimport re\n", 1)
+    moved = moved[: moved.rindex("import re")].rstrip("\n") + "\n"
+    result, fx = _run_patch_module(PARSER, moved)
+    assert result.status == "success"
+    written = fx._files["parser.py"]
+    assert written.count("import re") == 1
+    assert import_placement("parser.py", written, "import re") is (
+        ImportPlacement.PLACED
+    )
+    assert 'return re.split(r"\\s+", text)' in written
+
+
+def test_a_frame_edit_that_leaves_the_import_twice_is_refused():
+    frame, _, _, _ = build_frame("parser.py", PARSER)
+    doubled = frame.replace("import json\n", "import json\nimport re\n", 1)
+    result, fx = _run_patch_module(PARSER, doubled)
+    assert result.status == "full_rewrite_requested"
+    assert fx._files["parser.py"] == PARSER  # nothing written
+
+
+# ── An import a symbol edit needs ────────────────────────────────────
+#
+# The symbol edits splice one symbol where it goes, so they used to forbid
+# imports and offer no way to add one: a change that needed one shipped a
+# NameError (GLM placement, tier_20261206-213314, c22). A reply's leading
+# import lines are now taken off the symbol and sent through the module-frame
+# editor by file_ops (next_import_fix -> run_import_frame_edit).
+
+HELPERS = '''"""Text helpers."""
+import json
+
+
+def dump(x):
+    return json.dumps(x)
+'''
+
+SLUGIFY_REPLY = """```python
+import re
+
+
+def slugify(text):
+    return re.sub(r"\\W+", "-", text).strip("-")
+```"""
+
+
+def test_split_leading_imports_takes_them_off_the_symbol():
+    from agent.actions.frame_actions import split_leading_imports
+
+    imports, rest = split_leading_imports(
+        "m.py",
+        "    import re\n    from x import (a,\n        b)\n\n    def f(self):\n        return 1\n",
+    )
+    assert imports == ["import re", "from x import (a,\n    b)"]
+    assert rest == "def f(self):\n    return 1\n"
+    # No leading import, another language, or no parse: unchanged.
+    assert split_leading_imports("m.py", "def f():\n    import re\n") == (
+        [],
+        "def f():\n    import re\n",
+    )
+    assert split_leading_imports("m.go", "import re\n") == ([], "import re\n")
+
+
+def test_a_patch_reply_with_an_import_rewrites_only_the_symbol():
+    from agent.actions.ast_actions import action_rewrite_symbol_turn
+    from agent.effects.mock import MockEffects
+    from agent.models import FlowMeta
+
+    body = "def f(x):\n    return x\n"
+    fx = MockEffects(
+        inference_responses=[
+            "```python\nimport re\n\ndef f(x):\n    return re.escape(x)\n```"
+        ]
+    )
+    session_id = asyncio.run(fx.start_inference_session())
+    out = asyncio.run(
+        action_rewrite_symbol_turn(
+            StepInput(
+                context={
+                    "edit_session_id": session_id,
+                    "current_symbol": {
+                        "name": "f",
+                        "kind": "function",
+                        "body": body,
+                        "line": 1,
+                        "end_line": 2,
+                    },
+                    "file_content": body,
+                    "needed_imports": [{"file": "other.py", "statement": "import os"}],
+                },
+                params={"file_path": "mod.py"},
+                meta=FlowMeta(flow_name="patch", step_id="rewrite_symbol"),
+                effects=fx,
+            )
+        )
+    )
+    assert out.result["rewrite_success"] is True
+    assert out.context_updates["file_content_updated"] == (
+        "def f(x):\n    return re.escape(x)\n"
+    )
+    assert out.context_updates["needed_imports"] == [
+        {"file": "other.py", "statement": "import os"},
+        {"file": "mod.py", "statement": "import re"},
+    ]
+
+
+class _FrameEditingEffects:
+    """MockEffects whose second model call edits the frame of the file as
+    it stands on disk: it adds `import re` after `import json`."""
+
+    def __new__(cls, files, symbol_reply):
+        from agent.effects.mock import MockEffects
+
+        class _Fx(MockEffects):
+            async def run_inference(self, prompt, config_overrides=None):
+                if not getattr(self, "_answered", False):
+                    self._answered = True
+                    self._inference_responses = [symbol_reply]
+                    return await super().run_inference(prompt, config_overrides)
+                frame, _, _, _ = build_frame("helpers.py", self._files["helpers.py"])
+                edited = frame.replace("import json\n", "import json\nimport re\n", 1)
+                self._inference_responses = [f"```python\n{edited}```"]
+                self._inference_index = 0
+                return await super().run_inference(prompt, config_overrides)
+
+        return _Fx(files=files)
+
+
+def test_a_symbol_edit_that_needs_a_new_import_lands_both():
+    """file_ops' real run_add_symbol, next_import_fix and run_import_frame_edit
+    over the real add_symbol and patch_module flows: the function is inserted
+    without its import line, and the import lands once, in the import block."""
+    from agent.actions.ast_actions import _build_symbol_table
+    from agent.actions.frame_actions import ImportPlacement, import_placement
+    from agent.actions.registry import build_action_registry
+    from agent.models import FlowDefinition
+    from agent.runtime import execute_flow
+    from tests.conftest import compiled_flow, load_compiled_flow
+
+    fo = compiled_flow("file_ops")
+    terminal = {"action": "noop", "description": "end", "terminal": True}
+    parent = FlowDefinition.model_validate(
+        {
+            "flow": "symbol_import_probe",
+            "version": 1,
+            "description": "file_ops' symbol edit and the import it asks for",
+            "input": {
+                "required": [],
+                "optional": [
+                    "target_file_path",
+                    "flow_directive",
+                    "target_symbol",
+                    "file_context",
+                    "working_directory",
+                    "change_spec",
+                ],
+            },
+            "steps": {
+                "run_add_symbol": fo["steps"]["run_add_symbol"],
+                "next_import_fix": fo["steps"]["next_import_fix"],
+                "run_import_frame_edit": fo["steps"]["run_import_frame_edit"],
+                "lookup_env": {**terminal, "status": "validated"},
+                "compile_report_failure": {**terminal, "status": "reported_failed"},
+            },
+            "entry": "run_add_symbol",
+        }
+    )
+    fx = _FrameEditingEffects({"helpers.py": HELPERS}, SLUGIFY_REPLY)
+    result = asyncio.run(
+        execute_flow(
+            flow_def=parent,
+            inputs={
+                "target_file_path": "helpers.py",
+                "target_file": {"content": HELPERS},
+                "symbol_table": _build_symbol_table("helpers.py", HELPERS),
+                "flow_directive": "add slugify",
+                "target_symbol": "slugify",
+                "change_spec": "add slugify(text) using re",
+                "file_context": {},
+                "working_directory": "",
+            },
+            action_registry=build_action_registry(),
+            effects=fx,
+            flow_registry={
+                name: load_compiled_flow(name)
+                for name in ("add_symbol", "patch_module")
+            },
+        )
+    )
+    assert result.status == "validated", result.steps_executed
+    written = fx._files["helpers.py"]
+    assert "def slugify(text):" in written
+    assert written.count("import re") == 1
+    assert import_placement("helpers.py", written, "import re") is (
+        ImportPlacement.PLACED
+    )
+    assert result.steps_executed == [
+        "run_add_symbol",
+        "next_import_fix",
+        "run_import_frame_edit",
+        "next_import_fix",
+        "lookup_env",
+    ]

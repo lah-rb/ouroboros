@@ -321,7 +321,7 @@ _ORBIT_MAX_PERIOD = 24
 # the confirm_close gate entirely — on a `>`-only combat-screen orbit that
 # the session might have walked out of. It was a band-aid for the lost-model
 # orbit, and the real levers are upstream: charters that fit the session
-# (6d07d92), the close-notice budget below, and the bounds listed above. Do
+# (6d07d92), the close question below, and the bounds listed above. Do
 # not reintroduce a mid-session force-close without an operator decision.
 
 
@@ -333,6 +333,7 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
       {"action": "send_input", "text": "go north\\n"}
       {"action": "read_output"}
       {"action": "close", "reason": "goal achieved"}
+      {"action": "relaunch"}   (the session's launch command, after an exit)
 
     Dispatches to the appropriate MCP tool, appends to session_history.
     """
@@ -417,6 +418,15 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
                 "session_history": session_history,
             },
         )
+
+    # Any action other than close answers a pending close question with
+    # "keep going": the question is no longer pending, so the model's next
+    # close is asked again (up to the backstop in action_confirm_close_gate).
+    question_answered = (
+        {"close_question_pending": False}
+        if step_input.context.get("close_question_pending")
+        else {}
+    )
 
     # ── Read output: poll without sending ──────────────────────
     if action_type == "read_output":
@@ -535,6 +545,7 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
             context_updates={
                 "mcp_session_id": session_id,
                 "session_history": session_history,
+                **question_answered,
             },
         )
 
@@ -546,6 +557,13 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     # input-side "phantom": the program sat in read() forever, producing no
     # output, and the harness reported a hang that wasn't one. Root-fixed in
     # parse_llm_json; this is the belt-and-suspenders guarantee at the boundary.)
+    #
+    # A choice the framework does not carry out is a REFUSAL: nothing is sent,
+    # the reason is recorded as the turn's output (so the model reads it on its
+    # next plan turn), and the session goes on (result `refused`; both session
+    # flows route it to the plan menu). Being a recorded turn, a refusal the
+    # model keeps choosing meets the stuck detector like any repetition.
+    refusal = ""
     if action_type == "shell_command":
         text = action_data.get("command", "")
         # apply_patch guard: `apply_patch` is a codex-harness verb, NOT a shell
@@ -556,25 +574,41 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
         # send it, and steer back to the tester's actual role: verify + report,
         # never edit. (Editing is a separate flow's job.)
         if text.strip().startswith("apply_patch"):
-            return StepOutput(
-                result={"command_sent": False, "apply_patch_blocked": True},
-                observations=(
-                    "apply_patch is not available in this environment and does "
-                    "nothing here — the file was NOT changed. You are verifying, "
-                    "not editing: do not attempt to modify files. Continue "
-                    "exercising the behavior and REPORT what you observe; a "
-                    "defect you find is reported, not fixed, in this session."
-                ),
-                context_updates={
-                    "mcp_session_id": session_id,
-                    "session_history": session_history,
-                },
+            refusal = (
+                "apply_patch is not available in this environment and does "
+                "nothing here — the file was NOT changed. You are verifying, "
+                "not editing: do not attempt to modify files. Continue "
+                "exercising the behavior and REPORT what you observe; a "
+                "defect you find is reported, not fixed, in this session."
             )
-        if text and not text.endswith("\n"):
+        elif text and not text.endswith("\n"):
             text += "\n"
+    elif action_type == "relaunch":
+        # The session's saved launch command, run again: how a session goes
+        # on after the program has exited (a save -> quit -> relaunch -> load
+        # check), in both session flows. Only after an exit: sent to a live
+        # program, the command would be typed into its own input.
+        launch = str(step_input.context.get("launch_command") or "").strip()
+        if not launch:
+            refusal = (
+                "relaunch has nothing to run: no command has launched the "
+                "program in this session yet."
+            )
+        elif _last_child_running(session_history):
+            refusal = (
+                "the program is still running, so relaunch did nothing: it "
+                "starts the program again only after it has exited. Keep "
+                "driving it with send_input."
+            )
+        # Recorded as the choice when refused, as the command when run.
+        text = "relaunch" if refusal else launch + "\n"
     elif action_type == "send_input":
-        text = action_data.get("text", "")
-        if text and not text.endswith("\n"):
+        # A text that is present but empty is a bare Enter — an empty line is
+        # input a program can be waiting for (a "press Enter" prompt, an
+        # empty-command check). Only a send with no text at all is empty.
+        given = action_data.get("text")
+        text = "" if given is None else str(given)
+        if given is not None and not text.endswith("\n"):
             text += "\n"
     else:
         return StepOutput(
@@ -692,10 +726,34 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
                 },
             )
 
+    if refusal:
+        session_history.append(
+            {
+                "turn": len(session_history),
+                "action": action_type,
+                "input": text.strip(),
+                "output": f"[not run: {refusal}]",
+                "status": "refused",
+                "child_running": _last_child_running(session_history),
+            }
+        )
+        logger.info(
+            "Turn %d: %s refused — %s", len(session_history) - 1, action_type, refusal
+        )
+        return StepOutput(
+            result={"command_sent": False, "refused": True, "stuck_detected": False},
+            observations=f"{action_type} refused: {refusal}",
+            context_updates={
+                "mcp_session_id": session_id,
+                "session_history": session_history,
+                **question_answered,
+            },
+        )
+
     # ── Send via MCP ───────────────────────────────────────────
-    # Shell commands need a longer settle — the child process may take
-    # time to start producing output (e.g., Python interpreter init).
-    default_settle = 1000 if action_type == "shell_command" else 500
+    # Shell commands and a relaunch need a longer settle — the child process
+    # may take time to start producing output (e.g., Python interpreter init).
+    default_settle = 1000 if action_type in ("shell_command", "relaunch") else 500
     try:
         result = await _send_input(
             effects,
@@ -716,7 +774,7 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
         "output": result.get("output", ""),
         "status": result.get("status", "error"),
         # Whether a launched program (not the shell) still owns the terminal.
-        # Recorded per turn so the pre-close gate can tell "resume by driving
+        # Recorded per turn so the close question can tell "resume by driving
         # the running program" from "resume by launching it again" without a
         # second round trip — sending the launch command to a LIVE program
         # would type it into the program's own stdin.
@@ -850,46 +908,18 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     entry["output_file"] = await _save_full_output(
         effects, entry.get("output", ""), entry["turn"]
     )
-    # Child state BEFORE this turn — read prior to append so a relaunch
-    # (exited → running transition) is detectable below.
-    prev_child_running = _last_child_running(session_history)
     session_history.append(entry)
 
     context_updates = {
         "mcp_session_id": session_id,
         "session_history": session_history,
+        **question_answered,
     }
     # Remember the session's first shell command — it launched the
-    # program, and ask_relaunch/relaunch_program replay it verbatim when
-    # the model needs another program run (e.g. to verify a save loads).
+    # program. The close question names it as the command that starts the
+    # program again, and quality_gate's finding probes replay it.
     if action_type == "shell_command" and not step_input.context.get("launch_command"):
         context_updates["launch_command"] = text.strip()
-    # RELAUNCH RESETS THE CLOSE-NOTICE BUDGET. A new program run means the
-    # pre-close guard should protect it — at budget 1 the muse gate
-    # session's first legitimate exit (the win screen) consumed the only
-    # notice, so its SECOND exit auto-closed with the brief half done.
-    # Keyed on the OBSERVED exited->running transition, NOT on the action
-    # type: a child can only appear because something launched it, but the
-    # turn that OBSERVES the liveness is often the next one — the launch
-    # turn's settle window closes while the interpreter is still starting,
-    # so `interactive_child` flips true one turn late (live-measured on
-    # the B-leg gate 2026-08-17: a real relaunch drew notice #2 because
-    # the shell_command-keyed reset never saw child_running=True). And a
-    # model that relaunches by typing the command at the bare shell via
-    # send_input has still relaunched. Farming resets to dodge the guard
-    # costs a real relaunch plus the turns back to a close each time; the
-    # mission wall clock and the stuck detector bound that (the 90-turn
-    # session budget that used to bound it was removed 2026-08-21).
-    if (
-        entry["child_running"]
-        and not prev_child_running
-        and int(step_input.context.get("close_confirmations", 0) or 0) > 0
-    ):
-        context_updates["close_confirmations"] = 0
-        logger.info(
-            "Turn %d: program relaunched — close-notice budget reset",
-            entry["turn"],
-        )
 
     return StepOutput(
         result={
@@ -1195,30 +1225,19 @@ async def action_end_inference_session(step_input: StepInput) -> StepOutput:
 
 
 # ══════════════════════════════════════════════════════════════════════
-# Pre-close confirmation — multi-run test sessions, one menu
+# Close confirmation — one question per close, answered in the plan menu
 # ══════════════════════════════════════════════════════════════════════
 
 
-# How many pre-close NOTICES a session gets before a close is honoured
-# without comment (so a close → notice → close ping-pong cannot loop).
-#
-# Raised 1 → 2 (operator, 2026-08-17), and the count RESETS on relaunch.
-# Measured failure at 1: this gate also fires on process_exited, so a
-# LEGITIMATE multi-run arc spent the whole budget on its first program
-# exit — the muse gate session hit the win screen (program exits), drew
-# notice #1, correctly relaunched and kept testing... and then its second
-# program exit auto-closed with the brief half done, because the one
-# notice was gone. The guard was disarmed BY the arc it exists to enable.
-# A budget of 2 survives one legitimate exit; the relaunch reset (see the
-# shell_command path) restores protection for each new program run, and
-# the mission wall clock bounds any attempt to farm resets — each one
-# costs a real relaunch plus the turns to reach another close. (The
-# 90-turn session budget that used to bound this was removed 2026-08-21.)
-# (v1 asked through a second menu with a cap of 2 — see the notice
-# rationale on action_confirm_close_gate for why that design was replaced.)
-_MAX_CLOSE_NOTICES = 2
+# The backstop: the most close questions one session is asked. Past it, a
+# close or a program exit ends the session without a question. The count
+# belongs to the session, not to a program run, and is never reset, so it
+# bounds the questions. A close that answers a question costs nothing, so a
+# finished session spends one question and a save → quit → relaunch → load
+# arc spends two (one at the exit, one at the final close).
+_MAX_CLOSE_QUESTIONS = 2
 
-CLOSE_NOTICE_PROMPT = load_prompt_text("run_in_terminal/close_notice")
+CLOSE_QUESTION_PROMPT = load_prompt_text("run_in_terminal/close_notice")
 
 
 def _last_child_running(session_history: list) -> bool:
@@ -1244,22 +1263,20 @@ def _last_child_running(session_history: list) -> bool:
     return False
 
 
-def _render_close_notice(
+def _render_close_question(
     child_running: bool,
     launch_command: str,
     close_reason: str,
     voluntary: bool,
 ) -> str:
-    """Substitute the notice by literal token replacement (never str.format —
+    """Substitute the question by literal token replacement (never str.format:
     the prompt text is free prose and one brace would KeyError at runtime,
     the same trap author_test's renderer documents).
 
-    ``voluntary`` distinguishes the gate's two entry paths, and the wording
-    must too. On the model's own `close` the reason arg is its close reason;
-    on session_done/process_exited the accumulator's planned_action_arg is
-    STALE — the previous send_input's text. First live firing told a model
-    'Your stated reason for closing was: "attack"' because it had just typed
-    `attack`, the program ended, and the exit path inherited the arg.
+    ``voluntary`` tells the gate's two entry paths apart, and the wording
+    does too. On the model's own `close` the arg is its close reason; on the
+    exit path planned_action_arg is stale, the previous send_input's text
+    (a live question once told a model its close reason was "attack").
     """
     if child_running:
         state_line = "The program is still RUNNING and waiting for your input."
@@ -1267,7 +1284,7 @@ def _render_close_notice(
     else:
         state_line = "The program has EXITED."
         resume_line = (
-            f"Start it again with shell_command: `{launch_command}`"
+            f"Start it again with relaunch, which runs `{launch_command}` again."
             if launch_command
             else "Start it again with the shell_command you launched it with."
         )
@@ -1280,7 +1297,7 @@ def _render_close_notice(
         )
     else:
         entry_line = "The program run ended, which would normally end this session too."
-    text = CLOSE_NOTICE_PROMPT
+    text = CLOSE_QUESTION_PROMPT
     for token, value in {
         "{state_line}": state_line,
         "{resume_line}": resume_line,
@@ -1291,80 +1308,107 @@ def _render_close_notice(
 
 
 async def action_confirm_close_gate(step_input: StepInput) -> StepOutput:
-    """First close: inject the brief-check notice and loop back to the plan
-    menu. Any later close: honour it.
+    """Ask once whether the model wants to end the session; otherwise end it.
 
-    EVERY model-chosen close routes here (operator, 2026-08-09). The
-    original trigger (``process_exited``) was true ZERO times in 5,162
-    interactions across the hy3 run, so the save → quit → relaunch → load →
-    verify arc had never once been offered.
+    Reached when the model chooses ``close`` and when the program run ends
+    (``session_done`` / ``process_exited`` from send_interaction). In order:
 
-    WHY A NOTICE AND NOT A MENU (the v1 → v2 change, same day): v1 asked
-    through a second menu (ask_resume: resume/conclude) and reproduced the
-    779 menu-confusion class within an hour of first firing — 2 of 3 turns
-    came back in PLAN vocabulary ({"choice": "send_input", ...}),
-    unparseable, vs 0 of 66 at plan_interaction; and the fallout was
-    perverse, because a plan-shape answer plainly means "keep testing" but
-    fell through no_answer → close_session. One menu shape per session is
-    the rule the 779 round already paid for. The notice rides
-    session_injections (zero extra inference) into the next plan turn, and
-    the model answers in the one vocabulary it never fumbles: shell_command
-    to relaunch, send_input to keep driving, close again to confirm.
+    - A question is pending (``close_question_pending``: set here when the
+      question is queued, cleared by action_send_interaction on any other
+      action). This close is the model's answer, so the session ends now.
+      It does not count against the backstop.
+    - ``close_questions`` has reached _MAX_CLOSE_QUESTIONS: the session ends
+      without a question.
+    - Otherwise the question is queued into the next plan turn (through
+      session_injections, no extra inference), the count goes up by one,
+      the flag is set, and the flow returns to the plan menu.
 
-    WORDING HAZARD the notice text must carry: the runtime auto-injects
+    The model answers with the plan menu's own options: ``close`` ends the
+    session; any other action keeps it going (send_input to a program that
+    is still running, or the launch command the question names when it has
+    exited). There is no second menu: one tried in 2026-08 (ask_resume) got
+    2 of 3 answers back in plan vocabulary, unparseable, and those "keep
+    testing" answers fell through to close_session. Two menu shapes in one
+    session and the model answers in the dominant one.
+
+    WORDING HAZARD the question must carry: the runtime auto-injects
     "[Your previous selection of 'close' ... was accepted and executed.]"
-    on every menu turn. The notice is queued behind it and must LEAD by
-    contradicting it — "The session has NOT closed yet."
+    on every menu turn. The question is queued behind it and must LEAD by
+    contradicting it: "The session has NOT closed yet."
 
-    Context: session_history, close_confirmations, inference_session_id,
-    launch_command, planned_action_arg.  Result: should_notice.
-    Publishes: close_confirmations.
+    Context: session_history, close_questions, close_question_pending,
+    inference_session_id, launch_command, planned_action, planned_action_arg.
+    Result: question_asked, answered, child_running.
+    Publishes: close_questions, close_question_pending.
     """
     from agent.session_injections import queue as queue_injection
 
     ctx = step_input.context
-    noticed = int(ctx.get("close_confirmations", 0) or 0)
+    asked = int(ctx.get("close_questions", 0) or 0)
     child_running = _last_child_running(list(ctx.get("session_history") or []))
 
-    # LOGGED, not just observed. Step observations do not reach the run log,
-    # and that blind spot is exactly how the predecessor of this step sat
-    # dead for 5,162 interactions without anyone noticing: "never fired" and
-    # "fired and declined" read identically from outside. The decision rate
-    # is the first number to check on any run.
-    if noticed >= _MAX_CLOSE_NOTICES:
+    # Each decision is LOGGED, not only observed: step observations do not
+    # reach the run log, and "never asked" must not read like "asked and
+    # declined" (this step's predecessor sat dead for 5,162 interactions
+    # that way).
+    if ctx.get("close_question_pending") is True:
         logger.info(
-            "confirm_close: notice already given (%d/%d) — honouring the close",
-            noticed,
-            _MAX_CLOSE_NOTICES,
+            "confirm_close: the close answers the question (%d asked) — ending "
+            "the session",
+            asked,
         )
         return StepOutput(
-            result={"should_notice": False, "child_running": child_running},
-            observations=(
-                f"confirm_close: notice already given ({noticed}x) — closing"
-            ),
+            result={
+                "question_asked": False,
+                "answered": True,
+                "child_running": child_running,
+            },
+            observations="confirm_close: the close answers the question — closing",
+            context_updates={"close_question_pending": False},
+        )
+    if asked >= _MAX_CLOSE_QUESTIONS:
+        logger.info(
+            "confirm_close: backstop reached (%d/%d asked) — ending the session "
+            "without a question",
+            asked,
+            _MAX_CLOSE_QUESTIONS,
+        )
+        return StepOutput(
+            result={
+                "question_asked": False,
+                "answered": False,
+                "child_running": child_running,
+            },
+            observations=f"confirm_close: {asked} questions already asked — closing",
         )
 
     # planned_action tells the entry paths apart: "close" is the model's own
-    # choice (its arg is a real close reason); anything else means we arrived
-    # via session_done/process_exited and the arg is the PREVIOUS turn's input.
+    # choice (its arg is a real close reason); anything else means the
+    # program run ended and the arg is the PREVIOUS turn's input.
     voluntary = str(ctx.get("planned_action", "") or "") == "close"
-    notice = _render_close_notice(
+    question = _render_close_question(
         child_running,
         str(ctx.get("launch_command", "") or "").strip(),
         str(ctx.get("planned_action_arg", "") or "") if voluntary else "",
         voluntary,
     )
-    updates: dict = {"close_confirmations": noticed + 1}
-    queue_injection(updates, ctx, notice)
+    updates: dict = {"close_questions": asked + 1, "close_question_pending": True}
+    queue_injection(updates, ctx, question)
     logger.info(
-        "confirm_close: notice #%d queued, program %s — returning to the plan menu",
-        noticed + 1,
+        "confirm_close: question %d/%d queued, program %s — returning to the "
+        "plan menu",
+        asked + 1,
+        _MAX_CLOSE_QUESTIONS,
         "running" if child_running else "exited",
     )
     return StepOutput(
-        result={"should_notice": True, "child_running": child_running},
+        result={
+            "question_asked": True,
+            "answered": False,
+            "child_running": child_running,
+        },
         observations=(
-            f"confirm_close: notice #{noticed + 1} queued "
+            f"confirm_close: question {asked + 1} queued "
             f"(program {'running' if child_running else 'exited'})"
         ),
         context_updates=updates,

@@ -13,8 +13,12 @@ content: |
     inner class, and nested function
   - Preserve indentation as it will appear in the file (class body
     indented one level; method bodies indented two levels)
-  - Do NOT include anything outside the class (imports, other
-    top-level code, surrounding comments)
+  - Do NOT include anything outside the class (other top-level code,
+    surrounding comments)
+  - If the class needs a module-level import that the file does not
+    have yet, put that import line first, at column 0, above the
+    class. It is taken off the class and added to the file's imports;
+    it is never spliced in with the class.
 
   The splicer uses AST positions to place your output — a partial
   class or method-only response will fail the replacement.

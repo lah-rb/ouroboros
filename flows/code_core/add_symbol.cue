@@ -36,8 +36,9 @@ add_symbol: #FlowDefinition & {
 
 	context_tier: "session_task"
 	returns: {
-		files_changed: {type: "list",   from: "context.files_changed", optional: true}
-		edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
+		files_changed:  {type: "list",   from: "context.files_changed",  optional: true}
+		edit_summary:   {type: "string", from: "context.edit_summary",   optional: true}
+		needed_imports: {type: "list",   from: "context.needed_imports", optional: true}
 	}
 
 	input: {
@@ -153,7 +154,9 @@ add_symbol: #FlowDefinition & {
 			// documents that the sub-flow's updated content DELIBERATELY does
 			// not propagate (reread_after_module_fix exists because of it), and
 			// sub-flows get a fresh accumulator anyway (runtime.py:279).
-			publishes: ["files_changed", "edit_summary"]
+			// needed_imports: import lines the reply put above the symbol,
+			// taken off it; file_ops hands them to the module-frame editor.
+			publishes: ["files_changed", "edit_summary", "needed_imports"]
 		}
 
 		// ── Terminal reporting ───────────────────────────────────

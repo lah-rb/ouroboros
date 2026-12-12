@@ -349,3 +349,96 @@ def test_flow_pins_one_shape_and_the_crash_guard():
     # the budget is an engine-crash guard, not a judgment cap
     budget = steps["check_budget"]["resolver"]["rules"][0]["condition"]
     assert ">= 55" in budget, budget
+
+
+# ── Nothing concluded is not a diagnosis ─────────────────────────────────
+#
+# Lint-policy probe 2026-12-12, F821-other: the investigate turn looped and
+# was aborted, the conclude inference then failed ("Session ... not found"),
+# and the empty conclusion went on to `done` as "diagnosed". The sweep
+# dispatched "Fix feature.py: diagnose_issue completed with status: diagnosed"
+# with no target and no change.
+
+
+class _SessionGone(MockEffects):
+    async def session_inference(self, session_id, prompt, config_overrides=None):
+        raise RuntimeError("GraphQL errors: Session 6c958fd8 not found")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "effects",
+    [
+        _SessionGone(files=_FILES),
+        MockEffects(files=_FILES, inference_responses=["I could not decide."]),
+    ],
+    ids=["inference-failed", "no-fields"],
+)
+async def test_a_conclusion_with_no_fields_ends_the_round_failed(effects):
+    out = await action_conclude_diagnosis(
+        _step_input(effects, diagnosis_session_id="s1", investigation_turn=7)
+    )
+    assert out.result["conclusion_empty"] is True
+    reason = out.context_updates["bail_reason"]
+    assert reason.startswith("the conclusion carried no target, root cause or change")
+    if isinstance(effects, _SessionGone):
+        assert "Session 6c958fd8 not found" in reason
+
+
+def _conclude_route(effects) -> tuple[str, list[str]]:
+    """diagnose_issue's real conclude step and its failure path; the success
+    path (systemic_scan onward) ends the probe as "diagnosed"."""
+    import asyncio
+
+    from agent.actions.registry import build_action_registry
+    from agent.models import FlowDefinition
+    from agent.runtime import execute_flow
+    from tests.conftest import compiled_flow
+
+    steps = compiled_flow("diagnose_issue")["steps"]
+    end = {"action": "noop", "description": "end", "terminal": True}
+    flow = FlowDefinition.model_validate(
+        {
+            "flow": "conclude_probe",
+            "version": 1,
+            "description": "diagnose_issue's conclude and where it goes",
+            "input": {"required": [], "optional": ["goal_id"]},
+            "steps": {
+                "conclude": steps["conclude"],
+                "end_session_failure": {**end, "status": "failed"},
+                "systemic_scan": {**end, "status": "diagnosed"},
+                "check_budget": {**end, "status": "reasked"},
+                "investigate": {**end, "status": "reasked"},
+            },
+            "entry": "conclude",
+        }
+    )
+    result = asyncio.run(
+        execute_flow(
+            flow_def=flow,
+            inputs={
+                "goal_id": "",
+                "diagnosis_session_id": "s1",
+                "investigation_turn": 7,
+            },
+            action_registry=build_action_registry(),
+            effects=effects,
+        )
+    )
+    return result.status, result.steps_executed
+
+
+def test_an_empty_conclusion_takes_the_failure_path():
+    assert _conclude_route(_SessionGone(files=_FILES))[0] == "failed"
+
+
+def test_a_conclusion_with_a_target_still_goes_on():
+    effects = MockEffects(
+        files=_FILES,
+        inference_responses=[
+            '```json\n{"target_file": "src/x.py", "target_symbol": "f", '
+            '"root_cause": "r", "change_spec": "c", "kind": "code_fix", '
+            '"recommended_flow": "file_ops"}\n```'
+        ],
+    )
+    assert _conclude_route(effects)[0] == "diagnosed"

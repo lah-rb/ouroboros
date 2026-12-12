@@ -435,6 +435,120 @@ async def test_turn_inference_zero_retries_means_single_attempt(
     assert effects.calls_made == 1
 
 
+@dataclass
+class _NotingStubEffects(StubInferenceEffects):
+    """The stub plus the mission-note channel, recording each note."""
+
+    notes: list[dict] = field(default_factory=list)
+
+    async def push_note(self, content, category="general", tags=None, source_flow=""):
+        self.notes.append(
+            {
+                "content": content,
+                "category": category,
+                "tags": list(tags or []),
+                "source_flow": source_flow,
+            }
+        )
+        return True
+
+
+@pytest.mark.asyncio
+async def test_an_empty_reply_cut_at_the_token_limit_is_not_resent(
+    demo_schema_registry, prompts_dir, caplog
+) -> None:
+    """An empty reply whose generation stopped at max_tokens is not resent
+    (the same request at the same limit ends the same way): the turn takes
+    no_answer after one call, logs a WARNING naming flow, step, limit and
+    tokens generated, and leaves the same fact as a mission note."""
+    turn = TurnDefinition.model_validate(
+        {
+            "response_shape": "json_document",
+            "sections": [
+                {"type": "instruction", "literal": "x"},
+                {"type": "envelope"},
+            ],
+            "transitions": {"default": "done", "no_answer": "failed"},
+            "response": {"schema_id": "demo"},
+            "retries": 3,
+            "config": {"max_tokens": 4096},
+        }
+    )
+    flow = _demo_flow_def(turn=turn)
+    effects = _NotingStubEffects(
+        responses=[
+            InferenceResult(
+                text="", tokens_generated=4096, generated_tokens=4096, truncated=True
+            ),
+            # Must NOT be consumed: a capped empty reply is not resent.
+            InferenceResult(text="never reached", tokens_generated=2),
+        ]
+    )
+
+    with caplog.at_level("WARNING", logger="agent.runtime"):
+        step_output = await _execute_turn_inference(
+            step_def=flow.steps["generate"],
+            step_input=_make_step_input(),
+            flow_def=flow,
+            inputs={},
+            effects=effects,
+            _step_name="generate",
+        )
+
+    assert effects.calls_made == 1
+    assert step_output.result["turn_outcome"] == "no_answer"
+    assert step_output.result["attempts"] == 1
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    for fact in ("test_flow/generate", "max_tokens 4096", "after 4096 tokens"):
+        assert fact in warnings[0]
+    assert [n["tags"] for n in effects.notes] == [
+        ["token_limit", "test_flow", "generate"]
+    ]
+    assert effects.notes[0]["content"] == warnings[0]
+    assert step_output.observations == warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_reply_not_cut_at_the_limit_is_still_retried(
+    demo_schema_registry, prompts_dir
+) -> None:
+    """An empty reply that ended on its own (not truncated) keeps the retry,
+    and leaves no token-limit note."""
+    turn = TurnDefinition.model_validate(
+        {
+            "response_shape": "json_document",
+            "sections": [
+                {"type": "instruction", "literal": "x"},
+                {"type": "envelope"},
+            ],
+            "transitions": {"default": "done", "no_answer": "failed"},
+            "response": {"schema_id": "demo"},
+            "retries": 1,
+            "config": {"max_tokens": 4096},
+        }
+    )
+    flow = _demo_flow_def(turn=turn)
+    effects = _NotingStubEffects(
+        responses=[
+            InferenceResult(text="", tokens_generated=12, truncated=False),
+            InferenceResult(text="an answer", tokens_generated=2),
+        ]
+    )
+
+    step_output = await _execute_turn_inference(
+        step_def=flow.steps["generate"],
+        step_input=_make_step_input(),
+        flow_def=flow,
+        inputs={},
+        effects=effects,
+    )
+
+    assert effects.calls_made == 2
+    assert step_output.result["turn_outcome"] == "default"
+    assert effects.notes == []
+
+
 @pytest.mark.asyncio
 async def test_turn_inference_error_breaks_out_of_retry_loop(
     demo_schema_registry, prompts_dir
@@ -1253,9 +1367,11 @@ async def test_turn_inference_menu_arg_preserves_trailing_newline_when_fenced() 
 @pytest.mark.asyncio
 async def test_turn_inference_omits_arg_when_option_has_none() -> None:
     """Complement to above: if the chosen option has no arg declared
-    (e.g., a bail option with just a key), no {publish_selection}_arg
-    key is written. Publishing an empty string there would cause
-    downstream ``context.get(...) or fallback`` chains to misfire."""
+    (e.g., a bail option with just a key), {publish_selection}_arg is
+    cleared to None — never the previous turn's argument, and never an
+    empty string, which would cause downstream ``context.get(...) or
+    fallback`` chains to misfire (None reads as absent there and in a
+    $ref's default)."""
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "menu_compound",
@@ -1329,11 +1445,11 @@ async def test_turn_inference_omits_arg_when_option_has_none() -> None:
     )
 
     assert out.context_updates.get("my_choice") == "bail"
-    # No arg on the bail option → no _arg key at all (not "", not None).
-    assert "my_choice_arg" not in out.context_updates, (
-        "Options without an arg should not emit a _arg context key — "
-        "downstream `context.get('x') or fallback` would be broken by "
-        "a falsy-but-present '' value."
+    # No arg on the bail option → the _arg key is cleared to None (not "").
+    assert out.context_updates["my_choice_arg"] is None, (
+        "Options without an arg must clear the _arg context key — a "
+        "previous turn's argument must not stand, and a falsy-but-present "
+        "'' would break downstream `context.get('x') or fallback`."
     )
 
 

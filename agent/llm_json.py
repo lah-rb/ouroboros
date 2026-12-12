@@ -5,9 +5,10 @@ Pipeline:
   1. json_repair.loads() — robust against fences, stop tokens, harmony
      format markers, and minor syntax errors. Handles all preprocessing
      internally.
-  2. First-JSON isolation when json_repair returns a list — works
-     around an upstream quirk where multi-JSON input strips trailing
-     whitespace from the first dict's last string value.
+  2. Source-span recovery whenever anything surrounds the object (prose
+     before it, a fence or a second object after it) — works around an
+     upstream quirk: json_repair then strips trailing whitespace from
+     string values (``"text": "\\n"`` comes back ``""``).
   3. Optional pydantic model validation for typed results.
 
 Usage:
@@ -46,21 +47,13 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 
-def _isolate_first_json(text: str) -> str | None:
-    """Return the source span of the first balanced ``{...}`` in ``text``.
+def _balanced_spans(text: str):
+    """Yield the source span of every top-level balanced ``{...}`` in
+    ``text``, in order.
 
     Tracks brace depth while ignoring braces inside string literals
-    (handles ``\\"`` escaping). Stops at the first ``}`` that returns
-    depth to zero. Used to recover from a json_repair quirk: when
-    the model's output contains multiple top-level JSON objects,
-    json_repair returns a list, but the *first* dict's last string
-    value loses its trailing whitespace because json_repair treats
-    inter-JSON content as separator slop and eats trailing
-    whitespace from the preceding string. Re-parsing the isolated
-    first JSON span recovers that content (e.g. ``"text": "\\n"``
-    survives instead of being flattened to ``"text": ""``).
-
-    Returns None if no balanced object is found.
+    (handles ``\\"`` escaping); a span ends at the ``}`` that returns
+    depth to zero.
     """
     depth = 0
     in_str = False
@@ -82,11 +75,16 @@ def _isolate_first_json(text: str) -> str | None:
             if depth == 0:
                 start = i
             depth += 1
-        elif ch == "}":
+        elif ch == "}" and depth > 0:
             depth -= 1
             if depth == 0 and start >= 0:
-                return text[start : i + 1]
-    return None
+                yield text[start : i + 1]
+
+
+def _isolate_first_json(text: str) -> str | None:
+    """Return the source span of the first balanced ``{...}`` in ``text``,
+    or None if there is none (see _balanced_spans)."""
+    return next(_balanced_spans(text), None)
 
 
 def _is_json_array(text: str) -> bool:
@@ -106,26 +104,35 @@ def _is_json_array(text: str) -> bool:
     return False
 
 
-def _has_trailing_content(raw: str, first_span: str) -> bool:
-    """Return True if any non-empty content follows the first ``{...}`` span.
+def _recover_from_source(raw: str, data: dict | list) -> dict | list:
+    """The object json_repair found, re-parsed from its own source span.
 
-    json_repair eats trailing whitespace from the last string value of the
-    first object whenever ANY trailing slop follows it — a second JSON object,
-    a closing code fence (```` ``` ````), or explanation prose. Re-parsing the
-    isolated first span (which has no trailing slop) recovers that content.
+    json_repair strips trailing whitespace from string values whenever the
+    object does not stand alone in ``raw``: a second JSON object or a closing
+    fence after it, or prose BEFORE it. The eaten character is, for an
+    interactive command, its trailing ``\\n`` — an unterminated line leaves
+    the program's ``input()`` blocked (the "phantom" PTY hang), and a bare
+    Enter (``"text": "\\n"``) becomes an empty input that ends the play-test
+    session as a failure (GLM placement cycle 6, the "press Enter" goal).
 
-    This is deliberately broader than the original multi-JSON-only check: that
-    one only fired when the trailing slop was *itself* JSON, so it missed the
-    overwhelmingly common case — a fenced reply (```` ```json … ``` ````). The
-    eaten character is silently dropped trailing whitespace, which for an
-    interactive command is the trailing ``\\n`` — leaving the program's
-    ``input()`` blocked on an unterminated line (the "phantom" PTY hang).
+    The span re-parsed is the first balanced ``{...}`` whose keys are those
+    of the object json_repair returned (its first dict, for a multi-JSON
+    list: the model's first decision is the intended one), so braces in
+    prose before the object are skipped. Returns ``data`` unchanged when the
+    object stands alone or no span matches.
     """
-    end_idx = raw.find(first_span)
-    if end_idx < 0:
-        return False
-    end_idx += len(first_span)
-    return bool(raw[end_idx:].strip())
+    found = data
+    if isinstance(data, list):
+        found = next((d for d in data if isinstance(d, dict)), None)
+    if not isinstance(found, dict):
+        return data
+    for span in _balanced_spans(raw):
+        if span == raw:
+            return data  # nothing around it: json_repair read the source whole
+        recovered = _try_parse(span)
+        if isinstance(recovered, dict) and recovered.keys() == found.keys():
+            return recovered
+    return data
 
 
 # ── Main entry point ──────────────────────────────────────────────────
@@ -159,14 +166,12 @@ def parse_llm_json(
     ``<|channel|>final`` blocks with the JSON content. The first-JSON
     isolation below now handles multi-JSON scenarios directly.
 
-    Multi-JSON recovery handles two failure modes:
-    - json_repair returns a list (different keys across JSONs): the
-      first dict's trailing-string content gets stripped because
-      json_repair treats inter-JSON content as separator slop.
-    - json_repair returns a merged dict (overlapping keys): the
-      second JSON's values override the first via last-key-wins.
-    In both cases the model's first decision is the intended one
-    and we recover by isolating the first balanced ``{...}`` span.
+    Source-span recovery (_recover_from_source): whenever the object does
+    not stand alone (prose before it, a fence or a second object after
+    it), json_repair strips trailing whitespace from its string values,
+    and for several objects it returns a list. The object is re-parsed
+    from its own balanced ``{...}`` span — the first one, the model's
+    first decision being the intended one.
 
     Args:
         raw: Raw LLM output text.
@@ -188,17 +193,11 @@ def parse_llm_json(
     # ── Phase 1: Try json_repair on the raw text ──
     data = _try_parse(raw)
 
-    # ── Phase 2: Multi-JSON recovery ──
-    # Detect multi-JSON in the source directly rather than relying
-    # on json_repair's list-vs-dict heuristic. A JSON array (raw
-    # starts with ``[``) legitimately contains multiple objects and
-    # is preserved as-is.
+    # ── Phase 2: Source-span recovery ──
+    # A JSON array (raw starts with ``[``) legitimately contains multiple
+    # objects and is preserved as-is.
     if data is not None and not _is_json_array(raw):
-        first_span = _isolate_first_json(raw)
-        if first_span and _has_trailing_content(raw, first_span):
-            recovered = _try_parse(first_span)
-            if isinstance(recovered, dict):
-                data = recovered
+        data = _recover_from_source(raw, data)
 
     # Final unwrap for the rare case where json_repair returns a
     # list of dicts but we couldn't isolate (e.g., model emitted

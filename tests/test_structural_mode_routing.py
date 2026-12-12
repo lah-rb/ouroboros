@@ -20,6 +20,7 @@ from tests.conftest import REPO_ROOT, compiled_flows
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
     ArchitectureState,
+    CheckFinding,
     DirectiveReport,
     GoalRecord,
     MissionConfig,
@@ -133,6 +134,7 @@ def _failed_report(file_path: str) -> DirectiveReport:
         summary=f"gate failures in {file_path}",
         files_affected=[file_path],
         checks_failed=[f"syntax: {file_path}"],
+        check_findings=[CheckFinding(kind="syntax", file=file_path)],
         terminal_output=f"[FAIL] syntax: {file_path}\n  stderr: SyntaxError",
     )
 
@@ -212,6 +214,7 @@ async def test_serial_gate_failure_keeps_fileops_fix(tmp_path):
                     status="failed",
                     summary="x",
                     checks_failed=["syntax: models.py"],
+                    check_findings=[CheckFinding(kind="syntax", file="models.py")],
                 )
             ],
         ),
@@ -240,6 +243,7 @@ async def test_parallel_import_block_stays_on_fileops_review(tmp_path):
                     status="success",
                     summary="created",
                     checks_failed=["import: models.py"],
+                    check_findings=[CheckFinding(kind="import", file="models.py")],
                 )
             ],
         ),
@@ -408,6 +412,7 @@ async def test_serial_fix_dispatch_threads_gate_output(tmp_path):
                     status="failed",
                     summary="gate failures",
                     checks_failed=["import: models.py"],
+                    check_findings=[CheckFinding(kind="import", file="models.py")],
                     terminal_output=(
                         "[FAIL] import: models.py\nImportError: cannot import "
                         "name 'ITEMS' from partially initialized module "
@@ -419,6 +424,7 @@ async def test_serial_fix_dispatch_threads_gate_output(tmp_path):
                     status="failed",
                     summary="rewrite failed: KV cell pool exhausted",
                     checks_failed=["syntax: models.py"],
+                    check_findings=[CheckFinding(kind="syntax", file="models.py")],
                 ),
             ],
         ),
