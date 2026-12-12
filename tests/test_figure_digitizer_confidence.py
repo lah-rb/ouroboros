@@ -24,6 +24,14 @@ def _rows():
     return json.load(open(FIX))
 
 
+def _auc(y, p) -> float:
+    """ROC AUC as the probability that a positive outranks a negative (ties
+    count half): the Mann-Whitney form, identical to scikit-learn's ROC AUC."""
+    pos, neg = p[y == 1], p[y == 0]
+    d = pos[:, None] - neg[None, :]
+    return float(((d > 0).sum() + 0.5 * (d == 0).sum()) / d.size)
+
+
 def test_the_fixture_reproduces_the_recorded_discrimination_and_calibration():
     """A frozen model is a claim about a dataset. On the shipped 2,000-row
     stratified sample the model must discriminate (held-out AUC was 0.71-0.88
@@ -31,14 +39,12 @@ def test_the_fixture_reproduces_the_recorded_discrimination_and_calibration():
     full set). A cell-level R2 is NOT tested here on purpose: the fixture has
     a median of 5 rows per cell, so cell means are sampling noise -- a first
     version of this test failed at R2 0.45 for exactly that reason."""
-    from sklearn.metrics import roc_auc_score
-
     rows = [
         r for r in _rows() if r["sep"] and math.isfinite(r["sep"]) and r["inten"] > 0
     ]
     p = np.array([CF.p_detect(r["sep"], r["inten"], r["grid"], r["pen"]) for r in rows])
     y = np.array([int(r["rec"]) for r in rows])
-    assert roc_auc_score(y, p) > 0.80
+    assert _auc(y, p) > 0.80
     for lo, hi in ((0, 0.1), (0.1, 0.3), (0.3, 0.6), (0.6, 1.01)):
         sel = (p >= lo) & (p < hi)
         assert sel.sum() > 50

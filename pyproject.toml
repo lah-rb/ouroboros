@@ -51,17 +51,6 @@ dependencies = [
     # strings as plain text, and its Client owns the reconnect policy — which
     # is the one behaviour here that has to be ours to tune and test.
     "websockets>=14.0",
-    # The adaptive reasoning router (agent/reasoning_router.py) loads
-    # models/reasoning_router_v1.joblib, whose artifact unpickles a
-    # sklearn FeatureUnion + LogisticRegression — so BOTH are needed, and
-    # both are CORE rather than an extra because that module runs on every
-    # mission. They were undeclared: the import sits inside a try/except
-    # with a negative cache, so their absence does not crash, it silently
-    # drops the router back to a fixed policy and loses the measured
-    # -42% decode/turn. A quiet capability loss is the worst kind to leave
-    # undeclared, because nothing fails to tell you about it.
-    "joblib>=1.5",
-    "scikit-learn>=1.9",
     # PyMuPDF. The extractor toolchain has its own venv and imports fitz
     # there, but the TESTS for it import the tool by path and so need it in
     # whatever venv runs pytest. It was undeclared and merely happened to be
