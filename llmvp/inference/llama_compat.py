@@ -28,21 +28,14 @@ _lock = threading.Lock()
 _bundle_fixed = False
 _bundle: Optional[str] = None
 
-#: The eval cursors that go with the ledger: where the last decode's output
-#: rows start and how many there are (OuroLlama.generate samples from them).
-_CURSORS = (
-    ("_last_eval_output_start", 0),
-    ("_last_eval_output_count", 0),
-)
-
 
 def soft_reset(llama: Any) -> None:
-    """Rewind a Llama's ledger (n_tokens and the eval cursors), never its
-    native memory."""
+    """Rewind a Llama's ledger, never its native memory: n_tokens and the eval
+    cursors (where the last decode's output rows start and how many there
+    are; OuroLlama.generate samples from them)."""
     llama.n_tokens = 0
-    for attr, value in _CURSORS:
-        if hasattr(llama, attr):
-            setattr(llama, attr, value)
+    llama._last_eval_output_start = 0
+    llama._last_eval_output_count = 0
 
 
 #: llama.cpp (llama-context.cpp): set, at any value, it drops the per-sequence
@@ -191,11 +184,6 @@ def sampling() -> SimpleNamespace:
 def is_eog(model: Any, token: int) -> bool:
     """End of generation for this model's vocab (the model is a Llama's ``_model``)."""
     return bool(model.token_is_eog(int(token)))
-
-
-def ggml_lib() -> Any:
-    """A loaded library handle that resolves libggml's backend symbols (device enumeration)."""
-    return ouro_module().loaded().llama_lib
 
 
 def fill_embd_batch(

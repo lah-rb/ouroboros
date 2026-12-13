@@ -1,19 +1,20 @@
 """The one translation from a config's model section to ouro_llama's load options.
 
 A config names placement and attention the way a reader writes them (``split_mode: tensor``,
-``flash_attn_type: auto``, ``rope_scaling_type: 2``); ouro_llama takes its own option names and values
-(ouro_llama/shim/ouro_llama.h). This module is the one place between the two, used by the backend's loads, the
-vocab-only tokenizer and the binding gates (onboarding/gate_models.py), so every load of a model gets the same
-options from the same settings.
+``flash_attn_type: auto``, ``rope_scaling_type: yarn``) in ouro_llama's own values (the schema allows no other);
+ouro_llama takes its own option names (ouro_llama/shim/ouro_llama.h). This module is the one place between the two,
+used by the backend's loads, the vocab-only tokenizer and the binding gates (onboarding/gate_models.py), so every
+load of a model gets the same options from the same settings.
 
 ``model`` is a config's model section: a ModelConfig, or a mapping with the same field names (the gate table).
-A field a mapping leaves out reads as None, which means "not configured".
+A field a mapping leaves out reads as the schema's default (core.config.ModelConfig), so each default is stated
+once, in the schema. ``swa_full`` and ``kv_unified`` are the exception: a mapping that leaves them out does not
+pass them, and llama.cpp decides (a ModelConfig always has them).
 
-What is filled in when a field is not configured is written out here, the values the binding has always built
-(llama-cpp-python 0.4.2's Llama defaults, which LLMVP ran on until 2026-12-11): they are not all llama.cpp's own
-(``n_threads`` is half the CPUs, ``n_threads_batch`` all of them, ``yarn_attn_factor`` 1.0 over the GGUF's), and a
-changed default would change every load. ``swa_full`` and ``kv_unified`` are passed only when configured (a
-ModelConfig always has them); otherwise llama.cpp decides.
+What is not a config setting is written out here, the values the binding has always built (llama-cpp-python
+0.4.2's Llama defaults, which LLMVP ran on until 2026-12-11): ``n_threads`` half the CPUs, ``n_threads_batch``
+all of them, and for a RoPE / YaRN field the schema leaves None (not configured) its fixed value below, which is
+not always llama.cpp's own (``yarn_attn_factor`` 1.0 over the GGUF's). A changed value would change every load.
 """
 
 from __future__ import annotations
@@ -21,27 +22,29 @@ from __future__ import annotations
 import multiprocessing
 from typing import Any, Mapping, Optional
 
-#: config ``rope_scaling_type`` (llama.cpp's enum value) -> ouro's name
-ROPE_SCALING = {-1: "unspecified", 0: "none", 1: "linear", 2: "yarn", 3: "longrope"}
-#: config ``flash_attn_type`` names; anything else loads as "auto"
-FLASH_ATTN = ("auto", "on", "off")
+from core.config import ModelConfig
 
 
 def _field(model: Any, name: str) -> Any:
-    if isinstance(model, Mapping):
-        return model.get(name)
-    return getattr(model, name)
+    """``model``'s setting ``name``; a mapping that leaves it out gets the schema's default."""
+    if not isinstance(model, Mapping):
+        return getattr(model, name)
+    if name in model:
+        return model[name]
+    info = ModelConfig.model_fields[name]
+    if info.is_required():
+        raise KeyError(f"model setting {name!r} is required")
+    return info.get_default(call_default_factory=True)
 
 
 def model_options(model: Any, *, vocab_only: bool = False) -> dict:
     """ouro model options (placement, MoE expert streaming) for ``model``."""
-    main_gpu = _field(model, "main_gpu")
     mo: dict = {
         "n_gpu_layers": int(_field(model, "n_gpu_layers")),
-        "split_mode": _field(model, "split_mode") or "layer",
+        "split_mode": _field(model, "split_mode"),
         "load_mode": "auto",
         "lazy_mode": "auto",
-        "main_gpu": int(main_gpu or 0),
+        "main_gpu": int(_field(model, "main_gpu")),
         "vocab_only": bool(vocab_only),
         "check_tensors": False,
         "use_extra_bufts": True,
@@ -80,25 +83,21 @@ def context_options(
     seq map's), ``n_threads`` decode threads (None: half the CPUs) and a
     recurrent rollback ring of ``n_rs_seq`` snapshots a sequence."""
     n_ctx = int(_field(model, "n_ctx"))
-    n_batch = min(n_ctx, int(_field(model, "n_batch") or 2048))
-    n_ubatch = _field(model, "n_ubatch")
+    n_batch = min(n_ctx, int(_field(model, "n_batch")))
     rope_scaling = _field(model, "rope_scaling_type")
-    flash = str(_field(model, "flash_attn_type") or "auto").lower()
     yarn_orig_ctx = _field(model, "yarn_orig_ctx")
     co: dict = {
         "n_ctx": n_ctx,
         "n_batch": n_batch,
-        "n_ubatch": min(n_batch, int(n_ubatch or 512)),
+        "n_ubatch": min(n_batch, int(_field(model, "n_ubatch"))),
         "n_seq_max": max(1, int(n_seq_max)),
         "n_rs_seq": max(int(n_rs_seq), 0),
         "n_outputs_max": 0,
         "n_outputs_max_per_seq": 1,
         "n_threads": int(n_threads or max(multiprocessing.cpu_count() // 2, 1)),
         "n_threads_batch": multiprocessing.cpu_count(),
-        "rope_scaling_type": ROPE_SCALING[
-            -1 if rope_scaling is None else int(rope_scaling)
-        ],
-        "flash_attn": flash if flash in FLASH_ATTN else "auto",
+        "rope_scaling_type": "unspecified" if rope_scaling is None else rope_scaling,
+        "flash_attn": _field(model, "flash_attn_type"),
         "rope_freq_base": _float(model, "rope_freq_base", 0.0),
         "rope_freq_scale": _float(model, "rope_freq_scale", 0.0),
         "yarn_ext_factor": _float(model, "yarn_ext_factor", -1.0),
@@ -111,9 +110,8 @@ def context_options(
         "no_perf": False,
     }
     for key in ("swa_full", "kv_unified"):
-        value = _field(model, key)
-        if value is not None:
-            co[key] = bool(value)
+        if not isinstance(model, Mapping) or key in model:
+            co[key] = bool(_field(model, key))
     return co
 
 

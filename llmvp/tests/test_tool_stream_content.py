@@ -78,16 +78,19 @@ def _run(
     call_format="markup",
     heard=None,
     pieces=None,
+    serving=None,
 ):
     """Ask one question through the streaming loop, or — ``whole`` — through
     the loop behind the ``completion`` field. Returns the reader's text, the
     tool calls that ran, and the backend. ``heard``: a list the stages of the
-    streamed pair are told to (core/pair_times.py)."""
+    streamed pair are told to (core/pair_times.py). ``serving``: the config
+    the backend serves under (default: the one installed as active)."""
     backend = _Backend(generations)
     cfg = schema_config(
         tools=SimpleNamespace(enabled=True, max_iterations=3, call_format=call_format),
         model=SimpleNamespace(family=family, n_ctx=10**9),
     )
+    backend.config = serving or cfg
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
@@ -633,7 +636,7 @@ def test_a_call_after_a_closed_answer_message_runs_inkling_off(monkeypatch, whol
     a second answer message, which the single-turn seal used to leave unread."""
     from unittest.mock import patch
 
-    off = SimpleNamespace(
+    off = schema_config(
         model=SimpleNamespace(
             family="inkling",
             thinking="off",
@@ -651,6 +654,7 @@ def test_a_call_after_a_closed_answer_message_runs_inkling_off(monkeypatch, whol
             "inkling",
             [first, f"It takes no damage.{_E}<|content_model_end_sampling|>"],
             whole=whole,
+            serving=off,
         )
     assert calls == [("card_lookup", {"query": "Arctechnic Wonderer"})]
     assert len(backend.prompts) == 2
@@ -667,7 +671,7 @@ def test_the_words_before_a_call_never_change_as_the_stream_grows(monkeypatch):
     may add to the content, never alter what came before the call."""
     import re
 
-    cfg = SimpleNamespace(model=SimpleNamespace(family="inkling"))
+    cfg = schema_config(model=SimpleNamespace(family="inkling"))
     monkeypatch.setattr(inference, "config", cfg)
     for form in _INKLING_CALLS.values():
         stream = f"<|content_text|>Let me check.{_E}" + form
@@ -688,7 +692,7 @@ def test_the_words_before_a_call_never_change_as_the_stream_grows(monkeypatch):
 def test_only_the_tool_loops_read_a_call_in_a_message_of_its_own(monkeypatch):
     """A plain completion runs no tool: there the message is left out of the
     content, as it always was, and no markup is shown in its place."""
-    cfg = SimpleNamespace(model=SimpleNamespace(family="inkling"))
+    cfg = schema_config(model=SimpleNamespace(family="inkling"))
     monkeypatch.setattr(inference, "config", cfg)
     stream = _THOUGHT + _INKLING_CALLS["native, our body"]
     assert inference._strip_delimiter(stream) == ""
@@ -849,7 +853,7 @@ def test_a_turn_of_reasoning_messages_ends_and_the_reader_has_its_words(monkeypa
     import time
     from unittest.mock import patch
 
-    off = SimpleNamespace(
+    off = schema_config(
         model=SimpleNamespace(
             family="inkling",
             thinking="off",
@@ -862,7 +866,7 @@ def test_a_turn_of_reasoning_messages_ends_and_the_reader_has_its_words(monkeypa
     )
     t0 = time.perf_counter()
     with patch("core.config.get_config", return_value=off):
-        text, calls, backend = _run(monkeypatch, "inkling", [turn])
+        text, calls, backend = _run(monkeypatch, "inkling", [turn], serving=off)
     assert time.perf_counter() - t0 < 20
     assert calls == [] and len(backend.prompts) == 1
     assert text == "I'll check the card."

@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from conftest import schema_config  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TURNS = [("first ask", "first answer"), ("second ask", "second answer")]
@@ -49,7 +50,7 @@ def _ours(family: str) -> str:
     renderer calls and reasoning_span's cut (t0 = the opener's start)."""
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(thinking="on", thinking_available=True, family=family)
     )
     with patch("core.config.get_config", return_value=cfg):

@@ -184,12 +184,20 @@ class TestBackendWiring:
 
         from inference.backends import llama_cpp_backend as mod
 
+        from collections import OrderedDict
+
+        from inference.batched_engine import BatchedEngine
+
         src = inspect.getsource(mod.LlamaCppBackend._rebuild_batched_context)
-        assert "_flow_pins.clear()" in src
+        assert "self._engine.repin(heads, reasoning_heads)" in src
+        eng = SimpleNamespace(_flow_pins=OrderedDict(k=FlowPin("k", 5, 3, [1, 2, 3])))
+        heads = {"default": "head"}
+        assert BatchedEngine.repin(eng, heads, {}) == 1
+        assert not eng._flow_pins and eng._persona_heads == heads
 
     def test_health_merges_engine_counters(self):
         src = self._src()
-        assert 'getattr(_eng, "h_flow_hits", 0)' in src
+        assert '_engine_count("h_flow_hits")' in src
 
     def test_retire_captures_only_on_normal_completion(self):
         """The original guard was `reason is None and error is None` — but

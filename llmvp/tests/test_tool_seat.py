@@ -206,6 +206,7 @@ def _prepare(monkeypatch, engine, family="chatml"):
         tools=SimpleNamespace(enabled=True, max_iterations=3),
         model=SimpleNamespace(family=family, n_ctx=10**9),
     )
+    engine.config = cfg  # the backend serves under the active config
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
@@ -507,6 +508,7 @@ def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
         tools=SimpleNamespace(enabled=True, max_iterations=3),
         model=SimpleNamespace(family="chatml", n_ctx=10**9),
     )
+    engine.config = cfg
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False

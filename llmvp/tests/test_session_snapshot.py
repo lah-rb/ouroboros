@@ -247,7 +247,7 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
     mgr._sessions["s1"] = sess
 
     async def drive():
-        async for _ in mgr.session_turn("s1", "hi", max_tokens=64):
+        async for _ in mgr.session_turn("s1", "hi", max_tokens=64, temperature=0.7):
             pass
 
     with pytest.raises(SessionSnapshotOverflow):

@@ -36,6 +36,10 @@ model:
   # request that kept the first batched cell throughput-flat. Each extra
   # context is ~0.9 GB projector on CUDA1; the preflight prices it.
   vision_batched_encoders: 2
+  # Not measured with batched vision (it builds an encoder pool beside the
+  # private contexts): the base's figure is for the private path alone, so
+  # it is unset here and the governor prices each copy with its allowance.
+  vision_first_request_bytes: null
 
 resources:
   max_concurrent_requests: 8

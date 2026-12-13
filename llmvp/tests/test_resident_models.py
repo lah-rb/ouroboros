@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from conftest import schema_config  # noqa: E402
 from core import resident_models as rm  # noqa: E402
+from inference import gguf_sizes  # noqa: E402
 
 # ── fixtures ──────────────────────────────────────────────────────────
 
@@ -33,13 +34,14 @@ def _cfg(name: str, *, n_ctx: int = 8192, path: str = "/nonexistent.gguf"):
         n_ctx=n_ctx,
         mmproj_path=None,
         probe_verified_weights_bytes=None,
-        main_gpu=None,
+        main_gpu=0,
         split_mode="none",
         vision_projector_gpu=True,
         vision_projector_device=None,
     )
     generation = types.SimpleNamespace(max_tokens_default=512, temperature_default=0.7)
-    return schema_config(model=model, generation=generation)
+    knowledge = types.SimpleNamespace(images=False)
+    return schema_config(model=model, generation=generation, knowledge=knowledge)
 
 
 def _one_device(monkeypatch, total_gb: float, headroom_gb: float = 8.0):
@@ -124,14 +126,7 @@ def test_estimate_counts_weights_mmproj_and_kv(monkeypatch):
     cfg = _cfg("m", n_ctx=1000)
     cfg.model.mmproj_path = "/proj.gguf"
 
-    fake_backend_mod = types.SimpleNamespace(
-        LlamaCppBackend=types.SimpleNamespace(
-            weights_bytes_total=staticmethod(lambda p: 1_000)
-        )
-    )
-    monkeypatch.setitem(
-        sys.modules, "inference.backends.llama_cpp_backend", fake_backend_mod
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 1_000)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -152,8 +147,7 @@ def test_estimate_prices_kv_by_the_configs_measured_figure(monkeypatch):
     cfg = _cfg("m", n_ctx=1000)
     cfg.model.kv_bytes_per_token_measured = 3
     seen = []
-    monkeypatch.setitem(sys.modules, "inference.backends.llama_cpp_backend", types.SimpleNamespace(
-        LlamaCppBackend=types.SimpleNamespace(weights_bytes_total=staticmethod(lambda p: 1_000))))  # fmt: skip
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 1_000)
 
     def per_tok(path, measured):
         seen.append(measured)
@@ -178,15 +172,7 @@ def test_estimate_prices_the_vision_pool(monkeypatch):
     cfg.model.vision_n_ctx = 1000
     cfg.model.vision_pool_size = 4
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 0)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -203,15 +189,7 @@ def test_no_mmproj_means_no_vision_kv_charged(monkeypatch):
     cfg = _cfg("m", n_ctx=100)
     cfg.model.vision_pool_size = 8  # ignored: no projector, so no vision
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 0)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -225,15 +203,7 @@ def test_estimate_prefers_measured_weights_over_file_size(monkeypatch):
     cfg = _cfg("m", n_ctx=10)
     cfg.model.probe_verified_weights_bytes = 42
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 999_999)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 999_999)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -245,15 +215,7 @@ def test_estimate_prefers_measured_weights_over_file_size(monkeypatch):
 def test_unreadable_kv_geometry_raises_rather_than_assuming_zero(monkeypatch):
     """An unknown KV cost must never be admitted as free — that is the
     arithmetic that produced three hard reboots."""
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 1)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 1)
 
     def boom(p, m):
         raise OSError("no header")
@@ -606,15 +568,7 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     cfg.model.vision_n_ctx = 1000
     cfg.model.vision_pool_size = 2
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 500)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -625,9 +579,9 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     by_dev = rm.footprint_by_device(cfg)
     # weights 500 + text KV 10*100 + vision KV 10*1000*2 on the PINNED card…
     assert by_dev[1] == 500 + 1_000 + 20_000
-    # …and the projector alone on device 0.
-    assert by_dev[0] == 840
-    assert rm.estimate_footprint_bytes(cfg) == 500 + 1_000 + 20_000 + 840
+    # …and the projector alone on device 0, one copy a private context.
+    assert by_dev[0] == 2 * 840
+    assert rm.estimate_footprint_bytes(cfg) == 500 + 1_000 + 20_000 + 2 * 840
 
 
 def test_a_cpu_projector_is_priced_but_not_charged_to_a_card(monkeypatch):
@@ -641,15 +595,7 @@ def test_a_cpu_projector_is_priced_but_not_charged_to_a_card(monkeypatch):
     cfg.model.vision_n_ctx = 100
     cfg.model.vision_pool_size = 1
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 0)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -680,16 +626,52 @@ def test_a_split_model_is_refused_rather_than_mischarged(monkeypatch):
     assert "split_mode" in why
 
 
-def _stub_geometry(monkeypatch, weights: int, per_tok: int, mmproj: int = 0):
+def _without_split_mode(name: str):
+    """A real config with its split_mode line removed: what loads is the
+    schema's default."""
+    import logging
+
+    from core import config as C
+
+    raw, _base, _ovr = C._resolve_raw_config(
+        C.CONFIGS_DIR / name, logging.getLogger("test"), apply_n_ctx=False
+    )
+    raw["model"].pop("split_mode")
+    return C._build_config(raw)
+
+
+def test_an_unset_split_mode_is_priced_as_what_it_loads_as(monkeypatch):
+    """ovis-ocr2 without its `split_mode: "none"` line LOADS as llama.cpp's
+    layer split over both cards; the governor priced it as pinned to main_gpu
+    (`split_mode or "none"`) and admitted it on CUDA1 alone. One default, in
+    the schema, read by the loader and the governor."""
+    from inference.load_options import model_options
+
+    cfg = _without_split_mode("ovis-ocr2/ovis-ocr2.yaml")
+    assert model_options(cfg.model)["split_mode"] == "layer"
+    _two_devices(monkeypatch, gb_a=24, gb_b=24)
+    assert rm.split_shares(cfg) == {0: 0.5, 1: 0.5}
     monkeypatch.setitem(
         sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: weights)
-            )
-        ),
+        "inference.backends",
+        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
     )
+    ok, why, _ = rm.admission_check(cfg)
+    assert ok is False and "split_mode" in why and "pinned to one device" in why
+
+
+def test_on_one_gpu_every_split_mode_is_that_gpu(monkeypatch):
+    """The Mac, the 3060: a config that leaves split_mode at its default is
+    priced on its one device, as before, and admitted like a pinned one."""
+    cfg = _without_split_mode("ovis-ocr2/ovis-ocr2.yaml")
+    _one_device(monkeypatch, total_gb=24, headroom_gb=1)
+    assert rm.split_shares(cfg) is None
+    cfg.model.split_mode = "tensor"
+    assert rm.split_shares(cfg) is None
+
+
+def _stub_geometry(monkeypatch, weights: int, per_tok: int, mmproj: int = 0):
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: weights)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -710,17 +692,19 @@ def _split_primary(split_mode="tensor", tensor_split=(1, 1)):
 
 
 def test_a_split_primary_is_charged_across_its_cards(monkeypatch):
-    """Two 3090s, muse tensor-split [1, 1] (2026-09-29): weights, text KV and
-    vision KV land half on each card; the projector goes where it is named.
-    Charging it all to main_gpu put ~34 GB on CUDA0 and ~1 GB on CUDA1."""
+    """Two 3090s, a model split [1, 1]: weights, text KV and the private
+    vision context's KV land half on each card; the projector goes where it
+    is named. Charging it all to main_gpu put ~34 GB of muse on CUDA0 and
+    ~1 GB on CUDA1 (2026-09-29)."""
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
-    by_dev = rm.footprint_by_device(_split_primary())
+    layer = _split_primary("layer")
+    by_dev = rm.footprint_by_device(layer)
     # weights 1000 + text KV 10*100 + vision KV 10*40, halved…
     assert by_dev[0] == 500 + 500 + 200
     # …and the projector on CUDA1 on top of its half.
     assert by_dev[1] == 500 + 500 + 200 + 840
-    assert sum(by_dev.values()) == rm.estimate_footprint_bytes(_split_primary())
+    assert sum(by_dev.values()) == rm.estimate_footprint_bytes(layer)
 
 
 def test_an_uneven_split_follows_tensor_split(monkeypatch):
@@ -797,15 +781,7 @@ def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
     cfg.model.vision_n_ctx = 100
     cfg.model.vision_pool_size = 1
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.llama_cpp_backend",
-        types.SimpleNamespace(
-            LlamaCppBackend=types.SimpleNamespace(
-                weights_bytes_total=staticmethod(lambda p: 500)
-            )
-        ),
-    )
+    monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
     monkeypatch.setitem(
         sys.modules,
         "core.context_probe",
@@ -1021,7 +997,7 @@ def test_an_unmeasured_first_vision_request_is_priced_plus_the_encoder(monkeypat
     runs in host RAM and charges no card."""
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
-    muse = _split_primary()
+    muse = _split_primary("layer")
     first = rm.first_vision_by_device(muse)
     assert first == {0: 200, 1: 200 + 840 + rm.UNMEASURED_ENCODER_BYTES}
     muse.model.vision_projector_gpu = False
@@ -1048,3 +1024,77 @@ def test_a_hot_secondary_that_has_served_no_vision_request_is_owed_too(
     rm._registry.entries["paddle"].backend.vision_served = True
     ok, why, _ = rm.admission_check(ovis)
     assert ok, why
+
+
+# ── every vision copy that is built is priced (2026-12-12) ──────────────
+#
+# _build_vision_pool builds vision_pool_size private contexts, each with its own
+# MtmdEncoder (one projector upload each); batched vision builds an encoder pool
+# of vision_batched_encoders. The governor priced one projector whatever the
+# pool, the backend's preflight one per batched encoder and none per private
+# context: paddle-ocr-vl (pool 2) was priced 0.88 GB of projector and loads 1.76.
+
+
+def _paddle(monkeypatch, *, pool=2, batched=False, encoders=1, split="none"):
+    _one_device(monkeypatch, total_gb=24, headroom_gb=1)
+    _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
+    cfg = _cfg("paddle", n_ctx=100)
+    cfg.model.mmproj_path = "/proj.gguf"
+    cfg.model.split_mode = split
+    cfg.model.vision_n_ctx = 40
+    cfg.model.vision_pool_size = pool
+    cfg.model.vision_batched = batched
+    cfg.model.vision_batched_encoders = encoders
+    return cfg
+
+
+def test_each_private_vision_context_is_priced_with_its_own_projector(monkeypatch):
+    cfg = _paddle(monkeypatch, pool=2)
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=2, contexts=2)
+    # weights 1000 + text KV 10*100, and two (projector 840 + context KV 10*40)
+    assert rm.footprint_by_device(cfg) == {0: 1000 + 1000 + 2 * (840 + 400)}
+    assert rm.vision_cost(cfg, 10).total == 2 * (840 + 400)
+
+
+def test_batched_vision_prices_its_encoder_pool_beside_the_private_pool(
+    monkeypatch,
+):
+    """paddle-ocr-batched: 2 encoders for batched requests, and the private
+    pool of 2 a failed install (or a secondary's request) builds: 4 projector
+    copies, each an encoder with a compute buffer of its own."""
+    cfg = _paddle(monkeypatch, pool=2, batched=True, encoders=2)
+    assert rm.vision_copies(cfg).lazy == 4
+    assert rm.first_vision_by_device(cfg) == {
+        0: 4 * 840 + 2 * 400 + 4 * rm.UNMEASURED_ENCODER_BYTES
+    }
+    assert rm.need_by_device(cfg) == {
+        0: 1000 + 1000 + 4 * 840 + 2 * 400 + 4 * rm.UNMEASURED_ENCODER_BYTES
+    }
+
+
+def test_a_tensor_split_model_builds_no_private_vision_context(monkeypatch):
+    """muse-glimmer-30b-cuda: llama.cpp aborts on a second context under
+    tensor split and the backend refuses the private one, so only the batched
+    encoder is built (its first request moved CUDA0 by 12 MB)."""
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    cfg = _paddle(monkeypatch, pool=1, batched=True, encoders=1, split="tensor")
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=1, contexts=0)
+    assert rm.vision_cost(cfg, 10).total == 840
+
+    backend = LlamaCppBackend.__new__(LlamaCppBackend)
+    backend.config = cfg
+    with pytest.raises(RuntimeError, match="one llama context per model"):
+        backend._create_vision_instance(object())
+
+
+def test_the_head_image_encoder_is_priced_at_load(monkeypatch):
+    """knowledge.images keeps one encoder for the head's images from boot."""
+    cfg = _paddle(monkeypatch, pool=1)
+    cfg.knowledge.images = True
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=1, lazy=1, contexts=1)
+    load, vision = rm._priced_by_device(cfg)
+    assert load == {0: 1000 + 1000 + 840} and vision == {0: 840 + 400}
+    assert rm.need_by_device(cfg) == {
+        0: 1000 + 1000 + 2 * 840 + 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
+    }

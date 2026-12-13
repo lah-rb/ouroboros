@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.config import GenerationConfig
+from core.config import GenerationConfig, ModelConfig
 
 MUSE_BARE = (
     "<|start|>user<|message|>see <m><|eot|><|start|>assistant to=user<|message|>"
@@ -34,7 +34,7 @@ GEMMA_CLOSED = "<|turn>model\n<|channel>thought\n<channel|>"
 def _cfg(**kw):
     base = dict(thinking="per_request", thinking_available=True, default_effort=None)
     base.update(kw)
-    return SimpleNamespace(**base)
+    return ModelConfig.model_construct(**base)
 
 
 def _render(family, effort=None, cfg=None, system=""):
@@ -160,7 +160,7 @@ def _muse_cfg(**kw):
         default_effort=10,
     )
     base.update(kw)
-    return SimpleNamespace(**base)
+    return ModelConfig.model_construct(**base)
 
 
 _MSGS = [{"role": "user", "content": [

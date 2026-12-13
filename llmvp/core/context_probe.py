@@ -65,9 +65,8 @@ refines cannot drift apart.
   a crash-time restore is impossible by definition and v1 needed the backup.
 * Wired memory is sampled at 10Hz throughout.
 
-── POOLED/BATCHED CONFIGS MEASURE SOMETHING DIFFERENT ───────────────
-For a single-stream config `n_ctx` is ONE context's window. Under
-`decode_mode: batched` it is the SUM budgeted across pool streams, while
+── A POOL CONFIG MEASURES SOMETHING DIFFERENT ────────────────────────
+`n_ctx` is the cells the batched engine budgets across its streams, while
 `model_max_context` bounds any one of them — `gpt-oss-120b-a5-swarm-524k`
 declares n_ctx 589824 against a model_max_context of 131072.
 
@@ -313,14 +312,15 @@ def stop_server(log) -> None:
 
 def kv_bytes_per_token(model_path: str, measured: Optional[int]) -> int:
     """Measured if the config declares it, else the header arithmetic the
-    load-time KV preflight uses (onboarding.gguf_geometry.kv_bytes_per_token:
+    load-time KV preflight uses (inference.gguf_sizes.kv_bytes_per_token:
     every layer's own kv heads x (key_length + value_length))."""
     if measured:
         return int(measured)
+    from inference import gguf_sizes
     from onboarding import gguf_geometry
 
     kv, _ = gguf_geometry.read(model_path)
-    return gguf_geometry.kv_bytes_per_token(kv)
+    return gguf_sizes.kv_bytes_per_token(gguf_sizes.header_from_kv(kv))
 
 
 _KV_LINE = re.compile(r"KV buffer size = *([0-9.]+)")
@@ -360,8 +360,8 @@ def live_kv_mib(server_log: str) -> float:
 def weights_gb(model_path: str) -> float:
     """Total weight bytes for THIS model, in GB.
 
-    Delegates to the backend's shard-aware ``weights_bytes_total``, which
-    follows the ``-00001-of-000NN`` shard set (or the GGUF's split.count)
+    Delegates to the shard-aware ``inference.gguf_sizes.weights_bytes_total``,
+    which follows the ``-00001-of-000NN`` shard set (or the GGUF's split.count)
     rather than globbing the directory.
 
     IT USED TO GLOB (2026-08-03 fix). The glob summed every ``*.gguf``
@@ -377,9 +377,9 @@ def weights_gb(model_path: str) -> float:
     over-allocates), which is why this hid until a model with a
     room-mate turned up.
     """
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
+    from inference import gguf_sizes
 
-    return LlamaCppBackend.weights_bytes_total(model_path) / 1e9
+    return gguf_sizes.weights_bytes_total(model_path) / 1e9
 
 
 def calc_start(
@@ -417,11 +417,11 @@ def calc_start(
 def trained_context(model_path: str, cfg_max: int) -> int:
     """Prefer the GGUF header; fall back to the config's declared range."""
     try:
+        from inference import gguf_sizes
         from onboarding.gguf_geometry import read
 
         kv, _ = read(model_path)
-        arch = kv.get("general.architecture", "")
-        n = int(kv.get(f"{arch}.context_length") or 0)
+        n = int(gguf_sizes.header_from_kv(kv)["context_length"] or 0)
         return n or cfg_max
     except Exception:  # noqa: BLE001
         return cfg_max

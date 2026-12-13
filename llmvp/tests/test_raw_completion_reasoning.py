@@ -52,6 +52,7 @@ class _RecordingBackend:
 @pytest.fixture
 def backend(monkeypatch):
     b = _RecordingBackend()
+    b.config = inference.config  # the backend serves under the active config
 
     async def _get_backend():
         return b
@@ -92,16 +93,6 @@ async def test_reasoning_reaches_the_backend(backend):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "level,effort", [("low", 10), ("medium", 50), ("high", 75), ("xhigh", 100)]
-)
-async def test_every_legacy_level_is_forwarded_distinctly(backend, level, effort):
-    """DEPRECATED alias: the old names map through LEGACY_NAMES."""
-    await inference.run_raw_completion(prompt="hi", reasoning=level)
-    assert backend.calls[0]["effort"] == effort
-
-
-@pytest.mark.asyncio
 async def test_effort_zero_is_a_request_not_an_absence(backend):
     """0 asks for no thinking — a falsy-int check would drop it and serve
     the default head instead."""
@@ -110,14 +101,8 @@ async def test_effort_zero_is_a_request_not_an_absence(backend):
 
 
 @pytest.mark.asyncio
-async def test_effort_wins_over_the_alias(backend):
-    await inference.run_raw_completion(prompt="hi", effort=5, reasoning="high")
-    assert backend.calls[0]["effort"] == 5
-
-
-@pytest.mark.asyncio
 async def test_an_invalid_effort_is_refused_before_the_backend(backend):
-    for bad in (dict(effort=101), dict(reasoning="ultra"), dict(effort=-1)):
+    for bad in (dict(effort=101), dict(effort="ultra"), dict(effort=-1)):
         with pytest.raises(ValueError):
             await inference.run_raw_completion(prompt="hi", **bad)
     assert backend.calls == []

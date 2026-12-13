@@ -297,6 +297,20 @@ SIGNATURES: dict[str, tuple] = {
 }
 
 
+#: libggml's device enumeration (ggml-backend.h), called through the tree's libllama, which links libggml. Not
+#: shim functions, so not in SIGNATURES (the shim header's table); declared when first used (Bundle.gpu_devices).
+GGML_DEVICE_SIGNATURES: dict[str, tuple] = {
+    "ggml_backend_dev_count": (c_size_t, []),
+    "ggml_backend_dev_get": (c_void_p, [c_size_t]),
+    "ggml_backend_dev_name": (c_char_p, [c_void_p]),
+    "ggml_backend_dev_type": (c_int32, [c_void_p]),
+    "ggml_backend_dev_memory": (None, [c_void_p, c_size_p, c_size_p]),
+}
+#: ggml_backend_dev_type's GGML_BACKEND_DEVICE_TYPE_GPU: devices of this type are what llama.cpp's main_gpu indexes
+#: (Metal, CUDA, ROCm and Vulkan all register as it; the CPU device is in ggml's table too)
+GGML_DEV_TYPE_GPU = 1
+
+
 class OuroError(RuntimeError):
     """A shim call failed; the message is the shim's ouro_last_error()."""
 
@@ -346,14 +360,15 @@ class Bundle:
         self.manifest = json.loads((path / "manifest.json").read_text())
         libdir = path / "lib"
         self._deps = []
-        self.llama_lib = None  # the tree's libllama (resolves libggml's symbols too, e.g. device enumeration)
+        self._ggml = None  # the tree's libllama: resolves libggml's device enumeration (GGML_DEVICE_SIGNATURES)
+        self._ggml_declared = False
         for base in _PRELOAD:
             f = libdir / f"lib{base}{LIB_SUFFIX}"
             if f.exists():
                 h = ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL)
                 self._deps.append(h)
                 if base == "llama":
-                    self.llama_lib = h
+                    self._ggml = h
         self.lib = ctypes.CDLL(
             str(libdir / f"libouro_llama{LIB_SUFFIX}"), mode=ctypes.RTLD_GLOBAL
         )
@@ -373,6 +388,38 @@ class Bundle:
 
     def has(self, cap: str) -> bool:
         return bool(self.caps_bits & CAPS[cap])
+
+    def gpu_devices(self) -> list[dict]:
+        """Every GPU ggml sees, in its enumeration order, which is what llama.cpp's ``main_gpu`` indexes:
+        ``{"index", "name", "free_bytes", "total_bytes"}`` each, the memory as ggml_backend_dev_memory reports it
+        now. Raises OuroError for a bundle without libllama to ask through."""
+        lib = self._ggml
+        if lib is None:
+            raise OuroError(
+                f"bundle {self.path} has no libllama to enumerate devices through"
+            )
+        if not self._ggml_declared:
+            for name, (res, args) in GGML_DEVICE_SIGNATURES.items():
+                fn = getattr(lib, name)
+                fn.restype = res
+                fn.argtypes = args
+            self._ggml_declared = True
+        out: list[dict] = []
+        for i in range(int(lib.ggml_backend_dev_count())):
+            dev = lib.ggml_backend_dev_get(i)
+            if int(lib.ggml_backend_dev_type(dev)) != GGML_DEV_TYPE_GPU:
+                continue
+            free, total = c_size_t(), c_size_t()
+            lib.ggml_backend_dev_memory(dev, ctypes.byref(free), ctypes.byref(total))
+            out.append(
+                {
+                    "index": len(out),
+                    "name": lib.ggml_backend_dev_name(dev).decode(errors="replace"),
+                    "free_bytes": int(free.value),
+                    "total_bytes": int(total.value),
+                }
+            )
+        return out
 
     def caps(self) -> list[str]:
         return [k for k, bit in CAPS.items() if self.caps_bits & bit]

@@ -99,15 +99,18 @@ class TestNoDeadLegacyStrategy:
             "session_full_replay: false — a third value cannot occur"
         )
 
-    def test_the_denial_warning_names_the_real_fallback(self):
-        """It said 'falling back to the legacy save_state path'. That path does
-        not exist; the fallback is full replay, and the operator needs to know
-        it costs 7.8-9.8x more prefill."""
+    def test_a_model_without_the_resident_cache_is_refused_with_the_strategies_that_serve_it(
+        self,
+    ):
+        """A model whose cache cannot shift is refused at load (the full
+        profile needs the resident cache); no fallback is announced, since
+        none runs. The refusal names what serves the model."""
         from inference.backends.llama_cpp_backend import LlamaCppBackend
 
         src = inspect.getsource(LlamaCppBackend)
-        assert "falling back to the legacy save_state path" not in src
-        assert "falling back to FULL REPLAY" in src
+        assert "falling back" not in src
+        assert "cache_strategy: hybrid_batched for a recurrent or hybrid" in src
+        assert "cache_strategy: windowed_batched for a sliding-window" in src
 
 
 # ── 5. an inert flow cache is refused at load ─────────────────────────

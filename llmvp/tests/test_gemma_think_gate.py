@@ -26,6 +26,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from formats.registry import get_renderer, clear_cache  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 def _fresh():
@@ -37,7 +38,7 @@ def _pin():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -78,7 +79,7 @@ class TestGenerationPromptGate:
 
         # per_request: mode "on" would route every request high and hide
         # the low branch these tests exercise.
-        cfg = SimpleNamespace(
+        cfg = schema_config(
             model=SimpleNamespace(
                 thinking="per_request", thinking_available=True, default_effort=None
             )
@@ -232,7 +233,7 @@ class TestGateRankOrdering:
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        cfg = SimpleNamespace(
+        cfg = schema_config(
             model=SimpleNamespace(
                 thinking="per_request", thinking_available=True, default_effort=None
             )

@@ -19,8 +19,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from core.config import GenerationConfig
+from core.config import GenerationConfig, ModelConfig
 from inference.vision_batched import MediaChunk, SplitPrompt, VisionInstallError
+from conftest import schema_config  # noqa: E402
 
 RAW_MUSE = (
     " to=self<|message|>The header sits one column left; draft verdict ok -- no, "
@@ -38,7 +39,7 @@ class _Ctx:
 
 
 class _Inst:
-    """A private vision instance as ouro builds it (_create_vision_instance_ouro):
+    """A private vision instance as the backend builds it (_create_vision_instance):
     its own mtmd context, ready (_private_mtmd). Until 2026-12-11 this double
     carried the fork's chat handler, whose mtmd context the path adopted."""
 
@@ -68,6 +69,8 @@ def _rig(monkeypatch, generate=None, decode=None):
     seen = {"gen": [], "atomic": [], "prompts": [], "freed": 0}
 
     class _Backend:
+        _vision_private_stats = None  # the private path's counters, as declared
+
         @contextlib.asynccontextmanager
         async def acquire_vision_instance(self):
             yield inst
@@ -106,7 +109,7 @@ def _rig(monkeypatch, generate=None, decode=None):
     monkeypatch.setattr(
         "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
     )
-    mcfg = SimpleNamespace(
+    mcfg = ModelConfig.model_construct(
         family="muse-glimmer", name="muse", mmproj_path="mmproj.gguf",
         vision_image_roots=[], vision_max_image_bytes=1024,
     )  # fmt: skip
@@ -334,7 +337,7 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
     r.mcfg.name = "ovis-ocr2"
     r.mcfg.vision_path = "auto"
     r.mcfg.vision_batched = False
-    r.backend.config = SimpleNamespace(
+    r.backend.config = schema_config(
         model=r.mcfg,
         generation=GenerationConfig.model_construct(
             max_tokens_default=321, temperature_default=0.0
@@ -386,7 +389,7 @@ async def test_a_served_request_marks_its_model_vision_served(monkeypatch):
     r.mcfg.name = "ovis-ocr2"
     r.mcfg.vision_path = "auto"
     r.mcfg.vision_batched = False
-    r.backend.config = SimpleNamespace(
+    r.backend.config = schema_config(
         model=r.mcfg,
         generation=GenerationConfig.model_construct(
             max_tokens_default=321, temperature_default=0.0

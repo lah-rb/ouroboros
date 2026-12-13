@@ -56,6 +56,16 @@ def test_generate_kwargs_dry_defaults_fill_in():
     assert kwargs["dry_penalty_last_n"] == -1
 
 
+@pytest.mark.parametrize("setting", [{"dry_base": 0.0}, {"dry_allowed_length": 0}])
+def test_a_dry_setting_of_zero_is_refused_at_load(setting):
+    """A zero here was once served as the default (1.75 / 2) without a word;
+    the schema refuses it instead."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        make_config(generation_extra={"dry_multiplier": 0.8, **setting})
+
+
 # ── qwen configs actually carry the posture ────────────────────────────
 
 
@@ -145,7 +155,6 @@ def install_turns(mgr, monkeypatch, outcomes):
         temperature=0.7,
         grammar=None,
         raw=False,
-        reasoning=None,
         sampling_overrides=None,
         effort=None,
     ):
@@ -195,7 +204,7 @@ def test_degen_retry_redrives_once_at_recovery_recipe(monkeypatch):
     assert calls[0] == (0.5, None)  # first attempt: caller's sampling
     retry_temp, retry_overrides = calls[1]
     assert retry_temp == 1.0
-    assert retry_overrides == {"present_penalty": 1.5, "penalty_last_n": 2048}
+    assert retry_overrides == {"presence_penalty": 1.5, "penalty_last_n": 2048}
 
 
 def test_degen_retry_disabled_by_default(monkeypatch):
@@ -251,4 +260,4 @@ def test_degen_retry_custom_recipe(monkeypatch):
     text, _, _ = asyncio.run(main())
     assert text == "ok"
     assert calls[1][0] == 0.9
-    assert calls[1][1]["present_penalty"] == 2.0
+    assert calls[1][1]["presence_penalty"] == 2.0

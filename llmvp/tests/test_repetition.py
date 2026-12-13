@@ -151,7 +151,7 @@ def test_markup_pieces():
 
 
 def test_markup_token_ids_skips_unrenderable_ids():
-    from inference.repetition import markup_token_ids
+    from inference.repetition import table_token_classes
 
     pieces = {0: "<td", 1: "hello", 2: "></", 3: " "}
 
@@ -160,7 +160,7 @@ def test_markup_token_ids_skips_unrenderable_ids():
             raise ValueError("control token")
         return pieces[t]
 
-    assert markup_token_ids(5, piece) == frozenset({0, 2})
+    assert table_token_classes(5, piece)[0] == frozenset({0, 2})
 
 
 def test_a_markdown_row_of_empty_cells_passes_with_its_whitespace():

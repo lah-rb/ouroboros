@@ -742,7 +742,5 @@ class TestASharedHeadIsCountedOnce:
 
     def test_the_setting_is_off_unless_asked_for(self):
         from core.config import ResourcesConfig
-        from inference.batched_engine import EngineOptions
 
-        assert EngineOptions().count_shared_head_once is False
         assert ResourcesConfig(cpu_threads=1).count_shared_head_once is False

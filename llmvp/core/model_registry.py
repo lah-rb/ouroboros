@@ -17,8 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-import yaml
-
 from core.config import (
     CONFIGS_DIR,
     DOC_ONLY_KEYS,

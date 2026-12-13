@@ -110,7 +110,7 @@ def test_slot_personas_is_refused_by_name():
 
 def test_seq_map_layout_and_bounds():
     m = plan_seq_map(2, ["user_sim"], ["low", "high"])
-    assert list(m.working_seqs()) == [0, 1]
+    assert m.n_working == 2  # the working seats are seqs 0 and 1
     assert m.persona_seqs == {"default": 2, "user_sim": 3}
     assert m.reasoning_seqs == {"low": 4, "high": 5}
     assert m.n_seq_max == 6
@@ -128,8 +128,23 @@ def test_seq_map_default_dedup_and_minimums():
 # ── engine inbox plumbing (no model) ──────────────────────────────────
 
 
+def _options(**over):
+    """EngineOptions with the config defaults (core/config.py) for the
+    settings it takes from a config; ``over`` replaces any."""
+    from inference.batched_engine import EngineOptions
+
+    kw = dict(family="", count_shared_head_once=False, long_cycle_guard=True)
+    return EngineOptions(**{**kw, **over})
+
+
 def _mk_engine() -> BatchedEngine:
-    return BatchedEngine(llama=None, seq_map=plan_seq_map(2, [], []), n_batch=8)
+    return BatchedEngine(
+        llama=None,
+        seq_map=plan_seq_map(2, [], []),
+        n_batch=8,
+        capture_dir="/tmp/llmvp-test-captures",
+        options=_options(),
+    )
 
 
 def test_control_ops_run_on_decode_thread_and_return_futures():
@@ -325,7 +340,7 @@ def _engine_with(
     seats=2,
     capture_dir="/tmp/llmvp-test-captures",
 ):
-    from inference.batched_engine import BatchedEngine, EngineOptions, PersonaHead
+    from inference.batched_engine import BatchedEngine, PersonaHead
 
     heads = {"default": PersonaHead(name="default", seq=seats, tokens=[1, 2])}
     eng = BatchedEngine(
@@ -338,7 +353,7 @@ def _engine_with(
         sampler_factory=lambda req: samplers[req.request_id],
         is_eog=lambda tok: tok == EOG,
         # guards tested separately
-        options=EngineOptions(repetition_guard=lambda: None, long_cycle_guard=False),
+        options=_options(repetition_guard=lambda: None, long_cycle_guard=False),
     )
     eng._batch = FakeBatch()
     return eng

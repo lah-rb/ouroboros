@@ -1,0 +1,160 @@
+"""GGUF sizing, in one place: the header facts LLMVP sizes from, a split model's parts, its weights on disk, the KV
+bytes a token costs, and the bytes of its routed experts.
+
+Used by the backend's KV preflight and seq-map planning (inference/backends/llama_cpp_backend.py), the memory
+governor (core/resident_models.py), the context probe (core/context_probe.py) and ``llmvp.py --gguf-geometry``
+(onboarding/gguf_geometry.py), so each of them counts the same parts, the same bytes and the same KV.
+"""
+
+from __future__ import annotations
+
+import glob
+import os
+import re
+from typing import Any, Callable, Mapping
+
+#: a part of a split model: ``<stem>-NNNNN-of-MMMMM.gguf``
+SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
+
+_HEADERS: dict = {}
+
+
+def _facts(get: Callable[[str], Any]) -> dict:
+    arch = get("general.architecture")
+
+    def a(key: str) -> Any:
+        return get(f"{arch}.{key}")
+
+    return {
+        "architecture": arch,
+        "block_count": a("block_count"),
+        "context_length": a("context_length"),
+        "head_count": a("attention.head_count"),
+        "head_count_kv": a("attention.head_count_kv"),
+        "key_length": a("attention.key_length"),
+        "value_length": a("attention.value_length"),
+        "embedding_length": a("embedding_length"),
+        "sliding_window": a("attention.sliding_window"),
+        "split_count": get("split.count"),
+    }
+
+
+def header(path: str) -> dict:
+    """The facts LLMVP sizes ``path`` from (architecture, block_count, context_length, head_count, head_count_kv,
+    key_length, value_length, embedding_length, sliding_window, split_count; None where the header has no such key),
+    read with gguf's GGUFReader once per file (kept while the file's size and mtime stay). Raises what the reader
+    raises."""
+    st = os.stat(path)
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _HEADERS:
+        from gguf import GGUFReader
+
+        reader = GGUFReader(str(path))
+
+        def get(name: str) -> Any:
+            f = reader.get_field(name)
+            return f.contents() if f is not None else None
+
+        _HEADERS[key] = _facts(get)
+    return _HEADERS[key]
+
+
+def header_from_kv(kv: Mapping[str, Any]) -> dict:
+    """The same facts from a header already read into a key -> value mapping (onboarding/gguf_geometry.py's)."""
+    return _facts(kv.get)
+
+
+def kv_bytes_from_header(
+    n_ctx: int, kvh_per_layer: list, key_len: int, value_len: int
+) -> int:
+    """Full-KV (swa_full) byte cost for ``n_ctx`` cells from GGUF header facts: Σ_layers kv_heads_i × (key_len +
+    value_len) × 2 bytes (f16 K+V) × n_ctx. Validated against measurement 2026-07-24: gpt-oss 72KB/tok (predicted
+    wired to within ~3GB at every ladder rung), gemma-4 1.68MB/tok (451GB @262k — reboot #3's arithmetic).
+    """
+    per_tok = sum(int(h) * (int(key_len) + int(value_len)) * 2 for h in kvh_per_layer)
+    return per_tok * int(n_ctx)
+
+
+def kv_bytes_per_token(facts: Mapping[str, Any]) -> int:
+    """KV bytes one cell costs with every layer's cache at full size (swa_full), from ``header`` facts, by
+    kv_bytes_from_header. head_count_kv defaults to head_count (one number: every layer's), value_length to
+    key_length, and both lengths to embedding_length / head_count when the header names no key_length (as llama.cpp
+    reads them). 0 when the header lacks the facts."""
+    layers = int(facts.get("block_count") or 0)
+    n_head = facts.get("head_count")
+    n_kv_head = facts.get("head_count_kv")
+    if n_kv_head is None:
+        n_kv_head = n_head
+    key_len = facts.get("key_length")
+    value_len = facts.get("value_length") or key_len
+    if key_len is None:
+        embd = facts.get("embedding_length")
+        if not (isinstance(n_head, int) and n_head and embd):
+            return 0
+        key_len = value_len = int(embd) // n_head
+    if isinstance(n_kv_head, (list, tuple)):
+        kvh = [int(h) for h in n_kv_head]
+    elif n_kv_head:
+        kvh = [int(n_kv_head)] * layers
+    else:
+        return 0
+    if not kvh or not key_len:
+        return 0
+    return kv_bytes_from_header(1, kvh, int(key_len), int(value_len))
+
+
+def split_parts(path: str, split_count: Any = None) -> list[str]:
+    """Every part of the split model ``path`` names (any of its parts), in order; ``[path]`` for a model in one
+    file. The count is the header's ``split.count`` when given, else the file name's; a part missing from the
+    naming convention falls back to whatever parts of the set the directory holds."""
+    m = SHARD.search(str(path))
+    if not m:
+        return [str(path)]
+    try:
+        n = int(split_count) if split_count else int(m.group(2))
+    except (TypeError, ValueError):
+        n = int(m.group(2))
+    stem, total = str(path)[: m.start()], m.group(2)
+    parts = [f"{stem}-{i:05d}-of-{total}.gguf" for i in range(1, n + 1)]
+    if all(os.path.exists(p) for p in parts):
+        return parts
+    # Naming drifted from the convention: a glob still counts more than one part.
+    return sorted(glob.glob(f"{glob.escape(stem)}-*-of-{total}.gguf")) or [str(path)]
+
+
+def weights_bytes_total(path: str, split_count: Any = None) -> int:
+    """Total on-disk weight bytes, summing EVERY part of a split GGUF (split_parts).
+
+    ``os.path.getsize(path)`` sees only the part it was handed, and large models ship split. Step-3.7-Flash
+    currently ships as ``...-00001-of-00003.gguf`` at 5MB + 49.4GB + 45.9GB = 95.3GB (unsloth UD-IQ4_XS; the
+    retired stepfun quant was ~2.7GB heavier). Measuring part 1 alone would report 5MB against 95.3GB actual, in the
+    one calculation whose entire job is refusing an allocation that would hard-reboot the machine.
+
+    A sibling ``mmproj-*.gguf`` (the vision projector — 7.9GB next to Step-3.7, 2.3GB next to gemma-4) is correctly
+    EXCLUDED, because it only matches by living in the same directory and not by the part pattern. Anything that
+    switches this to a directory glob must re-exclude it by name or it silently adds ~8GB to a budget measured in
+    single-digit GB of headroom (the projector is priced where it is loaded: core/resident_models.vision_cost). A
+    sibling MODEL is excluded the same way: the context probe once globbed the directory and counted
+    DeepSeek-V4-Flash's 10.9GB neighbour as its own weights.
+
+    NOTE this is FILE size, which is an upper bound on resident footprint, not a measurement of it: an MoE under
+    mmap pages in only what it routes to. step-3.7 at its verified 138240 ceiling accounts to 146.3GB here against
+    a 121.8GB peak RSS. That over-count is safe (it refuses early) but it is why `probe_verified_n_ctx` exists.
+    """
+    return sum(os.path.getsize(p) for p in split_parts(path, split_count))
+
+
+def streamed_expert_bytes(path: str, split_count: Any = None) -> int:
+    """Bytes of the routed-expert tensors (``*_exps*``) across every part; 0 when unreadable, which keeps the whole
+    file counted (the safe direction for a caller that subtracts it)."""
+    try:
+        from gguf import GGUFReader
+
+        total = 0
+        for part in split_parts(path, split_count if split_count else None):
+            for t in GGUFReader(part).tensors:
+                if "_exps" in t.name:
+                    total += int(t.n_bytes)
+        return total
+    except Exception:  # noqa: BLE001 — sizing must never block a load
+        return 0

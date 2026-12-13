@@ -22,10 +22,10 @@ def _params(**kwargs):
 
 class TestAlwaysSetKnobs:
     def test_core_sampling_knobs_survive(self):
-        p = _params(repeat_penalty=1.05, present_penalty=0.3)
+        p = _params(repeat_penalty=1.05, presence_penalty=0.3)
         assert (p.temp, p.top_p, p.top_k, p.min_p) == (0.7, 0.95, 20, 0.0)
-        assert p.penalty_repeat == 1.05
-        assert p.penalty_present == 0.3
+        assert p.repeat_penalty == 1.05
+        assert p.presence_penalty == 0.3
 
 
 class TestOptInKnobsReachTheSampler:
@@ -57,7 +57,6 @@ class TestOptInKnobsReachTheSampler:
 class TestUnconfiguredModelsAreUnchanged:
     def test_absent_knobs_keep_library_defaults(self):
         p = _params()
-        assert p.reasoning_budget == -1  # unrestricted
         assert p.dry_multiplier == 0.0  # DRY off
         assert p.penalty_freq == 0.0
         assert not p.logit_bias
@@ -99,13 +98,13 @@ class TestDegenRetryOverridesReachTheBatchedStream:
 
     def test_overrides_are_merged_over_the_config_defaults(self):
         req = self._submitted(
-            sampling_overrides={"present_penalty": 1.5, "penalty_last_n": 2048}
+            sampling_overrides={"presence_penalty": 1.5, "penalty_last_n": 2048}
         )
         kw = req.sampling_kwargs
-        assert kw["present_penalty"] == 1.5 and kw["penalty_last_n"] == 2048
+        assert kw["presence_penalty"] == 1.5 and kw["penalty_last_n"] == 2048
         assert kw["temp"] == 1.0 and "reset" not in kw
         p = build_sampling_params(kw, seed=1, fallback_seed=1)
-        assert (p.penalty_present, p.penalty_last_n) == (1.5, 2048)
+        assert (p.presence_penalty, p.penalty_last_n) == (1.5, 2048)
         # and a first attempt, with none, keeps the config's defaults
         kw = self._submitted().sampling_kwargs
-        assert kw["present_penalty"] == 0.0 and "penalty_last_n" not in kw
+        assert kw["presence_penalty"] == 0.0 and "penalty_last_n" not in kw

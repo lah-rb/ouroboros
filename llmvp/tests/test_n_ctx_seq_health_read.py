@@ -17,7 +17,7 @@ def test_health_read_does_not_probe_the_live_context():
     src = inspect.getsource(B.LlamaCppBackend.get_health_status)
     # strip comments — the fix's own comment names the removed call
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
-    assert "_seq_ctx_limit(" not in code, (
+    assert ".n_ctx_seq(" not in code, (
         "get_health_status must read the cached _n_ctx_seq, never probe the live "
         "context — that probe segfaulted the server three times"
     )
@@ -26,7 +26,7 @@ def test_health_read_does_not_probe_the_live_context():
 
 def test_every_build_and_rebuild_site_caches_the_value():
     src = inspect.getsource(B)
-    # each _seq_ctx_limit( call on a real context is followed by a cache write
+    # each n_ctx_seq() read on a real context is followed by a cache write
     # (the pool's slot build and refresh sites went with pool mode on
     # 2026-12-11; the primary clamp is the one left, and the private vision
     # context caches its own window)

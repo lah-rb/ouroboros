@@ -694,7 +694,8 @@ model:
   rope_freq_base: null
   # [O] Type: float — RoPE frequency scale. Default: unset (GGUF).
   rope_freq_scale: null
-  # [O] Type: str — "none" | "linear" | "yarn". Default: unset (GGUF).
+  # [O] Type: str — "none" | "linear" | "yarn" | "longrope" (any other value is
+  # refused at load). Default: unset (GGUF).
   rope_scaling_type: null
   # [O] Type: int — YaRN: the model's ORIGINAL trained context, the value the
   # extension scales FROM. Default: unset.
@@ -743,14 +744,16 @@ model:
   # another name and shown to be the same: Qwen 4's tokenizer.ggml.pre
   # "qwen4" is read as "qwen35" (configs/qwen4-35b-a3). Default: null
   kv_overrides: null
-  # [O] Type: str — flash attention: "auto" | "on" | "off". Default: "auto"
+  # [O] Type: str — flash attention: "auto" | "on" | "off" (any other value is
+  # refused at load). Default: "auto"
   flash_attn_type: "auto"
-  # [O] Type: int — logical prefill batch. Default: 2048 (the known-good
+  # [O] Type: int >= 1 — logical prefill batch. Default: 2048 (the known-good
   # multi-seat shape; 512 made a shared slot fail deterministically at its
   # static boundary — see dev/archive/docs/CACHE_STATE.md)
   n_batch: 2048
-  # [O] Type: int — micro-batch (llama.cpp n_ubatch), <= n_batch. Default: unset
-  # (the binding's 512). A NON-CAUSAL vision model (gemma) must fit a whole image
+  # [O] Type: int >= 1 — micro-batch (llama.cpp n_ubatch), <= n_batch (refused at
+  # load otherwise: a config whose n_batch is below 512 states it). Default: 512.
+  # A NON-CAUSAL vision model (gemma) must fit a whole image
   # in one micro-batch; past it llama.cpp would abort, so LLMVP refuses the image.
   # Per config (2026-12-01): a model that fits its machine with room raises
   # n_ubatch to its image budget (a larger compute buffer); a tight one caps the
@@ -945,7 +948,7 @@ model:
   # the room buys multi-image requests and long transcription turns.
   # Preflight scales the text path's measured KV/token by this window, so a
   # ceiling-sized value is accounted for at boot rather than discovered later.
-  # Default: 8192
+  # >= 1. Default: 8192
   vision_n_ctx: 8192
   # [O] Type: int — the projector's image token budget (mtmd image_max_tokens).
   # Default: unset (the projector's own). Cap at n_ubatch on a tight machine for a
@@ -963,7 +966,7 @@ model:
   # one sequence keeps that assumption true by construction.
   # Weights are shared (the projector binds the MODEL), so the cost is KV
   # only: vision_n_ctx x kv_bytes_per_token x width. Paddle at 32768 is
-  # 0.56 GB per context. Default: 1
+  # 0.56 GB per context. >= 1. Default: 1
   vision_pool_size: 1
 
   # [O] Type: bool — route vision requests through the batched multi-seq
@@ -979,7 +982,8 @@ model:
   vision_batched: false
   # [O] Type: int — client-side cap on concurrent batched-vision
   #     streams (a semaphore in run_vision_completion). Seats are the
-  #     hard bound; this keeps vision from starving text lanes.
+  #     hard bound; this keeps vision from starving text lanes. >= 1.
+  #     Default: 3
   vision_batched_max_streams: 3
   # [O] Type: int — parallel mtmd ENCODER contexts for the batched path
   #     (an encode is a ViT+projector forward; one context runs one at a
@@ -991,7 +995,7 @@ model:
   #     first batched-serving cell throughput-flat (2026-08-29,
   #     dev/OCR_LANE_2026-08-29.md). Health exposes
   #     encoder_wait_ms_last: sustained tens of ms at load means this is
-  #     set too low.
+  #     set too low. >= 1. Default: 1
   vision_batched_encoders: 1
   # [O] Type: bool — offload the mtmd projector to the GPU.
   # TRUE DOES NOT MEAN "the model's GPU". The projector does not follow
@@ -1071,7 +1075,7 @@ model:
   # KV corruption caught by a game_challenge stability test) — kept FALSE
   # in production; resident_seq_cache is the safe path. Default: false
   flow_kv_cache: false
-  flow_kv_cache_max: 8   # [O] int — LRU bound, default 8
+  flow_kv_cache_max: 8   # [O] int >= 1 — LRU bound, default 8
 
   # ── Session snapshots (ingest-once tier) ────────────────────────────────
   # [O] Type: int — reserved seq band for semi-permanent session snapshots
@@ -1089,9 +1093,9 @@ model:
   # ── Proactive context refresh (anti-souring) ────────────────────────────
   # The process sours under sustained volume (outputs degrade to action
   # stubs). [O] Type: int — requests between OPPORTUNISTIC refreshes (fires
-  # only when idle). Default: 75
+  # only when idle). >= 1 (0 would rebuild at every idle check). Default: 75
   context_refresh_interval: 75
-  # [O] Type: int — wall-clock CAP in seconds; fires even under load.
+  # [O] Type: int — wall-clock CAP in seconds; fires even under load. >= 1.
   # Default: 1800
   context_refresh_seconds: 1800
   # [O] Type: float — drain window for refreshing UNDER LOAD (batched mode).
@@ -1123,39 +1127,43 @@ prompt:
 # GENERATION - sampling defaults + degeneration guards
 # -----------------------------------------------------------------------------
 generation:
-  # All sampling fields [O] Type: Optional — null defers to server defaults.
+  # [O] Type: Optional — null defers to server defaults.
   max_tokens_default: null
   temperature_default: 0.7
-  top_p: null
-  top_k: null
-  min_p: null
-  presence_penalty: null
-  repeat_penalty: null
-  # [O] Type: Optional[float] — frequency penalty (llama.cpp penalty_freq),
-  # scaled by how OFTEN a token appeared, where presence_penalty is flat.
-  # Shares the penalty_last_n window below. Default: null => library default.
-  penalty_freq: null
+  # Sampling settings [O]: each passes to the sampler under its own name; the
+  # values shown are the defaults. A zero is a setting (top_k 0 = no limit).
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.05
+  presence_penalty: 0.0
+  repeat_penalty: 1.0
+  # [O] Type: float — frequency penalty (llama.cpp penalty_freq), scaled by
+  # how OFTEN a token appeared, where presence_penalty is flat. Shares the
+  # penalty_last_n window below. Default: 0.0.
+  penalty_freq: 0.0
   # [O] Type: Optional[dict[int, float]] — per-token-id logit bias, e.g.
   # {19: -100.0} to ban a token outright. Ids are TOKENIZER-specific, so a
   # bias copied between models bans something unrelated — verify against the
   # model's own vocab. Default: null.
   logit_bias: null
-  streaming_default: null
+  # [O] Type: bool — REST /generate streams when the request does not say.
+  # Default: false
+  streaming_default: false
 
   # ── Degenerate-repetition guard (inference/repetition.py) ───────────────
-  # [O] Type: Optional[bool] — abort turns that collapse into token-level
-  # repetition instead of filling max_tokens (~1h hang class). null =>
-  # ENABLED (set false per-config to disable).
-  repetition_guard_enabled: null
+  # [O] Type: bool — abort turns that collapse into token-level
+  # repetition instead of filling max_tokens (~1h hang class). Default: true
+  # (set false per-config to disable).
+  repetition_guard_enabled: true
   repetition_max_run: null           # [O] null => 48
   repetition_max_cycle_period: null  # [O] null => 8
   repetition_min_cycle_reps: null    # [O] null => 12
-  # [O] Type: Optional[bool] — long-cycle guard (runaway_capture.py):
+  # [O] Type: bool — long-cycle guard (runaway_capture.py):
   # structural distinct-chunk check every ~2k tokens for paragraph-scale
   # loops the 8-token-cycle guard can't see; aborts via the same
   # DegenerateGenerationError path and dumps partials to
-  # logs/runaway_captures/. null => ENABLED.
-  long_cycle_guard_enabled: null
+  # logs/runaway_captures/. Default: true
+  long_cycle_guard_enabled: true
 
   # ── Temperature floors (repetition-attractor mitigation) ────────────────
   # [O] Type: Optional[float] — session turns at depth >=
@@ -1180,23 +1188,23 @@ generation:
   # repeat at ~800 tokens). Set ~2048 on GDN-hybrid configs.
   penalty_last_n: null
 
-  # [O] Type: Optional[float] — DRY sampler multiplier (0/null = disabled,
-  # sampler chain untouched). Purpose-built long-period repetition breaker:
-  # penalty grows exponentially in matched-sequence length
-  # (multiplier * base^(len - allowed_length)), so paragraph-scale verbatim
-  # cycles are broken where windowed per-token penalties never fire.
-  # Enable (~0.8) on Qwen3 GDN-hybrid configs.
-  dry_multiplier: null
-  dry_base: null            # [O] null => 1.75 (when DRY enabled)
-  dry_allowed_length: null  # [O] null => 2 (when DRY enabled)
-  dry_penalty_last_n: null  # [O] null => -1 (whole context; when DRY enabled)
+  # [O] Type: float — DRY sampler multiplier (0 = off). Purpose-built
+  # long-period repetition breaker: penalty grows exponentially in
+  # matched-sequence length (multiplier * base^(len - allowed_length)), so
+  # paragraph-scale verbatim cycles are broken where windowed per-token
+  # penalties never fire. Enable (~0.8) on Qwen3 GDN-hybrid configs. The next
+  # three are passed to the sampler only while DRY is on.
+  dry_multiplier: 0.0
+  dry_base: 1.75            # [O] > 0
+  dry_allowed_length: 2     # [O] >= 1
+  dry_penalty_last_n: -1    # [O] -1 = the whole context
 
   # ── Degeneration retry (core/session_manager.py) ────────────────────────
-  # [O] Type: Optional[bool] — when a SESSION turn aborts via
+  # [O] Type: bool — when a SESSION turn aborts via
   # DegenerateGenerationError, the purge machinery restores pre-turn state;
   # with this enabled the turn is re-driven ONCE at the vendor recovery
-  # recipe below before the error surfaces. null => disabled.
-  degen_retry_enabled: null
+  # recipe below before the error surfaces. Default: false
+  degen_retry_enabled: false
   degen_retry_temperature: null       # [O] null => 1.0
   degen_retry_presence_penalty: null  # [O] null => 1.5
 

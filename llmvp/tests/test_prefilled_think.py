@@ -18,6 +18,7 @@ from unittest.mock import patch
 import pytest
 
 from core.fsm_labeller import fsm_extract_phases
+from conftest import schema_config  # noqa: E402
 
 UNTERMINATED = (
     "We need write engine.py. Need GameEngine.\n\n"
@@ -31,7 +32,7 @@ def _renderer(family: str, thinking: str):
     from formats.registry import clear_cache, get_renderer
     import core.config as ccfg
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(thinking=thinking, thinking_available=True, family=family)
     )
     patcher = patch.object(ccfg, "get_config", lambda: cfg)

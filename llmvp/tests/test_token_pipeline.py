@@ -1,9 +1,9 @@
 """Unit tests for the shared per-token decode state machine.
 
-TokenPipeline is driven by BOTH generation paths (pool generate_stream_sync
-and the batched engine), so these tests pin the exact semantics the two
-paths rely on: UTF-8 boundary emission, buffer_mode, bounded stop scan,
-guard/long-cycle/detok verdicts, detok-tail bounding, and lazy capture meta.
+TokenPipeline is driven by BOTH token loops (the private vision loop,
+generate_stream_sync, and the batched engine), so these tests pin the exact
+semantics the two rely on: UTF-8 boundary emission, buffer_mode, bounded stop
+scan, guard/long-cycle/detok verdicts, and lazy capture meta.
 """
 
 import sys
@@ -11,7 +11,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from inference.decode_constants import DETOK_TAIL  # noqa: E402
 from inference.token_pipeline import (  # noqa: E402
     TokenPipeline,
     Verdict,
@@ -37,6 +36,8 @@ class FakeLlama:
 
 
 def _pipe(llama, stop_texts=(), **kw):
+    kw.setdefault("long_cycle_on", True)
+    kw.setdefault("capture_dir", "./logs")
     return TokenPipeline(llama, list(stop_texts), **kw)
 
 
@@ -111,23 +112,9 @@ def test_detok_failure_becomes_degenerate_verdict():
             assert special is True
             raise ValueError("Negative size passed")
 
-    p = TokenPipeline(BrokenLlama(), [])
+    p = _pipe(BrokenLlama())
     v = p.feed(1)
     assert v.degenerate is not None and "detokenization failed" in v.degenerate
-
-
-def test_prior_tail_seeded_from_prompt_and_bounded():
-    llama = FakeLlama({i: b"x" for i in range(200)})
-    prompt = list(range(100))
-    p = _pipe(llama, initial_prior_tokens=prompt)
-    p.feed(150)
-    # first detok call saw the prompt TAIL (bounded), not the whole prompt
-    _, prev = llama.detok_calls[0]
-    assert prev == prompt[-DETOK_TAIL:]
-    for t in range(151, 151 + DETOK_TAIL + 5):
-        p.feed(t)
-    _, prev_last = llama.detok_calls[-1]
-    assert len(prev_last) == DETOK_TAIL
 
 
 def test_capture_meta_thunk_resolved_lazily(tmp_path, monkeypatch):

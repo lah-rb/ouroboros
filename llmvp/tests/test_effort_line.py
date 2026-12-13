@@ -32,12 +32,13 @@ from formats.effort import (
 from formats.registry import available_families, clear_cache, load_schema
 from formats.renderer import FormatRenderer
 from formats.schema import EffortSpec, FormatSchema
+from core.config import ModelConfig
 
 
 def _mcfg(**kw):
     base = dict(thinking="per_request", thinking_available=True, default_effort=None)
     base.update(kw)
-    return SimpleNamespace(**base)
+    return ModelConfig.model_construct(**base)
 
 
 def _probe_schema(**extra) -> FormatSchema:
@@ -103,15 +104,13 @@ def test_request_effort_effort_wins_over_the_alias():
 
 def test_config_default_effort_alias_for_duck_typed_configs():
     assert config_default_effort(None) is None
-    assert config_default_effort(SimpleNamespace(default_effort=30)) == 30
-    # DEPRECATED alias, for a config object predating the field
-    assert config_default_effort(SimpleNamespace(thinking_mode="medium")) == 50
-    assert config_default_effort(SimpleNamespace(thinking_mode=None)) is None
+    mc = ModelConfig.model_construct
+    assert config_default_effort(mc(default_effort=30)) == 30
+    # DEPRECATED alias, for a config built without validation
+    assert config_default_effort(mc(thinking_mode="medium")) == 50
+    assert config_default_effort(mc(thinking_mode=None)) is None
     # the real field wins
-    assert (
-        config_default_effort(SimpleNamespace(default_effort=5, thinking_mode="high"))
-        == 5
-    )
+    assert config_default_effort(mc(default_effort=5, thinking_mode="high")) == 5
 
 
 # ── resolution ─────────────────────────────────────────────────────────

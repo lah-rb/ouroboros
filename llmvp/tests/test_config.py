@@ -19,6 +19,7 @@ from core.config import (
     get_config,
     set_config,
 )
+from conftest import schema_config  # noqa: E402
 
 # ── Config Model Tests ─────────────────────────────────────────────
 
@@ -209,7 +210,7 @@ def test_format_renderer_harmony():
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
-    _cfg = _NS(
+    _cfg = schema_config(
         model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch("core.config.get_config", return_value=_cfg):
@@ -270,7 +271,7 @@ def test_format_renderer_chatml():
     from types import SimpleNamespace as _NS0
     from unittest.mock import patch as _patch0
 
-    _cfg0 = _NS0(
+    _cfg0 = schema_config(
         model=_NS0(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch0("core.config.get_config", return_value=_cfg0):
@@ -284,7 +285,7 @@ def test_format_renderer_chatml():
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
-    _cfg = _NS(
+    _cfg = schema_config(
         model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch("core.config.get_config", return_value=_cfg):
@@ -296,7 +297,9 @@ def test_format_renderer_chatml():
         assert "<think>" in r.render_generation_prompt(100)
         assert "<think>" not in r.render_generation_prompt(0)
         assert r.render_generation_prompt(0) == "<|im_start|>assistant\n"
-    _off = _NS(model=_NS(thinking="off", thinking_available=True, default_effort=None))
+    _off = schema_config(
+        model=_NS(thinking="off", thinking_available=True, default_effort=None)
+    )
     with _patch("core.config.get_config", return_value=_off):
         assert "<think>" not in r.render_generation_prompt(10)
 
@@ -392,7 +395,7 @@ def test_harmony_reasoning_driven_by_config():
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
-    _cfg = _NS(
+    _cfg = schema_config(
         model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch("core.config.get_config", return_value=_cfg):
@@ -417,7 +420,7 @@ def test_chatml_reasoning_prefix_gated():
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
-    _cfg = _NS(
+    _cfg = schema_config(
         model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     # IDENTITY lines as of 2026-07-25 (revised after the blind boss panel):
@@ -626,7 +629,7 @@ def test_gemma4_rendering_matches_official_template():
         # EFFORT (100 -> <|think|>, 0 -> padding), not the policy flag; "off"
         # would prefill the CLOSED empty thought channel and cancel the
         # <|think|> head.
-        cfg = SimpleNamespace(
+        cfg = schema_config(
             model=SimpleNamespace(
                 thinking="per_request", thinking_available=True, default_effort=None
             )
@@ -805,7 +808,7 @@ def test_tekken_post_system_emits_valid_reasoning_effort():
 
     clear_cache()
     r = get_renderer("tekken")
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -863,7 +866,7 @@ def test_olmo_rendering_matches_gguf_template():
 
     clear_cache()
     r = get_renderer("olmo")
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -940,7 +943,7 @@ def test_backend_refuses_a_second_context_on_tensor_split():
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
     be = LlamaCppBackend.__new__(LlamaCppBackend)
-    be.config = types.SimpleNamespace(
+    be.config = schema_config(
         model=types.SimpleNamespace(name="muse", split_mode="tensor")
     )
     with _pytest.raises(RuntimeError, match="one llama context per model"):
@@ -998,7 +1001,7 @@ def test_laguna_family_renders_its_xml_framing_and_close_only_thinking(monkeypat
     assert "<|im_start|>" not in sys_block, "leaked chatml framing"
 
     def _cfg(thinking: bool):
-        return SimpleNamespace(model=SimpleNamespace(thinking=thinking))
+        return schema_config(model=SimpleNamespace(thinking=thinking))
 
     monkeypatch.setattr(rmod, "get_config", lambda: _cfg(True), raising=False)
     import core.config as ccfg
@@ -1083,7 +1086,7 @@ def test_hy3_rendering_matches_official_template():
 
     clear_cache()
     r = get_renderer("hunyuan3")
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -1173,7 +1176,7 @@ def test_qwen_rendering_matches_official_template():
 
     clear_cache()
     r = get_renderer("qwen")
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -1246,7 +1249,7 @@ def test_qwen38_rendering_matches_official_template():
 
     clear_cache()
     r = get_renderer("qwen38")
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -1312,7 +1315,7 @@ def test_genprompt_newline_audit_families():
     from formats.registry import get_renderer, clear_cache
 
     clear_cache()
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )
@@ -1328,7 +1331,7 @@ def test_genprompt_newline_audit_families():
         olmo = get_renderer("olmo").render_generation_prompt(100)
         assert olmo.endswith("<think>") and not olmo.endswith("<think>\n")
     # disabled forms: laguna/glm4 close-only, unchanged by the newline knob
-    cfg_off = SimpleNamespace(model=SimpleNamespace(thinking=False))
+    cfg_off = schema_config(model=SimpleNamespace(thinking=False))
     with patch("core.config.get_config", return_value=cfg_off):
         clear_cache()
         assert get_renderer("laguna").render_generation_prompt().endswith("</think>")
@@ -1379,7 +1382,7 @@ def _deepseek4_renderer(monkeypatch, policy="per_request"):
     import core.config as ccfg
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking=policy, thinking_available=True, family="deepseek4"
         )
@@ -1552,7 +1555,7 @@ def _deepseek41_renderer(monkeypatch, policy="per_request"):
     import core.config as ccfg
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking=policy, thinking_available=True, family="deepseek41"
         )
@@ -1695,7 +1698,7 @@ def _glm5_renderer(monkeypatch, policy="per_request"):
     import core.config as ccfg
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking=policy,
             thinking_available=True,

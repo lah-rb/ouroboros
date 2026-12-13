@@ -117,7 +117,9 @@ def test_degenerate_turn_never_persists_and_never_splices():
     async def drive():
         chunks = []
         with pytest.raises(DegenerateGenerationError):
-            async for c in mgr.session_turn("s1", "hello", max_tokens=64):
+            async for c in mgr.session_turn(
+                "s1", "hello", max_tokens=64, temperature=0.7
+            ):
                 chunks.append(c)
         return chunks
 
@@ -140,7 +142,10 @@ def test_normal_turn_advances_without_state_surgery():
     inst, sess = _make_session(mgr)
 
     async def drive():
-        return [c async for c in mgr.session_turn("s1", "hi", max_tokens=64)]
+        return [
+            c
+            async for c in mgr.session_turn("s1", "hi", max_tokens=64, temperature=0.7)
+        ]
 
     chunks = asyncio.run(drive())
 
@@ -173,7 +178,12 @@ def test_a_streamed_turn_hands_its_thinking_to_the_tracker():
     _inst, sess = _make_session(mgr)
 
     async def drive():
-        return [c async for c in mgr.session_turn("s1", "which one?", max_tokens=64)]
+        return [
+            c
+            async for c in mgr.session_turn(
+                "s1", "which one?", max_tokens=64, temperature=0.7
+            )
+        ]
 
     with (
         patch.object(ci, "_get_fsm_family", return_value="gemma"),
@@ -350,7 +360,12 @@ def test_full_replay_reprefills_history_and_skips_state_surgery():
             out = []
             for prompt in ("first", "second"):
                 out.append(
-                    [c async for c in mgr.session_turn("s1", prompt, max_tokens=8)]
+                    [
+                        c
+                        async for c in mgr.session_turn(
+                            "s1", prompt, max_tokens=8, temperature=0.7
+                        )
+                    ]
                 )
             return out
 
@@ -392,9 +407,16 @@ def test_full_replay_degenerate_turn_drops_from_history():
     def drive():
         async def run():
             with pytest.raises(DegenerateGenerationError):
-                async for _ in mgr.session_turn("s1", "bad", max_tokens=8):
+                async for _ in mgr.session_turn(
+                    "s1", "bad", max_tokens=8, temperature=0.7
+                ):
                     pass
-            return [c async for c in mgr.session_turn("s1", "good", max_tokens=8)]
+            return [
+                c
+                async for c in mgr.session_turn(
+                    "s1", "good", max_tokens=8, temperature=0.7
+                )
+            ]
 
         return asyncio.run(run())
 
@@ -447,7 +469,12 @@ def _ok_gen_factory(text="fine"):
 
 def _drive(mgr, prompt="hi"):
     async def run():
-        return [c async for c in mgr.session_turn("s1", prompt, max_tokens=16)]
+        return [
+            c
+            async for c in mgr.session_turn(
+                "s1", prompt, max_tokens=16, temperature=0.7
+            )
+        ]
 
     return asyncio.run(run())
 

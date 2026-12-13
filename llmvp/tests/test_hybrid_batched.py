@@ -97,6 +97,9 @@ class HybridCtx:
         self.refuse_tail = True
         self.partial_apply = set()  # seqs whose rows land although decode returns 1
 
+    def n_ubatch(self):
+        return 64  # rows one pass takes: the engines here have n_batch 64
+
     def decode(self, batch):
         self.decoded_batches.append(list(batch.rows))
         code = self.decode_script.pop(0) if self.decode_script else 0
@@ -481,8 +484,7 @@ class PassCtx(RingCtx):
         for _, _, seqs, _ in batch.rows:
             for q in seqs:
                 per_seq[q] = per_seq.get(q, 0) + 1
-        limit = self.n_ubatch() if hasattr(self, "n_ubatch") else len(batch.rows)
-        if len(set(per_seq.values())) > 1 or len(batch.rows) > limit:
+        if len(set(per_seq.values())) > 1 or len(batch.rows) > self.n_ubatch():
             self.last_rows = {}  # several passes: no snapshot can be trusted
         return code
 

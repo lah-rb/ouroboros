@@ -1,21 +1,15 @@
-"""Sampling over the shim. The types and the chain follow the llama-cpp-python fork's LlamaSamplingParams /
-LlamaSamplingContext, LlamaSampler, CustomSampler, GrammarSampler and LlamaTokenDataArray (fork 0.4.2,
-_internals.py) step for step: the binding LLMVP sampled with before ouro_llama, so that sampling did not change
-with the binding (dev/llama_bindings/PLAN.md, M2).
+"""Sampling over the shim: SamplingParams (what one generation samples with), the sampler chain llama.cpp's
+common_sampler_init builds from them, Python-callback samplers, a grammar kept beside the chain, and
+SamplingContext's sample() / accept().
 
-Carried over on purpose, to be changed only after the migration: the logit bias is applied twice when set (once
-by the chain's logit-bias sampler, once added to the candidates before the chain runs, as the fork's sample()
-does), so a finite bias counts double; -inf bans are unaffected.
+The logit bias is applied twice when set: once by the chain's logit-bias sampler and once added to the candidates
+before the chain runs, so a finite bias counts double; -inf bans are unaffected.
 
-Fixed rather than carried: a sampler that narrows the candidates by moving their data pointer (XTC does) made the
-fork read the token at the unmoved index (a wrong token) and, since the pointer was never reset, write past its
-buffer on the next step (heap corruption; dev/llama_bindings/RESULTS.md, M2). Here the pointer is reset with the
-logits and the token is read through it, as llama.cpp's own sampling does; for every chain that does not move the
-pointer (all LLMVP uses: XTC is off unless xtc_probability > 0) this is the fork's result exactly.
+A sampler that narrows the candidates by moving their data pointer (XTC does; it is off unless xtc_probability > 0)
+is read through the moved pointer, and the pointer is reset with the logits every step, as llama.cpp's own sampling
+does.
 
-Not ported: the fork's ReasoningBudgetSampler (no LLMVP config sets reasoning_budget, and the fork's version turns
-logits into NaN); a SamplingParams with reasoning_budget >= 0 raises. Lazy grammars take their triggers directly
-(regex strings or token ids) rather than through the fork's Python GBNF parser.
+Lazy grammars take their triggers directly (regex strings or token ids).
 """
 
 from __future__ import annotations
@@ -65,7 +59,9 @@ class LogitBias(NamedTuple):
 
 @dataclass
 class SamplingParams:
-    """The fork's LlamaSamplingParams, field for field (defaults included)."""
+    """What one generation samples with. The fields a config sets carry the config's names
+    (core/config.py GenerationConfig, which states the defaults LLMVP serves); the defaults here are llama.cpp's
+    common sampling defaults."""
 
     seed: int = DEFAULT_SEED
     n_prev: int = 64
@@ -81,9 +77,9 @@ class SamplingParams:
     dynatemp_range: float = 0.00
     dynatemp_exponent: float = 1.00
     penalty_last_n: int = 64
-    penalty_repeat: float = 1.0
+    repeat_penalty: float = 1.0
     penalty_freq: float = 0.00
-    penalty_present: float = 0.00
+    presence_penalty: float = 0.00
     dry_multiplier: float = 0.0
     dry_base: float = 1.75
     dry_allowed_length: int = 2
@@ -102,12 +98,6 @@ class SamplingParams:
     dry_sequence_breakers: List[str] = field(
         default_factory=lambda: ["\n", ":", '"', "*"]
     )
-    reasoning_budget: int = -1
-    reasoning_start: str = "<think>"
-    reasoning_end: str = "</think>"
-    reasoning_budget_message: Optional[str] = None
-    reasoning_start_in_prompt: bool = False
-    reasoning_start_max_tokens: Optional[int] = 32
     custom_samplers: List["CustomSampler"] = field(default_factory=list)
     samplers: List[CommonSamplerType] = field(
         default_factory=lambda: [
@@ -136,7 +126,7 @@ class SamplingParams:
 
 
 class TokenDataArrayBuffer:
-    """The fork's LlamaTokenDataArray: a numpy buffer of (id, logit, p) and the C array struct over it."""
+    """A numpy buffer of (id, logit, p) and the C array struct over it."""
 
     def __init__(self, *, n_vocab: int):
         self.n_vocab = n_vocab
@@ -176,7 +166,7 @@ class TokenDataArrayBuffer:
 
 
 class CustomSampler:
-    """A sampler backed by Python callbacks (the fork's CustomSampler). apply_func gets the TokenDataArray struct
+    """A sampler backed by Python callbacks. apply_func gets the TokenDataArray struct
     (`.data[i].id`, `.data[i].logit`, `.size`); accept_func the accepted token; reset_func nothing.
     """
 
@@ -237,12 +227,12 @@ class CustomSampler:
 
 
 class Sampler:
-    """A sampler chain (the fork's LlamaSampler)."""
+    """A sampler chain."""
 
     def __init__(self, existing=None):
         self.b = loaded()
         self.lib = self.b.lib
-        # the fork builds its chain with no_perf = False whatever the params say
+        # the chain is built with no_perf = False whatever the params say
         self.sampler = existing if existing else self.lib.ouro_sampler_chain_new(False)
         if not self.sampler:
             raise OuroError(self.b.last_error())
@@ -384,7 +374,7 @@ class Sampler:
 
 
 class GrammarSampler:
-    """A grammar kept outside the chain (the fork's GrammarSampler): applied first or used to reject."""
+    """A grammar kept outside the chain: applied first or used to reject."""
 
     def __init__(
         self,
@@ -457,8 +447,8 @@ class GrammarSampler:
 
 
 class SamplingContext:
-    """The fork's LlamaSamplingContext: the chain built as llama.cpp's common_sampler_init builds it, the grammar
-    beside it, sample() / accept() with the fork's exact order of operations."""
+    """One generation's sampling: the chain built as llama.cpp's common_sampler_init builds it, the grammar beside
+    it, and sample() / accept()."""
 
     def __init__(
         self,
@@ -475,7 +465,6 @@ class SamplingContext:
         self._cur_p = None
         self.sampler_chain = None
         self.grammar_sampler = None
-        self.reasoning_budget_sampler = None
         self._logits_view = None
         self._logits_ptr_addr = None
         self.n_vocab = model.n_vocab
@@ -514,9 +503,9 @@ class SamplingContext:
             s.add_penalties(
                 self.n_vocab,
                 p.penalty_last_n,
-                p.penalty_repeat,
+                p.repeat_penalty,
                 p.penalty_freq,
-                p.penalty_present,
+                p.presence_penalty,
             )
         if CommonSamplerType.DRY in p.samplers:
             s.add_dry(
@@ -526,14 +515,6 @@ class SamplingContext:
                 p.dry_allowed_length,
                 p.dry_penalty_last_n,
                 p.dry_sequence_breakers,
-            )
-        if p.reasoning_budget < -1:
-            raise ValueError(
-                "SamplingContext: reasoning_budget must be -1, 0, or a positive integer"
-            )
-        if p.reasoning_budget >= 0:
-            raise NotImplementedError(
-                "reasoning_budget is not ported to ouro_llama (no LLMVP config sets it; see sampling.py)"
             )
         for stype in p.samplers:
             if stype == CommonSamplerType.CUSTOM:
@@ -583,7 +564,7 @@ class SamplingContext:
         self, ctx, idx: int = -1, grammar_first: bool = True, logits=None
     ) -> int:
         lib = self.b.lib
-        # (the fork first asks for a backend-sampled token; ouro_llama never attaches backend samplers)
+        # (no backend samplers are attached, so there is no backend-sampled token to ask for first)
         if logits is None:
             ptr = ctx.get_logits_ith(idx)
             addr = ctypes.addressof(ptr.contents)
@@ -601,7 +582,7 @@ class SamplingContext:
         cur_p.copy_logits(logits_array)
         if (
             self.params.logit_bias
-        ):  # the fork adds the bias here as well as in the chain (see the module note)
+        ):  # added here as well as in the chain (see the module note)
             for item in self.params.logit_bias:
                 cur_p._logit_view[item.token] += item.bias
         chain = self.sampler_chain.sampler

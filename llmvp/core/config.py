@@ -77,8 +77,8 @@ class ModelConfig(_StrictSection):
     n_ctx: int
     model_max_context: Optional[int] = None
     n_gpu_layers: int
-    # WHICH GPU, on a multi-device host. Unset keeps llama.cpp's default,
-    # which is split_mode=LAYER — the model is spread across EVERY visible
+    # WHICH GPU, on a multi-device host. The default is llama.cpp's own,
+    # split_mode LAYER on device 0 — the model is spread across EVERY visible
     # device. On a 3090+3060 box that is the worst possible placement for a
     # fleet: two resident models each straddle both cards and contend on both.
     #
@@ -93,8 +93,11 @@ class ModelConfig(_StrictSection):
     # main_gpu alone is not enough: it names the primary device but LAYER
     # split still spreads across the rest, so pinning requires split_mode
     # "none" as well.
-    main_gpu: Optional[int] = None
-    # "none" | "layer" | "tensor" (validated below).
+    main_gpu: int = Field(default=0, ge=0)
+    # "none" | "layer" | "tensor" (spelling checked below). The memory
+    # governor (core/resident_models.split_shares) prices layer and tensor
+    # over every card, and "none" on main_gpu; on a host with one GPU every
+    # mode is that GPU.
     # - layer: whole layers per card, run in turn (pipelined). It adds memory,
     #   not single-stream speed, and wins BATCHED PREFILL: 1.5–1.7x tensor on
     #   8 x 1k prompts on 2x 3090 (2026-09-28).
@@ -102,7 +105,7 @@ class ModelConfig(_StrictSection):
     #   layer. +48–60 % decode against one card on 2x 3090 + NVLink.
     # "row" was removed: the CUDA backend no longer provides split buffers, and
     # tensor replaces it.
-    split_mode: Optional[str] = None
+    split_mode: Literal["none", "layer", "tensor"] = "layer"
     # Per-device proportions for split_mode layer or tensor (llama.cpp
     # tensor_split). Deterministic placement for the 3060 layer-split
     # experiment (2026-08-22): the default free-VRAM-proportional split
@@ -199,16 +202,21 @@ class ModelConfig(_StrictSection):
     probe_verified_weights_bytes: Optional[int] = None
     # llama.cpp's flash attention and logical batch. The defaults are
     # llama.cpp's own: flash attention AUTO, a 2048-token batch.
-    flash_attn_type: str = "auto"  # auto (-1, llama.cpp decides) | on (1) | off (0)
-    n_batch: int = 2048  # logical prefill batch (the prior silent default)
-    # Micro-batch (llama.cpp n_ubatch); None = the binding's default, 512. A vision
-    # model with NON-CAUSAL image attention (gemma) must fit a whole image in one
-    # micro-batch -- past it llama.cpp aborts the process (refused upstream of the
-    # decode since 2026-12-01). The per-config choice (operator, 2026-12-01): a
-    # model that fits its machine with room raises n_ubatch to the projector's
-    # image budget (a larger compute buffer); a tight one caps the image instead
-    # (vision_image_max_tokens <= n_ubatch, what llama.cpp's own tools do).
-    n_ubatch: Optional[int] = None
+    # auto (llama.cpp decides) | on | off: the names ouro_llama's flash_attn
+    # option takes; any other value is refused at load.
+    flash_attn_type: Literal["auto", "on", "off"] = "auto"
+    # logical prefill batch; at most n_ctx is passed (load_options)
+    n_batch: int = Field(default=2048, ge=1)
+    # Micro-batch (llama.cpp n_ubatch), at most n_batch (refused at load
+    # otherwise; a config whose n_batch is below 512 states its n_ubatch). A
+    # vision model with NON-CAUSAL image attention (gemma) must fit a whole
+    # image in one micro-batch -- past it llama.cpp aborts the process (refused
+    # upstream of the decode since 2026-12-01). The per-config choice
+    # (operator, 2026-12-01): a model that fits its machine with room raises
+    # n_ubatch to the projector's image budget (a larger compute buffer); a
+    # tight one caps the image instead (vision_image_max_tokens <= n_ubatch,
+    # what llama.cpp's own tools do).
+    n_ubatch: int = Field(default=512, ge=1)
 
     # ── RoPE / YaRN overrides ─────────────────────────────────────────
     # All None by default: unset means the parameter is NOT passed to
@@ -221,8 +229,10 @@ class ModelConfig(_StrictSection):
     # scaling factor of 128 to stretch an 8192 base to 1M — while we run at
     # 65536, an 8x stretch. Until now none of that was settable OR visible.
     #
-    # rope_scaling_type: -1 unspecified | 0 none | 1 linear | 2 yarn
-    rope_scaling_type: Optional[int] = None
+    # rope_scaling_type, by name (ouro_llama's rope_scaling_type option, which
+    # maps each to llama.cpp's enum): none | linear | yarn | longrope; None =
+    # unspecified, the GGUF's own. Any other value is refused at load.
+    rope_scaling_type: Optional[Literal["none", "linear", "yarn", "longrope"]] = None
     rope_freq_base: Optional[float] = None
     rope_freq_scale: Optional[float] = None
     yarn_ext_factor: Optional[float] = None
@@ -272,7 +282,8 @@ class ModelConfig(_StrictSection):
     # load). Ouro only: the knobs belong to a bundle, and one bundle per process.
     ouro_env: Dict[str, str] = Field(default_factory=dict)
     speculative_n_max: int = 3
-    speculative_draft_cache_type: str = "q8_0"
+    # The drafter's KV cache type (its context's type_k / type_v).
+    speculative_draft_cache_type: Literal["f32", "f16", "q8_0", "q4_0", "bf16"] = "q8_0"
     # GGUF metadata the DRAFTER is loaded with, over its file's own: what
     # kv_overrides below is for the model, for the drafter's own load. Kept
     # apart because a drafter is another architecture, whose keys are not the
@@ -414,7 +425,8 @@ class ModelConfig(_StrictSection):
     # static buffer. Needs resident_seq_cache (warned at load otherwise); not
     # allocated under hybrid_batched. LRU-bounded.
     flow_kv_cache: bool = False
-    flow_kv_cache_max: int = 8
+    # Flows pinned at once (the band's seqs); 0 is refused at load.
+    flow_kv_cache_max: int = Field(default=8, ge=1)
     # Resident in-context sequence cache (OPT-IN, default off). The static
     # prefix lives on its own seq_id (SEQ_STATIC), and each request/session
     # forks it (llama_memory_seq_cp) onto a working seq — KV stays live in the
@@ -484,9 +496,10 @@ class ModelConfig(_StrictSection):
     # knobs previously existed only as getattr-ghosts the schema rejected;
     # now declared. interval = requests between OPPORTUNISTIC refreshes
     # (fires only when idle); seconds = wall-clock CAP that fires even
-    # under load.
-    context_refresh_interval: int = 75
-    context_refresh_seconds: int = 1800
+    # under load. 0 is refused at load: it would rebuild the context at every
+    # idle check (interval) or after every request (seconds).
+    context_refresh_interval: int = Field(default=75, ge=1)
+    context_refresh_seconds: int = Field(default=1800, ge=1)
     # Drain window for refreshing UNDER LOAD (0 = legacy: defer while
     # busy — which starves forever under continuous multi-mission load,
     # the 2026-07-16 bossgame souring). When > 0: admission gate closes,
@@ -557,8 +570,9 @@ class ModelConfig(_StrictSection):
     vision_path: Literal["auto", "private"] = "auto"
     # Window for the vision context. Small on purpose — it is per-request and
     # carries no static prefix, so it needs room for one image plus a turn,
-    # not a session.
-    vision_n_ctx: int = 8192
+    # not a session. 0 is refused at load (not llama.cpp's "the trained
+    # context").
+    vision_n_ctx: int = Field(default=8192, ge=1)
     # The projector's image token budget (mtmd image_max_tokens); None = the
     # projector's own. Cap it at n_ubatch on a tight machine for a non-causal vision
     # model (see n_ubatch); a smaller budget means a lower-resolution image.
@@ -579,7 +593,7 @@ class ModelConfig(_StrictSection):
     # construction. Weights are shared
     # (mtmd_init_from_file binds the MODEL), so the cost is KV only:
     # vision_n_ctx x kv_bytes_per_token x width.
-    vision_pool_size: int = 1
+    vision_pool_size: int = Field(default=1, ge=1)
     # ── BATCHED VISION (2026-08-26 build; dev/BATCHED_VISION doc) ──────
     # Route vision requests through the batched multi-seq text engine:
     # image embeddings are encoded once (process-wide mtmd context) and
@@ -591,7 +605,7 @@ class ModelConfig(_StrictSection):
     # Client-side cap on concurrent batched-vision streams (a semaphore
     # in run_vision_completion). Seats are the hard bound; this keeps
     # vision from starving text lanes of seats.
-    vision_batched_max_streams: int = 3
+    vision_batched_max_streams: int = Field(default=3, ge=1)
     # Parallel mtmd ENCODER contexts for the batched path (an encode is a
     # ViT+projector forward; one context runs one at a time). 1 keeps the
     # single process-wide encoder. Each additional context uploads a full
@@ -600,7 +614,7 @@ class ModelConfig(_StrictSection):
     # it. Raise this when encode is the measured serial stage (paddle
     # crops: constant 57-73 ms each, ~38% of a request — the reason the
     # first batched-serving cell was throughput-flat, 2026-08-29).
-    vision_batched_encoders: int = 1
+    vision_batched_encoders: int = Field(default=1, ge=1)
     # Offload the mtmd projector to the GPU. TRUE IS NOT "the model's GPU":
     # the projector does not follow main_gpu. Unless vision_projector_device
     # names a device, mtmd allocates on its DEFAULT device — device 0, the
@@ -639,11 +653,11 @@ class ModelConfig(_StrictSection):
     # read for anything that can reach the port.
     vision_image_roots: list[str] = Field(default_factory=list)
 
-    @field_validator("split_mode")
+    @field_validator("split_mode", mode="before")
     @classmethod
-    def _validate_split_mode(cls, v: Optional[str]) -> Optional[str]:
+    def _validate_split_mode(cls, v: Any) -> Any:
         if v is None:
-            return None
+            return None  # a stated null: refused by the field's type
         normalized = str(v).strip().lower()
         if normalized == "row":
             raise ValueError(
@@ -653,9 +667,7 @@ class ModelConfig(_StrictSection):
             )
         allowed = {"none", "layer", "tensor"}
         if normalized not in allowed:
-            raise ValueError(
-                f"split_mode must be one of {sorted(allowed)} or null, got {v!r}"
-            )
+            raise ValueError(f"split_mode must be one of {sorted(allowed)}, got {v!r}")
         return normalized
 
     @field_validator("vision_first_request_bytes")
@@ -769,12 +781,20 @@ class GenerationConfig(_StrictSection):
 
     max_tokens_default: Optional[int] = None
     temperature_default: Optional[float] = None
-    top_p: Optional[float] = None
-    streaming_default: Optional[bool] = None
-    top_k: Optional[int] = None
-    min_p: Optional[float] = None
-    presence_penalty: Optional[float] = None
-    repeat_penalty: Optional[float] = None
+    # Sampling settings. Each passes to the sampler (ouro_llama's
+    # SamplingParams) under its own name, and the default here is the one
+    # served. A zero is a setting: top_k 0 is no top-k limit, min_p 0.0 off.
+    top_p: float = 0.95
+    # REST /generate streams when the request does not say
+    streaming_default: bool = False
+    top_k: int = 40
+    min_p: float = 0.05
+    presence_penalty: float = 0.0
+    # Neutral by default. If a model starts jamming on a token run, a small
+    # bump (1.05-1.15) is the first lever to try before anything structural:
+    # vendor guidance offers no default here, only a remedial range once
+    # repetition is actually observed.
+    repeat_penalty: float = 1.0
 
     # Shared lookback window for repeat/frequency/presence penalties
     # (llama.cpp penalty_last_n). The library default (64 tokens) is blind
@@ -790,15 +810,16 @@ class GenerationConfig(_StrictSection):
     # match length (multiplier * base^(len - allowed_length)). An ~800-token
     # verbatim cycle is astronomically penalized where classic penalties
     # (windowed, per-token) never fire. Enable on Qwen3 GDN-hybrid configs
-    # (dry_multiplier ~0.8); 0/None => disabled (sampler untouched).
-    dry_multiplier: Optional[float] = None
-    dry_base: Optional[float] = None  # default 1.75 when DRY enabled
-    dry_allowed_length: Optional[int] = None  # default 2 when DRY enabled
-    dry_penalty_last_n: Optional[int] = None  # default -1 (whole context)
+    # (dry_multiplier ~0.8); 0 => off. The other three are passed to the
+    # sampler only while DRY is on; -1 is the whole context.
+    dry_multiplier: float = 0.0
+    dry_base: float = Field(1.75, gt=0)
+    dry_allowed_length: int = Field(2, ge=1)
+    dry_penalty_last_n: int = -1
 
     # Frequency penalty (llama.cpp penalty_freq). Separate from presence:
     # scales with how OFTEN a token appeared, not merely whether it did.
-    penalty_freq: Optional[float] = None
+    penalty_freq: float = 0.0
     # {token_id: bias} applied at sampling; large negative effectively BANS a
     # token. Present for models that emit native tool-call tokens unprompted
     # (laguna emits <tool_call> = id 25 in 41% of turns against an explicit
@@ -812,7 +833,7 @@ class GenerationConfig(_StrictSection):
     # before the error surfaces. The recipe is Qwen's own recommendation
     # for the endless-repetition failure (temp 1.0 + presence 1.5 — see
     # dev/qwen3_loop_research.md). Off by default.
-    degen_retry_enabled: Optional[bool] = None  # None => disabled
+    degen_retry_enabled: bool = False
     degen_retry_temperature: Optional[float] = None  # default 1.0
     degen_retry_presence_penalty: Optional[float] = None  # default 1.5
 
@@ -821,7 +842,7 @@ class GenerationConfig(_StrictSection):
     # instead of letting it fill max_tokens (~1h hang). On by default for every
     # model; set ``repetition_guard_enabled: false`` per-config to disable. Not a
     # llama.cpp sampler param — sampler defaults are untouched.
-    repetition_guard_enabled: Optional[bool] = None  # None => enabled
+    repetition_guard_enabled: bool = True
     repetition_max_run: Optional[int] = None  # default 48 (see repetition.py)
     repetition_max_cycle_period: Optional[int] = None  # default 8
     repetition_min_cycle_reps: Optional[int] = None  # default 12
@@ -834,8 +855,8 @@ class GenerationConfig(_StrictSection):
     # turn through the same DegenerateGenerationError path, and dumps
     # the partial text to logs/runaway_captures/ for inspection.
     # Abnormally-ended generations (consumer cancel == agent watchdog)
-    # are captured too. None => enabled.
-    long_cycle_guard_enabled: Optional[bool] = None
+    # are captured too.
+    long_cycle_guard_enabled: bool = True
 
     # Session temperature floor. Deep multi-turn sessions are repetition
     # attractors (live-observed: degenerate generations at turn 5-6 on a
@@ -1028,17 +1049,19 @@ def resolve_working_seats(resources) -> int:
     return DEFAULT_BATCHED_SEATS
 
 
-# ── Removed configuration, refused by name for one cycle ────────────────
+# ── Removed configuration, refused by name until every machine runs this ──
 # The owner's decision ("fork drop as recommended", 2026-12-11) took out two
 # things, nothing ported: pool decode mode with everything only it had, and
-# the llama-cpp-python fork binding (LLMVP runs on ouro_llama only). For one
-# cycle a config that still states a removed key, or a removed value of a key
+# the llama-cpp-python fork binding (LLMVP runs on ouro_llama only). Until
+# then a config that still states a removed key, or a removed value of a key
 # that stays, is REFUSED with one line naming it, the day it went and its
 # equivalent, rather than silently dropped or left to the generic extra-field
 # error. A key that was left with one legal value (decode_mode,
 # session_full_replay, llama_backend) is a removed key: stating even that
 # value is refused, with "remove the line". One mechanism: the tables below,
-# removed_refusals() and Config._refuse_removed; drop them after the next cycle.
+# removed_refusals(), Config._refuse_removed and REMOVED_CACHE_STRATEGIES.
+# They go, as one block, once the 3060 box and the Mac run this code (the
+# owner's criterion).
 #: removal -> (what went, the day, whose equivalent the tables name)
 REMOVALS: Dict[str, tuple] = {
     "pool": ("pool mode", "2026-12-11", "batched"),
@@ -1235,9 +1258,7 @@ class Config(_StrictSection):
                 + f" — name a cache_strategy: {_strategy_names()} "
                 "(dev/caching/FEATURE_MATRIX.md §1)"
             )
-        if self.model.n_ubatch is not None and not (
-            1 <= self.model.n_ubatch <= self.model.n_batch
-        ):
+        if self.model.n_ubatch > self.model.n_batch:
             raise ValueError(
                 f"model.n_ubatch ({self.model.n_ubatch}) must be between 1 and model.n_batch "
                 f"({self.model.n_batch})"
@@ -1727,12 +1748,13 @@ def _merge_over(
 
     That distinction is the whole design, because this schema encodes meaning in
     ``None`` and the meaning is NOT uniform: ``temperature_floor: null`` means
-    disabled, ``repetition_guard_enabled: null`` means ENABLED, the rope/yarn
-    fields mean "do not pass this to llama.cpp at all", ``kv_preflight_gb``
-    means 100. If merging compared values, a child could never take a field
-    BACK to its default once a base had set it, and which behaviour it got
-    instead would differ per field. Keying on presence makes ``null`` mean
-    exactly "reset this to its own default" everywhere.
+    disabled, the rope/yarn fields mean "do not pass this to llama.cpp at all",
+    ``kv_preflight_gb`` means 100. If merging compared values, a child could
+    never take a field BACK to its default once a base had set it, and which
+    behaviour it got instead would differ per field. Keying on presence makes
+    ``null`` mean exactly "reset this to its own default" for every field that
+    takes null; a field that does not (a bool such as
+    ``repetition_guard_enabled``) refuses a null, and a child states the value.
 
     SECTIONS MERGE; VALUES REPLACE — including dict-valued fields. Recursing
     into a value dict is a real bug, not a nicety: ``laguna-s-2.1-apex`` sets
@@ -2002,8 +2024,8 @@ CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
     },
 }
 
-# The pool strategies, refused by name for one cycle (see REMOVED_POOL_KEYS):
-# name -> its batched equivalent.
+# The pool strategies, refused by name until the removal block goes (see
+# REMOVALS): name -> its batched equivalent.
 REMOVED_CACHE_STRATEGIES: dict[str, str] = {
     "replay": "hybrid_batched (full replay; windowed_batched on windowed caches)",
     "resident": "batched",

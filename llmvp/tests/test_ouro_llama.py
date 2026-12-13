@@ -49,6 +49,37 @@ def test_resolve_bundle_looks_names_up_under_the_backends_root(tmp_path, monkeyp
     assert resolve_bundle("mine") == b.resolve()
 
 
+def test_the_bundle_lists_the_gpus_main_gpu_indexes():
+    """libggml's device table holds the CPU too; main_gpu counts GPUs only, in
+    table order. No library: a fake handle answering the five
+    GGML_DEVICE_SIGNATURES calls."""
+    from types import SimpleNamespace
+
+    from ouro_llama._lib import GGML_DEV_TYPE_GPU, Bundle
+
+    table = [("CPU", 0, 0, 0), ("CUDA0", GGML_DEV_TYPE_GPU, 5, 24), ("CUDA1", 1, 7, 12)]
+
+    def memory(dev, free, total):
+        free._obj.value, total._obj.value = table[dev][2], table[dev][3]
+
+    fake = SimpleNamespace(
+        ggml_backend_dev_count=lambda: len(table),
+        ggml_backend_dev_get=lambda i: i,
+        ggml_backend_dev_name=lambda dev: table[dev][0].encode(),
+        ggml_backend_dev_type=lambda dev: table[dev][1],
+        ggml_backend_dev_memory=memory,
+    )
+    b = Bundle.__new__(Bundle)
+    b.path, b._ggml, b._ggml_declared = Path("/b"), fake, False
+    assert b.gpu_devices() == [
+        {"index": 0, "name": "CUDA0", "free_bytes": 5, "total_bytes": 24},
+        {"index": 1, "name": "CUDA1", "free_bytes": 7, "total_bytes": 12},
+    ]
+    b._ggml = None
+    with pytest.raises(OuroError, match="no libllama"):
+        b.gpu_devices()
+
+
 CONTRACT = textwrap.dedent("""
     import numpy as np
     import ouro_llama as ol

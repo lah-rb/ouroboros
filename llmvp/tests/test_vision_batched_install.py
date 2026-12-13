@@ -489,6 +489,7 @@ def _vision_rig(monkeypatch, generate):
 
     class _Backend:
         _engine = _Engine()
+        _vision_batched_stats = None  # the batched path's counters, as declared
         _vision_batched_encoder_pool = _Pool()
         _vision_installing: set = set()
         _primary_instance = SimpleNamespace(
@@ -560,11 +561,10 @@ def test_the_vision_prompt_forces_the_answer_channel_only_at_effort_zero():
     The config is pinned: an absent effort is the SERVING config's
     default_effort since 2026-12-04 (D1), so the active config must not leak
     in (muse's own rests at 10, which thinks)."""
-    from types import SimpleNamespace
-
+    from core.config import ModelConfig
     from inference.vision_batched import render_vision_prompt
 
-    cfg = SimpleNamespace(
+    cfg = ModelConfig.model_construct(
         thinking="per_request", thinking_available=True, default_effort=None
     )
     bare = render_vision_prompt(

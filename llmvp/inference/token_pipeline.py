@@ -21,7 +21,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Union
 
-from inference.decode_constants import DETOK_TAIL, STOP_TAIL_SLACK
+from inference.decode_constants import STOP_TAIL_SLACK
 
 logger = logging.getLogger("llm-mvp")
 
@@ -77,13 +77,12 @@ class TokenPipeline:
         llama: Any,
         stop_texts: List[str],
         *,
+        long_cycle_on: bool,  # generation.long_cycle_guard_enabled
+        capture_dir: str,  # logging.directory
         guard: Any = None,  # RepetitionGuard or None
         final_stop: Any = None,  # FinalChannelStop or None
-        long_cycle_on: bool = True,
         buffer_mode: bool = False,
-        capture_dir: str = "./logs",
         capture_meta: Union[Dict[str, Any], Callable[[], Dict[str, Any]], None] = None,
-        initial_prior_tokens: Optional[List[int]] = None,
     ):
         self._llama = llama
         self._stop_bytes = [s.encode("utf-8") for s in stop_texts]
@@ -99,10 +98,6 @@ class TokenPipeline:
         self._capture_meta = capture_meta
         self.acc_bytes = b""
         self._returned_bytes = 0
-        # Seed the detok context with the prompt tail so the FIRST generated
-        # token gets a correct piece boundary (pool parity; the original
-        # batched port started cold).
-        self._prior_tail: List[int] = list((initial_prior_tokens or [])[-DETOK_TAIL:])
         self.n_tokens = 0
 
     def feed(self, token: int) -> Verdict:
@@ -126,10 +121,10 @@ class TokenPipeline:
             if lc_reason:
                 return Verdict(degenerate=f"long-cycle: {lc_reason}")
 
-        # Incremental detokenize: only the NEW token, with a bounded tail of
-        # prior tokens as context. A detok failure (e.g. "Negative size
-        # passed to PyBytes_FromStringAndSize" on a degenerate token) is
-        # converted to the same controlled-abort path as the guards.
+        # Incremental detokenize: the NEW token's piece alone. A detok failure
+        # (e.g. "Negative size passed to PyBytes_FromStringAndSize" on a
+        # degenerate token) is converted to the same controlled-abort path as
+        # the guards.
         try:
             # special=True (2026-08-03): the binding's default (False) SKIPS
             # tokens carrying the special render attribute — which silently
@@ -140,14 +135,9 @@ class TokenPipeline:
             # and hy3/qwen/gemma think tags are USER_DEFINED. This pipeline's
             # contract is the FULL raw stream — downstream (FSM labeller,
             # capture log) owns interpretation.
-            piece: bytes = self._llama.detokenize(
-                [token], prev_tokens=self._prior_tail, special=True
-            )
+            piece: bytes = self._llama.detokenize([token], special=True)
         except Exception as e:  # noqa: BLE001 — convert to controlled abort
             return Verdict(degenerate=f"detokenization failed: {e}")
-        self._prior_tail.append(token)
-        if len(self._prior_tail) > DETOK_TAIL:
-            del self._prior_tail[:-DETOK_TAIL]
         self.acc_bytes += piece
 
         # Stop-sequence detection over a bounded tail; the stop text is NOT

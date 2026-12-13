@@ -46,20 +46,7 @@ def _backend() -> LlamaCppBackend:
             context_refresh_seconds=1800,
             context_refresh_drain_s=0.0,
         ),
-        generation=SimpleNamespace(
-            top_p=None,
-            top_k=None,
-            min_p=None,
-            presence_penalty=None,
-            repeat_penalty=None,
-            penalty_last_n=None,
-            dry_multiplier=None,
-            # Mirror GenerationConfig: _build_generate_kwargs reads these by
-            # direct attribute access, so a double missing one raises
-            # AttributeError rather than behaving like an unset option.
-            penalty_freq=None,
-            logit_bias=None,
-        ),
+        generation=SimpleNamespace(),  # the schema's defaults
     )
     be = LlamaCppBackend(schema_config(config))
     be._ready_event.set()
@@ -80,6 +67,11 @@ class FakeEngine:
         self.cleared = []
         self.cancelled = []
         self.submitted = []
+        # the counters health reads
+        self._flow_pins = {}
+        self.h_flow_builds = self.h_flow_hits = self.h_flow_evicts = 0
+        self.h_decode_failures = self.h_unhealed_decode_failures = 0
+        self.h_latch_heals = 0
 
     def control(self, fn):
         fut = concurrent.futures.Future()

@@ -147,4 +147,6 @@ async def test_a_session_the_manager_does_not_hold_is_session_gone():
 
     mgr = SessionManager(SimpleNamespace(config=make_config()))
     with pytest.raises(SessionGone):
-        await mgr.session_turn_complete(session_id="nope", prompt="p")
+        await mgr.session_turn_complete(
+            session_id="nope", prompt="p", max_tokens=256, temperature=0.7
+        )

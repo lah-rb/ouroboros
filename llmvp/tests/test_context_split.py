@@ -15,6 +15,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core.config import ModelConfig  # noqa: E402
+from inference import gguf_sizes  # noqa: E402
 from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
 from conftest import schema_config  # noqa: E402
 
@@ -69,7 +70,21 @@ def test_health_reports_both_context_limits():
     # the swarm max context (pool) is the engine's: none before it exists
     assert "kv_pool_tokens" not in info
     assert info["model_max_context"] == 131072  # the model max context
-    be._engine = SimpleNamespace(health=lambda: {"kv_pool_tokens": 393216})
+    be._engine = SimpleNamespace(
+        health=lambda: {"kv_pool_tokens": 393216},
+        _flow_pins={},
+        **dict.fromkeys(
+            (
+                "h_flow_builds",
+                "h_flow_hits",
+                "h_flow_evicts",
+                "h_decode_failures",
+                "h_unhealed_decode_failures",
+                "h_latch_heals",
+            ),
+            0,
+        ),
+    )
     assert be.get_health_status()["kv_pool_tokens"] == 393216
 
 
@@ -78,13 +93,13 @@ def test_health_reports_both_context_limits():
 
 def test_kv_bytes_from_header_matches_measured_anchors():
     # gpt-oss-120b: 36L x 8kvh x (64+64)d = 72KB/tok → 28.3GB @393216
-    gpt_oss = LlamaCppBackend.kv_bytes_from_header(393216, [8] * 36, 64, 64)
+    gpt_oss = gguf_sizes.kv_bytes_from_header(393216, [8] * 36, 64, 64)
     assert abs(gpt_oss / 1e9 - 29.0) < 1.0  # 73728 B/tok x 393216
     # gemma-4: 60L, kvh [16,16,16,16,16,4]x10, 512+512d = 1.68MB/tok
     kvh = ([16] * 5 + [4]) * 10
-    gemma = LlamaCppBackend.kv_bytes_from_header(262144, kvh, 512, 512)
+    gemma = gguf_sizes.kv_bytes_from_header(262144, kvh, 512, 512)
     assert abs(gemma / 1e9 - 451.0) < 2.0  # reboot #3's arithmetic
-    assert LlamaCppBackend.kv_bytes_from_header(32768, kvh, 512, 512) / 1e9 < 60
+    assert gguf_sizes.kv_bytes_from_header(32768, kvh, 512, 512) / 1e9 < 60
 
 
 def test_kv_preflight_refuses_oversize_and_passes_safe(tmp_path, monkeypatch):
@@ -181,15 +196,15 @@ def test_weights_bytes_total_sums_every_shard(tmp_path):
     first = str(tmp_path / "model-00001-of-00003.gguf")
 
     # header split.count and the filename fallback must agree
-    assert LlamaCppBackend.weights_bytes_total(first, 3) == 8000
-    assert LlamaCppBackend.weights_bytes_total(first, None) == 8000
+    assert gguf_sizes.weights_bytes_total(first, 3) == 8000
+    assert gguf_sizes.weights_bytes_total(first, None) == 8000
     # and neither may collapse to the single-shard answer
-    assert LlamaCppBackend.weights_bytes_total(first, 3) != 3000
+    assert gguf_sizes.weights_bytes_total(first, 3) != 3000
 
     # a non-split model is unaffected
     solo = tmp_path / "solo.gguf"
     solo.write_bytes(b"x" * 777)
-    assert LlamaCppBackend.weights_bytes_total(str(solo)) == 777
+    assert gguf_sizes.weights_bytes_total(str(solo)) == 777
     assert str(stem)  # keep the stem reference meaningful for readers
 
 
@@ -200,7 +215,7 @@ def test_weights_bytes_total_falls_back_when_shards_are_missing(tmp_path):
     (tmp_path / "m-00002-of-00005.gguf").write_bytes(b"x" * 250)
     first = str(tmp_path / "m-00001-of-00005.gguf")
     # split.count says 5, only 2 exist -> count the 2 present, not just the 1
-    assert LlamaCppBackend.weights_bytes_total(first, 5) == 350
+    assert gguf_sizes.weights_bytes_total(first, 5) == 350
 
 
 def test_kv_preflight_budget_precedence(tmp_path, monkeypatch):
@@ -502,3 +517,67 @@ class TestStaticPrefixDoubleIncludeGuard:
         strip_at = src.index("prompt.startswith(static_prefix)")
         assemble_at = src.index("static_prefix + prompt")
         assert strip_at < assemble_at, "guard must precede prompt assembly"
+
+
+def test_the_preflight_prices_vision_with_the_governors_function(
+    tmp_path, monkeypatch, caplog
+):
+    """The KV preflight and the memory governor price the vision path with one
+    function (core/resident_models.vision_cost): every private context's
+    projector copy and KV. It priced the batched encoders' projectors and one
+    for the private pool, however wide."""
+    import logging
+
+    import gguf
+
+    from core import resident_models
+
+    gguf_path = tmp_path / "m.gguf"
+    gguf_path.write_bytes(b"x" * 1024)
+    mmproj = tmp_path / "mmproj.gguf"
+    mmproj.write_bytes(b"p" * 1000)
+
+    class _StubField:
+        def __init__(self, v):
+            self._v = v
+
+        def contents(self):
+            return self._v
+
+    class _StubReader:
+        def __init__(self, path):
+            pass
+
+        def get_field(self, key):
+            vals = {
+                "general.architecture": "a",
+                "a.block_count": 2,
+                "a.attention.head_count_kv": [1, 1],
+                "a.attention.key_length": 4,
+                "a.attention.value_length": 4,
+            }
+            return _StubField(vals[key]) if key in vals else None
+
+    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    model = _model_cfg(1000)
+    model.path = gguf_path
+    model.mmproj_path = mmproj
+    model.vision_n_ctx = 100
+    model.vision_pool_size = 2
+    be = _backend(model)
+    be.config.knowledge = SimpleNamespace(images=False)
+    seen = []
+    real = resident_models.vision_cost
+    monkeypatch.setattr(
+        resident_models,
+        "vision_cost",
+        lambda config, per_tok: seen.append(per_tok) or real(config, per_tok),
+    )
+    with caplog.at_level(logging.INFO):
+        be._kv_preflight()
+    per_tok = 2 * (4 + 4) * 2  # two layers, one kv head, K + V, f16
+    assert seen == [per_tok]
+    # two projector copies + two contexts of 100 cells: 2 * 1000 + 2 * 100 * 32
+    assert "Vision adds 0.00GB" in caplog.text
+    assert "(2 projector copies + 2 x 100-token contexts)" in caplog.text
+    assert real(be.config, per_tok).total == 2 * 1000 + 2 * 100 * per_tok

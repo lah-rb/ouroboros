@@ -59,9 +59,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: The drafter's KV cache types (the context takes the name).
-CACHE_TYPES = frozenset({"f32", "f16", "q8_0", "q4_0", "bf16"})
-
 #: Drafter failures tolerated before speculation is switched off for the process.
 MAX_FAILURES = 8
 
@@ -181,19 +178,16 @@ class DFlashDrafter:
         primary: Any,
         draft_path: str,
         *,
-        n_max: int = 3,
-        cache_type: str = "q8_0",
+        n_max: int,
+        cache_type: str,
         kv_overrides: Optional[Dict[str, Any]] = None,
     ):
         self.primary = primary
         self.draft_path = str(draft_path)
         self.enabled = True
         self.disabled_reason = ""
-        self.cache_type = str(cache_type)
-        if self.cache_type not in CACHE_TYPES:
-            raise ValueError(
-                f"speculative_draft_cache_type {cache_type!r} not in {sorted(CACHE_TYPES)}"
-            )
+        # model.speculative_draft_cache_type, one of the schema's types
+        self.cache_type = cache_type
 
         # SAME placement as the target (see the module docstring's trap).
         t0 = time.perf_counter()

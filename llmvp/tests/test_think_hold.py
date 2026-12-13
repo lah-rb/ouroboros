@@ -21,6 +21,7 @@ from inference.think_hold import (
     ThinkHoldSampler,
     resolve_think_hold_kwargs,
 )  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 
 class _Cand:
@@ -73,7 +74,7 @@ def test_sampler_no_ban_token_in_candidates_is_harmless():
 def _laguna_renderer(thinking_policy: str):
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking=thinking_policy, thinking_available=True, family="laguna"
         )
@@ -116,7 +117,7 @@ def test_gemma_never_holds_no_opener_prefill():
     channel) — the hold must never engage even if someone sets the field."""
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, family="gemma"
         )

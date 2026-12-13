@@ -111,7 +111,9 @@ def test_the_model_reads_the_note_on_both_tool_paths(monkeypatch, whole):
             return "Two stands."
 
     async def get_backend(model=None):
-        return _Backend()
+        backend = _Backend()
+        backend.config = inference.config  # it serves under the active config
+        return backend
 
     monkeypatch.setattr(inference, "_get_backend", get_backend)
     monkeypatch.setattr(

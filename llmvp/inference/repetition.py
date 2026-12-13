@@ -79,11 +79,6 @@ def table_token_classes(
     return frozenset(markup), frozenset(space)
 
 
-def markup_token_ids(n_vocab: int, piece: Callable[[int], str]) -> FrozenSet[int]:
-    """Every token id whose text is bare table markup."""
-    return table_token_classes(n_vocab, piece)[0]
-
-
 class DegenerateGenerationError(CodedError, RuntimeError):
     """Raised when the generation loop detects degenerate token repetition (or a
     detokenization failure on a degenerate token stream).

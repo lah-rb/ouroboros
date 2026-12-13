@@ -36,10 +36,6 @@ def test_soft_reset_zeroes_the_python_state_and_never_clears_native_memory():
     assert ctx.cleared == 0, "soft_reset must never touch native KV"
     assert llama.n_tokens == 0
     assert llama._last_eval_output_start == 0 and llama._last_eval_output_count == 0
-    # a double without the eval cursors is fine too
-    old = SimpleNamespace(n_tokens=9)
-    soft_reset(old)
-    assert old.n_tokens == 0 and not hasattr(old, "_last_eval_output_start")
 
 
 def test_no_llama_reset_call_remains_in_the_server():

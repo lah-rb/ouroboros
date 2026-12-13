@@ -176,12 +176,12 @@ generation:
   top_p: 1.0
   top_k: 0
   min_p: 0.0
-  # Both guards armed (null => enabled). Non-negotiable for a first run on a
+  # Both guards armed. Non-negotiable for a first run on a
   # pruned MoE — REAP's documented failure mode is agent decay, and the
   # long-cycle guard is what catches a paragraph-scale orbit at ~2k tokens with
   # the specimen dumped instead of at 49k with nothing.
-  repetition_guard_enabled: null
-  long_cycle_guard_enabled: null
+  repetition_guard_enabled: true
+  long_cycle_guard_enabled: true
 
 knowledge:
   tokens_bin: ./data/hy3-reap-200b-a21.tokens.bin

@@ -56,7 +56,9 @@ class HeadEngine:
     _seat_rm = BatchedEngine._seat_rm
     _fork_debt = BatchedEngine._fork_debt
     _refuse = BatchedEngine._refuse
-    options = EngineOptions()
+    options = EngineOptions(
+        family="", count_shared_head_once=False, long_cycle_guard=True
+    )
 
     def __init__(self, backend, head_len=None) -> None:
         self._llama = SimpleNamespace(_ctx=RecordingCtx())
@@ -477,7 +479,9 @@ def _drive_session(monkeypatch, backend, seat, efforts):
 
     async def drive():
         for effort in efforts:
-            async for _ in mgr.session_turn("s1", "q", max_tokens=16, effort=effort):
+            async for _ in mgr.session_turn(
+                "s1", "q", max_tokens=16, temperature=0.7, effort=effort
+            ):
                 pass
 
     asyncio.run(drive())

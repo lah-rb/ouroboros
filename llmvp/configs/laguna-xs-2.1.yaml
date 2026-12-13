@@ -113,8 +113,8 @@ generation:
   # Token 19 (</think>) ban DROPPED per the rule above — thinking:true
   # depends on it. 25 (<tool_call>) stays banned.
   logit_bias: {25: -100.0}
-  repetition_guard_enabled: null
-  long_cycle_guard_enabled: null
+  repetition_guard_enabled: true
+  long_cycle_guard_enabled: true
 
 knowledge:
   tokens_bin: ./data/laguna-xs-2.1.tokens.bin

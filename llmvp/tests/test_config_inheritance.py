@@ -9,7 +9,6 @@ The dangerous part is not the directories, it is the merge, because this schema
 encodes meaning in ``None`` and the meaning is not uniform:
 
     temperature_floor: null        -> disabled
-    repetition_guard_enabled: null -> ENABLED
     rope/yarn fields: null         -> not passed to llama.cpp at all
     kv_preflight_gb: null          -> 100
 

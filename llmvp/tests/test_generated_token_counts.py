@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 import core.inference as inference
+from conftest import schema_config
 
 #: 40 characters: the estimate says 10 tokens, the engine counted 3.
 TEXT = "a" * 40
@@ -25,8 +26,6 @@ class _Seat(SimpleNamespace):
 
 
 class _Backend:
-    config = None
-
     def __init__(self):
         self.seat = _Seat()
 
@@ -44,10 +43,8 @@ class _Backend:
 @pytest.fixture
 def backend(monkeypatch):
     b = _Backend()
-    cfg = SimpleNamespace(
-        model=SimpleNamespace(
-            family="chatml", stream_context_limit=100_000, flow_kv_cache=False
-        ),
+    cfg = schema_config(
+        model=SimpleNamespace(family="chatml", n_ctx=100_000, flow_kv_cache=False),
         generation=SimpleNamespace(
             max_tokens_default=64, temperature_default=0.5, temperature_floor=None
         ),
@@ -59,6 +56,7 @@ def backend(monkeypatch):
     async def get_backend(model=None):
         return b
 
+    b.config = cfg  # the backend serves under the active config
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(inference, "_get_backend", get_backend)
     monkeypatch.setattr(

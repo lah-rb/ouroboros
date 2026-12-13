@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from conftest import schema_config  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "mimo2_chat_template.jinja"
 
@@ -29,7 +30,7 @@ def _official(messages, **kw) -> str:
 def _renderer(thinking: str):
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking=thinking, thinking_available=True, family="mimo2"
         )

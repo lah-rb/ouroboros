@@ -57,10 +57,14 @@ def resolve_remote_effort(
     requested = parse_effort(effort)
     if requested is None and default_effort is None:
         return None
+    from core.config import ModelConfig
+
+    # the entry's default_effort; every other effort setting the schema's
+    # default (thinking per_request and available, the spec's own points)
     return resolve_effort(
         SimpleNamespace(effort=spec),
         requested,
-        model_cfg=SimpleNamespace(default_effort=default_effort),
+        model_cfg=ModelConfig.model_construct(default_effort=default_effort),
     )
 
 

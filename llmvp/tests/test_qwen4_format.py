@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from conftest import schema_config  # noqa: E402
 
 TEMPLATE = Path(
     os.environ.get(
@@ -19,7 +20,7 @@ TEMPLATE = Path(
         Path(__file__).resolve().parent / "fixtures" / "qwen4_chat_template.jinja",
     )
 )
-CFG = SimpleNamespace(
+CFG = schema_config(
     model=SimpleNamespace(
         thinking="per_request", thinking_available=True, thinking_mode=None
     )
@@ -82,7 +83,7 @@ def test_qwen4_rendering_matches_official_template():
         assert ours == theirs, f"{canonical}:\nours    : {ours!r}\nofficial: {theirs!r}"
 
     # Thinking off: the "off" line, and the think prefilled closed.
-    off = SimpleNamespace(
+    off = schema_config(
         model=SimpleNamespace(
             thinking="off", thinking_available=True, thinking_mode=None
         )

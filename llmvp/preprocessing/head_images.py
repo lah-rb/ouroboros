@@ -18,10 +18,9 @@ is read by the projector (mtmd, which decodes with stb_image: PNG, JPEG,
 BMP, GIF and the like; not JPEG XL, WebP or SVG). An alpha channel is
 dropped, not laid over a background, so give it an opaque image.
 
-With ``knowledge.images: true`` (a model with ``model.mmproj_path``, under
-``decode_mode: batched``) each tag becomes its caption and its image, and
-the image is evaluated into the pinned head once at warmup: every seat
-forks a head that already holds it. Otherwise the tags are removed, caption
+With ``knowledge.images: true`` (a model with ``model.mmproj_path``) each
+tag becomes its caption and its image, and the image is evaluated into the
+pinned head once at warmup: every seat forks a head that already holds it. Otherwise the tags are removed, caption
 and all, and the head is the text it would be without them; a tag alone on
 its line goes with its line.
 

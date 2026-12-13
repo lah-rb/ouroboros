@@ -45,11 +45,8 @@ class CompatModel(Model):
         return self.int("rope_type") in (8, 40)
 
     def n_swa(self) -> int:
-        """The sliding window (0 = no sliding-window layers, or the tree cannot say)."""
-        try:
-            return max(0, int(self.int("n_swa")))
-        except Exception:  # noqa: BLE001
-            return 0
+        """The sliding window (0 = no sliding-window layers)."""
+        return max(0, int(self.int("n_swa")))
 
     def n_embd_inp(self) -> int:
         return self.int("n_embd_inp")
@@ -106,10 +103,7 @@ class CompatContext(Context):
         return self.int("n_ctx_seq")
 
     def n_rs_seq(self) -> int:
-        try:
-            return self.int("n_rs_seq")
-        except Exception:
-            return 0
+        return self.int("n_rs_seq")
 
 
 class OuroLlama:

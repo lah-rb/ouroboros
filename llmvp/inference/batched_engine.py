@@ -119,9 +119,6 @@ class SeqMap:
     # seq owns it). These ids buy the room (2026-12-01, dev/llama_bindings M3d).
     swa_reserve: int = 0
 
-    def working_seqs(self) -> range:
-        return range(self.n_working)
-
 
 def plan_seq_map(
     n_working: int,
@@ -361,7 +358,7 @@ class StreamRequest:
 
     prompt_tokens: List[int]
     max_tokens: int
-    sampling_kwargs: Dict[str, Any]  # _build_generate_kwargs shape (no "reset")
+    sampling_kwargs: Dict[str, Any]  # SamplingParams field names: build_sampling_params
     out: OutputBridge
     persona: str = "default"
     slot: Optional[SeqSlot] = None  # pre-acquired seat (None never valid in v1)
@@ -406,10 +403,12 @@ def build_sampling_params(
     fallback_seed: int,
     grammar: Any = None,
 ) -> Any:
-    """ouro's ``SamplingParams`` for one generation: OUR knobs (the
-    backend's _build_generate_kwargs dict) over SamplingParams' own defaults
-    for everything else. The batched engine's streams and the private vision
-    loop both sample with what this builds.
+    """ouro's ``SamplingParams`` for one generation: the sampler settings (the
+    backend's _build_generate_kwargs dict, keyed by SamplingParams' field
+    names; a setting given as None is left at SamplingParams' own), the seed,
+    the grammar, and the custom samplers the dict asks for. The batched
+    engine's streams and the private vision loop both sample with what this
+    builds.
     """
     from inference.llama_compat import sampling
 
@@ -421,40 +420,18 @@ def build_sampling_params(
         grammar_text = grammar
     else:
         grammar_text = getattr(grammar, "_grammar", "") if grammar else ""
+    settings = {k: v for k, v in sampling_kwargs.items() if v is not None}
+    bias = settings.pop("logit_bias", None)
+    th = settings.pop("think_hold", None)
+    ts = settings.pop("think_shut", None)
     params = _s.SamplingParams(
-        temp=float(sampling_kwargs.get("temp", 0.80)),
-        top_p=float(sampling_kwargs.get("top_p", 0.95)),
-        top_k=int(sampling_kwargs.get("top_k", 40)),
-        min_p=float(sampling_kwargs.get("min_p", 0.05)),
-        penalty_present=float(sampling_kwargs.get("present_penalty", 0.0)),
-        penalty_repeat=float(sampling_kwargs.get("repeat_penalty", 1.0)),
+        **settings,
         grammar=grammar_text,
         seed=seed if seed is not None else fallback_seed,
     )
 
-    # OPT-IN KNOBS. Everything above is always set; everything below is applied
-    # only when the config asked for it, so an untouched model's sampler chain
-    # is byte-identical to before.
-    #
-    # They were once DROPPED here: `_build_generate_kwargs` emitted
-    # penalty_last_n and the DRY keys, but this builder read only 8 fields, so
-    # the loop mitigations were silently inert. Found while asking whether
-    # repeat_penalty affects laguna: some of them could not, because they never
-    # reached the sampler (2026-07-26).
-    for key, cast in (
-        ("penalty_last_n", int),
-        ("penalty_freq", float),
-        ("dry_multiplier", float),
-        ("dry_base", float),
-        ("dry_allowed_length", int),
-        ("dry_penalty_last_n", int),
-    ):
-        if sampling_kwargs.get(key) is not None:
-            setattr(params, key, cast(sampling_kwargs[key]))
-
     # Logit bias — {token_id: bias}; -inf effectively bans a token. Used to
     # suppress native tool-call tokens on models that emit them unprompted.
-    bias = sampling_kwargs.get("logit_bias")
     if bias:
         params.logit_bias = [
             _s.logit_bias(int(tok), float(val)) for tok, val in dict(bias).items()
@@ -463,7 +440,6 @@ def build_sampling_params(
     # Think-hold — request-level close-tag ban for the first N generated
     # tokens (inference/think_hold.py; the laguna advisory-opener finding).
     # A fresh sampler instance per stream: the token counter is stream state.
-    th = sampling_kwargs.get("think_hold")
     if th:
         from inference.think_hold import ThinkHoldSampler
 
@@ -479,7 +455,6 @@ def build_sampling_params(
     # A fresh sampler instance per stream: whether a thought is open is
     # stream state. Never together with think-hold: that one engages when
     # the prompt prefills the opener, this one when it does not.
-    ts = sampling_kwargs.get("think_shut")
     if ts:
         from inference.think_shut import ThinkShutSampler
 
@@ -634,7 +609,8 @@ class CacheProfile:
 @dataclass
 class EngineOptions:
     """The rest of how the backend configures the engine (beyond its cache
-    profile and its drafter); the defaults keep it testable standalone.
+    profile and its drafter). The first three are config settings and have no
+    default here (the config's schema states it); the rest default to off.
 
     ``family``: the format family (its traits decide the session final-channel
     stop).
@@ -650,9 +626,9 @@ class EngineOptions:
     held on the backend's snapshot band, in all and per pin key (cached ints
     only: they run on the decode thread)."""
 
-    family: str = ""
-    count_shared_head_once: bool = False
-    long_cycle_guard: bool = True
+    family: str
+    count_shared_head_once: bool
+    long_cycle_guard: bool
     repetition_guard: Optional[Callable[[], Any]] = None
     spec_max_streams: Optional[int] = None
     draft_scheme: Optional[Sequence[int]] = None
@@ -676,15 +652,15 @@ class BatchedEngine:
         seq_map: SeqMap,
         *,
         n_batch: int,
+        capture_dir: str,
+        options: EngineOptions,
         prefill_chunk: Optional[int] = None,
         persona_heads: Optional[Dict[str, PersonaHead]] = None,
-        capture_dir: str = "./logs",
         sampler_factory: Optional[Callable[[StreamRequest], Any]] = None,
         is_eog: Optional[Callable[[int], bool]] = None,
         seats: Optional[List[SeqSlot]] = None,
         rebuild_fn: Optional[Callable[[], None]] = None,
         profile: Optional[CacheProfile] = None,
-        options: Optional[EngineOptions] = None,
         drafter: Any = None,
         reasoning_heads: Optional[Dict[str, PersonaHead]] = None,
     ):
@@ -692,7 +668,7 @@ class BatchedEngine:
         # What the engine may do to the cache (CacheProfile); the restricted
         # profile runs the stateless subset only (module doc).
         self.profile = profile or CacheProfile()
-        self.options = options or EngineOptions()
+        self.options = options
         self.h_hybrid_refusals = 0  # unsafe ops refused before reaching llama.cpp
         self.h_hybrid_scrubs = (
             0  # seats emptied because their state could not be cut back
@@ -1395,7 +1371,6 @@ class BatchedEngine:
             buffer_mode=buffer_mode,
             capture_dir=self._capture_dir,
             capture_meta=_meta,
-            initial_prior_tokens=req.prompt_tokens,
         )
 
         stream_id = getattr(req, "_stream_id", None) or uuid.uuid4().hex[:12]
@@ -1540,12 +1515,7 @@ class BatchedEngine:
 
     def _pass_rows(self) -> int:
         """Rows the context takes in one pass (llama.cpp n_ubatch)."""
-        fn = getattr(self._llama._ctx, "n_ubatch", None)
-        try:
-            n = int(fn()) if callable(fn) else 0
-        except Exception:  # noqa: BLE001 -- a fake or an older binding
-            n = 0
-        return n if n > 0 else int(self._n_batch)
+        return int(self._llama._ctx.n_ubatch())
 
     def _decode_pass(
         self,
@@ -1785,16 +1755,12 @@ class BatchedEngine:
             self._scrub_seat(s.slot, why)
         else:
             self._scrub_stream(s, why)
-        disable = getattr(self._spec, "disable", None)
-        if disable is not None:
-            disable(why)
-        else:
-            self._spec = None
+        self._spec.disable(why)
 
     def _draft_for(self, active: List["StreamState"]) -> Dict[str, List[int]]:
         """{stream_id: drafted tokens} for this step (empty without a drafter)."""
         spec = self._spec
-        if spec is None or not getattr(spec, "enabled", False):
+        if spec is None or not spec.enabled:
             return {}
         if self.profile.draft_refusal(int(spec.n_max)):
             return {}  # no ring, or one too short for a whole block: plain decoding
@@ -2033,9 +1999,7 @@ class BatchedEngine:
             (s.req.flow_build or ("",))[0] if s.req.flow_build else ""
         )
         slot._last_end_reason = s.end_reason or ""
-        slot._last_temperature = float(
-            s.req.sampling_kwargs.get("temp", s.req.temperature)
-        )
+        slot._last_temperature = float(s.req.temperature)
         # Flow BUILD capture: on a NORMAL completion only (an errored,
         # abandoned, or pressure-truncated stream may hold a partial/poisoned
         # prefix), range-copy [0, prefix_len) — the tail and the generation
@@ -2096,8 +2060,8 @@ class BatchedEngine:
 
         if slot.pinned:
             # Session seat: KV stays live; position advances to what was
-            # actually decoded (the last sampled token was never fed —
-            # pool parity with Llama.generate's abandonment semantics).
+            # actually decoded (the last sampled token was never fed, as
+            # OuroLlama.generate leaves it when its consumer stops).
             slot.n_tokens = s.n_past
         else:
             # Stateless borrow: seat clears at release (release_instance
@@ -2479,6 +2443,23 @@ class BatchedEngine:
         self.h_flow_builds += 1
         logger.info("🆕 batched flow BUILD %r (seq %d, %d tok)", key, seq, plen)
 
+    def install_snapshot_sync(
+        self, slot: SeqSlot, seq: int, key: str, tokens: List[int]
+    ) -> None:
+        """Whole-seq install of a pinned session snapshot (band ``seq``, its
+        ``tokens``) onto a seat: the seat's cells cleared, the pin's shared
+        onto it, and the sharing counted once from then on
+        (SeqSlot.shared_pins). Blocking (control op)."""
+
+        def _do() -> None:
+            self._seat_rm(slot.seq, 0, -1)
+            self._llama._ctx.memory_seq_cp(seq, slot.seq, -1, -1)
+            slot.n_tokens = len(tokens)
+            slot.input_ids = list(tokens)
+            slot.shared_pins[key] = len(tokens)
+
+        self.control(_do).result(timeout=30)
+
     def install_flow_sync(self, slot: SeqSlot, pin: FlowPin) -> None:
         """Whole-seq install of a pinned flow prefix onto a FRESH seat —
         the batched flow HIT. Same soundness contract as install_head_sync
@@ -2582,6 +2563,20 @@ class BatchedEngine:
         slot.input_ids.extend([self.MEDIA_SENTINEL] * n_rows)
         slot.n_tokens = pos
         slot.has_media = True
+
+    def repin(
+        self,
+        persona_heads: Dict[str, PersonaHead],
+        reasoning_heads: Dict[str, PersonaHead],
+    ) -> int:
+        """The heads pinned again on a rebuilt context. The flow pins' cells
+        went with the old context, so they are dropped (the next use of a
+        flow builds it again). Returns how many flow pins were dropped."""
+        self._persona_heads = dict(persona_heads)
+        self._reasoning_heads = dict(reasoning_heads)
+        dropped = len(self._flow_pins)
+        self._flow_pins.clear()
+        return dropped
 
     def install_head_sync(self, slot: SeqSlot, head: PersonaHead) -> None:
         """Whole-seq replace of a seat's content with a pinned head (persona
@@ -2740,7 +2735,7 @@ class BatchedEngine:
         params = build_sampling_params(
             req.sampling_kwargs,
             seed=req.seed,
-            fallback_seed=getattr(self._llama, "_seed", 0xFFFFFFFF),
+            fallback_seed=self._llama._seed,
             grammar=req.grammar,
         )
         return sampling().SamplingContext(params, self._llama._model)

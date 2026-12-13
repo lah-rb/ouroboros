@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from inference.batched_engine import plan_seq_map
+from inference.batched_engine import BatchedEngine, plan_seq_map
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 from conftest import schema_config  # noqa: E402
 
@@ -72,13 +72,18 @@ class _Fut:
 class _Engine:
     """control() executes inline — the surgery contract without the thread —
     and COUNTS its calls, so a mutant that runs the surgery directly (racing
-    the decode thread) is visible."""
+    the decode thread) is visible. The seat surgery is the engine's own."""
 
-    def __init__(self):
+    install_snapshot_sync = BatchedEngine.install_snapshot_sync
+    _seat_rm = BatchedEngine._seat_rm
+
+    def __init__(self, ctx=None):
         self._persona_heads = {
             "default": SimpleNamespace(name="default", seq=4, tokens=[7, 8, 9])
         }
         self.control_calls = 0
+        self._llama = SimpleNamespace(_ctx=ctx)  # the backend's primary context
+        self._seats = []
 
     def control(self, fn):
         self.control_calls += 1
@@ -173,6 +178,7 @@ class TestFork:
         b.snapshot_working_seq(_seat(seq=1), "doc:a")
         target = _seat(seq=2, n_tokens=3)
         target.input_ids = [7, 8, 9]
+        target._engine_ref = _Engine(b._primary_instance._ctx)
         got = b.fork_snapshot_seq(target, "doc:a")
         assert got == 8  # static 3 + 5 dynamic
         assert target._engine_ref.control_calls >= 1, "fork must use the inbox"
@@ -337,7 +343,9 @@ class TestColdForkReplays:
 
         async def turn(sid):
             out = []
-            async for chunk in mgr.session_turn(sid, "q", max_tokens=8):
+            async for chunk in mgr.session_turn(
+                sid, "q", max_tokens=8, temperature=0.7
+            ):
                 out.append(chunk)
                 if len(prompts) in abandon_on:
                     break  # the consumer walks away mid-turn

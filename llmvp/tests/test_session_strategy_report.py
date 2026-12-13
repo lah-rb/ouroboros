@@ -27,9 +27,13 @@ from conftest import schema_config  # noqa: E402
 class ShiftCtx:
     """Context double whose can_shift answer is scripted."""
 
-    def __init__(self, can_shift=True, raises=False):
+    def __init__(self, can_shift=True, raises=False, n_ctx_seq=0):
         self._can_shift = can_shift
         self._raises = raises
+        self._n_ctx_seq = n_ctx_seq
+
+    def n_ctx_seq(self):
+        return self._n_ctx_seq
 
     def memory_can_shift(self):
         if self._raises:
@@ -58,7 +62,8 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
 
 def _with_ctx(backend, can_shift=True, raises=False, n_ctx=32768, n_seq_max=1):
     backend._primary_instance = SimpleNamespace(
-        _ctx=ShiftCtx(can_shift, raises),
+        # a split cache: llama.cpp gives each sequence n_ctx / n_seq_max
+        _ctx=ShiftCtx(can_shift, raises, n_ctx_seq=n_ctx // n_seq_max),
         context_params=SimpleNamespace(n_ctx=n_ctx, n_seq_max=n_seq_max),
     )
     return backend

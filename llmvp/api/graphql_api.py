@@ -1260,7 +1260,7 @@ class Query:
             text=str(record.get("text") or ""),
             tokens_generated=int(record.get("tokens_generated") or 0),
             elided_bytes=int(record.get("elided_bytes") or 0),
-            response_text=response_text(record, str(config.model.family or "")),
+            response_text=response_text(record, config.model.family),
         )
 
     @strawberry.field

@@ -206,6 +206,7 @@ class FakeGenLlama:
         self.script = list(script)
         self.n_tokens = n_tokens
         self._n_ctx = n_ctx
+        self._seed = 1234
         self.input_ids = np.zeros(n_ctx, dtype=np.intc)
         self._model = SimpleNamespace(vocab=object())
         self._ctx = RecordingCtx(can_shift=True)

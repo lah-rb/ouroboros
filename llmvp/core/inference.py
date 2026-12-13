@@ -26,7 +26,7 @@ from inference.tokenizer import (
     flow_head_tokens,
 )
 from core.interaction_logger import log_interaction
-from formats.effort import request_effort
+from formats.effort import parse_effort
 from core.pair_times import PairTimes
 from formats.registry import get_renderer as _get_format_renderer
 
@@ -213,16 +213,15 @@ def _get_delimiter() -> str:
 
 
 def _serving_model_cfg(backend: Any = None) -> Any:
-    """The model config block of the backend serving a text request (Phase
-    2a: every backend carries its own config).
+    """The model config block of the backend serving a text request (every
+    backend carries its own config).
 
     ``backend`` None means the primary, which serves every text path
-    (``_get_backend()`` with no model). Returns None when the backend carries
-    no config (a test double) or none is up yet; callers then resolve against
-    the active config, the behaviour before 2026-12-04."""
+    (``_get_backend()`` with no model). Returns None while no backend is up;
+    callers then resolve against the active config."""
     if backend is None:
         backend = get_backend()
-    return getattr(getattr(backend, "config", None), "model", None)
+    return backend.config.model if backend is not None else None
 
 
 def _text_renderer(backend: Any = None):
@@ -237,10 +236,9 @@ def _text_renderer(backend: Any = None):
     policy or effort_points would get its own head but the primary's gate.
     The gate, the think-hold, the FSM's prefilled-think hint and the served
     point of one request all go through this renderer, so they agree. Falls
-    back to the active config's family, unbound, when the backend carries no
-    config."""
+    back to the active config's family, unbound, while no backend is up."""
     mcfg = _serving_model_cfg(backend)
-    family = getattr(mcfg, "family", None) or config.model.family
+    family = mcfg.family if mcfg is not None else config.model.family
     return _get_format_renderer(family).for_config(mcfg)
 
 
@@ -268,49 +266,59 @@ def _with_question_notes(prompt: str) -> str:
     return prompt.rstrip() + "\n\n" + "\n".join(notes)
 
 
-def _resolve_think_hold(effort: "int | None", renderer: Any) -> "dict | None":
+def _resolve_think_hold(
+    effort: "int | None", renderer: Any, tokenizer: Any = None
+) -> "dict | None":
     """Request-level think-hold payload (see inference/think_hold.py), or None.
 
-    ``renderer``: the request's ``_text_renderer``, so the hold follows the
-    same resolution as the gate. Best-effort by construction: a failure here
-    must never fail a request.
+    ``renderer``: the request's renderer, so the hold follows the same
+    resolution as the gate. ``tokenizer``: the one the request's prompt was
+    tokenized with (None: the cached one). Best-effort by construction, on
+    every path (text, tool and session turns): a failure is logged and the
+    request is served without the hold.
     """
     try:
         from inference.think_hold import resolve_think_hold_kwargs
-        from inference.tokenizer import get_cached_tokenizer
 
-        return resolve_think_hold_kwargs(renderer, get_cached_tokenizer(), effort)
+        tok = tokenizer if tokenizer is not None else get_cached_tokenizer()
+        return resolve_think_hold_kwargs(renderer, tok, effort)
     except Exception:  # noqa: BLE001
         log.warning("think_hold resolution failed", exc_info=True)
         return None
 
 
-def _resolve_think_shut(effort: "int | None", renderer: Any) -> "dict | None":
+def _resolve_think_shut(
+    effort: "int | None", renderer: Any, tokenizer: Any = None
+) -> "dict | None":
     """Request-level think-shut payload (see inference/think_shut.py), or None:
     on a family that declares it, the close tag cannot be sampled while no
     thought is open, when the generation prompt rendered at ``effort`` opens
     none. Pass the SAME effort and renderer the prompt was rendered with (None
-    for the chat and tool paths).
+    for the chat and tool paths), and the tokenizer as for the hold.
 
-    Best-effort by construction: a failure here must never fail a request.
+    Best-effort by construction, as the hold.
     """
     try:
         from inference.think_shut import resolve_think_shut_kwargs
 
-        return resolve_think_shut_kwargs(renderer, get_cached_tokenizer(), effort)
+        tok = tokenizer if tokenizer is not None else get_cached_tokenizer()
+        return resolve_think_shut_kwargs(renderer, tok, effort)
     except Exception:  # noqa: BLE001
         log.warning("think_shut resolution failed", exc_info=True)
         return None
 
 
 def _with_think_shut(
-    gen_kwargs: dict, effort: "int | None" = None, renderer: Any = None
+    gen_kwargs: dict,
+    effort: "int | None" = None,
+    renderer: Any = None,
+    tokenizer: Any = None,
 ) -> dict:
     """``gen_kwargs`` with this request's think-shut payload, when it has one.
     The key is left out otherwise: a backend is not sent what it need not read.
     ``renderer`` None = the primary's bound renderer (``_text_renderer()``)."""
     shut = _resolve_think_shut(
-        effort, renderer if renderer is not None else _text_renderer()
+        effort, renderer if renderer is not None else _text_renderer(), tokenizer
     )
     return {**gen_kwargs, "think_shut": shut} if shut else gen_kwargs
 
@@ -602,13 +610,10 @@ async def _take_instance(backend, times: PairTimes) -> Any:
     """backend.acquire_instance(), with the wait for it counted in the pair's
     times (core/pair_times.py), and the stage told to whoever listens: why
     the seat will not come at once, if it will not."""
-    outlook = None
-    seat_outlook = getattr(backend, "seat_outlook", None)
-    if callable(seat_outlook):
-        try:
-            outlook = seat_outlook()
-        except Exception:  # noqa: BLE001 — only ever a word for the asker
-            outlook = None
+    try:
+        outlook = backend.seat_outlook()
+    except Exception:  # noqa: BLE001 — only ever a word for the asker
+        outlook = None
     times.stage("asking", outlook=outlook)
     asked = time.monotonic()
     instance = await backend.acquire_instance()
@@ -842,26 +847,29 @@ def _gen_kwargs(
     effort: Optional[int] = None,
     grammar: Optional[str] = None,
     hold: bool = True,
+    tokenizer: Any = None,
 ) -> dict:
-    """The generate kwargs the text paths build alike: the request's grammar,
-    its effort (the per-request reasoning HEAD-SWAP; None = the default head;
-    `is not None` because effort 0 asks for no thinking, it is not an
-    absence), and the think-hold / think-shut payloads for a prompt rendered
-    at ``point`` (inference/think_hold.py: when the generation prompt
-    prefills an advisory think opener, the close tag is banned for the first
-    N tokens; think_shut.py, its mirror: when it opens no thought, the close
-    tag cannot be sampled until one is open). ``hold`` False: the chat path,
-    which applies no think-hold."""
+    """The generate kwargs the text paths and session turns build alike: the
+    request's grammar, its effort (the per-request reasoning HEAD-SWAP; None =
+    the default head; `is not None` because effort 0 asks for no thinking, it
+    is not an absence; a session turn swaps its own head and sends none), and
+    the think-hold / think-shut payloads for a prompt rendered at ``point``
+    (inference/think_hold.py: when the generation prompt prefills an advisory
+    think opener, the close tag is banned for the first N tokens;
+    think_shut.py, its mirror: when it opens no thought, the close tag cannot
+    be sampled until one is open). ``hold`` False: the chat path, which
+    applies no think-hold. ``tokenizer``: the one the prompt was tokenized
+    with (None: the cached one)."""
     kwargs: dict = {}
     if grammar:
         kwargs["grammar"] = grammar
     if effort is not None:
         kwargs["effort"] = effort
     if hold:
-        held = _resolve_think_hold(point, renderer)
+        held = _resolve_think_hold(point, renderer, tokenizer)
         if held:
             kwargs["think_hold"] = held
-    return _with_think_shut(kwargs, point, renderer)
+    return _with_think_shut(kwargs, point, renderer, tokenizer)
 
 
 async def run_completion(
@@ -871,7 +879,6 @@ async def run_completion(
     grammar: Optional[str] = None,
     static_prefix: Optional[str] = None,
     flow_key: Optional[str] = None,
-    reasoning: Optional[str] = None,
     request_id: Optional[str] = None,
     effort: Optional[int] = None,
     times: Optional[PairTimes] = None,
@@ -886,8 +893,6 @@ async def run_completion(
         effort: Reasoning effort 0-100 (formats/effort.py); None = the
             config's default_effort. Reaches the think gate in the prompt
             build and the per-request head-swap.
-        reasoning: DEPRECATED alias for ``effort`` (a legacy level name or a
-            digit string, through LEGACY_NAMES); ``effort`` wins.
         request_id: Caller correlation id, published on the health endpoint
             for the life of this generation. The single-slot generation
             tracker cannot otherwise tell a polling client whose numbers it
@@ -907,7 +912,7 @@ async def run_completion(
 
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
-    effort = request_effort(effort, reasoning)  # raises on an invalid value
+    effort = parse_effort(effort)  # raises on an invalid value
 
     # DOUBLE-INCLUDE GUARD (2026-07-30). The contract is: `static_prefix` is the
     # invariant head, `prompt` is the DYNAMIC TAIL ONLY — the server
@@ -1074,7 +1079,6 @@ async def run_raw_completion(
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
-    reasoning: Optional[str] = None,
     effort: Optional[int] = None,
 ) -> Tuple[str, int]:
     """
@@ -1084,13 +1088,13 @@ async def run_raw_completion(
     Returns the full model output including channel markers, thinking
     text, and delimiter tokens. Used for training data collection.
 
-    ``effort`` (``reasoning``: its DEPRECATED alias) applies the same
-    per-request head-swap AND think gate run_completion does. The gate was
+    ``effort`` applies the same per-request head-swap AND think gate
+    run_completion does. The gate was
     missing here until 2026-12-04 — the generation prompt rendered at the
     default while the head swapped — so a gate family (gemma, deepseek41)
     took the head's effort with the wrong prefill.
 
-    ``reasoning`` was MISSING here entirely until 2026-07-26, and the
+    The level was MISSING here entirely until 2026-07-26, and the
     omission was silent: the
     GraphQL CompletionRequest advertises a `reasoning` field, the raw resolver
     accepted it, and then dropped it on the floor. Anything driving level
@@ -1105,7 +1109,6 @@ async def run_raw_completion(
         temperature: Sampling temperature
         grammar: Optional grammar constraint
         effort: Reasoning effort 0-100 (None = the config's default)
-        reasoning: DEPRECATED alias for ``effort``
 
     Returns:
         Tuple of (raw_text, generated token count: the engine's, else the
@@ -1113,7 +1116,7 @@ async def run_raw_completion(
     """
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
-    effort = request_effort(effort, reasoning)  # raises on an invalid value
+    effort = parse_effort(effort)  # raises on an invalid value
 
     # The serving backend's config resolves the effort, as run_completion (D14).
     plan = await _prepare_text(prompt, max_tokens, temperature, effort)
@@ -1148,7 +1151,6 @@ def stream_completion(
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
     effort: Optional[int] = None,
-    reasoning: Optional[str] = None,
     times: Optional[PairTimes] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
@@ -1161,7 +1163,6 @@ def stream_completion(
         effort: Reasoning effort 0-100 (None = the config's default) — the
             think gate and the per-request head-swap, as run_completion. The
             streaming path took no level at all until 2026-12-04.
-        reasoning: DEPRECATED alias for ``effort``
         times: The pair's times, when the caller keeps them and writes the
             pair's log line itself (core/pair_times.py); else made and
             written here.
@@ -1173,7 +1174,7 @@ def stream_completion(
         RuntimeError: If static buffer not loaded
         ValueError: If prompt is empty or exceeds context window
     """
-    effort = request_effort(effort, reasoning)  # raises on an invalid value
+    effort = parse_effort(effort)  # raises on an invalid value
     own = times is None
     times = times or PairTimes(prompt or "", "stream")
     return _pair_stream(
@@ -1192,7 +1193,7 @@ async def _stream_plain(
     times: PairTimes,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """stream_completion's stream, before the pair's line is seen to.
-    ``effort``: already parsed by the caller (formats/effort.py request_effort)."""
+    ``effort``: already parsed by the caller (formats/effort.py parse_effort)."""
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
 
@@ -1423,12 +1424,9 @@ def _one_token_stops(backend) -> set:
     stops a stream is never fed); a stop of several tokens leaves its first
     tokens behind."""
     out = set()
-    tokenize = getattr(backend, "tokenize", None)
-    if tokenize is None:
-        return out
     for text in _get_format_renderer(config.model.family).stop_tokens():
         try:
-            ids = tokenize(text, special=True)
+            ids = backend.tokenize(text, special=True)
         except Exception:  # noqa: BLE001 — a stop that cannot be read is not one token
             continue
         if len(ids) == 1:
@@ -2403,13 +2401,11 @@ async def refresh_context(reason: str = "manual") -> dict:
 
     Drops + rebuilds the inference context (keeping weights loaded) to clear the
     LLMVP-process-level output rot ("souring") without a process restart or reboot.
-    Returns the backend's status dict; a no-op on backends that don't support it.
+    Returns the backend's status dict.
     """
     backend = get_backend()
     if backend is None:
         return {"refreshed": 0, "reason": reason, "status": "not_initialized"}
-    if not hasattr(backend, "refresh_context"):
-        return {"refreshed": 0, "reason": reason, "status": "unsupported"}
     return await backend.refresh_context(reason)
 
 
@@ -2441,9 +2437,7 @@ def _vision_batched_semaphore(mcfg) -> Any:
     if _VISION_BATCHED_SEM is None:
         import asyncio
 
-        _VISION_BATCHED_SEM = asyncio.Semaphore(
-            max(1, mcfg.vision_batched_max_streams or 3)
-        )
+        _VISION_BATCHED_SEM = asyncio.Semaphore(mcfg.vision_batched_max_streams)
     return _VISION_BATCHED_SEM
 
 
@@ -2644,8 +2638,6 @@ async def _run_vision_private(
     )
     from inference.vision_images import ImageIntakeError
 
-    if not hasattr(backend, "generate_sync"):
-        return None
     # ``effort``: run_vision_completion's VisionEffort (or a bare effort);
     # one resolution serves the prompt and the reply's FSM split below.
     try:
@@ -2653,7 +2645,7 @@ async def _run_vision_private(
     except Exception:  # noqa: BLE001 — the request fails with a clear error
         log.exception("private vision: effort resolution failed — not served")
         return None
-    stats = getattr(backend, "_vision_private_stats", None)
+    stats = backend._vision_private_stats
     if stats is None:
         stats = {"served": 0, "fallbacks": 0, "install_ms_last": 0.0}
         backend._vision_private_stats = stats
@@ -2695,7 +2687,7 @@ async def _run_vision_private(
                     model_cfg=mcfg,
                 )
                 n_embd = int(inst._model.n_embd_inp())
-                n_batch = int(getattr(inst, "n_batch", 512) or 512)
+                n_batch = inst.n_batch
 
                 def _scrub() -> None:
                     inst._ctx.memory_seq_rm(0, 0, -1)
@@ -2808,10 +2800,10 @@ async def _run_vision_batched(
         resolve_vision_effort,
     )
 
-    engine = getattr(backend, "_engine", None)
+    engine = backend._engine
     if engine is None:
         return None
-    stats = getattr(backend, "_vision_batched_stats", None)
+    stats = backend._vision_batched_stats
     if stats is None:
         stats = {
             "served": 0,
@@ -2825,11 +2817,11 @@ async def _run_vision_batched(
         }
         backend._vision_batched_stats = stats
 
-    enc_pool = getattr(backend, "_vision_batched_encoder_pool", None)
+    enc_pool = backend._vision_batched_encoder_pool
     if enc_pool is None:
         enc_pool = MtmdEncoderPool(
             mmproj_path=str(mcfg.mmproj_path),
-            size=mcfg.vision_batched_encoders or 1,
+            size=mcfg.vision_batched_encoders,
             projector_device=mcfg.vision_projector_device,
             use_gpu=bool(mcfg.vision_projector_gpu),
             image_max_tokens=mcfg.vision_image_max_tokens,
@@ -2913,7 +2905,7 @@ async def _run_vision_batched(
                             instance,
                             split,
                             n_embd_inp,
-                            int(getattr(backend._primary_instance, "n_batch", 512)),
+                            backend._primary_instance.n_batch,
                         )
                         install_ms = (_time.time() - t0) * 1000.0
                         stats["install_ms_last"] = round(install_ms, 1)
@@ -3016,7 +3008,6 @@ async def run_vision_completion(
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     model: Optional[str] = None,
-    reasoning: Optional[str] = None,
     effort: Optional[int] = None,
 ) -> VisionOutcome:
     """Run one image+text completion: batched vision, else the renderer-driven
@@ -3026,7 +3017,7 @@ async def run_vision_completion(
     default_effort, as on the text path; 0 = no thinking wherever the path can
     switch it off (muse: the content channel forced; a gate family: the gate
     closed) -- see inference.vision_batched.resolve_vision_effort (D1,
-    2026-12-04). ``reasoning``: its DEPRECATED alias.
+    2026-12-04).
 
     ``messages`` is the OpenAI shape with content PARTS; image parts may be a
     base64 data URI (``image_url``) or a local path (``image_path``) under a
@@ -3047,14 +3038,14 @@ async def run_vision_completion(
     from inference.vision_images import ImageIntakeError, resolve_image_part
     from inference.vision_text import stop_strings as vision_stop_strings
 
-    effort = request_effort(effort, reasoning)  # raises on an invalid value
+    effort = parse_effort(effort)  # raises on an invalid value
 
     # Resolve the SERVING backend first, then read its own config — not the
     # global ActiveConfigView, which is the primary's. Cheap for a resident
     # secondary (a dict lookup); the expensive lazy vision-context build is
     # still below every intake check, so bad input fails before Metal moves.
     backend = await _get_backend(model)
-    serving = getattr(backend, "config", None) or config
+    serving = backend.config
     mcfg = serving.model
     if not mcfg.mmproj_path:
         raise RuntimeError(
@@ -3109,9 +3100,6 @@ async def run_vision_completion(
             requested_effort=effort,
             effort_point=_vis.point if _vis is not None else None,
         )
-
-    if not hasattr(backend, "acquire_vision_instance"):
-        raise RuntimeError("the active backend does not support vision")
 
     # Budget and temperature follow the SERVING model: its generation block
     # (defaults and floor), through the same rule as every text path.

@@ -63,44 +63,6 @@ def run_tests():
         return False
 
 
-def run_benchmark():
-    """Run the streaming benchmark"""
-    try:
-        # Extract benchmark-related arguments from sys.argv
-        benchmark_args = []
-        i = 1
-        while i < len(sys.argv):
-            arg = sys.argv[i]
-            if arg == "--benchmark":
-                i += 1
-                continue
-            elif arg in ["--prep", "--test"]:
-                # Skip other handled flags
-                i += 1
-                continue
-            elif arg.startswith("--"):
-                # This is a flag/option, add it and its potential value
-                benchmark_args.append(arg)
-                i += 1
-            else:
-                # This is a positional argument, add it
-                benchmark_args.append(arg)
-                i += 1
-
-        # Run benchmark script with extracted arguments
-        cmd = ["uv", "run", "python", "benchmarks/streaming.py"] + benchmark_args
-        subprocess.run(
-            cmd, check=True, capture_output=False, text=True  # Show output in real-time
-        )
-        return True
-    except subprocess.CalledProcessError as e:
-        print(f"❌ Benchmark failed with return code: {e.returncode}")
-        return False
-    except Exception as e:
-        print(f"❌ Error running benchmark: {e}")
-        return False
-
-
 # The tools behind llmvp.py flags. Onboarding (2026-12-03; operator: "move slot_sweep.py
 # m5_probe.py m3_parity.py and moe_pack.py into LLMvp flags"): run for a streamed MoE model in
 # configs/reference.yaml's order (S1 geometry, S2 pack, S3 bundle + gate, S6 sweep, S7 parity).
@@ -108,7 +70,8 @@ def run_benchmark():
 # dev/gguf_geometry.py, dev/llama_bindings/build_bundle.py and llmvp/dev/draft_scheme.py.
 # 2026-12-11 (the llama-cpp-python fork left LLMVP): --ppl-gate moved in from
 # dev/llama_bindings/ppl_check.py; it, --stream-gate and --parity are the binding's gates.
-# --collect-training is the training prompt suite's raw capture (training/collect.py).
+# --collect-training is the training prompt suite's raw capture (training/collect.py); --benchmark the
+# streaming benchmark against a running server (benchmarks/streaming.py).
 # Each flag hands every OTHER argument to its module's own parser, so
 # `llmvp.py --slot-sweep --help` lists the tool's options. Each value is the tool's module,
 # imported from llmvp/.
@@ -122,6 +85,7 @@ TOOL_FLAGS = {
     "--build-bundle": "ouro_llama.build_bundle",
     "--draft-scheme": "onboarding.draft_scheme",
     "--collect-training": "training.collect",
+    "--benchmark": "benchmarks.streaming",
 }
 
 
@@ -163,10 +127,6 @@ def main():
     if "--test" in sys.argv:
         return 0 if run_tests() else 1
 
-    # Handle --benchmark flag before importing api modules
-    if "--benchmark" in sys.argv:
-        return 0 if run_benchmark() else 1
-
     # --restart: the server control code's (api/main.py), before any config loads
     if "--restart" in sys.argv:
         here = os.path.dirname(os.path.abspath(__file__))
@@ -189,7 +149,6 @@ def main():
     handled_flags = [
         "--prep",
         "--test",
-        "--benchmark",
     ]
     filtered_args = [arg for arg in sys.argv[1:] if arg not in handled_flags]
 

@@ -191,8 +191,8 @@ generation:
   # fails too, the honest record is DNF-under-vendor-sampling rather than a
   # third bump.
   repeat_penalty: 1.05
-  repetition_guard_enabled: null
-  long_cycle_guard_enabled: null
+  repetition_guard_enabled: true
+  long_cycle_guard_enabled: true
 
 knowledge:
   tokens_bin: ./data/gemma-4-26b-a4b.tokens.bin

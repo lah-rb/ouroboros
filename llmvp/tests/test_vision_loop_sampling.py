@@ -112,8 +112,8 @@ def test_every_configured_knob_reaches_the_vision_sampler(scripted):
         20,
         0.0,
     )
-    assert params.penalty_present == pytest.approx(1.5)
-    assert params.penalty_repeat == pytest.approx(1.1)
+    assert params.presence_penalty == pytest.approx(1.5)
+    assert params.repeat_penalty == pytest.approx(1.1)
     assert params.penalty_last_n == 256
     assert params.penalty_freq == pytest.approx(0.2)
     assert (params.dry_multiplier, params.dry_base, params.dry_allowed_length) == (
@@ -148,8 +148,8 @@ _PINNED = [
         0.6,
         {
             "temp": 0.6,
-            "penalty_present": 1.5,
-            "penalty_repeat": 1.1,
+            "presence_penalty": 1.5,
+            "repeat_penalty": 1.1,
             "penalty_last_n": 256,
             "penalty_freq": 0.2,
         },
@@ -211,8 +211,8 @@ _PINNED = [
             "top_k": 20,
             "top_p": 0.8,
             "min_p": 0.0,
-            "penalty_present": 1.5,
-            "penalty_repeat": 1.05,
+            "presence_penalty": 1.5,
+            "repeat_penalty": 1.05,
             "penalty_last_n": 512,
             "penalty_freq": 0.1,
             "dry_multiplier": 0.8,

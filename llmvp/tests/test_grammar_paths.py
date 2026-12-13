@@ -15,13 +15,12 @@ from types import SimpleNamespace
 import pytest
 
 import core.inference as inference
+from conftest import schema_config
 
 GRAMMAR = 'root ::= "yes" | "no"'
 
 
 class _Backend:
-    config = None
-
     async def acquire_instance(self, persona=None):
         return self  # the double is its own seat
 
@@ -43,10 +42,8 @@ class _Backend:
 @pytest.fixture
 def backend(monkeypatch):
     b = _Backend()
-    cfg = SimpleNamespace(
-        model=SimpleNamespace(
-            family="chatml", stream_context_limit=100_000, flow_kv_cache=False
-        ),
+    cfg = schema_config(
+        model=SimpleNamespace(family="chatml", n_ctx=100_000, flow_kv_cache=False),
         generation=SimpleNamespace(
             max_tokens_default=64, temperature_default=0.5, temperature_floor=None
         ),
@@ -56,6 +53,7 @@ def backend(monkeypatch):
     async def get_backend(model=None):
         return b
 
+    b.config = cfg  # the backend serves under the active config
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(inference, "_get_backend", get_backend)
     monkeypatch.setattr(

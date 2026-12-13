@@ -170,14 +170,14 @@ def test_gguf_geometry_sizes_one_model_as_the_preflight_does(
 ):
     """The weights are this model's file alone (not the other models in its
     directory), and KV/token is the preflight's per-layer sum with K != V."""
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
+    from inference import gguf_sizes
 
     gguf = _mla_gguf(tmp_path / "mla.gguf")
     (tmp_path / "other-model.gguf").write_bytes(b"\0" * 3_000_000)
     monkeypatch.setattr(sys, "argv", ["llmvp.py", "--gguf-geometry", str(gguf)])
     assert llmvp.main() == 0
     out = capsys.readouterr().out
-    per_tok = LlamaCppBackend.kv_bytes_from_header(1, [8, 8, 2, 2], 128, 64)
+    per_tok = gguf_sizes.kv_bytes_from_header(1, [8, 8, 2, 2], 128, 64)
     assert per_tok == 7680
     assert "KV/token: 7,680 B" in out
     assert "1 shard(s)" in out

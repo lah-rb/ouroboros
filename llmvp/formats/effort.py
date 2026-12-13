@@ -106,16 +106,16 @@ def request_effort(effort: Any = None, reasoning: Any = None) -> Optional[int]:
 def config_default_effort(model_cfg: Any) -> Optional[int]:
     """``model.default_effort``, or None when unset.
 
-    DEPRECATED ALIAS (transition): a config object that predates the field
-    (a duck-typed test namespace) and still says ``thinking_mode`` maps it
-    through LEGACY_NAMES. A real ModelConfig maps the alias at validation
-    (core/config.py), so its ``default_effort`` is already set."""
+    DEPRECATED ALIAS (transition): a config object built without validation
+    (ModelConfig.model_construct) that still says ``thinking_mode`` maps it
+    through LEGACY_NAMES. A validated ModelConfig maps the alias at
+    validation (core/config.py), so its ``default_effort`` is already set."""
     if model_cfg is None:
         return None
-    de = getattr(model_cfg, "default_effort", None)
+    de = model_cfg.default_effort
     if de is not None:
         return parse_effort(de)
-    tm = getattr(model_cfg, "thinking_mode", None)
+    tm = model_cfg.thinking_mode
     if isinstance(tm, str) and tm.strip():
         return parse_effort(tm)
     return None
@@ -159,8 +159,8 @@ def _model_policy(model_cfg: Any) -> tuple:
     """(available, mode) from a model config block; config-less = per_request."""
     if model_cfg is None:
         return True, "per_request"
-    available = bool(getattr(model_cfg, "thinking_available", True))
-    mode = getattr(model_cfg, "thinking", "per_request")
+    available = bool(model_cfg.thinking_available)
+    mode = model_cfg.thinking
     if isinstance(mode, bool):  # config objects predating the ternary
         mode = "on" if mode else "off"
     if mode not in ("on", "off", "per_request"):
@@ -182,7 +182,7 @@ def effective_spec(schema: Any, model_cfg: Any = None):
     """The family's EffortSpec with the config's ``model.effort_points``
     override applied (it replaces the POINTS; the family's range stays)."""
     spec = schema.effort
-    override = getattr(model_cfg, "effort_points", None) if model_cfg else None
+    override = model_cfg.effort_points if model_cfg else None
     if override:
         from formats.schema import EffortPoint, EffortSpec
 

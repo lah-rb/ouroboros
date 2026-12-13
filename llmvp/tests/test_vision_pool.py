@@ -112,13 +112,18 @@ def test_missing_mmproj_raises():
         asyncio.run(b._build_vision_pool())
 
 
-def test_zero_or_negative_width_clamps_to_one():
+def test_zero_or_negative_width_is_refused_at_load():
     """A misconfigured 0 must not build an empty pool — checkout would hang
-    forever on an empty queue with no error anywhere."""
+    forever on an empty queue with no error anywhere. The schema refuses it
+    (vision_pool_size >= 1), so the pool builds the width it is given."""
+    from pydantic import ValidationError
+
+    from core.config import ModelConfig
+
+    base = dict(name="m", family="chatml", path="/m.gguf", n_ctx=8, n_gpu_layers=0)
     for bad in (0, -3, None):
-        b = make_backend(pool_size=bad)
-        asyncio.run(b._build_vision_pool())
-        assert len(b.made) == 1
+        with pytest.raises(ValidationError, match="vision_pool_size"):
+            ModelConfig(**base, seed=0, verbose=False, vision_pool_size=bad)
 
 
 # ── exclusion (the bug this closes) ───────────────────────────────────
@@ -224,3 +229,48 @@ def test_shutdown_closes_every_context_not_just_the_first():
 
     assert all(i.closed for i in b.made)
     assert all(i.chat_handler is None for i in b.made)
+
+
+def test_shutdown_closes_every_projector_before_the_model():
+    """Each projector context binds the model and holds the projector's
+    weights on its device: the batched path's encoder pool, the head-image
+    projector and each private vision context's own. shutdown() closes them
+    all, before the vision contexts and the primary (the model) go; a resident
+    secondary's unload left them to garbage collection after the model."""
+    from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
+
+    closed = []
+
+    def _projector(name):
+        enc = MtmdEncoder("/proj.gguf")
+        enc._ctx = SimpleNamespace(close=lambda: closed.append(name))
+        return enc
+
+    b = make_backend()
+    del b._close_shared_context  # the real teardown of a vision context
+    pool = MtmdEncoderPool("/proj.gguf", size=2)
+    for i, enc in enumerate(pool._encoders):
+        enc._ctx = SimpleNamespace(close=lambda i=i: closed.append(f"pool {i}"))
+    b._vision_batched_encoder_pool = pool
+    b._head_encoder = _projector("head")
+    b._vision_instances = [
+        SimpleNamespace(
+            _private_mtmd=_projector("private"),
+            _sampling_ctx=None,
+            _ctx=SimpleNamespace(close=lambda: closed.append("vision context")),
+            _batch=None,
+        )
+    ]
+    b._primary_instance = SimpleNamespace(close=lambda: closed.append("primary"))
+
+    asyncio.run(b.shutdown())
+
+    assert closed == [
+        "pool 0",
+        "pool 1",
+        "head",
+        "private",
+        "vision context",
+        "primary",
+    ]
+    assert b._vision_batched_encoder_pool is None and b._head_encoder is None

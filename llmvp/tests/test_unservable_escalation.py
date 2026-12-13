@@ -152,6 +152,10 @@ class TestTheBackendStopsTheProcess:
             h_decode_failures=3,
             h_latch_heals=2,
             h_unhealed_decode_failures=1,
+            _flow_pins={},
+            h_flow_builds=0,
+            h_flow_hits=0,
+            h_flow_evicts=0,
         )
         b._h_decode_failures = 1  # a vision context's
         info = b.get_health_status()

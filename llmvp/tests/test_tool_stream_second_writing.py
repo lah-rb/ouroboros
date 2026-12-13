@@ -78,6 +78,7 @@ def _stream(monkeypatch, generations, prefilled=False, on_piece=None):
     hold of; ``on_piece(text so far, backend)`` is called as the reader reads."""
     _run(monkeypatch, "qwen38", ["x"])  # installs the config and the doubles
     backend = _Backend(generations)
+    backend.config = inference.config
 
     async def get_backend(model=None):
         return backend

@@ -25,6 +25,7 @@ from inference.vision_images import (
     resolve_image_part,
     to_data_uri,
 )
+from conftest import schema_config  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"payload" * 20
 
@@ -148,10 +149,7 @@ def test_vision_instance_is_never_registered_as_a_pool_slot():
 
     from inference.backends import llama_cpp_backend as mod
 
-    for name in (
-        "_create_vision_instance",
-        "_create_vision_instance_ouro",
-    ):
+    for name in ("_create_vision_instance",):
         src = inspect.getsource(getattr(mod.LlamaCppBackend, name))
         for forbidden in (
             "_pool_queue",
@@ -173,9 +171,7 @@ def test_vision_instance_is_built_single_sequence():
     from inference.backends import llama_cpp_backend as mod
 
     src = inspect.getsource(mod.LlamaCppBackend._create_vision_instance)
-    assert "return self._create_vision_instance_ouro(primary, n_ctx)" in src
-    ouro = inspect.getsource(mod.LlamaCppBackend._create_vision_instance_ouro)
-    assert "primary.sibling(n_ctx=n_ctx, n_seq_max=1)" in ouro
+    assert "primary.sibling(n_ctx=n_ctx, n_seq_max=1)" in src
 
 
 # ── vision must be INERT until called ─────────────────────────────────
@@ -251,7 +247,9 @@ def test_preflight_counts_the_projector_only_when_configured():
     assert "mmproj_path" in pre, "preflight does not account for the projector"
     assert "vision_bytes" in pre
 
-    wt = inspect.getsource(mod.LlamaCppBackend.weights_bytes_total)
+    from inference import gguf_sizes
+
+    wt = inspect.getsource(gguf_sizes.weights_bytes_total)
     assert "mmproj" in wt, "the exclusion note must survive"
     # The exclusion itself must not have been turned into an inclusion.
     assert "EXCLUDED" in wt or "excluded" in wt
@@ -283,7 +281,7 @@ def _pinned_config():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking="per_request", thinking_available=True, default_effort=None
         )

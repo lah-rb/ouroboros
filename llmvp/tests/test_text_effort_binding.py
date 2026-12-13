@@ -175,7 +175,10 @@ def _session_turn(monkeypatch, backend_cfg, effort=None):
 
     async def drive():
         return [
-            c async for c in mgr.session_turn("s1", "hi", max_tokens=16, effort=effort)
+            c
+            async for c in mgr.session_turn(
+                "s1", "hi", max_tokens=16, temperature=0.7, effort=effort
+            )
         ]
 
     assert asyncio.run(drive()) == ["ok"]
@@ -219,6 +222,26 @@ def test_session_follows_the_backends_effort_points(active, monkeypatch):
     sess, segs, kw = _session_turn(monkeypatch, _laguna(effort_points=pts), effort=0)
     assert segs[-1] == (OPEN, True)  # the family's 0 point is off
     assert sess.last_think is True and kw["think_hold"] == HOLD
+
+
+def test_a_ban_that_cannot_be_resolved_never_fails_a_session_turn(
+    active, monkeypatch, caplog
+):
+    """One rule on every path (core/inference.py _gen_kwargs): a think-hold
+    that cannot be resolved is logged and the turn is served without it. A
+    session turn resolved it on its own and failed instead."""
+    import logging
+
+    import inference.think_hold as th
+
+    def _unresolvable(*a, **k):
+        raise RuntimeError("no tokenizer")
+
+    monkeypatch.setattr(th, "resolve_think_hold_kwargs", _unresolvable)
+    with caplog.at_level(logging.WARNING, logger="llm-mvp"):
+        _sess, _segs, kw = _session_turn(monkeypatch, _laguna(default_effort=100))
+    assert "think_hold" not in kw
+    assert "think_hold resolution failed" in caplog.text
 
 
 # ── core/inference ─────────────────────────────────────────────────────
@@ -309,17 +332,6 @@ async def test_chat_completion_gate_follows_the_backend(text_path):
     await ci.run_chat_completion([{"role": "user", "content": "hi"}])
     assert text_path.rendered[0][-1] == (OPEN, True)
     assert text_path.hints == [True]
-
-
-@pytest.mark.asyncio
-async def test_a_backend_without_a_config_falls_back_to_the_active(text_path):
-    import core.inference as ci
-
-    text_path.config = None  # a test double carrying no config
-    out = await ci.run_completion(prompt="hi")
-    assert text_path.rendered[0][-1] == (CLOSED, True)
-    assert "think_hold" not in text_path.calls[0]
-    assert out.effort_point == 0
 
 
 # ── the GraphQL raw resolver ───────────────────────────────────────────

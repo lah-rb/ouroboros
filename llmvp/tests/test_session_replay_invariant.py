@@ -132,7 +132,12 @@ def _setup(script=(7, 8, 0), heads=None, persona="default"):
 
 def _turn(mgr, max_tokens=64):
     async def run():
-        return [c async for c in mgr.session_turn("s1", "p", max_tokens=max_tokens)]
+        return [
+            c
+            async for c in mgr.session_turn(
+                "s1", "p", max_tokens=max_tokens, temperature=0.7
+            )
+        ]
 
     return asyncio.run(run())
 
@@ -170,7 +175,7 @@ def test_abandoned_turn_is_detected_and_replayed():
     history = list(sess.token_history)
 
     async def abandon():
-        agen = mgr.session_turn("s1", "p", max_tokens=64)
+        agen = mgr.session_turn("s1", "p", max_tokens=64, temperature=0.7)
         await agen.__anext__()  # one chunk, then the consumer walks away
         await agen.aclose()
 
@@ -227,7 +232,9 @@ def test_replay_snapshot_fork_prefills_the_snapshot():
     inst.eval_calls.clear()
 
     async def turn():
-        return [c async for c in mgr.session_turn(sid, "p", max_tokens=64)]
+        return [
+            c async for c in mgr.session_turn(sid, "p", max_tokens=64, temperature=0.7)
+        ]
 
     asyncio.run(turn())
     assert inst.eval_calls[0] == [40, 41] + TURN, "the snapshot is prefilled"

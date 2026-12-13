@@ -67,7 +67,7 @@ def _config_set(name: str) -> dict:
     m = load_named_config(name).model
     return {
         "model": Path(m.path),
-        "env": dict(m.ouro_env or {}),
+        "env": dict(m.ouro_env),
         "stream": True,
         "split": m.split_mode,
         "bundle": m.ouro_bundle,

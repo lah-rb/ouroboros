@@ -24,7 +24,7 @@ import logging
 import pytest
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
-from inference.load_options import ROPE_FIELDS, ROPE_SCALING, context_options
+from inference.load_options import ROPE_FIELDS, context_options
 
 #: what each setting loads with when the config leaves it unset
 DEFAULTS = {
@@ -81,10 +81,11 @@ class TestOverridesArePassedThrough:
         assert got == dict(DEFAULTS, yarn_attn_factor=1.5, rope_freq_scale=0.125)
 
     def test_zero_survives(self):
-        """None-checked, not truthiness-checked. rope_scaling_type=0 means
-        'none' and is a real instruction; `if val:` would silently drop it —
-        the same bug resolve_temperature had with an explicit 0.0."""
-        assert _rope(rope_scaling_type=0)["rope_scaling_type"] == "none"
+        """None-checked, not truthiness-checked. yarn_ext_factor=0.0 is a real
+        instruction; `if val:` would silently drop it — the same bug
+        resolve_temperature had with an explicit 0.0. rope_scaling_type
+        "none" (no scaling) is passed as itself, not as unspecified."""
+        assert _rope(rope_scaling_type="none")["rope_scaling_type"] == "none"
         assert _rope(yarn_ext_factor=0.0)["yarn_ext_factor"] == 0.0
 
     @pytest.mark.parametrize("field", ROPE_FIELDS)
@@ -92,8 +93,8 @@ class TestOverridesArePassedThrough:
         """A field added to ROPE_FIELDS but not to the translation (or vice
         versa) would be silently inert — exactly how flash_attn and batch_size
         were no-ops for weeks."""
-        want = ROPE_SCALING[1] if field == "rope_scaling_type" else 1
-        assert _rope(**{field: 1})[field] == want
+        value = "linear" if field == "rope_scaling_type" else 1
+        assert _rope(**{field: value})[field] == value
 
     def test_the_effective_values_are_logged(self, caplog):
         with caplog.at_level(logging.INFO):

@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core import inference  # noqa: E402
 from formats.registry import get_renderer  # noqa: E402
+from conftest import schema_config  # noqa: E402
 
 OFF_FORM = (
     "<|message_model|><|content_thinking|><|end_message|>"
@@ -36,7 +37,7 @@ def _cfg(thinking, family="inkling"):
     # 0.9). Policy "off" serves the family's 0 point whatever this says; on
     # the effort line a per_request config RESTING at 0 would be the off form
     # too, which is not what the "as before" tests below are about.
-    return NS(
+    return schema_config(
         model=NS(
             family=family,
             thinking=thinking,

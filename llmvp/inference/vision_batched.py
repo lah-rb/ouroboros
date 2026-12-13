@@ -38,8 +38,9 @@ log = logging.getLogger(__name__)
 
 
 class VisionInstallError(RuntimeError):
-    """The batched install could not complete; the caller falls back to
-    the dedicated vision-pool path for this request."""
+    """The install could not complete. On the batched path the caller serves
+    the request on the private path instead; on the private path the request
+    is not served."""
 
 
 def projector_device_option(name: Optional[str], use_gpu: bool) -> dict:
@@ -57,9 +58,7 @@ def projector_device_option(name: Optional[str], use_gpu: bool) -> dict:
     bundle = ouro_module().loaded()
     if bundle.has("mtmd_device"):
         return {"device": str(name)}
-    from core.resident_models import gpu_devices
-
-    gpus = gpu_devices()
+    gpus = bundle.gpu_devices()
     if gpus and gpus[0]["name"].lower() == str(name).lower():
         return {}
     raise VisionInstallError(
@@ -181,6 +180,13 @@ class MtmdEncoder:
     def marker(self) -> str:
         assert self._marker is not None, "ensure() first"
         return self._marker
+
+    def close(self) -> None:
+        """Free the projector context (its weights, on its device). Before the
+        model it binds is freed; ensure() would make a new one."""
+        if self._ctx is not None:
+            self._ctx.close()
+            self._ctx = None
 
     def split_prompt(
         self, prompt_text: str, images: List[bytes], add_special: bool
@@ -369,13 +375,13 @@ class MtmdEncoderPool:
     def __init__(
         self,
         mmproj_path: str,
-        size: int = 1,
+        size: int,  # model.vision_batched_encoders (>= 1)
         n_threads: int = 4,
         projector_device: Optional[str] = None,
         use_gpu: bool = True,
         image_max_tokens: Optional[int] = None,
     ) -> None:
-        self.size = max(1, int(size or 1))
+        self.size = size
         self._encoders: List[MtmdEncoder] = [
             MtmdEncoder(
                 mmproj_path=mmproj_path,
@@ -415,6 +421,13 @@ class MtmdEncoderPool:
                 self.size,
             )
 
+    def close(self) -> None:
+        """Free every member's projector context; ensure() would make them
+        again."""
+        for enc in self._encoders:
+            enc.close()
+        self._q = None
+
     def lease(self):
         """Async context manager yielding one member for the request's
         tokenize+encode+install window. Released on every exit path — a
@@ -439,8 +452,8 @@ class MtmdEncoderPool:
 class VisionEffort:
     """ONE resolution of a vision request's effort, read by every site that
     acts on it: the system block (the head), the generation prompt (the gate,
-    or the forced content channel), the reply's FSM split, the pool path's
-    injected system message and the response's served point. Built by
+    or the forced content channel), the reply's FSM split and the response's
+    served point. Built by
     ``resolve_vision_effort``; never assembled by hand, so no two sites can
     disagree about what a request means.
 
@@ -577,9 +590,8 @@ def render_vision_prompt(
     # FORCE THE CONTENT CHANNEL for channel-thinking families (muse) when the
     # request asks for no thinking (effort 0): the bare generation head lets
     # the model open ` to=self` and spend the whole budget reasoning — the
-    # first live batched request leaked exactly that. The dedicated pool path
-    # never had the problem only because the GGUF template it renders with
-    # closes the channel itself. Reconstructed from the same schema fields
+    # first live batched request leaked exactly that. Reconstructed from the
+    # same schema fields
     # vision_text's _channel_heads uses, so the string matches byte for byte.
     # Figure description and transcription are content work.
     th = schema.thinking

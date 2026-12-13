@@ -27,7 +27,7 @@ from core.errors import SessionGone
 from core.interaction_logger import log_interaction
 from inference.tokenizer import get_cached_tokenizer, tokenize_segments
 from inference.repetition import DegenerateGenerationError
-from formats.effort import request_effort
+from formats.effort import parse_effort
 from formats.registry import get_renderer as _get_format_renderer
 
 log = logging.getLogger("llm-mvp")
@@ -434,19 +434,18 @@ class SessionManager:
         self,
         session_id: str,
         prompt: str,
-        max_tokens: int = 256,
-        temperature: float = 0.7,
+        max_tokens: int,
+        temperature: float,
         grammar: str | None = None,
         raw: bool = False,
-        reasoning: str | None = None,
         sampling_overrides: dict | None = None,
         effort: int | None = None,
     ) -> AsyncGenerator[str, None]:
         """Execute a turn within a memoryful session (streaming).
 
-        ``effort`` (0-100; ``reasoning`` is its DEPRECATED alias) is THIS
-        turn's think gate, and triggers the reasoning HEAD-SWAP for a non-flow
-        session (backend.reasoning_head_swap): at turn 0 the head its resolved
+        ``effort`` (0-100) is THIS turn's think gate, and triggers the
+        reasoning HEAD-SWAP for a non-flow session
+        (backend.reasoning_head_swap): at turn 0 the head its resolved
         point renders is forked onto the live seq; later turns SPLICE the head
         span. No-op unless enabled + a line other than the installed one.
         None = the config's default_effort, for the gate AND the head: at turn
@@ -479,7 +478,7 @@ class SessionManager:
         This streaming generator always yields raw chunks — no
         inline delimiter detection.
         """
-        effort = request_effort(effort, reasoning)  # raises on an invalid value
+        effort = parse_effort(effort)  # raises on an invalid value
         session = self._sessions.get(session_id)
         if session is None:
             log.error(
@@ -693,10 +692,16 @@ class SessionManager:
             # degenerate purge or a rewind of this turn keeps it.
             pre_turn_pos += len(replay_history)
 
-            # Build generation kwargs
-            gen_kwargs = {}
-            if grammar:
-                gen_kwargs["grammar"] = grammar
+            # Generation kwargs: the grammar and THIS turn's think-hold /
+            # think-shut payloads (its generation prompt was rendered at
+            # ``effort``), built as the text paths build them
+            # (core/inference.py _gen_kwargs). The turn's head swap is done
+            # above, so no effort is sent.
+            from core.inference import _gen_kwargs
+
+            gen_kwargs = _gen_kwargs(
+                effort, renderer, grammar=grammar, tokenizer=tokenizer
+            )
 
             # Session-mode stops. NOTE: these do NOT include the fake-
             # assistant-turn opener — stopping on <|start|>assistant cut the
@@ -716,27 +721,6 @@ class SessionManager:
             # amputating the prompt head (the model saw only the tail).
             gen_kwargs["static_in_prompt"] = False
 
-            # Think-hold: when THIS turn's genprompt prefills the think opener
-            # on a family that treats the opener as advisory (laguna), ban the
-            # close tag for the first N tokens so the model commits to the
-            # thinking branch instead of closing under persona pressure. See
-            # inference/think_hold.py; no-op for every other family/level.
-            from inference.think_hold import resolve_think_hold_kwargs
-
-            _hold = resolve_think_hold_kwargs(renderer, get_cached_tokenizer(), effort)
-            if _hold:
-                gen_kwargs["think_hold"] = _hold
-
-            # Think-shut, its mirror: when THIS turn's genprompt opens no
-            # thought on a family that declares the ban, the close tag cannot
-            # be sampled until the model opens one. See
-            # inference/think_shut.py; no-op for every other family/level.
-            from inference.think_shut import resolve_think_shut_kwargs
-
-            _shut = resolve_think_shut_kwargs(renderer, get_cached_tokenizer(), effort)
-            if _shut:
-                gen_kwargs["think_shut"] = _shut
-
             # We already hold this turn's generation guard — the wrapper's
             # own guard entry must only balance the counter, not re-wait
             # the admission gate (deadlock against a draining refresh).
@@ -752,8 +736,8 @@ class SessionManager:
             gen_kwargs["request_id"] = session_id
 
             # Degeneration-retry recipe (session_turn_complete): per-request
-            # Llama.generate sampling overrides, merged over the config
-            # defaults in the backend.
+            # sampler settings (SamplingParams' names), merged over the
+            # config's in the backend.
             if sampling_overrides:
                 gen_kwargs["sampling_overrides"] = dict(sampling_overrides)
 
@@ -968,15 +952,14 @@ class SessionManager:
         self,
         session_id: str,
         prompt: str,
-        max_tokens: int = 256,
-        temperature: float = 0.7,
+        max_tokens: int,
+        temperature: float,
         grammar: str | None = None,
-        reasoning: str | None = None,
         effort: int | None = None,
     ) -> tuple[str, int, dict]:
         """Non-streaming session turn — returns full response.
 
-        ``effort``: see session_turn (``reasoning`` is its DEPRECATED alias).
+        ``effort``: see session_turn.
         The returned dict reports ``requested_effort`` and ``effort_point``
         (the resolved point's ``at``, or the native value inside a range).
 
@@ -998,7 +981,7 @@ class SessionManager:
             the post-strip character-based approximation that previous
             versions of this method returned.
         """
-        effort = request_effort(effort, reasoning)  # raises on an invalid value
+        effort = parse_effort(effort)  # raises on an invalid value
         raw_parts: list[str] = []
         gen_cfg = self._backend.config.generation
         attempt = 0
@@ -1017,7 +1000,7 @@ class SessionManager:
                     # state.
                     turn_temp = float(gen_cfg.degen_retry_temperature or 1.0)
                     overrides = {
-                        "present_penalty": float(
+                        "presence_penalty": float(
                             gen_cfg.degen_retry_presence_penalty or 1.5
                         ),
                         "penalty_last_n": int(gen_cfg.penalty_last_n or 2048),

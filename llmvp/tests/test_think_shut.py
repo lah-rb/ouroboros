@@ -122,7 +122,7 @@ def test_the_state_alone():
 def _renderer(family: str, thinking_policy: str):
     from formats.registry import clear_cache, get_renderer
 
-    cfg = SimpleNamespace(
+    cfg = schema_config(
         model=SimpleNamespace(
             thinking=thinking_policy, thinking_available=True, family=family
         )
@@ -165,7 +165,7 @@ def test_shut_and_hold_never_both_engage(policy):
     import core.config as ccfg
 
     for family in available_families():
-        cfg = SimpleNamespace(
+        cfg = schema_config(
             model=SimpleNamespace(
                 thinking=policy, thinking_available=True, family=family
             )
@@ -313,12 +313,15 @@ def test_the_tool_loops_send_it_when_the_request_has_one(monkeypatch, payload, w
         tools=SimpleNamespace(enabled=True, max_iterations=3, call_format="markup"),
         model=SimpleNamespace(family="qwen38", n_ctx=10**9),
     )
+    backend.config = cfg  # the backend serves under the active config
     monkeypatch.setattr(inference, "config", cfg)
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
     )
     monkeypatch.setattr(
-        inference, "_resolve_think_shut", lambda effort, renderer=None: payload
+        inference,
+        "_resolve_think_shut",
+        lambda effort, renderer=None, tokenizer=None: payload,
     )
     monkeypatch.setattr(inference, "resolve_max_tokens", lambda m: 256)
     monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)

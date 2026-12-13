@@ -55,7 +55,7 @@ class TestZeroSurvives:
     def test_repeat_penalty_and_presence_zero_survive(self):
         k = _Backend(repeat_penalty=0.0, presence_penalty=0.0).kwargs()
         assert k["repeat_penalty"] == 0.0
-        assert k["present_penalty"] == 0.0
+        assert k["presence_penalty"] == 0.0
 
     def test_top_p_zero_survives(self):
         assert _Backend(top_p=0.0).kwargs()["top_p"] == 0.0
@@ -72,7 +72,7 @@ class TestAbsenceStillGetsTheDefault:
             ("top_k", 40),
             ("min_p", 0.05),
             ("repeat_penalty", 1.0),
-            ("present_penalty", 0.0),
+            ("presence_penalty", 0.0),
         ],
     )
     def test_unset_falls_back(self, key, default):

@@ -32,12 +32,16 @@ BOX = [{"index": 0, "name": "CUDA0"}, {"index": 1, "name": "CUDA1"}]
 
 
 class _Bundle:
-    def __init__(self, *caps: str) -> None:
+    def __init__(self, *caps: str, gpus=BOX) -> None:
         self.caps = set(caps)
+        self.gpus = list(gpus)
         self.path = Path("/backends/fork-b11372")
 
     def has(self, cap: str) -> bool:
         return cap in self.caps
+
+    def gpu_devices(self) -> list:
+        return list(self.gpus)
 
 
 NEW = ("mtmd", "mtmd_device")  # a shim with the device option (0.2.0)
@@ -45,11 +49,12 @@ OLD = ("mtmd",)  # a shim that predates it
 
 
 def _host(monkeypatch, caps, gpus=BOX) -> None:
-    bundle = _Bundle(*caps)
+    """The loaded bundle (its caps and the GPUs it enumerates), for every
+    caller: the load check, the encoder and the memory governor ask it."""
+    bundle = _Bundle(*caps, gpus=gpus)
     monkeypatch.setattr(
         llama_compat, "ouro_module", lambda: SimpleNamespace(loaded=lambda: bundle)
     )
-    monkeypatch.setattr(resident_models, "gpu_devices", lambda: list(gpus))
 
 
 class _Mtmd:
@@ -215,3 +220,22 @@ def test_initialize_checks_the_projector_device_once_the_model_is_loaded(
     with pytest.raises(Refused):
         asyncio.run(be.initialize())
     assert order == ["load", "check"]
+
+
+# ── one binding for device enumeration ───────────────────────────────────
+
+
+def test_the_governor_asks_the_bundle_for_its_gpus(monkeypatch):
+    """The memory governor, the load check and the encoder enumerate GPUs
+    through one binding, the loaded bundle's (ouro_llama Bundle.gpu_devices),
+    not a second ctypes table of their own."""
+    _host(monkeypatch, NEW, gpus=BOX)
+    assert resident_models.gpu_devices() == BOX
+
+
+def test_a_bundle_that_cannot_enumerate_reads_as_no_gpu_table(monkeypatch):
+    def _broken():
+        raise OSError("no bundle here")
+
+    monkeypatch.setattr(llama_compat, "ouro_module", _broken)
+    assert resident_models.gpu_devices() == []

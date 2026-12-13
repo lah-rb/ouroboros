@@ -342,23 +342,31 @@ def _warn_if_stale_cublas(log) -> None:
     is worse than one that boots noisily. The point is that the next person
     to hand-roll `python api/main.py` sees it in the first ten lines of the
     log instead of in a stack trace some hours later.
+
+    The libraries are the ones the onboarding gates hand their workers
+    (onboarding/_gate.py CUDA_LIBS: $OURO_CUDA_LIBS, a colon list, else
+    ~/cuda-libs); each must be on LD_LIBRARY_PATH.
     """
     import os
 
-    want = os.path.expanduser("~/cuda-libs")
-    if want in (os.environ.get("LD_LIBRARY_PATH") or ""):
-        log.info("🔒 cuBLAS pinned via LD_LIBRARY_PATH (%s)", want)
+    from onboarding._gate import CUDA_LIBS
+
+    want = [d for d in str(CUDA_LIBS).split(":") if d]
+    have = os.environ.get("LD_LIBRARY_PATH") or ""
+    if want and all(d in have for d in want):
+        log.info("🔒 cuBLAS pinned via LD_LIBRARY_PATH (%s)", CUDA_LIBS)
         return
-    if not os.path.isdir(want):
+    if not any(os.path.isdir(d) for d in want):
         return  # not a machine that stages its own cuBLAS; nothing to say
     log.warning(
         "⚠️ LD_LIBRARY_PATH does not include %s — this process will link the "
         "SYSTEM cuBLAS. On this host that build intermittently aborts the "
         "server in cublasGemmEx on device 1. Launch via "
-        "tools/ouroboros-ops/wedge_recover.sh, or set "
-        "LD_LIBRARY_PATH=$HOME/cuda-libs/nvidia/cublas/lib:"
-        "$HOME/cuda-libs/nvidia/cuda_runtime/lib",
-        want,
+        "tools/ouroboros-ops/wedge_recover.sh, or set LD_LIBRARY_PATH to the "
+        "cuBLAS and CUDA runtime library directories under it "
+        "(~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib "
+        "on the box; $OURO_CUDA_LIBS names them where they differ)",
+        CUDA_LIBS,
     )
 
 
