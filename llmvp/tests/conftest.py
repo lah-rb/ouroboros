@@ -408,6 +408,28 @@ class OuroTestBinding:
         return bool(model.token_is_eog(int(token)))
 
 
+# THE SUITE NEVER RUNS UNDER A CONFIG IT DID NOT CHOOSE. core.config loads the
+# operator's active config (active_config.txt) at import, and load_config
+# installs whatever it loads as the process config. So a test that installed
+# no config of its own ran under the model the operator was serving, or under
+# the last config an earlier test happened to load: its result could change
+# with the pointer or with test order, and with logging on by default its
+# completions were appended to the log directory of the checkout, which is the
+# operator's interaction log (found 2026-12-13: four records per run from
+# test_raw_completion_reasoning.py). Every test starts from the minimal test
+# config (logging off); one that needs another installs it
+# (``installed_config``, ``set_config``, ``load_config``) and it lasts for
+# that test.
+set_config(make_config())
+
+
+@pytest.fixture(autouse=True)
+def the_process_config_is_the_tests_own():
+    set_config(make_config())
+    yield
+    set_config(make_config())
+
+
 def pytest_configure(config):
     config.addinivalue_line(
         "markers",
