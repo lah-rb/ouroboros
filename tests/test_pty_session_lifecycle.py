@@ -21,6 +21,16 @@ import pytest
 
 from mcp_servers.terminal.pty_session import PTYSessionManager
 
+
+@pytest.fixture(autouse=True)
+def _a_shell_of_its_own(tmp_path, monkeypatch):
+    """The sessions run an interactive bash with the parent's environment:
+    give it a home of its own, so it reads no rc file of the operator's and
+    leaves nothing in the operator's home (with tests/conftest.py's
+    HISTFILE, which keeps these commands out of ~/.bash_history)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 pytestmark = pytest.mark.asyncio
 
 

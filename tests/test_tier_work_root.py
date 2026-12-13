@@ -24,8 +24,16 @@ import agent.tier.runner as runner  # noqa: E402
 
 
 def test_root_is_not_under_tmp():
-    assert not str(runner.TIER_WORK_ROOT).startswith("/tmp")
-    assert "ouroboros-runs" in str(runner.TIER_WORK_ROOT)
+    """The production root (read by tests/conftest.py before the suite moves
+    both roots under its own temporary directory) hangs off the runs root,
+    and the runs root's default is in the home directory, not /tmp."""
+    from agent import paths
+    from agent.knobs import knob
+    from tests.conftest import PRODUCTION_TIER_ROOTS
+
+    root = PRODUCTION_TIER_ROOTS[0]
+    assert root == paths.runs_root() / "tier_work"
+    assert str(knob("OUROBOROS_RUNS", env={})).startswith("~/")
 
 
 def test_create_always_uses_the_durable_root(monkeypatch, tmp_path):

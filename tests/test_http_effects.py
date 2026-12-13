@@ -145,7 +145,11 @@ def test_a_non_pdf_destination_is_not_trailer_checked(tmp_path):
     assert asyncio.run(fx.http_download("https://x.org/d.json", "d.json")).success
 
 
-def test_download_rejects_html(tmp_path):
+def test_download_rejects_html(tmp_path, monkeypatch):
+    # No stdlib re-ask: it goes to the real network (until 2026-12-13 this
+    # test asked https://x.org for its PDF on every run and never noticed).
+    monkeypatch.setenv("OUROBOROS_DOWNLOAD_FALLBACK", "0")
+
     def handler(request):
         return httpx.Response(
             200, text="<html>login</html>", headers={"content-type": "text/html"}

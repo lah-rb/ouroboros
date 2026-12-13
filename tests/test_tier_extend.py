@@ -260,13 +260,26 @@ class TestTheWorkspaceIdentityGuard:
         # The cycle count alone would NOT have caught it.
         assert row["cycles"] < tr.CONTEMPLATOR_CYCLES
 
-    def test_the_runner_refuses_a_reused_workspace_too(self, tmp_path):
-        """Second enforcement: discovery and boot are seconds apart."""
+    def test_the_runner_refuses_a_reused_workspace_too(self, tmp_path, monkeypatch):
+        """Second enforcement: discovery and boot are seconds apart. The arm's
+        workspace is where the runner resolves it (tier_work_dir), holding
+        another mission; the arm is refused for THAT, before the server is
+        touched. (Until 2026-12-13 this test built its workspace elsewhere,
+        so the runner looked in the operator's real runs directory, found
+        nothing and returned the same status from the "workspace is gone"
+        branch: the guard could be deleted under it.)"""
         base = tmp_path / "r"
         base.mkdir()
-        work = tmp_path / "w"
+        monkeypatch.setattr(tr, "TIER_WORK_ROOT", tmp_path / "work")
+        work = tr.tier_work_dir("a", for_create=True)
         _mission(work, mission_id="LIVE", status="paused")
         run = _run(base, ["a"])
+
+        def _server_untouched(*a, **k):
+            raise AssertionError("a refused resume must not stop or boot the server")
+
+        monkeypatch.setattr(run, "_stop_server", _server_untouched)
+        monkeypatch.setattr(run, "_boot_server", _server_untouched)
         res, control = run._run_arm(
             1,
             "a",
@@ -278,6 +291,8 @@ class TestTheWorkspaceIdentityGuard:
             },
         )
         assert res.status == "resume_lost"
+        assert "LIVE" in res.detail, "refused for the reused mission, not a lost dir"
+        assert control is None
 
 
 class TestVerdictLadder:

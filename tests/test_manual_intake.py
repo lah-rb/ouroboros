@@ -380,8 +380,12 @@ def test_body_match_finds_a_listed_title_past_the_cover_pages(tmp_path):
     )  # only LISTED titles count
 
 
-def test_body_match_refuses_a_paper_that_cites_the_listed_title(tmp_path):
+def test_body_match_refuses_a_paper_that_cites_the_listed_title(tmp_path, monkeypatch):
     import pymupdf
+
+    # The operator's intake ledger is not this test's input (it was read from
+    # the real corpus directory until 2026-12-13).
+    monkeypatch.setattr(intake, "read_ledger", lambda: [])
 
     doc = pymupdf.open()
     doc.new_page().insert_text(

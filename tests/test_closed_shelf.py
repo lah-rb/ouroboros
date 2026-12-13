@@ -198,8 +198,21 @@ def test_pack_resumes_and_books_into_the_shelf_with_the_preapproval(
         }
 
     monkeypatch.setattr(ca, "_pack_windowed", fake_pack)
+    # Booking ends by freeing the book's snapshot on the server. Until
+    # 2026-12-13 this test let that call go to whatever LLMVP was listening on
+    # this machine; it is recorded here and asserted below.
+    purged = []
+
+    async def purge(self, key, domain=""):
+        purged.append(key)
+        return False
+
+    from agent.effects.local import LocalEffects
+
+    monkeypatch.setattr(LocalEffects, "purge_inference_snapshot", purge)
     out = asyncio.run(cs.pack_book(closed, {**rec, "extraction_status": "extracted"}))
     assert out["status"] == "packed"
+    assert purged == [ca._snapshot_key(key)], "the book's snapshot is freed, once"
     assert 0 in seen["resume"], "banked windows are handed to the packer"
     assert "raman_peak_wavenumber_cm-1" in seen["registry"], "the shelf's own registry"
     booked = _bank(closed)[key]

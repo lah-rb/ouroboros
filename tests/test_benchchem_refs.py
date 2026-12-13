@@ -208,6 +208,8 @@ def test_a_crawl_stops_at_the_browser_check_and_books_nothing(
         br.urllib.request, "urlopen", lambda req, timeout=None: _Page(_CHECK_PAGE)
     )
     monkeypatch.setattr(br, "DELAY_S", 0.0)
+    # Not the operator's mineral list under ~/corpora (read until 2026-12-13).
+    monkeypatch.setattr(br, "IMA", tmp_path / "minerals_ima.jsonl")
     args = argparse.Namespace(
         out=str(tmp_path),
         seed=["b1169984"],
