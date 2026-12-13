@@ -101,3 +101,5 @@ resources:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-07-31"  # tier_20260731-050209 arm17, as olmo-3.1-32b-instruct
+  run_minutes: 126

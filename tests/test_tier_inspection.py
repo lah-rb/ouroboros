@@ -462,7 +462,7 @@ class TestTheRecord:
             return ""
 
         monkeypatch.setattr(run, "_boot_server", boot)
-        monkeypatch.setattr(run, "_stage", lambda work, slot, config: None)
+        monkeypatch.setattr(run, "_stage", lambda work, slot, config, minutes: None)
         monkeypatch.setattr(run, "_snapshot_agent", lambda work, config: None)
 
         def watched(idx, watch, proc, work, slog, rlog):

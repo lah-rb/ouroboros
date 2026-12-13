@@ -140,6 +140,49 @@ class TestStateIsAlwaysComplete:
         assert run.results == []
 
 
+class TestTheRunDateAndMinutes:
+    """Every record of an arm says the day its batch began and how long the arm
+    ran: a config's `tier:` stub copies the two (TIER_RUBRIC v2 §2)."""
+
+    def test_every_result_row_and_the_state_carry_the_run_date(self, tmp_path):
+        run = _run(tmp_path / "r", ["a"])
+        run.base.mkdir()
+        run.run_date = "2026-12-12"
+        run._record(ArmResult("a", "completed", minutes=42))
+        run._write_state(finished=True)
+        data = json.loads((run.base / "STATE.json").read_text())
+        assert data["run_date"] == "2026-12-12"
+        assert data["results"][0]["run_date"] == "2026-12-12"
+        assert data["results"][0]["minutes"] == 42
+
+    def test_a_reentry_keeps_the_batch_run_date(self, tmp_path):
+        base = tmp_path / "r"
+        _state(base, arms=["a"], run_date="2026-12-07", results=[])
+        run = _run(base, ["a"])
+        run._adopt_prior_state()
+        run._record(ArmResult("a", "completed", minutes=90))
+        assert run.run_date == "2026-12-07"
+        assert run.results[0].run_date == "2026-12-07"
+
+    def test_a_batch_recorded_without_one_is_never_given_todays(self, tmp_path):
+        base = tmp_path / "r"
+        _state(base, arms=["a"], results=[{"config": "a", "status": "completed"}])
+        run = _run(base, ["a"])
+        run._adopt_prior_state()
+        assert run._adopted and run.run_date == ""
+
+    def test_the_manifest_row_shows_both_and_still_reads_back(self, tmp_path):
+        base = tmp_path / "r"
+        base.mkdir()
+        run = _run(base, ["b"])
+        run.run_date = "2026-12-12"
+        run._manifest(f"{base}/staged/arm02", "b", "staged", 73)
+        row = (base / "MANIFEST.txt").read_text()
+        assert row == f"{base}/staged/arm02  b  2026-12-12  73min  staged\n"
+        assert tr.manifest_rows(base) == [(f"{base}/staged/arm02", "b", "staged")]
+        assert tr.arm_slot(base, "b") == 2
+
+
 class TestTheStagedSlot:
     def test_slot_comes_from_the_manifest_not_the_loop_index(self, tmp_path):
         """The headline regression: a one-arm re-entry must not write arm01

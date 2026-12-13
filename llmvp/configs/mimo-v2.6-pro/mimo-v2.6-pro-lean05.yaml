@@ -13,3 +13,5 @@ model:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-12-02"  # tier_20261202-111805, the [c] arm
+  run_minutes: 370

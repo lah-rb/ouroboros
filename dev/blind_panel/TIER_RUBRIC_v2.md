@@ -23,7 +23,10 @@ reference, not ladder members.
   person. The contemplator cap is unchanged. Records made before this ruling
   stand as written (§2, "Records under the hard wall"). **No version bump:**
   the instrument — axes, panels, verdict form — is unchanged, and like
-  2026-08-03's rulings this records an operator ruling on a section.
+  2026-08-03's rulings this records an operator ruling on a section. Nor is
+  it a new epoch; *"but configs should have the time stamped for
+  perspective"*: each config's `tier:` stub carries its run's date and
+  minutes (§2).
 
 - **v2.1 §rulings (2026-08-03) — two ambiguities caught by judge divergence,
   ruled by the operator.**
@@ -196,6 +199,11 @@ because it had not parked; its staged artifact is what existed at the kill.
 Arms that parked at the wall read `completed`. Contemplator walls longer than
 4h set before this ruling (`--contemplator-wall`, the December MiMo arms) were
 off-protocol overrides and are cited as such.
+
+**A model config's `tier:` stub carries the run its status refers to** as
+`run_date` (the day its batch began, the date in the run id) and `run_minutes`
+(how long the arm ran), so a reader sees whether the record was made under the
+hard wall or under inspection and how much time the model was given.
 
 ## 3. Stage 0 — the smoke (unblind mini-judge)
 

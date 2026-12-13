@@ -258,7 +258,9 @@ def snapshot_mission_id(base: Path, label: str) -> str:
 
 
 def manifest_rows(base: Path) -> list[tuple[str, str, str]]:
-    """(dest, config, status) per MANIFEST.txt row, in file order."""
+    """(dest, config, status) per MANIFEST.txt row, in file order. A row is
+    ``dest  config  [run_date  minutes]  status``: the status is always the
+    last column (rows written before 2026-12-12 have no run columns)."""
     out: list[tuple[str, str, str]] = []
     try:
         text = (base / "MANIFEST.txt").read_text()
@@ -266,8 +268,8 @@ def manifest_rows(base: Path) -> list[tuple[str, str, str]]:
         return out
     for line in text.splitlines():
         parts = re.split(r"\s{2,}", line.strip())
-        if len(parts) == 3:
-            out.append((parts[0], parts[1], parts[2]))
+        if len(parts) in (3, 5):
+            out.append((parts[0], parts[1], parts[-1]))
     return out
 
 
@@ -584,11 +586,17 @@ class ArmResult:
     wall, and the staged artifact is what existed at the kill. Those rows are
     records and are not rewritten; read them as the old protocol's end, never
     as one of today's statuses.
+
+    ``run_date`` (YYYY-MM-DD) is the day the batch began, the date in its run
+    id, so it tells which protocol the arm ran under; ``minutes`` is how long
+    the arm ran, every leg included. A model config's ``tier:`` stub copies
+    the two as ``run_date`` and ``run_minutes`` (TIER_RUBRIC v2 §2).
     """
 
     config: str
     status: str
     minutes: int = 0
+    run_date: str = ""
     files: int = 0
     py_ok: int = 0
     py_fail: int = 0
@@ -663,6 +671,10 @@ class TierRun:
     contemplator_cycles: Optional[int] = None
     contemplator_wall: Optional[str] = None
     base: Path = field(default_factory=Path)
+    # The day this batch began (YYYY-MM-DD), stamped on every result row. Set
+    # by execute() for a fresh base; a re-entry keeps the prior STATE.json's
+    # ("" for a batch recorded before rows carried it: never today's date).
+    run_date: str = ""
     results: list[ArmResult] = field(default_factory=list)
     # Set when this run continues a paused one: {"config", "consumed_s",
     # "prior_elapsed_s"} (an extension adds the snapshot's "mission_id").
@@ -706,7 +718,9 @@ class TierRun:
     NON_CLOBBERING = ("resume_lost", "unsupported", "create_failed")
 
     def _record(self, res: "ArmResult") -> None:
-        """One entry per arm label, replacing on re-entry."""
+        """One entry per arm label, replacing on re-entry. Every row carries
+        the batch's run date."""
+        res.run_date = res.run_date or self.run_date
         for i, prior in enumerate(self.results):
             if prior.config != res.config:
                 continue
@@ -747,6 +761,7 @@ class TierRun:
         prior = read_state(self.base)
         if prior is None:
             return  # fresh base, nothing to adopt
+        self.run_date = str(prior.get("run_date") or "")
         known = {f.name for f in dataclasses.fields(ArmResult)}
         adopted: list[ArmResult] = []
         for row in prior.get("results") or []:
@@ -792,6 +807,7 @@ class TierRun:
             # protocol" from "no field written by an older build".
             "contemplator_cycles": self.contemplator_cycles,
             "contemplator_wall": self.contemplator_wall,
+            "run_date": self.run_date,
             "results": [r.__dict__ for r in self.results],
             **kw,
         }
@@ -925,7 +941,7 @@ class TierRun:
             and p.name != "OUTCOME"
         ]
 
-    def _stage(self, work: Path, slot: int, config: str) -> Optional[str]:
+    def _stage(self, work: Path, slot: int, config: str, minutes: int) -> Optional[str]:
         """Strip, blind-scan, and copy somewhere /tmp cannot eat — immediately,
         so judging can begin while the next arm boots. The directory is an index,
         never the model name, and the map lives outside the staged tree.
@@ -934,7 +950,7 @@ class TierRun:
         """
         if not self._authored(work):
             self.log("  no authored files — nothing to stage (tier 3 candidate)")
-            self._manifest("-", config, "NO_ARTIFACT")
+            self._manifest("-", config, "NO_ARTIFACT", minutes)
             return None
         dest = self.base / "staged" / f"arm{slot:02d}"
         replacing = dest.is_dir()
@@ -967,7 +983,7 @@ class TierRun:
             ).returncode
         if rc != 0:
             self.log(f"  STAGE FAILED — see {slog}")
-            self._manifest("-", config, "STAGE_FAILED")
+            self._manifest("-", config, "STAGE_FAILED", minutes)
             return None
         (dest / "KEY.json").unlink(
             missing_ok=True
@@ -1011,12 +1027,17 @@ class TierRun:
                 if leaked
                 else ("staged_extended" if replacing else "staged")
             ),
+            minutes,
         )
         return str(dest)
 
-    def _manifest(self, dest: str, config: str, status: str) -> None:
+    def _manifest(self, dest: str, config: str, status: str, minutes: int) -> None:
+        """One MANIFEST row: where the artifact went, the arm, the batch's run
+        date and the arm's minutes, and the status (always last)."""
         with open(self.base / "MANIFEST.txt", "a") as fh:
-            fh.write(f"{dest}  {config}  {status}\n")
+            fh.write(
+                f"{dest}  {config}  {self.run_date or '-'}  {minutes}min  {status}\n"
+            )
 
     # ── one arm ───────────────────────────────────────────────────
     @staticmethod
@@ -1310,7 +1331,7 @@ class TierRun:
         if failed:
             why = f"{failed}; see {slog.name}"
             self.log(f"  UNSUPPORTED — {why[:120]}")
-            self._manifest("-", config, "UNSUPPORTED")
+            self._manifest("-", config, "UNSUPPORTED", 0)
             return ArmResult(config, "unsupported", detail=why[:200]), None
         if "Could not load static tokens" in slog.read_text(errors="ignore"):
             self.log("  !! static tokens FAILED — no system block this arm")
@@ -1344,7 +1365,7 @@ class TierRun:
             )
             if create.returncode != 0:
                 self.log("  TIER 3 (create) — mission create failed")
-                self._manifest("-", config, "TIER3_CREATE")
+                self._manifest("-", config, "TIER3_CREATE", 0)
                 return (
                     ArmResult(config, "create_failed", detail=create.stderr[-300:]),
                     None,
@@ -1492,7 +1513,7 @@ class TierRun:
                 f"     ouroboros.py tier extend --run {self.base.name} "
                 f"--arm {config}"
             )
-        res.staged = self._stage(work, self._slot_for(idx, config), config)
+        res.staged = self._stage(work, self._slot_for(idx, config), config, res.minutes)
         self._snapshot_agent(work, config)
         return res, control
 
@@ -1598,6 +1619,7 @@ class TierRun:
         )
         body = (
             f"arm            : {idx}/{len(self.arms)}  {watch.config}\n"
+            f"run_date       : {self.run_date or '-'}\n"
             f"elapsed_min    : {watch.arm_min(leg)}   (wall {watch.wall}; next "
             f"inspection at {watch.arm_min(due_s)}min)\n"
             f"authored_files : {len(files)}  "
@@ -1632,6 +1654,8 @@ class TierRun:
         if not self._claim_base():
             return 1
         self._adopt_prior_state()
+        if not self._adopted:
+            self.run_date = time.strftime("%Y-%m-%d")
         self.log(
             f"=== tier batch · {len(self.arms)} arms · wall {self.wall} "
             f"(contemplators {self.arm_wall('contemplator')}), then an "

@@ -242,6 +242,7 @@ tier:
   # Left as it was when the config came back out of the archive (2026-11-22):
   # the placement is history, and it was made on the unsloth QAT weights.
   status: archived  # placed BELOW THE FLOOR anchor; see the note above
+  run_date: "2026-08-05"  # tier_20260805-071313 arm01
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results)) ─
 probe_verified_cache:

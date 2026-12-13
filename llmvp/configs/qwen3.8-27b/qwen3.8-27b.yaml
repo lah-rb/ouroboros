@@ -209,6 +209,8 @@ resources:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-17"  # tier_20260817-214857 arm01, four legs
+  run_minutes: 1286
 # RESULT (2026-08-19 Guardian flight, ladder-bearing): SWEPT the anchor 10-0
 # (Delivery 4-0, Character 6-0) on an INCOMPLETE artifact — 23/35 goals, arm
 # ended on cycle exhaustion. 47/47 conformance vs the anchor's 42/47, zero

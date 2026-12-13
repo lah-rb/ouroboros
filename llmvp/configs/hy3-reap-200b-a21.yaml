@@ -197,6 +197,8 @@ resources:
 tier:
   league: both  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: judged  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-02"  # tier_20260802-224028 arm02, the [c] placement
+  run_minutes: 74
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results)) ─
 probe_verified_cache:

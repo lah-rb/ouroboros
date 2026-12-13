@@ -120,3 +120,5 @@ resources:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-02"  # tier_20260802-004021 arm01, the ladder placement
+  run_minutes: 234

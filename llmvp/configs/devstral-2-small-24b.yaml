@@ -60,6 +60,7 @@ resources:
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-20"  # tier_20260820-075618, the FLOOR anchor: a 2h arm + a 100-min continuation
 # ── MEASURED CACHE BEHAVIOUR (doc-only; run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results)) ─
 probe_verified_cache:
   run_id: cells_20260729-232251

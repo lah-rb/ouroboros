@@ -171,3 +171,4 @@ probe_verified_cache:
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-19"  # tier_20260819-202151 arm01, a 2h wall

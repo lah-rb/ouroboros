@@ -18,12 +18,14 @@ matters, the field at a glance, impossible to read.
 
 ## What stayed behind in the configs
 
-Each config keeps a three-line stub:
+Each config keeps a short stub:
 
 ```yaml
 tier:
   league: contemplator   # LOAD-BEARING — read by agent/tier/runner.py:config_league
   status: recorded       # judgement history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-03" # the run its status refers to: the date in its run id
+  run_minutes: 173       # how long that arm ran (left out where the record gives no figure)
 ```
 
 `tier.league` is **not documentation**. `config_league()` reads it and silently
@@ -34,6 +36,9 @@ silent-default trap the `tier extend` verdict ladder was built to avoid
 
 `tier.status` stays because it is the at-a-glance "has this been judged" flag
 the scheduler and the batch composer both want without opening this file.
+`run_date` and `run_minutes` (TIER_RUBRIC v2 §2) say when that run was made,
+under the hard wall (before 2026-12-12) or under inspection, and how much time
+the model was given.
 
 ## What this file does not replace
 

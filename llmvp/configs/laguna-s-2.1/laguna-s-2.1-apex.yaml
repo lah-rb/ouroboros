@@ -131,6 +131,8 @@ resources:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: scored  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-07-31"  # tier_20260731-050209 arm01
+  run_minutes: 120
 
 # ── THINKING WAS OFF FOR THIS SCORE ──────────────────────────────────
 # `model.thinking: false` above. This model has a strong reasoning propensity

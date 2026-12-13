@@ -281,3 +281,5 @@ logging:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: completed_out_of_band  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-22"  # out of band: 20260822-175345 + 20260823-000222
+  run_minutes: 1020  # "~17h" in the record

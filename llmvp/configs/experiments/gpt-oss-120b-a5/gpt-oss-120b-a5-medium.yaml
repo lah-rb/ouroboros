@@ -186,3 +186,4 @@ probe_verified_cache:
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-10"  # tier_20260810-181040, resumed past its 3h backstop to completion

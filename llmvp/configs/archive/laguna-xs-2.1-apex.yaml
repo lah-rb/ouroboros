@@ -145,6 +145,8 @@ logging:
 tier:
   league: contemplator  # measured cyc/h — see dev/blind_panel/LADDER.md
   status: recorded
+  run_date: "2026-07-31"  # tier_20260731-050209 arm02
+  run_minutes: 120
   rubric: TIER_RUBRIC v1.2
   stars: 3
   tier: 2                 # all three votes < 50; §5 "side taken by >=2 of 3"

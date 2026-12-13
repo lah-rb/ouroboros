@@ -191,3 +191,5 @@ logging:
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: archived  # placed BELOW THE FLOOR anchor; see the note above
+  run_date: "2026-08-22"  # tier_20260822-155240
+  run_minutes: 25  # "~25 min" in the record

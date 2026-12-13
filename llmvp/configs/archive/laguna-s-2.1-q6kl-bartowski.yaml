@@ -51,6 +51,7 @@ generation:
 tier:
   league: contemplator
   status: degen_ab_answered   # never blind-judged; both runs operator-stopped
+  run_date: "2026-08-02"  # run 2, tier_20260802-181146
   quant: Q6_K_L (bartowski)   # THE PROPERTY THIS CONFIG SCORES
   expectation:
     registered: 2026-08-03

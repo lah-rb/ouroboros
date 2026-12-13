@@ -212,6 +212,7 @@ logging:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: archived  # placed BELOW THE FLOOR anchor; see the note above
+  run_date: "2026-08-05"  # tier_20260805-171443 arm03
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results)) ─
 probe_verified_cache:
