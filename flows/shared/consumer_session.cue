@@ -114,7 +114,9 @@ consumer_session: #FlowDefinition & {
 						close: #MenuOption & {
 							key:         "close"
 							description: "Stop using it — when you have formed a real impression of what it is like to use, or when it has stopped being usable. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it."
-							arg: {name:  "reason", description: "Why you are stopping"}
+							// Optional: the full report follows the close in this
+							// same memoryful session, so a bare close is accepted.
+							arg: {name:  "reason", description: "Why you are stopping", optional: true}
 						}
 					}
 					publish_selection: "planned_action"

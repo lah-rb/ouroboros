@@ -550,8 +550,10 @@ class TurnRenderer:
             arg = opt.get("arg")  # {name, description} for menu_compound
             if arg:
                 # menu_compound: show the arg name so the model knows
-                # what payload to include with the choice.
-                lines.append(f"- **{key}** (argument: `{arg['name']}`) — {description}")
+                # what payload to include with the choice, and whether it
+                # may leave it out.
+                label = "optional argument" if arg.get("optional") else "argument"
+                lines.append(f"- **{key}** ({label}: `{arg['name']}`) — {description}")
             else:
                 lines.append(f"- **{key}** — {description}")
         return "\n".join(lines)
@@ -567,7 +569,9 @@ class TurnRenderer:
         the renderer showed.
 
         Each returned dict has at minimum a "key" and "description".
-        menu_compound options also carry "arg": {"name", "description"}.
+        menu_compound options also carry "arg": {"name", "description",
+        "optional"} (a sourced option's arg dict is passed through as given;
+        no "optional" key means required).
         Order is preserved: sourced options first, then embedded ones.
         """
         response = turn.response  # MenuResponseContract
@@ -599,6 +603,7 @@ class TurnRenderer:
                     entry["arg"] = {
                         "name": opt.arg.name,
                         "description": opt.arg.description,
+                        "optional": opt.arg.optional,
                     }
                 resolved.append(entry)
                 seen_so_far.add(key)

@@ -371,6 +371,33 @@ async def test_a_finished_session_costs_one_extra_turn(flow_name):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("flow_name", ["run_session", "consumer_session"])
+async def test_a_bare_close_is_asked_about_and_a_second_bare_close_ends_it(flow_name):
+    """{"choice": "close"} with no reason: the plan turn accepts it (the
+    reason is optional) and reads the reason as "", the question says no
+    reason was given, and a second bare close ends the session."""
+    from agent.models import TurnDefinition
+    from agent.runtime import _extract_menu_arg, _missing_menu_arg
+    from tests.conftest import compiled_flow
+
+    turn = TurnDefinition.model_validate(
+        compiled_flow(flow_name)["steps"]["plan_interaction"]["turn"]
+    )
+    bare = json.dumps({"choice": "close"})
+    assert _missing_menu_arg(turn, "close", bare, {}) is None
+    reason = _extract_menu_arg(turn, "close", bare, {})
+    assert reason == ""
+    s = _Session(flow_name)
+    assert await s.choose("send_input", "look\n") == "plan_interaction"
+    assert await s.choose("close", reason) == "plan_interaction"
+    (question,) = s.queued()
+    assert "You gave no reason." in question
+    assert "look" not in question
+    assert await s.choose("close", reason) == "close_session"
+    assert len(s.questions) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flow_name", ["run_session", "consumer_session"])
 async def test_keeping_going_is_not_asked_again_until_the_next_close(flow_name):
     s = _Session(flow_name)
     assert await s.choose("close", "done") == "plan_interaction"

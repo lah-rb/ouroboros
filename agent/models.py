@@ -194,11 +194,16 @@ class Section(BaseModel):
 
 
 class OptionArg(BaseModel):
-    """Compound-option argument declaration."""
+    """Compound-option argument declaration.
+
+    `optional`: a reply may leave the argument out, and it then reads as
+    the empty string for that turn. A required argument (the default) left
+    out makes the reply a rejected one."""
 
     model_config = ConfigDict(extra="forbid")
     name: str
     description: str
+    optional: bool = False
 
 
 class MenuOption(BaseModel):

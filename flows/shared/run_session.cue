@@ -126,7 +126,9 @@ run_session: #FlowDefinition & {
 						close: #MenuOption & {
 							key:         "close"
 							description: "End the session — ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it."
-							arg: {name:  "reason", description: "Brief explanation of why closing"}
+							// Optional: the full report follows the close in this
+							// same memoryful session, so a bare close is accepted.
+							arg: {name:  "reason", description: "Brief explanation of why closing", optional: true}
 						}
 					}
 					publish_selection: "planned_action"

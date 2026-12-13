@@ -173,10 +173,16 @@ package ouroboros
 // Compound options declare a single named argument. At most one arg
 // per option; the arg is a string at the menu level (consumer parses
 // however it needs to).
+//
+// An argument is required unless it declares `optional: true`. A reply
+// that leaves a required argument out is rejected and asked again; one
+// that leaves an optional argument out reads as the empty string for
+// that turn (never as an earlier turn's value).
 
 #OptionArg: {
 	name:        string & =~"^[a-z][a-z0-9_]*$"
 	description: string
+	optional?:   bool
 }
 
 #MenuOption: {

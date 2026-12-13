@@ -1131,3 +1131,38 @@ def test_menu_envelopes_emit_one_block_directive(
     assert (
         "Respond with one JSON object:" in compound_prompt
     ), "menu_compound envelope must emit cardinality directive at cursor"
+
+
+def test_an_optional_menu_argument_is_shown_as_optional(
+    renderer: TurnRenderer,
+) -> None:
+    """The model is told which argument it may leave out (a session's close
+    reason), in the same line that names the argument."""
+    turn = TurnDefinition.model_validate(
+        {
+            "response_shape": "menu_compound",
+            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "transitions": {"default": "a", "no_answer": "b"},
+            "response": {
+                "options": {
+                    "send_input": {
+                        "key": "send_input",
+                        "description": "Send input",
+                        "arg": {"name": "text", "description": "Input to send"},
+                    },
+                    "close": {
+                        "key": "close",
+                        "description": "End the session",
+                        "arg": {
+                            "name": "reason",
+                            "description": "Why",
+                            "optional": True,
+                        },
+                    },
+                },
+            },
+        }
+    )
+    prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
+    assert "**send_input** (argument: `text`)" in prompt
+    assert "**close** (optional argument: `reason`)" in prompt

@@ -1702,9 +1702,9 @@ async def _execute_turn_inference(
             # can't yield a choice is indistinguishable from no answer.
             if turn.is_menu:
                 menu_choice = _extract_menu_choice(turn, namespaces, response_text)
-                # A menu_compound reply that leaves out its option's argument
-                # is rejected like one that names no option: the previous
-                # turn's argument must never stand in for it.
+                # A menu_compound reply that leaves out its option's required
+                # argument is rejected like one that names no option: the
+                # previous turn's argument must never stand in for it.
                 missing_arg = _missing_menu_arg(
                     turn, menu_choice, response_text, namespaces
                 )
@@ -1891,9 +1891,10 @@ async def _execute_turn_inference(
             # but the command string was lost, so execute_investigation_tool
             # silently no-op'd.
             # Published on EVERY menu_compound turn — None for an option that
-            # takes no argument — so the previous turn's argument can never be
-            # read as this one's (a send_input that named no text would have
-            # resent the last input).
+            # takes no argument, "" for an optional one the reply left out —
+            # so the previous turn's argument can never be read as this one's
+            # (a send_input that named no text would have resent the last
+            # input).
             if turn.response_shape == "menu_compound":
                 context_updates[f"{publish_selection}_arg"] = _extract_menu_arg(
                     turn, menu_choice, response_text, namespaces
@@ -2001,29 +2002,45 @@ def _extract_menu_choice(
     return extract_choice(response_text, valid_keys)
 
 
-def _menu_arg_name(
+def _menu_arg_spec(
     turn: Any,  # TurnDefinition
     menu_choice: str | None,
     namespaces: dict[str, Any] | None,
-) -> str | None:
-    """The argument name the chosen option declares (``arg.name``), looked up
-    in the full option list (sourced + embedded) the way the renderer and
-    the choice extractor resolve it. None: no choice, a shape other than
-    menu_compound, an option without an argument, or options that cannot be
-    resolved."""
+) -> dict[str, Any] | None:
+    """The argument the chosen option declares (its ``arg`` dict: ``name``,
+    and ``optional`` when the option says so), looked up in the full option
+    list (sourced + embedded) the way the renderer and the choice extractor
+    resolve it. None: no choice, a shape other than menu_compound, an option
+    without an argument, or options that cannot be resolved."""
     if menu_choice is None or turn.response_shape != "menu_compound":
         return None
     try:
         options = _get_turn_renderer().resolve_options(turn, namespaces or {})
     except Exception:
         # Mirror _extract_menu_choice: if option resolution fails, the arg
-        # name cannot be known.
+        # cannot be known.
         return None
     for opt in options:
         if opt.get("key") == menu_choice:
             arg_spec = opt.get("arg")
-            return arg_spec.get("name") if isinstance(arg_spec, dict) else None
+            if isinstance(arg_spec, dict) and arg_spec.get("name"):
+                return arg_spec
+            return None
     return None
+
+
+def _reply_menu_arg(arg_name: str, response_text: str) -> str | None:
+    """The reply's value for ``arg_name``: None when the key is absent or
+    null (or the reply is not a JSON object); an explicit "" is a value."""
+    from agent.llm_json import parse_llm_json
+
+    data = parse_llm_json(response_text)
+    if not isinstance(data, dict):
+        return None
+    value = data.get(arg_name)
+    if value is None:
+        return None
+    return str(value)
 
 
 def _extract_menu_arg(
@@ -2035,25 +2052,19 @@ def _extract_menu_arg(
     """The argument of a menu_compound choice, from the reply.
 
     menu_compound schema is ``{"choice": "<key>", "<arg_name>": "<value>"}``:
-    the chosen option's declared ``arg.name`` (_menu_arg_name), read from
+    the chosen option's declared ``arg.name`` (_menu_arg_spec), read from
     the parsed JSON. An explicit empty string is a value (a bare Enter for
-    send_input). None: the option takes no argument, or the reply did not
-    carry it — which _missing_menu_arg makes a rejected reply.
+    send_input). An optional argument the reply left out is "" (this turn's
+    empty value). None: the option takes no argument, or the reply did not
+    carry a required one — which _missing_menu_arg makes a rejected reply.
     """
-    arg_name = _menu_arg_name(turn, menu_choice, namespaces)
-    if not arg_name:
+    arg_spec = _menu_arg_spec(turn, menu_choice, namespaces)
+    if arg_spec is None:
         return None
-
-    from agent.llm_json import parse_llm_json
-
-    data = parse_llm_json(response_text)
-    if not isinstance(data, dict):
-        return None
-
-    value = data.get(arg_name)
-    if value is None:
-        return None
-    return str(value)
+    value = _reply_menu_arg(arg_spec["name"], response_text)
+    if value is None and arg_spec.get("optional") is True:
+        return ""
+    return value
 
 
 def _missing_menu_arg(
@@ -2063,14 +2074,14 @@ def _missing_menu_arg(
     namespaces: dict[str, Any] | None,
 ) -> str | None:
     """The argument name a menu_compound reply left out: its option declares
-    one and the reply has no value for it (the key absent or null). None
-    when nothing is missing. Every declared argument is required; an
-    explicit empty string is present."""
-    arg_name = _menu_arg_name(turn, menu_choice, namespaces)
-    if not arg_name:
+    a required one (no ``optional: true``) and the reply has no value for it
+    (the key absent or null). None when nothing is missing; an explicit
+    empty string is present."""
+    arg_spec = _menu_arg_spec(turn, menu_choice, namespaces)
+    if arg_spec is None or arg_spec.get("optional") is True:
         return None
-    if _extract_menu_arg(turn, menu_choice, response_text, namespaces) is None:
-        return arg_name
+    if _reply_menu_arg(arg_spec["name"], response_text) is None:
+        return arg_spec["name"]
     return None
 
 

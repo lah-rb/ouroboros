@@ -801,7 +801,8 @@
                 "description": "Stop using it \u2014 when you have formed a real impression of what it is like to use, or when it has stopped being usable. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it.",
                 "arg": {
                   "name": "reason",
-                  "description": "Why you are stopping"
+                  "description": "Why you are stopping",
+                  "optional": true
                 }
               }
             },
@@ -1930,7 +1931,8 @@
                 "description": "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file \u2014 it is NOT written to disk.",
                 "arg": {
                   "name": "path",
-                  "description": "workspace-relative file path the proposal is about"
+                  "description": "workspace-relative file path the proposal is about",
+                  "optional": true
                 }
               },
               "web_search": {
@@ -2677,7 +2679,8 @@
                 "description": "End the session \u2014 ONLY when the goal is genuinely achieved (the required output exists) or you have exhausted several DISTINCT approaches AFTER reframing the problem. A single dead end is a cue to reframe, not to close. A close is confirmed once: the next turn asks whether you want to end the session, and close again ends it.",
                 "arg": {
                   "name": "reason",
-                  "description": "Brief explanation of why closing"
+                  "description": "Brief explanation of why closing",
+                  "optional": true
                 }
               }
             },
