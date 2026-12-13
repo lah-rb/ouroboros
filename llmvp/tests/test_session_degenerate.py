@@ -24,6 +24,8 @@ from inference.repetition import DegenerateGenerationError
 
 
 class FakeInstance:
+    cells_lost = None  # no context rebuild under it
+
     def __init__(self):
         self.load_calls = []
         self.save_calls = 0

@@ -82,18 +82,36 @@ def completion(url, prompt, max_tokens, static_prefix=None, flow_key=None):
     return gql(url, q, {"r": req})
 
 
+NOBLE_GASES = ("helium", "neon", "argon", "krypton", "xenon", "radon")
+
+
+def lost_thread(texts):
+    """An error in GraphQL's shape when the last turn's answer does not carry
+    the element the second turn named: the session answered without its
+    history (a context rebuild between two turns did that until 2026-12-12).
+    Silent when either answer is empty (a turn that spent its tokens thinking)
+    or the second names no gas: those say nothing about the history."""
+    second, last = texts[1].lower(), texts[2].lower()
+    named = [g for g in NOBLE_GASES if g in second]
+    if not named or not last.strip() or any(g in last for g in named):
+        return None
+    return {"errors": [{"message": f"session lost its thread: turn 2 named {named[0]}, turn 3 said {texts[2][:120]!r}"}]}
+
+
 def session(url, max_tokens):
     s = gql(url, "mutation{startSession(config:{ttlSeconds:900}){sessionId}}")
     if s.get("errors"):
         return s
     sid = s["data"]["startSession"]["sessionId"]
     try:
+        texts = []
         for t in TURNS:
             r = gql(url, "query($sid:String!,$p:String!,$m:Int!){sessionCompletion(request:{sessionId:$sid,"
                          "prompt:$p,maxTokens:$m,temperature:0.0}){text}}", {"sid": sid, "p": t, "m": max_tokens})
             if r.get("errors"):
                 return r
-        return r
+            texts.append(str(r["data"]["sessionCompletion"]["text"] or ""))
+        return lost_thread(texts) or r
     finally:
         try:
             gql(url, "mutation($s:String!){endSession(sessionId:$s)}", {"s": sid})

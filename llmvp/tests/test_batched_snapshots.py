@@ -287,6 +287,8 @@ class _Renderer:
 class _Seat(SimpleNamespace):
     """A SeqSlot as the session layer sees it: purge_to is a tail cut."""
 
+    cells_lost = None  # no context rebuild under it
+
     def purge_to(self, pos):
         self.purges.append(pos)
         del self.input_ids[pos:]

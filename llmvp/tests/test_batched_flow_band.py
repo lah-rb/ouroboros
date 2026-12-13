@@ -190,10 +190,16 @@ class TestBackendWiring:
 
         src = inspect.getsource(mod.LlamaCppBackend._rebuild_batched_context)
         assert "self._engine.repin(heads, reasoning_heads)" in src
-        eng = SimpleNamespace(_flow_pins=OrderedDict(k=FlowPin("k", 5, 3, [1, 2, 3])))
+        eng = SimpleNamespace(
+            _flow_pins=OrderedDict(k=FlowPin("k", 5, 3, [1, 2, 3])),
+            _seats=[],
+            _batch=object(),
+        )
+        eng.lose_cells = lambda: BatchedEngine.lose_cells(eng)
         heads = {"default": "head"}
         assert BatchedEngine.repin(eng, heads, {}) == 1
         assert not eng._flow_pins and eng._persona_heads == heads
+        assert eng._batch is None  # made again against the new context
 
     def test_health_merges_engine_counters(self):
         src = self._src()

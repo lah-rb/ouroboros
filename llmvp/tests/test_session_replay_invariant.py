@@ -47,6 +47,7 @@ class KVInst(FakeGenLlama):
         self.seq = 0
         self.persona = persona
         self.static_len = 0
+        self.cells_lost = None  # no context rebuild under it
         self.load_calls: list = []
 
     def load_head(self, tokens):

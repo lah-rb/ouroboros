@@ -577,7 +577,7 @@ def test_fatal_decode_fails_all_streams_and_parks_engine():
         eng.submit(_req("c", [1]))
 
 
-def test_fatal_with_rebuild_heals_and_flags_pinned_seats():
+def test_fatal_with_rebuild_heals_and_marks_pinned_seats():
     boom = RuntimeError(
         "llama_decode failed (code -3): Graph computation failed internally"
     )
@@ -602,11 +602,12 @@ def test_fatal_with_rebuild_heals_and_flags_pinned_seats():
 
     assert rebuilds == [1]
     assert isinstance(ra.out.error, RetriableEngineError)
-    # Pinned session seat stays flagged (its KV is gone) — the session
-    # layer's deferred-teardown path reads exactly this flag.
-    assert pinned._needs_context_refresh and pinned.dead
-    # Stateless seat is clean immediately (next prepare re-forks).
-    assert not stateless._needs_context_refresh and not stateless.dead
+    # The pinned session seat carries what it held (its cells are gone; the
+    # session replays it at its next turn); the stateless seat holds nothing to
+    # replay (its next prepare re-forks). Both are unflagged once healed.
+    assert pinned.cells_lost is not None and not pinned._needs_context_refresh
+    assert stateless.cells_lost is None and not stateless._needs_context_refresh
+    assert pinned.n_tokens == stateless.n_tokens == 0
     # Engine healed: accepting work again, counters reflect the event.
     h = eng.health()
     assert h["engine_fatal"] is None

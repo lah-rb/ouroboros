@@ -1151,11 +1151,12 @@ class LlamaCppBackend:
             return None
 
     def _rebuild_batched_context(self) -> None:
-        """Latch recovery for the batched engine: drop + rebuild the shared
-        llama_context (fresh Metal backend clears the sticky error latch),
-        then re-pin every head. Runs ON the decode thread (via the engine's
-        rebuild hook) or with the engine paused (refresh) — never while a
-        step is in flight."""
+        """Drop + rebuild the shared llama_context (a refresh, or a latch heal:
+        a fresh Metal backend clears the sticky error latch), then re-pin
+        every head; the engine's repin marks every session's seat, whose next
+        turn replays (BatchedEngine.lose_cells). Runs ON the decode thread
+        (via the engine's rebuild hook) or with the engine paused (refresh) —
+        never while a step is in flight."""
         primary = self._primary_instance
         started = time.perf_counter()
         # Memory black box (2026-08-03). The swarm kill died 2.5s into this
@@ -1192,8 +1193,9 @@ class LlamaCppBackend:
                 self._spec.disable(f"rebuild failed: {exc}")
         heads, reasoning_heads = self._pin_batched_heads()
         if self._engine is not None:
-            # Flow pins die with the context too: the next use BUILDs fresh
-            # instead of forking dead cells.
+            # Every seat's cells and every flow pin die with the context: the
+            # engine marks the sessions' seats to replay and drops the flows
+            # (the next use BUILDs fresh instead of forking dead cells).
             cleared = self._engine.repin(heads, reasoning_heads)
             if cleared:
                 log.info("🔁 batched rebuild cleared %d flow pin(s)", cleared)
@@ -1452,10 +1454,11 @@ class LlamaCppBackend:
         long enough for Metal to unwire the weights each cycle). Held-but-
         idle seats are safe to rebuild under: the admission gate is closed
         and ``generation_guard`` waits on it BEFORE incrementing, so no
-        new GPU work can start; session seq state demotes to cold and the
-        next fork re-prefills (the same path the fatal latch-heal rebuild
-        has always exercised mid-session). Recovery drains keep the full
-        both-zero predicate — force-clear genuinely empties the pool.
+        new GPU work can start. The rebuild drops their cells: a session's
+        seat is marked (SeqSlot.cells_lost, BatchedEngine.lose_cells) and the
+        session's next turn re-forks its head and replays what the seat held
+        (core/session_manager.py), as after a latch heal. Recovery drains keep
+        the full both-zero predicate — force-clear genuinely empties the pool.
 
         Returns True when the pool is clear (caller refreshes); the gate is
         REOPENED BY THE CALLER's finally, not here.
@@ -1474,8 +1477,9 @@ class LlamaCppBackend:
             if self._active_generations == 0 and (polite or self._checked_out == 0):
                 if polite and self._checked_out > 0:
                     log.info(
-                        "🧼 polite drain clear with %d idle seat(s) held — "
-                        "sessions demote to cold and re-fork after the rebuild",
+                        "🧼 polite drain clear with %d idle seat(s) held — the "
+                        "rebuild drops their cells; a session replays its "
+                        "context at its next turn",
                         self._checked_out,
                     )
                 return True
@@ -1549,8 +1553,8 @@ class LlamaCppBackend:
         # Batched refresh: park the decode thread at a step boundary,
         # rebuild the shared context + re-pin heads, resume. Only sound
         # with no live streams; idle checked-out seats are fine (gate
-        # closed + generation_guard means they cannot start work, and
-        # session seq state demotes to cold / re-forks). When busy:
+        # closed + generation_guard means they cannot start work, and a
+        # session's seat is marked to replay at its next turn). When busy:
         # - drain disabled (legacy): defer — the caller retries later.
         # - drain enabled: close the admission gate, give in-flight work
         #   the drain window to finish, then force-clear stragglers
@@ -1582,7 +1586,6 @@ class LlamaCppBackend:
             await run_in_threadpool(engine.pause)
             try:
                 await run_in_threadpool(self._rebuild_batched_context)
-                engine._batch = None  # re-allocate against the fresh context
                 self._h_requests_since_refresh = 0
                 self._last_refresh_monotonic = time.monotonic()
             finally:

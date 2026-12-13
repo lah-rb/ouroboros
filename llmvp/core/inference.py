@@ -1440,9 +1440,7 @@ def _seat_ends_on_the_turn(seat, backend) -> bool:
     Decided on the engine's own count of what was sampled and what was fed
     (SeqSlot._last_* and n_tokens), not on the text."""
     try:
-        if getattr(seat, "dead", False) or getattr(
-            seat, "_needs_context_refresh", False
-        ):
+        if getattr(seat, "_needs_context_refresh", False):
             return False
         if getattr(seat, "_last_end_reason", "") != "completed":
             return False
@@ -1641,10 +1639,8 @@ class _ToolSeat:
 
         try:
             await run_in_threadpool(seat.purge_to, int(seat.static_len))
-            fresh = (
-                int(seat.n_tokens) == int(seat.static_len)
-                and not getattr(seat, "_needs_context_refresh", False)
-                and not getattr(seat, "dead", False)
+            fresh = int(seat.n_tokens) == int(seat.static_len) and not getattr(
+                seat, "_needs_context_refresh", False
             )
         except (
             Exception

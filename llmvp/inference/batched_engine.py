@@ -251,6 +251,39 @@ class OutputBridge:
             yield item
 
 
+@dataclass(frozen=True)
+class LostCells:
+    """A context rebuild dropped every cell of a seat a session holds
+    (BatchedEngine.lose_cells): what the seat held then, for the session to
+    replay at its next turn (core/session_manager.py). ``tokens``: the id at
+    each position the seat had decoded, its head's ``static_len`` first; a
+    media row is MEDIA_SENTINEL, which no replay can rebuild. ``complete``
+    False: the seat's ids did not cover its positions."""
+
+    tokens: Tuple[int, ...]
+    static_len: int
+    complete: bool = True
+
+    @property
+    def history(self) -> List[int]:
+        """What the seat held above its head: what a replay prefills."""
+        return list(self.tokens[self.static_len :])
+
+    @property
+    def replayable(self) -> bool:
+        return (
+            self.complete
+            and self.static_len <= len(self.tokens)
+            and all(t >= 0 for t in self.tokens)
+        )
+
+    def cut(self, pos: int) -> "LostCells":
+        """The record with every position from ``pos`` on taken back (a purge
+        of a seat whose cells are gone)."""
+        pos = max(0, int(pos))
+        return LostCells(self.tokens[:pos], min(self.static_len, pos), self.complete)
+
+
 @dataclass
 class SeqSlot:
     """One working seat: a seq id plus its per-seq state.
@@ -281,7 +314,11 @@ class SeqSlot:
     # for them this is always 0 and nothing changes.
     cell_debt: int = 0
     pinned: bool = False  # held by a session between turns
-    dead: bool = False  # context rebuilt underneath this seat
+    # Set when a context rebuild dropped the cells of this seat while a
+    # session held it (lose_cells): what it held, for the session's next turn
+    # to replay. Cleared when the seat gets a head again (prepare_seat) or is
+    # released (clear_seat).
+    cells_lost: Optional[LostCells] = None
     # Snapshot pins whose cells this seat SHARES: pin key -> leading positions
     # shared. Under kv_unified a seq copy tags cells instead of duplicating
     # them, so a seat forked from a snapshot -- and the seat a snapshot was
@@ -2177,11 +2214,15 @@ class BatchedEngine:
 
     def _on_fatal(self, exc: BaseException) -> None:
         """A fatal decode on the shared context (Metal error latch): every
-        stream dies by design (single-context blast radius, accepted). All
-        seats are flagged — pinned sessions see _needs_context_refresh and
-        run their proven deferred-teardown — then the context is rebuilt
-        IN PLACE on this thread (fresh Metal backend, heads re-pinned) and
-        the engine resumes accepting work."""
+        stream dies by design (single-context blast radius, accepted), then
+        the context is rebuilt IN PLACE on this thread (fresh Metal backend,
+        heads re-pinned) and the engine resumes accepting work. The seats
+        lose their cells as on any rebuild (lose_cells), marked BEFORE their
+        streams fail, so a session whose turn dies here finds its mark and
+        lives on: its next turn replays (core/session_manager.py). Parked
+        instead (unservable, no rebuild hook, or a rebuild that failed), the
+        seats stay flagged (_needs_context_refresh), unmarked, and a session
+        is torn down."""
         self.h_decode_failures += 1
         # Already rebuilt since the last failure, nothing decoded since, and
         # failing again? Then the rebuild is not the cure.
@@ -2197,7 +2238,12 @@ class BatchedEngine:
         )
         for seat in self._seats:
             seat._needs_context_refresh = True
-            seat.dead = True
+        parks = (
+            self.h_unhealed_decode_failures >= UNHEALED_LIMIT
+            or self._rebuild_fn is None
+        )
+        if not parks:
+            self.lose_cells()
         self._fail_all(RetriableEngineError(f"shared context failed: {exc}"))
         if self.h_unhealed_decode_failures >= UNHEALED_LIMIT:
             # UNSERVABLE: park rather than rebuild -- a rebuild would allocate
@@ -2215,16 +2261,11 @@ class BatchedEngine:
             self._fatal = exc
             return
         try:
-            self._rebuild_fn()
-            self._batch = None  # re-allocate against the fresh context
+            self._rebuild_fn()  # the backend's rebuild, which runs repin
             for seat in self._seats:
-                if not seat.pinned:
-                    # Idle/stateless seats are clean immediately (their next
-                    # prepare_seat re-forks from the re-pinned heads). Pinned
-                    # session seats stay flagged: their KV is gone — the
-                    # session layer tears them down and frees the seat.
-                    seat.dead = False
-                    seat._needs_context_refresh = False
+                # Every seat is clean now: an idle or stateless one is re-forked
+                # by its next prepare_seat, a session's carries its mark.
+                seat._needs_context_refresh = False
             self.h_latch_heals += 1
             self._healed_since_failure = True
             self._fatal = None
@@ -2235,6 +2276,10 @@ class BatchedEngine:
             )
         except Exception as rexc:  # noqa: BLE001 — park unavailable
             self._fatal = rexc
+            for seat in self._seats:
+                # Nothing to replay onto: a session is torn down at its next
+                # turn (the seat stays flagged), as on any park.
+                seat.cells_lost = None
             logger.exception(
                 "💥 batched context rebuild FAILED — engine parked "
                 "(restart required)"
@@ -2297,6 +2342,7 @@ class BatchedEngine:
         self._install_head(slot, head)
         slot.persona = persona
         slot._needs_context_refresh = False
+        slot.cells_lost = None
         slot._last_completion_tokens = None
 
     def clear_seat(self, slot: SeqSlot) -> bool:
@@ -2353,6 +2399,7 @@ class BatchedEngine:
         slot.has_media = False
         slot.cell_debt = 0
         slot.pinned = False
+        slot.cells_lost = None
         return True
 
     def window_seat_sync(self, slot: SeqSlot, n_keep: int) -> int:
@@ -2569,14 +2616,53 @@ class BatchedEngine:
         persona_heads: Dict[str, PersonaHead],
         reasoning_heads: Dict[str, PersonaHead],
     ) -> int:
-        """The heads pinned again on a rebuilt context. The flow pins' cells
-        went with the old context, so they are dropped (the next use of a
-        flow builds it again). Returns how many flow pins were dropped."""
+        """The heads pinned again on a rebuilt context; every rebuild (a
+        proactive refresh, a latch heal) ends here. The old context's cells
+        are gone: the seats say so (lose_cells), the flow pins are dropped
+        (the next use of a flow builds it again) and the batch is made again
+        against the new context. Returns how many flow pins were dropped."""
         self._persona_heads = dict(persona_heads)
         self._reasoning_heads = dict(reasoning_heads)
+        self.lose_cells()
+        self._batch = None
         dropped = len(self._flow_pins)
         self._flow_pins.clear()
         return dropped
+
+    def lose_cells(self) -> int:
+        """Every cell of the context is gone (DECODE THREAD, or the engine
+        paused). Each seat's bookkeeping says so: nothing above nothing (no
+        position, no head, no media, no cell debt, no shared pins). A seat a
+        session holds (``pinned``) keeps what it held as its ``cells_lost``
+        mark, which the session's next turn replays; a seat already marked
+        keeps its mark (its record is still the session's). An idle seat is
+        re-forked by its next prepare_seat; a seat held by a request without
+        a session prefills its whole prompt from position 0. Returns how many
+        seats were marked now."""
+        marked = 0
+        for seat in self._seats:
+            if seat.pinned and seat.cells_lost is None:
+                n = int(seat.n_tokens)
+                seat.cells_lost = LostCells(
+                    tokens=tuple(int(t) for t in seat.input_ids[:n]),
+                    static_len=int(seat.static_len),
+                    complete=len(seat.input_ids) >= n,
+                )
+                marked += 1
+            seat.n_tokens = 0
+            seat.static_len = 0
+            seat.input_ids = []
+            seat.has_media = False
+            seat.cell_debt = 0
+            seat.shared_pins.clear()
+            seat._reasoning_current = None
+        if marked:
+            logger.warning(
+                "🧼 context cells gone: %d session seat(s) marked; each session "
+                "re-forks its head and replays its context at its next turn",
+                marked,
+            )
+        return marked
 
     def install_head_sync(self, slot: SeqSlot, head: PersonaHead) -> None:
         """Whole-seq replace of a seat's content with a pinned head (persona
@@ -2697,10 +2783,15 @@ class BatchedEngine:
         )
 
     def _purge_seat(self, slot: SeqSlot, pos: int) -> None:
-        """SeqSlot.purge_to's body (DECODE THREAD). Full profile: tail rm.
-        Hybrid: nothing above pos -> nothing to do; back to the persona head ->
-        clear + re-fork it (whole-seq ops); anywhere else -> scrub, and the
-        owner's refresh flag sends it to replay."""
+        """SeqSlot.purge_to's body (DECODE THREAD). A seat whose cells a
+        rebuild dropped (cells_lost): its record is cut at pos instead, so the
+        replay leaves the purged span out. Full profile: tail rm. Hybrid:
+        nothing above pos -> nothing to do; back to the persona head -> clear
+        + re-fork it (whole-seq ops); anywhere else -> scrub, and the owner's
+        refresh flag sends it to replay."""
+        if slot.cells_lost is not None:
+            slot.cells_lost = slot.cells_lost.cut(pos)
+            return
         if not self.profile.restricted:
             self._seat_rm(slot.seq, pos, -1)
             del slot.input_ids[pos:]

@@ -130,6 +130,8 @@ def test_bound_policy_and_effort_points(active):
 
 
 class _Instance:
+    cells_lost = None  # no context rebuild under it
+
     def load_state(self, state):
         pass
 

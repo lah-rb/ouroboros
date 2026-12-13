@@ -513,11 +513,16 @@ class SessionManager:
             resident = bool(getattr(self._backend, "_resident_active", False))
             pre_turn_pos = 0
             append_ok = False
-            # A cold snapshot fork on a batched seat (start_session) seeded a
-            # history the seat does not hold: this turn prefills it ahead of
-            # its own tokens, onto the bare static head -- anything an earlier,
-            # unfinished attempt left above the head is dropped first. Cleared
-            # when the turn commits; until then every turn starts over.
+            # A context rebuild dropped the seat's cells (its cells_lost
+            # mark): the head comes back and what the seat held becomes the
+            # replay record below.
+            await self._take_back_lost_cells(session_id, session, instance, resident)
+            # A cold snapshot fork on a batched seat (start_session), or a seat
+            # whose cells a rebuild dropped, left a history the seat does not
+            # hold: this turn prefills it ahead of its own tokens, onto the
+            # bare static head -- anything an earlier, unfinished attempt left
+            # above the head is dropped first. Cleared when the turn commits;
+            # until then every turn starts over.
             replay_history: list = []
             if resident and session.kv_dirty and session.token_history:
                 replay_history = list(session.token_history)
@@ -684,6 +689,16 @@ class SessionManager:
                             f"context window ({pre_turn_pos} + {len(turn_tokens)} "
                             f"+ {gen_reserve} reserve >= {n_ctx}) — windowing is "
                             f"forbidden; use a smaller pass or a fresh fork"
+                        )
+                    if replay_history:
+                        # The seat holds its head alone: there is nothing to
+                        # slide, and a replay that does not fit cannot run.
+                        await self._end_unreplayable(
+                            session_id,
+                            f"its context ({len(replay_history)} tokens to "
+                            f"replay) and this turn no longer fit the window "
+                            f"({pre_turn_pos} + {len(turn_tokens)} + "
+                            f"{gen_reserve} reserve >= {n_ctx})",
                         )
                     pre_turn_pos = await run_in_threadpool(
                         self._backend._window_resident_seq, instance, n_keep
@@ -853,15 +868,20 @@ class SessionManager:
                 )
                 raise
             except RuntimeError:
-                # Fatal decode (llama_decode -3/-2): the backend marked the
-                # instance — its Metal backend is LATCHED and cannot decode
-                # again until the context is rebuilt, which also destroys this
-                # session's live KV. A pinned session never reaches
-                # release_instance, so heal HERE: end the session (release →
-                # targeted context refresh → the seat is issued again healthy).
-                # The caller gets the error + a dead session; a NEW session on
-                # this slot works immediately. One turn lost, not the slot.
-                if getattr(instance, "_needs_context_refresh", False):
+                # Fatal decode (llama_decode -3/-2) on the shared context: the
+                # engine rebuilds it, and the seat lost its cells. Marked
+                # (cells_lost, set before the stream failed): the session lives
+                # on and its next turn replays what the seat held before this
+                # turn (this turn never entered it). Flagged without a mark,
+                # the engine parked instead of rebuilding: end the session.
+                if instance.cells_lost is not None:
+                    log.warning(
+                        "💥 Session %s: the context was rebuilt under this turn "
+                        "— the turn fails, the session replays its context at "
+                        "its next turn",
+                        session_id,
+                    )
+                elif getattr(instance, "_needs_context_refresh", False):
                     log.error(
                         "💥 Session %s fatal decode on a latched context — "
                         "scheduling session teardown + slot heal",
@@ -901,6 +921,49 @@ class SessionManager:
                 int(getattr(instance, "n_tokens", 0) or 0) > 0 and not session.kv_dirty
             )
         return bool(check(instance, session.token_history))
+
+    async def _take_back_lost_cells(
+        self, session_id: str, session: SessionState, instance: Any, resident: bool
+    ) -> None:
+        """A context rebuild (a proactive refresh, a latch heal) dropped every
+        cell of this session's seat: its ``cells_lost`` mark
+        (BatchedEngine.lose_cells) holds what the seat held. A resident
+        session gets its head back from the re-pinned heads, and what the seat
+        held above the head becomes its replay record (``token_history`` +
+        ``kv_dirty``, as a cold snapshot fork leaves it): the turn prefills it
+        ahead of its own tokens, and the record clears when the turn commits.
+        A record already pending (a replay no turn has committed yet) stays:
+        the seat held only part of it. A replay session keeps its own history,
+        which its turn restores and replays (the seat's count no longer
+        matches it). A seat that cannot be replayed (media rows, ids missing,
+        turns with nothing recorded) ends the session: SessionGone."""
+        lost = instance.cells_lost
+        if lost is None or not resident:
+            return
+        pending = session.kv_dirty and bool(session.token_history)
+        if not pending and (
+            not lost.replayable or (session.turn_count and not lost.history)
+        ):
+            await self._end_unreplayable(
+                session_id, "its seat's cells were lost and cannot be replayed"
+            )
+        await run_in_threadpool(self._backend.restore_session_static, instance)
+        if not pending:
+            session.token_history = lost.history
+            session.kv_dirty = bool(session.token_history)
+        log.warning(
+            "🧼 Session %s: its seat's cells were lost in a context rebuild — "
+            "head re-forked, replaying %d tokens with this turn",
+            session_id,
+            len(session.token_history),
+        )
+
+    async def _end_unreplayable(self, session_id: str, why: str) -> None:
+        """End a session whose context cannot be rebuilt, and refuse the turn
+        (SessionGone): never a turn on a seat that lacks its history."""
+        log.error("💥 Session %s ended: %s", session_id, why)
+        await self.end_session(session_id)
+        raise SessionGone(f"session {session_id} ended: {why}")
 
     async def _restore_replay_static(self, instance: Any) -> None:
         """Restore the instance's own persona static (see
@@ -1188,6 +1251,14 @@ class SessionManager:
         resident = bool(getattr(self._backend, "_resident_active", False))
         async with self._generation_guard():
             if resident:
+                if session.kv_dirty and session.token_history:
+                    # A replay is pending (the seat's cells were lost and no
+                    # turn has prefilled them since): the turn comes off the
+                    # record the next turn replays, above the head.
+                    head = self._backend.session_base_len(instance)
+                    del session.token_history[max(0, mark.pre_turn_pos - head) :]
+                # (A seat whose cells were lost has its record cut instead:
+                # BatchedEngine._purge_seat.)
                 await run_in_threadpool(instance.purge_to, mark.pre_turn_pos)
                 how = "rolled_back"
             else:
@@ -1221,13 +1292,18 @@ class SessionManager:
         if session is None:
             raise SessionGone(f"unknown session {session_id}")
         resident = bool(getattr(self._backend, "_resident_active", False))
-        if resident and session.kv_dirty and session.token_history:
+        if resident and (
+            (session.kv_dirty and session.token_history)
+            or session.instance.cells_lost is not None
+        ):
             # A cold batched fork whose history no turn has prefilled yet
-            # (start_session): the seat holds the static head alone, and a pin
-            # of it would be a snapshot without its content.
+            # (start_session), or a seat whose cells a context rebuild dropped:
+            # the seat does not hold the session's context, and a pin of it
+            # would be a snapshot without its content.
             raise RuntimeError(
-                f"session {session_id} was forked from a cold snapshot and has not "
-                "run a turn yet — snapshot it after its first turn"
+                f"session {session_id}'s seat does not hold its context yet (a "
+                "cold snapshot fork, or a context rebuild) — snapshot it after "
+                "its next turn"
             )
         async with self._generation_guard():
             if resident:

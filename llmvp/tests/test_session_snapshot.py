@@ -115,7 +115,7 @@ class FakeSnapBackend:
 def test_manager_snapshot_records_turn_count_and_links_session():
     backend = FakeSnapBackend()
     mgr = SessionManager(backend)
-    sess = SessionState(instance=SimpleNamespace(), turn_count=2)
+    sess = SessionState(instance=SimpleNamespace(cells_lost=None), turn_count=2)
     mgr._sessions["s1"] = sess
 
     info = asyncio.run(mgr.session_snapshot("s1", "paper:x"))
@@ -241,7 +241,7 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
 
             return _gen()
 
-    inst = SimpleNamespace(n_tokens=90, _n_ctx=100)
+    inst = SimpleNamespace(n_tokens=90, _n_ctx=100, cells_lost=None)
     mgr = SessionManager(_Backend())
     sess = SessionState(instance=inst, snapshot_forked=True)
     mgr._sessions["s1"] = sess
