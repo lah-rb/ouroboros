@@ -138,7 +138,7 @@ class _FakeTok:
     def __init__(self, ids):
         self._ids = ids
 
-    def tokenize(self, text, add_bos=False, special=False):
+    def tokenize(self, text, add_special=False, parse_special=False):
         return list(self._ids)
 
 

@@ -58,7 +58,7 @@ def _chatml_config():
 class _CharTok:
     """One id per character — no merging anywhere."""
 
-    def tokenize(self, b, add_bos=False, special=False):
+    def tokenize(self, b, add_special=False, parse_special=False):
         return [ord(c) for c in b.decode("utf-8")]
 
 
@@ -74,7 +74,7 @@ class _MergingTok(_CharTok):
     def __init__(self, boundary: str) -> None:
         self.boundary = boundary
 
-    def tokenize(self, b, add_bos=False, special=False):
+    def tokenize(self, b, add_special=False, parse_special=False):
         text = b.decode("utf-8")
         ids, i = [], 0
         while i < len(text):

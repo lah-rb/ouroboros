@@ -14,8 +14,8 @@ Mistral/tekken family already produced character salad from exactly this class
 of framing error (see formats/schema.py's TokenSpec.bos note).
 
 The reader needs no model: metadata lives in the GGUF header, and the
-instance is duck-typed (`.metadata`, `.token_bos()`, `.token_eos()`,
-`._model.token_get_text()`).
+model is duck-typed as ouro's Model (`.metadata()`, `.special("bos" / "eos")`,
+`.token_text()`).
 """
 
 from __future__ import annotations
@@ -25,31 +25,25 @@ import pytest
 from inference.metadata import read_metadata
 
 
-class _FakeModel:
-    def __init__(self, texts=None, raises=False):
-        self._texts = texts or {}
-        self._raises = raises
-
-    def token_get_text(self, tid):
-        if self._raises:
-            raise RuntimeError("token text unavailable in this build")
-        return self._texts.get(tid, f"<{tid}>")
-
-
 class _FakeLlama:
-    """Duck-typed stand-in for llama_cpp.Llama (full or vocab_only)."""
+    """Duck-typed stand-in for ouro's Model (full or vocab_only)."""
 
     def __init__(self, metadata=None, bos=1, eos=2, texts=None, text_raises=False):
-        self.metadata = metadata or {}
-        self._bos = bos
-        self._eos = eos
-        self._model = _FakeModel(texts, raises=text_raises)
+        self._metadata = metadata or {}
+        self._special = {"bos": bos, "eos": eos}
+        self._texts = texts or {}
+        self._raises = text_raises
 
-    def token_bos(self):
-        return self._bos
+    def metadata(self):
+        return dict(self._metadata)
 
-    def token_eos(self):
-        return self._eos
+    def special(self, name):
+        return self._special[name]
+
+    def token_text(self, tid):
+        if self._raises:
+            raise RuntimeError("token text unavailable in this build")
+        return self._texts.get(tid, f"<{tid}>").encode("utf-8")
 
 
 # ── add_bos / add_eos: string parsing with a "false" default ──────────────

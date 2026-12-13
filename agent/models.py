@@ -100,7 +100,6 @@ TURN_RUNTIME_KEYS: frozenset[str] = INFERENCE_RUNTIME_KEYS | frozenset(
         "inference_degenerate",
         "inference_request_id",
         "inference_session_turn_id",
-        "inference_turn_committed",
     }
 )
 

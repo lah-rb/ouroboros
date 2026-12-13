@@ -1204,11 +1204,10 @@ async def _rewind_failed_attempt(
 ) -> None:
     """Before a session-turn retry, take the failed attempt back so the retry
     runs on the context before it (#Turn.rewind_on_retry, and always after a
-    rejected menu reply). Skipped when the attempt never entered the context
-    (the server rolled an answerless turn out at commit) or the server/effects
-    predate turn ids."""
+    rejected menu reply). Skipped when the attempt carries no turn id or the
+    effects cannot rewind."""
     turn_id = getattr(prior, "session_turn_id", None)
-    if turn_id is None or not getattr(prior, "turn_committed", True):
+    if turn_id is None:
         return
     rewind = getattr(effects, "rewind_inference_session_turn", None)
     if rewind is None:
@@ -1837,14 +1836,9 @@ async def _execute_turn_inference(
         # simply never use them.
         "inference_degenerate": bool(getattr(result, "degenerate", False)),
         "inference_request_id": str(getattr(result, "request_id", "") or ""),
-        # Session turns: the server's id for this turn (rewind it by id) and
-        # whether it entered the session's context at all — a turn that
-        # produced no answer is rolled out server-side at commit.
+        # Session turns: the server's id for this turn (rewind it by id).
         "inference_session_turn_id": (
             getattr(result, "session_turn_id", None) if result else None
-        ),
-        "inference_turn_committed": bool(
-            getattr(result, "turn_committed", True) if result else True
         ),
     }
     # Drain the session_injections queue once it's been consumed —

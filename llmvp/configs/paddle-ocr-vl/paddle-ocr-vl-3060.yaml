@@ -23,6 +23,10 @@ extends: paddle-ocr-vl
 model:
   name: paddle-ocr-vl-3060
   vision_pool_size: 4
+  # One projector copy per vision context (~0.9 GB each on the 12 GB card):
+  # no crop waits for an encoder. Fewer would save memory at the price of
+  # queued encodes: not measured.
+  vision_encoders: 4
   # Not measured on this machine (four vision contexts on the 3060's card): the base's figure is the
   # box's, for its pool of two, so it is unset here and the governor prices
   # each copy with its allowance until someone measures it.

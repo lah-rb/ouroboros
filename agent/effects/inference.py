@@ -120,7 +120,6 @@ CACHE_HEALTH_QUERY = """
 query Health {
     health {
         status
-        decodeMode
         sessionStrategy
         sessionCanShift
         residentRequested
@@ -129,7 +128,6 @@ query Health {
         flowBuilds
         flowHits
         flowEvicts
-        flowFallbacks
         flowCacheEntries
         contextRefreshes
         runawayCaptures
@@ -146,7 +144,6 @@ START_SESSION_MUTATION = """
 mutation StartSession($config: SessionConfig!) {
     startSession(config: $config) {
         sessionId
-        instanceIndex
         ttlSeconds
     }
 }
@@ -186,13 +183,12 @@ mutation SwapModel($name: String!, $drainS: Float!) {
 }
 """
 
-# A session turn: the completion fields plus the turn's identity and commit
-# state.
+# A session turn: the completion fields plus the turn's identity and why it
+# stopped.
 SESSION_COMPLETION_QUERY = (
     "query SessionCompletion($request: SessionTurnRequest!) {\n"
     "    sessionCompletion(request: $request) {" + _COMPLETION_FIELDS + """
         sessionTurnId
-        turnCommitted
         endReason""" + "\n    }\n}\n"
 )
 
@@ -1345,7 +1341,6 @@ class InferenceEffect:
                     prefill_ms=completion.get("prefillMs", 0.0) or 0.0,
                     decode_ms=completion.get("decodeMs", 0.0) or 0.0,
                     session_turn_id=completion.get("sessionTurnId"),
-                    turn_committed=bool(completion.get("turnCommitted", True)),
                     end_reason=completion.get("endReason", "") or "",
                     temperature=completion.get("temperature"),
                 )

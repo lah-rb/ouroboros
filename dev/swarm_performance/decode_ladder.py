@@ -44,7 +44,7 @@ URL = os.environ.get("BENCH_URL", "http://127.0.0.1:8008/graphql")
 Q = """query($p:String!,$m:Int!){completion(request:{prompt:$p,maxTokens:$m,temperature:0.7}){
   generatedTokens promptTokens decodeMs prefillMs}}"""
 
-HEALTH = "{ health { poolSize availableInstances inFlight kvPoolTokens decodeMode } }"
+HEALTH = "{ health { poolSize availableInstances inFlight kvPoolTokens } }"
 
 
 def gql(q: str, variables: dict | None = None, timeout: int = 900) -> dict:

@@ -23,6 +23,7 @@ from inference.backends.llama_cpp_backend import LlamaCppBackend
 def _mk_config(personas=None, n=2) -> Config:
     return Config.model_validate(
         {
+            "cache_strategy": "batched",
             "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
             "model": {
                 "name": "m",
@@ -32,9 +33,7 @@ def _mk_config(personas=None, n=2) -> Config:
                 "n_gpu_layers": 0,
                 "seed": -1,
                 "verbose": False,
-                "resident_seq_cache": True,
                 "swa_full": True,
-                "kv_unified": True,
             },
             "prompt": {"persona_file": "./knowledge/SOUL.md"},
             "generation": {},
@@ -84,6 +83,7 @@ def test_a_persona_n_ctx_is_refused_by_name():
 def test_cross_persona_snapshot_guard():
     b = LlamaCppBackend(
         schema_config(
+            cache_strategy="batched",
             resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=2),
             app=SimpleNamespace(backend_timeout=0.2),
             model=SimpleNamespace(family=""),

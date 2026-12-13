@@ -211,8 +211,7 @@ and so is one whose rows assert nothing. Three mechanics, in cost order:
 
 Deliberately untested: `agent/blueprint/*` (documentation tooling, ~1.5k
 stmts at 0% — accepted), anything requiring a live model (that is what the
-`dev/` operator acceptance scripts are for: batched_parity, duo_soak,
-snapshot_stress).
+`dev/` operator acceptance scripts are for: duo_soak, snapshot_stress).
 
 ## Coverage practice
 

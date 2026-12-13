@@ -202,7 +202,7 @@ async def test_wave_records_server_budget_in_perf_sidecar(tmp_path):
     fx = MockEffects(
         mission=_mission(),
         inference_responses=["Fact (https://a.example)."] * 4,
-        pool_health={"kvPoolTokens": 4096, "decodeMode": "batched"},
+        pool_health={"kvPoolTokens": 4096},
     )
     _exa(fx, _HITS)
     out = await action_research_wave(
@@ -395,7 +395,7 @@ async def test_synthesize_excludes_contradicted_findings():
 
 @pytest.mark.asyncio
 async def test_pool_fit_width_server_budget_overrides_fallback():
-    fx = MockEffects(pool_health={"kvPoolTokens": 4096, "decodeMode": "batched"})
+    fx = MockEffects(pool_health={"kvPoolTokens": 4096})
     d = await pool_fit_width(fx, [3000, 3000], pool_budget_fallback=131072)
     assert d.budget_source == "server" and d.pool_budget == 4096
     assert d.gate == "waved" and d.width == 1

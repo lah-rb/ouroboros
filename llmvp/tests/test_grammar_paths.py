@@ -31,11 +31,11 @@ class _Backend:
         self.calls: list = []
 
     async def generate_async(self, **kwargs):
-        self.calls.append(kwargs)
+        self.calls.append(kwargs["options"])
         return "yes"
 
     async def generate_stream_async(self, **kwargs):
-        self.calls.append(kwargs)
+        self.calls.append(kwargs["options"])
         yield "yes"
 
 
@@ -74,7 +74,7 @@ async def _drain(gen):
 @pytest.mark.asyncio
 async def test_the_plain_stream_forwards_its_grammar(backend):
     await _drain(inference.stream_completion("q", grammar=GRAMMAR))
-    assert backend.calls[0]["grammar"] == GRAMMAR
+    assert backend.calls[0].grammar == GRAMMAR
 
 
 @pytest.mark.asyncio
@@ -84,14 +84,14 @@ async def test_the_whole_paths_forward_their_grammar(backend):
     await inference.run_chat_completion(
         [{"role": "user", "content": "q"}], grammar=GRAMMAR
     )
-    assert [c.get("grammar") for c in backend.calls] == [GRAMMAR] * 3
+    assert [c.grammar for c in backend.calls] == [GRAMMAR] * 3
 
 
 @pytest.mark.asyncio
 async def test_the_tool_paths_with_tools_off_forward_their_grammar(backend):
     await inference.run_tool_completion("q", grammar=GRAMMAR)
     await _drain(inference.stream_tool_completion("q", grammar=GRAMMAR))
-    assert [c.get("grammar") for c in backend.calls] == [GRAMMAR] * 2
+    assert [c.grammar for c in backend.calls] == [GRAMMAR] * 2
 
 
 @pytest.mark.asyncio

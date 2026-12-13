@@ -176,7 +176,6 @@ class CustomSampler:
         accept_func: Optional[Callable[[int], None]] = None,
         reset_func: Optional[Callable[[], None]] = None,
         free_func: Optional[Callable[[], None]] = None,
-        clone_func: Optional[Callable[[], Any]] = None,
         name: str = "custom",
     ):
         if not callable(apply_func):
@@ -229,11 +228,11 @@ class CustomSampler:
 class Sampler:
     """A sampler chain."""
 
-    def __init__(self, existing=None):
+    def __init__(self):
         self.b = loaded()
         self.lib = self.b.lib
         # the chain is built with no_perf = False whatever the params say
-        self.sampler = existing if existing else self.lib.ouro_sampler_chain_new(False)
+        self.sampler = self.lib.ouro_sampler_chain_new(False)
         if not self.sampler:
             raise OuroError(self.b.last_error())
         self.samplers: list = []
@@ -252,16 +251,6 @@ class Sampler:
         if token < 0:
             raise RuntimeError(f"Invalid token sampled: {token}")
         self.lib.ouro_sampler_accept(self.sampler, token)
-
-    def clone(self) -> "Sampler":
-        if self.custom_samplers:
-            raise RuntimeError(
-                "a chain holding a custom (Python) sampler cannot be cloned"
-            )
-        c = self.lib.ouro_sampler_clone(self.sampler)
-        if not c:
-            raise RuntimeError(f"Failed to clone sampler chain: {self.b.last_error()}")
-        return Sampler(existing=c)
 
     def sample(self, ctx, idx: int = -1) -> int:
         return int(self.lib.ouro_sampler_sample(self.sampler, ctx.h, idx))
@@ -454,7 +443,6 @@ class SamplingContext:
         self,
         params: Optional[SamplingParams] = None,
         model=None,
-        _existing_sampler=None,
     ):
         if model is None:
             raise RuntimeError("SamplingContext: model must not be None")
@@ -478,11 +466,8 @@ class SamplingContext:
         self._single_array = TokenDataArray(
             data=ctypes.pointer(self._single_token), size=1, selected=-1, sorted=False
         )
-        if _existing_sampler:
-            self.sampler_chain = _existing_sampler
-        else:
-            self.sampler_chain = Sampler()
-            self._build_sampler_chain()
+        self.sampler_chain = Sampler()
+        self._build_sampler_chain()
         if params.grammar:
             self.grammar_sampler = GrammarSampler(
                 model,

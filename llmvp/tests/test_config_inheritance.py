@@ -40,6 +40,7 @@ from core.config import (
 )
 
 BASE = """
+cache_strategy: batched
 app: {host: 0.0.0.0, port: 8008, log_level: info, cors_origins: ['*'], backend_timeout: 180}
 model:
   name: base-model
@@ -51,10 +52,7 @@ model:
   verbose: false
   thinking: false
   context_refresh_drain_s: 300
-  # cache_strategy batched's flags (no strategy is implied since 2026-12-11)
-  resident_seq_cache: true
   swa_full: true
-  kv_unified: true
 prompt: {}
 generation:
   max_tokens_default: 4096
@@ -441,12 +439,11 @@ class TestSessionStrategyValidation:
             p,
             """
             extends: base-model
+            cache_strategy: batched
             model:
               name: good
-              resident_seq_cache: true
               swa_full: true
-              kv_unified: true
         """,
         )
         cfg = load_config(p)
-        assert cfg.model.resident_seq_cache and cfg.model.kv_unified
+        assert cfg.cache_strategy == "batched" and cfg.model.swa_full

@@ -8,6 +8,7 @@ scan, guard/long-cycle/detok verdicts, and lazy capture meta.
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -18,21 +19,29 @@ from inference.token_pipeline import (  # noqa: E402
 )
 
 
-class FakeLlama:
-    """Token id -> its own UTF-8 byte via a supplied mapping."""
+class FakeVocab:
+    """ouro's Model as the pipeline reads it: token id -> its own UTF-8 byte
+    via a supplied mapping."""
 
     def __init__(self, pieces: dict[int, bytes]):
         self.pieces = pieces
-        self.detok_calls: list[tuple[list[int], list[int]]] = []
+        self.detok_calls: list[list[int]] = []
 
-    def detokenize(self, tokens, prev_tokens=None, special=False):
+    def detokenize(self, tokens, special=False, remove_special=False):
         # The pipeline MUST request special rendering: the binding default
         # (False) deleted mistral's emitted [THINK]/[/THINK] from every pool
         # stream (2026-08-03). A fake that tolerates special=False would let
         # that regress silently.
         assert special is True, "pipeline must detokenize with special=True"
-        self.detok_calls.append((list(tokens), list(prev_tokens or [])))
+        self.detok_calls.append(list(tokens))
         return b"".join(self.pieces[t] for t in tokens)
+
+
+class FakeLlama:
+    """A Llama as the pipeline holds it: the vocab is its ``_model``."""
+
+    def __init__(self, pieces: dict[int, bytes]):
+        self._model = FakeVocab(pieces)
 
 
 def _pipe(llama, stop_texts=(), **kw):
@@ -103,16 +112,16 @@ def test_guard_verdict_short_circuits_before_detok():
     p = _pipe(llama, guard=TrippingGuard())
     v = p.feed(1)
     assert v.degenerate == "run of 48"
-    assert llama.detok_calls == []  # never reached detok
+    assert llama._model.detok_calls == []  # never reached detok
 
 
 def test_detok_failure_becomes_degenerate_verdict():
-    class BrokenLlama:
-        def detokenize(self, tokens, prev_tokens=None, special=False):
+    class BrokenVocab:
+        def detokenize(self, tokens, special=False, remove_special=False):
             assert special is True
             raise ValueError("Negative size passed")
 
-    p = _pipe(BrokenLlama())
+    p = _pipe(SimpleNamespace(_model=BrokenVocab()))
     v = p.feed(1)
     assert v.degenerate is not None and "detokenization failed" in v.degenerate
 

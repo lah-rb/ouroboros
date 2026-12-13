@@ -175,19 +175,28 @@ async def test_health_carries_the_fields_the_launcher_waits_on(schema, monkeypat
             "in_flight": 1,
         },
     )
-    # The exact query of api/main.py's readiness poll.
+    # Every field the public health carries.
     result = await schema.execute(
-        "{ health { status poolSize availableInstances activeInstances inFlight jitEnabled } }"
+        "{ health { status poolSize availableInstances inFlight } }"
     )
     assert result.errors is None
     assert result.data["health"] == {
         "status": "ok",
         "poolSize": 6,
         "availableInstances": 5,
-        "activeInstances": 6,
         "inFlight": 1,
-        "jitEnabled": False,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["activeInstances", "jitEnabled"])
+async def test_health_refuses_the_fields_that_never_varied(schema, field):
+    """activeInstances (always 1) and jitEnabled (always false) are not in
+    the schema: a client that still names one is refused by validation."""
+    result = await schema.execute(f"{{ health {{ status {field} }} }}")
+    assert result.data is None
+    refusal = f"Cannot query field '{field}' on type 'HealthStatus'."
+    assert any(e.message.startswith(refusal) for e in result.errors or ())
 
 
 # ── what is refused, before anything runs ─────────────────────────────

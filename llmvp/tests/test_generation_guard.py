@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from inference.generate_options import GenerateOptions
 from inference.repetition import DegenerateGenerationError
 from conftest import schema_config  # noqa: E402
 
@@ -24,6 +25,7 @@ from conftest import schema_config  # noqa: E402
 def make_backend(ready_timeout: float = 0.5) -> LlamaCppBackend:
     """A real backend (no model) whose batched stream is canned; ready."""
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(family=""),
@@ -37,7 +39,7 @@ def make_backend(ready_timeout: float = 0.5) -> LlamaCppBackend:
 def install_stream(backend, chunks=("a", "b"), error_after=None):
     """Replace the batched engine's stream with a canned async generator."""
 
-    async def fake_stream(seat, prompt_tokens, max_tokens, temperature, **kwargs):
+    async def fake_stream(seat, prompt_tokens, max_tokens, temperature, options):
         for i, chunk in enumerate(chunks):
             if error_after is not None and i == error_after:
                 raise DegenerateGenerationError("test-degenerate")
@@ -110,7 +112,7 @@ def test_gate_generation_timeout_raises_clear_error():
 
 def test_generation_guard_reentrancy_no_deadlock_and_balanced_count():
     """A session turn holds the guard across its whole body; the generate
-    wrapper re-enters inside it via ``_nested_guard=True``. The nested entry
+    wrapper re-enters inside it via ``nested_guard=True``. The nested entry
     must wait no gate (a drain-refresh closing admissions mid-turn waits for
     US) and the counter must balance."""
 
@@ -124,7 +126,7 @@ def test_generation_guard_reentrancy_no_deadlock_and_balanced_count():
             backend._refresh_admission_gate.clear()
             chunks = []
             async for c in backend.generate_stream_async(
-                SEAT, [1], 16, 0.4, _nested_guard=True
+                SEAT, [1], 16, 0.4, GenerateOptions(nested_guard=True)
             ):
                 chunks.append(c)
                 assert backend._active_generations == 2

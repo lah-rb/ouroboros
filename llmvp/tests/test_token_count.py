@@ -18,9 +18,10 @@ class _Tok:
         self._per_char = per_char
         self._vocab = vocab
 
-    def tokenize(self, raw, add_bos=False, special=False):
+    def tokenize(self, raw, add_special=False, parse_special=False):
         return [1] * (len(raw) * self._per_char)
 
+    @property
     def n_vocab(self):
         return self._vocab
 

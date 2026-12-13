@@ -287,11 +287,8 @@ class InferenceResult:
     # (a vision call).
     request_id: str = ""
     # Session turns only. The server's id for this turn — what
-    # rewind_inference_session_turn takes back — and whether the turn entered
-    # the session's context (False: it produced no answer and the server rolled
-    # it out at commit). None = not a session turn.
+    # rewind_inference_session_turn takes back. None = not a session turn.
     session_turn_id: int | None = None
-    turn_committed: bool = True
     # Why generation stopped, as the server saw it ("length" = the budget or
     # the context ceiling; "" = not reported).
     end_reason: str = ""

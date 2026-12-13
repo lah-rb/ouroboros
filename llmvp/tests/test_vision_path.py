@@ -193,7 +193,7 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
         """Deterministic stand-in — we are comparing two renderings, not
         exercising a real vocabulary."""
 
-        def tokenize(self, text, add_bos=False, special=False):
+        def tokenize(self, text, add_special=False, parse_special=False):
             return [len(text), sum(text) % 251]
 
     from core.config import get_config, set_config

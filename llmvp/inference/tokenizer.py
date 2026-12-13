@@ -21,13 +21,13 @@ _tokenizer_lock = threading.Lock()
 
 
 def _create_llama_tokenizer(config):
-    """Create a llama.cpp tokenizer for GGUF models (a vocab-only Llama on the process's binding)."""
-    from inference.llama_compat import llama_class
+    """The vocab-only tokenizer for ``config``'s model: ouro's Model loaded vocab-only (the GGUF header and
+    vocabulary, no weights, no context) on the process's bundle."""
+    from inference.llama_compat import ouro_module
     from inference.load_options import model_options
 
-    Llama = llama_class()
     overrides = config.model.kv_overrides
-    return Llama(
+    return ouro_module().Model(
         str(config.model.path),
         model_options({"n_gpu_layers": -1}, vocab_only=True),
         kv_overrides=dict(overrides) if overrides else None,
@@ -54,8 +54,8 @@ def get_cached_tokenizer(config: Optional[Any] = None) -> Any:
     keyed by their own model path.
 
     Returns:
-        The backend-delegating wrapper (active model) or a vocab-only
-        ouro_llama compat Llama
+        The backend-delegating wrapper (active model) or a vocab-only ouro
+        Model; both answer ouro Model's tokenize / detokenize / n_vocab
     """
     active = get_config()
     cfg = config if config is not None else active
@@ -89,7 +89,8 @@ def get_cached_tokenizer(config: Optional[Any] = None) -> Any:
 
 class _BackendTokenizerWrapper:
     """
-    Wrapper to make backend tokenizer compatible with llama.cpp interface.
+    The active model's tokenizer: the serving backend's, with ouro Model's
+    tokenize / detokenize / n_vocab.
 
     Resolves the backend at CALL time (never pins the instance): a cached
     wrapper must not keep a torn-down backend alive across an A->B->A
@@ -109,22 +110,24 @@ class _BackendTokenizerWrapper:
         return backend
 
     def tokenize(
-        self, text: bytes, add_bos: bool = False, special: bool = False
+        self, text: bytes, add_special: bool = False, parse_special: bool = False
     ) -> List[int]:
-        """Tokenize text (bytes to match llama.cpp interface)."""
+        """Tokenize text (bytes, as ouro's Model takes it). The backend never
+        adds BOS here: ``add_special`` is not applied."""
         text_str = text.decode("utf-8") if isinstance(text, bytes) else text
-        return self.backend.tokenize(text_str, special=special)
+        return self.backend.tokenize(text_str, special=parse_special)
 
     def detokenize(self, ids: List[int]) -> bytes:
-        """Detokenize IDs (returns bytes to match llama.cpp interface)."""
+        """Detokenize IDs (bytes, as ouro's Model returns them)."""
         text = self.backend.detokenize(ids)
         return text.encode("utf-8") if isinstance(text, str) else text
 
+    @property
     def n_vocab(self) -> int:
         """Vocab size of the backend's primary model (0 if unavailable)."""
         inst = getattr(self.backend, "_primary_instance", None)
         try:
-            return int(inst.n_vocab()) if inst is not None else 0
+            return int(inst._model.n_vocab) if inst is not None else 0
         except Exception:
             return 0
 
@@ -150,7 +153,8 @@ def tokenize_text(
     Tokenize text using the provided tokenizer.
 
     Args:
-        tokenizer: Tokenizer instance (ouro_llama's compat Llama or transformers tokenizer)
+        tokenizer: Tokenizer instance (ouro's Model, the backend wrapper, or a
+                   transformers tokenizer)
         text: Text to tokenize
         add_bos: If True, prepend the BOS token. Should be True when
                  tokenizing the static prefix (system prompt) since
@@ -167,14 +171,10 @@ def tokenize_text(
     """
     # Handle different tokenizer interfaces
     if hasattr(tokenizer, "tokenize"):
-        # llama.cpp interface
-        try:
-            return tokenizer.tokenize(
-                text.encode("utf-8"), add_bos=add_bos, special=special
-            )
-        except TypeError:
-            # Backend wrapper / older signature without ``special``.
-            return tokenizer.tokenize(text.encode("utf-8"), add_bos=add_bos)
+        # ouro's Model interface
+        return tokenizer.tokenize(
+            text.encode("utf-8"), add_special=add_bos, parse_special=special
+        )
     elif hasattr(tokenizer, "encode"):
         # transformers interface
         return tokenizer.encode(text, add_special_tokens=add_bos)
@@ -232,7 +232,7 @@ def detokenize(tokenizer: Any, ids: List[int]) -> str:
     """
     # Handle different tokenizer interfaces
     if hasattr(tokenizer, "detokenize"):
-        # llama.cpp interface
+        # ouro's Model interface
         result = tokenizer.detokenize(ids)
         return (
             result.decode("utf-8", errors="replace")

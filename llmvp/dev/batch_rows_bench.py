@@ -60,7 +60,7 @@ def main() -> int:
 
     import ouro_llama
     from inference.load_options import context_options, model_options
-    from ouro_llama.compat import CompatBatch, OuroLlama
+    from ouro_llama.compat import OuroLlama
 
     sizes = parse_rows(a.rows)
     top = max(sizes)
@@ -79,14 +79,14 @@ def main() -> int:
         seed=0,
     )
     ctx = llm._ctx
-    batch = CompatBatch(n_tokens=512, embd=0, n_seq_max=top + 1)
+    batch = ouro_llama.Batch(512, 0, top + 1)
     text = (
         "The river runs north past the old mill, under three bridges and "
         "through a town that grew up around its fords long before the road."
     )
-    toks = llm.tokenize(text.encode(), add_bos=True)
+    toks = llm._model.tokenize(text.encode(), add_special=True)
     prompt = (toks * (a.prompt_tokens // len(toks) + 1))[: a.prompt_tokens]
-    filler = llm.tokenize(text.encode(), add_bos=False)
+    filler = llm._model.tokenize(text.encode(), add_special=False)
 
     def decode(rows):
         batch.reset()

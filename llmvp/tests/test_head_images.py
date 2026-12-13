@@ -220,16 +220,16 @@ class TestTheEngineCountsAHeadsImageCells:
 
 
 class _FakeModel:
-    def n_embd_inp(self):
-        return 4
+    def int(self, key):
+        return {"n_embd_inp": 4}[key]
 
 
 class _FakeLlamaCtx:
     def __init__(self, n_ubatch):
         self._n_ubatch = n_ubatch
 
-    def n_ubatch(self):
-        return self._n_ubatch
+    def int(self, key):
+        return {"n_ubatch": self._n_ubatch}[key]
 
 
 class _FakeLlama:

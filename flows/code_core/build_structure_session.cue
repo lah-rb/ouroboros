@@ -290,8 +290,7 @@ build_structure_session: #FlowDefinition & {
 			description: "Take the unusable file turn back out of the session"
 			context: {
 				required: ["structural_session_id"]
-				optional: ["inference_session_turn_id", "inference_turn_committed",
-					"current_file"]
+				optional: ["inference_session_turn_id", "current_file"]
 			}
 			resolver: {
 				type: "rule"

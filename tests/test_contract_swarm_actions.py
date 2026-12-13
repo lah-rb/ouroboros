@@ -426,9 +426,7 @@ async def test_fanout_budget_from_server_health():
     # A server reporting kvPoolTokens overrides the flow param entirely:
     # 4096 real tokens vs the 131072 default collapses the fan-out to
     # 1-wide waves.
-    eff = _HealthFanoutEffects(
-        [], health={"kvPoolTokens": 4096, "decodeMode": "batched"}
-    )
+    eff = _HealthFanoutEffects([], health={"kvPoolTokens": 4096})
     out = await action_swarm_generate_symbols(
         _si({"contract_set": _contract_set_n_symbols(5)}, effects=eff)
     )

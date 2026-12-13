@@ -10,13 +10,12 @@ app:
 graphql:
   max_tokens: 393216
 
+# RESIDENT cache economics (dev/CACHE_STATE.md matrix): dense — measured full-stack 2026-07-02 (resident-live 8/16 tok turns, hot snapshot forks 0.3s).
+cache_strategy: batched
 model:
   name: "devstral-2-small-24b"
   family: "tekken"
-  # RESIDENT cache economics (dev/CACHE_STATE.md matrix): dense — measured full-stack 2026-07-02 (resident-live 8/16 tok turns, hot snapshot forks 0.3s).
   swa_full: true
-  kv_unified: true
-  resident_seq_cache: true
   path: /Users/lah-rb/.lmstudio/models/byteshape/Devstral-Small-2-24B-Instruct-2512-GGUF/Devstral-Small-2-24B-Instruct-2512-IQ4_XS-4.04bpw.gguf
   # RAISED 131072 -> 393216 on 2026-07-29 from the measured ceiling
   # (probe_verified_n_ctx below). KV 160 KiB/token x 393216 = 64.4GB

@@ -119,7 +119,7 @@ def test_the_model_reads_the_note_on_both_tool_paths(monkeypatch, whole):
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
     )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m: 256)
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
     monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
     monkeypatch.setattr(
         inference.static_tokens_manager, "get_static_tokens", lambda: [1]

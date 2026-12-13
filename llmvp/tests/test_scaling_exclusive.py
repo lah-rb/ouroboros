@@ -26,6 +26,7 @@ from conftest import schema_config  # noqa: E402
 def make_backend() -> LlamaCppBackend:
     """A real backend (no model) that reads as initialized."""
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(family=""),

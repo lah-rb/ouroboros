@@ -230,11 +230,12 @@ def test_legacy_splice_is_deleted():
 def test_session_temp_floor_engages_at_depth():
     from core.session_manager import _effective_session_temperature
 
-    class Cfg:
-        session_temp_floor = 0.5
-        session_temp_floor_after_turn = None  # default 2
+    from core.config import GenerationConfig
 
-    # Shallow turns keep the requested temperature.
+    Cfg = lambda: GenerationConfig(session_temp_floor=0.5)  # noqa: E731
+
+    # Shallow turns keep the requested temperature (the schema's default
+    # session_temp_floor_after_turn: 2).
     assert _effective_session_temperature(0.2, 0, Cfg()) == 0.2
     assert _effective_session_temperature(0.2, 1, Cfg()) == 0.2
     # Third turn onward is floored.
@@ -454,7 +455,7 @@ def test_global_temperature_floor_clamps_any_request():
 # The replay stream is append-only (turn N+1 == turn N + new tokens), so a
 # session whose live KV still matches token_history can feed ONLY the new
 # turn instead of restoring the static snapshot and re-feeding everything.
-# Measured on a memory_can_shift=False model (dev/append_continuation_probe.py):
+# Measured on a memory_can_shift=False model (qwen3.8, 2026-08-18):
 # 17.4x fewer tokens fed at depth 24, needle recalled identically on both
 # paths. `memory_can_shift` gates REMOVAL/SHIFTING, which continuing does not
 # need. The one divergence source is a degenerate turn: its span stays in the

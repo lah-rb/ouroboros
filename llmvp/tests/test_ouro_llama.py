@@ -101,6 +101,12 @@ CONTRACT = textwrap.dedent("""
     from ouro_llama.core import _Params, MODEL, CONTEXT
     raises(ol.UnknownOption, lambda: _Params(CONTEXT, {"n_ctxx": 4096}))      # a misspelling is an error
     raises(ValueError, lambda: _Params(CONTEXT, {"flash_attn": "sometimes"}))  # an unknown enum name
+    shim = tuple(int(x) for x in b.build_info["shim"].split("."))
+    assert shim >= (0, 3, 0), f"shim {b.build_info['shim']}: rebuild the bundle (llmvp.py --build-bundle)"
+    for name in ("auto", "on", "off"):  # flash_attn by ouro's three names only (shim 0.3.0)
+        _Params(CONTEXT, {"flash_attn": name}).close()
+    for other in ("enabled", "disabled", True, 1):  # llama.cpp's printed names, a bool, an int
+        raises(ValueError, lambda: _Params(CONTEXT, {"flash_attn": other}))
     raises(ValueError, lambda: _Params(CONTEXT, {"n_ctx": "4096"}))            # the wrong type
     raises(ValueError, lambda: _Params(CONTEXT, {"type_k": "q9_9"}))
     _Params(CONTEXT, {"n_ctx": 4096, "flash_attn": "on", "type_k": "q8_0", "swa_full": True}).close()
@@ -167,7 +173,6 @@ CONTRACT = textwrap.dedent("""
     ch.add_custom(cs)
     ch.add_greedy()
     assert pick(ch) == 12 and seen == [16]
-    raises(RuntimeError, ch.clone)  # a chain holding a Python sampler cannot be cloned
     ch.close()
     # XTC with p = 1 and threshold 0 moves the data pointer past all but min_keep tokens; the next copy resets it
     base = ctypes.addressof(buf.candidates.data.contents)
@@ -209,18 +214,6 @@ def test_bundle_contract_in_a_fresh_process():
 # ── the header and its Python restatement agree (no bundle needed) ─────────
 
 HEADER = LLMVP / "ouro_llama" / "shim" / "ouro_llama.h"
-
-#: ouro_llama.h functions no Python calls, deliberately left out of SIGNATURES
-#: (a bundle built with or without them loads alike); they leave the header at
-#: the next bundle build.
-UNBOUND = {
-    "ouro_backend_free",
-    "ouro_model_rope_freq_scale_train",
-    "ouro_model_meta_get",
-    "ouro_token_attr",
-    "ouro_token_score",
-    "ouro_batch_capacity",
-}
 
 
 def _header_defines() -> dict:
@@ -266,7 +259,9 @@ def test_the_python_constants_match_the_header():
     assert h["STATE_SEQ_ON_DEVICE"] == ouro_llama.STATE_SEQ_ON_DEVICE
 
 
-def test_every_header_function_is_bound_or_known_unbound():
+def test_every_header_function_is_bound():
+    """The header exports what Python binds and nothing else: a function no
+    Python calls leaves the shim."""
     import re
 
     from ouro_llama._lib import SIGNATURES
@@ -275,5 +270,7 @@ def test_every_header_function_is_bound_or_known_unbound():
         re.findall(r"^OURO_API\b[^;(]*?\b(ouro_\w+)\s*\(", HEADER.read_text(), re.M)
     )
     assert declared, "no OURO_API declarations read from the header"
-    assert set(SIGNATURES) <= declared, sorted(set(SIGNATURES) - declared)
-    assert declared - set(SIGNATURES) == UNBOUND
+    assert declared == set(SIGNATURES), (
+        sorted(set(SIGNATURES) - declared),
+        sorted(declared - set(SIGNATURES)),
+    )

@@ -15,6 +15,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import FakeGenLlama, make_generate_backend
+from inference.generate_options import GenerateOptions
 
 
 @pytest.fixture
@@ -23,10 +24,10 @@ def eog(ouro_test_binding):
     ouro_test_binding.eog = lambda t: t == 0
 
 
-def _run(backend, inst, temperature, **kw):
+def _run(backend, inst, temperature):
     return list(
         backend.generate_stream_sync(
-            inst, [5, 6], 10, temperature, static_in_prompt=False, **kw
+            inst, [5, 6], 10, temperature, GenerateOptions(static_in_prompt=False)
         )
     )
 

@@ -72,8 +72,7 @@ model:
   # On replay it runs by turn rollback (a per-turn recurrent checkpoint; the
   # history is never re-prefilled) — gated 2026-09-22 on qwen3.8-27b (same GDN
   # memory class): rollback + strip bit-identical to the inline path at
-  # 2k/30k/100k. Verify on this model with the rollback probe before leaning on
-  # it: dev/cache_strategy_stress.py --mode rollback.
+  # 2k/30k/100k (not verified on this model).
 
 prompt:
   persona_file: "./knowledge/SOUL.md"

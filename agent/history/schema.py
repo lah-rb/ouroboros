@@ -69,6 +69,9 @@ TURNS_SCHEMA = pa.schema(
         pa.field("request_id", pa.string()),
         pa.field("session_id", pa.string()),
         pa.field("session_turn_id", pa.int64()),
+        # Written only by servers before 2026-12-12 (False: a session turn the
+        # server rolled out at commit); null since. History replay leaves the
+        # False ones out of a flattened session.
         pa.field("turn_committed", pa.bool_()),
         pa.field("end_reason", pa.string()),
         pa.field("error", pa.string()),

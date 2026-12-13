@@ -361,12 +361,11 @@ class InferenceCall(TraceEvent):
     flow_directive: str = ""
     # What the server said about it: the correlation id (client-minted
     # "ouro-<hex>" for stateless calls, the session id for session turns),
-    # the session and its turn id, whether the turn entered the session's
-    # context, how the generation ended, and the degeneration verdict.
+    # the session and its turn id, how the generation ended, and the
+    # degeneration verdict.
     request_id: str = ""
     session_id: str = ""
     session_turn_id: int | None = None
-    turn_committed: bool | None = None
     end_reason: str = ""
     error: str = ""
     finished: bool = True
@@ -513,7 +512,6 @@ def build_inference_call(
         request_id=str(getattr(result, "request_id", "") or ""),
         session_id=session_id or "",
         session_turn_id=getattr(result, "session_turn_id", None),
-        turn_committed=getattr(result, "turn_committed", None),
         end_reason=str(getattr(result, "end_reason", "") or ""),
         error=str(getattr(result, "error", "") or ""),
         finished=bool(getattr(result, "finished", True)),
@@ -990,7 +988,6 @@ _SERVER_COUNTERS = (
     "flowBuilds",
     "flowHits",
     "flowEvicts",
-    "flowFallbacks",
     "contextRefreshes",
     "runawayCaptures",
 )
@@ -1031,7 +1028,6 @@ def _server_block(srv: dict) -> dict | None:
         "can_shift": last.get("sessionCanShift"),
         "resident_requested": last.get("residentRequested"),
         "resident_active": last.get("residentActive"),
-        "decode_mode": last.get("decodeMode") or "",
         "n_ctx_seq": last.get("nCtxSeq"),
         "kv_pool_tokens": last.get("kvPoolTokens"),
         "samples": samples,

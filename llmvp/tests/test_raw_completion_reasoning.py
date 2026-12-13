@@ -32,7 +32,7 @@ import core.inference as inference
 
 
 class _RecordingBackend:
-    """Captures the kwargs generate_async actually receives."""
+    """Captures the options generate_async actually receives."""
 
     async def acquire_instance(self, persona=None):
         return self  # the double is its own seat
@@ -41,11 +41,11 @@ class _RecordingBackend:
         pass
 
     def __init__(self, produced: int = 5):
-        self.calls: list[dict] = []
+        self.calls: list = []  # the GenerateOptions of each call
         self.produced = produced
 
     async def generate_async(self, **kwargs):
-        self.calls.append(kwargs)
+        self.calls.append(kwargs["options"])
         return "x " * self.produced
 
 
@@ -83,7 +83,7 @@ async def test_reasoning_reaches_the_backend(backend):
     """THE regression: an effort passed in must arrive at generate_async."""
     await inference.run_raw_completion(prompt="hi", effort=37)
     assert backend.calls, "generate_async was never called"
-    assert backend.calls[0].get("effort") == 37, (
+    assert backend.calls[0].effort == 37, (
         "rawCompletion dropped the effort — comparisons driven through this "
         "path silently compare identical generations"
     )
@@ -97,7 +97,7 @@ async def test_effort_zero_is_a_request_not_an_absence(backend):
     """0 asks for no thinking — a falsy-int check would drop it and serve
     the default head instead."""
     await inference.run_raw_completion(prompt="hi", effort=0)
-    assert backend.calls[0]["effort"] == 0
+    assert backend.calls[0].effort == 0
 
 
 @pytest.mark.asyncio
@@ -113,13 +113,12 @@ async def test_absent_reasoning_sends_no_kwarg(backend):
     """None must not become the string 'None' — the default head is the
     correct behavior when no effort is requested."""
     await inference.run_raw_completion(prompt="hi")
-    assert "effort" not in backend.calls[0]
-    assert "reasoning" not in backend.calls[0]
+    assert backend.calls[0].effort is None
 
 
 @pytest.mark.asyncio
 async def test_grammar_and_reasoning_coexist(backend):
     await inference.run_raw_completion(prompt="hi", grammar="root ::= .", effort=10)
     call = backend.calls[0]
-    assert call["grammar"] == "root ::= ."
-    assert call["effort"] == 10
+    assert call.grammar == "root ::= ."
+    assert call.effort == 10

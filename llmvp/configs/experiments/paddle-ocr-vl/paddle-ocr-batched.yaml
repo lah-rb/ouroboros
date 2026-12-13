@@ -34,9 +34,10 @@ model:
   # Per-stream encode (2026-08-29): 2 mtmd contexts so concurrent crops
   # encode in parallel — encode is the constant 57-73 ms / ~38% of a crop
   # request that kept the first batched cell throughput-flat. Each extra
-  # context is ~0.9 GB projector on CUDA1; the preflight prices it.
-  vision_batched_encoders: 2
-  # Not measured with batched vision (it builds an encoder pool beside the
+  # context is ~0.9 GB projector; the preflight prices it. The same two
+  # copies serve the private contexts of the fallback (the base's 2).
+  vision_encoders: 2
+  # Not measured with batched vision (its streams' KV and buffers beside the
   # private contexts): the base's figure is for the private path alone, so
   # it is unset here and the governor prices each copy with its allowance.
   vision_first_request_bytes: null

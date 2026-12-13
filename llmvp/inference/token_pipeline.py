@@ -53,7 +53,7 @@ def build_capture_meta(
         "prompt_tokens": len(prompt_tokens),
     }
     try:
-        meta["prompt_tail"] = llama.detokenize(
+        meta["prompt_tail"] = llama._model.detokenize(
             list(prompt_tokens[-768:]), special=True
         ).decode("utf-8", errors="replace")
     except Exception:  # noqa: BLE001 — forensics must not break the request
@@ -135,7 +135,7 @@ class TokenPipeline:
             # and hy3/qwen/gemma think tags are USER_DEFINED. This pipeline's
             # contract is the FULL raw stream — downstream (FSM labeller,
             # capture log) owns interpretation.
-            piece: bytes = self._llama.detokenize([token], special=True)
+            piece: bytes = self._llama._model.detokenize([token], special=True)
         except Exception as e:  # noqa: BLE001 — convert to controlled abort
             return Verdict(degenerate=f"detokenization failed: {e}")
         self.acc_bytes += piece

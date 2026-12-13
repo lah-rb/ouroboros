@@ -12,6 +12,7 @@ app:
 graphql:
   max_tokens: 65536
 
+cache_strategy: batched
 model:
   name: "olmo-3.1-32b"
   # Dedicated family (2026-07-23 template audit): chatml framing PLUS the
@@ -56,8 +57,6 @@ model:
   n_gpu_layers: -1
   seed: -1
   verbose: false
-  resident_seq_cache: true
-  kv_unified: true
   swa_full: true
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
   # the Instruct (this base): thinking UNAVAILABLE -- olmo-3.1-32b-think turns it on

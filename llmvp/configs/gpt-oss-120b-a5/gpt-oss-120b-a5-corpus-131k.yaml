@@ -39,6 +39,7 @@ app:
 graphql:
   max_tokens: 32768
 
+cache_strategy: batched
 model:
   name: "gpt-oss-120b-a5"
   family: "harmony"
@@ -81,7 +82,6 @@ model:
   # low (10) and high (100), get pinned reasoning heads.
   default_effort: 50
   swa_full: true
-  kv_unified: true
   # FLIPPED 2026-07-30: the batched flow band shipped (BUILD = range-copy
   # off a completed stream's seat on the decode thread; HIT = whole-seq
   # install via the control inbox). The 2026-06 revert hit the M8 blob
@@ -90,7 +90,6 @@ model:
   # sizes: 3.51s/call = 49% of prefill (glm pilot; gpt-oss prefill is
   # faster so the absolute saving is smaller, the fraction similar).
   flow_kv_cache: true
-  resident_seq_cache: true
   # resident_strip_reasoning stays UNSET here on purpose: harmony's docs do
   # say drop prior CoT, but this config is `decode_mode: "batched"` and
   # `LlamaCppBackend.strip_reasoning_replay` returns False for batched seats

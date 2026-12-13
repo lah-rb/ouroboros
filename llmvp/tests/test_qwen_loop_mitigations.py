@@ -105,7 +105,7 @@ def test_there_are_qwen_configs_to_check():
 def test_qwen_configs_carry_loop_posture(path):
     from pathlib import Path
 
-    from core.config import Config, _load_raw_with_inheritance, expand_cache_strategy
+    from core.config import Config, _load_raw_with_inheritance
 
     # Resolve `extends:` before validating. The posture properties are
     # inheritable and SHOULD be inherited — a variant config that differs
@@ -115,10 +115,6 @@ def test_qwen_configs_carry_loop_posture(path):
     # absent" when it is present via the base (2026-09-06,
     # qwen3-next-80b-a3 instruct variant).
     raw, _base, _over = _load_raw_with_inheritance(path, Path(path).parent)
-    # ...and the cache-strategy shorthand, as every loader door does
-    # (_resolve_raw_config): a variant that names its strategy carries the
-    # flags it implies (qwen3.5-9b-3060-batched -> hybrid_batched, 2026-10-11).
-    expand_cache_strategy(raw)
     cfg = Config.model_validate(raw)
     gen = cfg.generation
     # DRY removed 2026-07-22 (isolation test): it converted the catchable
@@ -261,3 +257,78 @@ def test_degen_retry_custom_recipe(monkeypatch):
     assert text == "ok"
     assert calls[1][0] == 0.9
     assert calls[1][1]["presence_penalty"] == 2.0
+
+
+@pytest.mark.parametrize(
+    "generation, window",
+    [
+        ({"penalty_last_n": 4096}, 2048),  # the sampler's window is not the retry's
+        ({}, 2048),  # unset sampler window: the retry's own default
+        ({"penalty_last_n": 4096, "degen_retry_penalty_last_n": 1024}, 1024),
+    ],
+)
+def test_degen_retry_widens_to_its_own_window(monkeypatch, generation, window):
+    """penalty_last_n is the sampler's lookback (unset = the library's 64);
+    the retry's window is degen_retry_penalty_last_n (2048). The retry read
+    penalty_last_n, with 2048 standing in for an unset one."""
+    mgr = make_manager({"degen_retry_enabled": True, **generation})
+    calls = install_turns(
+        mgr,
+        monkeypatch,
+        [DegenerateGenerationError("degenerate: test"), "ok"],
+    )
+
+    async def main():
+        return await mgr.session_turn_complete("s1", "prompt", 128, 0.5)
+
+    asyncio.run(main())
+    assert calls[1][1]["penalty_last_n"] == window
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("degen_retry_temperature", None),
+        ("degen_retry_temperature", 0.0),
+        ("degen_retry_presence_penalty", None),
+        ("degen_retry_presence_penalty", 0.0),
+        ("degen_retry_penalty_last_n", 0),
+        ("repetition_max_run", None),
+        ("repetition_max_run", 0),
+        ("repetition_max_cycle_period", 0),
+        ("repetition_min_cycle_reps", 0),
+        ("session_temp_floor_after_turn", None),
+        ("max_tokens_default", None),
+        ("max_tokens_default", 0),
+        ("temperature_default", None),
+    ],
+)
+def test_a_generation_default_cannot_be_stated_away(field, value):
+    """The schema states each of these defaults once. A null (or a 0 that the
+    readers used to replace with their own default) is refused at load
+    instead of being served as a value written in code."""
+    from pydantic import ValidationError
+
+    from core.config import GenerationConfig
+
+    with pytest.raises(ValidationError, match=field):
+        GenerationConfig(**{field: value})
+
+
+def test_the_generation_defaults_are_the_schemas():
+    from core.config import GenerationConfig
+
+    gen = GenerationConfig()
+    assert (gen.max_tokens_default, gen.temperature_default) == (256, 0.7)
+    assert (
+        gen.degen_retry_temperature,
+        gen.degen_retry_presence_penalty,
+        gen.degen_retry_penalty_last_n,
+    ) == (1.0, 1.5, 2048)
+    assert (
+        gen.repetition_max_run,
+        gen.repetition_max_cycle_period,
+        gen.repetition_min_cycle_reps,
+    ) == (48, 8, 12)
+    assert gen.session_temp_floor_after_turn == 2
+    assert gen.penalty_last_n is None  # the library's window

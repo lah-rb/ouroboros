@@ -586,8 +586,7 @@ async def action_rewind_session_turn(step_input: StepInput) -> StepOutput:
     Every later file's instruction calls the files above it FACTS that are on
     disk; an abandoned attempt left in the context is neither, and each one
     the walk keeps is paid for again by every turn after it. Skipped when the
-    turn never entered the context (the server rolls an answerless turn out at
-    commit) or carries no turn id. Always continues the walk.
+    turn carries no turn id. Always continues the walk.
 
     Result: rewound.
     """
@@ -597,9 +596,7 @@ async def action_rewind_session_turn(step_input: StepInput) -> StepOutput:
     turn_id = ctx.get("inference_session_turn_id")
     current = ctx.get("current_file") or "?"
     reason = "skipped"
-    if not ctx.get("inference_turn_committed", True):
-        reason = "already_absent (rolled out at commit)"
-    elif session_id and turn_id is not None and effects is not None:
+    if session_id and turn_id is not None and effects is not None:
         rewind = getattr(effects, "rewind_inference_session_turn", None)
         if rewind is not None:
             outcome = await rewind(session_id, int(turn_id))

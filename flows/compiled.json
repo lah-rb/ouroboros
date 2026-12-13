@@ -4986,7 +4986,6 @@
           ],
           "optional": [
             "inference_session_turn_id",
-            "inference_turn_committed",
             "current_file"
           ]
         },

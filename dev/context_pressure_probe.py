@@ -84,16 +84,11 @@ def main() -> None:
     ap.add_argument("--gen", type=int, default=256)
     args = ap.parse_args()
 
-    health = gql("{ health { status kvPoolTokens modelMaxContext decodeMode } }")[
-        "data"
-    ]["health"]
+    health = gql("{ health { status kvPoolTokens modelMaxContext } }")["data"]["health"]
     pool = int(health.get("kvPoolTokens") or 0)
     stream_lim = int(health.get("modelMaxContext") or pool) or pool
     per_stream = min(pool, stream_lim)
-    print(
-        f"server: {health['status']} pool={pool} streamLimit={stream_lim} "
-        f"mode={health['decodeMode']}"
-    )
+    print(f"server: {health['status']} pool={pool} streamLimit={stream_lim}")
     base = wired_gb()
     print(f"baseline wired: {base:.1f}GB")
 

@@ -208,7 +208,7 @@ class _Tok:
     def __init__(self, table):
         self.table = table
 
-    def tokenize(self, text, add_bos=False, special=False):
+    def tokenize(self, text, add_special=False, parse_special=False):
         if isinstance(text, bytes):
             text = text.decode()
         return list(self.table[text])
@@ -291,7 +291,7 @@ class _Backend:
         self.kwargs = []
 
     def generate_stream_async(self, **kw):
-        self.kwargs.append(kw)
+        self.kwargs.append(kw["options"])
 
         async def gen():
             yield "It moves 1."
@@ -299,7 +299,7 @@ class _Backend:
         return gen()
 
     async def generate_async(self, **kw):
-        self.kwargs.append(kw)
+        self.kwargs.append(kw["options"])
         return "It moves 1."
 
 
@@ -323,7 +323,7 @@ def test_the_tool_loops_send_it_when_the_request_has_one(monkeypatch, payload, w
         "_resolve_think_shut",
         lambda effort, renderer=None, tokenizer=None: payload,
     )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m: 256)
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
     monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
     monkeypatch.setattr(
         inference.static_tokens_manager, "get_static_tokens", lambda: [1]
@@ -351,7 +351,6 @@ def test_the_tool_loops_send_it_when_the_request_has_one(monkeypatch, payload, w
     assert asyncio.run(collect()) == "It moves 1."
     (sent,) = backend.kwargs
     if payload:
-        assert sent["think_shut"] == payload
+        assert sent.think_shut == payload
     else:
-        # Not sent at all: a backend is not handed a key it need not read.
-        assert "think_shut" not in sent
+        assert sent.think_shut is None

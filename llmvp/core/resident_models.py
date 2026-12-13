@@ -28,8 +28,8 @@ current build (b10243) and BOTH fell:
 
 So this module ships WITHOUT the global cross-backend decode lock Phase 2
 settled on. That lock existed to contain a hazard that does not exist. The
-evidence is in dev/PARALLEL_LANES_2026-08-13.md §7d and the probe is
-llmvp/dev/probe_dual_model_strategies.py — re-run it before re-adding one.
+evidence (measured 2026-08-13) is in dev/PARALLEL_LANES_2026-08-13.md §7d;
+measure the same before re-adding one.
 
 WHAT ACTUALLY GOVERNS THROUGHPUT is the pair of WORKLOAD SHAPES, not the
 process boundary. Measured the same day: OCR (compute-bound) against text
@@ -258,28 +258,27 @@ class VisionCopies:
     """The vision copies a config builds, counted where each is made.
 
     ``at_load``: projector copies made while loading: the head-image encoder
-    (knowledge.images; backend ``_head_image_encoder``), kept for re-pins.
-    ``lazy``: projector copies the first vision request makes: one MtmdEncoder
-    for each private vision context (backend ``_build_vision_pool`` builds the
-    whole pool at once, each context with its own ``mtmd_init_from_file``),
-    plus the batched path's encoder pool (``vision_batched_encoders``; core
-    ``_run_vision_batched``, the primary's first batched request).
+    (knowledge.images; backend ``_head_image_encoder``), kept for re-pins. It
+    is not one of the pool's: its image budget is knowledge.image_max_tokens.
+    ``lazy``: projector copies the first vision request makes: the model's
+    one encoder pool (``vision_encoders`` copies; backend ``vision_encoders``),
+    which the private contexts and batched vision share, whenever either path
+    can serve.
     ``contexts``: the private vision contexts, ``vision_n_ctx`` cells of KV
-    each.
+    each (backend ``_build_vision_pool`` builds them all at the first private
+    request).
 
     Worst case on purpose, because an under-count is what fails: a primary
-    with ``vision_batched`` builds its encoder pool, and the private pool as
-    well once an install fails, or whenever it serves as a secondary (batched
-    vision is the primary's only). Under split_mode tensor no private context
-    is built: llama.cpp aborts on a second context, and the backend refuses it
-    (``_refuse_second_context_on_tensor_split``), so none is counted.
+    with ``vision_batched`` builds the private contexts as well once an
+    install fails, or whenever it serves as a secondary (batched vision is
+    the primary's only). Under split_mode tensor no private context is built
+    (the backend refuses a second context:
+    ``_refuse_second_context_on_tensor_split``), so none is counted, and the
+    pool is counted only when batched vision can use it.
 
     Not counted, because nothing on disk says how big they are: the encoders'
     compute buffers (UNMEASURED_ENCODER_BYTES each stands in for them in the
-    measured check, need_by_device). Sharing one encoder pool between the
-    private contexts and batched vision (the mtmd context binds the model, not
-    a llama context) would build ``max(vision_pool_size,
-    vision_batched_encoders)`` copies instead of their sum."""
+    measured check, need_by_device)."""
 
     at_load: int
     lazy: int
@@ -293,9 +292,13 @@ def vision_copies(config: Any) -> VisionCopies:
     if not mcfg.mmproj_path:
         return VisionCopies(at_load=0, lazy=0, contexts=0)
     private = 0 if mcfg.split_mode == "tensor" else mcfg.vision_pool_size
-    batched = mcfg.vision_batched_encoders if mcfg.vision_batched else 0
+    served = bool(private) or bool(mcfg.vision_batched)
     head = 1 if config.knowledge.images else 0
-    return VisionCopies(at_load=head, lazy=private + batched, contexts=private)
+    return VisionCopies(
+        at_load=head,
+        lazy=mcfg.vision_encoders if served else 0,
+        contexts=private,
+    )
 
 
 @dataclass(frozen=True)

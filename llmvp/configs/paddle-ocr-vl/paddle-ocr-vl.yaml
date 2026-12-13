@@ -142,6 +142,11 @@ model:
   # raise DEFAULT_LANE_MAX_INFLIGHT["paddle"] with it and you get a deeper
   # queue and noisier telemetry. See dev/OCR_LANE_2026-08-29.md.
   vision_pool_size: 2
+  # One projector copy per vision context, so no crop waits for an encoder
+  # (the copies are shared by the contexts; each is ~0.9 GB on CUDA0). One
+  # copy would save 0.9 GB and its compute buffer at the price of queued
+  # encodes: not measured.
+  vision_encoders: 2
   # WHAT VISION TAKES ON THIS BOX (2026-12-12, fork-b11372 bundle,
   # ~/tmp/editing_pass/gpu/k): CUDA0's free memory went 22,606 -> 19,002 MiB
   # across the first private vision request and settled at 18,848 MiB once

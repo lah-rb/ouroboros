@@ -68,7 +68,6 @@ OURO_API const char * ouro_build_info(void); // JSON: shim version, ABI, caps, t
 OURO_API const char * ouro_last_error(void); // this thread's last error message ("" if none)
 
 OURO_API void ouro_backend_init(void);       // load every ggml backend found next to libggml, then llama_backend_init
-OURO_API void ouro_backend_free(void);
 
 typedef void (*ouro_log_cb)(int32_t level, const char * text, void * user);
 OURO_API void ouro_log_set(ouro_log_cb cb, void * user); // NULL restores llama.cpp's default (stderr)
@@ -76,8 +75,8 @@ OURO_API void ouro_log_set(ouro_log_cb cb, void * user); // NULL restores llama.
 // ---- options ------------------------------------------------------------------------------------------------------
 // kind 0 = model options, 1 = context options. Each starts from llama.cpp's defaults. Setters return OURO_OK or a
 // status above; an unknown key is always an error, so a misspelt option can never pass silently. Enums are set by
-// name with ouro_params_set_str: split_mode none|layer|row|tensor; flash_attn auto|on|off (or enabled|disabled); type_k / type_v any ggml
-// type name (f16, q8_0, ...); rope_scaling_type none|linear|yarn|longrope; pooling_type none|mean|cls|last|rank;
+// name with ouro_params_set_str: split_mode none|layer|row|tensor; flash_attn auto|on|off; type_k / type_v any ggml type
+// name (f16, q8_0, ...); rope_scaling_type none|linear|yarn|longrope; pooling_type none|mean|cls|last|rank;
 // load_mode auto|none|mmap|mlock|mmap_mlock|direct_io. ouro_params_keys(kind) lists the keys, one a line, each
 // followed by a tab and "1" if this tree supports it or "0" if not.
 
@@ -109,12 +108,10 @@ OURO_API int64_t      ouro_model_int(const ouro_model * m, const char * key, boo
 OURO_API bool         ouro_model_flag(const ouro_model * m, const char * key);
 OURO_API uint64_t     ouro_model_size(const ouro_model * m);
 OURO_API uint64_t     ouro_model_n_params(const ouro_model * m);
-OURO_API float        ouro_model_rope_freq_scale_train(const ouro_model * m);
 OURO_API int32_t      ouro_model_desc(const ouro_model * m, char * buf, size_t size);
 OURO_API int32_t      ouro_model_meta_count(const ouro_model * m);
 OURO_API int32_t      ouro_model_meta_key(const ouro_model * m, int32_t i, char * buf, size_t size);
 OURO_API int32_t      ouro_model_meta_val(const ouro_model * m, int32_t i, char * buf, size_t size);
-OURO_API int32_t      ouro_model_meta_get(const ouro_model * m, const char * key, char * buf, size_t size); // -1 if absent
 OURO_API const char * ouro_model_chat_template(const ouro_model * m, const char * name); // NULL if absent
 // DFlash / MTP targets (OURO_CAP_LLAMA_EXT): the layer ids a drafter reads; returns the count, copies up to n
 OURO_API int32_t      ouro_model_target_layer_ids(const ouro_model * m, int32_t * out, int32_t n);
@@ -126,8 +123,6 @@ OURO_API int32_t      ouro_model_target_layer_ids(const ouro_model * m, int32_t 
 OURO_API ouro_token   ouro_vocab_special(const ouro_model * m, const char * name);
 OURO_API bool         ouro_token_is_eog(const ouro_model * m, ouro_token t);
 OURO_API bool         ouro_token_is_control(const ouro_model * m, ouro_token t);
-OURO_API int32_t      ouro_token_attr(const ouro_model * m, ouro_token t);
-OURO_API float        ouro_token_score(const ouro_model * m, ouro_token t);
 OURO_API const char * ouro_token_text(const ouro_model * m, ouro_token t);
 // llama.cpp's own conventions: the count written, or minus the count needed if the output is too small
 OURO_API int32_t      ouro_tokenize(const ouro_model * m, const char * text, int32_t text_len, ouro_token * out, int32_t n_max,
@@ -202,7 +197,6 @@ OURO_API ouro_batch * ouro_batch_new(int32_t n_tokens_max, int32_t n_embd, int32
 OURO_API void         ouro_batch_free(ouro_batch * b);
 OURO_API void         ouro_batch_reset(ouro_batch * b);
 OURO_API int32_t      ouro_batch_n_tokens(const ouro_batch * b);
-OURO_API int32_t      ouro_batch_capacity(const ouro_batch * b);
 // one token; returns its index in the batch or OURO_ERR_FULL / OURO_ERR_ARG
 OURO_API int32_t      ouro_batch_add_token(ouro_batch * b, ouro_token t, ouro_pos pos, const ouro_seq * seqs, int32_t n_seqs, bool logits);
 // n tokens of the same sequence set; logits NULL = none, else one byte a token; returns the first index
@@ -272,7 +266,7 @@ OURO_API ouro_sampler * ouro_sampler_infill(const ouro_model * m);
 OURO_API ouro_sampler * ouro_sampler_adaptive_p(float target, float decay, uint32_t seed);
 
 // a sampler backed by callbacks (Python's think-hold, for one); callbacks may be NULL except apply. It cannot be
-// cloned (ouro_sampler_clone returns NULL for it or for a chain holding it).
+// cloned (llama_sampler_clone returns NULL for it or for a chain holding it).
 typedef void (*ouro_sampler_apply_cb)(ouro_token_data_array * cur, void * user);
 typedef void (*ouro_sampler_accept_cb)(ouro_token token, void * user);
 typedef void (*ouro_sampler_reset_cb)(void * user);
@@ -282,7 +276,6 @@ OURO_API ouro_sampler * ouro_sampler_custom(const char * name, ouro_sampler_appl
 OURO_API void           ouro_sampler_apply(ouro_sampler * s, ouro_token_data_array * cur);
 OURO_API void           ouro_sampler_accept(ouro_sampler * s, ouro_token token);
 OURO_API void           ouro_sampler_reset(ouro_sampler * s);
-OURO_API ouro_sampler * ouro_sampler_clone(const ouro_sampler * s);
 OURO_API void           ouro_sampler_free(ouro_sampler * s);
 OURO_API uint32_t       ouro_sampler_get_seed(const ouro_sampler * s);
 OURO_API ouro_token     ouro_sampler_sample(ouro_sampler * s, ouro_context * c, int32_t idx); // llama_sampler_sample

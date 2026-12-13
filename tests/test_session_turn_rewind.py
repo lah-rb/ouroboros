@@ -93,12 +93,11 @@ async def _run(turn: TurnDefinition, effects: SessionEffects):
     )
 
 
-def _r(text: str, turn_id: int | None, committed: bool = True) -> InferenceResult:
+def _r(text: str, turn_id: int | None) -> InferenceResult:
     return InferenceResult(
         text=text,
         tokens_generated=len(text),
         session_turn_id=turn_id,
-        turn_committed=committed,
     )
 
 
@@ -108,16 +107,6 @@ async def test_a_retry_rewinds_the_failed_attempt_first():
     out = await _run(_turn(rewind=True), fx)
     assert fx.calls == [("turn", "sess-1"), ("rewind", "sess-1", 5), ("turn", "sess-1")]
     assert out.context_updates["inference_session_turn_id"] == 6
-    assert out.context_updates["inference_turn_committed"] is True
-
-
-@pytest.mark.asyncio
-async def test_an_attempt_the_server_already_rolled_out_is_not_rewound():
-    # An answerless turn is dropped server-side at commit — rewinding "the
-    # last turn" then would take back the GOOD turn before it.
-    fx = SessionEffects([_r("", 5, committed=False), _r("the file", 6)])
-    await _run(_turn(rewind=True), fx)
-    assert [c[0] for c in fx.calls] == ["turn", "turn"]
 
 
 @pytest.mark.asyncio
@@ -156,27 +145,11 @@ async def test_walk_rewinds_an_unusable_committed_turn():
     ctx = {
         "structural_session_id": "sess-9",
         "inference_session_turn_id": 12,
-        "inference_turn_committed": True,
         "current_file": "engine.py",
     }
     out = await action_rewind_session_turn(_step_input(ctx, fx))
     assert fx.calls == [("rewind", "sess-9", 12)]
     assert out.result["rewound"] is True
-
-
-@pytest.mark.asyncio
-async def test_walk_leaves_a_turn_already_rolled_out_alone():
-    from agent.actions.session_structural_actions import action_rewind_session_turn
-
-    fx = SessionEffects([])
-    ctx = {
-        "structural_session_id": "sess-9",
-        "inference_session_turn_id": 12,
-        "inference_turn_committed": False,
-    }
-    out = await action_rewind_session_turn(_step_input(ctx, fx))
-    assert fx.calls == []
-    assert out.result["rewound"] is False
 
 
 @pytest.mark.asyncio

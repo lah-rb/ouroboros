@@ -200,8 +200,8 @@ def _bare_drafter():
 
 def test_the_attachment_injects_after_good_decodes_and_mirrors_every_kv_op():
     """Every KV op reaches the drafter -- except a position SHIFT, which it
-    answers by forgetting the seq (its K-shift aborts the process: 2026-10-14,
-    dev/kshift_split_probe.py)."""
+    answers by forgetting the seq (its K-shift aborts the process: reproduced
+    by a probe, 2026-10-14)."""
     d = _bare_drafter()
     tgt = _Ctx()
     d._attach(tgt)
@@ -257,12 +257,12 @@ def test_covered_rows_skips_a_seq_the_drafter_lost():
 
 def test_dflash_config_rules():
     from core.config import Config
-    from tests.test_batched_engine import _BATCHED_MODEL_FLAGS, _cfg
+    from tests.test_batched_engine import _BATCHED_MODEL, _cfg
 
     ok = Config.model_validate(
         _cfg(
             {
-                **_BATCHED_MODEL_FLAGS,
+                **_BATCHED_MODEL,
                 "speculative_type": "dflash",
                 "speculative_draft_model": "/m/dflash.gguf",
             },
@@ -279,13 +279,11 @@ def test_dflash_config_rules():
             )
         )
     with pytest.raises(ValueError, match="speculative_draft_model"):
-        Config.model_validate(
-            _cfg({**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash"})
-        )
+        Config.model_validate(_cfg({**_BATCHED_MODEL, "speculative_type": "dflash"}))
     with pytest.raises(ValueError, match="only 'dflash'"):
         Config.model_validate(
             _cfg(
-                {**_BATCHED_MODEL_FLAGS, "speculative_type": "eagle3",
+                {**_BATCHED_MODEL, "speculative_type": "eagle3",
                  "speculative_draft_model": "/m/d.gguf"},  # fmt: skip
             )
         )
@@ -372,9 +370,9 @@ def test_drafting_stands_down_past_the_stream_limit_and_takes_up_again():
 
 def test_no_limit_drafts_at_any_load_and_a_limit_below_one_is_refused():
     from core.config import Config
-    from tests.test_batched_engine import _BATCHED_MODEL_FLAGS, _cfg
+    from tests.test_batched_engine import _BATCHED_MODEL, _cfg
 
-    drafter = {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash",
+    drafter = {**_BATCHED_MODEL, "speculative_type": "dflash",
                "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
     assert Config.model_validate(_cfg(drafter)).model.speculative_max_streams is None
     ok = Config.model_validate(_cfg({**drafter, "speculative_max_streams": 4}))
@@ -478,9 +476,9 @@ def test_the_step_profile_starts_again_on_reset_and_leaves_out_prefill():
 
 def test_a_scheme_in_the_config_is_checked_against_n_max_and_the_stream_limit():
     from core.config import Config
-    from tests.test_batched_engine import _BATCHED_MODEL_FLAGS, _cfg
+    from tests.test_batched_engine import _BATCHED_MODEL, _cfg
 
-    drafter = {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash",
+    drafter = {**_BATCHED_MODEL, "speculative_type": "dflash",
                "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
     ok = Config.model_validate(
         _cfg({**drafter, "speculative_n_max": 4,

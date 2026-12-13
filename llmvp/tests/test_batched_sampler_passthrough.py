@@ -12,6 +12,7 @@ an autouse fixture installed a fork config here and the fork's classes served.
 """
 
 from inference.batched_engine import build_sampling_params
+from inference.generate_options import GenerateOptions
 
 
 def _params(**kwargs):
@@ -73,7 +74,7 @@ class TestDegenRetryOverridesReachTheBatchedStream:
     merged them; _batched_stream dropped them (2026-12-11), so a batched retry
     ran at its temperature alone."""
 
-    def _submitted(self, **kwargs):
+    def _submitted(self, options=GenerateOptions()):
         import asyncio
 
         from tests.test_batched_seat_release import FakeEngine, _backend, _wire
@@ -89,7 +90,7 @@ class TestDegenRetryOverridesReachTheBatchedStream:
         async def scenario():
             (seat,) = _wire(be, engine)
             return await be.generate_async(
-                seat, [1, 2, 3], max_tokens=8, temperature=1.0, **kwargs
+                seat, [1, 2, 3], max_tokens=8, temperature=1.0, options=options
             )
 
         assert asyncio.run(scenario()) == ""
@@ -98,7 +99,9 @@ class TestDegenRetryOverridesReachTheBatchedStream:
 
     def test_overrides_are_merged_over_the_config_defaults(self):
         req = self._submitted(
-            sampling_overrides={"presence_penalty": 1.5, "penalty_last_n": 2048}
+            GenerateOptions(
+                sampling_overrides={"presence_penalty": 1.5, "penalty_last_n": 2048}
+            )
         )
         kw = req.sampling_kwargs
         assert kw["presence_penalty"] == 1.5 and kw["penalty_last_n"] == 2048

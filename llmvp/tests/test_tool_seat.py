@@ -125,11 +125,11 @@ class _Engine:
         seat._last_end_reason = reason
 
     def generate_stream_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature, **kw
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
     ):
         seat = instance
         pieces, ending, start = self._begin(
-            seat, prompt_tokens, kw.get("static_in_prompt", True)
+            seat, prompt_tokens, options.static_in_prompt
         )
         close = self._close
 
@@ -164,11 +164,11 @@ class _Engine:
         return gen()
 
     async def generate_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature, **kw
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
     ):
         seat = instance
         pieces, ending, start = self._begin(
-            seat, prompt_tokens, kw.get("static_in_prompt", True)
+            seat, prompt_tokens, options.static_in_prompt
         )
         written = [1000 + n for n in range(len(pieces))]
         if ending == _EOG:
@@ -211,7 +211,7 @@ def _prepare(monkeypatch, engine, family="chatml"):
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
     )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m: 256)
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
     monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
     monkeypatch.setattr(
         inference.static_tokens_manager,
@@ -513,7 +513,7 @@ def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
     )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m: 256)
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
     monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
     monkeypatch.setattr(
         inference.static_tokens_manager,

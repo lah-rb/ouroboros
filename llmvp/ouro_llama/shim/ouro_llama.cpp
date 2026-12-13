@@ -38,7 +38,7 @@
 #ifndef OURO_TREE_COMMIT
 #  define OURO_TREE_COMMIT "unknown"
 #endif
-#define OURO_SHIM_VERSION "0.2.0"
+#define OURO_SHIM_VERSION "0.3.0"
 
 // ---- errors -------------------------------------------------------------------------------------------------------
 
@@ -134,7 +134,6 @@ void ouro_backend_init(void) {
         ggml_backend_load_all_from_path(dir.c_str());
     }
 }
-void ouro_backend_free(void) { llama_backend_free(); }
 
 static ouro_log_cb g_log_cb   = nullptr;
 static void *      g_log_user = nullptr;
@@ -286,6 +285,25 @@ static int set_model(P & p, const char * key, const Val & v) {
     return OURO_ERR_UNKNOWN_KEY;
 }
 
+// The flash_attn option of a context or a projector context, by name only: auto | on | off (llama.cpp's
+// flash_attn_type -1 / 0 / 1). A tree with the older bool field takes on / off ("auto" is unsupported there).
+template <typename P>
+static int set_flash(P & p, const Val & v) {
+    if (v.type != 's' || v.s == nullptr) return OURO_ERR_BAD_VALUE;
+    if constexpr (has_flash_attn_type<P>) {
+        if (eq(v.s, "auto")) { p.flash_attn_type = (decltype(p.flash_attn_type)) -1; return OURO_OK; }
+        if (eq(v.s, "off"))  { p.flash_attn_type = (decltype(p.flash_attn_type)) 0;  return OURO_OK; }
+        if (eq(v.s, "on"))   { p.flash_attn_type = (decltype(p.flash_attn_type)) 1;  return OURO_OK; }
+        return OURO_ERR_BAD_VALUE;
+    } else if constexpr (has_flash_attn<P>) {
+        if (eq(v.s, "off")) { p.flash_attn = false; return OURO_OK; }
+        if (eq(v.s, "on"))  { p.flash_attn = true;  return OURO_OK; }
+        return eq(v.s, "auto") ? OURO_ERR_UNSUPPORTED : OURO_ERR_BAD_VALUE;
+    } else {
+        return OURO_ERR_UNSUPPORTED;
+    }
+}
+
 template <typename P>
 static int set_context(P & p, const char * key, const Val & v) {
     F_INT("n_ctx", n_ctx) F_INT("n_batch", n_batch) F_INT("n_ubatch", n_ubatch) F_INT("n_seq_max", n_seq_max)
@@ -305,25 +323,7 @@ static int set_context(P & p, const char * key, const Val & v) {
         (!strcmp(key, "type_k") ? p.type_k : p.type_v) = (enum ggml_type) t;
         return OURO_OK;
     }
-    if (!strcmp(key, "flash_attn")) {
-        if (v.type != 's' && v.type != 'b') return OURO_ERR_BAD_VALUE;
-        const char * s = v.type == 'b' ? (v.b ? "on" : "off") : v.s;
-        // llama.cpp's own names for the resolved setting (its logs print these) are accepted too
-        if (eq(s, "enabled"))  s = "on";
-        if (eq(s, "disabled")) s = "off";
-        if constexpr (has_flash_attn_type<P>) {
-            if (eq(s, "auto")) { p.flash_attn_type = (decltype(p.flash_attn_type)) -1; return OURO_OK; }
-            if (eq(s, "off"))  { p.flash_attn_type = (decltype(p.flash_attn_type)) 0;  return OURO_OK; }
-            if (eq(s, "on"))   { p.flash_attn_type = (decltype(p.flash_attn_type)) 1;  return OURO_OK; }
-            return OURO_ERR_BAD_VALUE;
-        } else if constexpr (has_flash_attn<P>) {
-            if (eq(s, "off")) { p.flash_attn = false; return OURO_OK; }
-            if (eq(s, "on"))  { p.flash_attn = true;  return OURO_OK; }
-            return eq(s, "auto") ? OURO_ERR_UNSUPPORTED : OURO_ERR_BAD_VALUE;
-        } else {
-            return OURO_ERR_UNSUPPORTED;
-        }
-    }
+    if (!strcmp(key, "flash_attn")) return set_flash(p, v);
     struct named { const char * n; int v; };
     auto by_name = [&](const named * tab, int n, int * out) {
         for (int k = 0; k < n; k++) if (eq(v.s, tab[k].n)) { *out = tab[k].v; return true; }
@@ -366,7 +366,7 @@ static int set_context(P & p, const char * key, const Val & v) {
 
 #define MTMD_KEYS(X, P) \
     X("use_gpu", has_use_gpu<P>) X("device", has_device<P>) X("print_timings", has_print_timings<P>) \
-    X("n_threads", has_n_threads<P>) X("warmup", has_warmup<P>) X("flash_attn", has_flash_attn_type<P>) X("image_min_tokens", has_image_min_tokens<P>) \
+    X("n_threads", has_n_threads<P>) X("warmup", has_warmup<P>) X("flash_attn", has_flash_attn_type<P> || has_flash_attn<P>) X("image_min_tokens", has_image_min_tokens<P>) \
     X("image_max_tokens", has_image_max_tokens<P>) X("batch_max_tokens", has_batch_max_tokens<P>)
 
 template <typename P>
@@ -391,20 +391,7 @@ static int set_mtmd(P & p, const char * key, const Val & v) {
             return OURO_ERR_UNSUPPORTED;
         }
     }
-    if (!strcmp(key, "flash_attn")) {
-        if (v.type != 's' && v.type != 'b') return OURO_ERR_BAD_VALUE;
-        const char * s = v.type == 'b' ? (v.b ? "on" : "off") : v.s;
-        if (eq(s, "enabled"))  s = "on";
-        if (eq(s, "disabled")) s = "off";
-        if constexpr (has_flash_attn_type<P>) {
-            if (eq(s, "auto")) { p.flash_attn_type = (decltype(p.flash_attn_type)) -1; return OURO_OK; }
-            if (eq(s, "off"))  { p.flash_attn_type = (decltype(p.flash_attn_type)) 0;  return OURO_OK; }
-            if (eq(s, "on"))   { p.flash_attn_type = (decltype(p.flash_attn_type)) 1;  return OURO_OK; }
-            return OURO_ERR_BAD_VALUE;
-        } else {
-            return OURO_ERR_UNSUPPORTED;
-        }
-    }
+    if (!strcmp(key, "flash_attn")) return set_flash(p, v);
     return OURO_ERR_UNKNOWN_KEY;
 }
 
@@ -631,7 +618,6 @@ bool ouro_model_flag(const ouro_model * m, const char * key) {
 
 uint64_t ouro_model_size(const ouro_model * m)     { return m ? llama_model_size(m->m) : 0; }
 uint64_t ouro_model_n_params(const ouro_model * m) { return m ? llama_model_n_params(m->m) : 0; }
-float ouro_model_rope_freq_scale_train(const ouro_model * m) { return m ? llama_model_rope_freq_scale_train(m->m) : 0.0f; }
 int32_t ouro_model_desc(const ouro_model * m, char * buf, size_t size) { return m ? llama_model_desc(m->m, buf, size) : OURO_ERR_ARG; }
 int32_t ouro_model_meta_count(const ouro_model * m) { return m ? llama_model_meta_count(m->m) : 0; }
 int32_t ouro_model_meta_key(const ouro_model * m, int32_t i, char * buf, size_t size) {
@@ -639,9 +625,6 @@ int32_t ouro_model_meta_key(const ouro_model * m, int32_t i, char * buf, size_t 
 }
 int32_t ouro_model_meta_val(const ouro_model * m, int32_t i, char * buf, size_t size) {
     return m ? llama_model_meta_val_str_by_index(m->m, i, buf, size) : OURO_ERR_ARG;
-}
-int32_t ouro_model_meta_get(const ouro_model * m, const char * key, char * buf, size_t size) {
-    return m ? llama_model_meta_val_str(m->m, key, buf, size) : OURO_ERR_ARG;
 }
 const char * ouro_model_chat_template(const ouro_model * m, const char * name) {
     return m ? llama_model_chat_template(m->m, name) : nullptr;
@@ -686,8 +669,6 @@ ouro_token ouro_vocab_special(const ouro_model * m, const char * name) {
 
 bool ouro_token_is_eog(const ouro_model * m, ouro_token t)     { return m && llama_vocab_is_eog(m->vocab, t); }
 bool ouro_token_is_control(const ouro_model * m, ouro_token t) { return m && llama_vocab_is_control(m->vocab, t); }
-int32_t ouro_token_attr(const ouro_model * m, ouro_token t)    { return m ? (int32_t) llama_vocab_get_attr(m->vocab, t) : 0; }
-float ouro_token_score(const ouro_model * m, ouro_token t)     { return m ? llama_vocab_get_score(m->vocab, t) : 0.0f; }
 const char * ouro_token_text(const ouro_model * m, ouro_token t) { return m ? llama_vocab_get_text(m->vocab, t) : nullptr; }
 
 int32_t ouro_tokenize(const ouro_model * m, const char * text, int32_t text_len, ouro_token * out, int32_t n_max,
@@ -812,7 +793,6 @@ ouro_batch * ouro_batch_new(int32_t n_tokens_max, int32_t n_embd, int32_t n_seq_
 void ouro_batch_free(ouro_batch * b) { delete b; }
 void ouro_batch_reset(ouro_batch * b) { if (b) b->n = 0; }
 int32_t ouro_batch_n_tokens(const ouro_batch * b) { return b ? b->n : 0; }
-int32_t ouro_batch_capacity(const ouro_batch * b) { return b ? b->cap : 0; }
 
 static int32_t put_seqs(ouro_batch * b, int32_t i, const ouro_seq * seqs, int32_t n_seqs) {
     if (n_seqs < 1 || n_seqs > b->n_seq_max || seqs == nullptr) {
@@ -1350,7 +1330,6 @@ void ouro_sampler_apply(ouro_sampler * s, ouro_token_data_array * cur) {
 }
 void ouro_sampler_accept(ouro_sampler * s, ouro_token t) { if (s != nullptr) llama_sampler_accept(S(s), t); }
 void ouro_sampler_reset(ouro_sampler * s) { if (s != nullptr) llama_sampler_reset(S(s)); }
-ouro_sampler * ouro_sampler_clone(const ouro_sampler * s) { return s ? made(llama_sampler_clone(S(s)), "clone of a") : nullptr; }
 void ouro_sampler_free(ouro_sampler * s) { if (s != nullptr) llama_sampler_free(S(s)); }
 uint32_t ouro_sampler_get_seed(const ouro_sampler * s) { return s ? llama_sampler_get_seed(S(s)) : 0; }
 ouro_token ouro_sampler_sample(ouro_sampler * s, ouro_context * c, int32_t idx) {

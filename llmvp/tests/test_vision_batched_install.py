@@ -449,9 +449,11 @@ async def test_encoder_pool_ensure_is_idempotent(monkeypatch):
     assert calls["n"] == 3, "each member once, second ensure a no-op"
 
 
-def _vision_rig(monkeypatch, generate):
+def _vision_rig(monkeypatch, generate, pool=None):
     """_run_vision_batched over fakes: one seat, a no-op install, and
-    ``generate(**kw)`` standing in for the engine's generation."""
+    ``generate(**kw)`` standing in for the engine's generation. ``pool``: the
+    model's encoder pool the backend hands out (a one-copy double by
+    default)."""
     import contextlib
     from types import SimpleNamespace
 
@@ -487,17 +489,22 @@ def _vision_rig(monkeypatch, generate):
 
     seat = SimpleNamespace(n_tokens=0)
 
+    encoders = pool if pool is not None else _Pool()
+
     class _Backend:
         _engine = _Engine()
         _vision_batched_stats = None  # the batched path's counters, as declared
-        _vision_batched_encoder_pool = _Pool()
         _vision_installing: set = set()
         _primary_instance = SimpleNamespace(
-            _model=SimpleNamespace(n_embd_inp=lambda: 8), n_batch=512
+            _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
         )
 
         async def generate_async(self, **kw):
             return await generate(**kw)
+
+        async def vision_encoders(self):
+            await encoders.ensure(None)
+            return encoders
 
         async def release_instance(self, inst):
             calls.append(("release", inst is seat))

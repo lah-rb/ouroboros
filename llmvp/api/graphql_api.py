@@ -63,9 +63,7 @@ class HealthStatus:
     status: str
     pool_size: int
     available_instances: int
-    active_instances: int
     in_flight: int
-    jit_enabled: bool
     # Generation progress (for health polling by clients)
     generation_active: bool = False
     tokens_generated: int = 0
@@ -122,7 +120,6 @@ class HealthStatus:
     flow_builds: int = 0
     flow_hits: int = 0
     flow_evicts: int = 0
-    flow_fallbacks: int = 0
     runaway_captures: int = 0
     # In-process context-refresh telemetry: cumulative rebuilds + requests since the
     # last one. Drives/observes the periodic rot-clearing context rebuild.
@@ -152,7 +149,6 @@ class HealthStatus:
     # kv_pool_tokens is the SHARED cell allocation; model_max_context is the
     # trained per-stream ceiling no single prompt/session may exceed.
     model_max_context: Optional[int] = None
-    decode_mode: str = ""
     checked_out: int = 0
     engine_active_streams: Optional[int] = None
     # WHOSE generation these numbers describe. The tracker is a singleton with
@@ -220,7 +216,6 @@ class Capacity:
     # engine still reports free cells; dispatching into it is the bug this
     # flag exists to prevent.
     serving: bool = True
-    decode_mode: str = ""
 
     seats_total: int = 0
     seats_free: int = 0
@@ -397,7 +392,7 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
         counts = [len(tokenize_text(tok, t or "", add_bos=False)) for t in texts]
         n_vocab = 0
         try:
-            n_vocab = int(tok.n_vocab())
+            n_vocab = int(tok.n_vocab)
         except Exception:  # noqa: BLE001 — provenance is a nicety, not the answer
             n_vocab = 0
         return TokenCount(
@@ -455,7 +450,6 @@ def _capacity_from_snapshot(snap) -> "Capacity":
         seq=snap.seq,
         model=snap.model,
         serving=snap.serving,
-        decode_mode=snap.decode_mode,
         seats_total=snap.seats_total,
         seats_free=snap.seats_free,
         seats_checked_out=snap.seats_checked_out,
@@ -600,12 +594,9 @@ class CompletionResponse:
     prefill_ms: float = 0.0
     decode_ms: float = 0.0
     # Session turns only (None / defaults on stateless completions). The id to
-    # pass to rewindSessionTurn; whether the turn entered the session's context
-    # (always true: no turn is rolled out at commit since pool mode went,
-    # 2026-12-11; the agent still reads it); and why generation stopped
-    # ("length" = budget or context ceiling).
+    # pass to rewindSessionTurn, and why generation stopped ("length" = budget
+    # or context ceiling).
     session_turn_id: Optional[int] = None
-    turn_committed: bool = True
     end_reason: str = ""
     # The sampling temperature the backend ACTUALLY used, after the global
     # floor, the session-depth floor and any degenerate-retry recipe. LLMVP
@@ -788,7 +779,6 @@ class SessionInfoGQL:
     """Returned when a memoryful session is created."""
 
     session_id: str
-    instance_index: int
     ttl_seconds: int
 
 
@@ -1107,9 +1097,7 @@ class Query:
             status=status["status"],
             pool_size=status["pool_size"],
             available_instances=status["available_instances"],
-            active_instances=status.get("active_instances", status["pool_size"]),
             in_flight=status.get("in_flight", 0),
-            jit_enabled=False,  # no JIT scaling (pool mode went 2026-12-11)
             generation_active=tracker_status.get("generation_active", False),
             tokens_generated=tracker_status.get("tokens_generated", 0),
             elapsed_seconds=tracker_status.get("elapsed_seconds"),
@@ -1146,14 +1134,12 @@ class Query:
             flow_builds=status.get("flow_builds", 0),
             flow_hits=status.get("flow_hits", 0),
             flow_evicts=status.get("flow_evicts", 0),
-            flow_fallbacks=status.get("flow_fallbacks", 0),
             runaway_captures=status.get("runaway_captures", 0),
             context_refreshes=status.get("context_refreshes", 0),
             requests_since_refresh=status.get("requests_since_refresh", 0),
             refresh_deferred=status.get("refresh_deferred", 0),
             kv_pool_tokens=status.get("kv_pool_tokens"),
             model_max_context=status.get("model_max_context"),
-            decode_mode=status.get("decode_mode", ""),
             checked_out=status.get("checked_out", 0),
             engine_active_streams=(status.get("batched_engine") or {}).get(
                 "active_streams"
@@ -1648,7 +1634,6 @@ class Mutation:
         )
         return SessionInfoGQL(
             session_id=info.session_id,
-            instance_index=info.instance_index,
             ttl_seconds=info.ttl_seconds,
         )
 

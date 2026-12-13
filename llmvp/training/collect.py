@@ -22,7 +22,7 @@ import sys
 import httpx
 
 from core import config as _config
-from core.inference import requested_temperature
+from core.inference import requested_temperature, resolve_max_tokens
 from core.interaction_logger import CAPTURE_FILE, append_capture, capture_entry
 from training import prompts as _prompts
 
@@ -105,8 +105,9 @@ def collect() -> bool:
                             "variables": {
                                 "request": {
                                     "prompt": prompt.text,
-                                    "maxTokens": config.generation.max_tokens_default
-                                    or 1024,
+                                    "maxTokens": resolve_max_tokens(
+                                        None, gen_cfg=config.generation
+                                    ),
                                     "temperature": requested_temperature(
                                         None, config.generation
                                     ),

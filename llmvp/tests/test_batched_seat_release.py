@@ -34,6 +34,7 @@ from conftest import schema_config  # noqa: E402
 
 def _backend() -> LlamaCppBackend:
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
@@ -316,7 +317,6 @@ def test_health_reports_kv_pool_tokens_and_seat_accounting():
     class HealthyEngine(FakeEngine):
         def health(self):
             return {
-                "decode_mode": "batched",
                 "active_streams": 3,
                 "kv_pool_tokens": 65536,
             }
@@ -327,7 +327,6 @@ def test_health_reports_kv_pool_tokens_and_seat_accounting():
         info = be.get_health_status()
         assert info["kv_pool_tokens"] == 65536
         assert info["kv_pool_tokens"] == info["batched_engine"]["kv_pool_tokens"]
-        assert info["decode_mode"] == "batched"
         assert info["checked_out"] == 2
         assert info["batched_engine"]["active_streams"] == 3
 
@@ -589,7 +588,6 @@ def test_health_reports_seat_integrity_counters():
     class CountingEngine(FakeEngine):
         def health(self):
             return {
-                "decode_mode": "batched",
                 "active_streams": 1,
                 "clear_refusals": 645,
             }
@@ -611,7 +609,7 @@ def test_health_reports_a_parked_engine_as_an_error():
 
     class ParkedEngine(FakeEngine):
         def health(self):
-            return {"decode_mode": "batched", "engine_fatal": "rebuild failed"}
+            return {"engine_fatal": "rebuild failed"}
 
     async def scenario():
         _wire(be, ParkedEngine())

@@ -65,6 +65,7 @@ app:
   openai_shim: true
 graphql:
   max_tokens: 234496   # must not bind before generation.max_tokens_default
+cache_strategy: batched
 model:
   name: Laguna-S-2.1-APEX
   family: laguna
@@ -91,9 +92,7 @@ model:
   thinking_available: true
   thinking: "off"
   swa_full: true
-  kv_unified: true
   flow_kv_cache: false
-  resident_seq_cache: true
   context_refresh_drain_s: 300
 prompt:
   persona_file: ./knowledge/SOUL.md

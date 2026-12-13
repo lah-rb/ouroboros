@@ -57,9 +57,9 @@ def eval_head_with_images(
         raise HeadImageError("the head must be evaluated from position 0")
 
     encoder.ensure(llama._model)
-    n_embd_inp = int(llama._model.n_embd_inp())
+    n_embd_inp = int(llama._model.int("n_embd_inp"))
     n_batch = int(llama.n_batch)
-    n_ubatch = int(llama._ctx.n_ubatch())
+    n_ubatch = int(llama._ctx.int("n_ubatch"))
 
     out: List[int] = []
     run: List[int] = []

@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import FakeGenLlama, make_generate_backend
+from inference.generate_options import GenerateOptions
 
 
 @pytest.fixture
@@ -21,15 +22,14 @@ def eog(ouro_test_binding):
     ouro_test_binding.eog = lambda t: t == 0
 
 
-def _run(backend, inst, *, max_tokens, prompt=(5, 6), stop_texts=None):
+def _run(backend, inst, *, max_tokens, prompt=(5, 6)):
     return list(
         backend.generate_stream_sync(
             inst,
             list(prompt),
             max_tokens,
             0.7,
-            stop_texts=stop_texts,
-            static_in_prompt=False,
+            GenerateOptions(static_in_prompt=False),
         )
     )
 

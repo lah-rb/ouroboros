@@ -29,6 +29,7 @@ import pytest
 from conftest import RecordingCtx, schema_config
 from core.config import GenerationConfig
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from inference.generate_options import GenerateOptions
 from inference.batched_engine import (
     BatchedEngine,
     CacheProfile,
@@ -113,6 +114,7 @@ def _backend(
 
     clear_cache()
     config = SimpleNamespace(
+        cache_strategy="batched" if resident else "hybrid_batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
@@ -125,7 +127,6 @@ def _backend(
             effort_points=effort_points,
             thinking=thinking,
             thinking_available=True,
-            resident_seq_cache=resident,
         ),
         generation=_GENERATION,
     )
@@ -165,7 +166,11 @@ def _complete(b, seat, prompt, effort):
 
     async def run():
         return await b.generate_async(
-            seat, list(prompt), max_tokens=8, temperature=0.0, effort=effort
+            seat,
+            list(prompt),
+            max_tokens=8,
+            temperature=0.0,
+            options=GenerateOptions(effort=effort),
         )
 
     assert asyncio.run(run()) == ""

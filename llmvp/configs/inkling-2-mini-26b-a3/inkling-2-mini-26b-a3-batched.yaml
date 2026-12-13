@@ -5,8 +5,7 @@
 # one stream. 262,144 cells: 51.5 GB of KV at the measured 192 KiB/token
 # beside 20.7 GB of weights. The strategy (hybrid_batched, S4: the
 # restricted hybrid profile, see the base's step 4) is the base's since
-# 2026-12-11; this file changes the seat count. Until then it stated
-# cache_strategy batched + model.hybrid_batched itself.
+# 2026-12-11; this file changes the seat count.
 extends: inkling-2-mini-26b-a3
 
 model:

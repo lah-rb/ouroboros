@@ -567,6 +567,7 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     cfg.model.main_gpu = 1
     cfg.model.vision_n_ctx = 1000
     cfg.model.vision_pool_size = 2
+    cfg.model.vision_encoders = 2
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
     monkeypatch.setitem(
@@ -579,7 +580,7 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     by_dev = rm.footprint_by_device(cfg)
     # weights 500 + text KV 10*100 + vision KV 10*1000*2 on the PINNED card…
     assert by_dev[1] == 500 + 1_000 + 20_000
-    # …and the projector alone on device 0, one copy a private context.
+    # …and the projector copies alone on device 0.
     assert by_dev[0] == 2 * 840
     assert rm.estimate_footprint_bytes(cfg) == 500 + 1_000 + 20_000 + 2 * 840
 
@@ -1026,13 +1027,12 @@ def test_a_hot_secondary_that_has_served_no_vision_request_is_owed_too(
     assert ok, why
 
 
-# ── every vision copy that is built is priced (2026-12-12) ──────────────
+# ── every vision copy that is built is priced ───────────────────────────
 #
-# _build_vision_pool builds vision_pool_size private contexts, each with its own
-# MtmdEncoder (one projector upload each); batched vision builds an encoder pool
-# of vision_batched_encoders. The governor priced one projector whatever the
-# pool, the backend's preflight one per batched encoder and none per private
-# context: paddle-ocr-vl (pool 2) was priced 0.88 GB of projector and loads 1.76.
+# _build_vision_pool builds vision_pool_size private contexts (KV only); the
+# model's one encoder pool (vision_encoders projector copies) serves them and
+# batched vision alike. Priced once, by vision_cost, for the governor and the
+# backend's preflight.
 
 
 def _paddle(monkeypatch, *, pool=2, batched=False, encoders=1, split="none"):
@@ -1044,32 +1044,42 @@ def _paddle(monkeypatch, *, pool=2, batched=False, encoders=1, split="none"):
     cfg.model.vision_n_ctx = 40
     cfg.model.vision_pool_size = pool
     cfg.model.vision_batched = batched
-    cfg.model.vision_batched_encoders = encoders
+    cfg.model.vision_encoders = encoders
     return cfg
 
 
-def test_each_private_vision_context_is_priced_with_its_own_projector(monkeypatch):
-    cfg = _paddle(monkeypatch, pool=2)
-    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=2, contexts=2)
-    # weights 1000 + text KV 10*100, and two (projector 840 + context KV 10*40)
-    assert rm.footprint_by_device(cfg) == {0: 1000 + 1000 + 2 * (840 + 400)}
+def test_the_private_contexts_share_the_pools_projector_copies(monkeypatch):
+    """Two private contexts and one projector copy: the contexts cost KV, the
+    pool its copies (each private context loaded one of its own before)."""
+    cfg = _paddle(monkeypatch, pool=2, encoders=1)
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=1, contexts=2)
+    # weights 1000 + text KV 10*100, one projector 840, two contexts' KV 10*40
+    assert rm.footprint_by_device(cfg) == {0: 1000 + 1000 + 840 + 2 * 400}
+    assert rm.vision_cost(cfg, 10).total == 840 + 2 * 400
+    cfg.model.vision_encoders = 2
     assert rm.vision_cost(cfg, 10).total == 2 * (840 + 400)
 
 
-def test_batched_vision_prices_its_encoder_pool_beside_the_private_pool(
-    monkeypatch,
-):
-    """paddle-ocr-batched: 2 encoders for batched requests, and the private
-    pool of 2 a failed install (or a secondary's request) builds: 4 projector
-    copies, each an encoder with a compute buffer of its own."""
+def test_batched_vision_and_the_private_contexts_share_one_pool(monkeypatch):
+    """paddle-ocr-batched: 2 copies serve its batched requests and the private
+    contexts of the fallback (2 more were built for those before), each an
+    encoder with a compute buffer of its own."""
     cfg = _paddle(monkeypatch, pool=2, batched=True, encoders=2)
-    assert rm.vision_copies(cfg).lazy == 4
+    assert rm.vision_copies(cfg).lazy == 2
     assert rm.first_vision_by_device(cfg) == {
-        0: 4 * 840 + 2 * 400 + 4 * rm.UNMEASURED_ENCODER_BYTES
+        0: 2 * 840 + 2 * 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
     }
     assert rm.need_by_device(cfg) == {
-        0: 1000 + 1000 + 4 * 840 + 2 * 400 + 4 * rm.UNMEASURED_ENCODER_BYTES
+        0: 1000 + 1000 + 2 * 840 + 2 * 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
     }
+
+
+def test_a_tensor_split_model_without_batched_vision_builds_no_copy(monkeypatch):
+    """qwen3.8-27b-cuda-translate: no private context under tensor split and no
+    batched vision, so no path can use the pool and none is priced."""
+    cfg = _paddle(monkeypatch, pool=1, batched=False, encoders=1, split="tensor")
+    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=0, contexts=0)
+    assert rm.vision_cost(cfg, 10).total == 0
 
 
 def test_a_tensor_split_model_builds_no_private_vision_context(monkeypatch):

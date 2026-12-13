@@ -28,9 +28,9 @@ import pytest
 from core.config import Config, get_config, set_config
 from inference import llama_compat
 
-#: What batched decode needs on the model (core/config.py's validator):
-#: cache_strategy batched's flags.
-BATCHED_MODEL_FLAGS = {"resident_seq_cache": True, "swa_full": True, "kv_unified": True}
+#: What cache_strategy batched (the full profile) needs on the model
+#: (core/config.py's validator).
+BATCHED_MODEL = {"swa_full": True}
 
 
 def make_config(
@@ -40,11 +40,11 @@ def make_config(
 ) -> Config:
     """Minimal valid Config with targeted overrides per section.
 
-    Batched (the only decode mode since 2026-12-11), with the resident stack
-    batched needs (``model_extra`` overrides it)."""
-    stack = BATCHED_MODEL_FLAGS
+    cache_strategy batched (the full profile), with the swa_full it needs
+    (``model_extra`` overrides it)."""
     return Config.model_validate(
         {
+            "cache_strategy": "batched",
             "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
             "model": {
                 "name": "m",
@@ -54,7 +54,7 @@ def make_config(
                 "n_gpu_layers": 0,
                 "seed": -1,
                 "verbose": False,
-                **stack,
+                **BATCHED_MODEL,
                 **(model_extra or {}),
             },
             "prompt": {"persona_file": "./knowledge/SOUL.md"},
@@ -121,7 +121,7 @@ class FakeTok:
         "<|channel|>": [200005],
     }
 
-    def tokenize(self, b, add_bos=False, special=False):
+    def tokenize(self, b, add_special=False, parse_special=False):
         return self._IDS.get(b.decode("utf-8"), [1, 2, 3])
 
 
@@ -179,6 +179,18 @@ def make_instance(n_tokens: int = 8, n_ctx: int = 4096, can_shift: bool = True):
     return inst
 
 
+class PieceModel:
+    """ouro's Model as a generation loop reads it: every token detokenizes to
+    the same piece."""
+
+    def __init__(self, piece: bytes = b"x") -> None:
+        self.vocab = object()
+        self.piece = piece
+
+    def detokenize(self, tokens, special=False, remove_special=False) -> bytes:
+        return self.piece * len(list(tokens))
+
+
 class FakeGenLlama:
     """Private-context double (the path generate_stream_sync drives) whose
     ``generate`` mirrors the binding's order.
@@ -201,17 +213,15 @@ class FakeGenLlama:
         piece: bytes = b"x",
     ) -> None:
         import numpy as np
-        from types import SimpleNamespace
 
         self.script = list(script)
         self.n_tokens = n_tokens
         self._n_ctx = n_ctx
         self._seed = 1234
         self.input_ids = np.zeros(n_ctx, dtype=np.intc)
-        self._model = SimpleNamespace(vocab=object())
+        self._model = PieceModel(piece)
         self._ctx = RecordingCtx(can_shift=True)
         self._persona = "default"
-        self._piece = piece
         self.eval_calls: list[list[int]] = []
         self.generate_params = None
 
@@ -227,9 +237,6 @@ class FakeGenLlama:
         for t in self.script:
             yield t
             self.eval([t])  # only on resume — the binding's yield-then-eval
-
-    def detokenize(self, tokens, prev_tokens=None, special=False):
-        return self._piece * len(list(tokens))
 
     def reset(self) -> None:
         self.n_tokens = 0
@@ -279,7 +286,6 @@ class FakeCustomSampler:
         accept_func=None,
         reset_func=None,
         free_func=None,
-        clone_func=None,
         name="custom",
     ):
         if not callable(apply_func):
@@ -315,8 +321,8 @@ class FakeSamplingContext:
         pass
 
 
-class FakeCompatBatch:
-    """ouro's CompatBatch without the shim: what was added since the last
+class FakeBatch:
+    """ouro's Batch without the shim: what was added since the last
     reset, as (token, pos, seq_ids, logits) rows and the embedding call."""
 
     def __init__(self, n_tokens: int, embd: int, n_seq_max: int) -> None:
@@ -360,10 +366,10 @@ class FakeBundle:
 
 
 class NoModelLlama:
-    """``llama_class()`` under the test binding: a load fails as ouro's
-    does when it cannot load (the suite loads no model)."""
+    """``llama_class()`` and ouro's ``Model`` under the test binding: a load
+    fails as ouro's does when it cannot load (the suite loads no model)."""
 
-    def __init__(self, model_path: str = "", **kwargs) -> None:
+    def __init__(self, model_path: str = "", *args, **kwargs) -> None:
         from ouro_llama import OuroError
 
         raise OuroError(f"test binding: the llmvp suite loads no model ({model_path})")
@@ -379,19 +385,20 @@ class OuroTestBinding:
 
         self.bundle = FakeBundle()
         self.eog = None
-        self.batches: list[FakeCompatBatch] = []
+        self.batches: list[FakeBatch] = []
         self.module = SimpleNamespace(
             SamplingParams=ol_sampling.SamplingParams,
             CommonSamplerType=ol_sampling.CommonSamplerType,
             LogitBias=ol_sampling.LogitBias,
             SamplingContext=FakeSamplingContext,
             CustomSampler=FakeCustomSampler,
+            Model=NoModelLlama,
             load=lambda bundle=None: self.bundle,
             loaded=lambda: self.bundle,
         )
 
-    def make_batch(self, n_tokens: int, embd: int, n_seq_max: int) -> FakeCompatBatch:
-        batch = FakeCompatBatch(n_tokens, embd, n_seq_max)
+    def make_batch(self, n_tokens: int, embd: int, n_seq_max: int) -> FakeBatch:
+        batch = FakeBatch(n_tokens, embd, n_seq_max)
         self.batches.append(batch)
         return batch
 

@@ -163,8 +163,9 @@ ever taken upstream.
   refuses windowing on hybrid models, and `tests/test_hybrid_batched.py`
   fails if `seq_add` reaches one.
 - **A DFlash drafter's K-shift aborts the process.** The attachment forgets
-  the sequence instead. See `tests/test_speculative_dflash.py`, and the probe
-  `dev/kshift_split_probe.py` in Ouroboros's root (not under llmvp/).
+  the sequence instead. See `tests/test_speculative_dflash.py`; a probe
+  reproduced the abort under tensor and layer split on 2026-10-14
+  (`GGML_ASSERT(buffer)` at `ggml-backend.cpp:345`).
 - **The DFlash2 draft graph aborts when a batch's blocks differ in length.**
   This is `GGML_ASSERT(n_tokens % n_blocks == 0)` in `models/dflash2.cpp`.
   Every block is drafted at the longest length asked for (see

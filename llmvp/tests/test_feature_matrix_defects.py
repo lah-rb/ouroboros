@@ -117,11 +117,12 @@ class TestNoDeadLegacyStrategy:
 
 
 class TestInertFlowCacheWarns:
-    """Since the blob path was deleted the flow cache is seq-ops only, so
-    without resident it serves from the static base and counts a fallback
-    forever — a flag that reads as a feature and buys nothing."""
+    """The flow cache pins onto the flow band, which the restricted profile
+    does not allocate: there it serves from the static base and counts a
+    fallback forever — a flag that reads as a feature and buys nothing."""
 
     BASE = """
+cache_strategy: %s
 app: {host: 0.0.0.0, port: 8008, log_level: info, cors_origins: ['*'], backend_timeout: 180}
 model:
   name: t
@@ -133,11 +134,7 @@ model:
   verbose: false
   thinking: false
   flow_kv_cache: %s
-  resident_seq_cache: %s
-  # The restricted profile: the one shape that loads with resident off since
-  # pool mode went (2026-12-11).
-  hybrid_batched: true
-  kv_unified: true
+  swa_full: true
 prompt: {}
 generation: {max_tokens_default: 512, temperature_default: 1.0}
 knowledge: {tokens_bin: ./data/t.tokens.bin, token_limit: 1024}
@@ -150,7 +147,8 @@ logging: {enabled: true, directory: ./logs}
 
         from core.config import Config
 
-        body = self.BASE % (str(flow).lower(), str(resident).lower())
+        strategy = "batched" if resident else "hybrid_batched"
+        body = self.BASE % (strategy, str(flow).lower())
         return Config(**yaml.safe_load(body))
 
     def test_flow_on_without_resident_warns(self, tmp_path, caplog):
@@ -193,27 +191,18 @@ def test_no_served_config_requests_an_inert_flow_cache(path):
     """The fleet-wide form of the validation above. qwen3.6-35b-a3 carried
     flow_kv_cache: true with resident off until 2026-07-30.
 
-    READS THE EFFECTIVE CONFIG, NOT THE SPELLING (2026-08-03). This used to
-    read `model.resident_seq_cache` straight out of the raw YAML, which made
-    it blind to `cache_strategy:` — the canned S1/S2/S3 key whose whole point
-    is that a config STOPS restating the flags it implies. The first config to
-    adopt the canned form (gemma-4-31b -> `cache_strategy: resident`) failed
-    this test while being correct. The invariant is about what gets SERVED,
-    so resolve the strategy first."""
-    import yaml
+    READS THE EFFECTIVE CONFIG, NOT ONE FILE: the strategy and the flag may
+    each come from a base the config extends. The invariant is about what
+    gets SERVED: a flow band exists only in the full profile."""
+    from core.config import _load_raw_with_inheritance
 
-    from core.config import CACHE_STRATEGIES
-
-    raw = yaml.safe_load(path.read_text()) or {}
-    m = dict(raw.get("model") or {})
-    strategy = raw.get("cache_strategy")
-    if strategy in CACHE_STRATEGIES:
-        m = {**CACHE_STRATEGIES[strategy].get("model", {}), **m}
-
-    if m.get("flow_kv_cache"):
-        assert m.get("resident_seq_cache"), (
-            f"{path.name}: flow_kv_cache is on without resident_seq_cache — "
-            "it will serve from the static base and count a fallback per request"
+    raw, _base, _over = _load_raw_with_inheritance(path)
+    if (raw.get("model") or {}).get("flow_kv_cache"):
+        assert raw.get("cache_strategy") == "batched", (
+            f"{path.name}: flow_kv_cache is on under cache_strategy "
+            f"{raw.get('cache_strategy')} — the restricted profile has no flow "
+            "band: it will serve from the static base and count a fallback per "
+            "request"
         )
 
 

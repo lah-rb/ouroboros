@@ -130,13 +130,11 @@ class ModelConfig(_StrictSection):
     # gpt-oss-120b: without it the static prefix (~1809 tok) far exceeds the SWA
     # window, so a forked head is inconsistent at the window boundary and the
     # next decode fails with `llama_decode code -3`. Costs extra SWA-layer KV
-    # memory (pair with kv_unified). Off by default (dense models don't need
-    # it; cache_strategy windowed_batched runs an SWA model without it).
+    # memory (every context is unified, one cell pool for all sequences, which
+    # bounds the cost). Off by default (dense models don't need it;
+    # cache_strategy windowed_batched runs an SWA model without it).
     swa_full: bool = False
-    # Single unified KV cache cell allocation (vs per-sequence) — pairs with
-    # swa_full to bound the memory cost on unified-memory (Metal) hardware.
-    kv_unified: bool = False
-    # How attention reads a unified cache when several sequences write in one
+    # How attention reads the unified cache when several sequences write in one
     # pass (llama.cpp's "kv_rows"). None = llama.cpp's default: ONE ATTENTION
     # SLICE A SEQUENCE, each over that sequence's own cells. False = one
     # attention over the whole cache with a dense mask, every row of the pass
@@ -152,7 +150,7 @@ class ModelConfig(_StrictSection):
     # (2026-12-03): 15 writers plain 56.0 -> 65.6 tok/s, drafting three a
     # stream 54.7 -> 93.5. With it off a row scans every seat's cells, so
     # measure on your own load; and measure speculative_scheme again, because
-    # where a draft pays moves with it. Only read under kv_unified.
+    # where a draft pays moves with it.
     kv_rows: Optional[bool] = None
     # GGUF metadata the model is loaded with, over the file's own (llama.cpp's
     # kv_overrides): each key to a bool, int, float or string. For a file whose
@@ -422,54 +420,11 @@ class ModelConfig(_StrictSection):
     # that prefix's KV pinned on a reserved sequence of the resident cache on
     # first use (seq ops: memory_seq_cp), and later visits fork it, so only the
     # dynamic tail is prefilled — the per-flow generalization of the global
-    # static buffer. Needs resident_seq_cache (warned at load otherwise); not
-    # allocated under hybrid_batched. LRU-bounded.
+    # static buffer. Needs cache_strategy batched (the resident cache; warned at
+    # load otherwise): the restricted profile allocates no flow band. LRU-bounded.
     flow_kv_cache: bool = False
     # Flows pinned at once (the band's seqs); 0 is refused at load.
     flow_kv_cache_max: int = Field(default=8, ge=1)
-    # Resident in-context sequence cache (OPT-IN, default off). The static
-    # prefix lives on its own seq_id (SEQ_STATIC), and each request/session
-    # forks it (llama_memory_seq_cp) onto a working seq — KV stays live in the
-    # context, never serialized — and a memoryful session appends to its
-    # resident seq instead of re-prefilling its whole history each turn.
-    # Mirrors llama-server's slot pattern, on ouro_llama's seq ops (n_seq_max,
-    # memory_seq_cp/rm). REQUIRES memory_can_shift() (set by swa_full on SWA
-    # models like gpt-oss; true on can-shift hybrids like Qwen3-Next; FALSE on
-    # pure-recurrent state) — the warm-up gate forces this off when can_shift
-    # is false, and sessions then full-replay each turn. Validated
-    # bit-identical against full replay in dev/cache_strategy_stress.py.
-    resident_seq_cache: bool = False
-    # HYBRID BATCHED (dev/caching/HYBRID.md §4, 2026-10-11; OPT-IN). Lets a hybrid /
-    # recurrent model (qwen3-next DeltaNet, the qwen3.5/3.8 GDN line) run
-    # batched decode in a RESTRICTED memory profile: the stateless subset
-    # only -- seats fork / append / clear, N streams per step, per-seat state
-    # moves. Probed on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): those
-    # ops hold on both families, while a partial seq_cp and a front seq_rm are
-    # ACCEPTED and corrupt the recurrent state silently, and seq_add aborts the
-    # process on GDN. So under this flag the engine refuses windowing, head
-    # splices and partial flow pins; sessions run FULL REPLAY (the resident
-    # cache is forced off: its purge / strip / window are tail and middle
-    # surgery); the snapshot, flow and reasoning bands are not allocated (each
-    # reserved seq costs a whole recurrent state, 50-80 MB).
-    # Requires kv_unified; not resident_seq_cache/swa_full.
-    # Since 2026-12-01 the same profile also serves a sliding-window model run on
-    # WINDOWED caches (cache_strategy: windowed_batched, swa_full false): its whole-
-    # seq ops are exact on a window, and the pressure rewind checks the window.
-    #
-    # A DFlash drafter (speculative_type) is ALLOWED since 2026-11-29. Its
-    # rejected rows are cut with a tail seq_rm, which recurrent state refused;
-    # llama.cpp now keeps a ring of recurrent-state snapshots a sequence
-    # (context param n_rs_seq, the qwen35 architectures) and accepts a cut of
-    # the last decode's rows inside it. The backend asks for a ring of
-    # speculative_n_max + 1; the engine drafts only when the context granted
-    # it, and checks every cut. Probed on Qwen3.8-27B on Metal: exact
-    # (dev/rs_rollback_probe.py). A ring costs one recurrent state a snapshot
-    # a sequence (157 MB a seat at ring 4 on that model).
-    # A windowed model WITHOUT recurrent state needs no ring (2026-12-09): a
-    # rejected row is a plain attention cell, and every cut is checked against
-    # the window the cache still holds (seq_pos_min <= pos - window + 1;
-    # dev/llama_bindings/window_draft_cut_probe.py).
-    hybrid_batched: bool = False
     # Semi-permanent session snapshots (the curator's ingest-once tier). A session
     # may pin its current KV under a key (sessionSnapshot mutation); later sessions
     # fork from it (SessionConfig.from_snapshot) paying ~zero prefill, until an
@@ -606,15 +561,20 @@ class ModelConfig(_StrictSection):
     # in run_vision_completion). Seats are the hard bound; this keeps
     # vision from starving text lanes of seats.
     vision_batched_max_streams: int = Field(default=3, ge=1)
-    # Parallel mtmd ENCODER contexts for the batched path (an encode is a
-    # ViT+projector forward; one context runs one at a time). 1 keeps the
-    # single process-wide encoder. Each additional context uploads a full
-    # projector copy (~1 GB for paddle's mmproj) on the projector device —
-    # VRAM buys encoder concurrency and nothing else; the preflight counts
-    # it. Raise this when encode is the measured serial stage (paddle
-    # crops: constant 57-73 ms each, ~38% of a request — the reason the
-    # first batched-serving cell was throughput-flat, 2026-08-29).
-    vision_batched_encoders: int = Field(default=1, ge=1)
+    # The projector copies (mtmd ENCODER contexts) this model's vision paths
+    # share: ONE pool per loaded model (backend ``vision_encoders``), built at
+    # the first vision request. A private vision context and a batched vision
+    # stream each lease one copy for a request's tokenize + encode + image
+    # install, so one copy serves one request at a time (an encode is a
+    # ViT+projector forward writing the copy's own scratch). Each copy
+    # uploads the whole projector (~0.9 GB for paddle's mmproj) on the
+    # projector device; the memory governor and the preflight count them.
+    # Fewer copies than private contexts (vision_pool_size) plus batched
+    # streams queue their encodes on the pool; as many as the private
+    # contexts never queue a private request. Head images (knowledge.images)
+    # use a projector of their own: their image budget is
+    # knowledge.image_max_tokens, fixed when a copy is loaded.
+    vision_encoders: int = Field(default=1, ge=1)
     # Offload the mtmd projector to the GPU. TRUE IS NOT "the model's GPU":
     # the projector does not follow main_gpu. Unless vision_projector_device
     # names a device, mtmd allocates on its DEFAULT device — device 0, the
@@ -779,8 +739,10 @@ class PromptConfig(_StrictSection):
 class GenerationConfig(_StrictSection):
     """Configuration for text generation parameters."""
 
-    max_tokens_default: Optional[int] = None
-    temperature_default: Optional[float] = None
+    # The completion budget of a request that names none (resolve_max_tokens).
+    max_tokens_default: int = Field(256, ge=1)
+    # The sampling temperature of a request that names none; 0.0 is greedy.
+    temperature_default: float = Field(0.7, ge=0)
     # Sampling settings. Each passes to the sampler (ouro_llama's
     # SamplingParams) under its own name, and the default here is the one
     # served. A zero is a setting: top_k 0 is no top-k limit, min_p 0.0 off.
@@ -801,7 +763,8 @@ class GenerationConfig(_StrictSection):
     # to paragraph-scale repetition — the live qwen3 deliberation orbits
     # cycle at ~800 tokens (dev/qwen3_loop_research.md). Set ~2048 on
     # GDN-hybrid configs so presence/repeat penalties actually see the
-    # cycle. None => library default (64).
+    # cycle. None => library default (64). The degeneration retry widens
+    # it to its own window (degen_retry_penalty_last_n).
     penalty_last_n: Optional[int] = None
 
     # DRY sampler (Don't Repeat Yourself) — the purpose-built long-period
@@ -832,20 +795,26 @@ class GenerationConfig(_StrictSection):
     # enabled the turn is re-driven ONCE at the recovery recipe below
     # before the error surfaces. The recipe is Qwen's own recommendation
     # for the endless-repetition failure (temp 1.0 + presence 1.5 — see
-    # dev/qwen3_loop_research.md). Off by default.
+    # dev/qwen3_loop_research.md), with the penalties' lookback window
+    # widened so presence sees a paragraph-scale cycle. Off by default.
     degen_retry_enabled: bool = False
-    degen_retry_temperature: Optional[float] = None  # default 1.0
-    degen_retry_presence_penalty: Optional[float] = None  # default 1.5
+    degen_retry_temperature: float = Field(1.0, gt=0)
+    degen_retry_presence_penalty: float = Field(1.5, gt=0)
+    degen_retry_penalty_last_n: int = Field(2048, ge=1)
 
     # Degenerate-repetition guard (see llmvp/inference/repetition.py). Aborts a
     # turn that collapses into token-level repetition (e.g. the Gemma-4 defect)
     # instead of letting it fill max_tokens (~1h hang). On by default for every
     # model; set ``repetition_guard_enabled: false`` per-config to disable. Not a
     # llama.cpp sampler param — sampler defaults are untouched.
+    # A single token repeated repetition_max_run times in a row, or an exact
+    # 2..repetition_max_cycle_period token block repeated
+    # repetition_min_cycle_reps times back to back, is never legitimate
+    # prose or code, and caps a degenerate turn at tens of tokens.
     repetition_guard_enabled: bool = True
-    repetition_max_run: Optional[int] = None  # default 48 (see repetition.py)
-    repetition_max_cycle_period: Optional[int] = None  # default 8
-    repetition_min_cycle_reps: Optional[int] = None  # default 12
+    repetition_max_run: int = Field(48, ge=1)
+    repetition_max_cycle_period: int = Field(8, ge=1)
+    repetition_min_cycle_reps: int = Field(12, ge=1)
 
     # Long-cycle guard (see llmvp/inference/runaway_capture.py). The
     # repetition guard's horizon is 8-token cycles; live failure
@@ -862,12 +831,12 @@ class GenerationConfig(_StrictSection):
     # attractors (live-observed: degenerate generations at turn 5-6 on a
     # model NOT otherwise predisposed; sparse MoEs hit it earliest) — low
     # requested temperatures compound across accumulated KV. When set,
-    # session turns at depth >= session_temp_floor_after_turn (default 2,
-    # i.e. the third turn onward) are sampled at no less than the floor.
+    # session turns at depth >= session_temp_floor_after_turn (2: the third
+    # turn onward) are sampled at no less than the floor.
     # Completions and shallow turns honor the requested temperature
     # untouched. None => disabled.
     session_temp_floor: Optional[float] = None
-    session_temp_floor_after_turn: Optional[int] = None  # default 2
+    session_temp_floor_after_turn: int = Field(2, ge=0)
 
     # Global temperature floor — a per-model refusal to sample below
     # this value for ANY request (completions and all session turns).
@@ -1059,7 +1028,7 @@ def resolve_working_seats(resources) -> int:
 # error. A key that was left with one legal value (decode_mode,
 # session_full_replay, llama_backend) is a removed key: stating even that
 # value is refused, with "remove the line". One mechanism: the tables below,
-# removed_refusals(), Config._refuse_removed and REMOVED_CACHE_STRATEGIES.
+# removed_refusals() and Config._refuse_removed.
 # They go, as one block, once the 3060 box and the Mac run this code (the
 # owner's criterion).
 #: removal -> (what went, the day, whose equivalent the tables name)
@@ -1107,11 +1076,11 @@ REMOVED_VALUES: Dict[tuple, tuple] = {
         "the fork's)",
     ),
 }
-
-
-def _strategy_names() -> str:
-    """The cache strategies a config can name, for the refusal messages."""
-    return " | ".join(CACHE_STRATEGIES)
+#: The pool cache strategies: name -> its batched equivalent.
+REMOVED_CACHE_STRATEGIES: Dict[str, str] = {
+    "replay": "hybrid_batched (full replay; windowed_batched on windowed caches)",
+    "resident": "batched",
+}
 
 
 def removed_key_message(
@@ -1143,6 +1112,14 @@ def removed_refusals(data: Any) -> List[str]:
     if not isinstance(data, dict):
         return []
     lines: List[str] = []
+    strategy = data.get("cache_strategy")
+    if isinstance(strategy, str) and strategy in REMOVED_CACHE_STRATEGIES:
+        lines.append(
+            removed_key_message(
+                f"cache_strategy {strategy!r}",
+                f"cache_strategy {REMOVED_CACHE_STRATEGIES[strategy]}",
+            )
+        )
     for section, key, value in REMOVED_VALUES:
         block = data.get(section)
         if isinstance(block, dict) and block.get(key) == value:
@@ -1168,9 +1145,60 @@ def removed_refusals(data: Any) -> List[str]:
     return lines
 
 
+#: The memory profiles the batched engine can run a model's one context in
+#: (Config.cache_strategy).
+CacheStrategy = Literal["batched", "hybrid_batched", "windowed_batched"]
+
+
 class Config(_StrictSection):
     """Root configuration object containing all settings."""
 
+    # The cache strategy: the memory profile the batched engine runs this
+    # model's ONE context in (dev/caching/FEATURE_MATRIX.md). Required: no
+    # profile is implied. The context is always unified (one cell pool the
+    # sequences share, inference/load_options.py), so a band or a fork costs
+    # ids, not window.
+    #   batched           the full profile, for attention models. The static
+    #                     head lives on its own sequence and is forked
+    #                     (memory_seq_cp) onto each seat; a session appends to
+    #                     its seat instead of re-prefilling (the resident cache:
+    #                     KV stays live in the context, never serialized);
+    #                     windowing, head splices and the flow, snapshot and
+    #                     reasoning bands. Needs model.swa_full: true (refused at
+    #                     load otherwise; free on a model without sliding-window
+    #                     layers) and a model whose memory_can_shift() is true,
+    #                     or an M-RoPE attention cache (the boot is refused
+    #                     otherwise, naming the strategies that can serve it).
+    #   hybrid_batched    the RESTRICTED profile, for a hybrid / recurrent model
+    #                     (qwen3-next DeltaNet, the qwen3.5/3.8 GDN line;
+    #                     dev/caching/HYBRID.md §4): seats fork / append / clear
+    #                     whole sequences only, N streams a step. Probed on CPU,
+    #                     CUDA and Metal (dev/hybrid_seq_ops_probe.py): those ops
+    #                     hold, while a partial seq_cp and a front seq_rm are
+    #                     ACCEPTED and corrupt the recurrent state silently, and
+    #                     seq_add aborts the process on GDN. So the engine refuses
+    #                     windowing, head splices and partial flow pins; sessions
+    #                     run FULL REPLAY (no resident cache); no snapshot, flow
+    #                     or reasoning band is allocated (each reserved sequence
+    #                     costs a whole recurrent state, 50-80 MB).
+    #   windowed_batched  the same restricted profile for a sliding-window model
+    #                     on WINDOWED caches (swa_full: false, operator
+    #                     2026-12-01): its whole-sequence ops are exact on a
+    #                     window, the pressure rewind checks the window, and the
+    #                     seq map adds reserve ids for the pinned heads'
+    #                     out-of-window cells.
+    # A DFlash drafter (model.speculative_type) works in the restricted profile.
+    # Rejected draft rows are cut with a tail seq_rm: recurrent state accepts it
+    # only for the last decode's rows inside a ring of state snapshots a
+    # sequence (llama.cpp n_rs_seq, the qwen35 architectures), so the context is
+    # asked for speculative_n_max + 1 and the engine drafts only when it was
+    # granted (dev/rs_rollback_probe.py; 157 MB a seat at ring 4 on
+    # Qwen3.8-27B). A windowed model without recurrent state needs no ring: each
+    # cut is checked against the window the cache still holds (seq_pos_min <=
+    # pos - window + 1; dev/llama_bindings/window_draft_cut_probe.py).
+    # This names the profile asked for; health reports the effective session
+    # strategy (sessionStrategy / sessionCanShift).
+    cache_strategy: CacheStrategy
     # The server sections default to the settings every machine shares; a
     # config states only where it differs.
     app: AppConfig = Field(default_factory=AppConfig)
@@ -1209,6 +1237,14 @@ class Config(_StrictSection):
             raise ValueError("\n".join(lines))
         return data
 
+    @property
+    def restricted_profile(self) -> bool:
+        """Whether cache_strategy names the restricted memory profile
+        (hybrid_batched, windowed_batched: whole-sequence ops, sessions
+        full-replay, no band but the persona heads) rather than the full one
+        (batched)."""
+        return self.cache_strategy != "batched"
+
     @model_validator(mode="after")
     def _validate_head_images(self) -> "Config":
         """knowledge.images evaluates images into the pinned head: it needs a
@@ -1227,35 +1263,20 @@ class Config(_StrictSection):
         """Batched decode preconditions, and the model fields that depend on
         one another (fail at load, not mid-run).
 
-        The batched engine keeps every stream's KV resident in ONE context
-        and forks persona heads via memory_seq_cp — that machinery is only
-        sound with the resident cache active, and on SWA models only with
-        swa_full + kv_unified (the same invariants resident_seq_cache
-        already documents). Hybrid/recurrent rejection happens at backend
-        init (architecture is unknowable from config).
-
-        No strategy is implied: a config that names no cache strategy (nor
-        states its flags) is refused, the strategies listed.
+        The full profile (cache_strategy batched) keeps every stream's KV
+        resident in ONE context and forks persona heads via memory_seq_cp:
+        sound on SWA models only with full-size SWA caches (swa_full). The
+        restricted profile needs neither (its sessions full-replay, and
+        swa_full means nothing to recurrent state or a windowed cache). A
+        model the strategy cannot serve is refused at backend init (the
+        architecture is unknowable from config).
         """
-        # A hybrid in the restricted profile needs ONE context whose
-        # sequences share cells (kv_unified) — not the resident stack: its
-        # sessions full-replay, and swa_full means nothing to recurrent state.
-        required = (
-            ("kv_unified",)
-            if self.model.hybrid_batched
-            else ("resident_seq_cache", "swa_full", "kv_unified")
-        )
-        missing = [flag for flag in required if not getattr(self.model, flag)]
-        if missing:
+        if not self.restricted_profile and not self.model.swa_full:
             raise ValueError(
-                "batched decode requires model."
-                + " + model.".join(missing)
-                + (
-                    " (hybrid batched: one context, shared cells)"
-                    if self.model.hybrid_batched
-                    else " (resident single-context seq machinery)"
-                )
-                + f" — name a cache_strategy: {_strategy_names()} "
+                "cache_strategy batched requires model.swa_full: true (the "
+                "resident seq machinery forks pinned heads; free on a model "
+                "without sliding-window layers). A sliding-window model on "
+                "windowed caches names cache_strategy windowed_batched "
                 "(dev/caching/FEATURE_MATRIX.md §1)"
             )
         if self.model.n_ubatch > self.model.n_batch:
@@ -1316,21 +1337,17 @@ class Config(_StrictSection):
                         "both say where drafting stops: keep the scheme (its length "
                         "is the limit)"
                     )
-        # An INERT flow cache. Since the M8 save_state-blob path was deleted
-        # (2026-07-30) the flow cache is a seq-ops mechanism only, so without
-        # the resident cache there is nothing to pin onto: the request takes
-        # the retired branch, increments flow_fallbacks forever, and serves
-        # from the static base. The flag reads as a feature and buys nothing.
-        # Warned, not raised — resident is a REQUEST that the can_shift gate
-        # may deny at load, so a config can be honestly written this way and
-        # only discover the denial on the box.
-        if self.model.flow_kv_cache and not self.model.resident_seq_cache:
+        # An INERT flow cache. The flow cache pins onto the flow band, which
+        # the restricted profile does not allocate: every request serves from
+        # the static base and counts a flow fallback. The flag reads as a
+        # feature and buys nothing. Warned, not raised.
+        if self.model.flow_kv_cache and self.restricted_profile:
             logging.getLogger(__name__).warning(
-                "model.flow_kv_cache is ON but model.resident_seq_cache is OFF "
-                "— the flow cache is seq-ops only since the blob path was "
-                "retired, so it will serve from the static base and count a "
-                "fallback on every request. Enable resident_seq_cache, or turn "
-                "flow_kv_cache off."
+                "model.flow_kv_cache is ON but cache_strategy %s allocates no "
+                "flow band — every request will serve from the static base and "
+                "count a fallback. Turn flow_kv_cache off (the full profile, "
+                "cache_strategy batched, is the one that pins flows).",
+                self.cache_strategy,
             )
         return self
 
@@ -1517,9 +1534,7 @@ SEARCH_DIRS = ("", "boss", "experiments")
 # question and what the run answered. Stripped before validation because Config
 # is extra="forbid" (every section is, since 2026-12-04: _StrictSection) —
 # which is the right default, and the reason this list is explicit rather than
-# a loosened model. `cache_strategy` is not here: the loader EXPANDS it
-# (expand_cache_strategy) and pops it, so a raw dict that skipped the loader
-# and still carries it is refused rather than served without its flags.
+# a loosened model.
 #
 # `tier` is the standing record from TIER_RUBRIC v1.0 — the star, and the
 # OBSERVED half a stripped artifact can never carry (speed, degeneration,
@@ -1901,11 +1916,9 @@ def _flat_values(raw: dict, model_cls: type = None, path: str = "") -> dict:
 
 
 def explain_config(name: str, root: Optional[Path] = None) -> str:
-    """Human-readable: the chain, then every effective key with the file that set it -- and the keys the
-    cache_strategy shorthand fills in, marked as such. The answer to "what is this config".
+    """Human-readable: the chain, then every effective key with the file that set it. The answer to
+    "what is this config".
     """
-    import copy as _copy
-
     path = resolve_config_path(name, root)
     if path is None:
         raise KeyError(f"unknown model config {name!r}")
@@ -1916,13 +1929,7 @@ def explain_config(name: str, root: Optional[Path] = None) -> str:
         _provenance(
             prov, {k: v for k, v in raw.items() if k != "extends"}, Config, p.stem
         )
-    merged = _merge_chain(chain)
-    expanded = _copy.deepcopy(merged)
-    applied = expand_cache_strategy(expanded)
-    values = _flat_values(expanded, Config)
-    for k in values:
-        if k not in prov:
-            prov[k] = f"cache_strategy: {merged.get('cache_strategy')}"
+    values = _flat_values(_merge_chain(chain), Config)
     lines = [
         f"{path.stem}  ({path.relative_to(base_dir) if path.is_relative_to(base_dir) else path})"
     ]
@@ -1931,8 +1938,6 @@ def explain_config(name: str, root: Optional[Path] = None) -> str:
         + " -> ".join(p.stem for p, _ in chain)
         + f"  ({len(chain)} file{'s' if len(chain) > 1 else ''})"
     )
-    if applied:
-        lines.append("cache_strategy fills: " + ", ".join(applied))
     width = max((len(k) for k in values), default=0)
     for k in values:
         v = values[k]
@@ -1948,8 +1953,8 @@ def explain_config(name: str, root: Optional[Path] = None) -> str:
 def export_config(
     name: str, root: Optional[Path] = None, *, full: bool = False
 ) -> dict:
-    """The COMPILED config: the chain merged, this machine's model-path redirect applied and the
-    cache_strategy shorthand expanded -- what the loader hands to validation, as one standalone mapping
+    """The COMPILED config: the chain merged and this machine's model-path redirect applied -- what the
+    loader hands to validation, as one standalone mapping
     (`extends:` gone, no comments). `full` returns the VALIDATED config instead, every default filled in
     and the documentation-only keys dropped."""
     path = resolve_config_path(name, root)
@@ -1962,116 +1967,6 @@ def export_config(
     if full:
         return _build_config(raw).model_dump(mode="json")
     return raw
-
-
-# --------------------------------------------------------------------
-# cache_strategy — one key for the deployable shapes (S3 batched; S4 hybrid_batched, 2026-10-11;
-# S4w windowed_batched, 2026-12-01. S1/S2, the pool shapes, went with pool mode on 2026-12-11)
-# --------------------------------------------------------------------
-#
-# WHY (2026-07-30, from dev/caching/FEATURE_MATRIX.md): there are only THREE
-# deployable strategies, but standing one up meant getting four interacting
-# flags right across two sections, and every way of getting it wrong is SILENT.
-# The audit that produced the matrix found, in a 20-config fleet: a flow cache
-# enabled with nothing to pin onto, a reasoning head-swap declared on a model
-# that architecturally cannot host it, and a stock band quietly dividing a
-# per-seq window by twelve. Naming the shape once removes the class.
-#
-# WHAT IT DELIBERATELY DOES NOT SET: `swa_full`. That is ARCHITECTURE-
-# determined, not strategy-determined, and conflating the two would be a
-# regression rather than a convenience — glm (MLA) and hy3 (dense, 81 layers)
-# both run resident with swa_full FALSE and are correct, while gemma and
-# gpt-oss (SWA/iSWA) genuinely require it TRUE or their pinned prefixes corrupt
-# at the window boundary. There is no strategy-level answer; state it per model
-# and let the can_shift gate arbitrate at load.
-#
-# It is a REQUEST, like `resident_seq_cache` is: `memory_can_shift()` can still
-# refuse at load and drop the model to replay. Read the EFFECTIVE strategy from
-# health (`sessionStrategy` / `sessionCanShift`), never from this key.
-
-CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
-    # S3 — the attention-model shape (sampling overrides and cold snapshots
-    # work since 2026-12-11; a cold snapshot replays with the session's first
-    # turn).
-    "batched": {
-        "model": {
-            "resident_seq_cache": True,
-            "kv_unified": True,
-        },
-    },
-    # S4 — concurrency for HYBRID / recurrent models (dev/caching/HYBRID.md,
-    # 2026-10-11): the batched engine's restricted memory profile; sessions
-    # full-replay, since the resident cache's purge / strip / window are
-    # surgery recurrent state refuses or silently corrupts.
-    "hybrid_batched": {
-        "model": {
-            "resident_seq_cache": False,
-            "kv_unified": True,
-            "hybrid_batched": True,
-        },
-    },
-    # S4 on WINDOWED sliding-window caches (operator, 2026-12-01): the same
-    # restricted profile for an SWA model that cannot afford full-size SWA caches
-    # (gemma-4-12b on a 12 GB card: ~33 GB at 49k with swa_full). Whole-seq ops
-    # only; the pressure rewind checks the window (batched_engine._rewind_seq).
-    # The config states swa_full: false itself (architecture, never a strategy's).
-    "windowed_batched": {
-        "model": {
-            "resident_seq_cache": False,
-            "kv_unified": True,
-            "hybrid_batched": True,
-        },
-    },
-}
-
-# The pool strategies, refused by name until the removal block goes (see
-# REMOVALS): name -> its batched equivalent.
-REMOVED_CACHE_STRATEGIES: dict[str, str] = {
-    "replay": "hybrid_batched (full replay; windowed_batched on windowed caches)",
-    "resident": "batched",
-}
-
-
-def expand_cache_strategy(raw: dict) -> list[str]:
-    """Expand a top-level `cache_strategy:` into the flags it stands for.
-
-    Mutates `raw` in place and returns the list of settings it applied, for
-    the boot log. A flag stated explicitly ALONGSIDE a contradicting strategy
-    raises rather than picking a winner: two sources of truth for one decision
-    is the shape that produced most of the defects this key exists to prevent.
-    Restating a flag that AGREES is allowed and silent.
-    """
-    name = raw.pop("cache_strategy", None)
-    if name is None:
-        return []
-    if name in REMOVED_CACHE_STRATEGIES:
-        raise ValueError(
-            removed_key_message(
-                f"cache_strategy {name!r}",
-                f"cache_strategy {REMOVED_CACHE_STRATEGIES[name]}",
-            )
-        )
-    if name not in CACHE_STRATEGIES:
-        raise ValueError(
-            f"cache_strategy {name!r} is not one of "
-            f"{sorted(CACHE_STRATEGIES)} — see dev/caching/FEATURE_MATRIX.md §1"
-        )
-    applied: list[str] = []
-    for section, values in CACHE_STRATEGIES[name].items():
-        sec = dict(raw.get(section) or {})
-        for key, want in values.items():
-            if key in sec and sec[key] != want:
-                raise ValueError(
-                    f"cache_strategy: {name!r} implies {section}.{key}={want!r}, "
-                    f"but this config also sets {section}.{key}={sec[key]!r}. "
-                    "Remove one — a strategy and a contradicting flag are two "
-                    "sources of truth for the same decision."
-                )
-            if key not in sec:
-                sec[key] = want
-                applied.append(f"{section}.{key}={want}")
-        raw[section] = sec
-    return applied
 
 
 def _override_n_ctx(raw_cfg: dict, log) -> None:
@@ -2152,7 +2047,7 @@ def _resolve_raw_config(
     cfg_path: Path, log, *, apply_n_ctx: bool, root: Optional[Path] = None
 ) -> tuple[dict, Optional[str], list[str]]:
     """Read a config file into the raw dict Config() validates: inheritance,
-    then the per-machine adjustments, then the cache-strategy shorthand.
+    then the per-machine adjustments.
 
     ONE LOADER FOR EVERY DOOR. Boot (load_config), hot-load of a secondary
     (resident_models.load) and swap (model_swap) all read configs; until
@@ -2173,15 +2068,6 @@ def _resolve_raw_config(
     _redirect_model_paths(raw_cfg, log)
     if apply_n_ctx:
         _override_n_ctx(raw_cfg, log)
-    _strategy = raw_cfg.get("cache_strategy")
-    _applied = expand_cache_strategy(raw_cfg)
-    if _applied:
-        log.info("🧩 cache_strategy: %s → %s", _strategy, ", ".join(_applied))
-    elif _strategy:
-        log.info(
-            "🧩 cache_strategy: %s (every implied flag already stated)",
-            _strategy,
-        )
     return raw_cfg, base_name, overridden
 
 

@@ -47,7 +47,7 @@ class _Backend:
         self.read = 0  # chunks the caller took, over all generations
 
     def generate_stream_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
     ):
         text = self.generations.pop(0)
         self.prompts.append(prompt_tokens)
@@ -95,7 +95,7 @@ def _run(
     monkeypatch.setattr(
         inference, "_prefills_think", lambda effort, renderer=None: False
     )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m: 256)
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
     monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
     monkeypatch.setattr(
         inference.static_tokens_manager, "get_static_tokens", lambda: [1]

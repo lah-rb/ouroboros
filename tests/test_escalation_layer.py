@@ -462,7 +462,6 @@ class _SessionFx:
             text=self.texts.pop(0),
             tokens_generated=10,
             session_turn_id=self._turn,
-            turn_committed=True,
         )
 
     async def rewind_inference_session_turn(self, session_id, turn_id):

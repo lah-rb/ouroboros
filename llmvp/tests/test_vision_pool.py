@@ -39,6 +39,7 @@ class FakeVision:
 
 def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
@@ -233,10 +234,11 @@ def test_shutdown_closes_every_context_not_just_the_first():
 
 def test_shutdown_closes_every_projector_before_the_model():
     """Each projector context binds the model and holds the projector's
-    weights on its device: the batched path's encoder pool, the head-image
-    projector and each private vision context's own. shutdown() closes them
-    all, before the vision contexts and the primary (the model) go; a resident
-    secondary's unload left them to garbage collection after the model."""
+    weights on its device: the model's encoder pool (shared by the private
+    contexts and batched vision) and the head-image projector. shutdown()
+    closes them all, before the vision contexts and the primary (the model)
+    go; a resident secondary's unload left them to garbage collection after
+    the model."""
     from inference.vision_batched import MtmdEncoder, MtmdEncoderPool
 
     closed = []
@@ -251,11 +253,10 @@ def test_shutdown_closes_every_projector_before_the_model():
     pool = MtmdEncoderPool("/proj.gguf", size=2)
     for i, enc in enumerate(pool._encoders):
         enc._ctx = SimpleNamespace(close=lambda i=i: closed.append(f"pool {i}"))
-    b._vision_batched_encoder_pool = pool
+    b._vision_encoder_pool = pool
     b._head_encoder = _projector("head")
     b._vision_instances = [
         SimpleNamespace(
-            _private_mtmd=_projector("private"),
             _sampling_ctx=None,
             _ctx=SimpleNamespace(close=lambda: closed.append("vision context")),
             _batch=None,
@@ -269,8 +270,7 @@ def test_shutdown_closes_every_projector_before_the_model():
         "pool 0",
         "pool 1",
         "head",
-        "private",
         "vision context",
         "primary",
     ]
-    assert b._vision_batched_encoder_pool is None and b._head_encoder is None
+    assert b._vision_encoder_pool is None and b._head_encoder is None

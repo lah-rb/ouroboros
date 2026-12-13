@@ -39,6 +39,7 @@ from inference.load_options import ROPE_FIELDS, context_options, model_options
 from inference.batched_engine import CacheProfile, EngineOptions
 from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
+from inference.generate_options import PRIVATE_LOOP_FIELDS, GenerateOptions
 from inference.token_pipeline import TokenPipeline, build_capture_meta
 
 log = logging.getLogger("llm-mvp")
@@ -49,6 +50,10 @@ SEQ_WORKING = 0
 
 #: Seconds a request waits for initialize() to finish before it fails.
 _READY_TIMEOUT_S = 600
+
+#: A model's ``rope_type`` (ouro's Model.int) for M-RoPE / IM-RoPE attention, positions a K-shift cannot move
+#: (llama.h: LLAMA_ROPE_TYPE_MROPE = GGML_ROPE_TYPE_MROPE 8, IMROPE = GGML_ROPE_TYPE_IMROPE 40).
+_MROPE_ROPE_TYPES = (8, 40)
 
 
 # ── ggml/llama.cpp native log forwarding ──────────────────────────────
@@ -187,7 +192,7 @@ class LlamaCppBackend:
     context, N working seqs, one llama_decode per step — the
     llama-server slot pattern; see inference/batched_engine.py). Private
     vision contexts share the same weights. Hybrid/recurrent models run
-    the restricted profile (model.hybrid_batched).
+    the restricted profile (cache_strategy hybrid_batched).
     """
 
     #: The name the boot and shutdown logs give this backend.
@@ -219,15 +224,16 @@ class LlamaCppBackend:
         # vision contexts) exist from then on, and the memory governor stops
         # holding memory free for them (core/resident_models.py).
         self.vision_served = False
-        # The vision request paths' state, kept per model and filled by
-        # core/inference.py: each path's counters (None until its first
-        # request; health reports the batched path's from then on) and the
-        # batched path's encoder pool (made at its first request). The
+        # The vision request paths' counters, kept per model and filled by
+        # core/inference.py (None until the path's first request; health
+        # reports the batched path's from then on). The model's ONE pool of
+        # projector copies, shared by the private contexts and batched vision
+        # (vision_encoders(), made at the first vision request). The
         # projector for head images (knowledge.images) is made at the first
         # pin. shutdown() closes the projectors.
         self._vision_private_stats: Optional[dict] = None
         self._vision_batched_stats: Optional[dict] = None
-        self._vision_batched_encoder_pool: Any = None
+        self._vision_encoder_pool: Any = None
         self._head_encoder: Any = None
         self._tokenizer = None
         # Hybrid/recurrent model support
@@ -235,18 +241,17 @@ class LlamaCppBackend:
         self._swa_window = 0  # windowed sliding-window caches (initialize)
         # (The M8 save_state-blob flow cache — self._flow_states — was deleted
         # 2026-07-30; the seq-ops mechanisms below are the only flow caches.)
-        # Resident in-context sequence cache (opt-in: config.model.resident_seq_cache).
-        # When active, the pristine static prefix lives on SEQ_STATIC and is forked
-        # (memory_seq_cp) onto SEQ_WORKING=0 per request instead of load_state'd from a
-        # blob. _resident_active is set in initialize() after the can_shift gate (forced
-        # off for pure-recurrent models, which lack memory_can_shift()).
-        self._resident_requested = config.model.resident_seq_cache
+        # Resident in-context sequence cache (asked for by cache_strategy batched,
+        # the full profile). When active, the pristine static prefix lives on
+        # SEQ_STATIC and is forked (memory_seq_cp) onto a working seq per request.
+        # _resident_active is set in initialize() after the can_shift gate.
+        self._resident_requested = not config.restricted_profile
         self._resident_active = False
         # Whether the ARCH can host the resident cache, asked at load whether or
         # not we requested it. None = not yet asked / unaskable.
         #
         # WHY UNCONDITIONALLY: the can_shift gate below used to run only when
-        # resident was REQUESTED, so a config with resident_seq_cache: false
+        # resident was REQUESTED, so a config without the resident cache
         # produced no evidence either way and the answer stayed unknown. hy3 sat
         # in that state through a full tier arm, paying O(n^2) session re-prefill
         # (60.8% of run wall at 58min) while nobody could say whether the flat
@@ -574,7 +579,7 @@ class LlamaCppBackend:
         # model.kv_rows: llama.cpp reads the switch from the environment when
         # it makes a context, so it is set here, before the first one.
         asked = self.config.model.kv_rows
-        if not apply_kv_rows(asked) and self.config.model.kv_unified:
+        if not apply_kv_rows(asked):
             source = (
                 "model.kv_rows"
                 if asked is False
@@ -622,7 +627,7 @@ class LlamaCppBackend:
         (dev/rs_rollback_probe.py). One more than n_max, so that the whole
         block can go back when the step's decode has to be undone."""
         m = self.config.model
-        if not m.hybrid_batched:
+        if not self.config.restricted_profile:
             return 0
         if m.speculative_type != "dflash":
             return 0
@@ -714,8 +719,8 @@ class LlamaCppBackend:
     def _create_vision_instance(self, primary: Any) -> Any:
         """A private single-sequence vision instance for the renderer-driven
         private path: a second context on the primary's weights
-        (``primary.sibling``, n_seq_max 1, vision_n_ctx) with its OWN mtmd
-        context (``_private_mtmd``).
+        (``primary.sibling``, n_seq_max 1, vision_n_ctx). Its encodes lease a
+        projector copy from the model's pool (``vision_encoders``).
 
         WHY THIS IS NOT A SEAT, AND MUST NEVER BECOME ONE. The private path
         works on seq 0 and keeps its token ledger on the Llama object; a
@@ -724,31 +729,43 @@ class LlamaCppBackend:
         context's heads and seats.
 
         The projector binds the MODEL, not a context (mtmd_init_from_file), so
-        this costs one small context plus the mmproj, never a second weight
-        load.
+        this costs one small context, never a second weight load or a
+        projector copy.
         """
-        from inference.vision_batched import MtmdEncoder
-
         self._refuse_second_context_on_tensor_split("a vision context")
         mcfg = self.config.model
         n_ctx = mcfg.vision_n_ctx
         inst = primary.sibling(n_ctx=n_ctx, n_seq_max=1)
         inst._n_ctx_seq = n_ctx
         inst._persona_n_ctx = None
-        enc = MtmdEncoder(
-            str(mcfg.mmproj_path),
-            projector_device=mcfg.vision_projector_device,
-            use_gpu=bool(mcfg.vision_projector_gpu),
-            image_max_tokens=mcfg.vision_image_max_tokens,
-        )
-        enc.ensure(inst._model)
-        inst._private_mtmd = enc
-        log.info(
-            "👁  Vision instance ready — private context n_ctx=%d mmproj=%s",
-            n_ctx,
-            os.path.basename(str(mcfg.mmproj_path)),
-        )
+        log.info("👁  Vision instance ready — private context n_ctx=%d", n_ctx)
         return inst
+
+    async def vision_encoders(self) -> Any:
+        """The model's ONE pool of projector copies (MtmdEncoderPool,
+        model.vision_encoders), made and loaded at its first use and kept
+        until shutdown: the private vision contexts and batched vision each
+        lease a copy from it for a request's tokenize + encode + install. A
+        copy binds the model (mtmd_init_from_file), not a llama context, so
+        one copy serves either path."""
+        from inference.vision_batched import MtmdEncoderPool
+
+        mcfg = self.config.model
+        if not mcfg.mmproj_path:
+            raise RuntimeError(
+                "vision is not configured: set model.mmproj_path for " f"{mcfg.name!r}"
+            )
+        if self._vision_encoder_pool is None:
+            self._vision_encoder_pool = MtmdEncoderPool(
+                mmproj_path=str(mcfg.mmproj_path),
+                size=mcfg.vision_encoders,
+                projector_device=mcfg.vision_projector_device,
+                use_gpu=bool(mcfg.vision_projector_gpu),
+                image_max_tokens=mcfg.vision_image_max_tokens,
+            )
+        pool = self._vision_encoder_pool
+        await pool.ensure(self._primary_instance._model)
+        return pool
 
     async def _build_vision_pool(self) -> None:
         """Build the vision contexts on first use (idempotent).
@@ -840,26 +857,26 @@ class LlamaCppBackend:
             from inference.batched_engine import plan_seq_map
 
             persona_names = sorted(self.config.personas)
-            # HYBRID BATCHED: no snapshot, flow or reasoning band. Their features
-            # are resident-only (forced off for this profile) and every reserved
-            # seq costs a whole recurrent state (50-80 MB) in the context.
-            hybrid = self.config.model.hybrid_batched
-            reserve = self._swa_reserve_ids(persona_names) if hybrid else 0
+            # The restricted profile: no snapshot, flow or reasoning band. Their
+            # features are resident-only (forced off for this profile) and every
+            # reserved seq costs a whole recurrent state (50-80 MB) in the context.
+            restricted = self.config.restricted_profile
+            reserve = self._swa_reserve_ids(persona_names) if restricted else 0
             self._batched_map = plan_seq_map(
                 self._pool_size,
                 persona_names,
                 (
                     self._reasoning_pin_levels
-                    if self._reasoning_head_swap and not hybrid
+                    if self._reasoning_head_swap and not restricted
                     else []
                 ),
-                snapshots=0 if hybrid else self._snapshot_max,
-                # The stateless flow cache under batched (2026-07-30): band
-                # sized by flow_kv_cache_max iff the flag is on. Under
-                # kv_unified (a batched requirement) the band divides nothing.
+                snapshots=0 if restricted else self._snapshot_max,
+                # The stateless flow cache (2026-07-30): band sized by
+                # flow_kv_cache_max iff the flag is on. The context is unified,
+                # so the band divides nothing.
                 flow_slots=(
                     self._flow_hot_set
-                    if self.config.model.flow_kv_cache and not hybrid
+                    if self.config.model.flow_kv_cache and not restricted
                     else 0
                 ),
                 swa_reserve=reserve,
@@ -1224,7 +1241,7 @@ class LlamaCppBackend:
             return cached[1]
         try:
             ids = table_token_classes(
-                model.n_vocab(),
+                model.n_vocab,
                 lambda t: model.token_to_piece(t).decode("utf-8", "replace"),
             )
         except Exception:  # noqa: BLE001 — the strict guard is the safe default
@@ -1240,26 +1257,14 @@ class LlamaCppBackend:
         gen_cfg = self.config.generation
         if not gen_cfg.repetition_guard_enabled:
             return None
-        from inference.repetition import (
-            DEFAULT_MAX_CYCLE_PERIOD,
-            DEFAULT_MAX_RUN,
-            DEFAULT_MIN_CYCLE_REPS,
-        )
-
         markup, space = self._table_token_ids()
-        return RepetitionGuard(
-            max_run=gen_cfg.repetition_max_run or DEFAULT_MAX_RUN,
-            max_cycle_period=(
-                gen_cfg.repetition_max_cycle_period or DEFAULT_MAX_CYCLE_PERIOD
-            ),
-            min_cycle_reps=gen_cfg.repetition_min_cycle_reps or DEFAULT_MIN_CYCLE_REPS,
-            markup_tokens=markup,
-            space_tokens=space,
+        return RepetitionGuard.from_generation(
+            gen_cfg, markup_tokens=markup, space_tokens=space
         )
 
     def _cache_profile(self, primary: Any) -> CacheProfile:
         """What the engine may do to the cache (CacheProfile), from the config's
-        strategy (model.hybrid_batched: the restricted profile) and what the
+        strategy (cache_strategy: the full or the restricted profile) and what the
         loaded model said (_is_hybrid, _swa_window), with the rollback ring the
         context granted."""
         ring = 0
@@ -1279,7 +1284,7 @@ class LlamaCppBackend:
             # The ring the context actually has: llama.cpp clamps it to 0 on an
             # architecture whose recurrent state cannot be rolled back (and an
             # unaskable ring reads as none).
-            ring = primary._ctx.n_rs_seq()
+            ring = primary._ctx.int("n_rs_seq")
             if ring >= asked:
                 log.info(
                     "🪢 recurrent rollback ring: %d snapshots a sequence "
@@ -1295,7 +1300,7 @@ class LlamaCppBackend:
                     ring,
                 )
         return CacheProfile(
-            restricted=self.config.model.hybrid_batched,
+            restricted=self.config.restricted_profile,
             recurrent=bool(self._is_hybrid),
             swa_window=self._swa_window,
             rs_ring=ring,
@@ -1931,11 +1936,12 @@ class LlamaCppBackend:
           available", the operator 2026-12-04);
         * an attention-only model: a recurrent state cannot be assembled from
           pieces (dev/effort_line/HYBRID_CHECK.md);
-        * ONE unified KV cell pool: across split streams llama.cpp's seq_cp
-          ABORTS the process on a partial range (GGML_ASSERT "seq_cp() is only
-          supported for full KV buffers") -- no exception would reach us;
         * full-size SWA caches: no windowed cache, no per-sequence window
           streams (the dsv4 caches keep no shared cells).
+        A partial cross-seq copy needs the context's one unified cell pool
+        (across split streams llama.cpp's seq_cp ABORTS the process on a
+        partial range: GGML_ASSERT "seq_cp() is only supported for full KV
+        buffers"); every context is unified (inference/load_options.py).
         The effort spec's two or more lines are _reasoning_head_swap's own
         condition (no pins otherwise)."""
         mcfg = self.config.model
@@ -1943,8 +1949,6 @@ class LlamaCppBackend:
             return "model.reasoning_head_graft is false"
         if self._is_hybrid:
             return "hybrid/recurrent model: a recurrent state cannot be grafted"
-        if not mcfg.kv_unified:
-            return "kv_unified is false: a partial cross-seq copy needs one cell pool"
         if self._swa_window > 0:
             return "windowed sliding-window cache (swa_full: false)"
         if self._per_seq_window_streams():
@@ -2214,9 +2218,8 @@ class LlamaCppBackend:
     def _session_strategy(self) -> str:
         """Which per-turn KV mechanism this server will ACTUALLY use.
 
-        Derived, never declared: `resident_seq_cache: true` in a config is a
-        REQUEST that the can_shift gate may deny, and the denial silently lands
-        on a different path. Naming the effective strategy is the difference
+        Derived, never declared: `cache_strategy: batched` in a config is a
+        REQUEST for the resident cache that the can_shift gate may deny. Naming the effective strategy is the difference
         between a fact and an inference."""
         if self._resident_active:
             return "resident"
@@ -2241,7 +2244,7 @@ class LlamaCppBackend:
             # The REAL per-seq window, asked of the context — not the display
             # arithmetic. The arithmetic misled once already (it assumed /2
             # for a config the stock bands split /12).
-            seq_win = int(self._primary_instance._ctx.n_ctx_seq())
+            seq_win = int(self._primary_instance._ctx.int("n_ctx_seq"))
         except Exception:  # noqa: BLE001
             n_ctx, n_seq, seq_win = 0, 1, 0
 
@@ -2561,7 +2564,8 @@ class LlamaCppBackend:
         # Hybrid / recurrent memory (unknowable reads as not): gates the
         # restricted profile, the M-RoPE exception and the reasoning graft.
         try:
-            self._is_hybrid = self._primary_instance._model.is_hybrid_or_recurrent()
+            _m = self._primary_instance._model
+            self._is_hybrid = bool(_m.flag("hybrid") or _m.flag("recurrent"))
         except Exception:  # noqa: BLE001
             self._is_hybrid = False
 
@@ -2572,33 +2576,33 @@ class LlamaCppBackend:
         # engine is built on resident seq forking + per-seq positions, which
         # recurrent/hybrid state does not support (per-turn state surgery
         # corrupts it — see dev/archive/docs/CACHE_STATE.md architecture matrix).
-        hybrid_batched = self.config.model.hybrid_batched
-        # HYBRID BATCHED (dev/caching/HYBRID.md §4): a hybrid hosts N working
-        # sequences in the restricted memory profile only (see
-        # core/config.py hybrid_batched) -- and only when asked for.
-        if self._is_hybrid and not hybrid_batched:
+        restricted = self.config.restricted_profile
+        # The restricted profile (dev/caching/HYBRID.md §4): a hybrid hosts N
+        # working sequences in it only (see core/config.py cache_strategy) --
+        # and only when the config names it.
+        if self._is_hybrid and not restricted:
             raise RuntimeError(
-                "a hybrid/recurrent model needs "
-                "model.hybrid_batched: true (the restricted stateless-subset "
-                "profile, cache_strategy: hybrid_batched)"
+                "a hybrid/recurrent model needs cache_strategy: hybrid_batched "
+                "(the restricted stateless-subset profile)"
             )
         # The restricted profile also serves a sliding-window model run with
         # WINDOWED caches (swa_full: false, operator 2026-12-01): its whole-seq
         # fork / append / clear ops are exact on a window, and the one tail cut
         # it keeps (the pressure rewind) is checked against the window first.
-        n_swa = self._primary_instance._model.n_swa()
+        n_swa = max(0, int(self._primary_instance._model.int("n_swa")))
         self._swa_window = (
             n_swa if n_swa > 0 and not bool(self.config.model.swa_full) else 0
         )
-        if hybrid_batched and not (self._is_hybrid or self._swa_window > 0):
+        if restricted and not (self._is_hybrid or self._swa_window > 0):
             raise RuntimeError(
-                "model.hybrid_batched is set but this model is neither "
-                "hybrid/recurrent nor a sliding-window model on windowed caches "
-                "(swa_full: false) — remove it (the full profile serves it)"
+                f"cache_strategy {self.config.cache_strategy} names the "
+                "restricted profile, but this model is neither hybrid/recurrent "
+                "nor a sliding-window model on windowed caches (swa_full: false) "
+                "— name cache_strategy: batched (the full profile serves it)"
             )
 
         # Resident-seq gate: the seq ops (memory_seq_cp/rm) require memory_can_shift()
-        # — true on SWA models with swa_full (+ kv_unified) and on can-shift
+        # — true on SWA models with swa_full and on can-shift
         # hybrids (Qwen3-Next); FALSE on interleaved-SWA models WITHOUT
         # swa_full (gpt-oss/OLMo 3/Gemma class) and on pure-recurrent state.
         # When false the full profile cannot serve the model: the load is
@@ -2622,7 +2626,8 @@ class LlamaCppBackend:
             mrope = False
             if not can_shift:
                 try:
-                    mrope = self._primary_instance._model.rope_is_mrope()
+                    rope = self._primary_instance._model.int("rope_type")
+                    mrope = rope in _MROPE_ROPE_TYPES
                 except Exception:  # noqa: BLE001 — unknowable => keep old gate
                     mrope = False
             # ...and the exception is for M-RoPE ATTENTION caches only. The GDN
@@ -2648,7 +2653,7 @@ class LlamaCppBackend:
             _p = self._primary_instance
             # the cells llama.cpp gave each sequence (n_ctx / n_seq_max on a
             # split cache, n_ctx on a unified one)
-            _seq_lim = int(_p._ctx.n_ctx_seq())
+            _seq_lim = int(_p._ctx.int("n_ctx_seq"))
             _lim = self._stream_ctx_limit()
             _p._n_ctx_seq = _seq_lim  # health register reads this, not the live ctx
             _p._n_ctx_pool = _pool_cells(int(_p._n_ctx), _seq_lim)
@@ -2656,7 +2661,7 @@ class LlamaCppBackend:
         except Exception:  # noqa: BLE001 — test doubles without a real ctx
             log.debug("primary per-seq clamp skipped", exc_info=True)
 
-        if hybrid_batched:
+        if restricted:
             # Sessions FULL-REPLAY on this profile: the resident cache's purge,
             # strip and window are tail / middle surgery on recurrent state.
             self._resident_active = False
@@ -2672,14 +2677,14 @@ class LlamaCppBackend:
 
         # ONE context, N working seqs, a decode thread; the idle-seat queue
         # holds the SeqSlot seats acquire_instance hands out.
-        if not self._resident_active and not hybrid_batched:
+        if not self._resident_active and not restricted:
             raise RuntimeError(
                 "the full batched profile needs the resident-seq cache, and "
                 "this model cannot host it (memory_can_shift=False): use "
                 "cache_strategy: hybrid_batched for a recurrent or hybrid "
                 "model, cache_strategy: windowed_batched for a sliding-window "
-                "model on windowed caches, or set swa_full: true (with "
-                "kv_unified: true) on an interleaved-SWA model"
+                "model on windowed caches, or set swa_full: true on an "
+                "interleaved-SWA model"
             )
         await run_in_threadpool(self._warm_batched)
         self._serving_since = time.monotonic()
@@ -2737,10 +2742,10 @@ class LlamaCppBackend:
         # shared model. EVERY one, not just the first: a context left behind
         # is wired GPU memory with no handle left, which is the leak class the
         # factory's teardown latch exists for.
-        for enc in (self._vision_batched_encoder_pool, self._head_encoder):
+        for enc in (self._vision_encoder_pool, self._head_encoder):
             if enc is not None:
                 enc.close()
-        self._vision_batched_encoder_pool = None
+        self._vision_encoder_pool = None
         self._head_encoder = None
         for vinst in self._vision_instances:
             self._close_shared_context(vinst)
@@ -3212,11 +3217,9 @@ class LlamaCppBackend:
 
         Resources are closed in reverse creation order so that
         objects referencing the context are released before the
-        context itself is freed: the vision context's own projector first.
+        context itself is freed.
         """
         try:
-            with contextlib.suppress(Exception):
-                inst._private_mtmd.close()
             # The sampling context generate() builds
             obj = getattr(inst, "_sampling_ctx", None)
             if obj is not None:
@@ -3274,29 +3277,30 @@ class LlamaCppBackend:
         prompt_tokens: List[int],
         max_tokens: int,
         temperature: float,
-        **kwargs,
+        options: GenerateOptions = GenerateOptions(),
     ) -> str:
         """Synchronous text generation (delegates to streaming impl)."""
         parts: List[str] = []
         for chunk in self.generate_stream_sync(
-            instance, prompt_tokens, max_tokens, temperature, **kwargs
+            instance, prompt_tokens, max_tokens, temperature, options
         ):
             parts.append(chunk)
         return "".join(parts)
 
-    def _peek_open(self, request_id: Any, effort: Any, session_mode: bool) -> Any:
+    def _peek_open(self, options: GenerateOptions) -> Any:
         """Register a generation's live text with the peek registry
         (core/peek.py). Never raises: peek is telemetry.
 
         The split hint is the one the completion path hands the FSM at the end
-        (``prefills_think_opener`` at the rendered effort). Session turns get
-        None (the FSM infers): their flag lives in the session layer."""
+        (``prefills_think_opener`` at the request's effort, the one its prompt
+        was rendered at). Session turns get None (the FSM infers): their flag
+        lives in the session layer."""
         try:
             from core.peek import get_registry
 
             family = self.config.model.family
             prefilled = None
-            if not session_mode:
+            if not options.session:
                 try:
                     from formats.registry import get_renderer
 
@@ -3305,12 +3309,12 @@ class LlamaCppBackend:
                     prefilled = bool(
                         get_renderer(family)
                         .for_config(self.config.model)
-                        .prefills_think_opener(effort)
+                        .prefills_think_opener(options.effort)
                     )
                 except Exception:  # noqa: BLE001 — no hint: the FSM infers
                     prefilled = None
             return get_registry().open(
-                str(request_id or ""), family=family, prefilled_think=prefilled
+                options.request_id, family=family, prefilled_think=prefilled
             )
         except Exception:  # noqa: BLE001
             log.debug("peek registration failed", exc_info=True)
@@ -3322,23 +3326,28 @@ class LlamaCppBackend:
         prompt_tokens: List[int],
         max_tokens: int,
         temperature: float,
-        stop_texts: List[str] | None = None,
-        **kwargs,
+        options: GenerateOptions = GenerateOptions(),
     ) -> Iterator[str]:
         """Synchronous streaming text generation (the private vision path),
         registered with the peek registry as it streams. The generation itself is
-        ``_generate_stream_sync_body`` (see its docstring)."""
+        ``_generate_stream_sync_body`` (see its docstring).
+
+        This loop serves the options in ``PRIVATE_LOOP_FIELDS``; a request
+        that sets any other (a head swap, a grammar, a ban sampler, sampler
+        overrides, a flow key) is refused with ValueError before anything
+        runs, rather than served without it."""
         from core.peek import CANCELLED, COMPLETED, FAILED, get_registry
 
+        unserved = [n for n in options.set_fields() if n not in PRIVATE_LOOP_FIELDS]
+        if unserved:
+            raise ValueError(
+                f"the private generation loop does not serve {', '.join(unserved)}"
+            )
         peek = get_registry()
-        live = self._peek_open(
-            kwargs.get("request_id", ""),
-            kwargs.get("effort"),
-            stop_texts is not None,
-        )
+        live = self._peek_open(options)
         end = CANCELLED
         inner = self._generate_stream_sync_body(
-            instance, prompt_tokens, max_tokens, temperature, stop_texts, **kwargs
+            instance, prompt_tokens, max_tokens, temperature, options
         )
         try:
             for chunk in inner:
@@ -3362,8 +3371,7 @@ class LlamaCppBackend:
         prompt_tokens: List[int],
         max_tokens: int,
         temperature: float,
-        stop_texts: List[str] | None = None,
-        **kwargs,
+        options: GenerateOptions,
     ) -> Iterator[str]:
         """Synchronous streaming text generation.
 
@@ -3372,12 +3380,10 @@ class LlamaCppBackend:
             prompt_tokens: Tokenized prompt (static + dynamic).
             max_tokens: Maximum tokens to generate.
             temperature: Sampling temperature.
-            stop_texts: Optional override for stop-sequence detection.
-                When None (default), uses ``renderer.stop_tokens()`` in
-                completion mode. Session callers should pass
-                ``renderer.stop_tokens(mode="session")`` to add the
-                second-assistant-turn opener as a stop, which prevents
-                multi-turn rambling.
+            options: The request's options (``generate_stream_sync`` has
+                refused any this loop does not serve). ``stop_texts`` None
+                uses ``renderer.stop_tokens()`` in completion mode; a session
+                turn passes ``renderer.stop_tokens(mode="session")``.
 
         Generates with ``OuroLlama.generate()``, which appends after the
         context's ledger, so nothing already in the KV is evaluated again.
@@ -3419,7 +3425,7 @@ class LlamaCppBackend:
         # session tests that drive this loop) means the prompt is appended
         # after what the context already holds, so the KV base is its current
         # occupancy; True counts from an empty context.
-        static_in_prompt = kwargs.pop("static_in_prompt", True)
+        static_in_prompt = options.static_in_prompt
         dynamic_tokens = list(prompt_tokens)
 
         # Context-window guard.
@@ -3449,7 +3455,7 @@ class LlamaCppBackend:
 
         # Start tracker with full diagnostic context
         tracker.start(
-            request_id=kwargs.get("request_id", ""),
+            request_id=options.request_id,
             prompt_tokens=len(prompt_tokens),
         )
         log.info(
@@ -3469,13 +3475,14 @@ class LlamaCppBackend:
         from formats.registry import get_renderer
         from inference.batched_engine import build_sampling_params
 
-        # Use caller-provided stops when given (session mode) — otherwise
-        # default to completion-mode stops from the renderer.
-        session_mode = stop_texts is not None
-        if stop_texts is None:
+        # The caller's stops when it gives them, else the renderer's
+        # completion-mode stops.
+        if options.stop_texts is not None:
+            stop_texts = list(options.stop_texts)
+        else:
             stop_texts = get_renderer(self.config.model.family).stop_tokens()
 
-        # Final-channel completion detector (session mode, for a format whose
+        # Final-channel completion detector (session turns, for a format whose
         # traits set session_final_channel_stop: Harmony). Harmony converts the
         # <|return|> terminator to the history-form <|end|> once a turn ages
         # into the KV, so a deep session never sees <|return|> and the model
@@ -3487,7 +3494,7 @@ class LlamaCppBackend:
         # for the other families (their gen_stop has no history-form collision).
         from inference.final_channel_stop import session_stop
 
-        final_stop = session_stop(self.config.model.family) if session_mode else None
+        final_stop = session_stop(self.config.model.family) if options.session else None
         completion_tokens: List[int] = []
         is_first_token = True
 
@@ -3514,7 +3521,7 @@ class LlamaCppBackend:
             buffer_mode=buffer_mode,
             capture_dir=self.config.logging.directory,
             capture_meta=lambda: build_capture_meta(
-                instance, kwargs.get("request_id", ""), temperature, prompt_tokens
+                instance, options.request_id, temperature, prompt_tokens
             ),
         )
 
@@ -3649,7 +3656,7 @@ class LlamaCppBackend:
         prompt_tokens: List[int],
         max_tokens: int,
         temperature: float,
-        **kwargs,
+        options: GenerateOptions = GenerateOptions(),
     ) -> str:
         """Asynchronous text generation on the batched engine (_batched_stream).
 
@@ -3658,20 +3665,18 @@ class LlamaCppBackend:
         (generate_sync / generate_stream_sync drive a private vision
         context directly, outside the engine.)
 
-        ``_nested_guard=True`` (popped, never forwarded) marks a call made
-        from inside an enclosing generation_guard (session_turn) — the
-        guard then only balances the counter instead of re-waiting the
-        gates.
+        ``options.nested_guard`` marks a call made from inside an enclosing
+        generation_guard (session_turn) — the guard then only balances the
+        counter instead of re-waiting the gates.
         """
-        nested = kwargs.pop("_nested_guard", False)
-        async with self.generation_guard(nested=nested):
+        async with self.generation_guard(nested=options.nested_guard):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
             self._last_request_monotonic = (
                 time.monotonic()
             )  # the refresh's quiet period
             parts: List[str] = []
             agen = self._batched_stream(
-                instance, prompt_tokens, max_tokens, temperature, **kwargs
+                instance, prompt_tokens, max_tokens, temperature, options
             )
             try:
                 async for chunk in agen:
@@ -3694,7 +3699,7 @@ class LlamaCppBackend:
         prompt_tokens: List[int],
         max_tokens: int,
         temperature: float,
-        **kwargs,
+        options: GenerateOptions = GenerateOptions(),
     ) -> AsyncGenerator[str, None]:
         """Asynchronous streaming text generation on the batched engine.
 
@@ -3704,16 +3709,15 @@ class LlamaCppBackend:
         the engine retires the stream instead of decoding into a dead
         bridge.
 
-        ``_nested_guard``: see generate_async.
+        ``options.nested_guard``: see generate_async.
         """
-        nested = kwargs.pop("_nested_guard", False)
-        async with self.generation_guard(nested=nested):
+        async with self.generation_guard(nested=options.nested_guard):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
             self._last_request_monotonic = (
                 time.monotonic()
             )  # the refresh's quiet period
             agen = self._batched_stream(
-                instance, prompt_tokens, max_tokens, temperature, **kwargs
+                instance, prompt_tokens, max_tokens, temperature, options
             )
             try:
                 async for chunk in agen:
@@ -3733,8 +3737,7 @@ class LlamaCppBackend:
         prompt_tokens: List[int],
         max_tokens: int,
         temperature: float,
-        stop_texts: List[str] | None = None,
-        **kwargs,
+        options: GenerateOptions,
     ) -> AsyncGenerator[str, None]:
         """Batched-mode generation: submit a StreamRequest to the decode
         engine and relay its OutputBridge. Mirrors generate_stream_sync's
@@ -3748,11 +3751,8 @@ class LlamaCppBackend:
         from inference.batched_engine import OutputBridge, StreamRequest
 
         tracker = get_tracker()
-        # The effort the prompt was RENDERED at (the head-swap below may refuse
-        # it, but the generation prompt already carries it): peek's split hint.
-        _peek_effort = kwargs.get("effort")
 
-        static_in_prompt = kwargs.pop("static_in_prompt", True)
+        static_in_prompt = options.static_in_prompt
         # Stateless flow cache under batched (2026-07-30; was a documented
         # pool-only deferral). HIT = install the pinned [static + flow head]
         # onto this fresh seat and prefill only the tail; MISS = request a
@@ -3760,8 +3760,8 @@ class LlamaCppBackend:
         # completion, the decode thread range-copies [0, prefix_len) onto the
         # flow band. Measured payout on glm (pool, same mechanism):
         # 3.51s/call = 49% of prefill at realistic head sizes.
-        flow_key = kwargs.pop("flow_key", None)
-        flow_prefix_len = int(kwargs.pop("flow_prefix_len", 0) or 0)
+        flow_key = options.flow_key
+        flow_prefix_len = options.flow_prefix_len
         flow_build = None
         flow_hit = False
         if (
@@ -3785,16 +3785,15 @@ class LlamaCppBackend:
         # Per-request sampling overrides (the degen-retry recipe: presence
         # penalty + a widened window), in SamplingParams' field names, merged
         # over the config's settings below. Only session turns send them.
-        _sampling_overrides = kwargs.pop("sampling_overrides", None)
+        _sampling_overrides = options.sampling_overrides
 
-        # Per-request reasoning effort for STATELESS completions (batched
-        # parity with generate_stream_sync). Session turns never carry the
-        # kwarg. Preconditions: fresh seat (only its head in KV — the same
-        # contract the static split below already assumes), pinned point head
-        # of equal length. Install head + swap prompt head tokens together so
-        # the split stays exact; restore the persona head afterward so the
-        # next request on this seat sees its contract intact.
-        _effort = kwargs.pop("effort", None)
+        # Per-request reasoning effort for STATELESS completions. Session
+        # turns never carry one. Preconditions: fresh seat (only its head in
+        # KV — the same contract the static split below already assumes),
+        # pinned point head of equal length. Install head + swap prompt head
+        # tokens together so the split stays exact; restore the persona head
+        # afterward so the next request on this seat sees its contract intact.
+        _effort = options.effort
         _restore_head = None
         if flow_hit and _effort is not None:
             # The reasoning head-swap is refused under a pinned
@@ -3841,8 +3840,9 @@ class LlamaCppBackend:
         dynamic_tokens = list(prompt_tokens[n_static:])
         kv_base = n_static if static_in_prompt else int(seat.n_tokens or 0)
 
-        session_mode = stop_texts is not None
-        if stop_texts is None:
+        if options.stop_texts is not None:
+            stop_texts = list(options.stop_texts)
+        else:
             stop_texts = get_renderer(self.config.model.family).stop_tokens()
 
         sampling_kwargs = self._build_generate_kwargs(temperature)
@@ -3851,15 +3851,12 @@ class LlamaCppBackend:
         # Think-hold: request-level close-tag ban for the first N tokens
         # (inference/think_hold.py). Consumed by _build_sampling_params as a
         # per-stream CustomSampler.
-        _think_hold = kwargs.pop("think_hold", None)
-        if _think_hold:
-            sampling_kwargs["think_hold"] = dict(_think_hold)
+        if options.think_hold:
+            sampling_kwargs["think_hold"] = dict(options.think_hold)
         # Think-shut, likewise (inference/think_shut.py).
-        _think_shut = kwargs.pop("think_shut", None)
-        if _think_shut:
-            sampling_kwargs["think_shut"] = dict(_think_shut)
-        grammar = kwargs.pop("grammar", None)
-        request_id = kwargs.get("request_id", "")
+        if options.think_shut:
+            sampling_kwargs["think_shut"] = dict(options.think_shut)
+        request_id = options.request_id
 
         tracker.start(request_id=request_id, prompt_tokens=len(prompt_tokens))
         bridge = OutputBridge(asyncio.get_running_loop())
@@ -3870,9 +3867,9 @@ class LlamaCppBackend:
             out=bridge,
             persona=getattr(seat, "persona", "default"),
             slot=seat,
-            stop_texts=list(stop_texts),
-            session_mode=session_mode,
-            grammar=grammar,
+            stop_texts=stop_texts,
+            session_mode=options.session,
+            grammar=options.grammar,
             request_id=request_id,
             temperature=temperature,
             kv_base=kv_base,
@@ -3892,7 +3889,10 @@ class LlamaCppBackend:
             req.persona,
         )
         peek = _peek_registry()
-        live = self._peek_open(request_id, _peek_effort, session_mode)
+        # Peek's split hint reads the request's effort, the one its prompt was
+        # RENDERED at (the head swap above may have refused it, but the
+        # generation prompt already carries it).
+        live = self._peek_open(options)
         peek_end = CANCELLED
         completed = False
         try:
@@ -3962,11 +3962,8 @@ class LlamaCppBackend:
         Reports ``"initializing"`` before startup completes and ``"ok"``
         when fully operational. The pool-era fields keep their names and
         mean, under batched: ``pool_size`` the seats, ``available_instances``
-        the idle seats, ``active_instances`` the contexts (1 once serving),
-        ``personas`` the idle seats under "default" (any seat serves any
-        persona), ``instances`` the primary context's age, ``decode_mode``
-        always "batched", ``flow_fallbacks`` always 0 (nothing falls back:
-        a flow request without a pin serves from the static head).
+        the idle seats, ``personas`` the idle seats under "default" (any seat
+        serves any persona), ``instances`` the primary context's age.
         """
         ready = self._ready_event.is_set()
         queue = self._pool_queue
@@ -3984,7 +3981,6 @@ class LlamaCppBackend:
             "pool_size": self._pool_size,
             "available_instances": available,
             "personas": {"default": available} if queue is not None else {},
-            "active_instances": 1 if queue is not None else 0,
             # Active GENERATIONS (GPU-busy), not checkouts — a session
             # pinned between turns shows in_flight 0 / checked_out 1.
             "in_flight": self._active_generations,
@@ -4003,7 +3999,6 @@ class LlamaCppBackend:
                 else []
             ),
         }
-        info["decode_mode"] = "batched"
         # The OTHER context limit (the swarm/model split): the per-stream
         # trained ceiling every single stream is bounded by.
         stream_lim = self._stream_ctx_limit()
@@ -4109,7 +4104,6 @@ class LlamaCppBackend:
         info["flow_builds"] = _engine_count("h_flow_builds")
         info["flow_hits"] = _engine_count("h_flow_hits")
         info["flow_evicts"] = _engine_count("h_flow_evicts")
-        info["flow_fallbacks"] = 0
         info["runaway_captures"] = self._h_runaway_captures
         # Fatal decodes on the shared context and the vision contexts; the
         # engine's heals and its heal-then-fail-again count.
@@ -4134,14 +4128,14 @@ class LlamaCppBackend:
         pass True only for trusted structural framing (see tokenize_segments).
         """
         if self._primary_instance is not None:
-            return self._primary_instance.tokenize(
-                text.encode("utf-8"), add_bos=False, special=special
+            return self._primary_instance._model.tokenize(
+                text.encode("utf-8"), add_special=False, parse_special=special
             )
 
         # Fallback: create temporary instance just for tokenization
         temp_inst = self._create_primary_instance()
-        result = temp_inst.tokenize(
-            text.encode("utf-8"), add_bos=False, special=special
+        result = temp_inst._model.tokenize(
+            text.encode("utf-8"), add_special=False, parse_special=special
         )
         del temp_inst
         return result
@@ -4149,10 +4143,10 @@ class LlamaCppBackend:
     def detokenize(self, tokens: List[int]) -> str:
         """Convert tokens back to text."""
         if self._primary_instance is not None:
-            return self._primary_instance.detokenize(tokens)
+            return self._primary_instance._model.detokenize(tokens)
 
         # Fallback: create temporary instance just for detokenization
         temp_inst = self._create_primary_instance()
-        result = temp_inst.detokenize(tokens)
+        result = temp_inst._model.detokenize(tokens)
         del temp_inst
         return result

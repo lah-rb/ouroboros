@@ -23,6 +23,7 @@ from inference.backends.llama_cpp_backend import LlamaCppBackend
 def make_backend(max_concurrent=1) -> LlamaCppBackend:
     """A real backend that loads no model (its config is swapped per test)."""
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(
             cpu_threads=1, max_concurrent_requests=max_concurrent
         ),
@@ -59,8 +60,9 @@ def _backend_with_family(
         effort_points=effort_points,
         thinking=thinking,
         thinking_available=True,
-        resident_seq_cache=resident,
     )
+    # the full profile asks for the resident cache, the restricted one never
+    backend.config.cache_strategy = "batched" if resident else "hybrid_batched"
     LlamaCppBackend.__init__(backend, backend.config)
     return backend
 
@@ -316,13 +318,11 @@ def _graft_backend(
     *,
     family="harmony",
     default_effort=50,
-    kv_unified=True,
     graft=True,
     window=16,
     hybrid=False,
 ):
     b = _backend_with_family(family, default_effort=default_effort)
-    b.config.model.kv_unified = kv_unified
     b.config.model.reasoning_head_graft = graft
     b.config.model.reasoning_head_graft_window = window
     b._is_hybrid = hybrid
@@ -402,7 +402,6 @@ def test_batched_pins_reasoning_heads_by_graft(monkeypatch, caplog):
     [
         ({"hybrid": True}, (_GL, _GL), "hybrid/recurrent model"),
         ({"graft": False}, (_GL, _GL), "model.reasoning_head_graft is false"),
-        ({"kv_unified": False}, (_GL, _GL), "kv_unified is false"),
         ({}, (_GL + 1, _GL + 2), "head length 41 != default 40"),
     ],
 )

@@ -40,40 +40,66 @@ class _Ctx:
 
 class _Inst:
     """A private vision instance as the backend builds it (_create_vision_instance):
-    its own mtmd context, ready (_private_mtmd). Until 2026-12-11 this double
-    carried the fork's chat handler, whose mtmd context the path adopted."""
+    a context of its own; its install leases a projector copy from the
+    model's pool (_encoder_pool)."""
 
     def __init__(self):
-        from inference.vision_batched import MtmdEncoder
-
         self.n_tokens = 5  # stale state from a previous user
         self.input_ids = np.zeros(4096, dtype=np.intc)
         self.n_batch = 64
         self._ctx = _Ctx()
-        self._model = SimpleNamespace(n_embd_inp=lambda: 8)
+        self._model = SimpleNamespace(int={"n_embd_inp": 8}.__getitem__)
         self.evals = []
-        enc = MtmdEncoder("mmproj.gguf")
-        enc._ctx, enc._marker = "MTMD", "<__media__>"
-        self._private_mtmd = enc
 
     def eval(self, toks):
         self.evals.append((self.n_tokens, list(toks)))
         self.n_tokens += len(toks)
 
 
-def _rig(monkeypatch, generate=None, decode=None):
+def _encoder_pool(size: int):
+    """The model's pool of projector copies (MtmdEncoderPool), each copy
+    already loaded."""
+    from inference.vision_batched import MtmdEncoderPool
+
+    pool = MtmdEncoderPool("mmproj.gguf", size=size)
+    for enc in pool._encoders:
+        enc._ctx, enc._marker = "MTMD", "<__media__>"
+    return pool
+
+
+def _rig(monkeypatch, generate=None, decode=None, *, encoders=1, contexts=1):
+    """_run_vision_private over fakes: ``contexts`` private vision contexts
+    (checked out one per request) and a pool of ``encoders`` projector copies
+    (``r.pool``)."""
+    import asyncio
+
     from core import inference as ci
     import inference.vision_batched as vb
 
-    inst = _Inst()
+    insts = [_Inst() for _ in range(contexts)]
+    inst = insts[0]
+    pool = _encoder_pool(encoders)
     seen = {"gen": [], "atomic": [], "prompts": [], "freed": 0}
 
     class _Backend:
         _vision_private_stats = None  # the private path's counters, as declared
 
+        def __init__(self):
+            self._free = asyncio.Queue()
+            for i in insts:
+                self._free.put_nowait(i)
+
         @contextlib.asynccontextmanager
         async def acquire_vision_instance(self):
-            yield inst
+            got = await self._free.get()
+            try:
+                yield got
+            finally:
+                self._free.put_nowait(got)
+
+        async def vision_encoders(self):
+            await pool.ensure(None)
+            return pool
 
         @contextlib.asynccontextmanager
         async def generation_guard(self):
@@ -118,7 +144,14 @@ def _rig(monkeypatch, generate=None, decode=None):
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},
     ]}]  # fmt: skip
     return SimpleNamespace(
-        ci=ci, backend=_Backend(), inst=inst, mcfg=mcfg, msgs=msgs, seen=seen
+        ci=ci,
+        backend=_Backend(),
+        inst=inst,
+        insts=insts,
+        pool=pool,
+        mcfg=mcfg,
+        msgs=msgs,
+        seen=seen,
     )
 
 
@@ -148,7 +181,7 @@ async def test_install_order_positions_and_continuation(monkeypatch):
     # generation CONTINUES from the installed prefix with the tail only
     n_at_gen, toks, kw = r.seen["gen"][0]
     assert (n_at_gen, toks) == (13, [7, 8])
-    assert kw["static_in_prompt"] is False
+    assert kw["options"].static_in_prompt is False
     assert out.prompt_tokens == 15
     # and the context is handed on clean
     assert r.inst.n_tokens == 0 and len(r.inst._ctx.rm) == 2
@@ -167,11 +200,16 @@ async def test_a_failed_install_is_not_served_and_is_counted(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_an_instance_without_its_own_mtmd_is_not_served(monkeypatch):
+async def test_a_projector_pool_that_cannot_load_is_not_served(monkeypatch):
     r = _rig(monkeypatch)
-    r.inst._private_mtmd = None
+
+    async def _unloadable():
+        raise VisionInstallError("mtmd_init_from_file failed for mmproj.gguf")
+
+    r.backend.vision_encoders = _unloadable
     out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
     assert out is None and r.seen["gen"] == []
+    assert r.backend._vision_private_stats["fallbacks"] == 1
 
 
 @pytest.mark.asyncio
@@ -302,7 +340,7 @@ async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
             depth["n"] -= 1
 
     r.backend.generation_guard = _guard
-    enc = r.inst._private_mtmd
+    enc = r.pool._encoders[0]
     rm, ev, encode = r.inst._ctx.memory_seq_rm, r.inst.eval, enc.encode
 
     def _rm(*a):
@@ -371,7 +409,7 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
     assert out.handler == "private-renderer" and out.vision_model == "ovis-ocr2"
     assert answers == [(True, False)], "a thinking request, finished without FSM"
     assert r.seen["gen"][0][0] == 13, "decoded on the secondary's own instance"
-    assert r.seen["gen"][0][2]["static_in_prompt"] is False
+    assert r.seen["gen"][0][2]["options"].static_in_prompt is False
     assert r.backend._vision_private_stats == {
         "served": 1,
         "fallbacks": 0,

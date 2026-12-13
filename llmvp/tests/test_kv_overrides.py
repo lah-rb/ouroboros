@@ -5,16 +5,18 @@ from types import SimpleNamespace
 
 
 def _tokenizer_kwargs(monkeypatch, overrides):
-    # the binding's Llama class, recording (until 2026-12-11 a fake fork module)
+    # ouro's Model on the process's bundle, recording
     from inference import llama_compat
 
     seen = {}
 
-    def recording(path, model_options, context_options=None, **kw):
-        seen.update(kw, model_options=model_options, context_options=context_options)
+    def recording(path, options, kv_overrides=None):
+        seen.update(options=options, kv_overrides=kv_overrides)
         return object()
 
-    monkeypatch.setattr(llama_compat, "llama_class", lambda: recording)
+    monkeypatch.setattr(
+        llama_compat, "ouro_module", lambda: SimpleNamespace(Model=recording)
+    )
     from inference.tokenizer import _create_llama_tokenizer
 
     cfg = SimpleNamespace(model=SimpleNamespace(path="m.gguf", kv_overrides=overrides))
@@ -25,7 +27,7 @@ def _tokenizer_kwargs(monkeypatch, overrides):
 def test_the_tokenizer_is_loaded_with_the_overrides(monkeypatch):
     kw = _tokenizer_kwargs(monkeypatch, {"tokenizer.ggml.pre": "qwen35"})
     assert kw["kv_overrides"] == {"tokenizer.ggml.pre": "qwen35"}
-    assert kw["model_options"]["vocab_only"] is True and kw["context_options"] is None
+    assert kw["options"]["vocab_only"] is True  # a Model alone: no context
 
 
 def test_no_overrides_leaves_the_load_as_it_was(monkeypatch):
@@ -65,13 +67,11 @@ def _ouro_llama_recording(monkeypatch):
     class _Model:
         def __init__(self, path, options=None, kv_overrides=None):
             seen.update(path=path, options=options, kv_overrides=kv_overrides)
+            seen.setdefault("loads", []).append(kv_overrides)
             self.n_vocab = 8
 
-        def metadata(self):
-            return {}
-
     monkeypatch.setattr(compat, "load", lambda bundle=None: None)
-    monkeypatch.setattr(compat, "CompatModel", _Model)
+    monkeypatch.setattr(compat, "Model", _Model)
     return compat.OuroLlama, seen
 
 
@@ -86,23 +86,20 @@ def test_ouro_llama_hands_the_overrides_to_the_model(monkeypatch):
 
 
 def test_ouro_llama_takes_what_the_loads_pass(monkeypatch):
-    """The primary load and the vocab-only tokenizer build, on a config that
-    sets the optional fields, both construct OuroLlama (its signature refuses
-    anything else), and the overrides reach the model both times."""
+    """The primary load (OuroLlama: its signature refuses anything else) and
+    the vocab-only tokenizer build (ouro's Model), on a config that sets the
+    optional fields, and the overrides reach the model both times."""
+    from ouro_llama import compat
     from inference import llama_compat
     from inference.backends.llama_cpp_backend import LlamaCppBackend
     from inference.tokenizer import _create_llama_tokenizer
     from tests.conftest import make_config
 
     OuroLlama, seen = _ouro_llama_recording(monkeypatch)
-    overrides: list = []
-
-    def recording_llama(*args, **kw):
-        llama = OuroLlama(*args, **kw)
-        overrides.append(seen["kv_overrides"])
-        return llama
-
-    monkeypatch.setattr(llama_compat, "llama_class", lambda: recording_llama)
+    monkeypatch.setattr(llama_compat, "llama_class", lambda: OuroLlama)
+    monkeypatch.setattr(
+        llama_compat, "ouro_module", lambda: SimpleNamespace(Model=compat.Model)
+    )
     monkeypatch.setattr(OuroLlama, "_build_context", lambda self: None)
     cfg = make_config(
         model_extra={
@@ -116,4 +113,4 @@ def test_ouro_llama_takes_what_the_loads_pass(monkeypatch):
     )
     _create_llama_tokenizer(cfg)
     LlamaCppBackend(cfg)._create_primary_instance()
-    assert overrides == [{"tokenizer.ggml.pre": "qwen35"}] * 2
+    assert seen["loads"] == [{"tokenizer.ggml.pre": "qwen35"}] * 2

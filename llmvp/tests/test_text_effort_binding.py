@@ -164,7 +164,7 @@ def _session_turn(monkeypatch, backend_cfg, effort=None):
             self.config = backend_cfg
 
         def generate_stream_async(self, **kwargs):
-            calls.append(kwargs)
+            calls.append(kwargs["options"])
 
             async def gen():
                 yield "ok"
@@ -187,11 +187,22 @@ def _session_turn(monkeypatch, backend_cfg, effort=None):
     return sess, rendered[0], calls[0]
 
 
+def test_a_session_turn_submits_itself_as_one(active, monkeypatch):
+    """The session turn alone sets ``session`` (the backend arms the format's
+    final-channel stop on it), with its own stops, its appended prompt, the
+    guard it already holds and its id; no effort: its head is swapped above."""
+    _sess, _segs, kw = _session_turn(monkeypatch, _laguna(default_effort=100))
+    assert kw.session is True
+    assert kw.stop_texts == tuple(get_renderer("laguna").stop_tokens(mode="session"))
+    assert (kw.static_in_prompt, kw.nested_guard, kw.request_id) == (False, True, "s1")
+    assert kw.effort is None and kw.sampling_overrides is None
+
+
 def test_session_gate_and_hold_follow_the_backends_default_effort(active, monkeypatch):
     sess, segs, kw = _session_turn(monkeypatch, _laguna(default_effort=100))
     assert segs[-1] == (OPEN, True)  # the active config's 0 would close it
     assert sess.last_think is True and sess.last_prefilled_think is True
-    assert kw["think_hold"] == HOLD
+    assert kw.think_hold == HOLD
 
 
 def test_session_follows_a_backend_that_thinks_less_than_the_active(monkeypatch):
@@ -208,7 +219,7 @@ def test_session_follows_a_backend_that_thinks_less_than_the_active(monkeypatch)
             get_config._config = None
     assert segs[-1] == (CLOSED, True)
     assert sess.last_think is False and sess.last_prefilled_think is False
-    assert "think_hold" not in kw
+    assert kw.think_hold is None
 
 
 def test_session_follows_the_backends_policy(active, monkeypatch):
@@ -216,20 +227,20 @@ def test_session_follows_the_backends_policy(active, monkeypatch):
         monkeypatch, _laguna(thinking="off", default_effort=0), effort=100
     )
     assert segs[-1] == (CLOSED, True)  # per_request (active) would open it
-    assert sess.last_think is False and "think_hold" not in kw
+    assert sess.last_think is False and kw.think_hold is None
 
 
 def test_session_follows_the_backends_effort_points(active, monkeypatch):
     pts = [{"at": 0, "think": True, "line": ""}, {"at": 100, "think": True, "line": ""}]
     sess, segs, kw = _session_turn(monkeypatch, _laguna(effort_points=pts), effort=0)
     assert segs[-1] == (OPEN, True)  # the family's 0 point is off
-    assert sess.last_think is True and kw["think_hold"] == HOLD
+    assert sess.last_think is True and kw.think_hold == HOLD
 
 
 def test_a_ban_that_cannot_be_resolved_never_fails_a_session_turn(
     active, monkeypatch, caplog
 ):
-    """One rule on every path (core/inference.py _gen_kwargs): a think-hold
+    """One rule on every path (core/inference.py _gen_options): a think-hold
     that cannot be resolved is logged and the turn is served without it. A
     session turn resolved it on its own and failed instead."""
     import logging
@@ -242,7 +253,7 @@ def test_a_ban_that_cannot_be_resolved_never_fails_a_session_turn(
     monkeypatch.setattr(th, "resolve_think_hold_kwargs", _unresolvable)
     with caplog.at_level(logging.WARNING, logger="llm-mvp"):
         _sess, _segs, kw = _session_turn(monkeypatch, _laguna(default_effort=100))
-    assert "think_hold" not in kw
+    assert kw.think_hold is None
     assert "think_hold resolution failed" in caplog.text
 
 
@@ -261,7 +272,7 @@ class _RecordingBackend:
         self.calls: list = []
 
     async def generate_async(self, **kwargs):
-        self.calls.append(kwargs)
+        self.calls.append(kwargs["options"])
         return "</think>answer"
 
 
@@ -307,8 +318,8 @@ async def test_raw_completion_gate_and_hold_follow_the_backend(text_path):
 
     await ci.run_raw_completion(prompt="hi")
     assert text_path.rendered[0][-1] == (OPEN, True)
-    assert text_path.calls[0]["think_hold"] == HOLD
-    assert "effort" not in text_path.calls[0]  # no effort: the default head
+    assert text_path.calls[0].think_hold == HOLD
+    assert text_path.calls[0].effort is None  # no effort: the default head
 
 
 @pytest.mark.asyncio
@@ -317,13 +328,13 @@ async def test_completion_hint_and_report_follow_the_backend(text_path):
 
     out = await ci.run_completion(prompt="hi")
     assert text_path.rendered[0][-1] == (OPEN, True)
-    assert text_path.calls[0]["think_hold"] == HOLD
+    assert text_path.calls[0].think_hold == HOLD
     assert text_path.hints == [True]  # the FSM's prefilled-think hint
     assert (out.requested_effort, out.effort_point) == (None, 100)
     # an explicit effort still wins
     out = await ci.run_completion(prompt="hi", effort=0)
     assert text_path.rendered[-1][-1] == (CLOSED, True)
-    assert "think_hold" not in text_path.calls[-1]
+    assert text_path.calls[-1].think_hold is None
     assert (out.requested_effort, out.effort_point) == (0, 0)
 
 
@@ -352,3 +363,96 @@ async def test_raw_resolver_reports_the_serving_backends_point(active, monkeypat
     monkeypatch.setattr(ci, "get_backend", lambda: backend)
     resp = await gql.Query().raw_completion(request=gql.CompletionRequest(prompt="p"))
     assert (resp.requested_effort, resp.effort_point) == (None, 100)
+
+
+@pytest.fixture
+def chat(text_path):
+    """text_path's backend (laguna, default effort 100), also recording each
+    generation's budget."""
+    inner = text_path.generate_async
+    text_path.budgets = []
+
+    async def generate_async(**kw):
+        text_path.budgets.append(kw["max_tokens"])
+        return await inner(**kw)
+
+    text_path.generate_async = generate_async
+    return text_path
+
+
+# ── the chat completion: the length clamp and the think-hold ──────────────
+
+
+@pytest.mark.asyncio
+async def test_a_chat_request_that_would_overrun_the_window_is_clamped(chat):
+    """The prompt is 3 + 3 tokens (head + rendered turn: the fixture's
+    tokenizer); the stream's window is the active config's n_ctx. The chat
+    path asked for its budget whatever the prompt left."""
+    import core.inference as ci
+
+    window = ci.config.model.stream_context_limit
+    await ci.run_chat_completion(
+        [{"role": "user", "content": "hi"}], max_tokens=10 * window
+    )
+    (call,) = chat.budgets
+    assert call == window - 6 - ci._GENERATION_SLACK
+
+
+@pytest.mark.asyncio
+async def test_a_chat_request_within_the_window_keeps_its_budget(chat):
+    import core.inference as ci
+
+    await ci.run_chat_completion([{"role": "user", "content": "hi"}], max_tokens=100)
+    assert chat.budgets == [100]
+
+
+@pytest.mark.asyncio
+async def test_the_chat_path_holds_the_think_close_on_a_forced_open_family(
+    text_path,
+):
+    """laguna's generation prompt opens the think block (the backend's
+    default effort 100): the close tag is banned for its first tokens, as on
+    the plain completion. The chat path applied no hold."""
+    import core.inference as ci
+
+    await ci.run_chat_completion([{"role": "user", "content": "hi"}])
+    assert text_path.calls[0].think_hold == HOLD
+
+
+@pytest.mark.asyncio
+async def test_the_chat_path_holds_nothing_where_the_prompt_opens_no_think(
+    text_path,
+):
+    import core.inference as ci
+
+    text_path.config = _laguna(default_effort=0)  # the gate closed
+    await ci.run_chat_completion([{"role": "user", "content": "hi"}])
+    assert text_path.calls[0].think_hold is None
+
+
+# ── the raw and chat completions take their seat as the others do ────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["raw", "chat"])
+async def test_the_raw_and_chat_paths_count_their_seat_wait(text_path, caplog, path):
+    """They take their seat through _take_instance, as every other path does
+    (the stage asked, the wait counted), and write their pair's line. They
+    called backend.acquire_instance() and wrote none."""
+    import logging
+
+    import core.inference as ci
+    from core.pair_times import parse_line
+
+    asked = []
+    text_path.seat_outlook = lambda persona=None: asked.append(True) or "full"
+    with caplog.at_level(logging.INFO, logger="llm-mvp"):
+        if path == "raw":
+            await ci.run_raw_completion(prompt="hi")
+        else:
+            await ci.run_chat_completion([{"role": "user", "content": "hi"}])
+    assert asked == [True]  # the stage was told why the seat might wait
+    lines = [parse_line(r.getMessage()) for r in caplog.records]
+    (line,) = [x for x in lines if x is not None]
+    assert line["mode"] == path and line["outcome"] == "answered"
+    assert line["seat_wait"] is not None

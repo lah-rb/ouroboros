@@ -19,9 +19,8 @@
 # config files that nothing read). The exceptions, by design:
 #   - documentation keys at the top level, stripped before validation:
 #     tier, notes, results, probe_verified_cache (core/config.DOC_ONLY_KEYS);
-#   - `extends:` and `cache_strategy:`, which the LOADER consumes (inheritance,
-#     the strategy expansion) — a raw dict that still carries one skipped the
-#     loader and is refused;
+#   - `extends:`, which the LOADER consumes (inheritance) — a raw dict that
+#     still carries it skipped the loader and is refused;
 #   - free-form MAPS, which are values, not sections: model.ouro_env,
 #     generation.logit_bias, and the persona names under `personas`.
 # A note about a setting belongs in a YAML comment, not in a key.
@@ -214,11 +213,11 @@
 #      read the spread off swap-confirmed rows only.
 #
 # ── 4. CHOOSE THE STRATEGY, THEN STATE swa_full ──────────────────────
-#   cache_strategy: batched | hybrid_batched | windowed_batched  (the shortcut below)
+#   cache_strategy: batched | hybrid_batched | windowed_batched  (see below)
 # `batched` (S3) for an attention model the resident seq machinery serves;
 # `hybrid_batched` (S4) for a hybrid / recurrent model; `windowed_batched` (S4w)
 # for a sliding-window model that cannot afford full-size SWA caches. A config
-# that names none (nor states the flags) is refused at load. State
+# that names none is refused at load. State
 # `max_concurrent_requests` too: unset is 128 seats. (The pool strategies,
 # `replay` and `resident`, went with pool mode on 2026-12-11.)
 # Then set `swa_full` from step 1. The strategy will not set it for you, on
@@ -226,7 +225,7 @@
 # wrong for half this fleet.
 #
 # ── 5. BOOT ONCE AND READ THE VERDICT ────────────────────────────────
-# `resident_seq_cache` is a REQUEST. Watch for:
+# `cache_strategy: batched` asks for the resident cache: a REQUEST. Watch for:
 #   🧩 session strategy: resident (resident_requested=True, memory_can_shift=True, …)
 # If can_shift came back False the model is on full replay whatever the config
 # says and the RESIDENT features are off — a model-selection fact, not a config
@@ -257,9 +256,6 @@
 #     render two or more distinct lines into its head (step 3d).
 #   • snapshots: capture and HOT fork work everywhere; the COLD rebuild raises
 #     under batched.
-#   • kv_unified: true unless you have a reason — under `false` the per-seq
-#     window is n_ctx / n_seq_max, which is a /12 division with stock bands
-#     and has silently amputated contexts three times.
 #
 # ── 8. RECORD WHAT YOU MEASURED ──────────────────────────────────────
 # Run a session cell for the ledger so the model is comparable to the fleet:
@@ -529,30 +525,30 @@
 # operator's word (S2).
 # =============================================================================
 #
-# ── SHORTCUT: cache_strategy ─────────────────────────────────────────
-# A top-level `cache_strategy:` names one of the deployable shapes and
-# expands to the flags it stands for, so a new model needs one decision
-# instead of four spread across `model:` and `resources:`.
+# ── THE CACHE STRATEGY: cache_strategy ──────────────────────────────
+# A top-level `cache_strategy:` names the memory profile the batched engine
+# runs the model's one context in: the one statement of that choice (the
+# field and its notes: core/config.py Config.cache_strategy).
 #
-#   cache_strategy: batched           # S3: resident + kv_unified (attention models)
+#   cache_strategy: batched           # S3: the full profile, the resident cache (attention models)
 #   cache_strategy: hybrid_batched    # S4: the restricted profile (hybrid/recurrent)
 #   cache_strategy: windowed_batched  # S4 on a sliding-window model with swa_full: false
 #                                     # (2026-12-01): the windows kept, whole-seq ops only
 #
-# `replay` and `resident` (S1/S2, the pool shapes) went with pool mode on
-# 2026-12-11 and are refused by name. A config that names no strategy and does
-# not state its flags is refused, the strategies listed: there is no implicit
-# default.
+# Every context is unified (one cell pool the sequences share), whatever the
+# strategy. `replay` and `resident` (S1/S2, the pool shapes) went with pool
+# mode on 2026-12-11 and are refused by name. A config that names no strategy
+# is refused: there is no implicit default.
 #
-# It deliberately does NOT set `swa_full`: that is ARCHITECTURE-determined,
-# not strategy-determined. MLA (glm) and dense (hy3) models run resident with
-# swa_full FALSE and are correct; SWA/iSWA models (gemma, gpt-oss) require it
-# TRUE or pinned prefixes corrupt at the window boundary. State it per model.
+# It does NOT set `swa_full`: that is ARCHITECTURE-determined. `batched`
+# requires it stated true (free on a model without sliding-window layers);
+# SWA/iSWA models (gemma, gpt-oss) need it or pinned prefixes corrupt at the
+# window boundary, and a sliding-window model that cannot afford it names
+# `windowed_batched` with swa_full: false.
 #
-# Stating a flag that CONTRADICTS the strategy raises at load — two sources of
-# truth for one decision is the shape that caused the defects this prevents.
-# Like `resident_seq_cache`, it is a REQUEST: memory_can_shift() can refuse at
-# load. Read the effective strategy from health, never from this key.
+# `batched` is a REQUEST for the resident cache: memory_can_shift() can refuse
+# it at load (the boot is then refused, naming the strategies that serve the
+# model). Read the effective session strategy from health.
 # See dev/caching/FEATURE_MATRIX.md.
 #
 # Legend:
@@ -607,7 +603,13 @@ graphql:
   introspection_enabled: true  # [O] bool, default true
 
 # -----------------------------------------------------------------------------
-# MODEL - architecture, KV-cache strategy, reasoning machinery
+# CACHE STRATEGY - [M] Type: "batched" | "hybrid_batched" | "windowed_batched"
+# (top level; see THE CACHE STRATEGY above). Any other value is refused.
+# -----------------------------------------------------------------------------
+cache_strategy: batched
+
+# -----------------------------------------------------------------------------
+# MODEL - architecture, KV-cache knobs, reasoning machinery
 # -----------------------------------------------------------------------------
 model:
   # [M] Type: str — display name
@@ -716,16 +718,13 @@ model:
 
   # ── KV / attention knobs ────────────────────────────────────────────────
   # [O] Type: bool — keep FULL KV for sliding-window-attention layers.
-  # REQUIRED for any pinned/forked prefix reuse (resident_seq_cache,
-  # flow_kv_cache, save_state) on SWA models like gpt-oss: without it a
-  # restored prefix is inconsistent at the SWA window boundary and decode
-  # fails with code -3. Costs extra SWA-layer KV (pair with kv_unified).
+  # REQUIRED for any pinned/forked prefix reuse (the resident cache, the flow
+  # cache) on SWA models like gpt-oss: without it a forked prefix is
+  # inconsistent at the SWA window boundary and decode fails with code -3.
+  # Costs extra SWA-layer KV. cache_strategy batched refuses it false; the
+  # restricted profile ignores it (windowed_batched states it false).
   # Default: false
   swa_full: true
-  # [O] Type: bool — single unified KV cell allocation (vs per-sequence);
-  # pairs with swa_full to bound memory on unified-memory (Metal) hardware.
-  # Required by batched decode (every cache strategy sets it). Default: false
-  kv_unified: true
   # [O] Type: bool | null — how attention reads the unified cache when several
   # sequences write in one pass (llama.cpp's "kv_rows"). null: llama.cpp's
   # default, one attention slice a sequence. false: one attention over the
@@ -767,8 +766,9 @@ model:
   # stream per step; the target verifies them in the same batch (lossless in
   # distribution). The drafter loads with the TARGET's placement (it borrows
   # the target's output weight) and keeps a KV cache the size of the target's
-  # cell count. Costs ~15% prefill. Unset/null = plain decoding. With
-  # hybrid_batched the target also keeps a rollback ring (see there).
+  # cell count. Costs ~15% prefill. Unset/null = plain decoding. In the
+  # restricted profile the target also keeps a rollback ring (see
+  # cache_strategy).
   # speculative_type: dflash                 # [O] null | "dflash"
   # speculative_draft_model: /path/to/dflash-kquant.gguf  # [O] required with dflash
   # speculative_n_max: 3                     # [O] int >= 1, default 3 (measured best)
@@ -902,10 +902,9 @@ model:
   # reasoning_head_graft_window after them are evaluated, and every later
   # position is copied. Near-exact (trajectory KL 0.0075 on gpt-oss-20b,
   # 0.0015 on gemma-4-12b; quality judged level with the full head), a few
-  # ms instead of a head prefill, and under kv_unified each pinned level
+  # ms instead of a head prefill, and in the unified cache each pinned level
   # shares the default head's cells outside its window (a per-seat memory
-  # saving). Applies only where sound: not a hybrid, kv_unified true,
-  # full-size SWA caches, the head the default's length; otherwise the full
+  # saving). Applies only where sound: not a hybrid, full-size SWA caches, the head the default's length; otherwise the full
   # build. The boot line says which and why: "🧠 pinned N reasoning heads by
   # graft (window W): effort@P r/L tok recomputed ..." or "... by full
   # (<reason>): ...". A family whose level ends the head (muse-glimmer,
@@ -985,18 +984,20 @@ model:
   #     hard bound; this keeps vision from starving text lanes. >= 1.
   #     Default: 3
   vision_batched_max_streams: 3
-  # [O] Type: int — parallel mtmd ENCODER contexts for the batched path
-  #     (an encode is a ViT+projector forward; one context runs one at a
-  #     time). 1 = the single process-wide encoder. Each extra context
-  #     uploads a full projector copy on the projector device (~1 GB for
-  #     paddle's mmproj) and the preflight prices it. Raise when encode
-  #     is the measured serial stage — paddle crops pay a constant
-  #     57-73 ms minimum-grid encode (~38% of a request), which kept the
-  #     first batched-serving cell throughput-flat (2026-08-29,
-  #     dev/OCR_LANE_2026-08-29.md). Health exposes
-  #     encoder_wait_ms_last: sustained tens of ms at load means this is
-  #     set too low. >= 1. Default: 1
-  vision_batched_encoders: 1
+  # [O] Type: int — the projector copies (mtmd ENCODER contexts) this
+  #     model's vision paths share: one pool per loaded model. A private
+  #     vision context and a batched vision stream each lease one copy for
+  #     a request's tokenize + encode + image install (an encode is a
+  #     ViT+projector forward; one copy runs one at a time). Each copy
+  #     uploads the whole projector on the projector device (~0.9 GB for
+  #     paddle's mmproj); the governor and the preflight price them. As
+  #     many as vision_pool_size: no private request ever waits for one.
+  #     Fewer: encodes queue on the pool (paddle crops pay a constant
+  #     57-73 ms encode, ~38% of a request; dev/OCR_LANE_2026-08-29.md).
+  #     Health's encoder_wait_ms_last (batched path): sustained tens of ms
+  #     at load means this is set too low. Head images (knowledge.images)
+  #     load a projector of their own. >= 1. Default: 1
+  vision_encoders: 1
   # [O] Type: bool — offload the mtmd projector to the GPU.
   # TRUE DOES NOT MEAN "the model's GPU". The projector does not follow
   # main_gpu: unless vision_projector_device names a device, mtmd allocates on
@@ -1042,38 +1043,18 @@ model:
   vision_image_roots: ["~/corpora"]
 
   # ── Session-state strategy ──────────────────────────────────────────────
-  # [O] Type: bool — RESIDENT in-context sequence cache: the static prefix
-  # lives on its own seq, requests/sessions fork it via memory_seq_cp — KV
-  # stays live, never serialized; memoryful sessions append instead of
-  # re-prefilling. REQUIRES memory_can_shift() (swa_full on SWA models); when
-  # the warm-up gate denies it, sessions keep token history and FULLY
-  # RE-PREFILL each turn. The production path. Default: false
-  resident_seq_cache: true
-  # [O] Type: bool — batched decode on a HYBRID / recurrent model
-  # (qwen3-next, the qwen3.5/3.8 GDN line) in the restricted memory profile:
-  # whole-seq fork / append / clear seats, N streams per step; windowing,
-  # head splices and partial flow pins refused; sessions full-replay; no
-  # snapshot / flow / reasoning band. Needs kv_unified
-  # (not the resident stack). Probed on CPU, CUDA and Metal
-  # (dev/hybrid_seq_ops_probe.py). A DFlash drafter (speculative_type) works
-  # on the architectures whose recurrent state keeps a rollback ring (the
-  # qwen35 line): the context is then asked for speculative_n_max + 1
-  # snapshots a sequence (dev/rs_rollback_probe.py). Since 2026-12-01 the
-  # profile also serves a sliding-window model on WINDOWED caches (swa_full:
-  # false; cache_strategy: windowed_batched): the pressure rewind checks the
-  # window, and the seq map adds reserve ids for the pinned heads'
-  # out-of-window cells (dev/llama_bindings/RESULTS.md, M3d). Default: false
-  hybrid_batched: false
+  # The resident cache (sessions append to a live seq) or full replay is
+  # cache_strategy's choice (top level, above).
   # (Removed with pool mode on 2026-12-11, refused by name: the prior-turn
   # reasoning strip — resident_strip_reasoning, strip_prior_reasoning —, the
   # answerless-turn drop — drop_answerless_turns — and the session flow-fork
   # — resident_session_flow_fork. Sessions keep prior reasoning; see step 3c.)
 
-  # ── Per-flow static-prefix KV cache (save_state based) ──────────────────
-  # [O] Type: bool — pin per-flow static prefixes via save_state/load_state.
-  # CAUTION: the 2026-06 re-enable regressed gpt-oss over long runs (subtle
-  # KV corruption caught by a game_challenge stability test) — kept FALSE
-  # in production; resident_seq_cache is the safe path. Default: false
+  # ── Per-flow static-prefix KV cache ─────────────────────────────────────
+  # [O] Type: bool — pin each flow's static prefix on a seq of the flow band
+  # (seq ops: a request with a flow_cache_key forks it and prefills only its
+  # tail). Needs cache_strategy batched: the restricted profile allocates no
+  # flow band (warned at load). Default: false
   flow_kv_cache: false
   flow_kv_cache_max: 8   # [O] int >= 1 — LRU bound, default 8
 
@@ -1127,8 +1108,11 @@ prompt:
 # GENERATION - sampling defaults + degeneration guards
 # -----------------------------------------------------------------------------
 generation:
-  # [O] Type: Optional — null defers to server defaults.
-  max_tokens_default: null
+  # [O] Type: int >= 1 — the completion budget of a request that names
+  # none. Default: 256
+  max_tokens_default: 256
+  # [O] Type: float >= 0 — the temperature of a request that names none;
+  # 0.0 is greedy. Default: 0.7
   temperature_default: 0.7
   # Sampling settings [O]: each passes to the sampler under its own name; the
   # values shown are the defaults. A zero is a setting (top_k 0 = no limit).
@@ -1155,9 +1139,12 @@ generation:
   # repetition instead of filling max_tokens (~1h hang class). Default: true
   # (set false per-config to disable).
   repetition_guard_enabled: true
-  repetition_max_run: null           # [O] null => 48
-  repetition_max_cycle_period: null  # [O] null => 8
-  repetition_min_cycle_reps: null    # [O] null => 12
+  # [O] Type: int >= 1 each — a token repeated repetition_max_run times in
+  # a row, or an exact 2..repetition_max_cycle_period token block repeated
+  # repetition_min_cycle_reps times back to back, aborts the turn.
+  repetition_max_run: 48
+  repetition_max_cycle_period: 8
+  repetition_min_cycle_reps: 12
   # [O] Type: bool — long-cycle guard (runaway_capture.py):
   # structural distinct-chunk check every ~2k tokens for paragraph-scale
   # loops the 8-token-cycle guard can't see; aborts via the same
@@ -1171,7 +1158,7 @@ generation:
   # multi-turn sessions are repetition attractors; sparse MoEs earliest).
   # null => disabled.
   session_temp_floor: 0.35
-  session_temp_floor_after_turn: null  # [O] null => 2 (third turn onward)
+  session_temp_floor_after_turn: 2  # [O] int >= 0; 2 = the third turn onward
   # [O] Type: Optional[float] — global per-model floor for ANY request
   # (observed live runaways sat at effective temps 0.24-0.32; flow
   # multipliers drive temps as low as t*0.1). null => disabled.
@@ -1185,7 +1172,8 @@ generation:
   # [O] Type: Optional[int] — shared lookback window for repeat/frequency/
   # presence penalties (llama.cpp penalty_last_n). null => library default
   # (64 tokens — blind to paragraph-scale cycles; the live qwen3 orbits
-  # repeat at ~800 tokens). Set ~2048 on GDN-hybrid configs.
+  # repeat at ~800 tokens). Set ~2048 on GDN-hybrid configs. The
+  # degeneration retry uses its own window (degen_retry_penalty_last_n).
   penalty_last_n: null
 
   # [O] Type: float — DRY sampler multiplier (0 = off). Purpose-built
@@ -1205,8 +1193,11 @@ generation:
   # with this enabled the turn is re-driven ONCE at the vendor recovery
   # recipe below before the error surfaces. Default: false
   degen_retry_enabled: false
-  degen_retry_temperature: null       # [O] null => 1.0
-  degen_retry_presence_penalty: null  # [O] null => 1.5
+  degen_retry_temperature: 1.0        # [O] float > 0
+  degen_retry_presence_penalty: 1.5   # [O] float > 0
+  # [O] Type: int >= 1 — the penalties' lookback window during the retry,
+  # wide enough for presence to see a paragraph-scale cycle. Default: 2048
+  degen_retry_penalty_last_n: 2048
 
 # -----------------------------------------------------------------------------
 # KNOWLEDGE - compiled static token stream

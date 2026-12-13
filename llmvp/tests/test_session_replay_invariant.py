@@ -114,10 +114,10 @@ def _setup(script=(7, 8, 0), heads=None, persona="default"):
     backend = make_generate_backend()
     backend._engine = _Engine(heads or {"default": STATIC})
 
-    async def stream(seat, prompt_tokens, max_tokens, temperature, **kwargs):
+    async def stream(seat, prompt_tokens, max_tokens, temperature, options):
         # the engine's stream, stood in by the generate loop on the seat
         for chunk in backend.generate_stream_sync(
-            seat, prompt_tokens, max_tokens, temperature, **kwargs
+            seat, prompt_tokens, max_tokens, temperature, options
         ):
             yield chunk
 

@@ -39,6 +39,7 @@ model:
   mmproj_path: /Users/lah-rb/Repos/ouroboros/tools/pdf_extract/models/PaddleOCR-VL-1.6-mmproj.gguf
   vision_projector_device: null   # mtmd default device (Metal)
   vision_pool_size: 1
+  vision_encoders: 1  # the base's 2 is one per context; this has one context
   # Not measured on this machine (one vision context on Metal): the base's figure is the
   # box's, for its pool of two, so it is unset here and the governor prices
   # each copy with its allowance until someone measures it.

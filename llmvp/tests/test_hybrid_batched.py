@@ -37,17 +37,18 @@ from conftest import schema_config  # noqa: E402
 # ── config ────────────────────────────────────────────────────────────
 
 
-def test_hybrid_batched_needs_shared_cells_only():
-    with pytest.raises(ValueError, match="kv_unified"):
-        Config.model_validate(_cfg({"hybrid_batched": True}, stack=False))
+def _named(strategy, model_extra=None) -> dict:
+    """A raw config naming ``strategy``, without the full profile's swa_full."""
+    return {**_cfg(model_extra, stack=False), "cache_strategy": strategy}
+
+
+def test_hybrid_batched_needs_no_resident_stack():
     # not the resident stack: sessions full-replay, swa_full is meaningless here
-    c = Config.model_validate(
-        _cfg({"hybrid_batched": True, "kv_unified": True}, stack=False)
-    )
-    assert c.model.hybrid_batched and not c.model.resident_seq_cache
-    # the plain profile keeps its requirements
-    with pytest.raises(ValueError, match="resident_seq_cache"):
-        Config.model_validate(_cfg({"kv_unified": True}, stack=False))
+    c = Config.model_validate(_named("hybrid_batched"))
+    assert c.restricted_profile and not c.model.swa_full
+    # the full profile keeps its requirement
+    with pytest.raises(ValueError, match="model.swa_full"):
+        Config.model_validate(_named("batched"))
 
 
 def test_hybrid_batched_takes_a_dflash_drafter():
@@ -56,29 +57,31 @@ def test_hybrid_batched_takes_a_dflash_drafter():
     takes that cut on the qwen35 architectures; the engine tests below pin
     that nothing is drafted without the ring."""
     c = Config.model_validate(
-        _cfg(
-            {"hybrid_batched": True, "kv_unified": True, "speculative_type": "dflash",
-             "speculative_draft_model": "/x.gguf"},
-            stack=False,
-        )
+        _named("hybrid_batched", {"speculative_type": "dflash",
+                                  "speculative_draft_model": "/x.gguf"})
     )  # fmt: skip
-    assert c.model.hybrid_batched and c.model.speculative_type == "dflash"
+    assert c.restricted_profile and c.model.speculative_type == "dflash"
 
 
 def test_only_a_hybrid_model_with_a_drafter_asks_for_the_ring():
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
-    def ring(model):
+    def ring(strategy, **model):
         b = LlamaCppBackend.__new__(LlamaCppBackend)
-        b.config = SimpleNamespace(model=SimpleNamespace(**model))
+        b.config = schema_config(
+            cache_strategy=strategy, model=SimpleNamespace(**model)
+        )
         return b._rs_ring()
 
     drafter = {"speculative_type": "dflash", "speculative_n_max": 3}
-    assert ring({"hybrid_batched": True, **drafter}) == 4
-    assert ring({"hybrid_batched": True, **drafter, "speculative_n_max": 7}) == 8
-    # no drafter, or not hybrid: the context is built exactly as before
-    assert ring({"hybrid_batched": True, "speculative_type": None}) == 0
-    assert ring({"hybrid_batched": False, **drafter}) == 0
+    assert ring("hybrid_batched", **drafter) == 4
+    assert ring("hybrid_batched", **{**drafter, "speculative_n_max": 7}) == 8
+    # the restricted profile on windowed caches asks too (granted only to
+    # recurrent state, see the backend's _cache_profile)
+    assert ring("windowed_batched", **drafter) == 4
+    # no drafter, or the full profile: the context is built exactly as before
+    assert ring("hybrid_batched", speculative_type=None) == 0
+    assert ring("batched", **drafter) == 0
 
 
 # ── the engine ────────────────────────────────────────────────────────
@@ -97,8 +100,12 @@ class HybridCtx:
         self.refuse_tail = True
         self.partial_apply = set()  # seqs whose rows land although decode returns 1
 
-    def n_ubatch(self):
-        return 64  # rows one pass takes: the engines here have n_batch 64
+    #: rows one pass takes: the engines here have n_batch 64
+    n_ubatch = 64
+
+    def int(self, key):
+        assert key == "n_ubatch", key
+        return self.n_ubatch
 
     def decode(self, batch):
         self.decoded_batches.append(list(batch.rows))
@@ -406,12 +413,12 @@ def _backend(hybrid: bool):
     from inference.backends.llama_cpp_backend import LlamaCppBackend
 
     config = SimpleNamespace(
+        cache_strategy="hybrid_batched" if hybrid else "batched",
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=4),
         app=SimpleNamespace(backend_timeout=0.2),
-        model=SimpleNamespace(family="", resident_seq_cache=True, session_snapshot_max=2,
+        model=SimpleNamespace(family="", session_snapshot_max=2,
                               session_full_replay=True, flow_kv_cache=True, flow_kv_cache_max=4,
-                              reasoning_head_swap=False,
-                              hybrid_batched=hybrid),
+                              reasoning_head_swap=False),
         personas={},
     )  # fmt: skip
     b = LlamaCppBackend(schema_config(config))
@@ -476,7 +483,7 @@ class PassCtx(RingCtx):
     def __init__(self, ring, decode_script=None, n_ubatch=None):
         super().__init__(ring, decode_script)
         if n_ubatch is not None:
-            self.n_ubatch = lambda: n_ubatch
+            self.n_ubatch = n_ubatch
 
     def decode(self, batch):
         code = super().decode(batch)
@@ -484,7 +491,7 @@ class PassCtx(RingCtx):
         for _, _, seqs, _ in batch.rows:
             for q in seqs:
                 per_seq[q] = per_seq.get(q, 0) + 1
-        if len(set(per_seq.values())) > 1 or len(batch.rows) > self.n_ubatch():
+        if len(set(per_seq.values())) > 1 or len(batch.rows) > self.int("n_ubatch"):
             self.last_rows = {}  # several passes: no snapshot can be trusted
         return code
 

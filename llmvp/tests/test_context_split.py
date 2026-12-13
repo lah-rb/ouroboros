@@ -46,6 +46,7 @@ def test_stream_limit_is_min_of_pool_and_trained():
 
 def _backend(model_ns) -> LlamaCppBackend:
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,
@@ -523,9 +524,9 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     tmp_path, monkeypatch, caplog
 ):
     """The KV preflight and the memory governor price the vision path with one
-    function (core/resident_models.vision_cost): every private context's
-    projector copy and KV. It priced the batched encoders' projectors and one
-    for the private pool, however wide."""
+    function (core/resident_models.vision_cost): the model's projector copies
+    (vision_encoders, shared by the private contexts and batched vision) and
+    every private context's KV."""
     import logging
 
     import gguf
@@ -577,7 +578,7 @@ def test_the_preflight_prices_vision_with_the_governors_function(
         be._kv_preflight()
     per_tok = 2 * (4 + 4) * 2  # two layers, one kv head, K + V, f16
     assert seen == [per_tok]
-    # two projector copies + two contexts of 100 cells: 2 * 1000 + 2 * 100 * 32
+    # one projector copy + two contexts of 100 cells: 1000 + 2 * 100 * 32
     assert "Vision adds 0.00GB" in caplog.text
-    assert "(2 projector copies + 2 x 100-token contexts)" in caplog.text
-    assert real(be.config, per_tok).total == 2 * 1000 + 2 * 100 * per_tok
+    assert "(1 projector copies + 2 x 100-token contexts)" in caplog.text
+    assert real(be.config, per_tok).total == 1000 + 2 * 100 * per_tok

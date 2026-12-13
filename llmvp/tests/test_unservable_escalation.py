@@ -119,6 +119,7 @@ class TestTheBackendStopsTheProcess:
 
         b = LlamaCppBackend(
             schema_config(
+                cache_strategy="batched",
                 resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
                 app=SimpleNamespace(backend_timeout=0.2),
                 model=SimpleNamespace(name="m", family="", n_ctx=4096),

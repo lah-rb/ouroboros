@@ -34,9 +34,9 @@ for a completion that is called directly. A caller that puts one question to
 several completions (api/public_face.py asks again after an empty answer)
 makes its own, hands it to each of them, and writes one line for them all.
 
-Covered: run_completion, stream_completion, run_tool_completion and
-stream_tool_completion. Sessions, raw completions and vision keep their own
-accounting. Time spent waiting for room in the KV pool AFTER a seat was taken
+Covered: run_completion, stream_completion, run_raw_completion,
+run_chat_completion (its id hashes the last message's text), run_tool_completion
+and stream_tool_completion. Sessions and vision keep their own accounting. Time spent waiting for room in the KV pool AFTER a seat was taken
 is not told apart: it is part of first_token.
 
 The stages. Whoever keeps the times may also LISTEN to the pair (listen): it

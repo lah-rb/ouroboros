@@ -271,7 +271,7 @@ def _tokenizer_n_vocab(tokenizer) -> int:
     """Vocab size of a tokenizer across interfaces (0 if unknown)."""
     try:
         if hasattr(tokenizer, "n_vocab"):
-            return int(tokenizer.n_vocab())
+            return int(tokenizer.n_vocab)
         if hasattr(tokenizer, "vocab_size"):
             return int(tokenizer.vocab_size)
     except Exception:

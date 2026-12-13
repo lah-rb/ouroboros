@@ -44,6 +44,7 @@ if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
 from onboarding._gate import (  # noqa: E402
     PYTHON,
     REPO,
+    flash_attn_option,
     run_worker,
     split_flags,
     split_options,
@@ -253,7 +254,7 @@ def run_tool(
 def ctx_options(lines: dict, spec: dict, threads) -> dict:
     o = {
         "n_ctx": int(lines["n_ctx"]), "n_batch": int(lines["n_batch"]), "n_ubatch": int(lines["n_ubatch"]),
-        "n_seq_max": int(lines["n_seq_max"]), "flash_attn": lines["flash_attn"],
+        "n_seq_max": int(lines["n_seq_max"]), "flash_attn": flash_attn_option(lines["flash_attn"]),
         "kv_unified": lines["kv_unified"] == "true", "n_rs_seq": int(lines.get("n_rs_seq", 0)),
         "n_outputs_max": int(lines["n_outputs_max"]), "n_outputs_max_per_seq": int(lines["n_outputs_max_per_seq"]),
         "swa_full": bool(spec["model"].get("swa_full", False)),

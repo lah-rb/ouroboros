@@ -120,9 +120,7 @@ class PublicHealth:
     status: str
     pool_size: int
     available_instances: int
-    active_instances: int
     in_flight: int
-    jit_enabled: bool
 
 
 @strawberry.input(name="CompletionRequest")
@@ -282,9 +280,7 @@ class Query:
             status=status["status"],
             pool_size=status["pool_size"],
             available_instances=status["available_instances"],
-            active_instances=status.get("active_instances", status["pool_size"]),
             in_flight=status.get("in_flight", 0),
-            jit_enabled=False,  # no JIT scaling (pool mode went 2026-12-11)
         )
 
     @strawberry.field

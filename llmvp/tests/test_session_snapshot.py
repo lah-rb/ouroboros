@@ -31,11 +31,11 @@ from conftest import schema_config  # noqa: E402
 
 def _make_backend(snapshot_max=2, flow_band=False) -> LlamaCppBackend:
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             family="",
-            resident_seq_cache=True,
             session_snapshot_max=snapshot_max,
             flow_kv_cache=flow_band,
             flow_kv_cache_max=4,

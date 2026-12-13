@@ -85,8 +85,9 @@ _MIRRORED = (
 
 #: Position SHIFTS the drafter must not replay. Its K-shift graph aborts the
 #: whole process -- GGML_ASSERT(buffer) at ggml-backend.cpp:345, under tensor
-#: AND layer split (dev/kshift_split_probe.py, 2026-10-14; the LLMVP abort at
-#: 07:44 that day came 0.4 s after a windowed seat's memory_seq_add). The
+#: AND layer split (reproduced outside LLMVP by a probe on 2026-10-14; the
+#: LLMVP abort at 07:44 that day came 0.4 s after a windowed seat's
+#: memory_seq_add). The
 #: target's own shift is fine. The drafter FORGETS the seq instead: dropping
 #: only the shifted span leaves a gap llama.cpp refuses ("Y = X + 1"), while an
 #: empty seq takes any next position. Nothing is lost that a drafter reads --
@@ -192,9 +193,7 @@ class DFlashDrafter:
         # SAME placement as the target (see the module docstring's trap).
         t0 = time.perf_counter()
         block = 16
-        from inference.llama_compat import compat_classes
-
-        CompatModel = compat_classes().Model
+        from inference.llama_compat import ouro_module
 
         placement = {
             k: v
@@ -202,7 +201,7 @@ class DFlashDrafter:
             if k in ("n_gpu_layers", "split_mode", "main_gpu", "tensor_split")
         }
         # model.speculative_draft_kv_overrides (core/config.py)
-        self.model = CompatModel(
+        self.model = ouro_module().Model(
             self.draft_path,
             placement,
             kv_overrides=dict(kv_overrides) if kv_overrides else None,
@@ -213,8 +212,8 @@ class DFlashDrafter:
         if not ids:
             raise RuntimeError(f"{draft_path}: not a DFlash drafter (no target layers)")
         self.layers: List[int] = [int(i) for i in ids]
-        self.n_embd_tgt = int(primary._model.n_embd())
-        self.n_embd_dec = int(self.model.n_embd())
+        self.n_embd_tgt = int(primary._model.int("n_embd"))
+        self.n_embd_dec = int(self.model.int("n_embd"))
         self.n_embd_enc = len(self.layers) * self.n_embd_tgt
         self.mask = int(self.model.special("mask"))
         self.n_vocab = int(self.model.n_vocab)
@@ -244,7 +243,8 @@ class DFlashDrafter:
                     "the shim predates DFlash2); rebuild the bundle "
                     "(llmvp.py --build-bundle) or name a newer one"
                 )
-        self.n_swa = self.model.n_swa()  # 0 when unaskable: nothing trimmed
+        # the sliding window (0 = no sliding-window layers: nothing trimmed)
+        self.n_swa = max(0, int(self.model.int("n_swa")))
         # DFlash denoises [id_last, mask * (block-1)] in place: at most block-1.
         self.n_max = max(1, min(int(n_max), block - 1))
         self.causal = drafter_attends_causally(causal_meta)
@@ -296,11 +296,9 @@ class DFlashDrafter:
     def create_ctx(self, target_ctx: Any) -> None:
         """Build the drafter context linked to ``target_ctx`` (from the target's
         options) and attach."""
-        from inference.llama_compat import compat_classes
+        from inference.llama_compat import ouro_module
 
-        compat = compat_classes()
-        CompatBatch, CompatContext = compat.Batch, compat.Context
-
+        ol = ouro_module()
         co = dict(self.primary.context_options)
         co["n_rs_seq"] = 0
         co["type_k"] = co["type_v"] = self.cache_type
@@ -308,7 +306,7 @@ class DFlashDrafter:
         co["n_batch"] = min(int(co["n_batch"]), DRAFT_BATCH)
         co["n_ubatch"] = min(int(co["n_ubatch"]), DRAFT_BATCH)
         co["swa_full"] = DRAFT_SWA_FULL
-        self.ctx = CompatContext(self.model, co, other=target_ctx)
+        self.ctx = ol.Context(self.model, co, other=target_ctx)
         self.ctx.set_embeddings_nextn(True, True)
         self.ctx.set_causal_attn(self.causal)
         for lid in self.layers:
@@ -316,12 +314,8 @@ class DFlashDrafter:
         self.n_batch = int(co["n_batch"])
         self.n_ubatch = int(co["n_ubatch"])
         self.n_seq_max = int(co["n_seq_max"])
-        self._b_inject = CompatBatch(
-            n_tokens=self.n_batch, embd=self.n_embd_enc, n_seq_max=self.n_seq_max
-        )
-        self._b_draft = CompatBatch(
-            n_tokens=self.n_batch, embd=0, n_seq_max=self.n_seq_max
-        )
+        self._b_inject = ol.Batch(self.n_batch, self.n_embd_enc, self.n_seq_max)
+        self._b_draft = ol.Batch(self.n_batch, 0, self.n_seq_max)
         self._attach(target_ctx)
 
     def release_ctx(self) -> None:

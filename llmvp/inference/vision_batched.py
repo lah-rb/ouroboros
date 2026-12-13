@@ -107,10 +107,11 @@ class SplitPrompt:
 
 
 class MtmdEncoder:
-    """Process-wide mtmd context + encode lock.
+    """One projector copy (an mtmd context) + its encode lock.
 
-    The mtmd context binds the MODEL (not a llama_context), so one
-    encoder serves every seat of the shared batched context. Encodes are
+    The mtmd context binds the MODEL (not a llama_context), so one encoder
+    serves the batched context's seats and the private vision contexts
+    alike (they lease it from the model's MtmdEncoderPool). Encodes are
     serialized by `lock` (the helper APIs are not thread-safe against
     themselves) but run OFF the engine's decode thread — only the short
     embedding decode enters a control op."""
@@ -172,7 +173,7 @@ class MtmdEncoder:
             self._ctx = ctx
             self._marker = ctx.marker
             log.info(
-                "👁  batched-vision mtmd context ready (projector=%s, ouro_llama)",
+                "👁  mtmd context ready (projector=%s, ouro_llama)",
                 self.projector_device or "default",
             )
 
@@ -309,7 +310,7 @@ class MtmdEncoder:
         if not getattr(chunk, "non_causal", False):
             return
         try:
-            n_ubatch = int(lctx.n_ubatch())
+            n_ubatch = int(lctx.int("n_ubatch"))
         except Exception:  # noqa: BLE001 — unknowable: let llama.cpp decide
             return
         if int(chunk.n_tokens) > n_ubatch:
@@ -343,7 +344,9 @@ class MtmdEncoder:
 
 
 class MtmdEncoderPool:
-    """K independent mtmd contexts, LEASED one per request.
+    """K independent mtmd contexts, LEASED one per request: the model's ONE
+    pool of projector copies (model.vision_encoders), shared by its private
+    vision contexts and batched vision (backend ``vision_encoders``).
 
     WHY A POOL. An encode is a ViT+projector forward writing the mtmd
     context's own output scratch — one context runs one forward at a time,
@@ -354,9 +357,8 @@ class MtmdEncoderPool:
     throughput-FLAT against the pool because every stream queued on this
     one lock while decode multiplexed underneath. Each pool member costs a
     full projector upload (~1 GB for paddle's mmproj) — VRAM buys encoder
-    concurrency, the same trade the old per-instance vision pool made, but
-    here it buys ONLY the encode stage; KV stays in the one batched
-    context. The preflight governor counts size × mmproj.
+    concurrency and nothing else; KV stays in the contexts. The memory
+    governor and the preflight count size × mmproj.
 
     THE LEASE COVERS tokenize + encode + install, one request at a time
     per member. A media chunk carries its preprocessing from tokenize, so
@@ -366,7 +368,9 @@ class MtmdEncoderPool:
     (install on ctx concurrent with another encode) production has always
     run. At size 1 this degrades to today's single-encoder behaviour with
     one improvement: split_prompt is now inside the lease, closing the
-    previously-unserialized concurrent-tokenize window on a shared ctx.
+    previously-unserialized concurrent-tokenize window on a shared ctx. A
+    private vision context leases for the same window (its install decodes
+    onto its own context) and gives the copy back before it generates.
 
     asyncio-native on purpose: leases are awaited in request coroutines
     (never the decode thread), so a queue.Queue would block the loop.
@@ -375,7 +379,7 @@ class MtmdEncoderPool:
     def __init__(
         self,
         mmproj_path: str,
-        size: int,  # model.vision_batched_encoders (>= 1)
+        size: int,  # model.vision_encoders (>= 1)
         n_threads: int = 4,
         projector_device: Optional[str] = None,
         use_gpu: bool = True,
@@ -416,10 +420,7 @@ class MtmdEncoderPool:
             for enc in self._encoders:
                 q.put_nowait(enc)
             self._q = q
-            log.info(
-                "👁  batched-vision encoder pool ready: %d context(s)",
-                self.size,
-            )
+            log.info("👁  vision encoder pool ready: %d projector copies", self.size)
 
     def close(self) -> None:
         """Free every member's projector context; ensure() would make them

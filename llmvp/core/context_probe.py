@@ -332,7 +332,7 @@ def live_kv_mib(server_log: str) -> float:
 
     Summing every `KV buffer size` line in the log counts allocations that were
     subsequently FREED, and one config reliably does that: a model requesting
-    `resident_seq_cache` on an architecture with `memory_can_shift=False` gets
+    the resident cache on an architecture with `memory_can_shift=False` gets
     the seq-band context built, released, and rebuilt single-seq —
 
         llama_context: constructing llama_context (n_seq_max=14)

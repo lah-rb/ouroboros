@@ -32,11 +32,17 @@ def _outcome(text="hi", tokens=5, **kw) -> CompletionOutcome:
 
 
 def test_resolve_max_tokens_chain(installed_config):
+    from pydantic import ValidationError
+
+    from core.config import GenerationConfig
+
+    assert resolve_max_tokens(None) == 256  # the schema's default
     installed_config.generation.max_tokens_default = 1234
     assert resolve_max_tokens(77) == 77  # explicit wins
     assert resolve_max_tokens(None) == 1234  # config default
-    installed_config.generation.max_tokens_default = 0
-    assert resolve_max_tokens(None) == 256  # hard floor
+    assert resolve_max_tokens(0) == 1234  # a requested 0 is no budget
+    with pytest.raises(ValidationError):  # a configured 0 is refused at load
+        GenerationConfig(max_tokens_default=0)
 
 
 def test_resolve_temperature_explicit_zero_survives(installed_config):

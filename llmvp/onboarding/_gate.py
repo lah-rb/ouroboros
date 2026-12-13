@@ -1,6 +1,6 @@
 """What the onboarding gates share: where LLMVP is, which machine this is, the CUDA runtime a worker
-needs, the cards' memory, running a worker process into a log, and a split mode as a llama.cpp tool's flags and
-as ouro model options."""
+needs, the cards' memory, running a worker process into a log, a split mode as a llama.cpp tool's flags and as
+ouro model options, and a printed flash-attention setting as ouro's option."""
 
 from __future__ import annotations
 
@@ -20,6 +20,22 @@ MAC = sys.platform == "darwin"
 #: The CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
 #: ~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib).
 CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
+
+
+#: llama.cpp's printed names for a context's flash-attention setting (llama_flash_attn_type_name: the
+#: `llama_context: flash_attn = ...` line) -> ouro's flash_attn option, auto | on | off (ouro_llama.h).
+FLASH_ATTN_PRINTED = {"auto": "auto", "enabled": "on", "disabled": "off"}
+
+
+def flash_attn_option(printed: str) -> str:
+    """ouro's flash_attn option for the setting a llama.cpp tool printed; a name llama.cpp does not print is
+    refused (never passed on for the shim to guess)."""
+    try:
+        return FLASH_ATTN_PRINTED[printed]
+    except KeyError:
+        raise ValueError(
+            f"flash_attn {printed!r}: llama.cpp prints one of {sorted(FLASH_ATTN_PRINTED)}"
+        ) from None
 
 
 def worker_env(**extra: str) -> dict:

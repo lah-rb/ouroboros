@@ -625,7 +625,9 @@ class CacheProfile:
 
     @property
     def strategy(self) -> str:
-        """The cache strategy this is (core/config.CACHE_STRATEGIES)."""
+        """The cache strategy this profile serves (core/config.CacheStrategy),
+        named from what the loaded model is: a restricted profile on a model
+        with recurrent state is hybrid_batched, else windowed_batched."""
         if not self.restricted:
             return "batched"
         return "hybrid_batched" if self.recurrent else "windowed_batched"
@@ -1552,7 +1554,7 @@ class BatchedEngine:
 
     def _pass_rows(self) -> int:
         """Rows the context takes in one pass (llama.cpp n_ubatch)."""
-        return int(self._llama._ctx.n_ubatch())
+        return int(self._llama._ctx.int("n_ubatch"))
 
     def _decode_pass(
         self,
@@ -2852,9 +2854,12 @@ class BatchedEngine:
         if self.options.repetition_guard is not None:
             return self.options.repetition_guard()
         try:
+            from core.config import GenerationConfig
             from inference.repetition import RepetitionGuard
 
-            return RepetitionGuard()
+            # No guard factory (an engine built without a backend): the
+            # schema's thresholds.
+            return RepetitionGuard.from_generation(GenerationConfig())
         except Exception:  # noqa: BLE001 — engine must work in bare tests
             return None
 
@@ -2909,7 +2914,6 @@ class BatchedEngine:
         once here (the same thread rule as capacity_fields)."""
         n_ctx = self._pool_n_ctx()
         return {
-            "decode_mode": "batched",
             "active_streams": sum(
                 1 for s in self._streams.values() if s.phase is not StreamPhase.DONE
             ),

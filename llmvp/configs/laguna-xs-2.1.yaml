@@ -37,6 +37,7 @@ app:
 graphql:
   max_tokens: 262144
 
+cache_strategy: batched
 model:
   name: "laguna-xs-2.1"
   family: "laguna"
@@ -83,8 +84,6 @@ model:
   # what makes pinned/forked prefixes sound (sibling laguna-s runs it in
   # production batched).
   swa_full: true
-  kv_unified: true
-  resident_seq_cache: true
   # DELIBERATELY FALSE — do not "fix" in a conformance sweep. poolside's
   # card says the OPPOSITE of most makers: keep reasoning_content in
   # history; the model "reasons less thoroughly on later turns if earlier

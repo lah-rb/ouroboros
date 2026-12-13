@@ -263,7 +263,6 @@ SIGNATURES: dict[str, tuple] = {
     "ouro_sampler_apply": (None, [c_void_p, POINTER(TokenDataArray)]),
     "ouro_sampler_accept": (None, [c_void_p, c_int32]),
     "ouro_sampler_reset": (None, [c_void_p]),
-    "ouro_sampler_clone": (c_void_p, [c_void_p]),
     "ouro_sampler_free": (None, [c_void_p]),
     "ouro_sampler_get_seed": (c_uint32, [c_void_p]),
     "ouro_sampler_sample": (c_int32, [c_void_p, c_void_p, c_int32]),

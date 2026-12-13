@@ -186,7 +186,7 @@ def find_injections(text: str) -> list[str]:
     return [m.group() for m in _INJECTION_RE.finditer(text)]
 
 
-ENGINE_REPS = 12  # llmvp DEFAULT_MIN_CYCLE_REPS
+ENGINE_REPS = 12  # llmvp's generation.repetition_min_cycle_reps default
 MARKUP_REPS = 64  # llmvp DEFAULT_MARKUP_CYCLE_REPS
 _ENGINE_LOOP_RE = re.compile(r"(.{2,40}?)(?:\1){%d,}" % (ENGINE_REPS - 1), re.S)
 _TABLE_BLOCK_RE = re.compile(r"<table\b.*?</table>", re.S | re.I)

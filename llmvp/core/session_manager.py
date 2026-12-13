@@ -1,7 +1,7 @@
 """Session Manager — memoryful inference sessions.
 
 Each session pins a batched seat for its lifetime. Two turn-state
-mechanisms exist: the resident cache (model.resident_seq_cache, when the
+mechanisms exist: the resident cache (cache_strategy batched, when the
 backend grants it — the session appends to a live resident sequence, no
 re-prefill) and full replay (otherwise — the token history is re-prefilled
 on the pristine static head each turn).
@@ -18,7 +18,7 @@ import contextlib
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, AsyncGenerator, Optional
 
 from starlette.concurrency import run_in_threadpool
@@ -107,7 +107,7 @@ class SessionState:
     # append-only — turn N+1 is exactly turn N plus new tokens — so a session
     # whose KV still matches token_history can CONTINUE forward instead of
     # restoring the static snapshot and re-feeding everything. Measured on
-    # qwen3.8 (memory_can_shift=False), dev/append_continuation_probe.py:
+    # qwen3.8 (memory_can_shift=False), 2026-08-18:
     # depth 8 → 6.3x fewer tokens fed, depth 24 → 17.4x (3.8x prefill wall),
     # needle recalled at both depths in both paths. `memory_can_shift` gates
     # REMOVAL and SHIFTING (seq_rm/seq_cp/windowing); continuing forward needs
@@ -182,18 +182,29 @@ def _effective_session_temperature(
     into a token cycle (live-observed at turn 5-6 even on models not
     otherwise predisposed; sparse MoEs hit it earliest). When the config
     declares ``session_temp_floor``, turns at depth >=
-    ``session_temp_floor_after_turn`` (default 2 — the third turn
-    onward) sample at no less than the floor. Shallow turns and plain
-    completions keep the requested temperature untouched.
+    ``session_temp_floor_after_turn`` sample at no less than the floor.
+    Shallow turns and plain completions keep the requested temperature
+    untouched.
     """
     floor = gen_cfg.session_temp_floor
     if not floor:
         return requested
-    after = gen_cfg.session_temp_floor_after_turn
-    after = 2 if after is None else after
-    if turn_count >= after and requested < floor:
+    if turn_count >= gen_cfg.session_temp_floor_after_turn and requested < floor:
         return float(floor)
     return requested
+
+
+def _retry_recipe(gen_cfg: Any) -> tuple:
+    """(temperature, sampler overrides) of the degeneration retry
+    (session_turn_complete): the vendor's own fix for the Qwen3
+    endless-repetition failure (temperature 1.0 + presence 1.5), with the
+    penalties' lookback window widened so presence sees a paragraph-scale
+    cycle. The values are ``gen_cfg``'s degen_retry_* settings; the overrides
+    are in SamplingParams' names."""
+    return float(gen_cfg.degen_retry_temperature), {
+        "presence_penalty": float(gen_cfg.degen_retry_presence_penalty),
+        "penalty_last_n": int(gen_cfg.degen_retry_penalty_last_n),
+    }
 
 
 @dataclass
@@ -201,7 +212,6 @@ class SessionInfo:
     """Returned when a session is created."""
 
     session_id: str
-    instance_index: int
     ttl_seconds: int
 
 
@@ -426,7 +436,6 @@ class SessionManager:
 
         return SessionInfo(
             session_id=session_id,
-            instance_index=0,  # We don't expose internal index
             ttl_seconds=ttl_seconds,
         )
 
@@ -707,16 +716,15 @@ class SessionManager:
             # degenerate purge or a rewind of this turn keeps it.
             pre_turn_pos += len(replay_history)
 
-            # Generation kwargs: the grammar and THIS turn's think-hold /
+            # Generation options: the grammar and THIS turn's think-hold /
             # think-shut payloads (its generation prompt was rendered at
             # ``effort``), built as the text paths build them
-            # (core/inference.py _gen_kwargs). The turn's head swap is done
-            # above, so no effort is sent.
-            from core.inference import _gen_kwargs
+            # (core/inference.py _gen_options). The turn's head swap is done
+            # above, so no effort is sent. The fields below are the session
+            # turn's own.
+            from core.inference import _gen_options
 
-            gen_kwargs = _gen_kwargs(
-                effort, renderer, grammar=grammar, tokenizer=tokenizer
-            )
+            base = _gen_options(effort, renderer, grammar=grammar, tokenizer=tokenizer)
 
             # Session-mode stops. NOTE: these do NOT include the fake-
             # assistant-turn opener — stopping on <|start|>assistant cut the
@@ -727,34 +735,40 @@ class SessionManager:
             # FSM labeller's single_turn seal (first non-empty content phase
             # wins), with the repetition guard as the backstop when a ramble
             # degenerates (astropy-2 runaway capture 20260703T152322).
-            gen_kwargs["stop_texts"] = renderer.stop_tokens(mode="session")
-
-            # turn_tokens are PURELY incremental — the restored KV already holds
-            # the static prefix + prior turns. Without this flag the backend's
-            # completion-path slice skipped the first n_static tokens of the TURN
-            # whenever the turn was longer than the static prefix, silently
-            # amputating the prompt head (the model saw only the tail).
-            gen_kwargs["static_in_prompt"] = False
-
-            # We already hold this turn's generation guard — the wrapper's
-            # own guard entry must only balance the counter, not re-wait
-            # the admission gate (deadlock against a draining refresh).
-            gen_kwargs["_nested_guard"] = True
-
-            # Publish WHOSE generation this is on the health endpoint. The
-            # session id is the natural identity: turns are sequential and only
-            # this session's driver issues them, so "session X is generating"
-            # unambiguously means "the caller polling for session X". Without
-            # it, a client polling health during its own turn cannot tell its
-            # numbers from another seat's — which is how six requests were
-            # cancelled by an orphan's token count on 2026-07-28.
-            gen_kwargs["request_id"] = session_id
-
-            # Degeneration-retry recipe (session_turn_complete): per-request
-            # sampler settings (SamplingParams' names), merged over the
-            # config's in the backend.
-            if sampling_overrides:
-                gen_kwargs["sampling_overrides"] = dict(sampling_overrides)
+            options = replace(
+                base,
+                # This is a session turn: the backend arms the format's
+                # final-channel stop and leaves peek's split hint to the FSM.
+                session=True,
+                stop_texts=tuple(renderer.stop_tokens(mode="session")),
+                # turn_tokens are PURELY incremental — the restored KV already
+                # holds the static prefix + prior turns. Without this flag the
+                # backend's completion-path slice skipped the first n_static
+                # tokens of the TURN whenever the turn was longer than the
+                # static prefix, silently amputating the prompt head (the
+                # model saw only the tail).
+                static_in_prompt=False,
+                # We already hold this turn's generation guard — the
+                # wrapper's own guard entry must only balance the counter, not
+                # re-wait the admission gate (deadlock against a draining
+                # refresh).
+                nested_guard=True,
+                # Publish WHOSE generation this is on the health endpoint. The
+                # session id is the natural identity: turns are sequential and
+                # only this session's driver issues them, so "session X is
+                # generating" unambiguously means "the caller polling for
+                # session X". Without it, a client polling health during its
+                # own turn cannot tell its numbers from another seat's — which
+                # is how six requests were cancelled by an orphan's token
+                # count on 2026-07-28.
+                request_id=session_id,
+                # Degeneration-retry recipe (session_turn_complete):
+                # per-request sampler settings (SamplingParams' names), merged
+                # over the config's in the backend.
+                sampling_overrides=(
+                    dict(sampling_overrides) if sampling_overrides else None
+                ),
+            )
 
             # A replay session's turn boundary is the KV right before this
             # turn's prompt.
@@ -791,7 +805,7 @@ class SessionManager:
                     prompt_tokens=turn_tokens,
                     max_tokens=max_tokens,
                     temperature=temperature,
-                    **gen_kwargs,
+                    options=options,
                 ):
                     generated_parts.append(chunk)
                     yield chunk
@@ -1053,21 +1067,12 @@ class SessionManager:
                 overrides = None
                 turn_temp = temperature
                 if attempt == 1:
-                    # Recovery recipe: the vendor's own fix for the Qwen3
-                    # endless-repetition failure (temp 1.0 + presence 1.5),
-                    # with the penalty window widened so presence actually
-                    # sees a paragraph-scale cycle. The degenerate span is gone
-                    # before this re-drive decodes — purged in place (resident)
-                    # or replayed to the turn boundary at the retry's start
-                    # (replay) — so the SAME turn re-runs on clean pre-turn
-                    # state.
-                    turn_temp = float(gen_cfg.degen_retry_temperature or 1.0)
-                    overrides = {
-                        "presence_penalty": float(
-                            gen_cfg.degen_retry_presence_penalty or 1.5
-                        ),
-                        "penalty_last_n": int(gen_cfg.penalty_last_n or 2048),
-                    }
+                    # The degenerate span is gone before this re-drive
+                    # decodes — purged in place (resident) or replayed to the
+                    # turn boundary at the retry's start (replay) — so the
+                    # SAME turn re-runs on clean pre-turn state, at the
+                    # recovery recipe.
+                    turn_temp, overrides = _retry_recipe(gen_cfg)
                 async for chunk in self.session_turn(
                     session_id,
                     prompt,
@@ -1084,14 +1089,15 @@ class SessionManager:
                     raise
                 attempt += 1
                 raw_parts.clear()
+                retry_temp, retry_overrides = _retry_recipe(gen_cfg)
                 log.warning(
                     "🔁 Session %s degenerate turn (%s) — retrying once at "
                     "recovery recipe (temp=%.2f, presence=%.2f, window=%d)",
                     session_id,
                     e.reason,
-                    float(gen_cfg.degen_retry_temperature or 1.0),
-                    float(gen_cfg.degen_retry_presence_penalty or 1.5),
-                    int(gen_cfg.penalty_last_n or 2048),
+                    retry_temp,
+                    retry_overrides["presence_penalty"],
+                    retry_overrides["penalty_last_n"],
                 )
 
         raw_text = "".join(raw_parts)

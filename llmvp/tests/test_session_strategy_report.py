@@ -32,8 +32,8 @@ class ShiftCtx:
         self._raises = raises
         self._n_ctx_seq = n_ctx_seq
 
-    def n_ctx_seq(self):
-        return self._n_ctx_seq
+    def int(self, key):
+        return {"n_ctx_seq": self._n_ctx_seq}[key]
 
     def memory_can_shift(self):
         if self._raises:
@@ -42,7 +42,10 @@ class ShiftCtx:
 
 
 def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
+    """The full profile asks for the resident cache; the restricted one never
+    does."""
     config = SimpleNamespace(
+        cache_strategy="batched" if resident_requested else "hybrid_batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
@@ -50,7 +53,6 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             family="",
-            resident_seq_cache=resident_requested,
             session_full_replay=full_replay,
             session_snapshot_max=0,
             flow_kv_cache=False,
@@ -86,8 +88,9 @@ class TestAskCanShift:
         assert b._ask_can_shift() is None
 
     def test_asking_does_not_require_having_requested(self):
-        """The whole point: a config with resident_seq_cache: false still learns
-        whether the flat path was available to it."""
+        """The whole point: a config that does not ask for the resident cache
+        (the restricted profile) still learns whether the flat path was
+        available to it."""
         b = _with_ctx(_backend(resident_requested=False), can_shift=True)
         assert b._resident_requested is False
         assert b._ask_can_shift() is True

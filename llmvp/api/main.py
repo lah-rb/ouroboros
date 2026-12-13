@@ -374,11 +374,11 @@ def _config_tools(argv: list) -> Optional[int]:
     """`--explain-config NAME` / `--export-config NAME [--full]`: inspect a config without loading the
     active one (which may be the config that is broken). Returns an exit code, or None to serve as usual.
 
-    explain: the extends chain, then every effective key with the file that set it (the cache_strategy
-             shorthand's fills marked) -- what one-level inheritance used to guarantee by construction.
-    export:  the COMPILED config as YAML on stdout, no comments: the chain merged, this machine's model
-             path redirect applied, the cache_strategy shorthand expanded. `--full` validates it and prints
-             every field, defaults included."""
+    explain: the extends chain, then every effective key with the file that set it -- what one-level
+             inheritance used to guarantee by construction.
+    export:  the COMPILED config as YAML on stdout, no comments: the chain merged and this machine's model
+             path redirect applied. `--full` validates it and prints every field, defaults included.
+    """
     if "--explain-config" not in argv and "--export-config" not in argv:
         return None
     import yaml

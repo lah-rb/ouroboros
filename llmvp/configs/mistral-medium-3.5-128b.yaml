@@ -10,6 +10,11 @@ app:
 graphql:
   max_tokens: 147456
 
+# ADDED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): F1 measured resident flat
+# (needles intact, 73,728/seq). First turn is slow (39.1s prefill in the
+# sweep) but every later turn is ~1.1s — the dense prefill-bound profile
+# (boss run: 82% of wall was prefill) is exactly what resident relieves.
+cache_strategy: batched
 model:
   name: "mistral-medium-3.5-128b"
   # arch=mistral3 (verified from GGUF metadata). The tekken schema covers the
@@ -55,17 +60,12 @@ model:
   thinking: "per_request"
   # The resting head level: default renders reasoning_effort:none, and only
   # the 'high' head gets pinned on the reasoning band (medium collapses onto
-  # none). Requires resident_seq_cache (on, above... below).
+  # none). Requires cache_strategy batched (the reasoning band).
   # default_effort 10 (thinking_mode: low until 2026-12-04): tekken's points
   # are "none" at 0 and 50, "high" at 100, so 0-74 rest on this head and
   # 75-100 swap to the pinned 'high' head.
   default_effort: 10
   reasoning_head_swap: true
-  # ADDED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): F1 measured resident flat
-  # (needles intact, 73,728/seq). First turn is slow (39.1s prefill in the
-  # sweep) but every later turn is ~1.1s — the dense prefill-bound profile
-  # (boss run: 82% of wall was prefill) is exactly what resident relieves.
-  resident_seq_cache: true
   # Set per reference.yaml step 3c (conformance audit 2026-08-15). Mistral's
   # chat_template converts reasoning to a leading thinking chunk ONLY when the
   # caller passes `reasoning_content`/`reasoning` back on the message, so
@@ -76,7 +76,6 @@ model:
   # BLOB implementation; this band shares none of that mechanism. Under
   # kv_unified the band divides nothing.
   flow_kv_cache: true
-  kv_unified: true
   # resident with swa_full false was correct only without SWA layers (dense); the flag is then free
   # and batched requires it. Re-check with the kv preflight when the model is back on the Mac.
   swa_full: true

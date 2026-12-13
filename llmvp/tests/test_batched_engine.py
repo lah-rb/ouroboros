@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import BATCHED_MODEL_FLAGS as _BATCHED_MODEL_FLAGS
+from conftest import BATCHED_MODEL as _BATCHED_MODEL
 from core.config import Config
 from inference.batched_engine import (
     BatchedEngine,
@@ -24,9 +24,10 @@ from inference.batched_engine import (
 
 
 def _cfg(model_extra=None, resources_extra=None, *, stack=True) -> dict:
-    """A raw config dict, with the resident stack batched decode needs;
-    ``stack=False`` leaves the stack out (the validator's own tests)."""
+    """A raw config dict naming cache_strategy batched, with the swa_full it
+    needs; ``stack=False`` leaves both out (the validator's own tests)."""
     return {
+        **({"cache_strategy": "batched"} if stack else {}),
         "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
         "model": {
             "name": "m",
@@ -36,7 +37,7 @@ def _cfg(model_extra=None, resources_extra=None, *, stack=True) -> dict:
             "n_gpu_layers": 0,
             "seed": -1,
             "verbose": False,
-            **(_BATCHED_MODEL_FLAGS if stack else {}),
+            **(_BATCHED_MODEL if stack else {}),
             **(model_extra or {}),
         },
         "prompt": {"persona_file": "./knowledge/SOUL.md"},
@@ -65,32 +66,30 @@ def test_the_decode_mode_key_is_refused_by_name(mode):
 
 
 def test_no_cache_strategy_is_implied():
-    """An old pool config that states neither a strategy nor its flags is
-    refused, the strategies listed."""
-    assert Config.model_validate(_cfg()).model.resident_seq_cache is True
+    """An old pool config that names no strategy is refused, the field
+    named."""
+    assert Config.model_validate(_cfg()).cache_strategy == "batched"
+    with pytest.raises(ValueError, match=r"cache_strategy\n  Field required"):
+        Config.model_validate(_cfg(stack=False))
+
+
+def test_batched_requires_swa_full():
+    """The full profile forks pinned heads: it needs full-size SWA caches,
+    named in the refusal; the restricted profile does not."""
     with pytest.raises(
-        ValueError,
-        match=r"name a cache_strategy: batched \| hybrid_batched \| windowed_batched",
+        ValueError, match="cache_strategy batched requires model.swa_full: true"
     ):
-        Config.model_validate(_cfg(stack=False))
-
-
-def test_batched_requires_resident_stack():
-    with pytest.raises(ValueError, match="resident_seq_cache"):
-        Config.model_validate(_cfg(stack=False))
-    # Each missing flag is named.
-    with pytest.raises(ValueError, match="kv_unified"):
-        Config.model_validate(
-            _cfg({"resident_seq_cache": True, "swa_full": True}, stack=False)
-        )
-    # Full stack passes.
-    c = Config.model_validate(_cfg(_BATCHED_MODEL_FLAGS))
-    assert c.model.kv_unified is True
+        Config.model_validate(_cfg({"swa_full": False}))
+    for restricted in ("hybrid_batched", "windowed_batched"):
+        raw = {**_cfg(stack=False), "cache_strategy": restricted}
+        c = Config.model_validate(raw)
+        assert c.restricted_profile and c.model.swa_full is False
+    assert Config.model_validate(_cfg()).restricted_profile is False
 
 
 def test_batched_rejects_speculative():
     with pytest.raises(ValueError, match="speculative"):
-        Config.model_validate(_cfg({**_BATCHED_MODEL_FLAGS, "speculative": True}))
+        Config.model_validate(_cfg({**_BATCHED_MODEL, "speculative": True}))
 
 
 def test_slot_personas_is_refused_by_name():
@@ -101,7 +100,7 @@ def test_slot_personas_is_refused_by_name():
         "batched equivalent is the personas map",
     ):
         Config.model_validate(
-            _cfg(_BATCHED_MODEL_FLAGS, {"slot_personas": ["default", "default"]})
+            _cfg(_BATCHED_MODEL, {"slot_personas": ["default", "default"]})
         )
 
 
@@ -187,7 +186,7 @@ def test_shutdown_rejects_new_work_and_fails_streams():
 def test_health_shape():
     eng = _mk_engine()
     h = eng.health()
-    assert h["decode_mode"] == "batched"
+    assert "decode_mode" not in h
     assert h["active_streams"] == 0
     for key in (
         "engine_steps",
@@ -239,7 +238,7 @@ class FakeCtx:
 
     def decode(self, batch):
         # The engine's lazy embd batch for vision installs (the binding's
-        # batch: conftest's FakeCompatBatch under the test binding) has no
+        # batch: conftest's FakeBatch under the test binding) has no
         # .rows; record its row count instead so embd decodes still register
         # as decode calls.
         self.decoded_batches.append(
@@ -299,18 +298,23 @@ class FakeSampler:
         self.accepted.append((token, accept_grammar))
 
 
-class FakeLlama:
-    def __init__(self, ctx):
-        self._ctx = ctx
-        self._seed = 42
-        self._n_ctx = 4096
+class FakeVocab:
+    """ouro's Model as the token pipeline reads it."""
 
-    def detokenize(self, tokens, prev_tokens=None, special=False):
+    def detokenize(self, tokens, special=False, remove_special=False):
         # token N -> b"<N>"; token 999 -> invalid UTF-8 continuation byte
         out = b""
         for t in tokens:
             out += b"\xa9" if t == 999 else f"<{t}>".encode()
         return out
+
+
+class FakeLlama:
+    def __init__(self, ctx):
+        self._ctx = ctx
+        self._seed = 42
+        self._n_ctx = 4096
+        self._model = FakeVocab()
 
 
 class FakeBridge:

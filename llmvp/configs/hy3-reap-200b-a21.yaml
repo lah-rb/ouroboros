@@ -53,6 +53,16 @@ app:
 graphql:
   max_tokens: 32768
 
+# FLIPPED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): D2 = resident+unified is the
+# recipe — full 32,768 window (no /12 band division), flat ~1141 tok/turn
+# fresh, needle intact at depth 16. The sweep's decode failure was the
+# band division (32768/12=2730 < static 1793), NOT this model.
+# FLIPPED 2026-07-30: replay cost 1,004.4s prefill per 16-turn realistic
+# session (17 min!) vs 129.4s resident = 7.8x. Slowest-prefill model in
+# the fleet = biggest absolute win (~875s/session). NOTE: prefill TIME
+# rises 6.2->9.7s/turn at flat token deltas — dense attention-depth tax;
+# token-flat is not time-flat on this architecture.
+cache_strategy: batched
 model:
   name: "hy3-reap-200b-a21"
   family: "hunyuan3"
@@ -127,17 +137,6 @@ model:
   default_effort: 50
   # dense attention, 81 layers — no SWA layers, so full-size costs nothing; batched requires the flag
   swa_full: true
-  # FLIPPED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): D2 = resident+unified is the
-  # recipe — full 32,768 window (no /12 band division), flat ~1141 tok/turn
-  # fresh, needle intact at depth 16. The sweep's decode failure was the
-  # band division (32768/12=2730 < static 1793), NOT this model.
-  kv_unified: true
-  # FLIPPED 2026-07-30: replay cost 1,004.4s prefill per 16-turn realistic
-  # session (17 min!) vs 129.4s resident = 7.8x. Slowest-prefill model in
-  # the fleet = biggest absolute win (~875s/session). NOTE: prefill TIME
-  # rises 6.2->9.7s/turn at flat token deltas — dense attention-depth tax;
-  # token-flat is not time-flat on this architecture.
-  resident_seq_cache: true
   # Set per reference.yaml step 3c (conformance audit 2026-08-15). Hy3's
   # chat_template renders prior reasoning ONLY under `is_training`, or at
   # inference when `preserved_thinking` is set or the message sits after the

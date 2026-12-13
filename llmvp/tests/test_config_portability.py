@@ -34,6 +34,7 @@ LOG = logging.getLogger("test")
 
 def _base(gguf: str, mmproj: str, **model_extra) -> dict:
     return {
+        "cache_strategy": "batched",
         "app": {"host": "127.0.0.1", "port": 8008, "log_level": "info"},
         "model": {
             "name": "base-model",
@@ -44,11 +45,8 @@ def _base(gguf: str, mmproj: str, **model_extra) -> dict:
             "n_gpu_layers": -1,
             "seed": -1,
             "verbose": False,
-            # cache_strategy batched's flags (no strategy is implied since
-            # pool mode was removed, 2026-12-11)
-            "resident_seq_cache": True,
+            # what cache_strategy batched needs on the model
             "swa_full": True,
-            "kv_unified": True,
             **model_extra,
         },
         "prompt": {},

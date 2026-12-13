@@ -2,7 +2,7 @@
 (model.speculative_draft_kv_overrides) and attends as its file says
 (dflash.attention.causal), as llama.cpp's own loop does. (The fork's ctypes
 override array and its three tests went with the fork on 2026-12-11; ouro's
-CompatModel takes the overrides as a dict: tests/test_kv_overrides.py.)"""
+Model takes the overrides as a dict: tests/test_kv_overrides.py.)"""
 
 import inspect
 
@@ -31,7 +31,7 @@ def test_the_context_takes_the_files_attention():
     assert "set_causal_attn(self.causal)" in src
     init = inspect.getsource(DFlashDrafter.__init__)
     assert "dflash.attention.causal" in init
-    load = init.index("self.model = CompatModel(")
+    load = init.index("self.model = ouro_module().Model(")
     assert init.index("kv_overrides=dict(kv_overrides)", load) < init.index(
         ")", load + 30
     )

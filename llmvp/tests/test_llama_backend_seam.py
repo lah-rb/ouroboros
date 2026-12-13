@@ -51,14 +51,8 @@ def installed_config(cfg):
 
 
 def _batched(**model_extra):
-    return make_config(
-        model_extra={
-            "resident_seq_cache": True,
-            "swa_full": True,
-            "kv_unified": True,
-            **model_extra,
-        },
-    )
+    """A cache_strategy batched config (conftest.make_config) with ``model_extra``."""
+    return make_config(model_extra=model_extra)
 
 
 def test_ngram_speculation_is_refused_by_name():
@@ -210,8 +204,9 @@ def test_load_options_fill_the_bindings_defaults():
         co["yarn_beta_slow"],
     ) == (-1.0, 1.0, 32.0, 1.0)
     assert co["n_outputs_max_per_seq"] == 1
-    # n_batch never exceeds n_ctx; op_offload left to llama.cpp; swa_full /
-    # kv_unified only when configured; no split configured loads as "layer"
+    # n_batch never exceeds n_ctx; op_offload left to llama.cpp; a mapping
+    # passes swa_full / kv_unified only when it states them; no split
+    # configured loads as "layer"
     bare = {"n_ctx": 1024, "n_batch": 4096, "n_gpu_layers": -1}
     assert context_options(bare)["n_batch"] == 1024
     assert "op_offload" not in co
@@ -239,13 +234,13 @@ def _bundle_ok() -> bool:
 
 
 VOCAB = textwrap.dedent("""
+    import ouro_llama as ol
     from inference.load_options import model_options
-    from ouro_llama.compat import OuroLlama
-    t = OuroLlama(PATH, model_options({"n_gpu_layers": -1}, vocab_only=True), bundle=BUNDLE)
-    ids = t.tokenize(b"Hello, world", add_bos=True, special=False)
-    assert ids and t.detokenize(ids[1:] if t._model.flag("add_bos") else ids) == b"Hello, world", ids
-    assert t._model.n_vocab() == t.n_vocab() > 1000 and isinstance(t.metadata, dict) and t.metadata
-    assert t._ctx is None  # vocab-only: no context
+    ol.load(BUNDLE)
+    t = ol.Model(PATH, model_options({"n_gpu_layers": -1}, vocab_only=True))
+    ids = t.tokenize(b"Hello, world", add_special=True, parse_special=False)
+    assert ids and t.detokenize(ids[1:] if t.flag("add_bos") else ids) == b"Hello, world", ids
+    assert t.n_vocab > 1000 and isinstance(t.metadata(), dict) and t.metadata()
     print("VOCAB OK")
     """)
 
@@ -253,7 +248,7 @@ VOCAB = textwrap.dedent("""
 @pytest.mark.skipif(
     not _bundle_ok(), reason="needs a built ouro bundle and the small Qwen3.5 GGUF"
 )
-def test_compat_vocab_only_tokenizer_in_a_fresh_process():
+def test_the_vocab_only_tokenizer_in_a_fresh_process():
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
     r = subprocess.run(
         [
@@ -279,8 +274,8 @@ def test_a_non_causal_image_past_n_ubatch_is_refused_not_aborted():
     from inference.vision_images import ImageIntakeError
 
     class Ctx:
-        def n_ubatch(self):
-            return 512
+        def int(self, key):
+            return {"n_ubatch": 512}[key]
 
     big = MediaChunk(ptr=None, n_tokens=962, needs_atomic=True, non_causal=True)
     with pytest.raises(ImageIntakeError, match="962 tokens"):
@@ -306,10 +301,28 @@ def test_n_ubatch_and_image_budget_are_validated_per_config():
 
 
 def test_windowed_batched_is_the_restricted_profile_on_windowed_caches():
-    from core.config import CACHE_STRATEGIES
+    from core.config import Config
+    from tests.test_batched_engine import _cfg
 
-    s = CACHE_STRATEGIES["windowed_batched"]
-    assert s["model"]["hybrid_batched"] is True and "swa_full" not in s["model"]
+    c = Config.model_validate(
+        {**_cfg(stack=False), "cache_strategy": "windowed_batched"}
+    )
+    assert c.restricted_profile and c.model.swa_full is False
+
+
+@pytest.mark.parametrize("strategy", ["batched", "hybrid_batched", "windowed_batched"])
+def test_every_served_context_is_unified(strategy):
+    """kv_unified is no setting: a config's model section always loads one
+    cell pool the sequences share, whatever the strategy, beside the swa_full
+    it states."""
+    from core.config import Config
+    from inference.load_options import context_options
+    from tests.test_batched_engine import _cfg
+
+    for swa_full in (True, False) if strategy != "batched" else (True,):
+        raw = {**_cfg({"swa_full": swa_full}, stack=False), "cache_strategy": strategy}
+        co = context_options(Config.model_validate(raw).model)
+        assert co["kv_unified"] is True and co["swa_full"] is swa_full
 
 
 def test_the_restricted_rewind_cuts_inside_the_window_the_cache_still_holds():

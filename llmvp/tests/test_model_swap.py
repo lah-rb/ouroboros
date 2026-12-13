@@ -23,6 +23,7 @@ from core.model_swap import ModelSwapInProgress  # noqa: E402
 
 def _config_dict(name: str, family: str = "chatml", gguf: str = "/tmp/x.gguf"):
     return {
+        "cache_strategy": "batched",
         "app": {"host": "127.0.0.1", "port": 8008, "log_level": "info"},
         "model": {
             "name": name,
@@ -32,11 +33,8 @@ def _config_dict(name: str, family: str = "chatml", gguf: str = "/tmp/x.gguf"):
             "n_gpu_layers": -1,
             "seed": -1,
             "verbose": False,
-            # cache_strategy batched's flags (no strategy is implied since
-            # pool mode was removed, 2026-12-11)
-            "resident_seq_cache": True,
+            # what cache_strategy batched needs on the model
             "swa_full": True,
-            "kv_unified": True,
         },
         "prompt": {},
         "generation": {"max_tokens_default": 111 if family == "chatml" else 222},

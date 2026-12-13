@@ -72,7 +72,6 @@ class _FakeInference:
             request_id=session_id,
             generated_tokens=3,
             session_turn_id=4,
-            turn_committed=True,
             end_reason="stop",
         )
 
@@ -165,7 +164,8 @@ async def test_session_turns_carry_the_session_identity(tmp_path):
     (turn,) = reader.load_turns(_agent(tmp_path))
     assert turn["purpose"] == "session_inference"
     assert turn["session_id"] == "sess42" and turn["session_turn_id"] == 4
-    assert turn["turn_committed"] is True and turn["request_id"] == "sess42"
+    assert turn["request_id"] == "sess42"
+    assert "turn_committed" not in turn  # nothing records it any more
 
 
 @pytest.mark.asyncio

@@ -77,7 +77,7 @@ boot "$CFG" || exit 1
 # silently runs in fallback mode and this run measures nothing.
 IDENT=$(curl -s -m 10 -X POST http://localhost:8008/graphql \
   -H 'Content-Type: application/json' \
-  -d '{"query":"{ health { requestId thinkingComplete decodeMode } }"}' 2>/dev/null)
+  -d '{"query":"{ health { requestId thinkingComplete } }"}' 2>/dev/null)
 log "  identity probe: $IDENT"
 case "$IDENT" in
   *"Cannot query field"*)

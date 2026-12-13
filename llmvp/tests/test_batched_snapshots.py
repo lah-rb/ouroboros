@@ -92,6 +92,7 @@ class _Engine:
 
 def _backend(snapshots=2) -> LlamaCppBackend:
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=1,
@@ -99,7 +100,6 @@ def _backend(snapshots=2) -> LlamaCppBackend:
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             family="",
-            resident_seq_cache=True,
             session_snapshot_max=snapshots,
             session_full_replay=True,
             flow_kv_cache=False,

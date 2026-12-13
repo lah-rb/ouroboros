@@ -52,6 +52,8 @@ from onboarding._gate import (  # noqa: E402
 # two-card split, no O_DIRECT, and none of the CUDA-only paths.
 # One streaming tree on every machine since 2026-12-11 (the box's MiMo left the October tree, ~/build/moe_stream).
 TREE_BIN = Path.home() / "build" / "moe_stream_ds41" / "llama.cpp" / "build" / "bin"
+#: Flash attention on both sides: llama-completion's -fa and ouro's flash_attn option take the same names.
+FLASH_ATTN = "on"
 PROMPT = (
     "Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers. "
     "The mineral is most likely"
@@ -136,7 +138,7 @@ def tool_cmd(a) -> list:
         stream = ["--moe-stream-cache", f"{a.slots}s", "--moe-stream-io-threads", "8"]
         stream += [] if MAC else ["--moe-stream-direct"]
     return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), "-ngl", "99", *split_flags(a.split),
-            "-c", str(a.ctx), "-fa", "on", "-ub", str(a.ub), "-b", str(max(512, a.ub)), *stream,
+            "-c", str(a.ctx), "-fa", FLASH_ATTN, "-ub", str(a.ub), "-b", str(max(512, a.ub)), *stream,
             "-no-cnv", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-p", PROMPT]  # fmt: skip
 
 
@@ -156,7 +158,7 @@ def ouro_options(a) -> tuple[dict, dict]:
         mo["moe_stream_direct"] = True
     # swa_full off as the tools have it (common_params), not llama.cpp's C default (on): MiMo's 60 windowed
     # layers at full size do not fit beside 16 expert slots
-    co = {"n_ctx": a.ctx, "n_batch": max(512, a.ub), "n_ubatch": a.ub, "flash_attn": "enabled", "n_seq_max": 1,
+    co = {"n_ctx": a.ctx, "n_batch": max(512, a.ub), "n_ubatch": a.ub, "flash_attn": FLASH_ATTN, "n_seq_max": 1,
           "swa_full": False}  # fmt: skip
     return mo, co
 

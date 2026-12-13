@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from core.config import Config
 
 _RAW = {
+    "cache_strategy": "batched",
     "app": {"host": "0.0.0.0", "port": 8008, "log_level": "info"},
     "model": {
         "name": "t",
@@ -25,9 +26,7 @@ _RAW = {
         "n_gpu_layers": -1,
         "seed": -1,
         "verbose": False,
-        "resident_seq_cache": True,
         "swa_full": True,
-        "kv_unified": True,
     },
     "prompt": {},
     "generation": {"max_tokens_default": 512},
@@ -52,7 +51,7 @@ FLOORED = [
     ("vision_pool_size", 0),
     ("vision_pool_size", -3),
     ("vision_batched_max_streams", 0),
-    ("vision_batched_encoders", 0),
+    ("vision_encoders", 0),
     ("n_batch", 0),
     ("n_ubatch", 0),
 ]
@@ -122,6 +121,7 @@ def test_the_guards_read_the_switch():
 
     def backend(**gen):
         config = SimpleNamespace(
+            cache_strategy="batched",
             resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
             model=SimpleNamespace(family=""),
             generation=SimpleNamespace(**gen),

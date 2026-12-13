@@ -1,109 +1,21 @@
-"""LLMVP's ``Llama``, on ouro_llama (PLAN.md, M3).
+"""OuroLlama: one model and its context as LLMVP's backend holds them, on ouro_llama.
 
-LLMVP's batched backend holds one primary ``Llama`` and reaches through it: ``_ctx`` (decode, memory ops, logits,
-per-sequence state), ``_model`` (vocab, tokenize, n_vocab()), ``_batch``, ``eval()`` (persona and reasoning heads
-are pinned with it), the token ledger (``n_tokens``, ``input_ids``, ``scores``) and a few sizes; the private vision
-path adds ``sibling()`` and ``generate()``. ``OuroLlama`` holds that: the method names LLMVP was written against
-(those of the llama-cpp-python binding it ran on until 2026-12-11) on ouro's Model / Context / Batch, ``eval()``
-(chunking by n_batch, halving on "no KV slot", the context shift, the ledger) and ``generate()``'s sampling loop.
+What it adds to ouro's own Model / Context / Batch (ouro_llama/core.py), which callers reach as ``_model``,
+``_ctx`` and ``_batch`` and call by ouro's names: the token ledger (``n_tokens``, ``input_ids``, ``scores``) with
+``eval()`` over it (sequence 0, chunked by n_batch, the chunk halved on "no KV slot", the context shift past
+n_ctx), ``generate()``'s sampling loop on that ledger, ``sibling()`` (a second context on the same weights: the
+private vision path's) and ``rebuild_context()``.
 """
 
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, List, Optional, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
 
 from ._lib import load
 from .core import Batch, Context, DecodeAbort, DecodeError, Model
-
-
-class _CallableInt(int):
-    """An int that can also be called: the fork's LlamaModel.n_vocab() is a method, ouro's Model.n_vocab a value."""
-
-    def __call__(self) -> int:
-        return int(self)
-
-
-class CompatModel(Model):
-    """ouro's Model with the fork's LlamaModel method names."""
-
-    def __init__(self, path: str, options=None, kv_overrides=None):
-        super().__init__(path, options, kv_overrides)
-        self.n_vocab = _CallableInt(self.n_vocab)
-
-    def n_embd(self) -> int:
-        return self.int("n_embd")
-
-    def is_hybrid_or_recurrent(self) -> bool:
-        return bool(self.flag("hybrid") or self.flag("recurrent"))
-
-    def rope_is_mrope(self) -> bool:
-        """M-RoPE / IM-RoPE attention (positions that a K-shift cannot move)."""
-        # llama.h: LLAMA_ROPE_TYPE_MROPE = GGML_ROPE_TYPE_MROPE (8), IMROPE = GGML_ROPE_TYPE_IMROPE (40)
-        return self.int("rope_type") in (8, 40)
-
-    def n_swa(self) -> int:
-        """The sliding window (0 = no sliding-window layers)."""
-        return max(0, int(self.int("n_swa")))
-
-    def n_embd_inp(self) -> int:
-        return self.int("n_embd_inp")
-
-    def token_bos(self) -> int:
-        return self.special("bos")
-
-    def token_eos(self) -> int:
-        return self.special("eos")
-
-    def token_get_text(self, token: int) -> str:
-        """The fork's: the vocab's text for a token, decoded (inference/metadata.py)."""
-        return self.token_text(int(token)).decode("utf-8")
-
-    # the fork's signatures: tokenize(text, add_bos, special), detokenize(tokens, special=...)
-    def tokenize(self, text, add_bos: bool = True, special: bool = False) -> List[int]:  # type: ignore[override]
-        return super().tokenize(text, add_special=add_bos, parse_special=special)
-
-    def detokenize(
-        self, tokens: Sequence[int], special: bool = False, remove_special: bool = False
-    ) -> bytes:
-        return super().detokenize(
-            tokens, special=special, remove_special=remove_special
-        )
-
-
-class CompatBatch(Batch):
-    """ouro's Batch with the fork's LlamaBatch constructor (keywords) and methods."""
-
-    def __init__(
-        self,
-        *,
-        n_tokens: int,
-        embd: int = 0,
-        n_seq_max: int = 1,
-        n_pos_per_token: int = 1,
-    ):
-        super().__init__(n_tokens, embd, n_seq_max, n_pos_per_token)
-
-
-class CompatContext(Context):
-    """ouro's Context with the sizes LLMVP reads as methods."""
-
-    def n_batch(self) -> int:
-        return self.int("n_batch")
-
-    def n_ubatch(self) -> int:
-        return self.int("n_ubatch")
-
-    def n_seq_max(self) -> int:
-        return self.int("n_seq_max")
-
-    def n_ctx_seq(self) -> int:
-        return self.int("n_ctx_seq")
-
-    def n_rs_seq(self) -> int:
-        return self.int("n_rs_seq")
 
 
 class OuroLlama:
@@ -113,6 +25,9 @@ class OuroLlama:
     config in inference/load_options.py); ``context_options`` is None for a vocab-only model, which has no context.
     """
 
+    #: tokens a context shift keeps at the front (eval)
+    n_keep = 256
+
     def __init__(
         self,
         model_path: str,
@@ -121,7 +36,6 @@ class OuroLlama:
         *,
         bundle: Optional[str] = None,
         seed: Optional[int] = None,
-        n_keep: int = 256,
         kv_overrides: Optional[dict] = None,
         verbose: bool = False,
     ):
@@ -131,16 +45,14 @@ class OuroLlama:
         self._seed = int(seed) if seed is not None and int(seed) >= 0 else 0xFFFFFFFF
         self.model_options = dict(model_options)
         self.context_options = dict(context_options or {})
-        self._model = CompatModel(
+        self._model = Model(
             self.model_path, self.model_options, kv_overrides=kv_overrides
         )
         self._owns_model = True
-        self.metadata = self._model.metadata()  # GGUF key -> value strings
         self._n_vocab = int(self._model.n_vocab)
         self.vocab_only = bool(self.model_options.get("vocab_only"))
-        self.n_keep = int(n_keep)  # tokens a context shift keeps at the front
-        self._ctx: Optional[CompatContext] = None
-        self._batch: Optional[CompatBatch] = None
+        self._ctx: Optional[Context] = None
+        self._batch: Optional[Batch] = None
         self.n_tokens = 0
         self._last_eval_output_start = 0
         self._last_eval_output_count = 0
@@ -153,19 +65,18 @@ class OuroLlama:
     # ---- context lifecycle ----------------------------------------------------------------------------------------
 
     def _build_context(self) -> None:
-        self._ctx = CompatContext(self._model, self.context_options)
+        self._ctx = Context(self._model, self.context_options)
         self._n_ctx = self._ctx.n_ctx()
-        self.n_batch = self._ctx.n_batch()
-        self.n_ubatch = self._ctx.n_ubatch()
-        self._batch = CompatBatch(
-            n_tokens=self.n_batch, embd=0, n_seq_max=self._ctx.n_seq_max()
-        )
+        self.n_batch = self._ctx.int("n_batch")
+        self.n_ubatch = self._ctx.int("n_ubatch")
+        n_seq_max = self._ctx.int("n_seq_max")
+        self._batch = Batch(self.n_batch, 0, n_seq_max)
         self.input_ids = np.ndarray((self._n_ctx,), dtype=np.intc)
         self.scores = np.ndarray((1, self._n_vocab), dtype=np.single)
         self.n_tokens = 0
         # the sizes the context was built with (the session-strategy log, the per-seq window's arithmetic)
         self.context_params = SimpleNamespace(
-            n_seq_max=self._ctx.n_seq_max(),
+            n_seq_max=n_seq_max,
             n_ctx=self._n_ctx,
             n_batch=self.n_batch,
             n_ubatch=self.n_ubatch,
@@ -228,37 +139,7 @@ class OuroLlama:
         except Exception:
             pass
 
-    # ---- sizes ----------------------------------------------------------------------------------------------------
-
-    def n_ctx(self) -> int:
-        return self._n_ctx
-
-    def n_vocab(self) -> int:
-        return self._n_vocab
-
-    def n_embd(self) -> int:
-        return self._model.n_embd()
-
-    def token_bos(self) -> int:
-        return self._model.token_bos()
-
-    def token_eos(self) -> int:
-        return self._model.token_eos()
-
-    # ---- text -----------------------------------------------------------------------------------------------------
-
-    def tokenize(
-        self, text: bytes, add_bos: bool = True, special: bool = False
-    ) -> List[int]:
-        return self._model.tokenize(text, add_bos, special)
-
-    def detokenize(
-        self,
-        tokens: List[int],
-        prev_tokens: Optional[List[int]] = None,
-        special: bool = False,
-    ) -> bytes:
-        return self._model.detokenize(tokens, special=special)
+    # ---- the ledger -----------------------------------------------------------------------------------------------
 
     def reset(self) -> None:
         """The ledger AND every sequence's native memory (eval's error path; LLMVP's callers use
@@ -267,13 +148,12 @@ class OuroLlama:
         if self._ctx is not None:
             self._ctx.memory_clear(True)
 
-    # ---- eval (a port of the fork's Llama.eval for the batched path) ----------------------------------------------
+    # ---- eval --------------------------------------------------------------------------------------------------------
 
-    def eval(
-        self, tokens: Sequence[int], copy_logits: bool = True, **_ignored: Any
-    ) -> None:
+    def eval(self, tokens: Sequence[int], copy_logits: bool = True) -> None:
         """Decode tokens into sequence 0 after the ledger's n_tokens, n_batch at a time, logits on the last token
-        only; on "no KV slot" halve the chunk and continue; past n_ctx shift the context as the fork does.
+        only; on "no KV slot" halve the chunk and continue; past n_ctx shift the context: keep ``n_keep`` tokens at
+        the front, drop at least half of the rest.
         """
         n_eval = len(tokens)
         if n_eval == 0:

@@ -158,6 +158,7 @@ app:
 graphql:
   max_tokens: 32768
 
+cache_strategy: batched
 model:
   name: "muse-glimmer-30b"
   family: "muse-glimmer"
@@ -194,8 +195,6 @@ model:
   default_effort: 10
   # ARCHITECTURE-determined, not strategy-determined: sliding_window=2048.
   swa_full: true
-  kv_unified: true
-  resident_seq_cache: true
   # Set per reference.yaml step 3c: the chat template's assistant-history
   # branch renders reasoning only when the caller passes reasoning_content
   # back — thinking-free history is this family's canonical multi-turn

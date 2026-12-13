@@ -214,6 +214,31 @@ def test_ppl_gate_needs_every_printed_digit_and_every_context_setting():
     ]  # a tool that scored nothing
 
 
+def test_the_gates_send_ouros_flash_attention_names():
+    """The shim takes auto | on | off only: the perplexity gate translates the
+    setting llama-perplexity printed, and refuses a name llama.cpp does not
+    print; the stream gate states its setting once, for the tool and the
+    worker."""
+    from onboarding._gate import flash_attn_option
+
+    printed = {"n_ctx": "512", "n_batch": "512", "n_ubatch": "512", "n_seq_max": "1",
+               "kv_unified": "false", "n_outputs_max": "0", "n_outputs_max_per_seq": "1"}  # fmt: skip
+    for name, option in (("enabled", "on"), ("disabled", "off"), ("auto", "auto")):
+        assert flash_attn_option(name) == option
+        co = ppl_gate.ctx_options({**printed, "flash_attn": name}, {"model": {}}, None)
+        assert co["flash_attn"] == option
+    for name in ("on", "1", "true", "ENABLED", ""):
+        with pytest.raises(ValueError, match="llama.cpp prints one of"):
+            flash_attn_option(name)
+    a = _resolved()
+    cmd = stream_gate.tool_cmd(a)
+    assert (
+        cmd[cmd.index("-fa") + 1]
+        == stream_gate.ouro_options(a)[1]["flash_attn"]
+        == "on"
+    )
+
+
 def test_ppl_gate_finds_the_tool_in_the_bundles_tree(tmp_path):
     b = _bundle(tmp_path, "fork-b11372", "cb79")
     assert (
@@ -237,13 +262,17 @@ def test_ppl_gate_defaults_to_the_machines_bundle_and_the_shared_models():
 
 
 def test_the_gate_models_are_config_settings():
-    """One table for the gates (moved out of neutrality.py): every entry's settings are a config's model fields,
-    translated to ouro options as the backend's are, on four sequences."""
+    """One table for the gates (moved out of neutrality.py): every entry's settings are a config's model fields
+    (or the gate-only cell layout), translated to ouro options as the backend's are, on four sequences.
+    """
     from core.config import ModelConfig
+    from inference.load_options import GATE_ONLY
 
     for table in (gate_models.BOX_MODELS, gate_models.MAC_MODELS):
         for name, spec in table.items():
-            assert set(spec["model"]) <= set(ModelConfig.model_fields), name
+            assert set(spec["model"]) <= set(ModelConfig.model_fields) | set(
+                GATE_ONLY
+            ), name
             o = gate_models.options(spec)
             assert (
                 o["context"]["n_seq_max"] == 4 and o["model"]["n_gpu_layers"] == -1
@@ -312,7 +341,7 @@ def test_the_mimo_set_runs_the_line_the_gate_always_ran():
     mo, co = stream_gate.ouro_options(a)
     assert mo == {"n_gpu_layers": 99, "moe_stream": True, "moe_stream_slots": 16, "moe_stream_io_threads": 8,
                   "split_mode": "tensor", "tensor_split": [1.0, 1.0], "moe_stream_direct": True}  # fmt: skip
-    assert co == {"n_ctx": 8192, "n_batch": 512, "n_ubatch": 512, "flash_attn": "enabled", "n_seq_max": 1,
+    assert co == {"n_ctx": 8192, "n_batch": 512, "n_ubatch": 512, "flash_attn": "on", "n_seq_max": 1,
                   "swa_full": False}  # fmt: skip
     assert a.env == _MIMO.ouro_env
 

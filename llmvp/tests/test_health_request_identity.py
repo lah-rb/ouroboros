@@ -97,14 +97,14 @@ class TestTheApiSurfaceCarriesItThrough:
         assert "request_id=request.request_id" in src
 
     def test_run_completion_accepts_and_forwards_it(self):
-        """The thread has to reach the backend kwarg the tracker reads
-        (``kwargs.get("request_id")``); an accepted-but-dropped parameter looks
-        identical from the API and reports nothing."""
+        """The thread has to reach the backend option the tracker reads
+        (``GenerateOptions.request_id``); an accepted-but-dropped parameter
+        looks identical from the API and reports nothing."""
         from core import inference
 
         assert "request_id" in inspect.signature(inference.run_completion).parameters
         src = inspect.getsource(inference.run_completion)
-        assert 'gen_kwargs["request_id"]' in src
+        assert 'request_id=str(request_id or "")' in src
 
     def test_session_turns_are_labelled_with_the_session_id(self):
         """Sessions need no new field — turns are sequential and single-driver,
@@ -113,4 +113,4 @@ class TestTheApiSurfaceCarriesItThrough:
         from core import session_manager
 
         src = inspect.getsource(session_manager.SessionManager.session_turn)
-        assert 'gen_kwargs["request_id"] = session_id' in src
+        assert "request_id=session_id" in src

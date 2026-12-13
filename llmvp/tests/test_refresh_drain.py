@@ -21,6 +21,7 @@ from conftest import schema_config  # noqa: E402
 
 def _backend(drain_s=0.5) -> LlamaCppBackend:
     config = SimpleNamespace(
+        cache_strategy="batched",
         resources=SimpleNamespace(
             cpu_threads=1,
             max_concurrent_requests=2,

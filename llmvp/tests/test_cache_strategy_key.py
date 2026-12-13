@@ -1,42 +1,64 @@
-"""`cache_strategy:` — one key for the deployable shapes (batched,
+"""`cache_strategy:` — the one field for the cache choice (batched,
 hybrid_batched, windowed_batched; the pool shapes replay and resident went
 with pool mode on 2026-12-11 and are refused by name).
 
-Standing up a strategy meant getting four interacting flags right across two
-config sections, and every way of getting it wrong is SILENT. The 2026-07-30
+Standing up a strategy once meant getting interacting flags right across two
+config sections, and every way of getting it wrong was SILENT. The 2026-07-30
 audit found, in a 20-config fleet: a flow cache enabled with nothing to pin
 onto, a head-swap declared on a model that cannot host it, and a stock band
-dividing a per-seq window by twelve. Naming the shape once removes the class.
+dividing a per-seq window by twelve. The strategy is now the only statement of
+the choice: the flags it used to stand for (resident_seq_cache, kv_unified,
+hybrid_batched) are no fields, and a config that states one is refused.
 
-The design decision worth protecting: it does NOT set `swa_full`. That is
-architecture-determined — glm (MLA) and hy3 (dense) run resident with it FALSE
-and are correct, while gemma and gpt-oss require it TRUE or their pinned
-prefixes corrupt at the window boundary. A strategy-level answer would be
-wrong for half the fleet.
+The design decision worth protecting: the strategy does NOT set `swa_full`.
+That is architecture-determined: SWA/iSWA models (gemma, gpt-oss) need it TRUE
+or their pinned prefixes corrupt at the window boundary, a sliding-window model
+that cannot afford it runs windowed_batched with it FALSE. The full profile
+refuses a config that does not state it.
 
 See dev/caching/FEATURE_MATRIX.md §1.
 """
 
 from __future__ import annotations
 
+import typing
+
 import pytest
 
-from core.config import CACHE_STRATEGIES, expand_cache_strategy
+from core.config import CacheStrategy, Config
+from tests.test_batched_engine import _cfg
+
+STRATEGIES = typing.get_args(CacheStrategy)
 
 
-class TestExpansion:
-    def test_batched_sets_the_resident_stack(self):
-        raw = {"cache_strategy": "batched"}
-        applied = expand_cache_strategy(raw)
-        assert raw["model"]["resident_seq_cache"] is True
-        assert raw["model"]["kv_unified"] is True
-        assert applied  # reported for the boot log
+def _named(strategy, model_extra=None) -> dict:
+    """A raw config naming ``strategy`` (swa_full only as ``model_extra`` says)."""
+    return {**_cfg(model_extra, stack=False), "cache_strategy": strategy}
 
-    def test_hybrid_batched_is_the_full_replay_shape(self):
-        raw = {"cache_strategy": "hybrid_batched"}
-        expand_cache_strategy(raw)
-        assert raw["model"]["resident_seq_cache"] is False
-        assert raw["model"]["hybrid_batched"] is True
+
+class TestTheField:
+    def test_the_three_strategies(self):
+        assert STRATEGIES == ("batched", "hybrid_batched", "windowed_batched")
+
+    @pytest.mark.parametrize("name", STRATEGIES)
+    def test_each_strategy_is_the_field_itself(self, name):
+        """The raw dict carries the name to validation (no loader expansion):
+        the strategy is read back as written, and the profile follows it."""
+        c = Config.model_validate(_named(name, {"swa_full": True}))
+        assert c.cache_strategy == name
+        assert c.restricted_profile is (name != "batched")
+
+    def test_an_absent_strategy_is_refused_naming_the_field(self):
+        with pytest.raises(ValueError, match=r"cache_strategy\n  Field required"):
+            Config.model_validate(_cfg(stack=False))
+
+    def test_an_unknown_strategy_is_refused_with_the_names(self):
+        with pytest.raises(
+            ValueError,
+            match=r"cache_strategy\n  Input should be 'batched', 'hybrid_batched' "
+            r"or 'windowed_batched'",
+        ):
+            Config.model_validate(_named("s2"))
 
     @pytest.mark.parametrize(
         "name,equivalent",
@@ -48,92 +70,37 @@ class TestExpansion:
             match=f"cache_strategy '{name}' went with pool mode on 2026-12-11; "
             f"the batched equivalent is cache_strategy {equivalent}",
         ):
-            expand_cache_strategy({"cache_strategy": name})
+            Config.model_validate(_named(name))
 
-    def test_absent_key_changes_nothing(self):
-        raw = {"model": {"name": "x"}}
-        assert expand_cache_strategy(raw) == []
-        assert raw == {"model": {"name": "x"}}
-
-    def test_unknown_strategy_is_refused_by_name(self):
-        with pytest.raises(ValueError, match="not one of"):
-            expand_cache_strategy({"cache_strategy": "s2"})
-
-    def test_the_key_is_consumed(self):
-        """Config has no such field — leaving it in the dict would fail
-        construction."""
-        raw = {"cache_strategy": "batched"}
-        expand_cache_strategy(raw)
-        assert "cache_strategy" not in raw
+    @pytest.mark.parametrize(
+        "flag", ["resident_seq_cache", "kv_unified", "hybrid_batched"]
+    )
+    @pytest.mark.parametrize("value", [True, False])
+    def test_a_flag_the_strategy_stood_for_is_refused(self, flag, value):
+        """One statement of the choice: a config that still states one of the
+        three flags, agreeing with its strategy or not, is refused by the strict
+        schema, the line named."""
+        with pytest.raises(
+            ValueError, match=rf"model\.{flag}\n  Extra inputs are not permitted"
+        ):
+            Config.model_validate(_cfg({flag: value}))
 
 
 class TestSwaFullIsNotStrategyDetermined:
     """The subtlety that decides the whole design."""
 
-    @pytest.mark.parametrize("name", sorted(CACHE_STRATEGIES))
-    def test_no_strategy_touches_swa_full(self, name):
-        raw = {"cache_strategy": name}
-        expand_cache_strategy(raw)
-        assert "swa_full" not in raw["model"], (
-            "swa_full is architecture-determined: MLA and dense models run "
-            "resident with it FALSE and are correct; SWA/iSWA models require "
-            "it TRUE. A strategy-level value would be wrong for half the fleet."
-        )
+    def test_the_full_profile_needs_it_stated(self):
+        with pytest.raises(ValueError, match="requires model.swa_full: true"):
+            Config.model_validate(_named("batched"))
+        assert Config.model_validate(_named("batched", {"swa_full": True}))
 
-    def test_an_mla_shaped_config_survives_expansion(self):
-        """glm: resident + swa_full false. The expansion must not overwrite it."""
-        raw = {"cache_strategy": "batched", "model": {"swa_full": False}}
-        expand_cache_strategy(raw)
-        assert raw["model"]["swa_full"] is False
-        assert raw["model"]["resident_seq_cache"] is True
-
-
-class TestTwoSourcesOfTruthAreRefused:
-    def test_a_contradicting_flag_raises(self):
-        raw = {"cache_strategy": "batched", "model": {"resident_seq_cache": False}}
-        with pytest.raises(ValueError, match="two sources of truth"):
-            expand_cache_strategy(raw)
-
-    def test_a_contradicting_profile_flag_raises(self):
-        raw = {"cache_strategy": "hybrid_batched", "model": {"hybrid_batched": False}}
-        with pytest.raises(ValueError, match="two sources of truth"):
-            expand_cache_strategy(raw)
-
-    def test_the_error_names_both_values(self):
-        raw = {"cache_strategy": "batched", "model": {"kv_unified": False}}
-        with pytest.raises(ValueError) as e:
-            expand_cache_strategy(raw)
-        assert "model.kv_unified=True" in str(e.value)
-        assert "model.kv_unified=False" in str(e.value)
-
-    def test_restating_an_agreeing_flag_is_allowed(self):
-        """Verbosity is not an error — only disagreement is."""
-        raw = {"cache_strategy": "batched", "model": {"resident_seq_cache": True}}
-        expand_cache_strategy(raw)
-        assert raw["model"]["resident_seq_cache"] is True
-
-    def test_the_report_names_only_what_it_actually_SET(self):
-        """The returned list becomes the boot log, and the whole reason that
-        line exists is 'a setting you cannot see is a setting you cannot
-        debug'. Reporting a flag the config already stated makes the log claim
-        authorship it does not have — and would hide which half of a
-        half-written config the strategy supplied."""
-        raw = {"cache_strategy": "batched", "model": {"resident_seq_cache": True}}
-        applied = expand_cache_strategy(raw)
-        assert not any("resident_seq_cache" in a for a in applied), applied
-        # ...while the ones it really did supply are still reported.
-        assert any("kv_unified" in a for a in applied), applied
-
-    def test_unrelated_keys_in_the_same_section_survive(self):
-        raw = {
-            "cache_strategy": "batched",
-            "model": {"name": "m", "n_ctx": 4096},
-            "resources": {"cpu_threads": 8},
-        }
-        expand_cache_strategy(raw)
-        assert raw["model"]["name"] == "m"
-        assert raw["model"]["n_ctx"] == 4096
-        assert raw["resources"]["cpu_threads"] == 8
+    @pytest.mark.parametrize("name", ["hybrid_batched", "windowed_batched"])
+    def test_no_strategy_supplies_it(self, name):
+        """The restricted profile loads with whatever the model states: the
+        schema's default when nothing is stated."""
+        assert Config.model_validate(_named(name)).model.swa_full is False
+        stated = Config.model_validate(_named(name, {"swa_full": True}))
+        assert stated.model.swa_full is True
 
 
 class TestEndToEnd:
@@ -150,6 +117,7 @@ model:
   verbose: false
   thinking: false
   swa_full: true
+%s
 prompt: {}
 generation: {max_tokens_default: 512, temperature_default: 1.0}
 knowledge: {tokens_bin: ./data/t.tokens.bin, token_limit: 1024}
@@ -157,30 +125,27 @@ resources: {cpu_threads: 2}
 logging: {enabled: true, directory: ./logs}
 """
 
-    def _load(self, tmp_path, monkeypatch, name):
+    def _load(self, tmp_path, monkeypatch, name, model_line=""):
         import core.config as cfgmod
         from core.config import load_config
 
         p = tmp_path / "t.yaml"
-        p.write_text(self.BASE % name)
+        p.write_text(self.BASE % (name, model_line))
         monkeypatch.setattr(cfgmod, "CONFIGS_DIR", tmp_path)
         return load_config(p)
 
-    def test_batched_satisfies_its_own_precondition_validator(
-        self, tmp_path, monkeypatch
-    ):
-        """Batched decode raises unless resident + swa_full + kv_unified are
-        all set. The strategy supplies two of the three; swa_full is in the
-        fixture because it is the model's business."""
+    def test_batched_loads(self, tmp_path, monkeypatch):
         c = self._load(tmp_path, monkeypatch, "batched")
-        assert c.model.kv_unified is True
-        assert c.model.resident_seq_cache is True
+        assert c.cache_strategy == "batched" and not c.restricted_profile
 
     def test_hybrid_batched_loads(self, tmp_path, monkeypatch):
         c = self._load(tmp_path, monkeypatch, "hybrid_batched")
-        assert c.model.resident_seq_cache is False
-        assert c.model.hybrid_batched is True
+        assert c.cache_strategy == "hybrid_batched" and c.restricted_profile
 
     def test_a_pool_strategy_is_refused_at_load(self, tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="went with pool mode on 2026-12-11"):
             self._load(tmp_path, monkeypatch, "resident")
+
+    def test_a_stale_flag_line_is_refused_at_load(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match=r"model\.resident_seq_cache\n  Extra"):
+            self._load(tmp_path, monkeypatch, "batched", "  resident_seq_cache: true")

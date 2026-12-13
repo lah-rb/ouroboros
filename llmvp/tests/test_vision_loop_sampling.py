@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from conftest import RecordingCtx, make_config, make_generate_backend
+from conftest import PieceModel, RecordingCtx, make_config, make_generate_backend
+from inference.generate_options import GenerateOptions
 from ouro_llama import compat
 from ouro_llama import sampling as ol_sampling
 
@@ -44,10 +45,9 @@ class _VisionOuro(compat.OuroLlama):
         self._n_vocab = 100
         self._n_ctx = 4096
         self.n_tokens = 0
-        self.n_keep = 256
         self.input_ids = np.zeros(self._n_ctx, dtype=np.intc)
         self.scores = np.zeros((1, self._n_vocab), dtype=np.single)
-        self._model = SimpleNamespace(vocab=object())
+        self._model = PieceModel()
         self._ctx = RecordingCtx(can_shift=True)
         self._batch = None
         self._seed = 1234
@@ -55,15 +55,12 @@ class _VisionOuro(compat.OuroLlama):
         self._owns_model = False
         self._persona = "default"
 
-    def eval(self, tokens, copy_logits=True, **_ignored) -> None:
+    def eval(self, tokens, copy_logits=True) -> None:
         tokens = [int(t) for t in tokens]
         self._last_eval_output_start = self.n_tokens
         self._last_eval_output_count = len(tokens)
         self.input_ids[self.n_tokens : self.n_tokens + len(tokens)] = tokens
         self.n_tokens += len(tokens)
-
-    def detokenize(self, tokens, prev_tokens=None, special=False) -> bytes:
-        return b"x" * len(list(tokens))
 
 
 @pytest.fixture
@@ -80,7 +77,7 @@ def _vision_params(generation: dict):
     backend = make_generate_backend(make_config(generation_extra=generation))
     list(
         backend.generate_stream_sync(
-            _VisionOuro(), [5, 6], 10, 0.7, static_in_prompt=False
+            _VisionOuro(), [5, 6], 10, 0.7, GenerateOptions(static_in_prompt=False)
         )
     )
     assert len(_ScriptedSamplingContext.built) == 1
@@ -230,7 +227,11 @@ def test_the_vision_sampler_is_pinned(scripted, generation, temperature, fields)
     backend = make_generate_backend(make_config(generation_extra=generation))
     list(
         backend.generate_stream_sync(
-            _VisionOuro(), [5, 6], 10, temperature, static_in_prompt=False
+            _VisionOuro(),
+            [5, 6],
+            10,
+            temperature,
+            GenerateOptions(static_in_prompt=False),
         )
     )
     (params,) = scripted.built

@@ -21,7 +21,7 @@ and running the same scenario in order:
               from the snapshot (hot on resident, re-prefill otherwise) and continued; purged after
   flow        M4 gate (b): the same static_prefix + flow_key twice (the second a flow-cache hit where the config
               runs flow_kv_cache); texts and hit / cached-prefix figures
-  needle      a code word asked back from early in a ~60-line registry (dev/llama_bindings/m3d_window.py's needle),
+  needle      a code word asked back from early in a ~60-line registry (the M3d window probe's needle),
               so a corrupted cache shows as a wrong answer, not only a different text
   rebuild     refresh_context (the batched context rebuild), then a completion
   stats       M4 gate (b): the engine's counters after every sequential scenario (speculative drafted / accepted /
@@ -99,7 +99,7 @@ JUDGE_MODEL = "claude-sonnet-5-5"
 GBNF = r"""root ::= answer " because " reason "."
 answer ::= "yes" | "no"
 reason ::= [a-z] [a-z ]+"""
-# the needle (dev/llama_bindings/m3d_window.py): a registry of NEEDLE_LINES samples, the code word of an early one
+# the needle (the M3d window probe's): a registry of NEEDLE_LINES samples, the code word of an early one
 NEEDLE_WORDS = ["amber", "basalt", "cobalt", "dune", "ember", "fjord", "garnet", "heron", "indigo", "jasper",
                 "kestrel", "lichen", "marble", "nimbus", "onyx", "pumice", "quartz", "raven", "slate", "tundra"]  # fmt: skip
 NEEDLE_LINES = 60
@@ -204,7 +204,7 @@ def worker(a) -> None:
 
     from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
 
-    # resolved as LLMVP resolves a config at boot (the extends: chain, cache_strategy expansion)
+    # resolved as LLMVP resolves a config at boot (the extends: chain, the per-machine adjustments)
     raw, _base, _overridden = _resolve_raw_config(
         Path(resolve_config_path(a.config)).resolve(),
         logging.getLogger("m3"),
@@ -489,7 +489,7 @@ def worker(a) -> None:
     Path(a.out).write_text(json.dumps(out, indent=1))
     print("done", a.label)
     sys.stdout.flush()
-    os._exit(0)  # skip native finalizers, as dev/batched_parity.py does
+    os._exit(0)  # skip native finalizers
 
 
 SCENARIOS = [

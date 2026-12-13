@@ -138,20 +138,12 @@ def _reset_for_tests() -> None:
 
 
 def llama_class() -> Callable[..., Any]:
-    """ouro's compat Llama, bound to the process's bundle."""
+    """OuroLlama (ouro_llama/compat.py: a model, its context and the token ledger), bound to the process's
+    bundle."""
     ouro_module()
     from ouro_llama.compat import OuroLlama
 
     return functools.partial(OuroLlama, bundle=_bundle)
-
-
-def compat_classes() -> SimpleNamespace:
-    """ouro's compat Model, Context and Batch, bound to the process's bundle: what the DFlash drafter builds its
-    own model and context from."""
-    ouro_module()
-    from ouro_llama.compat import CompatBatch, CompatContext, CompatModel
-
-    return SimpleNamespace(Model=CompatModel, Context=CompatContext, Batch=CompatBatch)
 
 
 def mtmd_class() -> Callable[..., Any]:
@@ -163,10 +155,8 @@ def mtmd_class() -> Callable[..., Any]:
 
 
 def make_batch(n_tokens: int, embd: int, n_seq_max: int) -> Any:
-    ouro_module()
-    from ouro_llama.compat import CompatBatch
-
-    return CompatBatch(n_tokens=n_tokens, embd=embd, n_seq_max=n_seq_max)
+    """ouro's Batch on the process's bundle: the batched engine's token and embedding batches."""
+    return ouro_module().Batch(n_tokens, embd, n_seq_max)
 
 
 def sampling() -> SimpleNamespace:

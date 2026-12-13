@@ -77,7 +77,6 @@ class CapacitySnapshot:
     # subscription path, where a client sees only this type. `serving`
     # plus `engine_fatal` carry the same information and are both set at
     # the moment they change.
-    decode_mode: str = "batched"
 
     # -- seats (the concurrency surface) --
     seats_total: int = 0

@@ -6,10 +6,12 @@ ouro_llama takes its own option names (ouro_llama/shim/ouro_llama.h). This modul
 used by the backend's loads, the vocab-only tokenizer and the binding gates (onboarding/gate_models.py), so every
 load of a model gets the same options from the same settings.
 
-``model`` is a config's model section: a ModelConfig, or a mapping with the same field names (the gate table).
-A field a mapping leaves out reads as the schema's default (core.config.ModelConfig), so each default is stated
-once, in the schema. ``swa_full`` and ``kv_unified`` are the exception: a mapping that leaves them out does not
-pass them, and llama.cpp decides (a ModelConfig always has them).
+``model`` is a config's model section: a ModelConfig, or a mapping with the same field names (the gate table),
+plus the ``GATE_ONLY`` settings. A field a mapping leaves out reads as the schema's default
+(core.config.ModelConfig), so each default is stated once, in the schema. ``swa_full`` and ``kv_unified`` are the
+exception: a mapping that leaves them out does not pass them, and llama.cpp decides. A ModelConfig always passes
+``swa_full``, and ``kv_unified`` true: every served context is one cell pool the batched engine's sequences share
+(core/config.py cache_strategy), a fixed fact like ``offload_kqv``, not a setting.
 
 What is not a config setting is written out here, the values the binding has always built (llama-cpp-python
 0.4.2's Llama defaults, which LLMVP ran on until 2026-12-11): ``n_threads`` half the CPUs, ``n_threads_batch``
@@ -23,6 +25,10 @@ import multiprocessing
 from typing import Any, Mapping, Optional
 
 from core.config import ModelConfig
+
+#: What a gate-table mapping may state that no config does: the cell layout llama-perplexity's reference run is
+#: built with (a served context is always unified).
+GATE_ONLY = ("kv_unified",)
 
 
 def _field(model: Any, name: str) -> Any:
@@ -109,9 +115,13 @@ def context_options(
         "offload_kqv": True,
         "no_perf": False,
     }
-    for key in ("swa_full", "kv_unified"):
-        if not isinstance(model, Mapping) or key in model:
-            co[key] = bool(_field(model, key))
+    if not isinstance(model, Mapping):
+        co["swa_full"] = bool(model.swa_full)
+        co["kv_unified"] = True
+    else:
+        for key in ("swa_full", *GATE_ONLY):
+            if key in model:
+                co[key] = bool(model[key])
     return co
 
 

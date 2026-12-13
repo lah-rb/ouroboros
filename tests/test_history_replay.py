@@ -170,16 +170,19 @@ def test_a_session_turn_refuses_without_flatten_and_flattens_in_order(tmp_path):
             purpose="session_inference",
             prompt_content="Q1",
             response_content="A1",
-            turn_committed=True,
         ),
-        InferenceCall(
-            mission_id="m1",
-            session_id="s1",
-            purpose="session_inference",
-            prompt_content="Q-dropped",
-            response_content="",
-            turn_committed=False,
-        ),
+        # A turn a server before 2026-12-12 rolled out at commit: its row
+        # carries turn_committed False (nothing records the flag now).
+        {
+            **InferenceCall(
+                mission_id="m1",
+                session_id="s1",
+                purpose="session_inference",
+                prompt_content="Q-dropped",
+                response_content="",
+            ).to_dict(),
+            "turn_committed": False,
+        },
         InferenceCall(
             mission_id="m1",
             session_id="other",
@@ -193,7 +196,6 @@ def test_a_session_turn_refuses_without_flatten_and_flattens_in_order(tmp_path):
             purpose="session_inference",
             prompt_content="Q2",
             response_content="A2",
-            turn_committed=True,
         ),
         InferenceCall(
             mission_id="m1",

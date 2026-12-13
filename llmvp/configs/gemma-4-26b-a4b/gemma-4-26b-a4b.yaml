@@ -198,9 +198,8 @@ knowledge:
   tokens_bin: ./data/gemma-4-26b-a4b.tokens.bin
   token_limit: 32768
 
-# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED. It
-# sets resident_seq_cache and kv_unified; swa_full: true, which batched
-# requires, is stated in model:.
+# 2026-12-11: batched replaces pool (owner: drop the fork). UNVERIFIED.
+# swa_full: true, which batched requires, is stated in model:.
 cache_strategy: batched
 
 resources:

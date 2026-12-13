@@ -30,6 +30,7 @@ from formats.registry import _FORMATS_DIR, available_families
 from formats.schema import FormatSchema
 
 _RAW = {
+    "cache_strategy": "batched",
     "app": {"host": "0.0.0.0", "port": 8008, "log_level": "info"},
     "model": {
         "name": "t",
@@ -39,10 +40,8 @@ _RAW = {
         "n_gpu_layers": -1,
         "seed": -1,
         "verbose": False,
-        # cache_strategy batched's flags (no strategy is implied, 2026-12-11)
-        "resident_seq_cache": True,
+        # what cache_strategy batched needs on the model
         "swa_full": True,
-        "kv_unified": True,
     },
     "prompt": {},
     "generation": {"max_tokens_default": 512},
@@ -128,7 +127,7 @@ def _load(path):
 )
 def test_every_config_loads_strictly_through_the_real_loader(path):
     """The whole catalog through the loader's own steps (the extends chain,
-    the redirect, the cache_strategy expansion) and the strict models. A
+    the redirect) and the strict models. A
     stale key anywhere fails here, naming the config. archive/ holds records
     kept as they ran: one either loads, or is refused BY NAME for what was
     removed on 2026-12-11 (pool mode: its value, a pool-only key, or a pool
@@ -285,15 +284,12 @@ def test_documentation_keys_are_not_configuration():
     assert C._build_config(raw).model.name == "t"
 
 
-@pytest.mark.parametrize(
-    "key,value", [("extends", "base-model"), ("cache_strategy", "resident")]
-)
-def test_a_raw_dict_that_skipped_the_loader_is_refused(key, value):
-    """The loader consumes `extends:` and `cache_strategy:`; a dict that
-    still carries one would validate without its parent's settings or its
-    strategy's flags, so it is refused rather than served."""
-    with pytest.raises(ValidationError, match=key):
-        Config(**_raw(**{key: value}))
+def test_a_raw_dict_that_skipped_the_loader_is_refused():
+    """The loader consumes `extends:`; a dict that still carries it would
+    validate without its parent's settings, so it is refused rather than
+    served."""
+    with pytest.raises(ValidationError, match="extends"):
+        Config(**_raw(extends="base-model"))
 
 
 def test_free_form_maps_stay_open():

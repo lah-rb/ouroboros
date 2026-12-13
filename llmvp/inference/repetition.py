@@ -20,16 +20,10 @@ token repeated ``max_run`` times, or an exact length-``p`` block repeated
 """
 
 import re
-from typing import Callable, FrozenSet, List, Optional, Tuple
+from typing import Any, Callable, FrozenSet, List, Optional, Tuple
 
 from core.errors import DEGENERATE, CodedError
 
-# Conservative defaults. A single token repeated 48x, or an exact 2-8 token block
-# repeated 12x straight, is never legitimate prose/code but caps a degenerate turn
-# at tens of tokens instead of 32768. Tunable per model via GenerationConfig.
-DEFAULT_MAX_RUN = 48
-DEFAULT_MAX_CYCLE_PERIOD = 8
-DEFAULT_MIN_CYCLE_REPS = 12
 #: EMPTY TABLE CELLS repeat legitimately: a row of a wide table is ``<td></td>``
 #: a dozen times over, an exact 4-token cycle. On 2026-10-02 the guard aborted
 #: three table transcriptions (a muse table-triage read, two curate turns that
@@ -125,11 +119,29 @@ class RepetitionGuard:
         cells, see DEFAULT_MARKUP_CYCLE_REPS).
     """
 
+    @classmethod
+    def from_generation(
+        cls,
+        gen_cfg: Any,
+        markup_tokens: FrozenSet[int] = frozenset(),
+        space_tokens: FrozenSet[int] = frozenset(),
+    ) -> "RepetitionGuard":
+        """The guard a config's generation block describes (its
+        repetition_max_run / _max_cycle_period / _min_cycle_reps, whose one
+        default is the schema's: core.config.GenerationConfig)."""
+        return cls(
+            max_run=gen_cfg.repetition_max_run,
+            max_cycle_period=gen_cfg.repetition_max_cycle_period,
+            min_cycle_reps=gen_cfg.repetition_min_cycle_reps,
+            markup_tokens=markup_tokens,
+            space_tokens=space_tokens,
+        )
+
     def __init__(
         self,
-        max_run: int = DEFAULT_MAX_RUN,
-        max_cycle_period: int = DEFAULT_MAX_CYCLE_PERIOD,
-        min_cycle_reps: int = DEFAULT_MIN_CYCLE_REPS,
+        max_run: int,
+        max_cycle_period: int,
+        min_cycle_reps: int,
         markup_tokens: FrozenSet[int] = frozenset(),
         markup_cycle_reps: int = DEFAULT_MARKUP_CYCLE_REPS,
         space_tokens: FrozenSet[int] = frozenset(),

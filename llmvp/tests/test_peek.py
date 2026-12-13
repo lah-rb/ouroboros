@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from core import peek as peek_mod  # noqa: E402
 from core.peek import PeekRegistry, split, view  # noqa: E402
+from inference.generate_options import GenerateOptions  # noqa: E402
 from test_batched_seat_release import FakeEngine, _backend, _wire  # noqa: E402
 
 HARMONY_THINK = "<|channel|>analysis<|message|>Let me think about rooms"
@@ -171,7 +172,11 @@ def _run_batched(feed, *, cancel=False):
         seat = await be.acquire_instance()
         task = asyncio.create_task(
             be.generate_async(
-                seat, [1, 2, 3], max_tokens=8, temperature=0.7, request_id="ouro-b"
+                seat,
+                [1, 2, 3],
+                max_tokens=8,
+                temperature=0.7,
+                options=GenerateOptions(request_id="ouro-b"),
             )
         )
         for _ in range(50):
@@ -241,15 +246,15 @@ def _pool_backend(body):
 def test_pool_generator_registers_and_completes():
     calls = {}
 
-    def body(instance, prompt_tokens, max_tokens, temperature, stop_texts, **kw):
-        calls["kw"] = kw
+    def body(instance, prompt_tokens, max_tokens, temperature, options):
+        calls["options"] = options
         yield "<|channel|>analysis<|message|>Plan"
         assert view("ouro-p")[0]["thinking"] == "Plan"  # visible mid-stream
         yield "<|end|><|start|>assistant<|channel|>final<|message|>Out"
 
     be = _pool_backend(body)
-    out = be.generate_sync(None, [1], 8, 0.7, request_id="ouro-p")
-    assert out.endswith("Out") and calls["kw"]["request_id"] == "ouro-p"
+    out = be.generate_sync(None, [1], 8, 0.7, GenerateOptions(request_id="ouro-p"))
+    assert out.endswith("Out") and calls["options"].request_id == "ouro-p"
     (row,) = view("ouro-p")
     assert (row["state"], row["thinking"], row["answer"]) == (
         "completed",
@@ -269,7 +274,7 @@ def test_pool_generator_closes_its_body_on_abandon_and_records_failure():
             closed.append(True)
 
     gen = _pool_backend(body).generate_stream_sync(
-        None, [1], 8, 0.7, request_id="ouro-c"
+        None, [1], 8, 0.7, GenerateOptions(request_id="ouro-c")
     )
     assert next(gen).endswith("a")
     gen.close()
@@ -281,7 +286,9 @@ def test_pool_generator_closes_its_body_on_abandon_and_records_failure():
         raise RuntimeError("context guard")
 
     with pytest.raises(RuntimeError):
-        _pool_backend(broken).generate_sync(None, [1], 8, 0.7, request_id="ouro-f")
+        _pool_backend(broken).generate_sync(
+            None, [1], 8, 0.7, GenerateOptions(request_id="ouro-f")
+        )
     assert view("ouro-f")[0]["state"] == "failed"
 
 
@@ -290,12 +297,9 @@ def test_session_turns_leave_the_split_hint_to_the_fsm():
         yield "x"
 
     be = _pool_backend(body)
-    list(
-        be.generate_stream_sync(
-            None, [1], 8, 0.7, stop_texts=["<|end|>"], request_id="s"
-        )
-    )
-    list(be.generate_stream_sync(None, [1], 8, 0.7, request_id="c"))
+    session = GenerateOptions(session=True, stop_texts=("<|end|>",), request_id="s")
+    list(be.generate_stream_sync(None, [1], 8, 0.7, session))
+    list(be.generate_stream_sync(None, [1], 8, 0.7, GenerateOptions(request_id="c")))
     entries = {
         e.key: e for e, *_ in peek_mod.get_registry().snapshot(include_recent=True)
     }

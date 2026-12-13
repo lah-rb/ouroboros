@@ -6,17 +6,23 @@ defect) before it fills max_tokens. These tests pin the two detection signals
 repetition does NOT trip it.
 """
 
-from inference.repetition import (
-    DEFAULT_MAX_RUN,
-    DEFAULT_MIN_CYCLE_REPS,
-    DegenerateGenerationError,
-    RepetitionGuard,
+from core.config import GenerationConfig
+from inference.repetition import DegenerateGenerationError, RepetitionGuard
+
+# The schema's thresholds (core.config.GenerationConfig): their one default.
+_GEN = GenerationConfig()
+DEFAULT_MAX_RUN = _GEN.repetition_max_run
+DEFAULT_MIN_CYCLE_REPS = _GEN.repetition_min_cycle_reps
+_SCHEMA = dict(
+    max_run=_GEN.repetition_max_run,
+    max_cycle_period=_GEN.repetition_max_cycle_period,
+    min_cycle_reps=_GEN.repetition_min_cycle_reps,
 )
 
 
 def _run(tokens, **kw):
     """Feed tokens; return the first trip reason (or None)."""
-    g = RepetitionGuard(**kw)
+    g = RepetitionGuard(**{**_SCHEMA, **kw})
     for t in tokens:
         r = g.observe(t)
         if r:

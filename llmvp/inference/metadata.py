@@ -56,36 +56,34 @@ class ModelMetadata:
     has_thinking: bool | None  # Inferred from chat_template content
 
 
-def read_metadata(llm_instance) -> ModelMetadata:
-    """Extract metadata from a loaded Llama instance.
+def read_metadata(model) -> ModelMetadata:
+    """Extract metadata from a loaded model: ouro's Model (the vocab-only
+    tokenizer, or a full model's ``_model``).
 
-    Works with both full model instances and vocab_only=True instances,
-    since metadata lives in the GGUF header, not the tensor data.
-
-    Args:
-        llm_instance: A Llama instance (ouro_llama's compat Llama; full or vocab_only).
+    Works vocab-only, since metadata lives in the GGUF header, not the tensor
+    data.
 
     Returns:
         ModelMetadata with all fields populated from the GGUF file.
     """
-    meta = llm_instance.metadata
+    meta = model.metadata()
 
     # BOS behavior — metadata values are strings ('true'/'false')
     add_bos = meta.get("tokenizer.ggml.add_bos_token", "false").lower() == "true"
     add_eos = meta.get("tokenizer.ggml.add_eos_token", "false").lower() == "true"
 
-    # Token IDs — use dedicated methods (return native ints)
-    bos_id = llm_instance.token_bos()
-    eos_id = llm_instance.token_eos()
+    # Token IDs (-1: the vocab has none)
+    bos_id = model.special("bos")
+    eos_id = model.special("eos")
 
-    # Token text — internal API, guarded
+    # Token text, guarded
     bos_text = ""
     eos_text = ""
     try:
         if bos_id != -1:
-            bos_text = llm_instance._model.token_get_text(bos_id)
+            bos_text = model.token_text(bos_id).decode("utf-8")
         if eos_id != -1:
-            eos_text = llm_instance._model.token_get_text(eos_id)
+            eos_text = model.token_text(eos_id).decode("utf-8")
     except Exception as exc:
         log.warning("Could not resolve token text from IDs: %s", exc)
 

@@ -60,7 +60,7 @@ SWAP = """mutation($n:String!){
   swapModel(name:$n){ ok name previous noop error }
 }"""
 HEALTH = """{ health { inFlight generationActive modelMaxContext nCtxSeq kvPoolTokens
-  decodeMode memProcessRssMb memSystemAvailableMb
+  memProcessRssMb memSystemAvailableMb
   capacity { seatsTotal nCtxSeq kvPoolTokens freeCells } } }"""
 
 
@@ -291,12 +291,11 @@ async def main_async(a):
             h0 = await health(client, a.url)
             print(
                 "resident before run: modelMaxContext=%s nCtxSeq=%s kvPoolTokens=%s "
-                "decodeMode=%s rss=%.0f MB avail=%.0f MB"
+                "rss=%.0f MB avail=%.0f MB"
                 % (
                     h0.get("modelMaxContext"),
                     h0.get("nCtxSeq"),
                     h0.get("kvPoolTokens"),
-                    h0.get("decodeMode"),
                     h0.get("memProcessRssMb") or 0,
                     h0.get("memSystemAvailableMb") or 0,
                 ),
@@ -324,13 +323,12 @@ async def main_async(a):
                 print(f"  ok (prev={previous})", flush=True)
                 h = await health(client, a.url)
                 print(
-                    "  health: modelMaxContext=%s nCtxSeq=%s kvPoolTokens=%s decodeMode=%s "
+                    "  health: modelMaxContext=%s nCtxSeq=%s kvPoolTokens=%s "
                     "rss=%.0f MB avail=%.0f MB seats=%s"
                     % (
                         h.get("modelMaxContext"),
                         h.get("nCtxSeq"),
                         h.get("kvPoolTokens"),
-                        h.get("decodeMode"),
                         h.get("memProcessRssMb") or 0,
                         h.get("memSystemAvailableMb") or 0,
                         (h.get("capacity") or {}).get("seatsTotal"),
