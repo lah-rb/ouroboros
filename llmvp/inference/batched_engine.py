@@ -975,7 +975,9 @@ class BatchedEngine:
                     self._clean_steps_since_pressure = 0
                     self._consecutive_pressure = 0
                 if self._shutdown:
-                    self._fail_all(RetriableEngineError("engine shut down"))
+                    self._answer_everyone_at_shutdown(
+                        RetriableEngineError("engine shut down")
+                    )
                     return
                 if self._paused:
                     self._drained.set()
@@ -2306,6 +2308,26 @@ class BatchedEngine:
                 s.phase = StreamPhase.DONE
                 s.req.out.finish(error)
         self._streams.clear()
+
+    def _answer_everyone_at_shutdown(self, error: BaseException) -> None:
+        """The decode thread is about to exit: every caller still waiting on
+        this engine gets its answer now, because nothing will run after this.
+
+        Beside the live streams that is a request submitted and not yet taken
+        from the inbox, a request parked for pool room, and a control
+        operation not yet run. None of them has a stream, so _fail_all alone
+        left their callers waiting across a model swap or a server stop for as
+        long as their own timeout allowed. The caller holds ``self._wake``,
+        which is what guards the two inboxes."""
+        self._fail_all(error)
+        for req in self._join_inbox + self._waiting:
+            req.out.finish(error)
+        self._join_inbox = []
+        self._waiting = []
+        for _fn, fut in self._control_inbox:
+            if fut.set_running_or_notify_cancel():
+                fut.set_exception(error)
+        self._control_inbox = []
 
     # -- seat operations (call via control()) ----------------------------------
 

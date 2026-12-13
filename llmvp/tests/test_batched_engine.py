@@ -183,6 +183,48 @@ def test_shutdown_rejects_new_work_and_fails_streams():
     assert isinstance(RetriableEngineError("x"), RuntimeError)
 
 
+class TestShutdownAnswersEveryCaller:
+    """Found 2026-12-13 by the test-suite audit: shutdown failed the live
+    streams and nothing else. A request submitted but not yet taken from the
+    inbox, one parked for pool room and a control operation not yet run have
+    no stream; nothing ever finished them, so their callers waited across a
+    model swap or a server stop for as long as their own timeout allowed.
+    The engine is paused in each case so the work is certainly still pending
+    when the shutdown arrives."""
+
+    def _paused_engine(self):
+        eng = _mk_engine()
+        eng.start()
+        eng.pause(timeout=5)
+        return eng
+
+    def test_a_request_still_in_the_inbox_is_failed(self):
+        eng = self._paused_engine()
+        req = _req("inbox", [100, 101])
+        eng.submit(req)
+        eng.shutdown()
+        assert req.out.done
+        assert isinstance(req.out.error, RetriableEngineError)
+
+    def test_a_request_parked_for_room_is_failed(self):
+        eng = self._paused_engine()
+        req = _req("parked", [100, 101])
+        # The decode thread is parked at a step boundary (pause's contract),
+        # so the queue it alone drains can be filled from here.
+        eng._waiting.append(req)
+        eng.shutdown()
+        assert req.out.done
+        assert isinstance(req.out.error, RetriableEngineError)
+        assert eng._waiting == []
+
+    def test_a_control_operation_not_yet_run_is_failed(self):
+        eng = self._paused_engine()
+        fut = eng.control(lambda: "never runs")
+        eng.shutdown()
+        with pytest.raises(RetriableEngineError):
+            fut.result(2)
+
+
 def test_health_shape():
     eng = _mk_engine()
     h = eng.health()
