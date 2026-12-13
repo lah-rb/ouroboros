@@ -406,13 +406,14 @@ def review_paper(
     markdown_dir: str,
     out_dir: str,
     send_model: bool = True,
-    max_figures: int = 0,
+    max_figures: int | None = None,
 ) -> dict:
     """Describe a paper's figures, RESUMABLY.
 
     An existing {key}.json banks prior rounds' readings: figures already
     present (with non-empty figtext) are kept, only the missing ones are
-    described, and at most ``max_figures`` (0 = unlimited) in this call.
+    described, and at most ``max_figures`` in this call (None: no limit; 0:
+    none, the report then says what remains).
     The report carries figs_total/described/remaining so the caller can
     book partial progress instead of skipping big papers entirely — the
     per-round budget capped the drain at 12-figure papers while 693
@@ -466,7 +467,7 @@ def review_paper(
             except (json.JSONDecodeError, OSError):
                 banked, unreadable = {}, {}
         todo = [f for f in figs if f not in banked and f not in unreadable]
-        if max_figures > 0:
+        if max_figures is not None:
             todo = todo[:max_figures]
         described_now = 0
 
@@ -641,8 +642,12 @@ def main() -> int:
     try:
         # --max-figures is a POOL across the whole call: each paper draws
         # from what the previous ones left, so a batch never exceeds one
-        # round's figure budget regardless of how the keys split it.
-        pool = args.max_figures
+        # round's figure budget regardless of how the keys split it. None:
+        # no limit. A spent pool is 0, which reads nothing more and still
+        # reports each remaining paper (until 2026-12-13 the spent pool was
+        # passed on as the flag's 0, "no limit", and the next paper was read
+        # in full).
+        pool = args.max_figures if args.max_figures > 0 else None
         for key in args.keys:
             report = review_paper(
                 endpoint,
@@ -652,9 +657,9 @@ def main() -> int:
                 args.markdown_dir,
                 args.out_dir,
                 send_model,
-                max_figures=pool if args.max_figures > 0 else 0,
+                max_figures=pool,
             )
-            if args.max_figures > 0:
+            if pool is not None:
                 pool = max(0, pool - int(report.get("figs") or 0))
             print(json.dumps(report, ensure_ascii=False), flush=True)
     finally:

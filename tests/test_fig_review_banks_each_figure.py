@@ -240,3 +240,76 @@ def test_error_kind_names_the_wire_and_the_server_as_the_toolchain():
     )
     assert _M.error_kind(_LLMVPError("too big", {"code": "OVERSIZE"})) == "other"
     assert _M.error_kind(RuntimeError("vision: not served")) == "other"
+
+
+# ── the figure budget of one call (found 2026-12-13 by the test-suite audit) ──
+#
+# --max-figures is a pool across the papers of one call. It was handed to
+# each paper as a number in which 0 meant "no limit", so the paper after the
+# one that spent the pool was read in full: a round sized for 3 figures read
+# 3 + every figure of the next paper.
+
+
+def _papers(tmp_path, counts):
+    for key, n in counts.items():
+        figs = tmp_path / "figures" / key
+        figs.mkdir(parents=True)
+        for i in range(n):
+            (figs / f"fig_{i}.png").write_bytes(b"png")
+    md = tmp_path / "markdown"
+    md.mkdir()
+    for key in counts:
+        (md / f"{key}.md").write_text("Raman bands at 1086 and 282 cm-1.")
+    return str(tmp_path / "figures"), str(md), str(tmp_path / "out")
+
+
+def test_a_paper_with_no_budget_left_reads_nothing_and_says_what_remains(
+    tmp_path, monkeypatch
+):
+    figures_root, md_dir, out_dir = _papers(tmp_path, {"k1": 3})
+    calls = []
+    monkeypatch.setattr(
+        _M, "_chat_figure", lambda *a: (calls.append(a) or "reading", "muse")
+    )
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir, max_figures=0
+    )
+    assert calls == []
+    assert rep["error"] == "" and rep["figs"] == 0
+    assert rep["figs_total"] == 3 and rep["remaining"] == 3  # the drain books "pending"
+
+
+def test_no_budget_given_reads_every_figure(tmp_path, monkeypatch):
+    figures_root, md_dir, out_dir = _papers(tmp_path, {"k1": 3})
+    monkeypatch.setattr(_M, "_chat_figure", lambda *a: ("reading", "muse"))
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert rep["described"] == 3 and rep["remaining"] == 0
+
+
+def test_the_pool_is_not_exceeded_when_a_paper_spends_it(tmp_path, monkeypatch, capsys):
+    """Three papers of three figures and a pool of four: three, then one,
+    then none. Every paper still gets its report, so the drain books the
+    unread ones as pending and not as "no report from tool"."""
+    figures_root, md_dir, out_dir = _papers(tmp_path, {"k1": 3, "k2": 3, "k3": 3})
+    calls = []
+    monkeypatch.setattr(
+        _M, "_chat_figure", lambda *a: (calls.append(a) or "reading", "muse")
+    )
+    monkeypatch.setattr(_M, "_llmvp_ready", lambda url: True)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["fig_review.py", "--keys", "k1", "k2", "k3", "--figures-root", figures_root,
+         "--markdown-dir", md_dir, "--out-dir", out_dir, "--vl-backend", "llmvp",
+         "--max-figures", "4"],
+    )  # fmt: skip
+    assert _M.main() == 0
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(r["paper_key"], r["figs"], r["remaining"]) for r in reports] == [
+        ("k1", 3, 0),
+        ("k2", 1, 2),
+        ("k3", 0, 3),
+    ]
+    assert len(calls) == 4
