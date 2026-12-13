@@ -699,16 +699,11 @@ async def action_prepare_next_rewrite(step_input: StepInput) -> StepOutput:
 
     # Same-file related symbols: resolve each, record unresolvable.
     # Deduping against the primary and against earlier queue entries.
+    # A symbol entry's name is its qualified name ("Class.method"), so the
+    # name alone identifies it.
     queue: list[dict] = []
-    already_seen: set[str] = set()
     primary_name = current.get("name", "")
-    primary_parent = current.get("parent") or ""
-    primary_qual = (
-        f"{primary_parent}.{primary_name}" if primary_parent else primary_name
-    )
-    already_seen.add(primary_name)
-    if primary_qual and primary_qual != primary_name:
-        already_seen.add(primary_qual)
+    already_seen: set[str] = {primary_name}
 
     unresolved: list[str] = []
     for rname in local_names:
@@ -717,21 +712,14 @@ async def action_prepare_next_rewrite(step_input: StepInput) -> StepOutput:
             unresolved.append(f"{file_path}:{rname}" if file_path else rname)
             continue
         sname = sym.get("name", "")
-        sparent = sym.get("parent") or ""
-        squal = f"{sparent}.{sname}" if sparent else sname
-        if sname in already_seen or squal in already_seen:
+        if sname in already_seen:
             continue
         already_seen.add(sname)
-        if squal:
-            already_seen.add(squal)
         queue.append(sym)
 
-    obs_parts = [f"Prepared rewrite: {primary_qual or primary_name}"]
+    obs_parts = [f"Prepared rewrite: {primary_name}"]
     if queue:
-        qlist = ", ".join(
-            (s.get("parent") + "." if s.get("parent") else "") + (s.get("name", ""))
-            for s in queue
-        )
+        qlist = ", ".join(s.get("name", "") for s in queue)
         obs_parts.append(f"queued {len(queue)} related: [{qlist}]")
     if cross_file_queue:
         obs_parts.append(
@@ -1660,9 +1648,16 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                     },
                 )
 
-    # Re-parse with tree-sitter to get updated byte offsets for remaining symbols
+    # The splice moved everything below it: find the queued symbols again.
+    # One that is no longer in the file is recorded as dropped (finalize
+    # reports it and raises the warning), never spliced at its old lines.
+    lost: list[str] = []
     if queue:
-        queue = _recalculate_queue_offsets(updated_content, file_path, queue)
+        queue, lost = _recalculate_queue_offsets(updated_content, file_path, queue)
+        dropped.extend(
+            f"{lost_name} (no longer in the file after {name} was rewritten)"
+            for lost_name in lost
+        )
 
     # Pop next symbol
     has_next = len(queue) > 0
@@ -1678,9 +1673,8 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
     # batches stay unambiguous and write_patched_file can attribute
     # rewrites to the file being written.
     already_rewritten = dict(step_input.context.get("already_rewritten", {}) or {})
-    primary_parent = current_symbol.get("parent") or ""
-    primary_name = current_symbol.get("name", "")
-    qual = f"{primary_parent}.{primary_name}" if primary_parent else primary_name
+    # A symbol entry's name is its qualified name ("Class.method").
+    qual = current_symbol.get("name", "")
     if qual:
         already_rewritten[f"{file_path}:{qual}" if file_path else qual] = new_body
 
@@ -1693,7 +1687,8 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             "has_next": has_next or next_symbol is not None,
         },
         observations=f"Rewrote {name} ({len(new_body)} chars)"
-        + (f"; it needs {'; '.join(reply_imports)}" if reply_imports else ""),
+        + (f"; it needs {'; '.join(reply_imports)}" if reply_imports else "")
+        + (f"; no longer in the file, dropped: {', '.join(lost)}" if lost else ""),
         context_updates={
             **injection_clears,
             "current_symbol": next_symbol,
@@ -1701,6 +1696,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             "file_content_updated": updated_content,
             "already_rewritten": already_rewritten,
             "needed_imports": needed_imports,
+            "dropped_rewrites": dropped,
         },
     )
 
@@ -1965,54 +1961,45 @@ def _recalculate_queue_offsets(
     updated_content: str,
     file_path: str,
     queue: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Re-parse file with tree-sitter and update line/byte offsets for queued symbols.
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Where each queued symbol is NOW, after a splice moved what follows it.
 
-    After a splice, all subsequent symbols' ranges shift. The simplest
-    and most reliable approach: re-parse the entire file and match by name.
+    The file is read again through _build_symbol_table, the one builder of
+    queue entries, so every kind that can be queued (functions, methods,
+    classes, and the class attributes and module-level assignments of kind
+    "variable") is found again, matched by its qualified name.
+
+    Returns (located, lost). A queued symbol that is no longer in the file
+    (the rewrite before it removed or renamed it, or the file no longer
+    yields symbols) is LOST and is never kept with its old line range: a
+    splice at lines the symbol no longer occupies overwrites whatever stands
+    there now and still parses (2026-12-13: a method lost its return and a
+    class attribute landed inside it, both rewrites reporting success,
+    because only functions, methods and classes were looked up again).
     """
     try:
-        defs, _ = extract_file_symbols(file_path, updated_content)
+        fresh = {
+            sym["name"]: sym for sym in _build_symbol_table(file_path, updated_content)
+        }
     except Exception as e:
-        logger.warning("Failed to re-parse after splice: %s", e)
-        return queue
+        logger.warning("Failed to re-parse %s after a splice: %s", file_path, e)
+        fresh = {}
 
-    # Build lookup by qualified name — extract bodies using line ranges
-    lines = updated_content.splitlines(keepends=True)
-    fresh_by_name: dict[str, dict[str, Any]] = {}
-    for d in defs:
-        if d.kind in ("function", "method", "class"):
-            qname = f"{d.parent}.{d.name}" if d.parent else d.name
-            body = ""
-            if d.line > 0 and d.end_line >= d.line:
-                # Lines are 1-indexed, end_line is inclusive
-                body = "".join(lines[d.line - 1 : d.end_line])
-            fresh_by_name[qname] = {
-                "name": qname,
-                "kind": d.kind,
-                "signature": d.signature,
-                "line": d.line,
-                "end_line": d.end_line,
-                "start_byte": d.start_byte,
-                "end_byte": d.end_byte,
-                "body": body,
-                "parent": d.parent,
-            }
-
-    # Update queue entries with fresh offsets
-    updated_queue = []
+    located: list[dict[str, Any]] = []
+    lost: list[str] = []
     for item in queue:
-        name = item["name"]
-        if name in fresh_by_name:
-            updated_queue.append(fresh_by_name[name])
-        else:
-            # Symbol may have been removed or renamed — keep old entry
+        hit = fresh.get(item["name"])
+        if hit is None:
             logger.warning(
-                "Symbol %s not found after re-parse, keeping old offsets", name
+                "Queued symbol %s is no longer in %s after the rewrite before "
+                "it; it is dropped, not spliced at its old lines",
+                item["name"],
+                file_path,
             )
-            updated_queue.append(item)
-
-    return updated_queue
+            lost.append(item["name"])
+        else:
+            located.append(hit)
+    return located, lost
 
 
 # ── finalize_edit_session ─────────────────────────────────────────────
@@ -2098,7 +2085,7 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     if unresolved:
         edit_summary += f"; unresolved: {', '.join(unresolved)}"
     if dropped:
-        edit_summary += f"; DROPPED (no body produced): {', '.join(dropped)}"
+        edit_summary += f"; DROPPED (not rewritten): {', '.join(dropped)}"
 
     logger.info(
         "finalize_edit_session: files_changed=%s | session_id=%s | unresolved=%s"
@@ -2190,10 +2177,11 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
                         subject=str(ref).split(" (")[0],
                         evidence=(
                             f"A patch batch changed {', '.join(files_changed)} "
-                            f"but `{ref}` produced NO rewritten body, so that "
-                            f"symbol was left exactly as it was while the step "
-                            f"reported success. The symbol resolved fine — the "
-                            f"rewrite turn itself returned nothing."
+                            f"but `{ref}` was NOT rewritten, so that symbol "
+                            f"was left exactly as it was while the step "
+                            f"reported success. The symbol resolved fine when "
+                            f"the batch was prepared; the reason is in the "
+                            f"parentheses."
                             + (
                                 f" The diagnosis's change_spec: {spec[:400]}"
                                 if spec
