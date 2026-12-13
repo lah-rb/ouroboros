@@ -485,9 +485,13 @@ def _vision_rig(monkeypatch, generate, pool=None):
             return fut
 
         def prepare_seat(self, inst, persona):
-            calls.append(("scrub", persona))
+            # The head forked onto the seat: before the install (inside the
+            # request's guard) and again as the scrub when the seat goes back.
+            calls.append(("head" if guard["live"] else "scrub", persona))
 
     seat = SimpleNamespace(n_tokens=0)
+    # The backend's generation guard as a refresh drain reads it: a count.
+    guard = {"live": 0}
 
     encoders = pool if pool is not None else _Pool()
 
@@ -499,7 +503,16 @@ def _vision_rig(monkeypatch, generate, pool=None):
             _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
         )
 
+        @contextlib.asynccontextmanager
+        async def generation_guard(self, *, nested: bool = False):
+            guard["live"] += 1
+            try:
+                yield
+            finally:
+                guard["live"] -= 1
+
         async def generate_async(self, **kw):
+            calls.append(("generate", guard["live"], kw["options"].nested_guard))
             return await generate(**kw)
 
         async def vision_encoders(self):
@@ -513,6 +526,7 @@ def _vision_rig(monkeypatch, generate, pool=None):
         return seat
 
     async def _install(*a, **k):
+        calls.append(("install", guard["live"]))
         return None
 
     prompts = []
@@ -559,8 +573,42 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
         await ci._run_vision_batched(
             rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
         )
-    assert rig.calls == [("scrub", "vision"), ("release", True)]
+    assert rig.calls[-2:] == [("scrub", "vision"), ("release", True)]
     assert rig.backend._vision_batched_stats["fallbacks"] == 0
+
+
+@pytest.mark.asyncio
+async def test_install_and_generation_are_one_guarded_span(monkeypatch):
+    """Soak, 2026-12-13 01:23. A proactive refresh drains on the guard's
+    count alone ("1 seat(s) out, 0 generation(s) live"), and the batched
+    path's install ran outside any guard: the drain read the seat of a vision
+    request that sat between its install and its generation as an idle
+    session's, and rebuilt the context under it. The image's cells were gone,
+    the stream decoded its four tail tokens from position 0 and was aborted
+    as a run of one token.
+
+    The request's GPU work is one span, as on the private path: the head is
+    forked again inside the guard (a rebuild may have run while the request
+    waited at the gate with its seat in hand), then the install, then the
+    generation, which is told the guard is already held (waiting at the gate
+    a second time, with the count up, would hold a drain to its deadline)."""
+    from core import inference as ci
+
+    async def _answer(**kw):
+        return "a figure"
+
+    rig = _vision_rig(monkeypatch, _answer)
+    out = await ci._run_vision_batched(
+        rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
+    )
+    assert out is not None and out.text == "a figure"
+    assert rig.calls == [
+        ("head", "vision"),  # inside the guard, before anything sits above it
+        ("install", 1),
+        ("generate", 1, True),  # the guard still held, and said to be held
+        ("scrub", "vision"),
+        ("release", True),
+    ]
 
 
 def test_the_vision_prompt_forces_the_answer_channel_only_at_effort_zero():

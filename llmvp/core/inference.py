@@ -7,6 +7,7 @@ This module provides a single source of truth for all LLM operations: each
 text path takes a seat from the backend, generates on it and gives it back.
 """
 
+import asyncio
 import contextlib
 import logging
 import re
@@ -2468,8 +2469,6 @@ _VISION_BATCHED_SEM: Optional[Any] = None  # asyncio.Semaphore, lazy
 def _vision_batched_semaphore(mcfg) -> Any:
     global _VISION_BATCHED_SEM
     if _VISION_BATCHED_SEM is None:
-        import asyncio
-
         _VISION_BATCHED_SEM = asyncio.Semaphore(mcfg.vision_batched_max_streams)
     return _VISION_BATCHED_SEM
 
@@ -2494,7 +2493,6 @@ async def _acquire_vision_seat(backend, mcfg):
     The wait is capped at _VISION_SEAT_WAIT_S, after which the busy error
     stands. Any other split keeps the one-wait-then-fallback behaviour.
     """
-    import asyncio
     import time as _t
 
     if mcfg.split_mode != "tensor":
@@ -2599,13 +2597,16 @@ def _vision_intake(
     return system_text, " ".join(user_text_parts), images
 
 
-def _vision_options(stops: list) -> GenerateOptions:
+def _vision_options(stops: list, *, nested_guard: bool = False) -> GenerateOptions:
     """The generate options of a vision request, on either path: its prompt
     is appended after the media install, and it stops on the family's vision
     stop strings (none: the renderer's completion stops). A vision request is
-    not a session turn, whatever stops it carries."""
+    not a session turn, whatever stops it carries. ``nested_guard``: the
+    batched path generates inside the guard that covers its install."""
     return GenerateOptions(
-        static_in_prompt=False, stop_texts=tuple(stops) if stops else None
+        static_in_prompt=False,
+        stop_texts=tuple(stops) if stops else None,
+        nested_guard=nested_guard,
     )
 
 
@@ -2918,52 +2919,71 @@ async def _run_vision_batched(
                 # without this the reaper reclaims the seat mid-install (19
                 # double-checkouts on 2026-08-27; see _seat_reaper_sweep).
                 backend._vision_installing.add(id(instance))
-                # THE LEASE COVERS tokenize+encode+install, then releases
-                # BEFORE generation: the encoder is only needed while media
-                # moves, and holding it through a 30-60 s muse figure
-                # description would serialize the whole pool behind decode.
-                t_lease = _time.time()
-                phases.begin("encoder_wait")
-                async with enc_pool.lease() as encoder:
-                    phases.begin("install")
-                    stats["encoder_wait_ms_last"] = round(
-                        (_time.time() - t_lease) * 1000.0, 1
+                # INSTALL AND GENERATION ARE ONE SPAN OF GPU WORK, under one guard.
+                # A proactive refresh drains on the guard's count alone and
+                # rebuilds under a seat that is held with no generation live
+                # (an idle session's, which replays). The install used to run
+                # outside any guard, so a vision request between its install
+                # and its generation looked like that: the rebuild dropped the
+                # image's cells and the stream decoded its tail from position 0
+                # (soak, 2026-12-13 01:23: "run-length 48 of token 200023").
+                # The private path learned the same on 2026-10-06.
+                async with backend.generation_guard():
+                    # A rebuild may have run while this request waited at the
+                    # gate with its seat in hand: fork the vision head again,
+                    # so the install stands on what it expects whatever
+                    # happened before the guard was taken.
+                    await asyncio.wrap_future(
+                        engine.control(lambda: engine.prepare_seat(instance, "vision"))
                     )
-                    split = await run_in_threadpool(
-                        encoder.split_prompt,
-                        prompt_text,
-                        images,
-                        instance.n_tokens == 0,
+                    # THE LEASE COVERS tokenize+encode+install, then releases
+                    # BEFORE generation: the encoder is only needed while media
+                    # moves, and holding it through a 30-60 s muse figure
+                    # description would serialize the whole pool behind decode.
+                    t_lease = _time.time()
+                    phases.begin("encoder_wait")
+                    async with enc_pool.lease() as encoder:
+                        phases.begin("install")
+                        stats["encoder_wait_ms_last"] = round(
+                            (_time.time() - t_lease) * 1000.0, 1
+                        )
+                        split = await run_in_threadpool(
+                            encoder.split_prompt,
+                            prompt_text,
+                            images,
+                            instance.n_tokens == 0,
+                        )
+                        try:
+                            n_embd_inp = backend._primary_instance._model.int(
+                                "n_embd_inp"
+                            )
+                            await install_multimodal_prefix(
+                                engine,
+                                encoder,
+                                instance,
+                                split,
+                                n_embd_inp,
+                                backend._primary_instance.n_batch,
+                            )
+                            install_ms = (_time.time() - t0) * 1000.0
+                            stats["install_ms_last"] = round(install_ms, 1)
+                            prompt_tokens_total = instance.n_tokens + len(split.text2)
+                            text2 = list(split.text2)
+                            image_tokens = sum(
+                                seg.n_tokens
+                                for seg in getattr(split, "pre", ())  # telemetry only
+                                if isinstance(seg, MediaChunk)
+                            )
+                        finally:
+                            split.free()
+                    phases.begin("decode")
+                    answer = await backend.generate_async(
+                        instance=instance,
+                        prompt_tokens=text2,
+                        max_tokens=resolved_max,
+                        temperature=resolved_temp,
+                        options=_vision_options(stops, nested_guard=True),
                     )
-                    try:
-                        n_embd_inp = backend._primary_instance._model.int("n_embd_inp")
-                        await install_multimodal_prefix(
-                            engine,
-                            encoder,
-                            instance,
-                            split,
-                            n_embd_inp,
-                            backend._primary_instance.n_batch,
-                        )
-                        install_ms = (_time.time() - t0) * 1000.0
-                        stats["install_ms_last"] = round(install_ms, 1)
-                        prompt_tokens_total = instance.n_tokens + len(split.text2)
-                        text2 = list(split.text2)
-                        image_tokens = sum(
-                            seg.n_tokens
-                            for seg in getattr(split, "pre", ())  # telemetry only
-                            if isinstance(seg, MediaChunk)
-                        )
-                    finally:
-                        split.free()
-                phases.begin("decode")
-                answer = await backend.generate_async(
-                    instance=instance,
-                    prompt_tokens=text2,
-                    max_tokens=resolved_max,
-                    temperature=resolved_temp,
-                    options=_vision_options(stops),
-                )
                 phases.end()
                 text = _vision_answer(answer or "", mcfg.family, vis.think, fsm=True)
                 generated = len(
@@ -3007,9 +3027,7 @@ async def _run_vision_batched(
                     # through the engine strips it back to the bare vision head
                     # before the seat is given back.
                     try:
-                        import asyncio as _aio
-
-                        await _aio.wrap_future(
+                        await asyncio.wrap_future(
                             engine.control(
                                 lambda: engine.prepare_seat(instance, "vision")
                             )
