@@ -36,6 +36,7 @@ knowledge:
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
-  run_date: "2026-08-02"  # the ladder row's arm, tier_20260802-043526 arm02 (v2.0, five axes: GUARDIAN lost 0-5, FLOOR lost 4-1)
-  # flown twice more: tier_20260805-092309 arm01 (v2.1: panels split, Delivery lost 1-3, Character won 4-2, halted)
-  # and the gate probe tier_20260821-221104 on 08-22 (lost).
+  run_date: "2026-08-05"  # tier_20260805-092309 arm01 (v2.1): panels split against the GUARDIAN, Delivery lost 1-3, Character won 4-2, halted
+  # Cited because it matches the model as observed (operator, 2026-12-14). Two other flights are on file: the ladder
+  # row's arm tier_20260802-043526 arm02 (v2.0, five axes: GUARDIAN lost 0-5, FLOOR lost 4-1) and the gate probe
+  # tier_20260821-221104 on 08-22 (lost).
