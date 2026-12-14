@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import pytest
 
@@ -219,11 +220,8 @@ def test_deep_search_flow_wiring():
     # condense loops back to the gate, which holds both limits: the round
     # budget is the number the seed states (tool_loop_gate in templates.cue)
     assert steps["condense"]["resolver"]["rules"][0]["transition"] == "check_budget"
-    budget = steps["start_session"]["params"]["tool_budget"]
     gate = steps["check_budget"]["resolver"]["rules"][0]
-    assert f"context.get('search_round', 0) >= {budget}" in gate["condition"]
-    assert "context.get('search_corrections', 0) >= " in gate["condition"]
-    assert gate["transition"] == "synthesize"
+    assert gate["transition"] == "synthesize"  # the limits: evaluated in the next test
     assert steps["done"]["terminal"] is True
 
 
@@ -238,14 +236,19 @@ async def test_the_seed_and_the_reflect_prompt_state_the_budget_the_gate_enforce
     si = _si(fx, inputs={"brief": "what does X raise?"})
     si.params = {"tool_budget": budget}
     out = await action_open_search_session(si)
-    assert f"You have up to {budget} search rounds." in _queued(out)
+    assert re.findall(r"\d+", _queued(out)) == [
+        str(budget)
+    ], "the seed states the number"
     assert out.context_updates["search_budget"] == budget
 
     rendered = substitute(
         load_prompt_text("deep_search/reflect_instruction"),
         {"context": {"search_round": 1, "search_budget": budget}},
     )
-    assert f"Round 1 of {budget}." in rendered
+    assert "{context." not in rendered and re.findall(r"\d+", rendered) == [
+        "1",
+        str(budget),
+    ]
 
     class _Out:
         result: dict = {}
@@ -265,7 +268,7 @@ async def test_the_seed_and_the_reflect_prompt_state_the_budget_the_gate_enforce
 async def test_without_a_declared_budget_the_seed_states_no_number():
     fx = MockEffects(mission=_mission(web_research=True))
     out = await action_open_search_session(_si(fx, inputs={"brief": "what is X?"}))
-    assert "search rounds" not in _queued(out)
+    assert not re.findall(r"\d+", _queued(out))
 
 
 def test_escalate_web_search_dispatches_deep_search():

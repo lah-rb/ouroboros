@@ -2,6 +2,7 @@
 mode, intake closing and reopening, the mission YAML `charters` key."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -38,16 +39,22 @@ def _acc(key, aspect=None, tier="exact", **extra):
 
 
 def test_specs_from_the_spectra_file():
+    """The mission's own charter file parses and its milestones become specs:
+    the total first, then one per charter in file order. The targets are the
+    operator's numbers, read from the file, not restated here (a raised
+    target broke this test and caught nothing, 2026-12-13)."""
+    import yaml
+
     cs = ch.parse_charter_text(SPECTRA)
+    declared = yaml.safe_load(SPECTRA)["milestones"]
     s = MS.specs(cs)
     assert s[0] == {
         "kind": "accepted_total",
-        "target": 4000,
+        "target": declared["accepted_total"],
         "signature": "milestone:accepted_total",
     }
-    assert [x["charter"] for x in s[1:]] == [c.id for c in cs.charters] and all(
-        x["target"] == 250 for x in s[1:]
-    )
+    assert [x["charter"] for x in s[1:]] == [c.id for c in cs.charters]
+    assert {x["target"] for x in s[1:]} == {declared["per_charter_min"]}
 
 
 def test_measure_counts_only_the_accepted_corpus():
@@ -288,34 +295,76 @@ def test_spectra_mission_yaml_names_its_charters():
 
     c = load_mission_config(str(ROOT / "missions" / "spectra_scrape.yaml"))
     assert c.flow_set == "scraper_v3" and c.charters == "missions/charters/spectra.yaml"
-    assert (
-        ch.parse_charter_text((ROOT / c.charters).read_text()).milestones[
-            "accepted_total"
-        ]
-        == 4000
-    )
+    assert MS.specs(ch.parse_charter_text((ROOT / c.charters).read_text()))
 
 
-def test_intake_tools_refuse_while_held(tmp_path, monkeypatch, capsys):
+def _held_corpus(tmp_path):
     (tmp_path / ".agent").mkdir()
     (tmp_path / ".agent" / "intake_hold.json").write_text(
         json.dumps({"lanes": {}, "at": "x"})
     )
-    assert MS.intake_hold(str(tmp_path))["at"] == "x"
+    (tmp_path / "databank").mkdir()
+    for f in ("papers.jsonl", "extraction.jsonl"):
+        (tmp_path / "databank" / f).write_text("")
+    return tmp_path
+
+
+def test_the_intake_hold_is_read_from_its_file(tmp_path):
+    assert MS.intake_hold(str(_held_corpus(tmp_path)))["at"] == "x"
     assert MS.intake_hold(str(tmp_path / "nowhere")) is None
 
 
-def test_controller_notes_carry_the_controller_flow_name():
-    """The label on the controller's notes is its flow's name, as the flow set declares it."""
-    from agent.flow_sets import get_flow_set
-    from agent.milestones import CONTROLLER_NOTE_LABEL
+def _listing(root):
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
 
-    assert CONTROLLER_NOTE_LABEL == get_flow_set("scraper_v3").entry_flow
+
+def test_manual_intake_refuses_an_export_while_intake_is_held(
+    tmp_path, monkeypatch, capsys
+):
+    """A closed intake (every milestone met) refuses a new fetch list: new
+    papers would only lengthen the owed queue. (The test named for this ran
+    no tool, 2026-12-13 audit.)"""
+    import tools.manual_intake as MI
+
+    corpus = _held_corpus(tmp_path)
+    for name, path in (("CORPUS", corpus), ("DATABANK", corpus / "databank"),
+                       ("INTAKE", corpus / "manual_intake"),
+                       ("LEDGER", corpus / "manual_intake" / "ledger.jsonl")):  # fmt: skip
+        monkeypatch.setattr(MI, name, path)
+    before = _listing(corpus)
+    monkeypatch.setattr(sys, "argv", ["manual_intake.py", "export"])
+    assert MI.main() == 2
+    assert capsys.readouterr().out.startswith("REFUSED: the mission's milestones")
+    assert _listing(corpus) == before
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["held", "forced"])
+def test_benchchem_refuses_to_book_while_intake_is_held(
+    tmp_path, monkeypatch, capsys, force
+):
+    import tools.benchchem_refs as BR
+
+    corpus = _held_corpus(tmp_path)
+    monkeypatch.setattr(BR, "WS", corpus)
+    leads = tmp_path / "leads"
+    leads.mkdir()
+    (leads / "labelled.jsonl").write_text("")
+    before = _listing(corpus)
+    argv = ["benchchem_refs.py", "--out", str(leads), "book"] + (
+        ["--force"] if force else []
+    )
+    monkeypatch.setattr(sys, "argv", argv)
+    assert BR.main() == (0 if force else 2)
+    assert capsys.readouterr().out.startswith("REFUSED") is not force
+    assert _listing(corpus) == before
 
 
 @pytest.mark.asyncio
 async def test_a_milestone_note_is_labelled_with_the_controller_flow():
+    """The label on the controller's notes is its flow's name, as the flow set
+    declares it."""
     from agent import milestones
+    from agent.flow_sets import get_flow_set
 
     seen = []
 
@@ -324,4 +373,4 @@ async def test_a_milestone_note_is_labelled_with_the_controller_flow():
             seen.append(kw)
 
     await milestones._note(Fx(), "Milestones met")
-    assert seen[0]["source_flow"] == "research_control_v3"
+    assert seen[0]["source_flow"] == get_flow_set("scraper_v3").entry_flow

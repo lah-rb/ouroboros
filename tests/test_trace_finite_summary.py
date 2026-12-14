@@ -211,3 +211,31 @@ def test_render_head_from_events_and_recorded_summary(tmp_path):
     assert head is not None and head["summary"] == summary
     out2 = render_summary(load_events(agent_dir), "run x", head["summary"])
     assert "Time Breakdown" in out2
+    loop.close()
+
+
+def _every_event_type() -> list[dict]:
+    """One default event of every TraceEvent subclass, found at run time so a
+    new event type is covered the day it is added."""
+    import agent.trace as trace
+
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    return [cls().to_dict() for cls in subclasses(trace.TraceEvent)]
+
+
+def test_the_detail_report_renders_every_event_type():
+    """`trace --detail` (render_detail) ran in no test: a new event shape
+    that it indexes by a missing key would break the operator's report."""
+    from agent.trace_cli import render_detail
+
+    events = _every_event_type()
+    assert len({e["event_type"] for e in events}) >= 17
+    out = render_detail(_events() + events, "run x")
+    detail = out[out.index("DETAILED EVENT LOG") :]
+    # Each of the realistic run's calls is a line of its own.
+    assert "⟶ 42 tok in → 7 tok out (500ms" in detail
+    assert "rc=0 (300ms)" in detail and "(200ms)" in detail

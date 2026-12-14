@@ -351,8 +351,12 @@ async def apply(
     effects: Any, root: str, databank: dict, items: list[dict], by: str
 ) -> dict:
     """Flag what `plan` says to flag, then jail every flagged copy that still holds files. Rows go in the
-    safe order: the flag first (no lane takes the copy once it lands), the files, then the extraction
-    row, then the papers row."""
+    safe order: the flag first, the files, then the papers row, then the extraction row. The flag keeps
+    the copy from the lanes that read it, but OCR reads only the PDF path and a terminal status: the
+    papers row clears the path and records what the jail moved (a release reads it there), so a crash
+    before the extraction row leaves a copy no lane takes and a release can restore. The other order
+    left the copy's PDF path beside the non-terminal `duplicate` status, and OCR took it.
+    """
     from agent.databank import append_extraction_records, append_records
 
     now = datetime.now(timezone.utc).isoformat()
@@ -373,8 +377,8 @@ async def apply(
         if q is None:
             continue
         ext, papers = jail_rows(rec, keeper, os.path.relpath(q, root), n, now)
-        await append_extraction_records(effects, [ext])
         await append_records(effects, [papers])
+        await append_extraction_records(effects, [ext])
         databank[key] = {**papers, **{f: ext[f] for f in EXTRACTION_POINTERS}}
         report["jailed"].append(
             {"key": key, "keeper": keeper, "path": os.path.relpath(q, root), "files": n}

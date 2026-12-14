@@ -1341,22 +1341,35 @@ def _compare(
             _compare(child, w[k], r[k], f"{where}{k}", ctx, out)
 
 
-def roundtrip_contract_findings(
+@dataclass
+class RoundTripCheck:
+    """What check_roundtrip_contracts found. ``findings``: (file to fix,
+    message) per disagreement. ``compared``: per contract it could follow,
+    how many declared keys it compared, so a pass that compared nothing does
+    not read like one that compared ten; a contract it could not follow is
+    absent (the log says why)."""
+
+    findings: list[tuple[str, str]] = field(default_factory=list)
+    compared: dict[str, int] = field(default_factory=dict)
+
+
+def check_roundtrip_contracts(
     sources: dict[str, str],
     contracts: list[PersistedContract],
-) -> list[tuple[str, str]]:
-    """(file to fix, message) for every declared persisted contract whose code
-    disagrees with it. ``sources`` is every written file (code and data). A
-    contract whose writer or reader cannot be followed produces nothing —
-    logged, never charged to a file."""
+) -> RoundTripCheck:
+    """Every declared persisted contract whose code disagrees with it.
+    ``sources`` is every written file (code and data). A contract whose
+    writer or reader cannot be followed produces nothing — logged, never
+    charged to a file."""
+    check = RoundTripCheck()
     if not contracts:
-        return []
+        return check
     paths = [p for p in sources if p.endswith(".py")]
     data_files = {
         p.rsplit("/", 1)[-1] for p in sources if p.lower().endswith(_DATA_EXT)
     }
     flow = PayloadFlow({p: sources[p] for p in paths})
-    findings: list[tuple[str, str]] = []
+    findings = check.findings
     for c in contracts:
         owner = _resolve_path(c.owner, paths)
         consumers = [p for p in (_resolve_path(x, paths) for x in c.consumers) if p]
@@ -1435,6 +1448,7 @@ def roundtrip_contract_findings(
         }
         before = len(findings)
         _compare(c.shape, w, r, "", ctx, findings)
+        check.compared[c.name] = ctx["judged"]
         # A pass and a blind pass must not read the same: say how much of the
         # declared shape was actually compared.
         logger.info(
@@ -1448,4 +1462,4 @@ def roundtrip_contract_findings(
                 else ""
             ),
         )
-    return findings
+    return check

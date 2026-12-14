@@ -26,13 +26,15 @@ import agent.tier.runner as runner  # noqa: E402
 def test_root_is_not_under_tmp():
     """The production root (read by tests/conftest.py before the suite moves
     both roots under its own temporary directory) hangs off the runs root,
-    and the runs root's default is in the home directory, not /tmp."""
-    from agent import paths
+    and the runs root's default is in the home directory, not /tmp. Both
+    roots are read when the runner is imported, from the shell's
+    OUROBOROS_RUNS if it sets one; the suite unsets the knobs after that
+    (tests/conftest.py), so the runs root compared is the runner's own."""
     from agent.knobs import knob
     from tests.conftest import PRODUCTION_TIER_ROOTS
 
     root = PRODUCTION_TIER_ROOTS[0]
-    assert root == paths.runs_root() / "tier_work"
+    assert root == runner.RUNS / "tier_work"
     assert str(knob("OUROBOROS_RUNS", env={})).startswith("~/")
 
 

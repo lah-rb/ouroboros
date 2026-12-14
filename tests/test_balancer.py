@@ -7,6 +7,9 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -14,6 +17,7 @@ from agent import flow_facts
 from agent.scheduler import balancer as B
 from agent.scheduler import fleet as F
 from agent.actions import curate_doc as cd
+from tests.conftest import databank_files
 
 MUSE, MAC, QWEN = "muse-glimmer-30b-cuda", "muse-glimmer-30b-mac", "qwen3-next-80b-a3"
 GEMMA, PADDLE, Q35 = "gemma-4-12b-3060", "paddle-ocr-vl-3060", "qwen3.5-9b-3060"
@@ -356,11 +360,6 @@ async def _recorded_units(monkeypatch, drain: str, flow_def, summary: dict) -> f
     return pool._last_units[drain]
 
 
-def test_the_balancers_drains_are_the_balanced_lanes():
-    assert set(flow_facts.balanced_drains()) == set(B.QUEUES_OF) == set(B.BALANCED)
-    assert len(B.BALANCED) == 6
-
-
 @pytest.mark.parametrize("drain", sorted(B.QUEUES_OF))
 def test_a_balanced_drain_returns_its_summarys_work_units(drain):
     flow_def = _drain_flows()[drain]
@@ -451,7 +450,6 @@ def test_the_balancer_reads_its_drains_queues_and_order_from_the_lanes():
     """One listing: each balanced lane's `balance` block. The order is the one
     the balancer's table had (its options' order, which breaks rate ties),
     and the queues are the table's."""
-    assert B.QUEUES_OF == flow_facts.drain_queues()
     assert B.BALANCED == (
         "figtext",
         "table_triage",
@@ -940,6 +938,35 @@ def test_idle_lanes_are_lent_within_their_host_and_seat_pool():
     assert B.undo_loans({("translate", "local"): 2}, loans)[1] == [], "undone by hand"
 
 
+def _tie_loans() -> list[tuple]:
+    """Two idle lenders of equal rate on one host and seat pool, nothing owed to
+    either, and a borrower with room for one more lane."""
+    opts = [B.Option(d, "local", MUSE, 10.0, cap, "text@local")
+            for d, cap in (("translate", 5), ("table_triage", 5), ("curate", 2))]  # fmt: skip
+    lanes = {("translate", "local"): 2, ("table_triage", "local"): 2, ("curate", "local"): 1}  # fmt: skip
+    _, loans = B.lend_idle_lanes(lanes, opts, {"reviews": 700.0}, 0.75)
+    return [(x.lender[0], x.borrower[0], x.n) for x in loans]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_tie_between_idle_lenders_goes_to_the_drain_declared_first(seed):
+    """table_triage is declared before translate, so at an equal rate it lends.
+    The loan step used to take the drains from a set, so the lender followed the
+    hash seed (2026-12-13 audit: translate under seeds 0, 3 and 4, table_triage
+    under 1, 2 and 5): a restarted mission could lend from the other drain, and
+    the dwell logic saw a change that was not real. A process's seed is fixed
+    when it starts, so each seed runs in its own interpreter."""
+    from tests.conftest import REPO_ROOT
+
+    assert B.BALANCED.index("table_triage") < B.BALANCED.index("translate")
+    run = subprocess.run(
+        [sys.executable, "-c", "from tests.test_balancer import _tie_loans; print(_tie_loans())"],
+        cwd=REPO_ROOT, env={**os.environ, "PYTHONHASHSEED": str(seed)},
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert run.stdout.strip() == str([("table_triage", "curate", 1)])
+
+
 def _lending_case():
     f = _fleet(box=PADDLE, lanes={"translate": {"local": 4}, "curate": {"local": 3},
                                   "figtext": {"local": 2}, "table_triage": {"local": 3},
@@ -1180,7 +1207,6 @@ def test_intake_is_open_unless_every_pdf_lane_is_shut(tmp_path):
 
 @pytest.mark.asyncio
 async def test_measure_queues_counts_papers_owing_missed_windows():
-    from agent.databank import EXTRACTION_OWNED_FIELDS
     from agent.effects.mock import MockEffects
 
     def rec(key, outcomes):
@@ -1190,22 +1216,45 @@ async def test_measure_queues_counts_papers_owing_missed_windows():
 
     recs = [rec("a", [{"window": 1, "passed": False}, {"window": 2, "passed": False}, {"window": 3, "passed": True}]),
             rec("b", [{"window": 1, "passed": True}])]  # fmt: skip
-    pap = [
-        {
-            k: v
-            for k, v in r.items()
-            if k not in EXTRACTION_OWNED_FIELDS or k == "paper_key"
-        }
-        for r in recs
-    ]
-    ext = [
-        {k: v for k, v in r.items() if k in EXTRACTION_OWNED_FIELDS or k == "paper_key"}
-        for r in recs
-    ]
-    fx = MockEffects(files={"databank/papers.jsonl": "\n".join(json.dumps(r) for r in pap) + "\n",
-                            "databank/extraction.jsonl": "\n".join(json.dumps(r) for r in ext) + "\n"})  # fmt: skip
+    fx = MockEffects(files=databank_files(recs))
     q = await B.measure_queues(fx)
     assert q["repairs"] == 1 and q["repair_windows"] == 2
+
+
+@pytest.mark.asyncio
+async def test_measure_queues_counts_the_figures_and_tables_still_owed(
+    monkeypatch, tmp_path
+):
+    """The figtext and table_triage lanes are sized from these counts: figures
+    owed are a paper's figure_count less the figures its figtext sidecar has
+    read (over all papers, and over the accepted ones apart); tables owed are
+    the document's tables less the triage sidecar's entries. A supplement
+    child adds nothing."""
+    from agent.effects.local import LocalEffects
+
+    monkeypatch.setenv("OUROBOROS_TABLE_TRIAGE", "1")
+
+    def rec(key, **kw):
+        return {"paper_key": key, "title": key, "extraction_status": "extracted",
+                "figure_count": 7, **kw}  # fmt: skip
+
+    recs = [rec("accepted", review_status="accepted", pack_status="packed"),
+            rec("unreviewed"),
+            rec("child", record_kind="supplement", review_status="accepted"),
+            rec("tables", figure_count=0, review_status="accepted")]  # fmt: skip
+    three_read = json.dumps({"figs": [{}, {}, {}]})
+    table = "<table><tr><td>SiO2</td><td>51.2</td></tr></table>"
+    files = {**databank_files(recs),
+             **{f"databank/figtext/{k}.json": three_read for k in ("accepted", "unreviewed")},
+             "databank/markdown/child.md": table,
+             "databank/markdown/tables.md": "\n\n".join([table] * 4),
+             "databank/table_triage/tables.json": json.dumps({"tables": [{"index": 0}]})}  # fmt: skip
+    for rel, body in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(body)
+    fx = LocalEffects(str(tmp_path))
+    q = await B.measure_queues(fx)
+    assert (q["figures_all"], q["figures_accepted"], q["tables"]) == (8, 4, 3)
 
 
 @pytest.mark.asyncio

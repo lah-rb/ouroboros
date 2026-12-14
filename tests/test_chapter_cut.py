@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
 from agent import chapter_cut as cc
 
 
@@ -127,6 +129,117 @@ def test_apply_refuses_a_changed_document_or_an_empty_plan(tmp_path):
     assert (
         "keeps nothing"
         in asyncio.run(cc.apply_plan(empty, tmp_path, apply=True))["refused"]
+    )
+
+
+def _plan(md: str, keep=lambda u: u["unit"] == 1, **extra) -> dict:
+    """A plan over `md`'s units at the plan's own granularity; `keep` decides
+    each unit."""
+    units = cc.split_units(md, **cc.granularity(extra.get("granularity")))
+    return {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test", **extra,
+            "units": [{"unit": u["unit"], "keep": keep(u)} for u in units]}  # fmt: skip
+
+
+def _made_at_a_finer_split(db, md):
+    plan = _plan(md, granularity={"max_units": 100000, "min_chars": 1})
+    del plan["granularity"]  # applied on the default split
+    return plan
+
+
+def _a_second_cut(db, md):
+    first = asyncio.run(cc.apply_plan(_plan(md), db.parent, apply=True))
+    assert first["written"]
+    return _plan((db / "markdown" / "k.md").read_text(), keep=lambda u: True)
+
+
+def _under_a_translation_bank(db, md):
+    (db / "translations").mkdir()
+    (db / "translations" / "k.parts.jsonl").write_text('{"i": 0}\n')
+    return _plan(md)
+
+
+def _beside_its_translation(db, md):
+    (db / "markdown" / "k.en.md").write_text("English.")
+    return _plan(md)
+
+
+def _on_a_missing_translation(db, md):
+    return _plan(md, target="en")
+
+
+@pytest.mark.parametrize(
+    "make, refusal",
+    [
+        (_made_at_a_finer_split, "units do not match"),
+        (_a_second_cut, "already cut once"),
+        (_under_a_translation_bank, "translation bank"),
+        (_beside_its_translation, "a translation exists"),
+        (_on_a_missing_translation, "no finished translation"),
+    ],
+    ids=[
+        "units_mismatch",
+        "second_cut",
+        "translation_bank",
+        "translated_source",
+        "no_english",
+    ],
+)
+def test_apply_refuses_a_plan_that_would_book_the_wrong_text(tmp_path, make, refusal):
+    """Each refusal keeps the wrong text out of the corpus copy, or the uncut
+    original alive: unit numbers made on another split name other text; a
+    second cut would overwrite the ONLY saved original with already-reduced
+    text (recut could never restore it); a translation and its bank are bound
+    to the uncut source; `target: en` needs a finished translation. A refused
+    plan writes nothing."""
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    plan = make(db, md)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert refusal in res["refused"]  # the refusal names its reason
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+    original = db / "markdown" / "_chapter_cut" / "k.md"
+    assert not original.exists() or original.read_text() == md
+
+
+def test_a_cut_foreign_document_goes_to_translation_not_to_the_corpus(tmp_path):
+    """An oversize document waits as `curate_oversize`; once cut, its reduced
+    text is booked `extracted` only if it reads as English. A foreign thesis
+    goes to translation, or it would be packed from the foreign text."""
+    fr = "\n".join(
+        f"# Chapitre {n}\n"
+        + f"Les bandes Raman de la calcite du chapitre {n} sont mesurées. " * 900
+        for n in range(1, 5)
+    )
+    db = _workspace(tmp_path, fr)
+    res = asyncio.run(cc.apply_plan(_plan(fr), tmp_path, apply=True))
+    assert res["written"] and res["extraction_status"] == "extract_lingual"
+    ext = json.loads((db / "extraction.jsonl").read_text().splitlines()[-1])
+    assert ext["extraction_status"] == "extract_lingual" and ext["translated"] is False
+
+
+def test_a_cut_moves_the_readings_of_the_figures_it_moved(tmp_path):
+    """A cut document's curator doc appends every reading whose figure the
+    text no longer cites; a French thesis cut to 45k tokens reached the
+    curator at 172k that way (2026-10-11). The moved figures' readings leave
+    the sidecar (the original kept aside); a kept figure's reading stays."""
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    (db / "figtext").mkdir()
+    readings = {
+        "figs": [{"fig": "fig_02.png", "text": "a"}, {"fig": "fig_05.png", "text": "b"}]
+    }
+    (db / "figtext" / "k.json").write_text(json.dumps(readings))
+    plan = _plan(md, keep=lambda u: not any("Chapter 5" in h for h in u["headings"]))
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert res["written"] and res["figures_moved"] == 1
+    left = json.loads((db / "figtext" / "k.json").read_text())
+    assert [e["fig"] for e in left["figs"]] == ["fig_02.png"]
+    assert (
+        json.loads((db / "figtext" / "_chapter_cut" / "k.json").read_text()) == readings
+    )
+    assert (
+        json.loads((db / "chapter_cuts" / "k.json").read_text())["figtext_moved"] == 1
     )
 
 

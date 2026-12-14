@@ -67,45 +67,93 @@ def _run(mission, fx, max_cycles=1, entry_inputs=None):
     return fx._state["mission"]
 
 
+def _parked(tmp_path):
+    mission = _mission(tmp_path)
+    fx = MockEffects(
+        mission=mission,
+        inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
+    )
+    return _run(mission, fx, max_cycles=1)
+
+
 class TestParkBoundary:
-    def test_park_persists_pending_return_and_books_cycles(self, tmp_path):
-        mission = _mission(tmp_path)
-        fx = MockEffects(
-            mission=mission,
-            inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
-        )
-        saved = _run(mission, fx, max_cycles=1)
+    def test_the_park_saves_the_finished_flows_report_for_replay(self, tmp_path):
+        """The park lands at the work->entry boundary, BEFORE the entry flow
+        books the finished flow's report: the goal is still incomplete and the
+        tail-call inputs that would book it are what the park saves. (The test
+        this replaces checked only that pending_return was a non-empty dict;
+        junk there left the suite green, 2026-12-13 audit.)"""
+        saved = _parked(tmp_path)
         assert saved.status == "paused"
         assert saved.cycles_consumed == 1
-        # The work flow's tail-call inputs survived the park for replay.
-        assert isinstance(saved.pending_return, dict)
-        assert saved.pending_return  # non-empty: mission_id at minimum
+        goal = saved.goals[0]
+        assert goal.status == "incomplete" and not goal.reports_archived
+        pending = saved.pending_return
+        assert pending["mission_id"] == saved.id
+        assert pending["last_goal_id"] == goal.id
+        assert pending["last_status"] == "success"
+        assert pending["last_result"]["directive_report"]["flow"] == "file_ops"
 
-    def test_cycles_accumulate_across_parks(self, tmp_path):
-        mission = _mission(tmp_path)
+    def test_a_resume_books_the_parked_report_once_and_clears_it_first(self, tmp_path):
+        """mission_runner.take_pending_return hands the parked inputs to the
+        entry flow so the report books as if the process had continued, and
+        clears them from the SAVED mission before the run, so a crash mid-run
+        cannot replay them twice. It ran in no test (2026-12-13 audit)."""
+        from agent.mission_runner import take_pending_return
+        from agent.persistence.manager import PersistenceManager
+
+        pm = PersistenceManager(str(tmp_path))
+        pm.init_agent_dir()
+        pm.save_mission(_parked(tmp_path))
+        parked = pm.load_mission()
+        goal_id = parked.goals[0].id
+
+        inputs = take_pending_return(pm, parked)
+        assert (inputs["mission_id"], inputs["last_goal_id"]) == (parked.id, goal_id)
+        on_disk = PersistenceManager(str(tmp_path)).load_mission()
+        assert on_disk.pending_return == {}, "cleared before the run"
+        assert take_pending_return(pm, on_disk) is None
+
+        on_disk.status = "active"
         fx = MockEffects(
-            mission=mission,
-            inference_responses=["```python\n# === FILE: m.py ===\nx = 1\n```"] * 6,
-        )
-        saved = _run(mission, fx, max_cycles=1)
-        assert saved.cycles_consumed == 1
-        saved.status = "active"
-        fx2 = MockEffects(
-            mission=saved,
+            mission=on_disk,
             inference_responses=["```python\n# === FILE: m.py ===\nx = 2\n```"] * 6,
         )
-        saved2 = _run(saved, fx2, max_cycles=1, entry_inputs=dict(saved.pending_return))
-        assert saved2.cycles_consumed == 2
+        resumed = _run(on_disk, fx, max_cycles=1, entry_inputs=inputs)
+        goal = resumed.goals[0]
+        assert goal.status == "complete" and goal.reports_archived == 1
+        assert resumed.cycles_consumed == 2
 
-    def test_old_mission_json_without_new_fields_loads(self):
-        m = MissionState.model_validate(
-            {
-                "objective": "x",
-                "status": "active",
-                "config": {"working_directory": "/tmp/w"},
-            }
+    def test_start_hands_the_parked_inputs_to_the_entry_flow(
+        self, tmp_path, monkeypatch
+    ):
+        """`ouroboros.py start` on a parked mission runs its entry flow with
+        the inputs take_pending_return gives back; without them the parked
+        report would never book. cmd_start's use of it ran in no test
+        (2026-12-13 audit)."""
+        import ouroboros
+        from agent import mission_runner
+        from agent.persistence.manager import PersistenceManager
+
+        pm = PersistenceManager(str(tmp_path))
+        pm.init_agent_dir()
+        pm.save_mission(_parked(tmp_path))
+        runs = []
+
+        def run(effects, **kw):
+            runs.append(kw)
+            return mission_runner.MissionRunOutcome(parked=True, park_message="x")
+
+        monkeypatch.setattr(mission_runner, "run_mission_isolated", run)
+        args = ouroboros.build_parser().parse_args(
+            ["start", "--working-dir", str(tmp_path), "--history", "off"]
         )
-        assert m.pending_return == {} and m.cycles_consumed == 0
+        ouroboros.cmd_start(args)
+        parked = PersistenceManager(str(tmp_path)).load_mission()
+        ((kw,),) = [runs]
+        assert kw["entry_inputs"]["mission_id"] == parked.id
+        assert kw["entry_inputs"]["last_goal_id"] == parked.goals[0].id
+        assert parked.pending_return == {}, "cleared before the run"
 
 
 class TestLeagueResolution:

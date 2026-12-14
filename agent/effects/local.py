@@ -176,6 +176,11 @@ class LocalEffects:
         # to the same file so interleaved coroutines (overlap lanes, future
         # parallel flow branches) can never tear or drop lines.
         self._append_locks: dict[str, asyncio.Lock] = {}
+        # run_command's drain after a timeout's group kill, in seconds: a
+        # descendant that left the process group (setsid, a daemonising
+        # server) can hold the pipes open past the kill. An instance attribute
+        # so a test can shrink it (TESTING.md: drain and settle timings).
+        self._kill_drain_s: float = 5
         # THE HISTORY STORE (agent/history): every trace event becomes a
         # parquet row under .agent/history/ — the full prompt, response and
         # thinking of every turn by default. Opened on the first event that
@@ -836,7 +841,9 @@ class LocalEffects:
                     # Bounded drain: a descendant that escaped the group kill
                     # (double-fork into a new session) can still hold the
                     # pipes open; never let the drain block the mission.
-                    await asyncio.wait_for(proc.communicate(), timeout=5)
+                    await asyncio.wait_for(
+                        proc.communicate(), timeout=self._kill_drain_s
+                    )
                 except (asyncio.TimeoutError, ProcessLookupError):
                     if proc._transport is not None:  # abandon the pipes
                         proc._transport.close()

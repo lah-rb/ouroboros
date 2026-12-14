@@ -178,3 +178,52 @@ async def test_max_steps_exceeded_still_cleans_up_session():
         "expected session to be released on MaxStepsExceeded; "
         f"calls: {[c.method for c in effects.calls]}"
     )
+
+
+@pytest.mark.asyncio
+async def test_uncaught_exception_in_flow_closes_its_pty_session():
+    """The terminal half of the cleanup. A PTY session's lifecycle owner
+    (close_interactive_session) never runs when the flow aborts, and each
+    orphan is a live child process plus a reader thread in the terminal
+    server for the rest of the run (the memory audit's per-crashed-flow
+    process growth on 24/7 missions). The runtime closes it from the
+    accumulator's mcp_connection_id / mcp_session_id."""
+
+    async def mock_start_session(step_input: StepInput) -> StepOutput:
+        effects = step_input.effects
+        conn = await effects.mcp_connect("terminal")
+        created = await effects.mcp_call_tool(conn, "create_session", {})
+        return StepOutput(
+            result={},
+            context_updates={
+                "mcp_connection_id": conn,
+                "mcp_session_id": created["session_id"],
+            },
+        )
+
+    async def mock_explode(step_input: StepInput) -> StepOutput:
+        raise RuntimeError("simulated mid-flow failure")
+
+    async def noop(step_input: StepInput) -> StepOutput:
+        return StepOutput(result={})
+
+    from agent.errors import FlowRuntimeError
+
+    effects = MockEffects()
+    with pytest.raises(FlowRuntimeError, match="simulated mid-flow failure"):
+        await execute_flow(
+            flow_def=_make_flow_start_session_then_boom(),
+            inputs={},
+            action_registry={
+                "mock_start_session": mock_start_session,
+                "mock_explode": mock_explode,
+                "noop": noop,
+            },
+            effects=effects,
+        )
+
+    tools = [
+        (c.args["tool"], c.args.get("session_id"))
+        for c in effects.calls_to("mcp_call_tool")
+    ]
+    assert tools == [("create_session", None), ("close_session", "mock_pty_0")]

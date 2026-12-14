@@ -1931,8 +1931,7 @@
                 "description": "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file \u2014 it is NOT written to disk.",
                 "arg": {
                   "name": "path",
-                  "description": "workspace-relative file path the proposal is about",
-                  "optional": true
+                  "description": "workspace-relative file path the proposal is about"
                 }
               },
               "web_search": {
@@ -27930,6 +27929,10 @@
             {
               "condition": "result.phase == 'plan'",
               "transition": "dispatch_planning"
+            },
+            {
+              "condition": "result.phase == 'supervise'",
+              "transition": "supervise"
             },
             {
               "condition": "true",

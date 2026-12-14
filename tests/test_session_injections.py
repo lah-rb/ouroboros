@@ -7,25 +7,23 @@ agent/session_injections.py for rationale.
 
 from __future__ import annotations
 
+import pytest
+
 from agent.session_injections import consume, peek, queue
 from tests.conftest import compiled_flows
 
 
-def test_consume_on_empty_context_returns_prompt_unchanged():
-    """Consuming when nothing is queued must be a pure pass-through —
-    no injections to prepend, no context updates to clear.
-    """
-    prompt = "What do you want to do?"
-    out, clears = consume({}, prompt)
-    assert out == prompt
-    assert clears == {}
-
-
-def test_consume_on_empty_list_returns_prompt_unchanged():
-    """An empty list in context should behave like a missing key."""
-    prompt = "pick one"
-    out, clears = consume({"session_injections": []}, prompt)
-    assert out == prompt
+@pytest.mark.parametrize(
+    "context",
+    [{}, {"session_injections": []}, {"session_injections": "oops a string"}],
+    ids=["missing", "empty-list", "not-a-list"],
+)
+def test_consume_with_nothing_queued_returns_the_prompt_unchanged(context):
+    """Nothing queued is a pure pass-through: nothing prepended, nothing to
+    clear. A value that is not a list (a bug upstream) degrades to the same,
+    never a crash."""
+    out, clears = consume(context, "What do you want to do?")
+    assert out == "What do you want to do?"
     assert clears == {}
 
 
@@ -60,15 +58,6 @@ def test_consume_custom_separator():
     ctx = {"session_injections": ["one", "two"]}
     out, _clears = consume(ctx, "menu", separator=" | ")
     assert out == "one | two | menu"
-
-
-def test_consume_non_list_value_treated_as_empty():
-    """If somehow session_injections is not a list (bug upstream),
-    consume should degrade to the no-injections case, not crash."""
-    ctx = {"session_injections": "oops a string"}
-    out, clears = consume(ctx, "menu")
-    assert out == "menu"
-    assert clears == {}
 
 
 # ── queue() ──────────────────────────────────────────────────────────
@@ -183,17 +172,6 @@ def test_queue_then_consume_round_trip():
 # flows through automatically. The tests below verify that contract:
 # Step A queues, Step B's StepInput.context includes the queue even
 # though neither step declares session_injections.
-
-
-def test_ambient_whitelist_contains_session_injections():
-    """Sanity check: the whitelist constant contains the key we expect.
-
-    If this ever fails, the per-flow declarations for session_injections
-    would have to be reintroduced everywhere.
-    """
-    from agent.models import AMBIENT_CONTEXT_KEYS
-
-    assert "session_injections" in AMBIENT_CONTEXT_KEYS
 
 
 def test_ambient_carry_through_across_undeclared_steps():

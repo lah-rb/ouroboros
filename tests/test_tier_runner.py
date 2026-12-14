@@ -7,7 +7,9 @@ version or while porting it. None of them need a server or a model.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,8 +39,8 @@ class TestControl:
         assert run._take_control() is None
         assert not (run.base / "CONTROL").exists()
 
-    @pytest.mark.parametrize("word", ["skip", "stop", "force-stop"])
-    def test_all_three_verbs_recognised(self, run: TierRun, word: str):
+    @pytest.mark.parametrize("word", ["skip", "stop", "force-stop", "pause"])
+    def test_every_control_verb_is_recognised(self, run: TierRun, word: str):
         (run.base / "CONTROL").write_text(word + "\n")
         assert run._take_control() == word
 
@@ -86,29 +88,6 @@ class TestAuthoredFileCounting:
         deep.parent.mkdir(parents=True)
         deep.write_text("x")
         assert run._authored(work) == []
-
-
-class TestDegenerationCounting:
-    """Count EVENTS, not log lines."""
-
-    def test_one_abort_counts_once(self, run: TierRun, tmp_path: Path):
-        # The shell heartbeat grepped `degenerat|long-cycle|repetition guard`
-        # and reported 5 for a single abort, because one event writes several
-        # matching lines. It nearly went into a record as a five-fold problem.
-        slog = tmp_path / "server.log"
-        slog.write_text(
-            "INFO long-cycle guard armed\n"
-            "INFO checking repetition guard window\n"
-            f"WARNING Server {DEGEN_MARKER}: long-cycle: 3539/32737 distinct\n"
-            "INFO long-cycle specimen written to logs/runaway_captures/x.txt\n"
-            "INFO degenerate specimen size 32768\n"
-        )
-        assert slog.read_text().count(DEGEN_MARKER) == 1
-
-    def test_two_aborts_count_twice(self, run: TierRun, tmp_path: Path):
-        slog = tmp_path / "server.log"
-        slog.write_text(f"a {DEGEN_MARKER}: x\nnoise\nb {DEGEN_MARKER}: y\n")
-        assert slog.read_text().count(DEGEN_MARKER) == 2
 
 
 class TestRunDiscovery:
@@ -159,11 +138,6 @@ class TestRunDiscovery:
 
 class TestPauseAndResume:
     """Pause is the interleaving verb: park an arm, free the machine, come back."""
-
-    def test_pause_is_chain_ending_and_a_control_word(self):
-        from agent.tier.runner import CHAIN_ENDING, CONTROL_WORDS
-
-        assert "pause" in CONTROL_WORDS and "pause" in CHAIN_ENDING
 
     def test_resumed_arm_keeps_its_place_on_the_clock(self, run: TierRun):
         # The wall is the first inspection; a resume carries the time already
@@ -333,61 +307,93 @@ class TestRubricProvenance:
         assert runner._rubric_version() == "TIER_RUBRIC(unreadable)"
 
 
-class TestDegenCounterReadsTheRightFile:
-    """`degen` was a dead signal until 2026-07-30.
+class TestDegenerationCounting:
+    """`degen` counts the agent's abort EVENTS in the arm's RUN log.
 
-    DEGEN_MARKER ("aborted the generation as degenerate") is written by the
-    AGENT into run.log. Both counters read server.log, so the count could
-    never rise: every tier arm ever recorded degen=0 — 15 arms across every
-    sweep — including a laguna-s-2.1-apex arm whose long-cycle guard
-    demonstrably fired and wrote a runaway capture. A counter that cannot go
-    up is indistinguishable from a clean run, which is the failure shape this
-    session kept finding.
-    """
+    Two incidents. The shell heartbeat grepped `degenerat|long-cycle|repetition
+    guard` and reported 5 for a single abort, because one event writes several
+    matching lines; it nearly went into a record as a five-fold problem. And
+    until 2026-07-30 the counters read server.log, while DEGEN_MARKER ("aborted
+    the generation as degenerate") is written by the AGENT into run.log: every
+    tier arm ever recorded degen=0 (15 arms across every sweep), including a
+    laguna-s-2.1-apex arm whose long-cycle guard demonstrably fired. A counter
+    that cannot go up reads as a clean run. (The tests here used to count the
+    marker in text they wrote with str.count, and read the runner's source:
+    moving either count back to server.log passed all of them, the 2026-12-13
+    audit.)"""
 
-    def test_both_counters_read_the_run_log(self):
-        import inspect
+    @pytest.mark.asyncio
+    async def test_one_abort_the_agent_logs_counts_once(self, tmp_path: Path):
+        """The abort line comes from the agent's own request path, beside the
+        server's chatter about the same event."""
+        import logging
 
-        from agent.tier import runner
+        from agent.effects.inference import InferenceEffect
 
-        src = inspect.getsource(runner)
-        # every DEGEN_MARKER count must be against rlog
-        for line in src.splitlines():
-            if "DEGEN_MARKER" in line and ".count(" in line:
-                assert "rlog" in line, f"counts the wrong file: {line.strip()}"
+        rlog = tmp_path / "a_run.log"
+        rlog.write_text("INFO long-cycle guard armed\n")
+        abort = {
+            "errors": [
+                {
+                    "message": "long-cycle repetition (aborted after 48 generated tokens)",
+                    "extensions": {
+                        "code": "DEGENERATE",
+                        "reason": "long-cycle repetition",
+                        "tokens_generated": 48,
+                    },
+                }
+            ]
+        }
 
-    def test_tally_takes_the_run_log(self):
-        import inspect
+        class _Answer:
+            def raise_for_status(self):
+                return None
 
-        from agent.tier.runner import TierRun
+            def json(self):
+                return abort
 
-        sig = inspect.signature(TierRun._tally)
-        assert "rlog" in sig.parameters, "_tally must receive the run log"
-        assert "slog" not in sig.parameters
+        class _Client:
+            async def post(self, *a, **kw):
+                return _Answer()
 
-    def test_a_real_abort_line_is_counted(self, tmp_path):
-        from agent.tier.runner import DEGEN_MARKER
+        fx = InferenceEffect(endpoint="http://unused")
+        fx._watchdog_grace_s = 3600
+        agent_log = logging.getLogger("agent.effects.inference")
+        handler = logging.FileHandler(rlog)
+        agent_log.addHandler(handler)
+        try:
+            await fx._request_once_with_watchdog(
+                _Client(), {"query": "q", "variables": {"request": {"prompt": "p"}}}
+            )
+        finally:
+            agent_log.removeHandler(handler)
+            handler.close()
+        with open(rlog, "a") as fh:
+            fh.write(
+                "INFO degenerate specimen written to logs/runaway_captures/x.txt\n"
+            )
 
-        rlog = tmp_path / "arm_run.log"
-        rlog.write_text(
-            "INFO | working\n"
-            "WARNING | Server aborted the generation as degenerate: long-cycle: "
-            "long-cycle repetition: 3886/32737 distinct 32B n-grams\n"
-            "INFO | continuing\n"
-        )
-        assert rlog.read_text().count(DEGEN_MARKER) == 1
+        assert runner._degen_count(rlog) == 1
+        with open(rlog, "a") as fh:
+            fh.write(f"WARNING {DEGEN_MARKER}: cycle period 4 x 12\n")
+        assert runner._degen_count(rlog) == 2
+        assert runner._degen_count(tmp_path / "never_written.log") == 0
 
-    def test_one_event_counts_once_not_per_matching_line(self):
-        """The pre-existing reason the marker is a full sentence: a single
-        abort writes several lines mentioning degeneration."""
-        from agent.tier.runner import DEGEN_MARKER
+    def test_the_heartbeat_counts_the_run_log_not_the_server_log(
+        self, run: TierRun, tmp_path: Path, monkeypatch
+    ):
+        from agent.tier.runner import ArmWatch
 
-        blob = (
-            "WARNING | Server aborted the generation as degenerate: long-cycle\n"
-            "INFO | long-cycle repetition detected\n"
-            "INFO | repetition guard tripped\n"
-        )
-        assert blob.count(DEGEN_MARKER) == 1
+        monkeypatch.setattr(TierRun, "_healthy", staticmethod(lambda: True))
+        slog, rlog = run.base / "a_server.log", run.base / "a_run.log"
+        slog.write_text(f"WARNING {DEGEN_MARKER}: x\n" * 3)
+        rlog.write_text(f"INFO working\nWARNING {DEGEN_MARKER}: long-cycle\n")
+        work = tmp_path / "work"
+        work.mkdir()
+        watch = ArmWatch(config="a", league="grinder", wall="2h", started=time.time())
+        run._heartbeat(1, watch, work, slog, rlog, 7200)
+        state = json.loads((run.base / "STATE.json").read_text())
+        assert state["degenerations"] == 1
 
 
 class TestBootJudgement:
@@ -400,10 +406,12 @@ class TestBootJudgement:
         def poll(self):
             return self.returncode
 
-    def _boot(self, run, tmp_path, monkeypatch, *, healthy, rc, log_text=""):
+    def _boot(
+        self, run, tmp_path, monkeypatch, *, healthy, rc, log_text="", clock=None
+    ):
         (tmp_path / "llmvp").mkdir(exist_ok=True)
         monkeypatch.setattr(runner, "ROOT", tmp_path)
-        monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+        run.clock = SimpleNamespace(time=clock or time.time, sleep=lambda s: None)
         monkeypatch.setattr(TierRun, "_healthy", staticmethod(lambda: healthy))
 
         def popen(argv, stdout=None, **kw):
@@ -425,7 +433,13 @@ class TestBootJudgement:
         assert got == "server exited during boot (exit 3)"
 
     def test_a_server_that_never_answers_times_out(self, run, tmp_path, monkeypatch):
-        clock = iter(range(0, 10 * runner.BOOT_TIMEOUT_S, 600))
-        monkeypatch.setattr(runner.time, "time", lambda: next(clock))
-        got = self._boot(run, tmp_path, monkeypatch, healthy=False, rc=None)
+        ticks = iter(range(0, 10 * runner.BOOT_TIMEOUT_S, 600))
+        got = self._boot(
+            run,
+            tmp_path,
+            monkeypatch,
+            healthy=False,
+            rc=None,
+            clock=lambda: next(ticks),
+        )
         assert got == f"no healthy server within {runner.BOOT_TIMEOUT_S}s"

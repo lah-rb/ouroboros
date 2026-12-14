@@ -4,8 +4,8 @@ A mission selects its flow set at create time (YAML or --flow-set);
 unknown names fail fast there. A persisted mission whose flow set this
 build does not have fails when it is loaded to run: a RETIRED name raises
 naming the date and the set to use, any other unknown name raises listing
-the known sets (it never runs as another set's pipeline). Pre-flow-set
-mission.json files load with the default.
+the known sets (it never runs as another set's pipeline). A mission that
+names no flow set runs code_core.
 """
 
 from __future__ import annotations
@@ -25,13 +25,14 @@ from agent.mission_config import MissionYAMLConfig
 from agent.persistence.models import MissionConfig, MissionState
 
 
-def test_yaml_accepts_known_flow_set():
-    cfg = MissionYAMLConfig(objective="x", flow_set="code_core")
-    assert cfg.flow_set == "code_core"
+@pytest.mark.parametrize("flow_set", ["code_core", "scraper_v3"])
+def test_yaml_accepts_a_known_flow_set(flow_set):
+    assert MissionYAMLConfig(objective="x", flow_set=flow_set).flow_set == flow_set
 
 
-def test_yaml_defaults_flow_set_when_absent():
+def test_a_mission_that_names_no_flow_set_runs_code_core():
     assert MissionYAMLConfig(objective="x").flow_set == "code_core"
+    assert MissionConfig(working_directory="/tmp/x").flow_set == "code_core"
 
 
 def test_yaml_rejects_unknown_flow_set_listing_known_sets():
@@ -39,30 +40,18 @@ def test_yaml_rejects_unknown_flow_set_listing_known_sets():
         MissionYAMLConfig(objective="x", flow_set="not-a-registered-set")
 
 
-def test_yaml_accepts_scraper_flow_set():
-    cfg = MissionYAMLConfig(objective="x", flow_set="scraper_v3")
-    assert cfg.flow_set == "scraper_v3"
-
-
-def test_mission_config_defaults_flow_set():
-    assert MissionConfig(working_directory="/tmp/x").flow_set == "code_core"
-
-
-def test_pre_flow_set_mission_json_loads_with_default():
-    # A mission persisted before the field existed has no flow_set key.
-    legacy = {
-        "objective": "t",
-        "status": "active",
-        "config": {"working_directory": "/tmp/x"},
-    }
-    mission = MissionState.model_validate(legacy)
-    assert mission.config.flow_set == "code_core"
-    # And round-trips with the field materialized.
-    assert mission.model_dump()["config"]["flow_set"] == "code_core"
-
-
-def test_entry_flow_derives_from_registry():
-    assert get_flow_set("code_core").entry_flow == "mission_control"
+@pytest.mark.parametrize(
+    "flow_set, entry",
+    [
+        ("code_core", "mission_control"),
+        ("curator", "curate_control"),
+        ("extractor", "extract_control"),
+        ("ops", "ops_control"),
+        ("synth", "synth_control"),
+    ],
+)
+def test_each_flow_set_enters_at_its_controller(flow_set, entry):
+    assert get_flow_set(flow_set).entry_flow == entry
 
 
 def test_an_unknown_flow_set_fails_listing_the_known_sets():

@@ -9,6 +9,7 @@ back to ('', full).
 from __future__ import annotations
 
 from agent.loader import PromptRenderer
+from tests.conftest import REPO_ROOT
 
 
 def _ns():
@@ -23,21 +24,20 @@ def _ns():
 
 
 def test_split_reconstructs_full_prompt_exactly():
-    r = PromptRenderer("prompts")
+    r = PromptRenderer(REPO_ROOT / "prompts")
     full = r.render("ops/plan_provision", _ns())
     static, dynamic = r.render_with_cache_split("ops/plan_provision", _ns())
     assert static + dynamic == full  # output-neutral
     assert static  # leading cache:true head present
-    assert "environment-provisioning" in static
-    # the dynamic feedback ends the cacheable run — it is NOT in the static head
-    assert "feedback" not in static.lower() or "pandas missing" not in static
+    # the dynamic feedback ends the cacheable run: in the tail, never the head
+    assert "pandas missing" in dynamic and "pandas missing" not in static
 
 
 def test_template_without_cache_sections_yields_empty_static():
     # Uses a template with NO `cache: true` sections. (Was judge_task_completion
     # until it was cache-ordered; if reground_completion_criteria is ever cache-
     # ordered too, this fails loudly — repoint to another uncached template.)
-    r = PromptRenderer("prompts")
+    r = PromptRenderer(REPO_ROOT / "prompts")
     static, dynamic = r.render_with_cache_split(
         "ops/reground_completion_criteria", _ns()
     )

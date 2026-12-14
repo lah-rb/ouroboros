@@ -18,24 +18,6 @@ logger = logging.getLogger(__name__)
 CORPUS_GOAL_SIGNATURE = "corpus-catalog"
 
 
-async def _set_goal_status(effects, mission, goal) -> None:
-    """Persist one goal's (already in-memory-mutated) status.
-
-    Mission-ops pilot: prefers effects.mission_apply with a GoalStatusOp —
-    a field-granular, merge-safe write — and falls back to whole-document
-    save_mission for effects doubles without the surface. Status sets are
-    idempotent, so mirroring on the in-memory object AND applying the op is
-    safe (counters would not be — see the loop park site)."""
-    apply = getattr(effects, "mission_apply", None)
-    if apply is not None:
-        from agent.persistence.models import GoalStatusOp
-
-        applied = await apply([GoalStatusOp(goal_id=goal.id, status=goal.status)])
-        if applied is not None:
-            return
-    await effects.save_mission(mission)
-
-
 def _aspect_slug(name: str) -> str:
     return "".join(c if c.isalnum() else "-" for c in name.strip().lower()).strip("-")
 

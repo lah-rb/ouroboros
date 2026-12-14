@@ -164,82 +164,94 @@ class TestBiasTowardLive:
 
 
 # ── the gate's use of it ──────────────────────────────────────────────
+#
+# Through the structural sweep's phase exit, as the gate runs in a mission.
+# (Until 2026-12-13 these were source-text pins; with them in place, making
+# dead-code seams block again passed every seam-gate test.)
 
 
-class TestGateWiring:
-    """Source guards for the seams a refactor could sever. The gate itself is
-    async + effects-heavy; these pin the decisions, not the plumbing."""
+def _sweep_input(tmp_path, sources: dict[str, str]):
+    from agent.effects.mock import MockEffects
+    from agent.models import FlowMeta, StepInput
+    from agent.persistence.models import (
+        ArchitectureState,
+        GoalRecord,
+        MissionConfig,
+        MissionState,
+        ModuleSpec,
+    )
 
-    def _src(self) -> str:
-        import inspect
-
-        from agent.actions import mission_actions
-
-        return inspect.getsource(mission_actions._phase_exit_seam_gate)
-
-    def test_unreachable_seams_do_not_block(self):
-        src = self._src()
-        assert "if attr and holders and holders <= _dead:" in src
-        assert "unreachable.append(v)" in src
-        assert "if not blocking:" in src
-
-    def test_unknown_access_sites_stay_blocking(self):
-        """No sites found must NOT be read as 'dead' — the bias is toward
-        blocking when reachability is unknown."""
-        src = self._src()
-        assert (
-            "holders and holders <= _dead" in src
-        ), "an empty holder set must fail the suppression test"
-
-    def test_a_missing_member_is_stated_as_a_mismatch_with_two_sides(self):
-        """The directive states the mismatch and leaves the side to the model:
-        on MiMo the call site was the typo (`self.nnpcs`), and "the call sites
-        are correct" made it add an alias instead of fixing the typo."""
-        src = self._src()
-        assert "A mismatch has two" in src
-        assert "Decide which side is" in src
-        assert "do not edit them" not in src
-
-    def test_cruft_is_reported_without_spending_an_attempt(self):
-        src = self._src()
-        assert "seam_gate_advisory" in src
-        assert "NOT blocking, no fix attempt spent" in src
-        # The advisory note must NOT carry the seam_gate tag, which is what
-        # the attempt counter sums.
-        advisory = src[src.index("cruft = [") :]
-        assert 'tags=["seam_gate_advisory"]' in advisory
-
-    def test_the_attempt_counter_still_only_counts_blocking_notes(self):
-        """`attempts` sums notes tagged seam_gate. The advisory note uses a
-        different tag on purpose — otherwise reporting cruft would exhaust
-        the budget that fixing real seams needs."""
-        import inspect
-
-        from agent.actions import mission_actions
-
-        src = inspect.getsource(mission_actions._phase_exit_seam_gate)
-        assert '"seam_gate" in (getattr(n, "tags", None) or [])' in src
-
-
-@pytest.mark.parametrize(
-    "attr,expected",
-    [
-        (
-            "GameEngine._handle_flee — 'GameEngine' has no attribute/method '_handle_flee' (declared: run)",
-            "_handle_flee",
+    for name in sources:
+        (tmp_path / name).write_text("# on disk\n")
+    mission = MissionState(
+        objective="t",
+        status="active",
+        config=MissionConfig(working_directory=str(tmp_path), structural_mode="serial"),
+        architecture=ArchitectureState(
+            run_command="python main.py",
+            creation_order=list(sources),
+            modules=[ModuleSpec(file=f, responsibility=f) for f in sources],
         ),
-        (
-            "Combat.resolve — 'Combat' has no attribute/method 'resolve' (declared: none)",
-            "resolve",
-        ),
-        ("some other typecheck output entirely", ""),
-        ("transfer shape: .get('hp') not in produced keys", ""),
-    ],
-)
-def test_missing_attr_extraction(attr, expected):
-    """The direction decision keys off this parse; a miss means the seam is
-    treated as a wrong-call and blocks, which is the safe direction."""
-    import re
+        goals=[
+            GoalRecord(
+                description=f,
+                type="structural",
+                associated_files=[f],
+                status="complete",
+            )
+            for f in sources
+        ],
+    )
+    return mission, StepInput(
+        context={"mission": mission},
+        effects=MockEffects(mission=mission, files=dict(sources)),
+        meta=FlowMeta(flow_name="mission_control", step_id="structural_sweep_next"),
+    )
 
-    m = re.search(r"has no attribute/method '([A-Za-z_]\w*)'", attr)
-    assert (m.group(1) if m else "") == expected
+
+def _tagged(mission, tag: str) -> list:
+    return [n for n in mission.notes if tag in (n.tags or [])]
+
+
+@pytest.mark.asyncio
+async def test_a_seam_reachable_only_from_dead_code_is_reported_not_dispatched(
+    tmp_path,
+):
+    """The devstral run: `_handle_flee` is missing, but only the unwired
+    second dispatcher calls it. The phase exits; the seam, the dead duplicate
+    and the orphan are one advisory note, and no fix attempt is booked."""
+    from agent.actions.mission_actions import action_structural_sweep_next
+
+    mission, si = _sweep_input(tmp_path, DEVSTRAL)
+    out = await action_structural_sweep_next(si)
+    assert out.result.get("sweep_complete") is True
+    assert "dispatch_config" not in (out.context_updates or {})
+    (advisory,) = _tagged(mission, "seam_gate_advisory")
+    assert "_handle_flee" in advisory.content
+    assert (
+        "dead duplicate: engine.py::GameEngine._handle_command duplicates live "
+        "engine.py::GameEngine.handle_command" in advisory.content
+    )
+    assert "engine.py::_use_item" in advisory.content
+    assert _tagged(mission, "seam_gate") == []
+    assert all(g.status == "complete" for g in mission.goals)
+
+
+@pytest.mark.asyncio
+async def test_a_seam_with_one_live_caller_blocks_though_a_dead_one_shares_it(
+    tmp_path,
+):
+    """A seam is suppressed only when EVERY access site is dead: here the live
+    dispatcher calls `_handle_flee` too, so it is a real defect."""
+    from agent.actions.mission_actions import action_structural_sweep_next
+
+    live = dict(DEVSTRAL)
+    live["engine.py"] = live["engine.py"].replace(
+        'return "You flee!"', "return self._handle_flee()"
+    )
+    mission, si = _sweep_input(tmp_path, live)
+    out = await action_structural_sweep_next(si)
+    assert out.result.get("sweep_complete") is False
+    dc = out.context_updates["dispatch_config"]
+    assert dc["target_file_path"] == "engine.py"
+    assert "_handle_flee" in dc["error_output"]

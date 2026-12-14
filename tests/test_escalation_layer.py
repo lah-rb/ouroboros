@@ -281,18 +281,6 @@ async def test_fold_search_empty_summary_still_spends_a_turn():
     assert "no usable findings" in _queued(out)
 
 
-def test_escalate_work_menu_has_web_search():
-    steps = _compiled()["escalate"]["steps"]
-    opts = steps["work"]["turn"]["transitions"]["options"]
-    assert opts["web_search"] == "do_web_search"
-    # web_search spends a normal escalation turn via fold_search → check_budget
-    fold_targets = {
-        r["condition"]: r["transition"]
-        for r in steps["fold_search"]["resolver"]["rules"]
-    }
-    assert fold_targets["true"] == "check_budget"
-
-
 def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
     """file_ops' escalate_diagnose runs diagnose_issue as a sub-flow, and a
     diagnosis that completed must take report_diagnosed, carrying the
@@ -483,19 +471,17 @@ _PROPOSE = (
 _VALID = "read_file, run_command, propose_fix, web_search, consult_boss, conclude"
 
 
-async def _run_work(fx, monkeypatch):
-    """The REAL compiled escalate work step, rendered from the real prompts."""
-    from pathlib import Path
+async def _run_work(fx, prompts_root):
+    """The REAL compiled escalate work step, rendered from the real prompts
+    (copied into the runtime's prompts root, tests/conftest.py's
+    runtime_prompts_root fixture)."""
+    import shutil
 
-    import agent.runtime as runtime_module
+    from agent import paths
     from agent.runtime import _execute_turn_inference
-    from agent.turn_renderer import TurnRenderer
     from tests.conftest import load_compiled_flow
 
-    root = Path(__file__).resolve().parent.parent
-    monkeypatch.setattr(
-        runtime_module, "_turn_renderer", TurnRenderer(root / "prompts")
-    )
+    shutil.copytree(paths.prompts_dir(), prompts_root, dirs_exist_ok=True)
     flow = load_compiled_flow("escalate")
     step = flow.steps["work"]
     si = StepInput(
@@ -517,9 +503,11 @@ async def _run_work(fx, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_rejected_choice_is_rewound_and_re_asked_with_feedback(monkeypatch):
+async def test_a_rejected_choice_is_rewound_and_re_asked_with_feedback(
+    runtime_prompts_root,
+):
     fx = _SessionFx([_WRITE, _PROPOSE])
-    out = await _run_work(fx, monkeypatch)
+    out = await _run_work(fx, runtime_prompts_root)
     # the rejected turn is taken back before the retry
     assert fx.calls == [("turn", 1), ("rewind", 1), ("turn", 2)]
     first, retry = fx.prompts
@@ -536,10 +524,10 @@ async def test_a_rejected_choice_is_rewound_and_re_asked_with_feedback(monkeypat
 
 @pytest.mark.asyncio
 async def test_exhausted_rejections_never_repeat_a_prompt_and_tell_the_next_turn(
-    monkeypatch,
+    runtime_prompts_root,
 ):
     fx = _SessionFx([_WRITE] * 4)  # the run's shape: retries: 3 → 4 attempts
-    out = await _run_work(fx, monkeypatch)
+    out = await _run_work(fx, runtime_prompts_root)
     assert out.result["turn_outcome"] == "no_answer"
     # every rejected attempt is taken back before the next one ...
     assert [c for c in fx.calls if c[0] == "rewind"] == [

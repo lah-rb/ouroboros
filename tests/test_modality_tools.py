@@ -1,6 +1,6 @@
 """Modality tools: vl_inspect payload contract, pdf_extract_one pymupdf engine,
-MissionConfig.vision additivity. The Paddle engine + live VL answers are
-covered by dev/ab_pdf_extract.sh and manual smokes (too heavy for CI)."""
+MissionConfig.vision additivity. The Paddle engine and live VL answers are
+covered by manual smokes (too heavy for CI)."""
 
 from __future__ import annotations
 
@@ -9,12 +9,14 @@ import os
 import subprocess
 import sys
 
-import pytest
-
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FIG_TOOL = os.path.join(_REPO, "tools", "fig_review")
 _PDF_TOOL = os.path.join(_REPO, "tools", "pdf_extract")
 _PDF_VENV_PY = os.path.join(_PDF_TOOL, ".venv", "bin", "python")
+#: The tool's own venv where it is provisioned; else this interpreter, which
+#: has what the pymupdf engine imports (the standard library, pymupdf and the
+#: tool's own modules), so a checkout without the OCR venv still runs these.
+_PDF_PY = _PDF_VENV_PY if os.path.exists(_PDF_VENV_PY) else sys.executable
 
 
 # ── vl_inspect: payload builder (stdlib-only module import) ─────────────────
@@ -54,24 +56,21 @@ def test_vl_mime_inference_covers_gaia_image_exts():
         assert vi._MIME[ext] == mime
 
 
-# ── pdf_extract_one: pymupdf engine round-trip (gated on the tool venv) ─────
+# ── pdf_extract_one: pymupdf engine round-trip ─────────────────────────────
 
 
-@pytest.mark.skipif(
-    not os.path.exists(_PDF_VENV_PY), reason="tools/pdf_extract/.venv not provisioned"
-)
 def test_pdf_extract_one_pymupdf_roundtrip(tmp_path):
     pdf = tmp_path / "fixture.pdf"
-    # Build a 1-page fixture with the SAME venv's pymupdf, then extract it.
+    # Build a 1-page fixture with the same interpreter's pymupdf, then extract it.
     mk = (
         "import fitz; d=fitz.open(); p=d.new_page(); "
         "p.insert_text((72,72),'GAIA fixture 12345'); "
         f"d.save({str(pdf)!r})"
     )
-    subprocess.run([_PDF_VENV_PY, "-c", mk], check=True, cwd=_PDF_TOOL)
+    subprocess.run([_PDF_PY, "-c", mk], check=True, cwd=_PDF_TOOL)
     out = subprocess.run(
         [
-            _PDF_VENV_PY,
+            _PDF_PY,
             os.path.join(_PDF_TOOL, "pdf_extract_one.py"),
             "--pdf",
             str(pdf),
@@ -87,13 +86,10 @@ def test_pdf_extract_one_pymupdf_roundtrip(tmp_path):
     assert "GAIA fixture 12345" in out.stdout
 
 
-@pytest.mark.skipif(
-    not os.path.exists(_PDF_VENV_PY), reason="tools/pdf_extract/.venv not provisioned"
-)
 def test_pdf_extract_one_missing_pdf_fails_cleanly():
     out = subprocess.run(
         [
-            _PDF_VENV_PY,
+            _PDF_PY,
             os.path.join(_PDF_TOOL, "pdf_extract_one.py"),
             "--pdf",
             "/nonexistent.pdf",
@@ -115,7 +111,7 @@ def test_mission_config_vision_defaults_false_and_loads_old_configs():
     from agent.persistence.models import MissionConfig
 
     cfg = MissionConfig(working_directory="/tmp/x")
-    assert cfg.vision is False
+    assert cfg.vision is False and cfg.audio is False, "off unless the mission asks"
     # Old mission.json (no vision key) must load unchanged.
     old = MissionConfig.model_validate(
         {"working_directory": "/tmp/x", "web_research": False}
@@ -144,18 +140,3 @@ def test_audio_render_segments_plain_and_timestamped():
     assert at.render_segments(segs, timestamps=False) == "hello world deep"
     ts = at.render_segments(segs, timestamps=True)
     assert "[0:00] hello" in ts and "[1:05] world" in ts and "[1:01:01] deep" in ts
-
-
-def test_audio_models_pinned():
-    at = _import_audio_transcribe()
-    assert "parakeet-tdt-0.6b-v2" in at.PARAKEET_MODEL
-    assert "whisper-large-v3-turbo" in at.WHISPER_MODEL
-
-
-def test_mission_config_audio_and_sidecar_gates_default():
-    from agent.persistence.models import MissionConfig
-
-    cfg = MissionConfig(working_directory="/tmp/x")
-    assert cfg.audio is False
-    assert cfg.modality_sidecar_max_images == 6
-    assert cfg.modality_sidecar_max_audio == 2

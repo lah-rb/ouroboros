@@ -18,6 +18,7 @@ from agent import context_fit as cf
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import InferenceResult
 from agent.models import FlowMeta, StepInput
+from tests.conftest import compiled_flow
 
 
 class _Window(MockEffects):
@@ -307,8 +308,7 @@ async def test_a_world_entry_is_pulled_whole_and_a_wrong_one_answers_with_a_map(
 
 
 def test_interact_routes_through_the_world_sizing():
-    with open("flows/compiled.json") as fh:
-        steps = json.load(fh)["interact"]["steps"]
+    steps = compiled_flow("interact")["steps"]
     assert steps["gather_context"]["resolver"]["rules"][0]["transition"] == "size_world"
     rules = {
         r["condition"]: r["transition"]

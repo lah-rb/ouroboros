@@ -50,10 +50,12 @@ def test_mission_round_trips_research_plan():
     assert [g.type for g in again.goals] == ["discovery", "extraction"]
 
 
-def test_pre_scraper_mission_json_loads_with_none_plan():
-    legacy = {
+def test_a_mission_without_a_research_plan_loads_with_none():
+    """Code missions have no research plan: the field is optional, not a
+    default to fill."""
+    raw = {
         "objective": "t",
         "status": "active",
         "config": {"working_directory": "/tmp/x"},
     }
-    assert MissionState.model_validate(legacy).research_plan is None
+    assert MissionState.model_validate(raw).research_plan is None

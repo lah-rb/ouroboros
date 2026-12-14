@@ -69,34 +69,80 @@ def test_mock_duplicate_snapshot_key_raises():
     asyncio.run(drive())
 
 
-# ── trace emission ────────────────────────────────────────────────────
+class _Host:
+    """One server's inference client: records the snapshot calls it gets."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.calls: list[tuple] = []
+
+    async def start_session(self, config=None, from_snapshot=None):
+        self.calls.append(("start", from_snapshot))
+        return f"{self.name}-s{len(self.calls)}"
+
+    async def session_snapshot(self, session_id, key):
+        self.calls.append(("snapshot", session_id, key))
+        return {"key": key, "tokens": 42, "resident": False, "turn_count": 2}
+
+    async def purge_snapshot(self, key):
+        self.calls.append(("purge", key))
+        return True
 
 
-def test_snapshot_trace_events_emitted_in_step_context():
-    from agent.trace import step_context
+def test_local_snapshot_goes_to_the_server_holding_the_session(tmp_path):
+    """The LocalEffects half of the parity: a session opened on a routed lane
+    is snapshotted on THAT lane's server (its context lives there), the fork
+    and the purge go there too, and the snapshot and both session starts are
+    traced, the fork's naming its snapshot. Before 2026-12-13 only MockEffects
+    ran these calls (the 2026-12-13 audit)."""
+    from agent.effects.local import LocalEffects
+    from agent.trace import SessionSnapshot, SessionStart, step_context
 
-    fx = MockEffects(inference_responses=["a"])
+    fx = LocalEffects(
+        working_directory=str(tmp_path),
+        llmvp_endpoint="http://localhost:1/graphql",
+        llmvp_domains={"curate": {"endpoint": "http://localhost:2/graphql"}},
+        history_mode="off",
+    )
+    hosts = {"": _Host("default"), "curate": _Host("curate")}
+    fx._get_inference = lambda domain="": hosts["curate" if domain else ""]
     events = []
-    fx.emit_trace = lambda e: (events.append(e), _async_none())[1]
+
+    async def record(event):
+        events.append(event)
+
+    fx.emit_trace = record
 
     async def drive():
         with step_context("m", 1, "curate_paper", "ingest"):
-            sid = await fx.start_inference_session(from_snapshot=None)
-            await fx.session_snapshot(sid, "paper:x")
-            s2 = await fx.start_inference_session(from_snapshot="paper:x")
-            await fx.end_inference_session(s2)
+            sid = await fx.start_inference_session({}, domain="curate")
+            info = await fx.session_snapshot(sid, "paper:x")
+            fork = await fx.start_inference_session(
+                {}, from_snapshot="paper:x", domain="curate"
+            )
+            purged = await fx.purge_inference_snapshot("paper:x", domain="curate")
+        return sid, info, fork, purged
 
-    asyncio.run(drive())
-    kinds = [type(e).__name__ for e in events]
-    assert "SessionSnapshot" in kinds
-    snap = next(e for e in events if type(e).__name__ == "SessionSnapshot")
-    assert snap.key == "paper:x"
-    starts = [e for e in events if type(e).__name__ == "SessionStart"]
-    assert starts[0].from_snapshot == "" and starts[1].from_snapshot == "paper:x"
-
-
-async def _async_none():
-    return None
+    sid, info, fork, purged = asyncio.run(drive())
+    assert hosts[""].calls == []
+    assert hosts["curate"].calls == [
+        ("start", None),
+        ("snapshot", sid, "paper:x"),
+        ("start", "paper:x"),
+        ("purge", "paper:x"),
+    ]
+    assert info["key"] == "paper:x" and purged is True and fork != sid
+    (snap,) = [e for e in events if isinstance(e, SessionSnapshot)]
+    assert (snap.session_id, snap.key, snap.tokens, snap.resident) == (
+        sid,
+        "paper:x",
+        42,
+        False,
+    )
+    starts = [
+        (e.session_id, e.from_snapshot) for e in events if isinstance(e, SessionStart)
+    ]
+    assert starts == [(sid, ""), (fork, "paper:x")]
 
 
 # ── GraphQL variable shapes ───────────────────────────────────────────

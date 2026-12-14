@@ -11,14 +11,12 @@ from __future__ import annotations
 
 import glob
 import os
-import warnings
 
 import pytest
 
 from agent.effects.child import ChildEffects
 from agent.effects.local import LocalEffects
 from agent.effects.mock import MockEffects
-from agent.effects.protocol import InferenceResult
 from agent.history import reader
 from agent.history.store import HistoryLocked
 from agent.trace import (
@@ -31,61 +29,13 @@ from agent.trace import (
     get_step_context,
     step_context,
 )
-
-
-class _FakeInference:
-    """Stands in for InferenceEffect: returns a rich InferenceResult."""
-
-    def __init__(self, text="the answer", thinking="because"):
-        self.text = text
-        self.thinking = thinking
-        self.calls: list[dict] = []
-
-    async def run_inference(
-        self, prompt, config_overrides=None, static_prefix=None, flow_key=None
-    ):
-        self.calls.append(
-            {"prompt": prompt, "static_prefix": static_prefix, "flow_key": flow_key}
-        )
-        return InferenceResult(
-            text=self.text,
-            tokens_generated=3,
-            finished=True,
-            request_id="ouro-abc123",
-            cached_prefix_tokens=100,
-            fresh_prefill_tokens=20,
-            generated_tokens=3,
-            cache_hit=True,
-            prefill_ms=10.0,
-            decode_ms=30.0,
-            end_reason="stop",
-        )
-
-    async def session_turn(
-        self, session_id, prompt, config_overrides=None, *, session_used=0
-    ):
-        self.calls.append({"session": session_id, "prompt": prompt})
-        return InferenceResult(
-            text=self.text,
-            tokens_generated=3,
-            finished=True,
-            request_id=session_id,
-            generated_tokens=3,
-            session_turn_id=4,
-            end_reason="stop",
-        )
-
-    async def fetch_thinking(self, request_id=""):
-        return self.thinking
-
-    async def health(self):
-        return {}
+from tests.conftest import FakeInferenceClient
 
 
 def _effects(tmp_path, **kw) -> LocalEffects:
     (tmp_path / ".agent").mkdir(exist_ok=True)
     eff = LocalEffects(str(tmp_path), **kw)
-    fake = _FakeInference()
+    fake = FakeInferenceClient()
     eff._get_inference = lambda domain="": fake  # type: ignore[method-assign]
     eff._fake = fake  # type: ignore[attr-defined]
 
@@ -278,8 +228,31 @@ async def test_mock_run_inference_emits_through_the_same_builder():
     assert ev.call_attempt == 2 and ev.temperature == 0.1
 
 
-def test_no_warning_without_the_retired_flags(tmp_path):
-    (tmp_path / ".agent").mkdir()
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        LocalEffects(str(tmp_path))
+@pytest.mark.asyncio
+async def test_a_store_that_cannot_ingest_never_fails_the_effect(
+    tmp_path, caplog, monkeypatch
+):
+    """emit_trace runs inside every effect that traces, every inference call
+    of a step among them. A store fault (a full disk, a field its schema does
+    not know) is logged with its traceback and the ledger still counts the
+    event: raised, it would fail the inference that emitted it."""
+    import logging
+
+    eff = _effects(tmp_path)
+    await eff.emit_trace(CycleStart(mission_id="m1", cycle=0, flow="mission_control"))
+
+    def full_disk(event):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(eff.history, "ingest", full_disk)
+    with caplog.at_level(logging.WARNING, logger="agent.effects.local"):
+        with step_context("m1", 0, "design_and_plan", "draft"):
+            result = await eff.run_inference("p1")
+    assert result.text == "the answer"
+    failures = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(failures) == 1 and failures[0].exc_info is not None
+
+    monkeypatch.undo()
+    await eff.flush_traces()
+    summary = reader.load_summary(_agent(tmp_path), eff.history.run_id)["summary"]
+    assert summary["counts"]["inferences"] == 1

@@ -4,7 +4,7 @@ Relocation-never-truncation: completed goals' reports/failed attempts
 and rolling-list overflow move to append-only JSONL under
 .agent/archive/ — the behavioral-mining substrate. These tests pin the
 round-trip, the sweep's idempotency and counters, reopen behavior, and
-old-mission load compatibility.
+that a record never leaves the mission before it is in the archive.
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from __future__ import annotations
 import json
 import threading
 
+import pytest
+
 from agent.persistence.archive import (
-    ARCHIVE_DIR,
     DISPATCH_CAP,
-    GOALS_SUBDIR,
     NOTES_CAP,
     append_goal_records,
     append_overflow,
@@ -30,30 +30,7 @@ from agent.persistence.models import (
     MissionState,
     NoteRecord,
 )
-
-
-def iter_archive(agent_dir: str, goal_id: str | None = None, kind: str | None = None):
-    """The archived records in file order (one goal's file, or every goal
-    file then notes and dispatch), optionally of one kind."""
-    import os
-
-    root = os.path.join(agent_dir, ARCHIVE_DIR)
-    goals_dir = os.path.join(root, GOALS_SUBDIR)
-    if goal_id is not None:
-        paths = [os.path.join(goals_dir, f"{goal_id}.jsonl")]
-    else:
-        paths = [
-            os.path.join(goals_dir, f)
-            for f in (sorted(os.listdir(goals_dir)) if os.path.isdir(goals_dir) else [])
-        ] + [os.path.join(root, "notes.jsonl"), os.path.join(root, "dispatch.jsonl")]
-    for path in paths:
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    if line.strip():
-                        rec = json.loads(line)
-                        if kind is None or rec.get("kind") == kind:
-                            yield rec
+from tests.conftest import iter_archive
 
 
 def _mission(goals=None) -> MissionState:
@@ -108,20 +85,33 @@ def test_overflow_and_global_iteration_order(tmp_path):
     assert kinds == ["report", "note", "dispatch"]  # goals/, then notes, dispatch
 
 
-def test_concurrent_appends_produce_intact_lines(tmp_path):
+def test_an_append_waits_for_a_writer_holding_the_archive_lock(tmp_path):
+    """The archive's appends take an exclusive flock: the ouroboros.py CLI can
+    touch .agent/ while a run is live, and two writers interleaving lines is
+    the failure the lock prevents. On Linux one O_APPEND write is already
+    whole, so four threads appending (the test this replaces) passed with the
+    lock removed; holding the lock from outside shows it is taken
+    (2026-12-13 audit)."""
+    import fcntl
+    import os
+
     agent_dir = str(tmp_path / ".agent")
-
-    def worker(tag):
-        for i in range(50):
-            append_goal_records(agent_dir, "g1", [_report(f"{tag}-{i}")], [])
-
-    threads = [threading.Thread(target=worker, args=(t,)) for t in range(4)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    append_goal_records(agent_dir, "g1", [_report(0)], [])
+    path = os.path.join(agent_dir, "archive", "goals", "g1.jsonl")
+    with open(path, "a", encoding="utf-8") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX)
+        writer = threading.Thread(
+            target=append_goal_records, args=(agent_dir, "g1", [_report(1)], [])
+        )
+        writer.start()
+        writer.join(timeout=0.2)
+        assert writer.is_alive(), "the append did not wait for the lock"
+        assert len(list(iter_archive(agent_dir, goal_id="g1"))) == 1
+        fcntl.flock(held.fileno(), fcntl.LOCK_UN)
+    writer.join(timeout=5)
+    assert not writer.is_alive()
     records = list(iter_archive(agent_dir, goal_id="g1"))
-    assert len(records) == 200  # every line intact, none interleaved/corrupt
+    assert [r["summary"] for r in records] == ["report 0", "report 1"]
 
 
 # ── the sweep ─────────────────────────────────────────────────────────
@@ -194,20 +184,39 @@ def test_sweep_noop_under_caps(tmp_path):
     assert archive_mission_overflow(agent_dir, mission) is False
 
 
-# ── schema compatibility ──────────────────────────────────────────────
+def _overflowing(what: str) -> MissionState:
+    """A mission with one kind of record due for the archive."""
+    mission = _mission()
+    if what == "goal":
+        done = GoalRecord(description="done", status="complete")
+        done.reports = [_report(0)]
+        mission.goals = [done]
+    elif what == "notes":
+        mission.notes = [NoteRecord(content=f"n{i}") for i in range(NOTES_CAP + 2)]
+    else:
+        mission.dispatch_history = [
+            DispatchRecord(cycle=i) for i in range(DISPATCH_CAP + 2)
+        ]
+    return mission
 
 
-def test_pre_archive_mission_json_loads_with_defaults():
-    raw = {
-        "objective": "x",
-        "status": "active",
-        "config": {"working_directory": "/tmp/x"},
-        "goals": [{"description": "old goal", "status": "complete"}],
-    }
-    m = MissionState.model_validate(raw)
-    assert m.notes_archived == 0 and m.dispatch_archived == 0
-    assert m.goals[0].reports_archived == 0
-    assert m.goals[0].attempts_archived == 0
+@pytest.mark.parametrize("what", ["goal", "notes", "dispatch"])
+def test_an_archive_that_cannot_be_written_trims_nothing(tmp_path, what):
+    """Relocation, never truncation: each record is appended to the archive
+    BEFORE it leaves the mission, so a failed append (a full disk, an
+    unwritable .agent) leaves every record in mission.json, which is what
+    LocalEffects.archive_overflow promises. Trimming first left the suite
+    green (2026-12-13 audit)."""
+    import asyncio
+
+    from agent.effects.local import LocalEffects
+
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "archive").write_text("not a directory")
+    mission = _overflowing(what)
+    before = mission.model_dump()
+    asyncio.run(LocalEffects(str(tmp_path)).archive_overflow(mission))  # never raises
+    assert mission.model_dump() == before
 
 
 def test_archive_lines_are_plain_jq_able(tmp_path):
@@ -285,6 +294,29 @@ def test_finalize_mission_sweeps_last_goal(tmp_path):
     assert goal.reports == [] and goal.reports_archived == 1
     agent_dir = fx._get_persistence().agent_dir
     assert len(list(iter_archive(agent_dir, goal_id=goal.id))) == 1
+
+
+def test_the_mocks_archive_directory_goes_with_it(tmp_path, monkeypatch):
+    """MockEffects sweeps into a real PersistenceManager over a temporary
+    directory. Until 2026-12-13 nothing removed it: 4,488 `mock-agent-*`
+    directories had piled up under /tmp (RAM-backed on the box)."""
+    import asyncio
+    import gc
+    import tempfile
+
+    from agent.effects.mock import MockEffects
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    goal = GoalRecord(description="g", status="complete")
+    goal.reports = [_report(0)]
+    fx = MockEffects()
+    asyncio.run(fx.archive_overflow(_mission([goal])))
+    (made,) = tmp_path.iterdir()
+    assert made.name.startswith("mock-agent-")
+    assert goal.reports_archived == 1  # the sweep ran in it
+    del fx
+    gc.collect()
+    assert list(tmp_path.iterdir()) == []
 
 
 # ── load_mission parse cache (churn fix) ──────────────────────────────

@@ -1,11 +1,10 @@
-"""End-to-end integration tests for the rewrite turn migration (Batch A).
+"""End-to-end integration tests for the rewrite flow's turn (generate_rewrite).
 
 Exercises the real compiled rewrite flow and real templates. Covers:
 
-  - generate_rewrite is turn-based code shape
+  - the section plan
   - Dynamic title "Current File: {input.target_file_path}" substitutes
   - Preservation rules survive into the rendered instruction
-  - Temperature bumped from t*0.3 to t*0.4 per Site #15
   - End-to-end execution routes by turn outcome
 """
 
@@ -18,14 +17,6 @@ from agent.runtime import _execute_turn_inference, _resolve_turn_transition
 from tests.conftest import ScriptedInferenceEffects
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
-
-
-def test_generate_rewrite_is_turn_based(compiled_rewrite_flow) -> None:
-    step = compiled_rewrite_flow.steps["generate_rewrite"]
-    assert step.turn is not None
-    assert step.prompt_template is None
-    assert step.turn.response_shape == "code"
-    assert step.turn.response.language == "python"
 
 
 def test_sections_match_record(compiled_rewrite_flow) -> None:
@@ -49,12 +40,6 @@ def test_sections_match_record(compiled_rewrite_flow) -> None:
     target = turn.sections[4]
     assert target.title == "Current File: {input.target_file_path}"
     assert target.ref.ref == "context.target_file_content"
-
-
-def test_temperature_bumped_to_point_four(compiled_rewrite_flow) -> None:
-    """Site #15 correction: t*0.3 → t*0.4 (code-gen regime)."""
-    turn = compiled_rewrite_flow.steps["generate_rewrite"].turn
-    assert turn.config["temperature"] == "t*0.4"
 
 
 def test_transitions(compiled_rewrite_flow) -> None:

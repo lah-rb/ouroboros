@@ -39,6 +39,7 @@ def test_marked_up_and_indented_items_are_read(tmp_path):
 def test_a_numbered_prose_line_is_not_an_item(tmp_path):
     text = (
         "3. Fetch these before Friday\n   see `notes`\n4. [Real](u)\n   meta · `k4`\n"
+        "| 1 | PDF | host |\n"  # a table row of the list's own legend
     )
     assert _parse(tmp_path, text) == [(4, "k4")]
 

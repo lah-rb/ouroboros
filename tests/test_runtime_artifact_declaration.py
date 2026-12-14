@@ -319,14 +319,6 @@ class TestReconcileCarryForward:
 
 
 class TestSchema:
-    def test_the_example_validates_against_its_own_schema(self):
-        import jsonschema
-
-        from agent.schema_registry import get_schema
-
-        s = get_schema("runtime_artifacts")
-        jsonschema.validate(s["x-example"], s)
-
     def test_written_by_is_required(self):
         """Citing the write site is what forces the pattern to be read off the
         source rather than invented."""
@@ -352,18 +344,20 @@ class TestDesignTimeDeclarationRemoved:
         2026-07-29 artifact itself shipped: `monsters[].room_id` and
         `rooms[].monster` both expressed placement, one was silently ignored, and
         the third monster was unreachable."""
-        from pathlib import Path
+        from tests.conftest import REPO_ROOT
 
-        text = Path("prompts/design_and_plan/design_architecture.yaml").read_text()
+        prompt = REPO_ROOT / "prompts/design_and_plan/design_architecture.yaml"
+        text = prompt.read_text()
         assert "transient_files" not in text
 
     def test_ingest_still_asks_for_it(self):
         """extract_architecture reads a real workspace's signatures, so ITS
         declaration was already source-grounded — and brownfield missions never
         reach project_ops. Leave it."""
-        from pathlib import Path
+        from tests.conftest import REPO_ROOT
 
-        text = Path("prompts/design_and_plan/extract_architecture.yaml").read_text()
+        prompt = REPO_ROOT / "prompts/design_and_plan/extract_architecture.yaml"
+        text = prompt.read_text()
         assert "transient_files" in text
 
 

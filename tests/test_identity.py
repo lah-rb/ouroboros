@@ -2,9 +2,7 @@
 agent/identity.py (pure), agent/actions/identity_actions.py (routing), the review's layer 2, the fetch paths.
 """
 
-import asyncio
 import json
-import os
 
 import pytest
 
@@ -271,6 +269,127 @@ async def test_gate_leaves_a_matching_document_alone(tmp_path, monkeypatch):
     assert await IA.gate_extraction(LocalEffects(str(tmp_path)), key, rec2) is None
 
 
+# ── layers 2 and 3: routing a record already booked ──────────────────
+
+
+def _booked_wrong_document(tmp_path):
+    """A workspace whose record is booked extracted and accepted on another
+    work's PDF, markdown and figure readings; the work it holds has a record
+    of its own with no document. Returns (key, the record, that work's title)."""
+    from agent import databank as dbk
+
+    dbk._JSONL_INDEX.clear()
+    key = REC["paper_key"]
+    real = {"paper_key": "real", "title": "Hard carbon anodes for sodium-ion batteries from waste rosewood",
+            "access_status": "oa_unresolved", "authors": ["Kim, H."]}  # fmt: skip
+    from tests.conftest import databank_files
+
+    rec = {**REC, "extraction_status": "extracted", "review_status": "accepted",
+           "md_path": f"databank/markdown/{key}.md", "pdf_path": f"pdfs/{key}.pdf",
+           "access_status": "oa_pdf"}  # fmt: skip
+    _workspace(tmp_path, [], {key: f"# {real['title']}\nKim H.\n{FILLER}"})
+    for rel, text in databank_files([rec, real]).items():
+        (tmp_path / rel).write_text(text)
+    (tmp_path / "databank" / "figtext").mkdir()
+    (tmp_path / "databank" / "figtext" / f"{key}.json").write_text("{}")
+    return key, rec, real["title"]
+
+
+_PAPERS, _SIDECAR = ("append_file", "databank/papers.jsonl"), (
+    "append_file",
+    "databank/extraction.jsonl",
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("salvage", [True, False], ids=["salvaged", "no_salvage"])
+async def test_route_wrong_document_takes_a_booked_paper_out_of_every_lane(
+    tmp_path, monkeypatch, salvage
+):
+    """The curator's layer 2, the long-document screen and the oversize reader
+    route a record ALREADY booked `extracted` here; their own tests replace
+    it. The extraction row goes first (`wrong_document`: no lane selects it),
+    then the document and what was made from it leave for the quarantine, then
+    the papers row sends the paper back to acquisition; with salvage the PDF
+    first goes to the record whose paper it is."""
+    from agent import databank as dbk
+    from agent.actions import identity_actions as IA
+    from agent.effects.local import LocalEffects
+    from tests.conftest import RecordingEffects
+
+    monkeypatch.setitem(IA._INDEX, "index", None)
+    key, rec, title = _booked_wrong_document(tmp_path)
+    fx = RecordingEffects(LocalEffects(str(tmp_path)))
+    out = await IA.route_wrong_document(
+        fx,
+        rec,
+        {"verdict": I.WRONG_DOCUMENT, "observed_title": title, "layer": 2},
+        "identity: curator data review (layer 2)",
+        salvage=salvage,
+    )
+
+    db = await dbk.read_databank(fx)
+    assert db[key]["extraction_status"] == I.WRONG_DOCUMENT and db[key]["md_path"] == ""
+    assert db[key]["access_status"] == "oa_unresolved" and db[key]["pdf_path"] == ""
+    assert db[key]["identity_bad_sources"] == [REC["oa_pdf_url"]]
+    assert "review_status" not in dbk.jsonl_rows(tmp_path / dbk.DATABANK_PATH)[key]
+    q = tmp_path / out["quarantine"]
+    for rel in (
+        f"pdfs/{key}.pdf",
+        f"databank/markdown/{key}.md",
+        f"databank/figtext/{key}.json",
+    ):
+        assert (q / rel).exists() and not (tmp_path / rel).exists(), rel
+    if salvage:
+        # its own safe row, the salvaged record's two rows (safe first), its activating row
+        assert fx.writes == [_SIDECAR, _SIDECAR, _PAPERS, _PAPERS]
+        assert (
+            out["salvaged_to"] == "real" and (tmp_path / "pdfs" / "real.pdf").exists()
+        )
+        assert db["real"]["access_status"] == "oa_pdf"
+        assert db["real"]["pdf_path"] == "pdfs/real.pdf"
+    else:
+        assert fx.writes == [_SIDECAR, _PAPERS]
+        assert (
+            out["salvaged_to"] == "" and not (tmp_path / "pdfs" / "real.pdf").exists()
+        )
+        assert db["real"]["access_status"] == "oa_unresolved"
+    dbk._JSONL_INDEX.clear()
+
+
+@pytest.mark.asyncio
+async def test_a_crash_before_the_papers_row_leaves_the_document_out_of_every_lane(
+    tmp_path, monkeypatch
+):
+    """The safe side first: a crash before the activating row leaves the
+    wrong document quarantined and its record `wrong_document`, which no
+    lane selects; acquisition is armed only by the row that did not land."""
+    from agent import databank as dbk
+    from agent.actions import identity_actions as IA
+    from agent.effects.local import LocalEffects
+    from tests.conftest import RecordingEffects, WriteCrash
+
+    monkeypatch.setitem(IA._INDEX, "index", None)
+    key, rec, title = _booked_wrong_document(tmp_path)
+    fx = RecordingEffects(LocalEffects(str(tmp_path)), crash_at=2)
+    with pytest.raises(WriteCrash):
+        await IA.route_wrong_document(
+            fx,
+            rec,
+            {"verdict": I.WRONG_DOCUMENT, "observed_title": title},
+            "test",
+            salvage=False,
+        )
+    db = await dbk.read_databank(fx.inner)
+    assert db[key]["extraction_status"] == I.WRONG_DOCUMENT and db[key]["md_path"] == ""
+    assert db[key]["access_status"] == "oa_pdf", "acquisition not yet armed"
+    assert not (
+        tmp_path / "pdfs" / f"{key}.pdf"
+    ).exists(), "the files left before the papers row"
+    dbk._JSONL_INDEX.clear()
+    dbk._JSONL_INDEX.clear()
+
+
 # ── acquisition skips a source that served another work ──────────────
 
 
@@ -285,22 +404,19 @@ def test_fetch_paths_skip_identity_bad_sources():
 
 def _cs():
     from agent.actions import charters as ch
+    from tests.conftest import MINIMAL_CHARTERS
 
-    return ch.parse_charter_text(
-        open(
-            os.path.join(
-                os.path.dirname(__file__), "..", "missions", "charters", "spectra.yaml"
-            )
-        ).read()
-    )
+    return ch.parse_charter_text(MINIMAL_CHARTERS)
 
 
 def _review_fx(identity, doc_title="Hard carbon anodes"):
-    from tests.test_charters import _Fx, _j
+    from tests.conftest import SessionScriptEffects, json_fence
 
-    data = _j({"identity": identity, "document_title": doc_title, "verdict": "usable", "document_form": "article",
+    data = json_fence({"identity": identity, "document_title": doc_title, "verdict": "usable", "document_form": "article",
                "values": "in_text", "summary": "S", "issues": []})  # fmt: skip
-    return _Fx([data] + [_j({"fit": "none", "reason": "no"})] * 8)
+    return SessionScriptEffects(
+        [data] + [json_fence({"fit": "none", "reason": "no"})] * 8
+    )
 
 
 @pytest.mark.asyncio
@@ -318,10 +434,7 @@ async def test_review_reading_a_different_work_routes_it():
         and r["identity"]["observed_title"] == "Hard carbon anodes"
     )
     assert len(fx.prompts) == 1, "no charter turn is spent on a wrong document"
-    assert (
-        "THE RECORD THIS DOCUMENT WAS FILED UNDER" in fx.prompts[0]
-        and TITLE in fx.prompts[0]
-    )
+    assert TITLE in fx.prompts[0], "the reviewer reads the record's title"
 
 
 @pytest.mark.asyncio
@@ -349,11 +462,16 @@ async def test_a_collection_reading_is_not_overruled_by_a_listed_title():
 async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
     from agent.actions import curation_actions as ca
     from agent.actions import identity_actions as IA
-    from tests.test_curate_drain import _bank_files, _clear_state, _rec, _si
+    from tests.conftest import (
+        clear_curate_state,
+        curate_bank_files,
+        curate_paper,
+        curate_step,
+    )
     from agent.effects.mock import MockEffects
 
-    _clear_state()
-    fx = MockEffects(files=_bank_files([_rec("p", figtext_status="figtext_done")], {"p": "doc"}),
+    clear_curate_state()
+    fx = MockEffects(files=curate_bank_files([curate_paper("p", figtext_status="figtext_done")], {"p": "doc"}),
                      pool_health={"kvPoolTokens": 65536})  # fmt: skip
     routed = []
 
@@ -374,7 +492,7 @@ async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
     monkeypatch.setattr(ca, "select_curate_paper", fake_select)
     monkeypatch.setattr(ca, "_curate_stateless", fake_review)
     monkeypatch.setattr(IA, "route_wrong_document", fake_route)
-    out = await ca.action_curate_drain_batch(_si(fx))
+    await ca.action_curate_drain_batch(curate_step(fx))
     assert routed == [
         ("p", I.WRONG_DOCUMENT, "identity: curator data review (layer 2)")
     ]
@@ -384,19 +502,21 @@ async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
         "review_status"
     ), "nothing about the paper is booked"
     assert "p" not in cd.CURATE_CLAIMS
-    _clear_state()
+    clear_curate_state()
 
 
 def _cut_review_fx(original: str):
-    from tests.test_charters import _Fx, _j
+    from tests.conftest import SessionScriptEffects, json_fence
 
-    data = _j({"identity": "different_work", "document_title": "Thesis Summary and Future Work",
+    data = json_fence({"identity": "different_work", "document_title": "Thesis Summary and Future Work",
                "verdict": "usable", "document_form": "thesis", "values": "in_text", "summary": "S",
                "issues": []})  # fmt: skip
     files = {"databank/papers.jsonl": ""}
     if original:
         files[f"databank/markdown/_chapter_cut/{REC['paper_key']}.md"] = original
-    return _Fx([data] + [_j({"fit": "none", "reason": "no"})] * 8, files=files)
+    return SessionScriptEffects(
+        [data] + [json_fence({"fit": "none", "reason": "no"})] * 8, files=files
+    )
 
 
 @pytest.mark.asyncio

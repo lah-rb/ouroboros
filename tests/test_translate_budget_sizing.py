@@ -56,18 +56,26 @@ async def test_a_routed_lane_counts_on_its_own_server():
 
 
 @pytest.mark.asyncio
-async def test_a_parent_without_the_domain_keyword_is_called_as_before():
-    class _Old:
+async def test_local_effects_count_on_the_lanes_server(tmp_path, monkeypatch):
+    """The parent effects ask the routed server's client for a routed lane's
+    counts, and the default server's for the rest. (The test this replaces
+    read a private attribute of the client and passed with the domain dropped
+    from LocalEffects.token_count, 2026-12-13 audit.)"""
+    asked: list[str] = []
+
+    class _Client:  # the inference client LocalEffects builds per server
+        def __init__(self, endpoint, model_default_temperature=None, model=None):
+            self.endpoint = endpoint
+
         async def token_count(self, texts, model=""):
-            return [3 for _ in texts]
+            asked.append(self.endpoint)
+            return [len(t) for t in texts]
 
-    lane = ChildEffects(_Old(), "translate_r1", inference_domain="curate_remote")
-    assert await lane.token_count(["a"]) == [3]
-
-
-def test_local_effects_route_token_count_by_domain(tmp_path):
+    monkeypatch.setattr("agent.effects.local.InferenceEffect", _Client)
     fx = LocalEffects(str(tmp_path), llmvp_domains={"curate_remote": ROUTE})
-    assert fx._get_inference("curate_remote")._endpoint == ROUTE["endpoint"]
+    assert await fx.token_count(["ab"], domain="curate_remote") == [2]
+    assert await fx.token_count(["abc"]) == [3]
+    assert asked[0] == ROUTE["endpoint"] and asked[1] != ROUTE["endpoint"]
 
 
 @pytest.mark.asyncio

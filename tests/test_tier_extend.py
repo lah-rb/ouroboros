@@ -28,6 +28,7 @@ so a `cycles < 30` guard would have caught it by luck alone.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -407,3 +408,184 @@ class TestAgentSnapshot:
         run._snapshot_agent(work, "m")
         assert not (base / "m_agent" / ".agent").exists()
         assert tr.snapshot_mission_id(base, "m") == "B"
+
+
+class _AtTheServer(Exception):
+    """A worker under test reached the server; it stops there."""
+
+
+class TestTheWorkerGetsTheArmBack:
+    """`tier resume` and `tier extend` hand the arm to a DETACHED worker as
+    flags (--resume-consumed-s, --_extend) that the worker's branch of
+    `tier run` turns back into a resume. If that round trip loses them (a
+    renamed flag or attribute), the worker starts the arm FRESH, and a fresh
+    arm begins with `rm -rf` of its workspace: the paused arm's hours of work
+    are gone and nothing says so. agent/tier/cli.py was 24 % covered when the
+    2026-12-13 audit found no test that would see it.
+
+    Each case drives ouroboros.main, the commands' own entry point: the
+    command spawns nothing (its worker's argv is captured), then the worker
+    runs here on that argv, through the real TierRun, until the arm reaches
+    the server, where it stops. The work roots are under tmp (tests/conftest.py)
+    and the server's stop and boot raise if reached."""
+
+    @pytest.fixture
+    def cli(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+
+        import ouroboros
+        from agent.tier import cli as tier_cli
+
+        monkeypatch.setattr(tier_cli, "RUNS", tmp_path / "runs")
+        monkeypatch.setattr(tr, "ROOT", tmp_path)
+        configs = tmp_path / "llmvp" / "configs"
+        configs.mkdir(parents=True)
+        (tmp_path / "llmvp" / "active_config.txt").write_text("production\n")
+        spawned: list[list[str]] = []
+        seen: list[tuple[str, dict | None]] = []
+        real_run_arm = TierRun._run_arm
+
+        def spawn(cmd, base, mode):
+            spawned.append(cmd)
+            return SimpleNamespace(pid=0)
+
+        def run_arm(self, idx, config, resume=None):
+            seen.append((config, resume))
+            return real_run_arm(self, idx, config, resume=resume)
+
+        def server(self, *a, **k):
+            raise _AtTheServer()
+
+        monkeypatch.setattr(tier_cli, "_spawn_worker", spawn)
+        monkeypatch.setattr(TierRun, "_run_arm", run_arm)
+        monkeypatch.setattr(TierRun, "_stop_server", server)
+        monkeypatch.setattr(TierRun, "_boot_server", server)
+
+        def main(*argv):
+            monkeypatch.setattr(sys, "argv", ["ouroboros.py", *argv])
+            ouroboros.main()
+
+        def worker():
+            """Run the one captured worker as its detached process would."""
+            assert len(spawned) == 1, spawned
+            cmd = spawned.pop()
+            assert cmd[:2] == [sys.executable, "ouroboros.py"]
+            with pytest.raises(_AtTheServer):
+                main(*cmd[2:])
+            return cmd
+
+        return SimpleNamespace(
+            main=main, worker=worker, spawned=spawned, seen=seen, configs=configs
+        )
+
+    @staticmethod
+    def _workspace(label, mission_id):
+        """A parked arm's workspace, where the runner looks for it, with
+        the work its hours produced."""
+        work = tr.tier_work_dir(label, for_create=True)
+        _mission(work, mission_id=mission_id, status="paused", cycles_consumed=12)
+        (work / "game.py").write_text("hours of work\n")
+        return work
+
+    def test_tier_resume_resumes_the_paused_arm_in_its_workspace(self, cli, tmp_path):
+        base = tmp_path / "runs" / "tier_20261201-010101"
+        _state(
+            base,
+            pid=999_999_999,
+            finished=False,
+            paused=True,
+            arms=["a", "b"],
+            paused_arm={"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 600.0},
+            remaining_arms=["a", "b"],
+        )
+        work = self._workspace("a", "M1")
+
+        cli.main("tier", "resume")
+        cli.worker()
+
+        assert cli.seen == [
+            ("a", {"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 600.0})
+        ]
+        assert (work / "game.py").read_text() == "hours of work\n"
+
+    def test_tier_extend_resumes_the_short_arm_in_its_workspace(self, cli, tmp_path):
+        base = tmp_path / "runs" / "tier_20261201-010101"
+        _state(
+            base,
+            pid=999_999_999,
+            finished=True,
+            arms=["m"],
+            results=[{"config": "m", "status": "completed", "minutes": 95}],
+        )
+        (base / "m_agent").mkdir()
+        (base / "m_agent" / "mission.json").write_text(json.dumps({"mission_id": "M1"}))
+        (cli.configs / "m.yaml").write_text("tier:\n  league: contemplator\n")
+        work = self._workspace("m", "M1")
+
+        cli.main("tier", "extend", "--run", str(base))
+        cmd = cli.worker()
+
+        assert "--_extend" in cmd
+        assert cli.seen == [
+            (
+                "m",
+                {
+                    "config": "m",
+                    "consumed_s": 0.0,
+                    "prior_elapsed_s": 95 * 60.0,
+                    "mission_id": "M1",
+                },
+            )
+        ]
+        assert (work / "game.py").read_text() == "hours of work\n"
+
+    def test_tier_run_starts_both_leagues_fresh(self, cli, tmp_path):
+        """A league:both model runs as two labelled arms; a fresh arm starts
+        from an empty workspace (here, one a previous batch left)."""
+        (cli.configs / "h.yaml").write_text("tier:\n  league: both\n")
+        stale = self._workspace("h[c]", "OLD")
+
+        cli.main("tier", "run", "--models", "h")
+        cmd = cli.worker()
+
+        assert cmd[cmd.index("--models") + 1] == "h[c],h[g]"
+        assert cli.seen == [("h[c]", None)]
+        assert stale.is_dir() and not any(stale.iterdir())
+
+    def test_extend_never_guesses_between_two_arms(self, cli, tmp_path, capsys):
+        base = tmp_path / "runs" / "tier_20261201-010101"
+        _state(base, pid=999_999_999, finished=True, arms=["m", "n"], results=[])
+        for label in ("m", "n"):
+            (base / f"{label}_agent").mkdir()
+            (base / f"{label}_agent" / "mission.json").write_text(
+                json.dumps({"mission_id": label})
+            )
+            (cli.configs / f"{label}.yaml").write_text(
+                "tier:\n  league: contemplator\n"
+            )
+            self._workspace(label, label)
+
+        with pytest.raises(SystemExit) as exit_:
+            cli.main("tier", "extend", "--run", str(base))
+
+        assert exit_.value.code == 2 and cli.spawned == []
+        assert "name one with --arm" in capsys.readouterr().out
+
+    def test_extend_refuses_to_replace_a_judged_artifact(self, cli, tmp_path):
+        base = tmp_path / "runs" / "tier_20261201-010101"
+        _state(base, pid=999_999_999, finished=True, arms=["m"], results=[])
+        _manifest(base, [(f"{base}/staged/arm03", "m", "staged")])
+        (base / "m_agent").mkdir()
+        (base / "m_agent" / "mission.json").write_text(json.dumps({"mission_id": "M1"}))
+        (cli.configs / "m.yaml").write_text("tier:\n  league: contemplator\n")
+        self._workspace("m", "M1")
+        ladder = tmp_path / "dev" / "blind_panel" / "LADDER.md"
+        ladder.parent.mkdir(parents=True)
+        ladder.write_text(f"| 1 | {base.name}/staged/arm03 | m |\n")
+
+        with pytest.raises(SystemExit) as exit_:
+            cli.main("tier", "extend", "--run", str(base))
+        assert exit_.value.code == 1 and cli.spawned == []
+
+        cli.main("tier", "extend", "--run", str(base), "--replace-judged")
+        assert len(cli.spawned) == 1

@@ -122,11 +122,10 @@ def test_a_looping_redraw_is_not_accepted(monkeypatch):
 
 
 def test_the_tool_decodes_greedy_by_default():
-    import inspect
-
-    assert (
-        inspect.signature(_MOD.extract_paper).parameters["temperature"].default == 0.0
-    )
+    """main() hands every page `--vl-temperature`, and no caller in agent/ or
+    tools/ passes it: the command line's default decides greedy decoding."""
+    args = _MOD._parser().parse_args(["--pdfs", "a.pdf", "--databank-dir", "db"])
+    assert args.vl_temperature == 0.0
 
 
 def test_documents_in_that_script_are_not_judged():

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tools.figure_digitizer import graphmeta as G
 
 
@@ -22,46 +24,37 @@ def _corpus(tmp_path, key: str, figs: list[dict]) -> str:
     return str(tmp_path)
 
 
-def test_a_libs_spectrum_plot_is_a_candidate(tmp_path):
+@pytest.mark.parametrize(
+    "caption, figtext, expected",
+    [
+        ("Fig. 2 LIBS spectrum of the sample",
+         "A line plot. The x-axis shows wavelength in nm from 380 to 450 with tick marks every 10 nm. "
+         "The y-axis shows intensity in arbitrary units. Several sharp peaks.",
+         (True, "libs", None)),
+        ("Fig. 1 SEM image of the grain surface",
+         "An SEM image of a mineral grain at 500x. A scale bar reads 20 nm. No axes are present.",
+         (False, None, "not_a_plot")),
+        ("Raman spectrum",
+         "Intensity plotted against Raman shift (cm-1); the x-axis is labelled with tick marks from 200 to 1200.",
+         (True, "raman", None)),
+        ("XRD pattern",
+         "Counts plotted against 2 theta, with the x-axis carrying tick marks and several sharp peaks.",
+         (True, "xrd", None)),
+        # a bar chart of concentrations is a plot, but nothing here can
+        # calibrate it into a spectrum
+        ("Fig. 5 Sample composition",
+         "A bar chart. The y-axis shows intensity in counts and the x-axis lists sample names with tick marks.",
+         (False, None, "no_spectral_unit")),
+    ],
+    ids=["libs_spectrum", "micrograph", "raman", "xrd", "no_spectral_unit"],
+)  # fmt: skip
+def test_the_prefilter_reads_what_the_figure_is(tmp_path, caption, figtext, expected):
     root = _corpus(
-        tmp_path,
-        "p",
-        [
-            {
-                "fig": "fig_01.png",
-                "caption": "Fig. 2 LIBS spectrum of the sample",
-                "figtext": (
-                    "A line plot. The x-axis shows wavelength in nm from 380 "
-                    "to 450 with tick marks every 10 nm. The y-axis shows "
-                    "intensity in arbitrary units. Several sharp peaks."
-                ),
-            }
-        ],
+        tmp_path, "p", [{"fig": "f.png", "caption": caption, "figtext": figtext}]
     )
     (h,) = G.hints(root, "p")
-    assert h.is_candidate
-    assert h.technique == "libs"
-    assert h.reject_reason is None
-
-
-def test_a_micrograph_is_not_a_candidate(tmp_path):
-    root = _corpus(
-        tmp_path,
-        "p",
-        [
-            {
-                "fig": "fig_00.png",
-                "caption": "Fig. 1 SEM image of the grain surface",
-                "figtext": (
-                    "An SEM image of a mineral grain at 500x. A scale bar "
-                    "reads 20 nm. No axes are present."
-                ),
-            }
-        ],
-    )
-    (h,) = G.hints(root, "p")
-    assert not h.is_candidate
-    assert h.reject_reason == "not_a_plot"
+    got = (h.is_candidate, h.technique if h.is_candidate else None, h.reject_reason)
+    assert got == expected
 
 
 def test_a_spectrum_is_not_killed_by_a_micrograph_mentioned_in_passing(tmp_path):
@@ -89,49 +82,6 @@ def test_a_spectrum_is_not_killed_by_a_micrograph_mentioned_in_passing(tmp_path)
     (h,) = G.hints(root, "p")
     assert h.is_candidate, "a passing mention must not veto a real spectrum plot"
     assert h.technique == "libs"
-
-
-def test_techniques_are_told_apart(tmp_path):
-    root = _corpus(
-        tmp_path,
-        "p",
-        [
-            {
-                "fig": "a.png",
-                "caption": "Raman spectrum",
-                "figtext": "Intensity plotted against Raman shift (cm-1); the "
-                "x-axis is labelled with tick marks from 200 to 1200.",
-            },
-            {
-                "fig": "b.png",
-                "caption": "XRD pattern",
-                "figtext": "Counts plotted against 2 theta, with the x-axis "
-                "carrying tick marks and several sharp peaks.",
-            },
-        ],
-    )
-    got = {h.fig: h.technique for h in G.hints(root, "p")}
-    assert got == {"a.png": "raman", "b.png": "xrd"}
-
-
-def test_a_plot_without_a_spectral_unit_is_refused(tmp_path):
-    """A bar chart of concentrations is a plot, but nothing here can
-    calibrate it into a spectrum."""
-    root = _corpus(
-        tmp_path,
-        "p",
-        [
-            {
-                "fig": "c.png",
-                "caption": "Fig. 5 Sample composition",
-                "figtext": "A bar chart. The y-axis shows intensity in counts "
-                "and the x-axis lists sample names with tick marks.",
-            }
-        ],
-    )
-    (h,) = G.hints(root, "p")
-    assert not h.is_candidate
-    assert h.reject_reason == "no_spectral_unit"
 
 
 def test_a_paper_with_no_figtext_yields_nothing(tmp_path):

@@ -53,27 +53,22 @@ _DECOMP = (
 
 
 @pytest.mark.asyncio
-async def test_repair_goals_are_fixes_not_absent_capabilities():
+@pytest.mark.parametrize(
+    "profile, absent",
+    [
+        ("repair", False),  # a fix: diagnose first, not explore-build
+        ("plain", True),  # the greenfield build path, unchanged
+    ],
+)
+async def test_a_decomposed_capability_is_absent_only_outside_a_repair(profile, absent):
     from agent.actions.mission_actions import action_derive_directive_goals
 
-    m = _mission("repair")
+    m = _mission(profile)
     fx = MockEffects(mission=m)
     await action_derive_directive_goals(_si(m, fx, inference_response=_DECOMP))
     fns = [g for g in m.goals if g.type == "functional"]
     assert len(fns) == 1
-    assert fns[0].capability_absent is False  # diagnose-first, not explore-build
-
-
-@pytest.mark.asyncio
-async def test_nonrepair_goals_stay_capability_absent():
-    from agent.actions.mission_actions import action_derive_directive_goals
-
-    m = _mission("plain")
-    fx = MockEffects(mission=m)
-    await action_derive_directive_goals(_si(m, fx, inference_response=_DECOMP))
-    fns = [g for g in m.goals if g.type == "functional"]
-    assert len(fns) == 1
-    assert fns[0].capability_absent is True  # greenfield build path unchanged
+    assert fns[0].capability_absent is absent
 
 
 def test_replan_selects_repair_prompt_by_profile():
@@ -152,6 +147,16 @@ async def test_guarded_write_blocks_new_test_on_repair_allows_source():
         fx, "pkg/mod.py", "def f():\n    return 2\n", repair_mode=True
     )
     assert ok2 is True and err2 is None
+    # editing an EXISTING test file → allowed (only authoring one is refused)
+    fx._files["pkg/tests/test_mod.py"] = "def test_f():\n    assert f() == 1\n"
+    ok3, err3 = await guarded_write_file(
+        fx,
+        "pkg/tests/test_mod.py",
+        "def test_f():\n    assert f() == 2\n",
+        repair_mode=True,
+    )
+    assert ok3 is True and err3 is None
+    assert "== 2" in fx._files["pkg/tests/test_mod.py"]
 
 
 @pytest.mark.asyncio

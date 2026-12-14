@@ -641,13 +641,15 @@ class ArmWatch:
     # degeneration count at the last one.
     tracks: dict = field(default_factory=dict)
     degen_at_last: Optional[int] = None
+    # The clock the leg runs on (time.time); TierRun passes its own.
+    clock: Any = field(default=time, repr=False, compare=False)
 
     @property
     def wall_s(self) -> float:
         return parse_duration(self.wall)
 
     def leg_s(self) -> float:
-        return time.time() - self.started
+        return self.clock.time() - self.started
 
     def arm_min(self, leg_s: Optional[float] = None) -> int:
         leg = self.leg_s() if leg_s is None else leg_s
@@ -681,6 +683,10 @@ class TierRun:
     # The first arm is then RESUMED (mission resume, remaining wall) rather than
     # created, and its working directory must survive.
     resume_from: Optional[dict] = None
+    # The runner's clock: ``.time()`` and ``.sleep(s)``, the time module in
+    # production. A test gives the run a fake one, so nothing else in the
+    # process sees a fake clock.
+    clock: Any = field(default=time, repr=False, compare=False)
 
     @property
     def cyc_cap(self) -> int:
@@ -882,11 +888,11 @@ class TierRun:
                 os.kill(p, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-        deadline = time.time() + TERM_WAIT_S
-        while time.time() < deadline:
+        deadline = self.clock.time() + TERM_WAIT_S
+        while self.clock.time() < deadline:
             if not self._server_pids():
                 return True
-            time.sleep(1)
+            self.clock.sleep(1)
         # See the module docstring: an abandoned generation blocks uvicorn's
         # graceful shutdown indefinitely. Escalation is the ratified answer.
         self.log(
@@ -898,7 +904,7 @@ class TierRun:
                 os.kill(p, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        time.sleep(3)
+        self.clock.sleep(3)
         return not self._server_pids()
 
     def _boot_server(self, config: str, slog: Path) -> str:
@@ -915,13 +921,13 @@ class TierRun:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-        deadline = time.time() + BOOT_TIMEOUT_S
-        while time.time() < deadline:
+        deadline = self.clock.time() + BOOT_TIMEOUT_S
+        while self.clock.time() < deadline:
             if self._healthy():
                 return ""
             if server.poll() is not None:
                 return f"server exited during boot (exit {server.returncode})"
-            time.sleep(10)
+            self.clock.sleep(10)
         return f"no healthy server within {BOOT_TIMEOUT_S}s"
 
     # ── artifact accounting ───────────────────────────────────────
@@ -1066,7 +1072,7 @@ class TierRun:
         NOT proc.terminate() first. `mission pause` pushes an event and
         agent/loop.py drains at the next cycle boundary, so no generation is
         abandoned and the mission is left paused (resumable, extendable)."""
-        mins = int((time.time() - started) / 60)
+        mins = int((self.clock.time() - started) / 60)
         self.log(
             f"  {why} at {mins}min — pushing mission pause, waiting up to "
             f"{grace_s // 60}min for a clean park"
@@ -1085,9 +1091,9 @@ class TierRun:
             text=True,
             timeout=120,
         )
-        deadline = time.time() + grace_s
-        while proc.poll() is None and time.time() < deadline:
-            time.sleep(5)
+        deadline = self.clock.time() + grace_s
+        while proc.poll() is None and self.clock.time() < deadline:
+            self.clock.sleep(5)
         if proc.poll() is None:
             self.log(f"  no clean park within {grace_s // 60}min — terminating")
             self._terminate(proc, term_wait_s)
@@ -1113,7 +1119,7 @@ class TierRun:
             first = self._read_peek(0)
         except Exception as exc:  # noqa: BLE001 — reported, not raised
             peek_error = f"{type(exc).__name__}: {exc}"[:200]
-        time.sleep(PEEK_GAP_S)
+        self.clock.sleep(PEEK_GAP_S)
         try:
             second = self._read_peek(REPEAT_WINDOW_CHARS)
         except Exception as exc:  # noqa: BLE001
@@ -1144,7 +1150,7 @@ class TierRun:
             tail = "\n".join(rlog.read_text(errors="ignore").splitlines()[-5:])
         leg = watch.leg_s()
         nxt = next_inspection_s(leg, watch.wall_s)
-        now = time.time()
+        now = self.clock.time()
         insp = Inspection(
             n=n,
             at=now,
@@ -1271,7 +1277,7 @@ class TierRun:
                     self._terminate(proc)
                     break
                 self.log("  stop requested — the chain ends when this arm ends")
-            time.sleep(POLL_S)
+            self.clock.sleep(POLL_S)
         return control, None
 
     def _run_arm(
@@ -1398,8 +1404,9 @@ class TierRun:
             config=config,
             league=league,
             wall=wall,
-            started=time.time() - consumed,
+            started=self.clock.time() - consumed,
             prior_elapsed_s=prior_elapsed,
+            clock=self.clock,
         )
         if resume is not None:
             # The arm's earlier legs: their inspections and answers stay in
@@ -1639,7 +1646,7 @@ class TierRun:
             degenerations=degen,
             arm_wall=watch.wall,
             next_inspection_min=watch.arm_min(due_s),
-            next_inspection_at=inspection.stamp(time.time() + due_s - leg),
+            next_inspection_at=inspection.stamp(self.clock.time() + due_s - leg),
             inspection=latest,
             inspections=watch.inspections,
             judgements=watch.judgements,
@@ -1687,10 +1694,10 @@ class TierRun:
             f"    mission={self.mission} rubric={_rubric_version()} "
             f"top_phase={self.top_phase} base={self.base}"
         )
-        t0 = time.time()
+        t0 = self.clock.time()
 
         for idx, config in enumerate(self.arms, 1):
-            if (time.time() - t0) / 3600 >= self.budget_h:
+            if (self.clock.time() - t0) / 3600 >= self.budget_h:
                 self.log(
                     f"=== BUDGET REACHED — not starting {config}. "
                     f"Remaining: {', '.join(self.arms[idx-1:])}"

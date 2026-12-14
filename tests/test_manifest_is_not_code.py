@@ -499,6 +499,86 @@ async def test_the_repair_that_only_adds_is_still_caught():
     assert (await _dep_parse([])).result["deps_ok"] is True
 
 
+# The floor from its first end: the gatherer (quality_gate's gather_dep_info)
+# reads the manifest from the project and publishes its defects; the parse step
+# above only consumes them. An LLM answer of "covered" rides along to show it
+# cannot overrule the gatherer's verdict.
+_GATHERED = {
+    "broken at the root": ("pyproject.toml", _BROKEN, False),
+    "broken in a subdirectory": ("app/pyproject.toml", _BROKEN, False),
+    "coherent": ("pyproject.toml", _PEP621, True),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_GATHERED))
+async def test_the_gatherer_reads_the_manifest_the_gate_vetoes_on(case):
+    from agent.actions.pipeline_actions import action_check_dependency_coverage
+    from agent.effects.mock import MockEffects
+
+    path, manifest, deps_ok = _GATHERED[case]
+    fx = MockEffects(files={path: manifest, "game.py": "import yaml\n"})
+    gathered = await action_check_dependency_coverage(
+        StepInput(
+            context={"project_manifest": {path: "", "game.py": ""}},
+            params={},
+            meta=FlowMeta(flow_name="quality_gate", step_id="gather_dep_info"),
+            effects=fx,
+        )
+    )
+    assert gathered.result["dep_check_skipped"] is False
+    out = await _dep_parse(gathered.context_updates["dep_manifest_defects"])
+    assert out.result["deps_ok"] is deps_ok
+
+
+# The neighbour on the authoring side (project_ops check_declared_deps): an
+# import the manifest does not mention is declared, not merely noted, because
+# the install step derives its command from the manifest (2026-08-14: an arm
+# imported `yaml` with no dependencies block, the note said so, nothing read
+# it, and the model moved the import between files for nine cycles).
+_NO_DEPENDENCIES = '[project]\nname = "text-adventure"\n'
+_DECLARED = {
+    "an undeclared import is declared": (
+        _NO_DEPENDENCIES,
+        ["yaml"],
+        '[project]\ndependencies = [\n    "PyYAML",\n]\nname = "text-adventure"\n',
+    ),
+    "a declared import is left alone": (_PEP621, [], _PEP621),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_DECLARED))
+async def test_the_dependency_claim_is_checked_against_the_imports(case):
+    from agent.actions.pipeline_actions import action_check_declared_dependencies
+    from agent.effects.mock import MockEffects
+
+    manifest, undeclared, written = _DECLARED[case]
+    fx = MockEffects(
+        files={
+            "pyproject.toml": manifest,
+            "game.py": "import os\nimport yaml\n\nimport rooms\n",
+            "rooms.py": "ROOMS = {}\n",
+        }
+    )
+    out = await action_check_declared_dependencies(
+        StepInput(
+            context={
+                "project_manifest": {
+                    "pyproject.toml": "",
+                    "game.py": "",
+                    "rooms.py": "",
+                }
+            },
+            params={},
+            meta=FlowMeta(flow_name="project_ops", step_id="check_declared_deps"),
+            effects=fx,
+        )
+    )
+    assert out.context_updates["undeclared_dependencies"] == undeclared
+    assert (await fx.read_file("pyproject.toml")).content == written
+
+
 # ── every defect, not merely the first ────────────────────────────────
 #
 # The artifact carried two at once — a non-PEP-508 extras entry AND a
@@ -554,5 +634,23 @@ async def test_the_gate_reason_names_every_defect():
     assert "(2 defect(s))" in reason
     assert "(1)" in reason and "(2)" in reason
     assert "tool.poetry" in reason, "the second defect must survive into the brief"
-    # and it must survive the goal-description truncation that carries it
-    assert len(f"Quality gate failed: {reason}"[:900]) > len(ds[0])
+
+    # and into the goal the harvester files from it, whose description IS the
+    # diagnosis brief (200, then 900 characters once cut the second defect).
+    from agent.actions.mission_actions import action_harvest_quality_findings
+    from agent.effects.mock import MockEffects
+    from agent.persistence.models import MissionConfig, MissionState
+
+    m = MissionState(
+        objective="t", status="active", config=MissionConfig(working_directory="/x")
+    )
+    await action_harvest_quality_findings(
+        StepInput(
+            context={"mission": m, "gate_failure_reason": reason},
+            params={},
+            meta=FlowMeta(flow_name="mission_control", step_id="harvest"),
+            effects=MockEffects(mission=m),
+        )
+    )
+    (goal,) = [g for g in m.goals if g.origin == "quality_gate"]
+    assert all(d in goal.description for d in ds), goal.description

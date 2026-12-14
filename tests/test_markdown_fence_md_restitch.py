@@ -102,18 +102,21 @@ class TestEdges:
 
     def test_four_backtick_wrap_untouched(self):
         """A model that already uses the four-backtick convention nests
-        legally; parity is even and the re-stitch must not fire."""
+        legally; parity is even, the re-stitch must not fire, and the text
+        after the interior block stays (arm 2's README shape)."""
         reply = (
             "````markdown\n"
             "# === FILE: README.md ===\n"
             "# Title\n\n"
             "```bash\n"
             "python main.py\n"
-            "```\n"
+            "```\n\n"
+            "## Commands\n\n"
+            "- look\n"
             "````\n"
         )
         readme = _readme(parse_file_blocks(reply))
-        assert "python main.py" in readme
+        assert "python main.py" in readme and "## Commands" in readme
         assert _parity_even(readme)
 
     def test_non_md_odd_parity_left_alone(self):

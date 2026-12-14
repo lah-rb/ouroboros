@@ -17,7 +17,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
+
+from tests.conftest import compiled_flows
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = ROOT / "prompts"
@@ -63,19 +64,23 @@ def test_free_text_prompts_declare_their_contract(tid):
     assert "output_contract: free_text" in _text(tid)
 
 
-@pytest.mark.parametrize("tid", PARSED + FREE_TEXT)
-def test_the_key_does_not_disturb_the_template(tid):
-    """It is read by the linter only — no loader or renderer touches it."""
-    doc = yaml.safe_load(_text(tid))
-    assert doc.get("id") == tid
-    assert doc.get("sections"), f"{tid} lost its sections"
+def _template_prompts() -> list[str]:
+    """Every prompt a compiled prompt_template step names."""
+    named = {
+        body["prompt_template"]["template"]
+        for flow in compiled_flows().values()
+        for body in (flow.get("steps") or {}).values()
+        if body.get("prompt_template")
+    }
+    return sorted(named)
 
 
-@pytest.mark.parametrize("tid", PARSED + FREE_TEXT)
-def test_every_touched_prompt_still_renders(tid):
-    """Cache-split must still reconstruct the render exactly — these edits
-    landed inside cache: true heads, where a mismatch would silently repin
-    a stale KV prefix."""
+@pytest.mark.parametrize("tid", _template_prompts())
+def test_every_template_prompt_renders_and_splits_exactly(tid):
+    """The `output_contract` key (and any other edit) must leave the template
+    rendering, and its cache split must reconstruct the render exactly: these
+    prompts carry cache: true heads, where a mismatch would silently repin a
+    stale KV prefix."""
     from agent.loader import PromptRenderer
 
     renderer = PromptRenderer(PROMPTS)

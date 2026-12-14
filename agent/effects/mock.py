@@ -322,12 +322,7 @@ class MockEffects:
         working_dir: str | None = None,
         timeout: int = 30,
     ) -> CommandResult:
-        """Return canned command result or a default failure.
-
-        Emits :class:`CommandRun` when inside a step context, for test
-        parity with LocalEffects. See that class's run_command for the
-        rationale on step-context-gated emission.
-        """
+        """Return canned command result or a default failure."""
         cmd_str = " ".join(command)
 
         # Look up by full command string or first arg
@@ -346,21 +341,6 @@ class MockEffects:
             {"command": command, "working_dir": working_dir, "timeout": timeout},
             result,
         )
-
-        from agent.trace import CommandRun, _truncate_preview, step_fields
-
-        fields = step_fields()
-        if fields is not None:
-            await self.emit_trace(
-                CommandRun(
-                    **fields,
-                    command=cmd_str,
-                    return_code=result.return_code,
-                    timed_out=getattr(result, "timed_out", False),
-                    stdout_preview=_truncate_preview(result.stdout or ""),
-                    stderr_preview=_truncate_preview(result.stderr or ""),
-                )
-            )
         return result
 
     # ── Inference ─────────────────────────────────────────────────
@@ -455,13 +435,18 @@ class MockEffects:
         )
         return health
 
-    async def token_count(self, texts: list[str], model: str = "") -> list[int]:
+    async def token_count(
+        self, texts: list[str], model: str = "", domain: str = ""
+    ) -> list[int]:
         """Canned exact token counts, or [] meaning "the server would not
         say" — which is the branch callers must degrade through, so it is
         the DEFAULT here rather than a fabricated number."""
         counts = getattr(self, "_token_counts", None)
         result = list(counts) if counts else []
-        self._record("token_count", {"n": len(texts), "model": model}, result)
+        args = {"n": len(texts), "model": model}
+        if domain:
+            args["domain"] = domain
+        self._record("token_count", args, result)
         return result
 
     # ── Memoryful inference sessions ──────────────────────────────
@@ -490,9 +475,6 @@ class MockEffects:
         ``from_snapshot`` seeds the new session's turn list from the
         snapshot's (deterministic fork parity) and raises KeyError on
         unknown keys like the server does.
-
-        Emits :class:`SessionStart` when inside a step context for test
-        parity with LocalEffects.
         """
         self._last_session_domain = domain
         # Ensure instance-level state
@@ -517,19 +499,6 @@ class MockEffects:
             {"config": config, "from_snapshot": from_snapshot},
             session_id,
         )
-
-        from agent.trace import SessionStart, step_fields
-
-        fields = step_fields()
-        if fields is not None:
-            await self.emit_trace(
-                SessionStart(
-                    **fields,
-                    session_id=session_id,
-                    config=dict(config) if config else {},
-                    from_snapshot=from_snapshot or "",
-                )
-            )
         return session_id
 
     async def session_inference(
@@ -596,11 +565,7 @@ class MockEffects:
         return result
 
     async def end_inference_session(self, session_id: str) -> bool:
-        """End a mock session.
-
-        Emits :class:`SessionEnd` when inside a step context for test
-        parity with LocalEffects.
-        """
+        """End a mock session."""
         if not hasattr(self, "_mock_active_sessions"):
             self._mock_active_sessions = set()
 
@@ -608,18 +573,6 @@ class MockEffects:
         if found:
             self._mock_active_sessions.discard(session_id)
         self._record("end_inference_session", {"session_id": session_id}, found)
-
-        from agent.trace import SessionEnd, step_fields
-
-        fields = step_fields()
-        if fields is not None:
-            await self.emit_trace(
-                SessionEnd(
-                    **fields,
-                    session_id=session_id,
-                    success=found,
-                )
-            )
         return found
 
     async def end_open_inference_sessions(self) -> int:
@@ -649,20 +602,6 @@ class MockEffects:
             "turn_count": len(turns),
         }
         self._record("session_snapshot", {"session_id": session_id, "key": key}, info)
-
-        from agent.trace import SessionSnapshot, step_fields
-
-        fields = step_fields()
-        if fields is not None:
-            await self.emit_trace(
-                SessionSnapshot(
-                    **fields,
-                    session_id=session_id,
-                    key=key,
-                    tokens=info["tokens"],
-                    resident=True,
-                )
-            )
         return info
 
     async def purge_inference_snapshot(self, key: str, domain: str = "") -> bool:
@@ -682,15 +621,21 @@ class MockEffects:
         only JSONL under agent_dir — giving the mock a real disposable
         directory keeps flow tests able to assert relocation without
         faking the file layer. Mission load/save stay in-memory below.
+
+        The directory goes with the manager (when it is collected, or at
+        interpreter exit): a test run leaves none behind.
         """
         if not hasattr(self, "_mock_persistence"):
+            import shutil
             import tempfile
+            import weakref
 
             from agent.persistence.manager import PersistenceManager
 
-            self._mock_persistence = PersistenceManager(
-                tempfile.mkdtemp(prefix="mock-agent-")
-            )
+            workdir = tempfile.mkdtemp(prefix="mock-agent-")
+            manager = PersistenceManager(workdir)
+            weakref.finalize(manager, shutil.rmtree, workdir, ignore_errors=True)
+            self._mock_persistence = manager
         return self._mock_persistence
 
     async def load_mission(self) -> Any:
@@ -766,26 +711,6 @@ class MockEffects:
             }
         )
         self._record("push_note", {"category": category, "tags": tags}, True)
-
-        from agent.trace import (
-            NotePushed,
-            _NOTE_PREVIEW_CHARS,
-            _truncate_preview,
-            step_fields,
-        )
-
-        fields = step_fields()
-        if fields is not None:
-            await self.emit_trace(
-                NotePushed(
-                    **fields,
-                    category=category,
-                    tags=list(tags or []),
-                    source_flow=source_flow,
-                    content_preview=_truncate_preview(content, _NOTE_PREVIEW_CHARS),
-                    success=True,
-                )
-            )
         return True
 
     async def read_state(self, key: str) -> Any:
@@ -835,10 +760,6 @@ class MockEffects:
                 "send_input": {"output": "Hello!", "status": "settled"},
                 ...
             }
-
-        Emits :class:`McpToolCall` when inside a step context, using the
-        same reverse-lookup on connection_id → server_name that
-        LocalEffects uses so the rendered trace reads naturally.
         """
         args = arguments or {}
 
@@ -885,25 +806,6 @@ class MockEffects:
                 result = {"content": f"mock result for tool {tool_name}"}
 
             self._record("mcp_call_tool", {"tool": tool_name, **args}, result)
-
-        from agent.trace import McpToolCall, _truncate_preview, step_fields
-
-        fields = step_fields()
-        if fields is not None:
-            connections = self._state.get("mcp_connections", {})
-            entry = connections.get(connection_id, {})
-            server_name = entry.get("server_name") if isinstance(entry, dict) else ""
-            if not server_name:
-                server_name = connection_id
-            await self.emit_trace(
-                McpToolCall(
-                    **fields,
-                    server=server_name,
-                    tool=tool_name,
-                    arg_keys=list(args.keys()),
-                    result_preview=_truncate_preview(repr(result)),
-                )
-            )
         return result
 
     async def mcp_disconnect(self, connection_id: str) -> None:

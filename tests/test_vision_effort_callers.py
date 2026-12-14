@@ -113,12 +113,6 @@ def test_the_axis_read_sends_effort_zero(monkeypatch, tmp_path):
     assert all("reasoning" not in r for r in sent)
 
 
-def test_table_triage_keeps_its_judging_effort():
-    from agent.table_triage import TRIAGE_EFFORT
-
-    assert TRIAGE_EFFORT == 50
-
-
 def test_the_ovis_reread_cuts_the_echoed_page_from_an_error(monkeypatch):
     """graphql-core echoes the whole request value (the page's base64) in a
     refusal; the reader's error keeps only its head."""

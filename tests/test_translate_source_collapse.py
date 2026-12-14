@@ -21,14 +21,14 @@ from agent.actions.translation_actions import (
     collapse_source_loops,
 )
 from agent.ocr_loops import L
-from tests.test_translation_bank_and_repair import (
-    _Scripted,
-    _clear,
-    _fx,
-    _para,
-    _rec,
-    _si,
-    _side,
+from tests.conftest import (
+    TranslatorEffects,
+    clear_translation_sets,
+    last_extraction_row,
+    lingual_paper,
+    translate_step,
+    translation_para,
+    translator_fx,
 )
 
 LOOP = " ".join(["concluyada en la"] * 30)  # 90 words, period 3
@@ -89,28 +89,28 @@ def test_short_repeats_are_left_alone():
 async def test_drain_translates_the_collapsed_source_and_records_it(monkeypatch):
     """The model never sees the loop, the paper passes, and the record says
     what was cut."""
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    src = _para(1) + "\n\n" + LOOP + "\n\n" + _para(2)
+    src = translation_para(1) + "\n\n" + LOOP + "\n\n" + translation_para(2)
     seen: list[str] = []
 
-    class _Spy(_Scripted):
+    class _Spy(TranslatorEffects):
         async def run_inference(self, prompt, config=None, **k):  # noqa: D102
             seen.append(prompt)
             return await super().run_inference(prompt, config, **k)
 
     fx = _Spy(
         files={
-            "databank/papers.jsonl": json.dumps(_rec()) + "\n",
+            "databank/papers.jsonl": json.dumps(lingual_paper()) + "\n",
             "databank/markdown/p1.md": src,
         }
     )
-    out = await action_translate_drain_batch(_si(fx))
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "translated", out.result
     assert seen, "no inference happened"
     assert all(_outside_markers(p).count("concluyada en la") <= 1 for p in seen)
     assert any("degenerate OCR run collapsed" in p for p in seen)
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert side["translated"] is True
     assert side["translation_quality"]["source_collapsed"]["words"] > 0
     en = fx._files["databank/markdown/p1.en.md"]
@@ -120,12 +120,15 @@ async def test_drain_translates_the_collapsed_source_and_records_it(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_drain_leaves_a_clean_paper_unmarked(monkeypatch):
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    fx = _fx(_para(1) + "\n\n" + TABLE_ROW + "\n\n" + _para(2), _rec())
-    out = await action_translate_drain_batch(_si(fx))
+    fx = translator_fx(
+        translation_para(1) + "\n\n" + TABLE_ROW + "\n\n" + translation_para(2),
+        lingual_paper(),
+    )
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "translated", out.result
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert "source_collapsed" not in side["translation_quality"]
     # the row survives whole -- without paddle's cell style (2026-10-02)
     assert (
@@ -160,7 +163,7 @@ def test_the_gate_measures_both_sides_without_decoration():
         translation_gate,
     )
 
-    styled = _para(1) + "\n\n<table>" + TABLE_ROW * 25 + "</table>"
+    styled = translation_para(1) + "\n\n<table>" + TABLE_ROW * 25 + "</table>"
     bare = strip_table_decoration(styled)
     raw_ratio = len(re.sub(r"\s", "", styled)) / len(re.sub(r"\s", "", bare))
     assert raw_ratio > 2.5, "read as text, the style alone would fail the ratio"
@@ -171,23 +174,29 @@ def test_the_gate_measures_both_sides_without_decoration():
 
 @pytest.mark.asyncio
 async def test_drain_never_sends_the_cell_style_to_the_model(monkeypatch):
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    src = _para(1) + "\n\n<table>" + TABLE_ROW * 40 + "</table>\n\n" + _para(2)
+    src = (
+        translation_para(1)
+        + "\n\n<table>"
+        + TABLE_ROW * 40
+        + "</table>\n\n"
+        + translation_para(2)
+    )
     seen: list[str] = []
 
-    class _Spy(_Scripted):
+    class _Spy(TranslatorEffects):
         async def run_inference(self, prompt, config=None, **k):  # noqa: D102
             seen.append(prompt)
             return await super().run_inference(prompt, config, **k)
 
     fx = _Spy(
         files={
-            "databank/papers.jsonl": json.dumps(_rec()) + "\n",
+            "databank/papers.jsonl": json.dumps(lingual_paper()) + "\n",
             "databank/markdown/p1.md": src,
         }
     )
-    out = await action_translate_drain_batch(_si(fx))
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "translated", out.result
     assert seen and not any("word-wrap" in p for p in seen)
     assert any("<td>—</td>" * 20 in p for p in seen)

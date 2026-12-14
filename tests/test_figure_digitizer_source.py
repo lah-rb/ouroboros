@@ -71,13 +71,19 @@ def test_a_full_page_crop_finds_its_own_page_not_the_first_one(tmp_path):
     claimed page 4. The shape says WHAT the crop is; only correlation says
     WHICH page."""
     doc = _doc_with_plot(n_pages=4, plot_page=2)
-    page_rect = doc[2].rect
-    crop = _crop_png(doc, 2, page_rect, tmp_path)
-
-    reloc = S.relocate(crop, doc)
-    assert reloc is not None
-    assert reloc.full_page, "a page-sized crop must be flagged as the full-page leak"
-    assert reloc.page == 2
+    # The leak is the page as the extractor rendered it. Each page's own
+    # render must find that page, the ones the index does not rank first
+    # included (a crop a pixel short of its page correlates with none of
+    # them, which once let this test pass on the candidate order alone).
+    for pno in range(doc.page_count):
+        crop = tmp_path / f"page_{pno}.png"
+        doc[pno].get_pixmap(dpi=int(S.CROP_DPI)).save(crop)
+        reloc = S.relocate(str(crop), doc)
+        assert reloc is not None
+        assert (
+            reloc.full_page
+        ), "a page-sized crop must be flagged as the full-page leak"
+        assert (reloc.page, reloc.located) == (pno, True)
     doc.close()
 
 

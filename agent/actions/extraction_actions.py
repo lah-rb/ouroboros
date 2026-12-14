@@ -512,21 +512,11 @@ def extraction_method(backend: str) -> str:
     return _EXTRACTION_METHODS.get(backend, f"paddleocr-vl-1.6-{backend}")
 
 
-def expected_page_extent(record: dict) -> int:
-    """Pages the PUBLISHER says this article runs to, or 0 if unknowable.
-
-    OpenAlex `biblio` gives first/last page as free-form strings: roman
-    numerals for front matter, "S17" for supplements, "e01505" for article
-    numbers that are not pages at all. Only a clean numeric pair yields an
-    extent; everything else returns 0, which every caller must read as "no
-    opinion" rather than "zero pages".
-    """
-    first, last = record.get("first_page") or "", record.get("last_page") or ""
-    if not (first.strip().isdigit() and last.strip().isdigit()):
-        return 0
-    extent = int(last) - int(first) + 1
-    # A negative or absurd span means the deposit is wrong, not the PDF.
-    return extent if 1 <= extent <= 200 else 0
+#: Pages the PUBLISHER says the article runs to, 0 when unknowable (roman
+#: front matter, "S17" supplements, "e01505" article numbers): the OCR tool's
+#: and reverify's own function, so the booking and the rescore judge a
+#: truncated acquisition by one ruler. Every caller reads 0 as "no opinion".
+expected_page_extent = _XL.expected_page_extent
 
 
 def acquisition_is_truncated(record: dict, pdf_pages: int) -> bool:
@@ -1596,22 +1586,16 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                     )
                     + "queued for translation"
                 )
-            elif rep:
+            else:
+                # A missing report never reaches this verdict: it leaves the
+                # paper unjudged above (`rep is None`), and every report
+                # _extract_one returns is a non-empty dict.
                 gate = "rates"
                 reason = (
                     "below quality threshold "
                     f"(numeric={rep.get('numeric_match_rate', 0):.2f}, "
                     f"span={rep.get('span_pass_rate', 0):.2f})"
                 )
-            else:
-                # `detail` is _extract_one's explanation for the missing
-                # report ("timed out", "exit N", "exited cleanly with no
-                # output"). The previous line referenced `result.timed_out`
-                # — a name that does not exist in this scope, so every trip
-                # through this branch raised NameError instead of booking
-                # the failure reason (found by ruff F821, 2026-08-26).
-                gate = "no_report"
-                reason = "no report from toolchain" + (f" ({detail})" if detail else "")
             rec["failure_gate"] = gate
             # WHAT THE RUN PRODUCED IS RECORDED EVEN WHEN THE GATE REJECTS IT.
             # figure_count used to be written only on the success path, so a

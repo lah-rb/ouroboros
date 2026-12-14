@@ -131,21 +131,10 @@ async def test_an_ambiguous_answer_files_the_goal():
 
 
 @pytest.mark.asyncio
-async def test_nothing_verified_yet_means_nothing_to_compare():
-    """No completed goals: skip the call entirely rather than ask the model to
-    compare against an empty list."""
-    fx = _Effects("COVERED")
-    m = _mission(
-        [GoalRecord(description="wip", type="functional", status="incomplete")]
-    )
-
-    assert await _untested_already_covered(fx, m, "untested: drop") is False
-    assert fx.prompts == []
-
-
-@pytest.mark.asyncio
 async def test_incomplete_goals_do_not_count_as_coverage():
-    """A goal that has not completed has established nothing."""
+    """A goal that has not completed has established nothing: with no
+    completed goal the call is skipped entirely, rather than asking the model
+    to compare against an empty list."""
     fx = _Effects("COVERED")
     m = _mission(
         [
@@ -191,7 +180,10 @@ def _gate_mission(top_phase: str, entries: int = 0) -> MissionState:
 
 
 async def _harvest(mission, findings):
+    """The harvest with the model answering COVERED for every coverage
+    finding: the real dedup path, through the effects' run_inference."""
     from agent.actions.mission_actions import action_harvest_quality_findings
+    from agent.effects.mock import MockEffects
     from agent.models import StepInput
 
     return await action_harvest_quality_findings(
@@ -201,19 +193,13 @@ async def _harvest(mission, findings):
                 "quality_results": {"fix_tasks": findings},
             },
             params={},
-            effects=None,
+            effects=MockEffects(mission=mission, inference_responses=["COVERED"] * 4),
         )
     )
 
 
 @pytest.mark.asyncio
-async def test_an_all_suppressed_gate_satisfies_rather_than_finalises(monkeypatch):
-    import agent.actions.mission_actions as ma
-
-    async def _covered(effects, mission, text):
-        return True
-
-    monkeypatch.setattr(ma, "_untested_already_covered", _covered)
+async def test_an_all_suppressed_gate_satisfies_rather_than_finalises():
     m = _gate_mission("polish")
 
     out = await _harvest(m, [{"description": "untested: drop was not exercised"}])
@@ -223,17 +209,11 @@ async def test_an_all_suppressed_gate_satisfies_rather_than_finalises(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_the_ladder_then_reaches_polish_not_complete(monkeypatch):
+async def test_the_ladder_then_reaches_polish_not_complete():
     """The whole point: with entries left, the ceiling decides, not the gate."""
-    import agent.actions.mission_actions as ma
     from agent.flow_sets import FLOW_SETS, evaluate_phases
 
     CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
-
-    async def _covered(effects, mission, text):
-        return True
-
-    monkeypatch.setattr(ma, "_untested_already_covered", _covered)
     m = _gate_mission("polish", entries=1)
 
     await _harvest(m, [{"description": "untested: drop was not exercised"}])
@@ -243,18 +223,12 @@ async def test_the_ladder_then_reaches_polish_not_complete(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_default_ceiling_still_completes(monkeypatch):
+async def test_default_ceiling_still_completes():
     """At top_phase=quality this must stay behaviour-identical to the old
     finalize — the ladder, not the branch, is what ends it."""
-    import agent.actions.mission_actions as ma
     from agent.flow_sets import FLOW_SETS, evaluate_phases
 
     CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
-
-    async def _covered(effects, mission, text):
-        return True
-
-    monkeypatch.setattr(ma, "_untested_already_covered", _covered)
     m = _gate_mission("quality")
 
     await _harvest(m, [{"description": "untested: drop was not exercised"}])

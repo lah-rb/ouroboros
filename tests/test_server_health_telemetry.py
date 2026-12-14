@@ -110,35 +110,121 @@ class TestTheStrategyTriple:
         assert finalize_ledger(led, 1000.0)["server"]["n_ctx_seq"] == 4096
 
 
-class TestSamplingCadence:
-    @pytest.mark.parametrize(
-        "call,expected",
-        [(1, True), (2, False), (19, False), (20, True), (21, False), (40, True)],
-    )
-    def test_first_call_then_every_nth(self, call, expected):
-        from agent.effects.local import _HEALTH_SAMPLE_EVERY
+class _Recording:
+    """A LocalEffects whose inference client is ``client`` and whose trace
+    events are recorded as well as emitted (widened by subclass, so every
+    other path is the real one)."""
 
-        fires = call == 1 or call % _HEALTH_SAMPLE_EVERY == 0
-        assert fires is expected
-
-    def test_the_sampler_never_raises(self):
-        """A telemetry read must not be able to fail a run."""
-        import inspect
-
+    @staticmethod
+    def effects(tmp_path, client):
         from agent.effects.local import LocalEffects
 
-        src = inspect.getsource(LocalEffects._maybe_sample_server_health)
-        assert "except Exception" in src
-        assert "telemetry never breaks a run" in src
+        class Recorded(LocalEffects):
+            async def emit_trace(self, event):
+                self.events.append(event)
+                await super().emit_trace(event)
 
-    def test_cache_health_swallows_a_bad_server(self):
-        import inspect
+        fx = Recorded(working_directory=str(tmp_path), history_mode="off")
+        fx.events = []
+        fx._get_inference = lambda domain="": client
+        return fx
 
+
+class _Register:
+    """The inference client's cache_health: ``answer`` each call (raised when
+    it is an exception); records the calls."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = 0
+
+    async def cache_health(self):
+        self.calls += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return dict(self.answer)
+
+
+class TestTheSampler:
+    """LocalEffects._maybe_sample_server_health, run (it is called once per
+    inference). Its tests used to be a copy of its cadence rule and substring
+    checks of its source; dropping the first sample (which the delta needs),
+    or logging a failure at debug again, passed all of them (2026-12-13)."""
+
+    @pytest.mark.asyncio
+    async def test_the_first_call_and_every_nth_sample(self, tmp_path):
+        from agent.effects.local import _HEALTH_SAMPLE_EVERY as every
+
+        register = _Register({"flowHits": 3})
+        fx = _Recording.effects(tmp_path, register)
+        sampled = []
+        for n in range(1, 8 * every + 1):
+            before = register.calls
+            await fx._maybe_sample_server_health()
+            if register.calls > before:
+                sampled.append(n)
+        assert sampled == [1] + list(range(every, 8 * every + 1, every))
+
+    @pytest.mark.asyncio
+    async def test_a_register_reaches_the_trace_as_a_health_sample(self, tmp_path):
+        from agent.trace import HealthSample
+
+        fx = _Recording.effects(tmp_path, _Register({"flowHits": 3, "nCtxSeq": 4096}))
+        await fx._maybe_sample_server_health()
+        (event,) = fx.events
+        assert isinstance(event, HealthSample)
+        assert event.health == {"flowHits": 3, "nCtxSeq": 4096}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "answer", [{}, RuntimeError("register unreadable")], ids=["empty", "raises"]
+    )
+    async def test_a_failed_read_warns_once_and_never_raises(
+        self, tmp_path, caplog, answer
+    ):
+        """Telemetry must not break a run, and must not fail quietly either:
+        it logged at debug, and a construction bug was invisible for a sweep."""
+        import logging
+
+        from agent.effects.local import _HEALTH_SAMPLE_EVERY as every
+
+        fx = _Recording.effects(tmp_path, _Register(answer))
+        with caplog.at_level(logging.DEBUG, logger="agent.effects.local"):
+            for _ in range(3 * every):
+                await fx._maybe_sample_server_health()
+        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(warnings) == 1
+        assert (warnings[0].exc_info is not None) is isinstance(answer, Exception)
+        assert fx.events == []
+
+
+class TestTheClientsRead:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "answer",
+        [ConnectionError("refused"), {"errors": [{"message": "no health"}]}],
+        ids=["transport-error", "graphql-error"],
+    )
+    async def test_cache_health_reads_a_bad_server_as_not_reported(self, answer):
         from agent.effects.inference import InferenceEffect
 
-        src = inspect.getsource(InferenceEffect.cache_health)
-        assert "return {}" in src
-        assert "except Exception" in src
+        class _Client:
+            async def post(self, *a, **kw):
+                if isinstance(answer, Exception):
+                    raise answer
+
+                class _A:
+                    def raise_for_status(self):
+                        return None
+
+                    def json(self):
+                        return answer
+
+                return _A()
+
+        fx = InferenceEffect(endpoint="http://unused")
+        fx._client = _Client()
+        assert await fx.cache_health() == {}
 
 
 class TestTheEmissionPathItself:
@@ -172,26 +258,3 @@ class TestTheEmissionPathItself:
         for hits in (4, 11):
             fold_event(led, HealthSample(health={"flowHits": hits}).to_dict())
         assert finalize_ledger(led, 1000.0)["server"]["delta"]["flowHits"] == 7
-
-    def test_the_emit_site_uses_the_dataclass_not_a_payload_kwarg(self):
-        import inspect
-
-        from agent.effects.local import LocalEffects
-
-        src = inspect.getsource(LocalEffects._maybe_sample_server_health)
-        assert "HealthSample(" in src
-        assert "payload=" not in src, (
-            "TraceEvent has no payload field — that kwarg raises TypeError and "
-            "the handler below swallows it"
-        )
-
-    def test_a_sampling_failure_is_LOUD(self):
-        """It logged at debug, so a construction bug was invisible for a whole
-        sweep. Telemetry must not break a run; it must also not fail quietly."""
-        import inspect
-
-        from agent.effects.local import LocalEffects
-
-        src = inspect.getsource(LocalEffects._maybe_sample_server_health)
-        assert "logger.warning" in src
-        assert "exc_info=True" in src

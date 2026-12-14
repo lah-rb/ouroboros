@@ -309,26 +309,6 @@ async def test_regression_oracle_command_keeps_pytests_status():
 
 
 @pytest.mark.asyncio
-async def test_deterministic_eval_a_program_printing_import_words_passes():
-    """Exit 0, and the program printed "cannot import name ...; SyntaxError":
-    no pytest collection report, so no "pytest collection error"."""
-    from agent.actions.pipeline_actions import action_evaluate_deterministic_result
-
-    si = StepInput(
-        context={
-            "terminal_output": "$ python main.py\ncannot import name x; SyntaxError\nok",
-            "all_passed": True,
-        },
-        inputs={},
-        params={},
-        meta=FlowMeta(flow_name="interact", step_id="evaluate_deterministic"),
-        effects=MockEffects(),
-    )
-    out = await action_evaluate_deterministic_result(si)
-    assert out.result["goal_met"] is True
-
-
-@pytest.mark.asyncio
 async def test_deterministic_eval_still_fails_on_pytests_collection_report(runs):
     from agent.actions.pipeline_actions import action_evaluate_deterministic_result
 

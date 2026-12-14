@@ -24,6 +24,13 @@ from agent.trace import CycleStart, InferenceCall
 _LOOP = asyncio.new_event_loop()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _close_the_loop():
+    """The module's one event loop, closed after its last test."""
+    yield
+    _LOOP.close()
+
+
 def _run(coro):
     return _LOOP.run_until_complete(coro)
 

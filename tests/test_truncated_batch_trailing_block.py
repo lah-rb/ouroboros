@@ -95,25 +95,14 @@ def _run(tmp_path, raw, truncated):
 
 
 class TestSeveredTrailingBlock:
-    def test_the_severed_file_is_not_written(self, tmp_path):
+    def test_the_severed_file_is_dropped_and_handed_to_the_create_path(self, tmp_path):
+        """Force-windowing keeps the completed work (models.py lands); the
+        block the truncation cut is not written but stays missing, so the
+        serial create path regenerates it instead of losing it."""
         manifest, _ = _run(tmp_path, _SEVERED, truncated=True)
         assert manifest["written"] == ["models.py"]
-        assert "engine.py" not in manifest["written"]
-
-    def test_it_stays_missing_so_the_create_path_regenerates_it(self, tmp_path):
-        manifest, _ = _run(tmp_path, _SEVERED, truncated=True)
-        assert (
-            "engine.py" in manifest["missing"]
-        ), "dropping must hand the file to the serial create path, not lose it"
-
-    def test_the_truncation_is_recorded(self, tmp_path):
-        manifest, _ = _run(tmp_path, _SEVERED, truncated=True)
+        assert "engine.py" in manifest["missing"]
         assert manifest["truncated"] is True
-
-    def test_the_good_earlier_files_still_land(self, tmp_path):
-        """The whole point of force-windowing: keep the completed work."""
-        manifest, fx = _run(tmp_path, _SEVERED, truncated=True)
-        assert "models.py" in manifest["written"]
 
 
 class TestItOnlyDropsWhenTheFenceIsActuallyOpen:

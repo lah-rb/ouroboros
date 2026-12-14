@@ -6,8 +6,8 @@ it. The server can now take the LAST turn back by id (one level of undo); the
 agent uses it (a) before a turn retry when the step opts in
 (#Turn.rewind_on_retry) and (b) in the structural session walk before moving
 past a file turn that left nothing usable. Both are best-effort: a turn
-without an id, or one the server already rolled out at commit, leaves the flow
-exactly as it was.
+without an id, or a rewind the server refuses or never answers, leaves the
+flow exactly as it was.
 """
 
 from __future__ import annotations
@@ -180,3 +180,125 @@ async def test_the_manifest_reports_truncation_instead_of_hardcoding_false():
     manifest = out.context_updates["batch_manifest"]
     assert manifest["truncated"] is True
     assert manifest["truncated_files"] == ["engine.py"]
+
+
+# ── the agent's client of rewindSessionTurn ──────────────────────────
+#
+# The tests above use a double's rewind_inference_session_turn; the ones below
+# run the real InferenceEffect.rewind_session_turn and the LocalEffects routing
+# under it (tests/test_llmvp_failure_kinds_e2e.py runs it against LLMVP's own
+# app). A wrong field, variable or host there fails every rewind "best
+# effort" and silently, and each retry stacks on the failed turn again.
+
+
+class _Answer:
+    def __init__(self, payload: dict) -> None:
+        self._payload = payload
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return self._payload
+
+
+class _RecordingClient:
+    """The HTTP client: records each POST, answers each with ``payload`` (or
+    raises it, when it is an exception)."""
+
+    def __init__(self, payload) -> None:
+        self.payload = payload
+        self.posts: list[tuple[dict, dict]] = []
+
+    async def post(self, url, json=None, **kw):
+        self.posts.append((json, kw))
+        if isinstance(self.payload, Exception):
+            raise self.payload
+        return _Answer(self.payload)
+
+
+def _client(payload) -> tuple[Any, _RecordingClient]:
+    from agent.effects.inference import InferenceEffect
+
+    fx = InferenceEffect(endpoint="http://unused")
+    fx._client = client = _RecordingClient(payload)
+    return fx, client
+
+
+@pytest.mark.asyncio
+async def test_the_rewind_is_bounded_like_the_clients_other_control_requests():
+    """It ran with no timeout and no watchdog covers it: a server that took the
+    request and never answered held the turn's retry forever."""
+    fx, client = _client({"data": {"health": {}}})
+    await fx.rewind_session_turn("sess-1", 5)
+    await fx.cache_health()
+    (_, rewind_kw), (_, health_kw) = client.posts
+    assert rewind_kw.get("timeout") is not None, "the rewind request is unbounded"
+    assert rewind_kw["timeout"] == health_kw["timeout"]
+
+
+@pytest.mark.asyncio
+async def test_the_rewind_sends_the_turn_and_reads_the_answer():
+    fx, client = _client(
+        {
+            "data": {
+                "rewindSessionTurn": {
+                    "ok": True,
+                    "reason": "rolled_back",
+                    "turnCount": 3,
+                    "tokens": 1234,
+                }
+            }
+        }
+    )
+    out = await fx.rewind_session_turn("sess-1", 5)
+    assert client.posts[0][0]["variables"] == {"sessionId": "sess-1", "turnId": 5}
+    assert out == {"ok": True, "reason": "rolled_back", "turn_count": 3, "tokens": 1234}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"errors": [{"message": "Session sess-1 not found"}]},
+        ConnectionError("refused"),
+    ],
+    ids=["graphql-error", "transport-error"],
+)
+async def test_a_failed_rewind_is_a_not_ok_answer_never_an_exception(answer):
+    fx, _ = _client(answer)
+    out = await fx.rewind_session_turn("sess-1", 5)
+    assert out["ok"] is False and out["reason"]
+
+
+@pytest.mark.asyncio
+async def test_a_session_is_rewound_on_the_server_that_holds_it(tmp_path):
+    """A session opened on a routed lane lives on that lane's server; its
+    rewind must go there too, not to the mission's default server."""
+    from agent.effects.local import LocalEffects
+
+    fx = LocalEffects(
+        working_directory=str(tmp_path),
+        llmvp_endpoint="http://localhost:1/graphql",
+        llmvp_domains={"curate": {"endpoint": "http://localhost:2/graphql"}},
+        history_mode="off",
+    )
+    asked: list[tuple[str, str, int]] = []
+    for domain in ("", "curate"):
+        client = fx._get_inference(domain)
+
+        async def start_session(config, from_snapshot=None, _d=domain):
+            return f"sess-{_d or 'default'}"
+
+        async def rewind_session_turn(session_id, turn_id, _d=domain):
+            asked.append((_d, session_id, turn_id))
+            return {"ok": True, "reason": "rolled_back"}
+
+        client.start_session = start_session
+        client.rewind_session_turn = rewind_session_turn
+
+    routed = await fx.start_inference_session({}, domain="curate")
+    local = await fx.start_inference_session({})
+    await fx.rewind_inference_session_turn(routed, 7)
+    await fx.rewind_inference_session_turn(local, 8)
+    assert asked == [("curate", "sess-curate", 7), ("", "sess-default", 8)]

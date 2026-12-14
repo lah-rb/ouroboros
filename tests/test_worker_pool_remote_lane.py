@@ -193,12 +193,11 @@ def test_a_remote_lane_is_never_gated_by_the_local_capacity_model(monkeypatch):
     assert ran == ["curate_r1"]
 
 
-def test_the_derived_remote_lane_count_is_the_fleets(monkeypatch):
+def test_the_derived_remote_lane_count_is_the_fleets():
     """The remote engine's seat count is invisible to the pool: muse's swarm
     serves many streams, qwen3-next's 256k config serves ONE. The derived
     block starts four; the fleet block (`mission fleet assign`) sets the
-    count, never an environment variable."""
-    monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "1")
+    count."""
     remote = [ln for ln in lanes_for(ROUTED) if ln.name.startswith("curate_r")]
     assert [ln.name for ln in remote] == [
         "curate_r1",

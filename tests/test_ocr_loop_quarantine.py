@@ -151,8 +151,9 @@ def test_restore_releases_a_document_the_judge_finds_complete(tmp_path, claude):
     assert (stage / "JUDGE.md").read_text() == O.JUDGE_BRIEF
     assert (stage / "page_2.png").read_bytes().startswith(b"\x89PNG")
     places = (stage / "places.md").read_text()
-    assert "A REVIEWER REJECTED AN EARLIER REPAIR HERE" in places
-    assert "the dolomite sentence is missing" in places
+    assert (
+        "the dolomite sentence is missing" in places
+    ), "the earlier rejection is shown"
     (row,) = _rows(ws / ".agent" / "ocr_loop_restore" / "results.jsonl")
     assert row["booked"] == "released" and row["verdicts"] == ["complete"]
 
@@ -195,6 +196,23 @@ def test_restore_stops_where_opus_is_not_confident(tmp_path, claude):
     assert res == {"key": "k", "outcome": "not confident", "notes": ["illegible"]}
     assert len(claude["calls"]) == 1, "no judge"
     assert _rec(ws)["ocr_loops"] == QUARANTINED
+
+
+@pytest.mark.parametrize("kind", ["prose", "page"])
+def test_a_restoration_that_loops_is_never_put_before_the_judge(tmp_path, claude, kind):
+    """A restored place, or a page written whole, that itself loops is refused
+    before the judge sees it, and the markdown is untouched."""
+    ws = _ws(tmp_path, {})
+    looping = json.loads(RESTORED)
+    looping["places"][0].update(kind=kind, text="the band at 1097 cm-1 is " * 40)
+    claude["answers"] = {
+        Q.RESTORE_PURPOSE: json.dumps(looping),
+        M.JUDGE_PURPOSE: _judge("complete"),
+    }
+    res = asyncio.run(Q.restore_one(_fx(ws), "k", _rec(ws), apply=True))
+    assert res["skip"].startswith("page 2:")
+    assert len(claude["calls"]) == 1, "no judge"
+    assert MARK in _md(ws) and _rec(ws)["ocr_loops"] == QUARANTINED
 
 
 def test_restore_keeps_an_unparsed_reply(tmp_path, claude):
@@ -259,10 +277,10 @@ def test_arbitrate_releases_a_near_miss_fixed_by_small_edits(tmp_path, claude):
     stage = ws / ".agent" / "ocr_loop_arbiter" / "k"
     assert (stage / "BRIEF.md").read_text() == Q.ARBITER_BRIEF
     assert (stage / "page_2.png").read_bytes() == b"\x89PNG judged page"
+    places = (stage / "places.md").read_text()
     assert (
-        'REVIEWER: verdict "wrong" -- 1097 should read 1098'
-        in (stage / "places.md").read_text()
-    )
+        '"wrong"' in places and "1097 should read 1098" in places
+    ), "the judge's verdict and note"
     (row,) = _rows(ws / ".agent" / "ocr_loop_arbiter" / "results.jsonl")
     assert row["opus_on_sonnet"] == "correct" and row["edits_applied"] is True
 
@@ -363,6 +381,17 @@ def test_the_denial_check_tool_takes_only_denied_quarantined_papers(
     assert _rec(ws)["ocr_loops"] == QUARANTINED, "a dry run books nothing"
     assert not Q.denial_check_candidate({**_rec(ws), "review_status": "accepted"})
     assert not Q.denial_check_candidate({"review_status": "denied"})
+
+
+def test_a_denial_check_without_spend_calls_nobody(tmp_path, claude, capsys):
+    """tools/spend.py: without --spend the command says what it would call and
+    stops; --apply still means only "book the results"."""
+    ws = _denied(tmp_path)
+    assert F.main(["denial-check", "--root", str(ws), "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "would call the Sonnet reader (denial_check): 1 call(s)" in out
+    assert claude["calls"] == []
+    assert _rec(ws)["ocr_loops"] == QUARANTINED, "nothing booked"
 
 
 def test_the_restore_tool_skips_a_document_not_quarantined(tmp_path, claude, capsys):

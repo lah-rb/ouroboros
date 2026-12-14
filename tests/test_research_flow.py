@@ -1,4 +1,5 @@
-"""End-to-end integration tests for the research turn migration (Batch A).
+"""The research flow (code_core's design_and_plan and ingest_workspace call it):
+its two turns, plan_queries and summarize, end to end.
 
 Exercises the real compiled research flow and the real templates in
 `prompts/research/` and `prompts/personas/research_*.yaml`. Covers:

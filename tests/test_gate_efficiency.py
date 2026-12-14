@@ -174,9 +174,11 @@ async def test_suppression_spares_other_findings():
 
 
 def test_prompt_levers_in_place():
-    ev = open("prompts/interact/evaluate_rules.yaml").read()
+    from tests.conftest import REPO_ROOT
+
+    ev = (REPO_ROOT / "prompts" / "interact" / "evaluate_rules.yaml").read_text()
     assert "it is NOT okay" in ev
-    sm = open("prompts/quality_gate/summarize.yaml").read()
+    sm = (REPO_ROOT / "prompts" / "quality_gate" / "summarize.yaml").read_text()
     assert "VERBATIM" not in sm
 
 

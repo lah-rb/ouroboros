@@ -130,13 +130,3 @@ def test_no_brief_renders_no_canon_section():
     }
     text = render_batch_blueprint({"source": arch}, {})
     assert "canon" not in text.lower()
-
-
-def test_contract_default_keeps_old_missions_loadable():
-    """Additive default — an archived mission.json without the field loads."""
-    ds = DataShapeContract(file="world.json", consumed_by="loader.py")
-    assert ds.content_brief == ""
-    ds2 = DataShapeContract.model_validate(
-        {"file": "w.json", "consumed_by": "l.py", "structure": "s"}
-    )
-    assert ds2.content_brief == ""

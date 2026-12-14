@@ -132,6 +132,34 @@ def test_a_released_packed_paper_is_queued_for_a_repack(tmp_path, reader_and_jud
     assert MARK in backup.read_text(), "the original is kept"
 
 
+def test_a_release_releases_the_hold_before_it_queues_the_repack(
+    tmp_path, reader_and_judge
+):
+    """The two-file order of `book_release`: the extraction row releases the
+    hold first, then the papers row arms the work owed, so no lane sees owed
+    work on a document still held. A crash between them leaves the repaired
+    document released and its pack as it was."""
+    from agent.databank import DATABANK_PATH, EXTRACTION_PATH
+    from tests.conftest import RecordingEffects, WriteCrash
+
+    ws = _ws(tmp_path, {"review_status": "accepted", "pack_status": "packed"})
+    fx = RecordingEffects(_fx(ws))
+    assert asyncio.run(M.repair_one(fx, "k", _rec(ws)))["outcome"] == "released"
+    assert fx.writes == [
+        ("append_file", EXTRACTION_PATH),
+        ("append_file", DATABANK_PATH),
+    ]
+
+    ws2 = _ws(
+        tmp_path / "again", {"review_status": "accepted", "pack_status": "packed"}
+    )
+    fx = RecordingEffects(_fx(ws2), crash_at=2)
+    with pytest.raises(WriteCrash):
+        asyncio.run(M.repair_one(fx, "k", _rec(ws2)))
+    rec = _rec(ws2)
+    assert rec["ocr_loops"]["status"] == "released" and rec["pack_status"] == "packed"
+
+
 def test_a_document_held_again_keeps_its_earlier_repair_on_release(
     tmp_path, reader_and_judge
 ):
@@ -212,6 +240,31 @@ def test_a_translated_paper_is_repaired_at_its_source_and_its_translation_re_ban
     assert _retranslation_pending(rec), "the translate drain owes the patch"
 
 
+def test_the_english_of_the_pages_the_repair_did_not_touch_is_carried(
+    tmp_path, reader_and_judge
+):
+    """The real re-bank planner: the English aligns page by page onto the
+    source it was made from; the repaired page is owed a patch and the
+    untouched one keeps its English."""
+    en = O.PAGE_SEP.join(
+        ["The front page of the paper, in English.", PAGE.replace(MARK, "")]
+    )
+    ws = _ws(tmp_path, {"review_status": "accepted", "translated": True, "translate_epoch": 1,
+                        "md_en_path": "databank/markdown/k.en.md"}, en=en)  # fmt: skip
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "released"
+    assert (res["retranslate"]["carried"], res["retranslate"]["dirty_chunks"]) == (1, 1)
+    rec = _rec(ws)
+    assert (
+        rec["retranslate"] is True
+        and rec["retranslate_info"]["mode"] == "ocr_loop_repair"
+    )
+    head = json.loads(
+        (ws / "databank" / "translations" / "k.parts.jsonl").read_text().splitlines()[0]
+    )
+    assert head["src_len"] == len((ws / "databank" / "markdown" / "k.md").read_text())
+
+
 def test_a_translation_that_cannot_be_re_banked_is_re_translated_whole(
     tmp_path, reader_and_judge, monkeypatch
 ):
@@ -248,6 +301,63 @@ def test_a_reader_failure_books_nothing(tmp_path, reader_and_judge, monkeypatch)
     assert _rec(ws)["ocr_loops"]["status"] == "held", "the box, not the document"
 
 
+def _judge_says(verdict: str):
+    return json.dumps({"places": [{"place": 1, "verdict": verdict, "loop_kind": "real_loop", "note": "n"}]})  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "reply, outcome, status, for_the_operator",
+    [
+        (_judge_says("incomplete"), "quarantined", "quarantined", "repairs"),
+        (_judge_says("wrong"), "quarantined", "quarantined", "repairs"),
+        ("I looked at the page and it seems fine.", "quarantined", "quarantined", "judge_reply"),
+        (None, "judge_unavailable", "held", ""),
+    ],
+    ids=["incomplete", "wrong", "unparsed", "judge_down"],
+)  # fmt: skip
+def test_a_repair_the_judge_does_not_pass_is_never_released(
+    tmp_path, reader_and_judge, monkeypatch, reply, outcome, status, for_the_operator
+):
+    """A release writes the spliced markdown and puts the paper back in every
+    lane; anything short of "complete" at every place quarantines it for the
+    operator (with the judge's verdicts, or its reply when that did not
+    parse), and a judge that cannot be reached books nothing (still held)."""
+    from agent.actions import cloud_escalation as ce
+
+    ws = _ws(tmp_path, {"review_status": "accepted"})
+
+    async def judge(effects, prompt, **kw):
+        if reply is None:
+            return ce.Escalation(ok=False, error="provider unreachable")
+        return ce.Escalation(ok=True, text=reply)
+
+    monkeypatch.setattr(ce, "escalate_agent", judge)
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == outcome
+    assert MARK in (ws / "databank" / "markdown" / "k.md").read_text()
+    booked = _rec(ws)["ocr_loops"]
+    assert booked["status"] == status
+    assert not for_the_operator or booked[for_the_operator]
+    assert not (ws / "databank" / "_ocr_loop_repair").exists()
+
+
+def test_a_backup_read_that_cannot_be_spliced_is_quarantined_unjudged(
+    tmp_path, reader_and_judge, monkeypatch
+):
+    """A backup read that shares no text with the page cannot be anchored at
+    the marker: the page would keep its marker (or lose real text), so the
+    document goes to the operator and the judge is not asked."""
+    ws = _ws(tmp_path, {"review_status": "accepted"})
+    monkeypatch.setattr(
+        M, "read_page", lambda e, p, m: "Völlig anderer Text ohne Bezug zur Seite."
+    )
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "quarantined" and res["reason"].startswith("page 2:")
+    assert MARK in (ws / "databank" / "markdown" / "k.md").read_text()
+    assert _rec(ws)["ocr_loops"]["status"] == "quarantined"
+    assert reader_and_judge["judged"] == 0
+
+
 def test_the_lane_reads_nothing_when_the_judge_would_be_refused(
     tmp_path, reader_and_judge, monkeypatch
 ):
@@ -264,6 +374,30 @@ def test_the_lane_reads_nothing_when_the_judge_would_be_refused(
     assert (
         "judge unavailable" in out.result["reason"] and reader_and_judge["reads"] == 0
     )
+
+
+def test_a_down_reader_is_stamped_and_the_claim_released(
+    tmp_path, reader_and_judge, monkeypatch
+):
+    """A reader that cannot read leaves the document held and stamps it, so
+    the lane does not retry a down box every round; the claim is released."""
+    from agent.models import StepInput
+
+    ws = _ws(tmp_path, {"review_status": "accepted"})
+
+    def down(endpoint, png, model):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(M, "ensure_reader", lambda endpoint, model: None)
+    monkeypatch.setattr(M, "read_page", down)
+    M._READER_FAILED.clear()
+    try:
+        out = asyncio.run(M.action_ocr_loop_batch(StepInput(effects=_fx(ws))))
+        assert not out.result["outcomes"] and "k" in M._READER_FAILED
+        assert not M._CLAIMS
+        assert _rec(ws)["ocr_loops"]["status"] == "held"
+    finally:
+        M._READER_FAILED.clear()
 
 
 def test_would_admit_counts_nothing(tmp_path):

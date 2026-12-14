@@ -14,26 +14,11 @@ import pytest
 
 import tools.transition_3060 as t
 from agent.scheduler import fleet as F
+from tests.conftest import fleet_domains
 
 LOCAL = "http://localhost:8008/graphql"
 MAC = t.MAC
 BOX = t.BOX
-
-
-def _domains(mac_model: str, box_profile: str) -> dict:
-    """llmvp_domains as the live mission carries them in each state."""
-    d = {
-        "curate_remote": {"model": mac_model, "endpoint": MAC,
-                          "seat_tokens": 262144 if mac_model.startswith("qwen3-next") else 32768,
-                          "seats": 1},
-        "table_triage_remote": {"endpoint": MAC, "model": "muse-glimmer-30b-mac", "seat_tokens": 32768},
-        "repack_remote": {"endpoint": BOX, "model": "gemma-4-12b-3060", "seat_tokens": 49152},
-        "translate_3060": {"endpoint": BOX, "model": "qwen3.5-9b-3060", "seat_tokens": 49152, "seats": 1},
-    }  # fmt: skip
-    if box_profile == "ocr":
-        d["ocr"] = {"endpoint": BOX, "model": "paddle-ocr-vl-3060",
-                    "layout_endpoint": "http://192.168.1.76:8010"}  # fmt: skip
-    return d
 
 
 #: The lanes each transition state runs, as fleet assignments (the operator's
@@ -109,7 +94,7 @@ def test_the_matrix_covers_every_transition_state():
 @pytest.mark.parametrize("profile", sorted(t.PROFILES))
 @pytest.mark.parametrize("mac", sorted(ROLE))
 def test_the_derived_fleet_builds_each_states_lanes(profile, mac):
-    domains = _domains(ROLE[mac] or "qwen3-next-80b-a3", profile)
+    domains = fleet_domains(ROLE[mac] or "qwen3-next-80b-a3", profile)
     fleet = F.derive_fleet({}, domains)
     fleet["lanes"] = _state_lanes(profile, ROLE[mac])
     fleet["hosts"]["box"]["model"] = _BOX_MODEL[profile]
@@ -155,7 +140,7 @@ def test_drains_on_one_host_share_its_cap():
 
 def test_a_drain_without_a_local_lane_shape_refuses_a_local_assignment(monkeypatch):
     monkeypatch.setitem(F.DRAIN_SPECS, "remote_only", F.DrainSpec("x_drain", "text"))
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
     fleet["lanes"]["remote_only"] = {"local": 1}
     with pytest.raises(F.FleetError, match="no local lane shape"):
         F.desired_lanes(fleet, local_endpoint=LOCAL)
@@ -165,7 +150,7 @@ def test_muse_takes_repacks_and_window_repairs_locally_and_on_the_mac():
     """2026-10-17: missed-window repairs (140 papers) waited on the box's one gemma lane; muse runs the
     repack drain too -- a local lane on the text seat, a Mac lane on the Mac's text pool.
     """
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
     fleet["hosts"]["local"]["models"]["muse-glimmer-30b-cuda"]["drains"].append(
         "repack"
     )
@@ -184,7 +169,7 @@ def test_muse_takes_repacks_and_window_repairs_locally_and_on_the_mac():
 
 
 def test_a_drain_the_loaded_model_does_not_serve_builds_no_lane():
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
     fleet["lanes"]["figtext"] = {"local": 3, "mac": 1}
     plan = F.desired_lanes(fleet, local_endpoint=LOCAL)
     assert not [ln for ln in plan.lanes if ln.name == "figtext_mac1"]
@@ -206,7 +191,7 @@ def test_a_drain_the_loaded_model_does_not_serve_builds_no_lane():
     ],
 )
 def test_an_invalid_fleet_is_refused_never_patched(mutate, needle):
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
     mutate(fleet)
     with pytest.raises(F.FleetError, match=needle):
         F.desired_lanes(fleet, local_endpoint=LOCAL)
@@ -226,7 +211,7 @@ def test_lane_names_are_stable():
 def test_the_derivation_reads_no_lane_counts_from_the_environment():
     """The legacy lane-count variables are retired: the fleet block alone
     decides the lanes."""
-    domains = _domains("qwen3-next-80b-a3", "ocr")
+    domains = fleet_domains("qwen3-next-80b-a3", "ocr")
     env = {"OUROBOROS_FIGTEXT_LANES": "1", "OUROBOROS_REMOTE_CURATE_LANES": "1",
            "OUROBOROS_OCR_LANES": "3", "OUROBOROS_REMOTE_REPACK_LANES": "2"}  # fmt: skip
     assert F.derive_fleet(env, domains) == F.derive_fleet({}, domains)
@@ -235,7 +220,7 @@ def test_the_derivation_reads_no_lane_counts_from_the_environment():
 def test_an_uncatalogued_model_idles_only_its_host():
     """A transition can set a model the catalog does not know; that host
     serves nothing, every other host's lanes still run."""
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
     fleet["hosts"]["mac"]["model"] = "some-new-model"
     plan = F.desired_lanes(fleet, local_endpoint=LOCAL)
     assert not [ln for ln in plan.lanes if ln.host == "mac"]
@@ -247,7 +232,7 @@ def test_the_curate_view_separates_running_seats_from_the_catalog():
     """With the Mac on muse (which does not review), the running curate seat
     is the local 131k, but the catalog still knows qwen3-next's 262k: papers
     between the two wait (and are named) instead of being parked."""
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "repack"))
     fleet["lanes"]["curate"] = {"local": 5, "mac": 1}
     view = F.curate_view(fleet)
     assert view["assigned_curate_seats"] == {"local": 131072, "mac": 262144}

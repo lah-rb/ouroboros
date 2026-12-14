@@ -389,13 +389,10 @@ _PROFILE = [
         {},
         id="repair_clean_collection_passes",
     ),
-    # A pre-existing absence (no pytest) is NOT a fix-induced break. NOTE this
-    # row pins the OUTCOME (no false finding), not the MECHANISM: at the
-    # action boundary "skipped because pytest is absent" and "ran and found
-    # nothing" are indistinguishable — identical result dict, identical empty
-    # findings. Mutating the guard away does not fail this row, which was
-    # equally true of the pre-table test it replaces. The mechanism is pinned
-    # directly on _check_regression below, where None (skip) is observable.
+    # A pre-existing absence (no pytest: exit 1) is NOT a fix-induced break:
+    # the rung classifies by pytest's exit status (agent/pytest_output.py), and
+    # only a collection error (exit 2) or an internal error is a broken suite.
+    # Counting exit 1 as broken fails this row.
     pytest.param(
         "repair",
         None,
@@ -491,36 +488,3 @@ async def test_artifact_oracle_threads_prior_results_through():
     vr = out.context_updates["validation_results"]
     assert vr[0]["name"] == "dod"
     assert any(r["name"].startswith("output_sanity") for r in vr[1:])
-
-
-@pytest.mark.asyncio
-async def test_check_regression_skips_when_pytest_is_absent():
-    """The repair rung must not blame a fix for a tool that was never there.
-
-    Pinned at the HELPER, not through action_check_profile_oracle: the action
-    collapses "skipped" and "ran clean" into the same output, so only the
-    rung's own None-vs-string return can prove the guard fires. Found while
-    mutation-checking C6 — removing the guard failed nothing at the action
-    level, which is exactly the silent-hole case the mechanic exists for.
-    """
-    from agent.actions.oracle_actions import _check_regression
-
-    # The message must be the REALISTIC one. A bare "No module named pytest"
-    # is non-discriminating: it returns None with or without the guard,
-    # because it matches no collection-error pattern either. Real absence
-    # emits "ModuleNotFoundError: ...", which the collection-error regex WOULD
-    # flag — so this input is the only one that proves the guard is what
-    # suppresses the finding.
-    absent = MockEffects(
-        commands=_sh(1, stderr="ModuleNotFoundError: No module named pytest")
-    )
-    assert await _check_regression(absent, [], "do the thing") is None
-
-    # Contrast: a genuine collection break IS reported (so the None above is
-    # the guard talking, not the helper being inert).
-    broken = MockEffects(
-        commands=_sh(
-            2, stderr="ImportError: cannot import name 'foo'\nerrors during collection"
-        )
-    )
-    assert await _check_regression(broken, [], "do the thing") is not None

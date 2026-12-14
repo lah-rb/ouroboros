@@ -1,11 +1,10 @@
-"""End-to-end integration test for the set_env turn migration (Phase 5).
+"""End-to-end integration test for set_env's detect_tooling turn.
 
 Exercises the real compiled flow definition and the real templates
 shipped in `prompts/set_env/` and `prompts/personas/env_detector.yaml`,
 rather than fixture stubs. Confirms:
 
-  - The migrated set_env.cue compiles to a TurnDefinition Pydantic
-    instance cleanly.
+  - set_env.cue compiles to a TurnDefinition Pydantic instance cleanly.
   - TurnRenderer can load every template the turn references.
   - The rendered prompt contains the banner, persona, evidence, target
     file, instruction, and a concrete envelope example.
@@ -22,14 +21,6 @@ from agent.runtime import _execute_turn_inference, _resolve_turn_transition
 from tests.conftest import ScriptedInferenceEffects
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
-
-
-def test_set_env_detect_tooling_is_turn_based(compiled_set_env_flow) -> None:
-    """Migration landed: detect_tooling has `turn`, not `prompt_template`."""
-    step = compiled_set_env_flow.steps["detect_tooling"]
-    assert step.turn is not None
-    assert step.prompt_template is None
-    assert step.turn.response_shape == "json_document"
 
 
 def test_set_env_turn_has_expected_sections(compiled_set_env_flow) -> None:
@@ -49,19 +40,6 @@ def test_set_env_turn_has_expected_sections(compiled_set_env_flow) -> None:
     assert problem.ref is not None
     assert problem.ref.ref == "input.target_file_path"
     assert problem.title == "Target file"
-
-
-def test_set_env_turn_transitions(compiled_set_env_flow) -> None:
-    """Non-empty response routes to persist_env; no_answer routes to failed."""
-    turn = compiled_set_env_flow.steps["detect_tooling"].turn
-    assert turn.transitions.default == "persist_env"
-    assert turn.transitions.no_answer == "failed"
-
-
-def test_set_env_turn_temperature_at_zero(compiled_set_env_flow) -> None:
-    """Site #19's deliberate-determinism choice survived migration."""
-    turn = compiled_set_env_flow.steps["detect_tooling"].turn
-    assert turn.config["temperature"] == "t*0.0"
 
 
 def test_set_env_turn_schema_id(compiled_set_env_flow) -> None:

@@ -30,12 +30,12 @@ _HOST = "api.semanticscholar.org"
 
 
 @pytest.fixture(autouse=True)
-def _fresh_pacer():
-    """The pacer is a module singleton — without this, request counts leak
-    between tests and an unrelated test can trip a budget."""
-    scholarly_actions._pacer_singleton = None
-    yield
-    scholarly_actions._pacer_singleton = None
+def _pacer_never_sleeps(monkeypatch):
+    """This file is about the pacing, so it opts out of the suite's pacer that
+    never sleeps (tests/conftest.py): each test builds the production pacer
+    afresh (the per-host intervals), so request counts do not leak between
+    tests and an unrelated test cannot trip a budget."""
+    monkeypatch.setattr(scholarly_actions, "_pacer_singleton", None)
 
 
 def _spend(n: int, host: str = _HOST) -> None:
@@ -67,8 +67,13 @@ async def test_second_request_to_same_host_sleeps_min_interval():
 @pytest.mark.asyncio
 async def test_request_count_is_tracked_in_process_not_on_disk():
     fx = _fx()
-    await polite_request(fx, "GET", _URL)
-    await polite_request(fx, "GET", _URL)
+
+    async def no_sleep(s):
+        pass
+
+    with patch.object(scholarly_actions.asyncio, "sleep", no_sleep):
+        await polite_request(fx, "GET", _URL)
+        await polite_request(fx, "GET", _URL)
     pacer = scholarly_actions._pacer()
     assert pacer.total_requests() == 2
     assert _HOST in pacer.stats()
@@ -175,86 +180,29 @@ async def test_reference_expansion_yields_once_the_reserve_is_reached(monkeypatc
 @pytest.mark.asyncio
 async def test_reference_expansion_runs_when_the_budget_is_unlimited(monkeypatch):
     """The reserve exists to ration a scarce budget. With no budget — the
-    default for continuous capture — expansion must not be suppressed."""
+    default for continuous capture — expansion must not be suppressed, however
+    many requests the process has already made."""
+    from agent.actions.scholarly_actions import _S2_BASE, action_fetch_references
+    from agent.models import FlowMeta, StepInput
+
     monkeypatch.delenv("OUROBOROS_SCRAPER_HTTP_BUDGET", raising=False)
-    from agent.actions.scholarly_actions import _request_budget
-
-    assert _request_budget() == 0
-
-
-# ══════════════════════════════════════════════════════════════════════
-# The extraction sidecar — what makes concurrent scrape+OCR safe
-#
-# append_records is a read-modify-write of the WHOLE file. With the
-# scraper appending candidates and the extractor appending
-# extraction_status to the same path, whichever writes second wins and
-# the other's work is gone. That is the only thing standing between here
-# and running acquisition and OCR at the same time — worth removing,
-# because the extractor flow set has ZERO LLM turns, so gpt-oss idles for
-# the entire OCR stage (~12 min per 3-PDF dispatch).
-#
-# The two stages own disjoint fields, so they get disjoint files.
-# ══════════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.asyncio
-async def test_extraction_writes_the_sidecar_not_the_scrapers_file():
-    from agent.databank import DATABANK_PATH, EXTRACTION_PATH, append_extraction_records
-
-    fx = MockEffects(files={DATABANK_PATH: '{"paper_key": "a", "title": "A"}\n'})
-    await append_extraction_records(
-        fx, [{"paper_key": "a", "extraction_status": "extracted"}]
-    )
-    assert "extraction_status" not in fx._files[DATABANK_PATH]
-    assert "extracted" in fx._files[EXTRACTION_PATH]
-
-
-@pytest.mark.asyncio
-async def test_the_merged_view_overlays_the_sidecar_onto_the_base_record():
-    from agent.databank import DATABANK_PATH, EXTRACTION_PATH, read_databank
-
+    url = f"{_S2_BASE}/paper/DOI:10.1000/x/references"
+    cited = {"data": [{"citedPaper": {"externalIds": {"DOI": "10.1000/Cited"}}}]}
     fx = MockEffects(
-        files={
-            DATABANK_PATH: '{"paper_key": "a", "title": "A", "pdf_path": "p.pdf"}\n',
-            EXTRACTION_PATH: '{"paper_key": "a", "extraction_status": "extracted"}\n',
-        }
+        http_responses={url: [HttpResult(status=200, url=url, json_data=cited)]}
     )
-    bank = await read_databank(fx)
-    assert bank["a"]["title"] == "A", "base fields survive the overlay"
-    assert bank["a"]["pdf_path"] == "p.pdf"
-    assert bank["a"]["extraction_status"] == "extracted", "sidecar overlays"
-
-
-@pytest.mark.asyncio
-async def test_interleaved_writes_no_longer_lose_each_other():
-    """THE REGRESSION. Both stages appending to one file lost whichever
-    write landed first; disjoint files make the interleaving harmless."""
-    from agent.databank import (
-        DATABANK_PATH,
-        append_extraction_records,
-        append_records,
-        read_databank,
+    _spend(10_000)
+    batch = [{"doi": "10.1000/x"}]
+    out = await action_fetch_references(
+        StepInput(
+            context={"catalog_batch": batch},
+            params={},
+            meta=FlowMeta(flow="acquire_catalog", step="fetch_references", attempt=1),
+            effects=fx,
+        )
     )
-
-    fx = MockEffects(files={DATABANK_PATH: '{"paper_key": "a", "title": "A"}\n'})
-    # extractor records, then the scraper appends a fresh candidate
-    await append_extraction_records(
-        fx, [{"paper_key": "a", "extraction_status": "extracted"}]
-    )
-    await append_records(fx, [{"paper_key": "b", "title": "B"}])
-    bank = await read_databank(fx)
-    assert bank["a"]["extraction_status"] == "extracted", "extractor work survived"
-    assert bank["b"]["title"] == "B", "scraper work survived"
-
-
-@pytest.mark.asyncio
-async def test_a_sidecar_orphan_stays_visible_rather_than_vanishing():
-    """A sidecar key with no base record means something is out of step —
-    surface it rather than dropping it silently."""
-    from agent.databank import EXTRACTION_PATH, read_databank
-
-    fx = MockEffects(
-        files={EXTRACTION_PATH: '{"paper_key": "ghost", "extraction_status": "x"}\n'}
-    )
-    bank = await read_databank(fx)
-    assert "ghost" in bank
+    assert "yielded_to_acquisition" not in out.result
+    assert out.result["fetched"] == 1 and fx.call_count("http_request") == 1
+    assert out.context_updates["catalog_batch"][0]["reference_dois"] == [
+        "10.1000/cited"
+    ]

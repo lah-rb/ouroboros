@@ -33,11 +33,16 @@ def test_a_round_sends_as_many_chunks_as_the_route_has_seats():
     assert _lane_seats(types.SimpleNamespace()) == _TRANSLATE_SEATS
 
 
-def test_the_translate_profile_serves_the_batched_qwen():
+def test_every_box_profile_names_a_config_llmvp_has():
+    """The transition tool switches the box by config name: a typo would
+    leave it on the old model. (A pin of the translate profile's name stood
+    here and broke on every model change, 2026-12-13.)"""
+    from tests.conftest import REPO_ROOT
     from tools.transition_3060 import PROFILES
 
-    # batched since 2026-10-11 (dev/caching/HYBRID.md): 4 seats in one context
-    assert PROFILES["translate"] == "qwen3.5-9b-3060-batched"
+    configs = {p.stem for p in (REPO_ROOT / "llmvp" / "configs").rglob("*.yaml")}
+    assert set(PROFILES) >= {"repack", "ocr", "translate"}
+    assert not {name for name in PROFILES.values() if name not in configs}
 
 
 def test_the_ocr_switch_waits_for_two_quiet_polls(monkeypatch):
@@ -53,7 +58,6 @@ def test_the_ocr_switch_waits_for_two_quiet_polls(monkeypatch):
         return next(answers)
 
     monkeypatch.setattr(t, "translate_owed", owed)
-    monkeypatch.setattr(t.time, "sleep", lambda s: None)
     monkeypatch.setattr(t, "log", lambda m: None)
     t.wait_translate_drained(poll_s=0)
     assert len(calls) == 5  # a lone quiet poll between two owed ones resets

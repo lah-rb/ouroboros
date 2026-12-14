@@ -29,13 +29,12 @@ highest-risk effect had none. Value density beats count.
    AST-walks both TB agents so *any* `self._x()` without a matching
    definition fails — born from one deleted-method bug, it now catches the
    whole category. Write the narrative into the docstring (see
-   `test_swe_adapter.py`, `test_pool_scaling.py` — incident-tied tests age
-   best because the "why" survives).
+   `test_swe_adapter.py`, `test_flow_session_cleanup.py` — incident-tied
+   tests age best because the "why" survives).
 3. **An extracted unit** — when logic is pulled out of a giant (the
-   token pipeline, the seq-band planner), it gets direct unit tests in the
-   same commit. `llmvp/tests/test_token_pipeline.py` and
-   `test_seq_layout.py` are the models: small, fast, model-free, pinning
-   exact semantics of a clean seam.
+   token pipeline), it gets direct unit tests in the same commit.
+   `llmvp/tests/test_token_pipeline.py` is the model: small, fast,
+   model-free, pinning exact semantics of a clean seam.
 4. **A guard invariant** — ceilings respected, markers present, output
    never truncated-then-parsed (`test_prompt_backstop.py` style).
 
@@ -44,17 +43,20 @@ highest-risk effect had none. Value density beats count.
 - **A prose pin.** `assert "sceptical materials-science data curator" in
   prompt` breaks on every benign reword and catches no behavior change.
   Assert STRUCTURE instead: keys present, sections ordered, placeholders
-  resolved, contracts parseable. (~200+ prose assertions remain across
-  ~20 files — see the roadmap.) If prose genuinely matters (an output
-  format the model must reproduce), derive offsets/anchors from the text
+  resolved, contracts parseable. (Counted 2026-12-13: about 5 remain in
+  the renderer file, 23 in the curator prompts, about 30 in the
+  authored-test and design files — see the roadmap.) If prose genuinely
+  matters (an output format the model must reproduce), derive
+  offsets/anchors from the text
   (`.index()` style, as in `test_final_channel_stop.py`) rather than
   duplicating literals.
 - **`assert True`** or a constructor-sets-attribute tautology.
 - **Coupled to internal apparatus.** No imports of `dev/` scripts (a test
   died this way when the bake-off apparatus was deleted); no
   monkeypatching of private module globals (`runtime._turn_renderer`,
-  whole-module `time` replacement) when a public seam exists. Dynamic
-  imports of non-package tools are allowed ONLY for load-bearing
+  whole-module `time` replacement) when a public seam exists (for the
+  renderers: `runtime.init_renderers`, fixture `runtime_prompts_root`).
+  Dynamic imports of non-package tools are allowed ONLY for load-bearing
   production tools (then a missing tool SHOULD fail the suite, loudly).
 - **A silent skip.** Heavy external deps (terminal_bench, harbor, docker,
   tau_bench) are guarded with `pytest.skip` naming the dep — never a bare
@@ -71,12 +73,12 @@ highest-risk effect had none. Value density beats count.
   (`tests/conftest.py` 920f28f, `llmvp/tests/conftest.py` a3e0f28); that is
   why `ScriptedInferenceEffects` no longer exists in six copies. New shared
   fixtures: add to conftest, not to your file. **But a double's ABSENT
-  methods can be load-bearing**: `agent/trace.py:19` gates all emission on
-  `hasattr(effects, "emit_trace")`, so a double without it deliberately
-  exercises the no-trace branch. Adding a method to a shared double to
-  absorb one more call site can silently move every existing user onto a
-  different production path, suite fully green. Widen by SUBCLASS, not by
-  editing the base.
+  methods can be load-bearing**: `agent/trace.py` (`trace_enabled`) gates
+  all emission on `hasattr(effects, "emit_trace")`, so a double without it
+  deliberately exercises the no-trace branch. Adding a method to a shared
+  double to absorb one more call site can silently move every existing user
+  onto a different production path, suite fully green. Widen by SUBCLASS,
+  not by editing the base.
 - **A table row must assert something.** Subset-comparison columns
   (`expected.items() <= out.result.items()`) are the right way to let rows
   name different result keys — but `{}.items() <= anything` is `True`, so a
@@ -95,9 +97,10 @@ highest-risk effect had none. Value density beats count.
   the optional-dep table there current when adding an adapter.
 - **Async machinery is testable without a model.** The llmvp pattern:
   real backend/engine classes driven by scripted fakes with tiny timeouts
-  (`test_pool_scaling.py`, `test_batched_engine.py` — the latter runs the
-  real decode thread). Timing knobs used by drains/settles should be
-  instance attributes so tests can shrink them (`_refresh_settle_s`).
+  (`test_batched_engine.py` runs the real decode thread;
+  `test_refresh_drain.py` shrinks the settle time). Timing knobs used by
+  drains/settles should be instance attributes so tests can shrink them
+  (`_refresh_settle_s`).
 - **One behavior, one home.** Before writing a test, grep for the module's
   existing test file; 130 files exist partly because behaviors were
   re-pinned in new files instead of extended in place.
@@ -108,7 +111,7 @@ highest-risk effect had none. Value density beats count.
 
 The original roadmap promised a "~140-test reduction". **That number was
 never reachable by the means it prescribed, and its own exemplar disproves
-it**: `test_markdown_fence_parser.py` is now **3 functions reporting 18
+it**: `test_markdown_fence_parser.py` became **3 functions reporting 18
 tests** — function count fell 16→3 while the reported count ROSE 16→18.
 pytest reports every parametrized case, so table-driving trades functions
 and lines for cases, and a faithful execution of this roadmap ends with
@@ -120,6 +123,13 @@ Measure the thing that actually moves. Baseline (2026-07-25):
 |---|---|---|---|---|
 | `tests/` | 1440 | 1591 | 33,072 | 146 |
 | `llmvp/tests/` | 311 | 330 | 7,002 | 24 |
+
+Measured again by the test-suite audit (2026-12-13, the tree it read):
+
+| Suite | functions | reported | lines | files |
+|---|---|---|---|---|
+| `tests/` | 4,635 | 5,843 | 107,482 | 398 |
+| `llmvp/tests/` | 1,630 | 2,589 | 35,943 | 133 |
 
 A consolidation pass is going well when functions and lines fall, reported
 cases hold or rise, and coverage does not regress. Anyone reporting
@@ -175,14 +185,16 @@ and so is one whose rows assert nothing. Three mechanics, in cost order:
 `run_command` timeout/group-kill tests, drain-refresh state-machine tests,
 `test_mock.py` deleted, both conftests introduced (920f28f, a3e0f28).
 
+**Retired:** the `_maybe_strip_reasoning` row (the function went with pool
+mode, 11ec4c11).
+
 | Target | Now | Move |
 |---|---|---|
-| test_turn_renderer.py | 44 fns, ~70 prose asserts | 7 tables → ~25 fns. Do LAST — biggest file, 3 fns already hide internal loops. Parametrize and prose→structure are SEPARATE commits |
-| test_turn_models.py | 31 fns | validate-table by shape → ~9. Reject-table needs a model column (3 models); assert `errors()[0]["loc"]/["type"]`, never pydantic's rendered message |
-| test_oracle_rung.py / test_output_format_oracle.py | 24 / 23 fns | (rung, artifact, verdict) tables → ~8 / ~11. `_apply_format_checks` block is the cleanest target in the suite — start there. Its gate/store pairs are cross-action SEQUENCES, not rows |
-| test_data_ops.py / test_schema_registry.py / test_frame_editor.py | 28 / 26 / 22 | format/loader/declaration tables. Deferred until the four above land — seven parametrization files in one pass is where quality drops |
-| llmvp: API layer | graphql_api 65%, rest_api 61%, `api/main.py` **0%** | The 65% is INFLATED — ~20 strawberry dataclass decls (lines 52-338) execute at import; resolver bodies are the gap. Highest value: `rest_api` `/chat/completions` (118-148, the Terminus path, entirely uncovered) and `Mutation.swap_model` (mutates the `_session_manager` global, 3 outcomes, tested nowhere — `test_model_swap.py` tests `core/model_swap.py`, not the resolver) |
-| llmvp: reasoning-strip orchestration | `_maybe_strip_reasoning` (session_manager.py:849-908) — 4 untested guards | Direct guard tests + one enabled-path e2e. The empty-content guard at :859-865 is the prize: its comment records a real incident (stripping there writes an answerless assistant turn into the KV, compounding across turns) |
+| test_turn_renderer.py | 27 fns, about 5 prose asserts (2026-12-13) | Reached. Banners are read from `_BANNERS`, option lines found by their key and description; the prose left is what the model reads as its contract (the JSON-target code-envelope row, the incident-tied "one JSON object" directive) |
+| test_turn_models.py | 5 fns (2026-12-13) | Done: tables by shape, `loc`/`type` asserted |
+| test_oracle_rung.py / test_output_format_oracle.py | 9 / 19 fns (2026-12-13) | (rung, artifact, verdict) tables. `_apply_format_checks` block is the cleanest target in the suite — start there. Its gate/store pairs are cross-action SEQUENCES, not rows |
+| test_data_ops.py / test_schema_registry.py / test_frame_editor.py | 46 / 23 / 31 fns (2026-12-13) | format/loader/declaration tables. Deferred until the four above land — seven parametrization files in one pass is where quality drops. (The schema registry's per-schema checks became one table over `schemas/*.json`, 2026-12-13.) |
+| llmvp: API layer | graphql_api 77%, rest_api 75%, `api/main.py` 52% (2026-12-13) | Resolver bodies are the gap. The audit's highest value: the main `health` query and `Mutation.swap_model` (mutates the `_session_manager` global) run in no test — `test_model_swap.py` tests `core/model_swap.py`, not the resolver |
 
 **Declined, with reasons** (a declined row is worth more than a permanent todo):
 
@@ -198,16 +210,19 @@ and so is one whose rows assert nothing. Three mechanics, in cost order:
   functions by exactly ZERO. Only ~10 are byte-identical; `flow_name` takes
   33 distinct values and `effects=` is load-bearing (`MockEffects()` vs
   `MockEffects(mission=mission)` decides whether mission persistence is
-  wired — `agent/effects/mock.py:53,634,639`). The moment a shared builder
-  gives `flow_name` a default, ~40 tests silently assert against a flow
-  they don't belong to, with nothing going red.
-- **The two `CountingEffects`** (`test_runtime_turn_integration.py:795,865`)
-  — identical except one implements `session_inference` and the other
-  `run_inference`. That difference IS the test (`runtime.py:1239` +
-  `:1070`); they assert opposite emit counts.
+  wired — `agent/effects/mock.py`, `__init__` and `load_mission` /
+  `save_mission`). The moment a shared builder gives `flow_name` a
+  default, ~40 tests silently assert against a flow they don't belong to,
+  with nothing going red.
+- **The two `CountingEffects`** (`test_runtime_turn_integration.py`, the
+  session-path and stateless-path trace tests) — identical except one
+  implements `session_inference` and the other `run_inference`. That
+  difference IS the test (the two calls in `_execute_turn_inference`);
+  they assert opposite emit counts.
 - **`prompts_dir`** — same fixture name in two files, disjoint template
-  sets, one monkeypatches the runtime singleton. Hoisting either under the
-  shared name swaps templates under the other file.
+  sets; one points the runtime's renderers at its directory (through
+  `runtime_prompts_root`). Hoisting either under the shared name swaps
+  templates under the other file.
 
 Deliberately untested: `agent/blueprint/*` (documentation tooling, ~1.5k
 stmts at 0% — accepted), anything requiring a live model (that is what the
@@ -219,4 +234,6 @@ stmts at 0% — accepted), anything requiring a live model (that is what the
 `cd llmvp && .venv/bin/python -m pytest tests/ --cov=core --cov=inference --cov=api`.
 Coverage is advisory, but a change touching a sub-50% module should leave
 it better than it found it — that band is where all the incidents live.
-Current floors (2026-07-16): main 60%, llmvp 47%.
+Floors (2026-07-16): main 60%, llmvp 47%. Measured 2026-12-13 (the audit,
+same scopes): main (`agent`, `adapters`) 82%, llmvp (`core`, `inference`,
+`api`) 83%.

@@ -143,23 +143,45 @@ def test_a_marker_inside_a_table_takes_the_backups_matching_table():
     )
 
 
-def test_a_backup_that_loops_too_repairs_nothing():
-    page = f"Alpha beta gamma delta epsilon. {MARK} Omega psi chi phi upsilon."
-    looping = (
-        "Alpha beta gamma delta epsilon. "
-        + "the same words again " * 40
-        + "Omega psi chi phi upsilon."
-    )
-    new, done = O.repair_page(page, looping)
-    assert not done[-1].ok and new == page
+_A = "Alpha beta gamma delta epsilon."
+_Z = "Omega psi chi phi upsilon."
+_TAIL = " ".join(
+    f"Sentence {i} of real text the backup reader misread entirely." for i in range(40)
+)
+_TABLE = "<table><tr><td>Sample</td><td>SiO2</td></tr><tr><td>BX-1</td><td>{}</td></tr></table>"
 
 
-def test_unanchored_text_repairs_nothing():
-    page = f"Alpha beta gamma delta epsilon. {MARK} Omega psi chi phi upsilon."
+@pytest.mark.parametrize(
+    "page, backup",
+    [
+        (f"{_A} {MARK} {_Z}", f"{_A} " + "the same words again " * 40 + _Z),
+        (f"{_A} {MARK} {_Z}", "an entirely different page of text with nothing in common at all"),
+        # tail mode would replace ALL of paddle's text after the marker, more than the judge can see
+        (f"{_A} {MARK} {_TAIL}", f"{_A} Dolomite shows its band at 1097 cm-1 instead."),
+        (f"Table 2.\n{_TABLE.format(MARK)}", "Table 2.\n" + _TABLE.format("trace of calcite " * 40)),
+        (f"Table 2.\n{_TABLE.format(MARK)}", "Table 2. The backup read no table at all here."),
+    ],
+    ids=["backup_loops", "unanchored", "long_unshared_tail", "backup_table_loops",
+         "no_backup_table"],
+)  # fmt: skip
+def test_a_splice_that_could_lose_or_invent_text_repairs_nothing(page, backup):
+    new, done = O.repair_page(page, backup)
+    assert not done[-1].ok and done[-1].why and new == page
+
+
+def test_a_short_unshared_tail_is_replaced_for_the_judge_to_see():
+    """The control for `long_unshared_tail`: a removed tail short enough to
+    put before the judge whole is spliced (the loop's own hallucination is
+    the usual case)."""
+    page = f"{_A} {MARK} The case is being written by the same parties."
     new, done = O.repair_page(
-        page, "an entirely different page of text with nothing in common at all"
+        page, f"{_A} Dolomite shows its band at 1097 cm-1 instead."
     )
-    assert not done[-1].ok and new == page
+    assert (
+        done[-1].ok
+        and "Dolomite" in new
+        and "same parties" in done[-1].meta["paddle_dropped"]
+    )
 
 
 # ── the judge ─────────────────────────────────────────────────────────

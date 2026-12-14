@@ -105,18 +105,13 @@ def test_resolve_cli_overrides_config():
     )
 
 
-def test_resolve_tolerates_pre_policy_configs():
-    # mission.json persisted before these fields existed
-    class Legacy:
-        pass
-
-    assert resolve_run_policy(Legacy()) == (DEFAULT_MAX_CYCLES, None)
-
-
 # ── loop enforcement (extractor mock: deterministic, zero LLM) ────────
 
 
-def _extractor_scenario():
+def _extractor_scenario(workspace):
+    """The assembler writes the paper's markdown with plain open() under the
+    mission's working directory, so the mission works in the test's own
+    directory, never a shared fixed path."""
     from agent.effects.mock import MockEffects
     from agent.effects.protocol import CommandResult
     from agent.persistence.models import MissionState
@@ -124,7 +119,7 @@ def _extractor_scenario():
     mission = MissionState(
         objective="extract corpus",
         status="active",
-        config=MissionConfig(working_directory="/tmp/x", flow_set="extractor"),
+        config=MissionConfig(working_directory=str(workspace), flow_set="extractor"),
     )
     bank = (
         json.dumps(
@@ -178,14 +173,14 @@ def _run(mission, fx, **kw):
     )
 
 
-def test_unbounded_cycles_run_to_completion():
-    mission, fx = _extractor_scenario()
+def test_unbounded_cycles_run_to_completion(tmp_path):
+    mission, fx = _extractor_scenario(tmp_path)
     _run(mission, fx, max_cycles=None)
     assert fx._state["mission"].status == "completed"
 
 
-def test_wall_clock_parks_mission_as_paused():
-    mission, fx = _extractor_scenario()
+def test_wall_clock_parks_mission_as_paused(tmp_path):
+    mission, fx = _extractor_scenario(tmp_path)
     with pytest.raises(RuntimeError, match="Wall-clock limit"):
         _run(mission, fx, max_cycles=None, max_wall_clock_s=1e-9)
     # Resumable, never left active — parked at the WORK→ENTRY boundary
@@ -205,11 +200,11 @@ def test_wall_clock_parks_mission_as_paused():
     assert saved.pending_return  # replay inputs survived the park
 
 
-def test_paused_mission_drains_cleanly():
+def test_paused_mission_drains_cleanly(tmp_path):
     # A mission paused out-of-band exits at the next cycle boundary — a clean
     # break, not 51 idle controller spins ending in the livelock RuntimeError
     # (the old de-facto drain, ~5 min + pkill fallback in orchestrators).
-    mission, fx = _extractor_scenario()
+    mission, fx = _extractor_scenario(tmp_path)
     mission.status = "paused"
     fx._state["mission"] = mission
     result = _run(mission, fx, max_cycles=None)  # returns without raising

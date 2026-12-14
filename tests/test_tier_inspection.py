@@ -19,7 +19,7 @@ import pytest
 from agent.tier import cli as tier_cli
 from agent.tier import inspection as ins
 from agent.tier import runner
-from agent.tier.runner import JUDGEMENT_FILE, STOP_GRACE_S, ArmResult, ArmWatch, TierRun
+from agent.tier.runner import JUDGEMENT_FILE, STOP_GRACE_S, ArmWatch, TierRun
 
 WALL = "10m"
 WALL_S = 600
@@ -119,8 +119,6 @@ def frozen(chars: int):
 def arm(tmp_path: Path, monkeypatch):
     """A TierRun with one arm past nothing yet, its workspace, and fakes."""
     clock = Clock()
-    monkeypatch.setattr(runner.time, "time", clock.time)
-    monkeypatch.setattr(runner.time, "sleep", clock.sleep)
     monkeypatch.setattr(TierRun, "_healthy", staticmethod(lambda: True))
     base = tmp_path / "tier_run"
     base.mkdir()
@@ -136,7 +134,7 @@ def arm(tmp_path: Path, monkeypatch):
         )
     )
     (work / "game.py").write_text("print('title')\n")
-    run = TierRun(arms=["m"], base=base)
+    run = TierRun(arms=["m"], base=base, clock=clock)
     run._read_health = lambda: {"generationPhase": "generating", "promptTokens": 9}
     pauses: list = []
     agent_box: dict = {}
@@ -165,7 +163,9 @@ def arm(tmp_path: Path, monkeypatch):
             return peek(tail)
 
         run._read_peek = read_peek
-        watch = ArmWatch(config="m", league="grinder", wall=WALL, started=clock.t)
+        watch = ArmWatch(
+            config="m", league="grinder", wall=WALL, started=clock.t, clock=clock
+        )
         rlog = base / "m_run.log"
         rlog.write_text("INFO | working\n")
         result = run._watch_arm(1, watch, agent, work, base / "m_server.log", rlog)
@@ -294,17 +294,13 @@ class TestMissionEvidence:
         assert got["turn"]["generated_tokens"] == 812
         assert "history_error" not in got
 
-    def test_a_bracketed_arm_workspace_is_reported_not_misread(self, tmp_path):
-        """Contemplator arms live in `<label>[c]/`; the history reader globs
-        that path unescaped and finds no run. The report must say so, not
-        claim the store is empty."""
+    def test_a_store_with_no_run_is_reported_as_empty(self, tmp_path):
+        """(A bracketed `<label>[c]/` workspace is read like any other since
+        eceef1bb: tests/test_bracket_workspace.py. The report used to blame
+        glob characters, a cause already fixed, 2026-12-13.)"""
         work = tmp_path / "mimo[c]"
         (work / ".agent" / "history" / "runs").mkdir(parents=True)
         got = ins.mission_evidence(work, self.DOC)
-        assert "glob characters" in got["history_error"]
-        plain = tmp_path / "plain"
-        (plain / ".agent" / "history" / "runs").mkdir(parents=True)
-        got = ins.mission_evidence(plain, self.DOC)
         assert (
             got["history_error"] == "the history store holds no run the reader can list"
         )
@@ -590,8 +586,3 @@ class TestJudgeVerb:
             assert parser.parse_args(["tier", "judge", answer]).answer == answer
         with pytest.raises(SystemExit):
             parser.parse_args(["tier", "judge", "extend"])
-
-
-def test_an_old_result_row_keeps_unknown_statuses_readable():
-    """ArmResult takes any status string: the record is not re-validated."""
-    assert ArmResult("x", "wall_killed").status == "wall_killed"

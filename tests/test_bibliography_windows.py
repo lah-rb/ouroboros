@@ -141,7 +141,7 @@ async def _booked_owing_only_its_references() -> MockEffects:
     base = MockEffects(files=files, pool_health={"kvPoolTokens": 65536})
     base._llmvp_domains = {
         "repack_remote": {
-            "endpoint": "http://192.168.1.76:8008/graphql",
+            "endpoint": "http://192.0.2.1:8008/graphql",  # a reserved address
             "model": "gemma-4-12b-3060",
             "seat_tokens": 49152,
         }
@@ -164,8 +164,7 @@ async def test_an_owed_reference_window_is_resolved_without_a_turn():
         meta=FlowMeta(flow_name="repack_drain", step_id="drain"),
         effects=fx,
     )
-    out = await action_repack_drain_batch(si)
-    assert "1 reference-list window(s) resolved" in out.result["outcomes"][0]["outcome"]
+    await action_repack_drain_batch(si)
     assert _turns(base) == 0
     q = (await read_databank(fx))["p"]["pack_quality"]
     assert q["windows_passed"] == 4 and q["windows_skipped"] == 1

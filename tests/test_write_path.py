@@ -27,12 +27,12 @@ from agent.actions.data_ops_actions import (
 from agent.actions.file_ops_actions import (
     EDIT_DATA_OPS,
     EDIT_FRAME,
-    EDIT_GUARDS,
     EDIT_INSERT,
     EDIT_SYMBOLS,
     EDIT_WHOLE_FILE,
     ELISION_MARKERS,
     elision_marker,
+    guarded_write_file,
     write_edit,
 )
 from agent.effects.mock import MockEffects
@@ -56,14 +56,15 @@ def _repair_mission() -> MissionState:
 # ── the table ─────────────────────────────────────────────────────────
 
 
-def test_each_kind_runs_its_guard_set():
-    assert EDIT_GUARDS == {
-        EDIT_WHOLE_FILE: ("repair", "elision", "retention", "syntax"),
-        EDIT_SYMBOLS: ("repair", "elision", "syntax"),
-        EDIT_INSERT: ("repair", "elision", "syntax"),
-        EDIT_FRAME: ("repair", "elision", "syntax"),
-        EDIT_DATA_OPS: ("repair", "elision", "syntax"),
-    }
+@pytest.mark.asyncio
+async def test_an_elided_body_that_also_guts_the_file_is_refused_as_elided():
+    """Elision runs before retention: the model is told its body is a summary
+    (what it must change), not only that definitions went missing."""
+    fx = MockEffects(files={"m.py": _BIG})
+    body = "def f0(x):\n    return x\n# ... rest of the file unchanged\n"
+    out = await write_edit(fx, EDIT_WHOLE_FILE, "m.py", body, body)
+    assert (out.written, out.guard) == (False, "elision")
+    assert fx._files["m.py"] == _BIG
 
 
 @pytest.mark.asyncio
@@ -144,6 +145,9 @@ async def test_a_failed_write_is_reported_as_the_write_guard():
 
     out = await write_edit(_Refusing(), EDIT_INSERT, "m.py", "x = 1\n", "x = 1")
     assert (out.written, out.guard, out.error) == (False, "write", "disk full")
+    # A whole-file writer names the file the effects refused.
+    ok, err = await guarded_write_file(_Refusing(), "m.py", "x = 1\n")
+    assert (ok, err) == (False, "Write failed for m.py: disk full")
 
 
 # ── the elision markers ───────────────────────────────────────────────
@@ -151,8 +155,79 @@ async def test_a_failed_write_is_reported_as_the_write_guard():
 
 def test_unchanged_joins_the_markers_and_matching_ignores_case():
     assert "(unchanged)" in ELISION_MARKERS
-    assert elision_marker("    # helpers (UNCHANGED)\n") == "(unchanged)"
-    assert elision_marker("# Rest Of File Unchanged") == "rest of file unchanged"
+    assert elision_marker("    # helpers (UNCHANGED)\n", "") == "(unchanged)"
+    assert elision_marker("# Rest Of File Unchanged", "") == "rest of file unchanged"
+
+
+# G1 (audit 2026-12-13): a file whose own code says "(unchanged)" could not be
+# rewritten whole: every write was refused as "a SUMMARY of a file" until the
+# turn budget ran out. Owner's ruling: a marker counts as elision only if the
+# text being replaced does not already hold that same marker line; every other
+# file is held as strictly as before.
+_CLI = (
+    "def render(changed):\n"
+    '    return "updated" if changed else "(unchanged)"\n'
+    "\n"
+    "\n"
+    "def main():\n"
+    "    print(render(True))\n"
+)
+_CLI_EDITED = _CLI.replace("render(True)", "render(False)")
+_OWN_LINE = '    return "updated" if changed else "(unchanged)"\n'
+# The same marker on a line the file does not hold.
+_NEW_LINE = "    # helpers (unchanged)\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ALL_KINDS)
+async def test_a_marker_line_the_file_already_holds_is_its_code(kind):
+    whole = kind == EDIT_WHOLE_FILE
+    fx = MockEffects(files={"cli.py": _CLI})
+    kept = await write_edit(
+        fx, kind, "cli.py", _CLI_EDITED, _CLI_EDITED if whole else _OWN_LINE
+    )
+    assert kept.written, kept.error
+    assert fx._files["cli.py"] == _CLI_EDITED
+
+    fx = MockEffects(files={"cli.py": _CLI})
+    added = _CLI_EDITED + _NEW_LINE
+    out = await write_edit(fx, kind, "cli.py", added, added if whole else _NEW_LINE)
+    assert (out.written, out.guard) == (False, "elision")
+    assert "'(unchanged)'" in out.error
+    assert fx._files["cli.py"] == _CLI
+
+
+@pytest.mark.asyncio
+async def test_a_new_file_holding_a_marker_is_still_refused():
+    fx = MockEffects(files={})
+    ok, err = await guarded_write_file(fx, "cli.py", _CLI)
+    assert ok is False
+    assert err.startswith("Elision guard")
+    assert "cli.py" not in fx._files
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "on_disk, proposal, recorded",
+    [
+        ({"cli.py": _CLI}, _CLI_EDITED, True),
+        ({"cli.py": _CLI}, _CLI_EDITED + _NEW_LINE, False),
+        ({}, _CLI_EDITED, False),
+    ],
+    ids=["the file's own line", "a new marker line", "no file on disk"],
+)
+async def test_propose_fix_holds_the_same_rule(on_disk, proposal, recorded):
+    from agent.actions.escalation_actions import action_escalation_propose
+
+    raw = f"```python\n# === FILE: cli.py ===\n{proposal}```\n"
+    si = StepInput(
+        context={"inference_response": raw, "escalation_choice_arg": "cli.py"},
+        meta=FlowMeta(flow_name="escalate", step_id="do_propose"),
+        effects=MockEffects(files=on_disk),
+    )
+    out = await action_escalation_propose(si)
+    assert ("proposed" in out.result) is recorded
+    assert ("ABBREVIATED" in str(out.context_updates)) is not recorded
 
 
 @pytest.mark.asyncio

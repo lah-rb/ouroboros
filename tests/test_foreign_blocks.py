@@ -56,6 +56,14 @@ def test_english_science_and_furniture_are_not_passages():
     assert foreign_blocks(_doc(EN, table, EN, byline, EN, refs)) == []
     bib = "## References\n\n" + "\n\n".join([ES[:300]] * 5)  # a bibliography section
     assert foreign_blocks(_doc(EN, bib)) == []
+    # an affiliation in the source language: Spanish by the block judge, but
+    # furniture by its length (the floor keeps every English paper with a
+    # foreign address from reading as carrying a passage)
+    aff = ("Departamento de Geología de la Universidad de Oviedo, calle de Jesús Arias de Velasco, Oviedo, "
+           "España; Instituto de los Materiales de la Universidad, con el apoyo del Ministerio de Ciencia y "
+           "de la Junta del Principado para el estudio de las rocas y los minerales del norte")  # fmt: skip
+    assert foreign_blocks(_doc(EN, aff, EN), min_chars=len(aff) - 1)[0][2] == "es"
+    assert foreign_blocks(_doc(EN, aff, EN)) == []
 
 
 def test_tables_and_neutral_blocks_neither_break_nor_fill_a_run():
@@ -93,14 +101,18 @@ async def test_a_chunk_still_foreign_after_its_retry_is_a_failure_not_a_part():
         action_translate_drain_batch,
         chunk_markdown,
     )
-    from tests.test_translate_retirement_fixes import _cyr_para
-    from tests.test_translation_bank_and_repair import _clear, _fx, _para, _rec, _si
+    from tests.conftest import (
+        cyr_para,
+        lingual_paper,
+        translate_step,
+        translation_para,
+        translator_fx,
+    )
 
-    _clear()
-    src = _para(1, n=220) + "\n\n" + _cyr_para(2, n=220)
+    src = translation_para(1, n=220) + "\n\n" + cyr_para(2, n=220)
     assert len(chunk_markdown(src)) >= 2
-    fx = _fx(src, _rec())  # identity "translator": the Cyrillic chunk echoes
-    out = await action_translate_drain_batch(_si(fx))
+    fx = translator_fx(src, lingual_paper())  # identity: the Cyrillic chunk echoes
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result.get("failing", 0) >= 1, out.result
     parts = fx._files.get("databank/translations/p1.parts.jsonl", "")
     rows = [json.loads(x) for x in parts.splitlines() if x.strip()]

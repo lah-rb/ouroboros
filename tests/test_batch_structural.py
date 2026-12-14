@@ -122,25 +122,45 @@ async def test_slice_writes_declared_files_and_reports_missing():
     assert written_paths == ["models.py", "engine.py"]
 
 
+# An existing file and a reply that would gut it. A Python file is judged by
+# its definitions first (the symbol surface): the reply below keeps a third of
+# the bytes, so only the lost definitions refuse it. A data file has no
+# definitions to count: the byte ratio (under 20 % of the existing bytes is
+# refused) is the only guard between a truncated reply and the game world
+# every later session loads.
+_MODELS_PY = (
+    "class Deck:\n    cards = []\n\n\n"
+    "class Card:\n    rank = 0\n\n\n"
+    "def shuffle(deck):\n    return deck\n"
+)
+_DECKS_YAML = "decks:\n" + "".join(
+    f"  - name: deck{i}\n    cards: [ace, king, queen, jack]\n" for i in range(50)
+)
+_GUTS = {
+    "python: the definitions go": ("models.py", _MODELS_PY, "class Deck:\n    pass\n"),
+    "data file: the bytes go": ("decks.yaml", _DECKS_YAML, "decks: []"),
+}
+
+
 @pytest.mark.asyncio
-async def test_slice_anti_gut_guard_rejects_stub_over_existing_file():
-    # models.py already exists with real content; the batch generation emits a tiny
-    # stub for it. The slice now routes through the file_ops guarded write, so the
-    # stub is REJECTED — the slot stays MISSING for the serial needs_create sweep,
-    # never overwritten with a gut. A genuinely-new file (engine.py) writes normally.
-    existing = "class Deck:\n" + "    pass\n" * 200  # ~1.8k chars of real content
-    fx = MockEffects(mission=_mission(), files={"models.py": existing})
-    raw = _batch_response(
-        ("models.py", "x = 1"),  # ~5 chars → ~0.3% retention, well under 0.20
-        ("engine.py", "import models"),  # new file → no existing to gut
-    )
+@pytest.mark.parametrize("case", list(_GUTS))
+async def test_slice_anti_gut_guard_rejects_stub_over_existing_file(case):
+    """The slice routes through the file_ops guarded write, so a stub over an
+    existing file is REJECTED: the slot stays MISSING for the serial
+    needs_create sweep, never overwritten with a gut. A genuinely new file
+    (engine.py) is written normally."""
+    path, existing, stub = _GUTS[case]
+    if path.endswith(".py"):
+        assert len(stub) / len(existing) >= 0.20, "the bytes alone must not refuse it"
+    fx = MockEffects(mission=_mission(), files={path: existing})
+    raw = _batch_response((path, stub), ("engine.py", "import models"))
     out = await action_slice_batch_files(
         _si(fx, {"inference_response": raw, "mission": _mission()})
     )
     written_paths = [c.args["path"] for c in fx.calls_to("write_file")]
-    assert "models.py" not in written_paths  # guarded — the gut was rejected
-    assert "engine.py" in written_paths  # new file written
-    assert "models.py" in out.context_updates["batch_manifest"]["missing"]
+    assert written_paths == ["engine.py"]
+    manifest = out.context_updates["batch_manifest"]
+    assert path not in manifest["written"] and path in manifest["missing"]
 
 
 @pytest.mark.asyncio
@@ -1155,11 +1175,6 @@ def test_an_orphan_absent_from_code_stays_a_plain_finding():
     assert len(out) == 1
     assert "grotto" in out[0]
     assert "NOTE:" not in out[0]
-
-
-def test_omitting_code_sources_keeps_the_old_behaviour():
-    out = _graph_placement_violations({"world.yaml": _WORLD_WITH_ORPHAN})
-    assert len(out) == 1 and "NOTE:" not in out[0]
 
 
 # ── Both seam checks run in the shared batch gate ─────────────────────

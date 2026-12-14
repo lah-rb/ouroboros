@@ -18,14 +18,18 @@ from agent.actions.diagnosis_session_actions import (
     _RETEST_STREAK_ESCALATE,
     action_goal_search_gate,
 )
+from agent.actions.mission_actions import action_functional_sweep_next
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
+    DirectiveReport,
     GoalRecord,
     MissionConfig,
     MissionState,
     NoteRecord,
 )
+from tests.conftest import ScriptedCommandEffects
 
 
 def _goal(streak: int = 0) -> GoalRecord:
@@ -128,49 +132,58 @@ async def test_streak_escalations_still_count_toward_boss_consult():
 # ── increments and resets (the sweep side) ────────────────────────────
 
 
-def test_streak_survives_completion_but_not_a_passing_check():
-    """The incident loop COMPLETES and reopens each round — a reset on
-    completion would keep the streak at zero forever. Only a fix attempt or
-    a passing check ends it, and interact-success completion touches the
-    regression flags but not the streak."""
-    import inspect
+def _sweep(mission, effects=None) -> StepInput:
+    return StepInput(
+        context={"mission": mission},
+        params={},
+        meta=FlowMeta(flow_name="mission_control", step_id="functional_sweep_next"),
+        effects=effects or MockEffects(mission=mission),
+    )
 
-    from agent.actions import mission_actions as ma
 
-    src = inspect.getsource(ma)
-    # completion block clears the three regression flags; assert it does NOT
-    # reset the streak there (source-level pin: the block that sets
-    # regression_autocompleted = False on interact success has no streak
-    # write between status flip and flag clears)
-    block = src.split('if report_role == "play_test" and report_status == "success":')[
-        1
-    ]
-    head = block.split("logger.info")[0]
-    assert "retest_streak" not in head
-
-    # and the two check-passed sites DO reset it
-    assert (
-        src.count("goal.retest_streak = 0") >= 4
-    )  # file_ops, project_ops, recert, recomplete
+def _report(status: str, **kw) -> DirectiveReport:
+    return DirectiveReport(flow="interact", status=status, summary="s", **kw)
 
 
 @pytest.mark.asyncio
-async def test_veto_route_increments_streak_too():
-    """Both retest_count sites carry the streak — the acceptance-veto route
-    included, so a veto loop that somehow evades the quarantine still
-    accumulates toward the gate."""
-    import inspect
+async def test_a_vetoed_round_counts_toward_the_streak():
+    """Both retest routes carry the streak, the acceptance veto included, so a
+    veto loop that evades the quarantine still reaches the gate. (The
+    diagnose-retest route: test_retest_verdict.py::
+    test_retest_verdict_dispatches_a_guided_retest_not_a_fix.)"""
+    g = _goal(streak=1)
+    g.reports = [_report("failed", acceptance_vetoed=True)]
+    out = await action_functional_sweep_next(_sweep(_mission(g)))
+    assert out.context_updates["dispatch_config"]["flow"] == "interact"
+    assert g.retest_streak == 2
 
-    from agent.actions import mission_actions as ma
 
-    src = inspect.getsource(ma)
-    # every retest_count increment is paired with a streak increment
-    diagnose_route = src.split('if recommended_flow == "retest":')[1][:900]
-    assert "retest_streak" in diagnose_route
-    veto_route = src.split('if getattr(last_report, "acceptance_vetoed", False):')[1][
-        :400
-    ]
-    assert "retest_streak" in veto_route
+@pytest.mark.asyncio
+async def test_the_streak_survives_completion():
+    """The incident loop COMPLETES and reopens each round: a reset on
+    completion would hold the streak at zero forever."""
+    g = _goal(streak=2)
+    g.reports = [_report("success")]
+    await action_functional_sweep_next(_sweep(_mission(g)))
+    assert g.status == "complete"
+    assert g.retest_streak == 2
+
+
+@pytest.mark.asyncio
+async def test_a_passing_check_ends_the_streak():
+    """The verify-only rung re-runs a check-reopened goal's checks: a pass
+    shows the harness works for this goal, so the streak is over."""
+    g = _goal(streak=2)
+    g.regression_reopened = True
+    g.regression_check_failed = True
+    m = _mission(g)
+    fx = ScriptedCommandEffects(
+        [CommandResult(return_code=0, stdout="1 passed", stderr="", command="")],
+        mission=m,
+    )
+    await action_functional_sweep_next(_sweep(m, fx))
+    assert g.status == "complete"
+    assert g.retest_streak == 0
 
 
 # ── landing escalation findings where diagnosis can see them ──────────

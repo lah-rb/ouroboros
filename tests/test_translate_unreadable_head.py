@@ -14,10 +14,14 @@ import pytest
 from agent.actions.translation_actions import (
     _TRANSLATE_UNREADABLE,
     action_translate_drain_batch,
-    select_translation_paper,
 )
 from agent.scheduler.worker_pool import Lane, LaneState, WorkerPool, _decline_reason
-from tests.test_translation_bank_and_repair import _Scripted, _clear, _para, _si
+from tests.conftest import (
+    TranslatorEffects,
+    clear_translation_sets,
+    translate_step,
+    translation_para,
+)
 
 
 def _row(key: str, pages: int, md_path: str) -> dict:
@@ -39,47 +43,27 @@ def _bank(*rows: dict) -> str:
 async def test_an_unreadable_head_is_set_aside_and_the_round_takes_the_next(
     monkeypatch, caplog
 ):
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
     # "a" sorts first (fewer pages) but carries the databank-relative form the
     # 2026-08-29 re-arm booked: the file exists, the path does not resolve.
-    fx = _Scripted(
+    fx = TranslatorEffects(
         files={
             "databank/papers.jsonl": _bank(
                 _row("a", 1, "markdown/a.md"),
                 _row("b", 5, "databank/markdown/b.md"),
             ),
-            "databank/markdown/a.md": _para(1),
-            "databank/markdown/b.md": _para(2),
+            "databank/markdown/a.md": translation_para(1),
+            "databank/markdown/b.md": translation_para(2),
         }
     )
     with caplog.at_level(logging.WARNING):
-        out = await action_translate_drain_batch(_si(fx))
+        out = await action_translate_drain_batch(translate_step(fx))
     assert out.result.get("paper") == "b", out.result
     assert not out.result.get("reason"), "the round worked; it did not decline"
     assert "a" in _TRANSLATE_UNREADABLE
     assert "markdown unreadable" in caplog.text and "'markdown/a.md'" in caplog.text
-    _clear()
-
-
-def test_selection_skips_a_set_aside_paper_and_a_restart_retries_it():
-    _clear()
-    db = {
-        "a": _row("a", 1, "markdown/a.md"),
-        "b": _row("b", 5, "databank/markdown/b.md"),
-    }
-    assert select_translation_paper(db) == "a"
-    _TRANSLATE_UNREADABLE.add("a")
-    assert select_translation_paper(db) == "b"
-    _clear()  # a process restart: the read is tried once more
-    assert select_translation_paper(db) == "a"
-
-
-def test_only_unreadable_papers_left_declines_as_nothing_pending():
-    _clear()
-    _TRANSLATE_UNREADABLE.add("a")
-    assert select_translation_paper({"a": _row("a", 1, "markdown/a.md")}) is None
-    _clear()
+    clear_translation_sets()
 
 
 def test_decline_reason_reads_the_drain_summary():

@@ -106,6 +106,12 @@ def _run(fx, retries=1, previous="look\n"):
 
 
 def test_a_reply_without_its_argument_is_rejected_and_retried():
+    """The argument is published under `<publish_selection>_arg`, so the step
+    after the menu need not reparse inference_response. The a85f381e trace
+    showed why: diagnose_issue.pick_action replied
+    `{"choice": "__run_command__", "command": "grep foo"}`, the runtime
+    published only the choice, and execute_investigation_tool found no
+    command and did nothing."""
     fx = _Replies({"choice": "send_input"}, {"choice": "send_input", "text": "north\n"})
     result = _run(fx)
     assert result.status == "sent"
@@ -152,23 +158,28 @@ def test_an_optional_argument_given_is_read():
     assert result.context["planned_action_arg"] == "all exercised"
 
 
-# Every menu_compound turn of the flows code_core runs: each option that
-# declares a required argument rejects a reply without it, none rejects one
-# with it, and an optional argument left out reads as "".
-CODE_CORE_MENUS = [
-    ("diagnose_issue", "investigate"),
-    ("diagnose_issue", "author_prepare"),
-    ("rewrite", "offer_context_menu"),
-    ("interact", "offer_world_menu"),
-    ("escalate", "work"),
-    ("classify", "explore"),
-    ("run_session", "plan_interaction"),
-    ("consumer_session", "plan_interaction"),
-]
+def _option_args() -> dict[tuple[str, str, str], dict]:
+    """Every option in the compiled flows that declares an argument:
+    (flow, step, option key) -> its ``arg``."""
+    found = {}
+    for flow, compiled in compiled_flows().items():
+        for step, body in (compiled.get("steps") or {}).items():
+            options = ((body.get("turn") or {}).get("response") or {}).get("options")
+            for key, opt in (options or {}).items():
+                if opt.get("arg"):
+                    found[(flow, step, key)] = opt["arg"]
+    return found
 
 
-@pytest.mark.parametrize("flow, step", CODE_CORE_MENUS)
-def test_every_code_core_menu_requires_its_options_arguments(flow, step):
+# Every menu turn of the compiled flows with an option that takes an
+# argument: each option that declares a required argument rejects a reply
+# without it, none rejects one with it, and an optional argument left out
+# reads as "".
+MENUS_WITH_ARGUMENTS = sorted({(flow, step) for flow, step, _ in _option_args()})
+
+
+@pytest.mark.parametrize("flow, step", MENUS_WITH_ARGUMENTS)
+def test_every_menu_requires_its_options_arguments(flow, step):
     turn = TurnDefinition.model_validate(compiled_flow(flow)["steps"][step]["turn"])
     options = turn.response.options or {}
     with_arg = {k: o.arg for k, o in options.items() if o.arg is not None}
@@ -189,33 +200,26 @@ def test_every_code_core_menu_requires_its_options_arguments(flow, step):
 
 # The arguments a flow declares optional (`optional: true` in the option's
 # arg): each is commentary whose substance reaches the caller another way.
-# A close's report follows in the same memoryful session; a proposal's fenced
-# block names its file. Every other declared argument is required.
+# A close's report follows in the same memoryful session. Every other declared
+# argument is required, a proposal's path among them (operator, 2026-12-13).
 OPTIONAL_ARGS = {
     ("run_session", "plan_interaction", "close"),
     ("consumer_session", "plan_interaction", "close"),
-    ("escalate", "work", "propose_fix"),
+}
+
+
+# The sessions' send_input carries its text: a reply without it resent the
+# previous turn's input (lane h1), so the option must keep declaring it.
+REQUIRED_ARGS = {
+    ("run_session", "plan_interaction", "send_input"): "text",
+    ("consumer_session", "plan_interaction", "send_input"): "text",
+    ("escalate", "work", "propose_fix"): "path",
 }
 
 
 def test_only_the_listed_arguments_are_optional():
-    found = set()
-    for flow, compiled in compiled_flows().items():
-        for step, body in (compiled.get("steps") or {}).items():
-            options = ((body.get("turn") or {}).get("response") or {}).get("options")
-            for key, opt in (options or {}).items():
-                if (opt.get("arg") or {}).get("optional"):
-                    found.add((flow, step, key))
-    assert found == OPTIONAL_ARGS
-
-
-def test_a_bare_session_close_is_accepted_and_a_bare_send_input_is_not():
-    for flow in ("run_session", "consumer_session"):
-        turn = TurnDefinition.model_validate(
-            compiled_flow(flow)["steps"]["plan_interaction"]["turn"]
-        )
-        close = json.dumps({"choice": "close"})
-        send = json.dumps({"choice": "send_input"})
-        assert _missing_menu_arg(turn, "close", close, {}) is None, flow
-        assert _extract_menu_arg(turn, "close", close, {}) == "", flow
-        assert _missing_menu_arg(turn, "send_input", send, {}) == "text", flow
+    args = _option_args()
+    assert {k for k, arg in args.items() if arg.get("optional")} == OPTIONAL_ARGS
+    for key, name in REQUIRED_ARGS.items():
+        assert key in args and args[key]["name"] == name, key
+        assert not args[key].get("optional"), key

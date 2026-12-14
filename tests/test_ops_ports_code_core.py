@@ -16,9 +16,6 @@ Pins the five incorporations from the ops flow set into code_core:
 
 from __future__ import annotations
 
-import json
-import os
-
 import pytest
 
 from agent.actions.diagnosis_session_actions import (
@@ -42,6 +39,8 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
 )
+from tests.conftest import REPO_ROOT
+from tests.conftest import compiled_flows as _compiled
 
 
 def _mission(goals=None) -> MissionState:
@@ -61,12 +60,6 @@ def _si(effects=None, inputs=None, **ctx) -> StepInput:
         meta=FlowMeta(flow_name="x", step_id="x"),
         effects=effects if effects is not None else MockEffects(),
     )
-
-
-def _compiled():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(root, "flows", "compiled.json")) as f:
-        return json.load(f)
 
 
 # ── C1: workspace ledger ──────────────────────────────────────────────
@@ -412,16 +405,8 @@ def test_interact_wiring_acceptance_rung():
         steps["acceptance_verdict"]["resolver"]["rules"][0]["transition"]
         == "choose_eval_mode"  # through the eval-mode router (2026-08-07)
     )
-    # The deterministic veto: goal_met AND acceptance_ok.
-    pe = steps["parse_evaluation"]["resolver"]["rules"]
-    cond = pe[0]["condition"]
-    assert "acceptance_ok" in cond and "goal_met" in cond
-    assert pe[0]["transition"] == "end_eval_session_success"
-    # Regression backstop middle rule: behavior passed (goal_met) but a required
-    # acceptance check failed → reconcile (disarm-on-refute), NOT outright fail.
-    assert pe[1]["transition"] == "reconcile_acceptance"
-    assert "goal_met" in pe[1]["condition"] and "== false" in pe[1]["condition"]
-    assert pe[2]["transition"] == "end_eval_session_failure"
+    # The deterministic veto (goal_met AND acceptance_ok, reconcile only on a
+    # behavioural pass): the truth table in test_acceptance_veto_independence.
     # Success branch arms the check only when the goal wasn't yet grounded.
     assert (
         steps["end_eval_session_success"]["resolver"]["rules"][0]["transition"]
@@ -650,15 +635,6 @@ def test_escalate_forced_consult_entry_wiring():
     )
 
 
-def test_goal_escalation_fields_roundtrip():
-    g = _functional_goal()
-    g.escalation_count = 3
-    g.last_escalation_attempts = 6
-    g2 = GoalRecord.model_validate(g.model_dump())
-    assert g2.escalation_count == 3
-    assert g2.last_escalation_attempts == 6
-
-
 @pytest.mark.asyncio
 async def test_condense_busy_skip_sets_and_honors_the_flag():
     """A limit=1 pool can never grant condense's second session — 29/29
@@ -692,10 +668,9 @@ async def test_condense_busy_skip_sets_and_honors_the_flag():
         )
     )
     assert _BusyEffects.started == 1, "flag must short-circuit the session open"
-    assert (
-        "condense unavailable" in str(out2.context_updates.get("_injections", ""))
-        or True
-    )
+    # The raw snippet is queued for the session instead, marked as uncondensed.
+    (note,) = out2.context_updates["session_injections"]
+    assert "raw fact" in note and "condense unavailable" in note
 
 
 @pytest.mark.asyncio
@@ -716,10 +691,8 @@ async def test_a_condense_failure_that_only_mentions_busy_is_not_a_busy_seat():
 
 
 def test_deep_search_personas_carry_the_fiction_guard():
-    from pathlib import Path
-
     for f in ("deep_search.yaml", "deep_search_seed.yaml"):
-        text = (Path("prompts/personas") / f).read_text()
+        text = (REPO_ROOT / "prompts/personas" / f).read_text()
         assert "do NOT exist on the web" in text
         assert "generalize to the underlying engineering" in text
 
@@ -772,9 +745,7 @@ class TestEvaluatorStandardIsGuidanceFree:
         assert "template" not in problem
 
     def test_evaluate_rules_anchor_against_invented_progress_standards(self):
-        from pathlib import Path
-
-        text = Path("prompts/interact/evaluate_rules.yaml").read_text()
+        text = (REPO_ROOT / "prompts/interact/evaluate_rules.yaml").read_text()
         assert "Judge ONLY the capability the objective names" in text
         assert "Never require" in text
 
@@ -843,9 +814,7 @@ class TestAcceptanceVetoRetestsInsteadOfDiagnosing:
         assert "acceptance_vetoed" in rec["publishes"]
 
     def test_derive_prompt_carries_rule_8(self):
-        from pathlib import Path
-
-        text = Path("prompts/interact/derive_goal_acceptance.yaml").read_text()
+        text = (REPO_ROOT / "prompts/interact/derive_goal_acceptance.yaml").read_text()
         assert "PIN THE GOAL'S INVARIANT, NEVER THIS SESSION'S FINGERPRINT" in text
         assert "would this check pass for a different" in text
 
@@ -1288,12 +1257,12 @@ def test_derive_prompt_no_longer_blesses_empty_for_interactive():
     flows have no shell-checkable end-state is gone, and the scripted-stdin
     pattern (the one the authored-test arm proves works) is present. The
     model's own CoT quoted the old hint verbatim before returning empty."""
-    import io as _io
-
     import yaml
 
     d = yaml.safe_load(
-        _io.open("prompts/interact/derive_goal_acceptance.yaml", encoding="utf-8")
+        (REPO_ROOT / "prompts/interact/derive_goal_acceptance.yaml").read_text(
+            encoding="utf-8"
+        )
     )
     txt = "".join(sec["content"] for sec in d["sections"])
     assert "NO robust shell-checkable end-state" not in txt

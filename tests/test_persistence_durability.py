@@ -7,9 +7,9 @@ write or costs the file.
 
 Two contracts pinned here:
 
-* `_atomic_write` — temp file + rename, so a crash mid-write leaves the
-  previous valid file intact. Its rollback (unlink the temp, re-raise) had no
-  test, and a leak there means `.agent/` accumulates a `*.tmp` per failed save.
+* `_atomic_write` — temp file + rename (agent/fsio.py, tested in
+  tests/test_fsio.py), so a crash mid-write leaves the previous valid file
+  intact; persistence's own part is that its files are owner-only (0600).
 
 * `push_event` — read/append/write under an exclusive flock. It used to
   `seek(0); truncate(); json.dump(...)`, so anything raising during encoding
@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import os
 
-import pytest
 
 from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import Event
@@ -38,49 +37,31 @@ def _events_file(tmp_path) -> str:
 
 
 # ── _atomic_write ─────────────────────────────────────────────────────────
+#
+# PersistenceManager._atomic_write is agent/fsio.atomic_write_text with
+# mode 0600; the temp + rename contract (the old file or the new one, never a
+# temp left behind, on a failed write or a failed rename) is tested in
+# tests/test_fsio.py. What is persistence's own is the mode.
 
 
-def test_atomic_write_leaves_no_temp_file_when_rename_fails(tmp_path, monkeypatch):
+def test_the_mission_file_is_written_owner_only(tmp_path):
+    import stat
+
+    from agent.persistence.models import MissionConfig, MissionState
+
     pm = _pm(tmp_path)
-    target = os.path.join(str(tmp_path), ".agent", "thing.json")
-
-    monkeypatch.setattr(
-        os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
-    )
-    with pytest.raises(OSError):
-        pm._atomic_write(target, '{"a": 1}')
-
-    leftovers = [p for p in os.listdir(os.path.dirname(target)) if p.endswith(".tmp")]
-    assert leftovers == [], f"temp files leaked on the failure path: {leftovers}"
-
-
-def test_atomic_write_preserves_the_previous_file_when_rename_fails(
-    tmp_path, monkeypatch
-):
-    """The whole point of the temp+rename dance: a failed write must not
-    destroy what was already on disk."""
-    pm = _pm(tmp_path)
-    target = os.path.join(str(tmp_path), ".agent", "thing.json")
-    pm._atomic_write(target, '{"generation": 1}')
-
-    monkeypatch.setattr(
-        os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
-    )
-    with pytest.raises(OSError):
-        pm._atomic_write(target, '{"generation": 2}')
-
-    with open(target) as f:
-        assert json.load(f) == {"generation": 1}
-
-
-def test_atomic_write_replaces_the_file_on_success(tmp_path):
-    pm = _pm(tmp_path)
-    target = os.path.join(str(tmp_path), ".agent", "thing.json")
-    pm._atomic_write(target, '{"generation": 1}')
-    pm._atomic_write(target, '{"generation": 2}')
-    with open(target) as f:
-        assert json.load(f) == {"generation": 2}
-    assert [p for p in os.listdir(os.path.dirname(target)) if p.endswith(".tmp")] == []
+    for objective in ("first", "second"):
+        assert pm.save_mission(
+            MissionState(
+                objective=objective,
+                config=MissionConfig(working_directory=str(tmp_path)),
+            )
+        )
+    path = os.path.join(str(tmp_path), ".agent", "mission.json")
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert pm.load_mission().objective == "second"
+    leftovers = [p for p in os.listdir(os.path.dirname(path)) if p.endswith(".tmp")]
+    assert leftovers == []
 
 
 # ── push_event ────────────────────────────────────────────────────────────

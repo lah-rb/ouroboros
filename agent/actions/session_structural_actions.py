@@ -534,10 +534,9 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
             body = content
         else:
             extra.append(norm)
-    # A single unlabelled fence is the common shape when only one file was
-    # asked for — take it rather than lose the turn to a missing marker.
-    if not body and len(blocks) == 1:
-        body = blocks[0][1]
+    # An unlabelled fence is the current file's (fallback_path above). A turn
+    # whose only block names another file is refused, never written under
+    # this file's name: one file's code saved as another's (audit 2026-12-13).
     if not body:
         return StepOutput(
             result={"write_success": False},
@@ -624,8 +623,8 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
     from agent.actions.batch_structural_actions import action_run_batch_file_checks
     from agent.actions.contract_swarm_actions import action_run_contract_typecheck
     from agent.actions.roundtrip_contract import (
+        check_roundtrip_contracts,
         declared_persisted_contracts,
-        roundtrip_contract_findings,
     )
 
     effects = step_input.effects
@@ -678,9 +677,9 @@ async def action_check_session_file(step_input: StepInput) -> StepOutput:
     cross: list[tuple[str, str]] = []
     if not pending:
         cross.extend(
-            roundtrip_contract_findings(
+            check_roundtrip_contracts(
                 sources, declared_persisted_contracts(ctx.get("mission"))
-            )
+            ).findings
         )
         for msg in _data_registry_violations(data, ctx.get("data_registry") or []):
             cross.append((_implicated_file(msg, written_paths) or current, msg))

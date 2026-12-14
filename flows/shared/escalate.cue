@@ -166,13 +166,13 @@ escalate: #FlowDefinition & {
 						propose_fix: #MenuOption & {
 							key:         "propose_fix"
 							description: "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file — it is NOT written to disk."
-							// Optional: the fenced block's `# === FILE: path ===`
-							// marker names the file; this path is only the fallback
-							// for a block without one (action_escalation_propose).
+							// Required (operator, 2026-12-13). The fenced block's
+							// `# === FILE: path ===` marker names the file where it is
+							// present; this path names it for a block without one
+							// (action_escalation_propose).
 							arg: {
 								name:        "path"
 								description: "workspace-relative file path the proposal is about"
-								optional:    true
 							}
 						}
 						web_search: #MenuOption & {

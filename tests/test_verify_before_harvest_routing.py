@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from agent.resolvers.rule import resolve_rule
 from tests.conftest import StubStepOutput as _Out
 
@@ -31,94 +33,114 @@ def _route(step: str, result: dict, context: dict | None = None) -> str:
     )
 
 
-# ── evaluate_results: verification entry ─────────────────────────────
-
-
-def test_findings_enter_verification_in_completion_mode():
-    target = _route(
+# (step, result, context) -> next step.
+_ROUTES = {
+    # ── evaluate_results: verification entry ──
+    "findings enter verification": (
         "evaluate_results",
         {"all_passing": False, "has_findings": True},
-        context={"mode": "completion"},
-    )
-    assert target == "prepare_finding_verification"
-
-
-def test_model_pass_with_findings_still_enters_verification():
+        {"mode": "completion"},
+        "prepare_finding_verification",
+    ),
     # The a21a8c finale: verdict "pass" alongside non-empty blocking_issues.
-    # Verification decouples that — claims get checked either way.
-    target = _route(
+    # Verification decouples that: claims get checked either way.
+    "a model pass with findings still verifies": (
         "evaluate_results",
         {"all_passing": True, "has_findings": True},
-        context={"mode": "completion"},
-    )
-    assert target == "prepare_finding_verification"
+        {"mode": "completion"},
+        "prepare_finding_verification",
+    ),
+    # Checkpoint mode (smoke runs the gate in it) keeps the direct routing.
+    "checkpoint fail": (
+        "evaluate_results",
+        {"all_passing": False, "has_findings": True},
+        {"mode": "checkpoint"},
+        "gate_fail",
+    ),
+    "checkpoint pass": (
+        "evaluate_results",
+        {"all_passing": True, "has_findings": False},
+        {"mode": "checkpoint"},
+        "gate_pass",
+    ),
+    "no findings": (
+        "evaluate_results",
+        {"all_passing": True, "has_findings": False},
+        {"mode": "completion"},
+        "gate_pass",
+    ),
+    # ── the probe loop ──
+    "a finding to probe": (
+        "prepare_finding_verification",
+        {"has_next": True},
+        {},
+        "run_probe",
+    ),
+    "nothing to probe": (
+        "prepare_finding_verification",
+        {"has_next": False},
+        {},
+        "apply_verification_results",
+    ),
+    "probe ran": ("run_probe", {"status": "success"}, {}, "judge_finding"),
+    "probe failed": ("run_probe", {"status": "failed"}, {}, "record_probe_error"),
+    "judged": ("judge_finding", {"tokens_generated": 42}, {}, "record_and_advance"),
+    "empty judgement": (
+        "judge_finding",
+        {"tokens_generated": 0},
+        {},
+        "record_probe_error",
+    ),
+    "recorded, more": (
+        "record_and_advance",
+        {"has_next": True},
+        {},
+        "flush_transient_probe",
+    ),
+    "recorded, last": (
+        "record_and_advance",
+        {"has_next": False},
+        {},
+        "flush_transient_final",
+    ),
+    "error recorded, more": (
+        "record_probe_error",
+        {"has_next": True},
+        {},
+        "flush_transient_probe",
+    ),
+    "error recorded, last": (
+        "record_probe_error",
+        {"has_next": False},
+        {},
+        "flush_transient_final",
+    ),
+    "flushed mid-loop": ("flush_transient_probe", {}, {}, "run_probe"),
+    "flushed at the end": (
+        "flush_transient_final",
+        {},
+        {},
+        "apply_verification_results",
+    ),
+    "verified pass": (
+        "apply_verification_results",
+        {"all_passing": True},
+        {},
+        "gate_pass",
+    ),
+    "verified fail": (
+        "apply_verification_results",
+        {"all_passing": False},
+        {},
+        "gate_fail",
+    ),
+}
 
 
-def test_checkpoint_mode_keeps_direct_routing():
-    assert (
-        _route(
-            "evaluate_results",
-            {"all_passing": False, "has_findings": True},
-            context={"mode": "checkpoint"},
-        )
-        == "gate_fail"
-    )
-    assert (
-        _route(
-            "evaluate_results",
-            {"all_passing": True, "has_findings": False},
-            context={"mode": "checkpoint"},
-        )
-        == "gate_pass"
-    )
-
-
-def test_no_findings_routes_directly():
-    assert (
-        _route(
-            "evaluate_results",
-            {"all_passing": True, "has_findings": False},
-            context={"mode": "completion"},
-        )
-        == "gate_pass"
-    )
-
-
-# ── the probe loop ────────────────────────────────────────────────────
-
-
-def test_prepare_routes_to_probe_or_apply():
-    assert _route("prepare_finding_verification", {"has_next": True}) == "run_probe"
-    assert (
-        _route("prepare_finding_verification", {"has_next": False})
-        == "apply_verification_results"
-    )
-
-
-def test_probe_success_judges_failure_records_error():
-    assert _route("run_probe", {"status": "success"}) == "judge_finding"
-    assert _route("run_probe", {"status": "failed"}) == "record_probe_error"
-
-
-def test_judge_empty_response_records_error():
-    assert _route("judge_finding", {"tokens_generated": 42}) == "record_and_advance"
-    assert _route("judge_finding", {"tokens_generated": 0}) == "record_probe_error"
-
-
-def test_record_loops_through_flush_or_exits():
-    for step in ("record_and_advance", "record_probe_error"):
-        assert _route(step, {"has_next": True}) == "flush_transient_probe"
-        assert _route(step, {"has_next": False}) == "flush_transient_final"
-
-
-def test_flush_steps_continue_unconditionally():
-    assert _route("flush_transient_probe", {}) == "run_probe"
-    assert _route("flush_transient_final", {}) == "apply_verification_results"
-
-
-def test_apply_routes_on_derived_verdict():
-    assert _route("apply_verification_results", {"all_passing": True}) == "gate_pass"
-    assert _route("apply_verification_results", {"all_passing": False}) == "gate_fail"
+@pytest.mark.parametrize("case", list(_ROUTES))
+def test_the_verification_loop_routes(case):
+    step, result, context, expected = _ROUTES[case]
+    assert _route(step, result, context) == expected
 
 
 # ── wiring sanity ─────────────────────────────────────────────────────

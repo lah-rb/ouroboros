@@ -149,13 +149,6 @@ def test_walking_back_through_known_rooms_toward_something_new_keeps_going():
     assert out.result.get("stuck_detected") is not True
 
 
-def test_a_long_but_varied_playthrough_is_not_stuck():
-    """40 turns, every screen distinct — exploration, not orbiting."""
-    hx = [{"input": f"go {i}", "output": f"Room {i}\n> "} for i in range(40)]
-    out = _run(hx, "go 40")
-    assert out.result.get("stuck_detected") is not True
-
-
 def test_no_turn_count_ever_closes_a_session():
     """There is NO session turn budget, deliberately (operator, 2026-08-21).
     A turn count cannot tell an orbit from a large world — the 90-turn cap

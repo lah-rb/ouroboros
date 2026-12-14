@@ -346,9 +346,8 @@ def test_flow_pins_one_shape_and_the_crash_guard():
         and r.get("transition") == "investigate"
         for r in rules
     )
-    # the budget is an engine-crash guard, not a judgment cap
-    budget = steps["check_budget"]["resolver"]["rules"][0]["condition"]
-    assert ">= 55" in budget, budget
+    # The budget is an engine-crash guard, not a judgment cap: resolved at 54
+    # and 55 laps in test_diagnose_trace_gate::test_the_crash_guard_counts_corrections.
 
 
 # ── Nothing concluded is not a diagnosis ─────────────────────────────────

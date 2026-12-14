@@ -73,7 +73,6 @@ async def test_flush_deletes_matching_files_only():
     # Deferred deletion (operator, 2026-08-07): session end RECORDS; the
     # rm happens at the next interact entry / pause / completion.
     assert out.result["recorded"] == 2
-    assert out.result["flushed"] == 0
     assert effects.calls_to("run_command") == []
 
 
@@ -93,20 +92,27 @@ async def test_flush_protects_declared_files_even_when_glob_matches():
 
 
 @pytest.mark.asyncio
-async def test_flush_rejects_unsafe_patterns():
-    # The unsafe patterns must MATCH something in the listing, or this test
-    # cannot fail: with only state.json present, fnmatch never matches
-    # "/etc/passwd" and deleting the safe_patterns filter outright leaves
-    # flushed == 0 either way (verified 2026-07-25). Seed the victims so the
-    # filter is the ONLY thing standing between them and rm.
+async def test_the_flush_never_deletes_a_path_outside_the_workspace():
+    """The deleting half (flush_known_transients: interact entry, pause,
+    completion) drops every declared pattern and every observed path that is
+    absolute, home-relative or climbs out with `..`. The victims are in the
+    listing, so the filter is the only thing between them and rm, and a safe
+    declaration is deleted beside them (the flush does reach rm). The test
+    this replaces ran the session-end half, which deletes nothing since
+    2026-08-07, so it could not fail (2026-12-13 audit)."""
+    from agent.actions.interactive_actions import flush_known_transients
+
+    unsafe = ["/etc/passwd", "../outside", "~/x"]
+    mission = _mission(transient=[*unsafe, "state.json"])
+    mission.observed_transient_files = list(unsafe)
     effects = MockEffects(
-        files={"state.json": "{}", "/etc/passwd": "root:x:0:0", "../outside": "x"},
+        files={"state.json": "{}", **{p: "victim" for p in unsafe}},
         commands={"rm": _RM_OK},
-        mission=_mission(transient=["/etc/passwd", "../outside", "~/x"]),
+        mission=mission,
     )
-    out = await action_flush_transient_files(_si(effects))
-    assert out.result["flushed"] == 0
-    assert effects.call_count("run_command") == 0
+    assert await flush_known_transients(effects, mission) == ["state.json"]
+    removed = [c.args["command"] for c in effects.calls_to("run_command")]
+    assert removed == [["rm", "-f", "state.json"]]
 
 
 @pytest.mark.asyncio
@@ -117,7 +123,7 @@ async def test_flush_noop_without_declaration():
         mission=_mission(transient=[]),
     )
     out = await action_flush_transient_files(_si(effects))
-    assert out.result["flushed"] == 0
+    assert out.result["recorded"] == 0
     assert "nothing to flush" in out.observations
     assert effects.call_count("run_command") == 0, "nothing declared, nothing deleted"
 
@@ -136,7 +142,7 @@ async def test_an_ABSENT_declaration_is_reported_not_just_a_wrong_one():
         mission=_mission(transient=[]),  # nothing declared AT ALL
     )
     out = await action_flush_transient_files(_si(effects))
-    assert out.result["flushed"] == 0
+    assert out.result["recorded"] == 0
     assert "nothing to flush" in out.observations  # contract preserved
     assert (
         effects.call_count("push_note") == 1
@@ -154,7 +160,7 @@ async def test_no_declaration_and_a_genuinely_clean_workspace_is_quiet():
         mission=_mission(transient=[]),
     )
     out = await action_flush_transient_files(_si(effects))
-    assert out.result["flushed"] == 0
+    assert out.result["recorded"] == 0
     assert effects.call_count("push_note") == 0
 
 
@@ -270,7 +276,7 @@ async def test_mismatch_pushes_a_note_the_diagnostician_will_see():
         mission=_mission(transient=["save.json", "*.autosave.json"]),
     )
     out = await action_flush_transient_files(_si(effects))
-    assert out.result["flushed"] == 0
+    assert out.result["recorded"] == 0
 
     pushes = effects.calls_to("push_note")
     assert len(pushes) == 1, "the mismatch must be handed to the diagnosis"

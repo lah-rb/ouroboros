@@ -11,6 +11,7 @@ restore path — which rollback rides — puts bytes back exactly.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 
@@ -22,6 +23,13 @@ from agent.history.snapshot import WorkspaceSnapshotter
 from agent.trace import CycleStart, StepEnd, step_context
 
 _LOOP = asyncio.new_event_loop()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _close_the_loop():
+    """The module's one event loop, closed after its last test."""
+    yield
+    _LOOP.close()
 
 
 def _run(coro):
@@ -294,13 +302,14 @@ def test_a_step_end_checkpoint_catches_out_of_band_writes(tmp_path):
     _run(eff.history_close())
     commits = reader.load_commits(str(tmp_path / ".agent"))
     assert commits[-1]["source"] == "step_end" and commits[-1]["step"] == "run"
+    data = b"from a PTY\n"
+    git_blob_sha = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
     assert json.loads(commits[-1]["changes_json"]) == [
         {
             "path": "shell_made.txt",
             "kind": "add",
             "old_sha": "",
-            "new_sha": commits[-1]
-            and json.loads(commits[-1]["changes_json"])[0]["new_sha"],
+            "new_sha": git_blob_sha,  # the file's own bytes, as git names them
             "old_mode": None,
             "new_mode": 0o100644,
         }

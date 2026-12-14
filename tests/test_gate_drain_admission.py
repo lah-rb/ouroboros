@@ -12,14 +12,20 @@ a paced stand-down from a hot loop.
 
 from __future__ import annotations
 
+import json
+import types
+
+import pytest
+
+from agent.effects.mock import MockEffects
+from agent.loop import run_agent
+from tests.conftest import compiled_flow
+
 
 def test_the_controllers_stand_down_yields_the_cycle_with_a_delay():
     """While the lanes hold the work, the controller's stand-down must yield
     the cycle with a delay, or it spins."""
-    import json
-
-    flows = json.load(open("flows/compiled.json"))
-    stand_down = flows["research_control_v3"]["steps"]["await_lanes"]
+    stand_down = compiled_flow("research_control_v3")["steps"]["await_lanes"]
     assert (
         float(stand_down["tail_call"]["delay"]) > 0
     ), "stand-down without a delay still spins the controller"
@@ -28,27 +34,55 @@ def test_the_controllers_stand_down_yields_the_cycle_with_a_delay():
 # ── the loop guard must tell a paced stand-down from a hot loop ───────
 
 
-def test_the_loop_guard_separates_paced_yields_from_hot_loops():
-    """CAUGHT LIVE. The self-loop guard predates the worker pool: it reads
-    ANY non-dispatching controller cycle as a livelock. With the gate now
-    standing down so the lanes can run, that killed a healthy mission after
-    50 stand-downs (2026-09-01) while curate lanes were packing throughout —
-    'ran 51 times without dispatching work'.
+def _spinning_controller(tmp_path, delay: float) -> str:
+    """A flows directory whose one flow stands down by tail-calling itself."""
+    tail = {"flow": "spin", "input_map": {"mission_id": {"$ref": "input.mission_id"}}}
+    if delay:
+        tail["delay"] = delay
+    spin = {"flow": "spin", "version": 1, "description": "stand down",
+            "context_tier": "project_goal", "entry": "stand_down",
+            "input": {"required": ["mission_id"], "optional": []},
+            "steps": {"stand_down": {"action": "noop", "description": "stand down",
+                                     "tail_call": tail}}}  # fmt: skip
+    (tmp_path / "compiled.json").write_text(json.dumps({"spin": spin}))
+    return str(tmp_path)
 
-    A hot loop must still trip at 50; a paced yield must not.
-    """
-    import inspect
 
-    from agent import loop as L
+class _PausedAfter(MockEffects):
+    """A mission the operator pauses after `cycles` controller cycles: the
+    loop's clean drain then ends the run."""
 
-    src = inspect.getsource(L)
-    assert "consecutive_yield" in src, "no separate budget for paced yields"
-    assert "yielded_deliberately" in src, "delay is not carried to the guard"
-    # the hot-loop ceiling must stay small, the paced one must be far larger
-    assert "max_consecutive_yield = 2000" in src
-    assert (
-        "max_consecutive_entry = (max_cycles + 3) if max_cycles is not None else 50"
-        in src
-    )
-    # a dispatch must clear BOTH counters
-    assert src.count("consecutive_yield = 0") >= 2, "yield counter never resets"
+    def __init__(self, cycles: int) -> None:
+        super().__init__(mission=types.SimpleNamespace(status="active"))
+        self.cycles, self.loads = cycles, 0
+
+    async def load_mission(self):
+        self.loads += 1
+        mission = await super().load_mission()
+        if self.loads > self.cycles:
+            mission.status = "paused"
+        return mission
+
+
+@pytest.mark.asyncio
+async def test_a_paced_stand_down_outlives_the_hot_loop_limit(tmp_path):
+    """CAUGHT LIVE. The self-loop guard predates the worker pool: it read ANY
+    non-dispatching controller cycle as a livelock. With the gate standing down
+    so the lanes can run, that killed a healthy mission after 50 stand-downs
+    (2026-09-01) while curate lanes were packing throughout: 'ran 51 times
+    without dispatching work'. A stand-down that asks to sleep is not a spin."""
+    fx = _PausedAfter(cycles=60)
+    result = await run_agent("m", fx, flows_dir=_spinning_controller(tmp_path, 0.0001),
+                             entry_flow="spin", max_cycles=None)  # fmt: skip
+    assert result.status == "paused_drain" and fx.loads == 61
+
+
+@pytest.mark.asyncio
+async def test_a_hot_loop_still_trips_at_fifty(tmp_path):
+    """The same controller with no delay is a spin: the guard stops it after 50
+    cycles, long before the operator would pause it."""
+    fx = _PausedAfter(cycles=60)
+    with pytest.raises(RuntimeError, match="without dispatching"):
+        await run_agent("m", fx, flows_dir=_spinning_controller(tmp_path, 0),
+                        entry_flow="spin", max_cycles=None)  # fmt: skip
+    assert fx.loads == 51

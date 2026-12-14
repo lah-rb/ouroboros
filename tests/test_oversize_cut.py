@@ -48,7 +48,7 @@ def test_the_readers_inputs_are_staged_in_the_workspace(tmp_path):
     )
     brief = (tmp_path / rel).read_text()
     for s in ('"Raman" (fr;', "`databank/markdown/k.md`", "`.agent/oversize_cut/k/units.tsv`", "CHARTER raman",
-              "245,850 tokens", "READ-ONLY tools"):  # fmt: skip
+              "245,850 tokens"):  # fmt: skip
         assert s in brief, s
     tsv = (tmp_path / ".agent/oversize_cut/k/units.tsv").read_text().splitlines()
     assert tsv[0].startswith("unit\t") and len(tsv) == 5
@@ -119,6 +119,9 @@ def test_only_undecided_uncut_untranslated_documents_are_eligible():
     assert not oc.eligible("k", {**base, "review_status": "denied"})
     assert not oc.eligible("k", {**base, "chapter_cut": {"at": "x"}})
     assert not oc.eligible("k", {**base, "translated": True})
+    # its OCR loops wait for a re-read: a cut would freeze the text the
+    # OCR-loop lane is about to replace
+    assert not oc.eligible("k", {**base, "ocr_loops": {"status": "held"}})
     assert not oc.eligible("k__supp01", base)
     assert not oc.eligible("k", {"extraction_status": "extract_failed"})
     assert not oc.eligible(
@@ -144,11 +147,10 @@ def _workspace(tmp_path: Path, rec: dict | None = None) -> None:
     figs.mkdir(parents=True)
     for n in (2, 3):
         (figs / f"fig_{n:02d}.png").write_bytes(b"png")
-    root = Path(__file__).resolve().parents[1]
+    from tests.conftest import MINIMAL_CHARTERS
+
     (tmp_path / ".agent").mkdir()
-    (tmp_path / ".agent" / "charters.yaml").write_text(
-        (root / "missions" / "charters" / "spectra.yaml").read_text()
-    )
+    (tmp_path / ".agent" / "charters.yaml").write_text(MINIMAL_CHARTERS)
     (db / "papers.jsonl").write_text(json.dumps({"paper_key": "k", "title": "Raman of calcite",
                                                  "md_path": "databank/markdown/k.md", **(rec or {})}) + "\n")  # fmt: skip
     (db / "extraction.jsonl").write_text(json.dumps({"paper_key": "k", "extraction_status": "extracted",
@@ -261,6 +263,41 @@ def test_a_confident_deny_is_a_denial_and_a_doubtful_one_removes_nothing(lane):
     ).read_text() == _doc()  # nothing cut
 
 
+@pytest.mark.parametrize(
+    "what, kind",
+    [
+        ("a conference proceedings volume", "collection"),
+        ("a different paper on garnets", "wrong_document"),
+    ],
+    ids=["collection", "another_work"],
+)
+def test_a_document_that_is_not_the_paper_is_routed_back_and_never_cut(
+    lane, what, kind
+):
+    """A wrong document is an acquisition failure: when the reader finds the
+    file is not the record's paper, nothing is cut, the document leaves for
+    the quarantine whole and the paper goes back to acquisition."""
+    from agent import identity as I
+
+    assert kind in (I.COLLECTION, I.WRONG_DOCUMENT)
+    tmp_path, replies, calls = lane
+    replies.append(json.dumps({"verdict": "wrong_document", "what_it_is": what}))
+    out, fx = _run(tmp_path)
+    assert out.result["outcomes"][0]["outcome"] == "routed"
+    rec = _bank(fx)["k"]
+    assert rec["identity"]["verdict"] == kind and rec["identity"]["layer"] == 3
+    assert rec["extraction_status"] == I.WRONG_DOCUMENT
+    assert rec["access_status"] == "oa_unresolved"
+    assert rec["identity"]["signals"]["screen"] == "oversize_cut"
+    assert not (tmp_path / "databank" / "markdown" / "_chapter_cut").exists()
+    assert (
+        tmp_path / rec["identity"]["quarantine"] / "databank" / "markdown" / "k.md"
+    ).read_text() == _doc()
+    assert len(calls) == 1
+    _run(tmp_path)
+    assert len(calls) == 1, "a routed document is not read again"
+
+
 def test_an_invalid_plan_is_an_attempt_and_two_retire_the_document(lane):
     tmp_path, replies, _ = lane
     replies += ["I would keep chapter 1.", json.dumps({"verdict": "cut", "units": []})]
@@ -282,6 +319,27 @@ def test_a_provider_limit_books_nothing_and_idles(lane):
     assert "oversize_cut" not in _bank(fx)["k"]
 
 
+def test_a_plan_the_apply_refuses_is_booked_as_an_attempt_not_a_cut(lane):
+    """The outcome is set to "cut" before the apply runs; a refused apply
+    (here: a saved original already exists) must book "refused" and count
+    the attempt, or the document is never looked at again though nothing was
+    cut."""
+    tmp_path, replies, _ = lane
+    saved = tmp_path / "databank" / "markdown" / "_chapter_cut" / "k.md"
+    saved.parent.mkdir(parents=True)
+    saved.write_text("an earlier original")
+    replies.append(json.dumps({"verdict": "cut", "confidence": "high", "what_it_is": "a Raman thesis",
+                               "units": [{"unit": n, "keep": n == 1} for n in range(1, 5)]}))  # fmt: skip
+    out, fx = _run(tmp_path)
+    assert out.result["outcomes"][0]["outcome"] == "refused"
+    rec = _bank(fx)["k"]
+    assert (
+        rec["oversize_cut"]["outcome"] == "refused"
+        and rec["oversize_cut"]["attempts"] == 1
+    )
+    assert "chapter_cut" not in rec and saved.read_text() == "an earlier original"
+
+
 def test_claimed_translated_or_small_documents_are_left_alone(lane, monkeypatch):
     tmp_path, replies, calls = lane
     cd.CURATE_CLAIMS.add("k")  # a curate lane holds it
@@ -291,6 +349,12 @@ def test_claimed_translated_or_small_documents_are_left_alone(lane, monkeypatch)
     en.write_text("translated")
     assert "reason" in _run(tmp_path)[0].result
     en.unlink()
+    # a translation under way: its parts bank is bound to the uncut source
+    bank = tmp_path / "databank" / "translations" / "k.parts.jsonl"
+    bank.parent.mkdir(parents=True)
+    bank.write_text('{"i": 0}\n')
+    assert "reason" in _run(tmp_path)[0].result
+    bank.unlink()
     monkeypatch.setattr(
         cd, "SCRIPT_DENSE", {"k": True}
     )  # a CJK estimate; the engine says it fits

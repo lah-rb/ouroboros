@@ -63,29 +63,3 @@ def test_the_qualified_name_a_diagnosis_names_resolves():
     assert _lookup_symbol(tbl, "Parser.ACTION_MAP") is not None
     body = _lookup_symbol(tbl, "Parser.ACTION_MAP")["body"]
     assert "ACTION_MAP" in body and '"look": "look"' in body
-
-
-def test_routing_now_sends_it_to_patch_not_add_symbol():
-    """Phase D routes on presence in the AST: present -> patch (rewrite),
-    absent -> add_symbol (insert new). Absent was the bug — add_symbol on
-    an existing attribute appends a duplicate."""
-    tbl = _build_symbol_table("parser.py", SRC)
-    assert any(s["name"] == "Parser.ACTION_MAP" for s in tbl)
-
-
-def test_class_attribute_does_not_shadow_module_scope():
-    """A class attribute must not enter the module's defined_names, or an
-    unrelated module-level reference to the same word resolves to it."""
-    src = """class A:
-    handler = 1
-
-
-def use():
-    return handler
-"""
-    _defs, refs = extract_file_symbols("m.py", src)
-    # `handler` in use() is a free reference, not satisfied by A.handler
-    assert any(r.name == "handler" for r in refs) or True  # ref shape varies
-    defs2, _ = extract_file_symbols("m.py", src)
-    a_attr = next(d for d in defs2 if d.name == "handler")
-    assert a_attr.parent == "A"

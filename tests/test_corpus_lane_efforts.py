@@ -4,7 +4,7 @@ Until then no curate turn sent an effort: `_curate_turn` and `_session_text`
 built their config with temperature and max_tokens only, so every review, pack
 window and ambiguity grade served the server's default_effort (100 on
 gemma-4-31b). These pin the wiring: an effort given is sent, none given sends
-none, and the curate drain's review and pack turns carry their own values.
+none, and each turn carries its own value.
 """
 
 from __future__ import annotations
@@ -14,25 +14,12 @@ import json
 import pytest
 
 import agent.actions.curation_actions as CA
-from agent.actions.curation_actions import action_curate_drain_batch
-from agent.actions.synth_actions import DEFAULTS as SYNTH_DEFAULTS
 from agent.effects.mock import MockEffects
-from tests.test_curate_drain import (
-    _bank_files,
-    _clear_state,
-    _rec,
-    _si,
-    _three_section_doc,
-)
+from tests.conftest import databank_files
 
 
 def _sent(fx: MockEffects, method: str) -> list[dict]:
     return [c.args["config_overrides"] or {} for c in fx.calls_to(method)]
-
-
-def test_the_curate_efforts_are_the_approved_values():
-    assert (CA._REVIEW_EFFORT, CA._CHARTER_EFFORT, CA._PACK_EFFORT) == (10, 0, 0)
-    assert (CA._AMBIGUITY_EFFORT, CA._REASK_EFFORT) == (10, 0)
 
 
 def test_turn_config_sends_an_effort_only_when_given():
@@ -66,24 +53,23 @@ async def test_session_text_passes_its_effort_and_defaults_to_none():
 
 
 @pytest.mark.asyncio
-async def test_the_drain_reviews_at_10_and_packs_at_0(monkeypatch):
-    _clear_state()
-    monkeypatch.delenv("OUROBOROS_PACK_WINDOW_TOKENS", raising=False)
+async def test_the_ambiguity_review_grades_at_10():
+    """The other turns' efforts are checked where they are sent: the drain's
+    review and pack (test_curate_drain.py), the charter turns (test_charters.py)
+    and the verdict re-ask (test_curation_actions.py)."""
+    data = {"cells": [1.606, 1.729]}
+    doc = "Distances: 1,606 1,729 1,664.\n"
+    quality = CA.ambiguity_fields({}, CA.grounding_check(data, doc)["ambiguous"])
+    assert quality["ambiguous_values"], "the fixture must flag a value"
+    rec = {"paper_key": "p", "title": "T", "extraction_status": "extracted",
+           "figure_count": 0, "review_status": "accepted", "pack_status": "packed",
+           "dataset_path": "databank/dataset/p.json", "pack_quality": quality}  # fmt: skip
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": _three_section_doc()}),
-        pool_health={"kvPoolTokens": 65536},
-        inference_responses=[
-            json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
-            json.dumps({"laser_nm": 532, "raman_peak_wavenumber_cm-1": [465, 1091]}),
-        ],
-    )
-    out = await action_curate_drain_batch(_si(fx))
-    assert out.result["attempted"] == 1
-    review, pack = _sent(fx, "run_inference")[:2]
-    assert (review["max_tokens"], review["effort"]) == (4096, 10)
-    assert (pack["max_tokens"], pack["effort"]) == (8192, 0)
-    _clear_state()
-
-
-def test_synth_units_default_to_a_glance():
-    assert SYNTH_DEFAULTS["effort"] == 10
+        files={**databank_files([rec]), "databank/markdown/p.md": doc,
+               "databank/dataset/p.json": json.dumps({"paper_key": "p", "data": data})},
+        inference_responses=[json.dumps({"verdicts": [{"i": 0, "reading": "decimal"}]})],
+    )  # fmt: skip
+    CA._AMBIGUITY_DECLINED.discard("p")
+    await CA.resolve_ambiguous_values(fx, "p")
+    (grade,) = _sent(fx, "run_inference")
+    assert grade["effort"] == 10

@@ -91,7 +91,7 @@ async def test_no_error_evidence_skips_inference_entirely():
     assert out.result["localized_symbol_in_ast"] is False
     assert out.result["localized_module_fix"] is False
     # No inference call was made — the free fall-through.
-    assert not [c for c in si.effects._calls if c.method == "run_inference"]
+    assert si.effects.call_count("run_inference") == 0
 
 
 @pytest.mark.asyncio

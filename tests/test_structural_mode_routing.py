@@ -16,7 +16,7 @@ import pytest
 
 from agent.actions.mission_actions import action_structural_sweep_next
 from agent.effects.mock import MockEffects
-from tests.conftest import REPO_ROOT, compiled_flows
+from tests.conftest import compiled_flows
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
     ArchitectureState,
@@ -82,6 +82,43 @@ async def test_parallel_virgin_phase_dispatches_batch(tmp_path):
     assert cfg["flow"] == "build_structure"
     assert cfg["goal_id"] == ""
     assert cfg["goal_files"] == ["models.py", "main.py"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "flow_set, flow",
+    [
+        ("code_core", "build_structure_session"),
+        # build_structure_session lives in flows/code_core/; the swarm
+        # controllers do not route its flag, so they fall back to their own
+        # batch entry.
+        ("contract_swarm", "build_contracts"),
+        ("batch_contracted", "build_structure_contracted"),
+        ("integrated", "build_structure_integrated"),
+    ],
+)
+async def test_session_mode_reaches_a_flow_its_controller_dispatches(
+    tmp_path, flow_set, flow
+):
+    """Session mode's entry, run through the flow set's own controller
+    (audit 2026-12-13: session mode never dispatching its flow, and session
+    mode raising a flag no swarm controller routes, which spins the sweep,
+    each passed every test that named the sweep)."""
+    from agent.flow_sets import FLOW_SETS
+    from agent.resolvers.rule import resolve_rule
+    from tests.conftest import StubStepOutput
+
+    mission = _mission(tmp_path, "session")
+    mission.config.flow_set = flow_set
+    out = await action_structural_sweep_next(_si(mission))
+    controller = compiled_flows()[FLOW_SETS[flow_set].entry_flow]["steps"]
+    step = resolve_rule(
+        controller["structural_sweep_next"]["resolver"],
+        step_output=StubStepOutput(out.result),
+        context={},
+        meta={},
+    )
+    assert controller[step]["tail_call"]["flow"] == flow
 
 
 @pytest.mark.asyncio
@@ -339,25 +376,6 @@ async def test_patch_dispatch_writes_repair_econ_note(tmp_path):
     await action_structural_sweep_next(_si(mission))
     note = next(n for n in mission.notes if "repair_econ" in n.tags)
     assert "stage=patch" in note.content
-
-
-def test_repair_econ_note_parses_in_join_script(tmp_path):
-    import sys
-
-    # REPO_ROOT-anchored: a bare "dev" is cwd-relative and this test failed
-    # from any directory but the repo root (same class as the compiled.json
-    # loaders this file used to carry).
-    dev_dir = str(REPO_ROOT / "dev")
-    sys.path.insert(0, dev_dir)
-    try:
-        from repair_econ import _NOTE_RE
-
-        m = _NOTE_RE.search(
-            "repair_econ stage=diagnose file=engine.py class=syntax size_bytes=812"
-        )
-        assert m and m.group("cls") == "syntax" and m.group("file") == "engine.py"
-    finally:
-        sys.path.remove(dev_dir)
 
 
 # ── Compiled wiring ───────────────────────────────────────────────────

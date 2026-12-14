@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import tools.translation_rebank as TR
+from tests.conftest import RecordingEffects, WriteCrash
 
 CHUNKS = [
     "Образец 1 измерен при 25 °C, полоса 1086 см-1.",
@@ -27,7 +28,7 @@ RETIRED = {
     "translated": True,
     "retranslate": False,
     "retranslate_failed": "3 of 4 chunks would be gaps",
-    "retranslate_info": {"mode": "ocr_loop_repair", "chunks": 4},
+    "retranslate_info": {"mode": "ocr_loop_repair", "chunks": 4, "retired_on": "gaps"},
     "translate_epoch": EPOCH,
 }
 
@@ -117,7 +118,7 @@ def test_passing_chunks_are_banked_and_the_patch_re_armed(tmp_path, reader):
     reader["reply"] = REPLY
     res = asyncio.run(TR.fill_gaps(_fx(ws), "k", _rec(ws), apply=True))
     assert res["banked"] == [1] and res["ride"] == [3] and res["rearmed"] is True
-    assert res["refused"] == {2: "output not English: Cyrillic is 100% of letters"}
+    assert {i: p.kind for i, p in res["refused"].items()} == {2: "language"}
     rows = {r["idx"]: r for r in _bank(ws) if "idx" in r}
     assert rows[1]["text"] == "Calcite shows a band at 1086 cm-1 and 712 cm-1."
     assert (rows[1]["filled_by"], rows[1]["attempt"], rows[1]["n"]) == (
@@ -133,6 +134,7 @@ def test_passing_chunks_are_banked_and_the_patch_re_armed(tmp_path, reader):
     assert (gap["banked"], gap["reference_ride"], gap["refused"]) == ([1], [3], [2])
     assert gap["retired_as"] == "3 of 4 chunks would be gaps"
     assert rec["retranslate_info"]["mode"] == "ocr_loop_repair", "the record is kept"
+    assert "retired_on" not in rec["retranslate_info"], "re-armed, not retired"
     from agent.actions.translation_actions import _retranslation_pending
 
     assert _retranslation_pending(rec), "the drain owes the patch again"
@@ -176,10 +178,12 @@ def test_a_bank_without_a_plan_for_the_current_source_is_skipped(tmp_path, reade
 
 
 def test_only_retired_patches_are_taken(tmp_path, reader, capsys):
+    gate = {**RETIRED["retranslate_info"], "retired_on": "gate"}
     db = {
         "k": {"md_path": "x", **RETIRED},
         "armed": {"md_path": "x", **RETIRED, "retranslate": True},
-        "other": {"md_path": "x", **RETIRED, "retranslate_info": {"mode": "table_audit"}},
+        "other": {"md_path": "x", **RETIRED, "retranslate_info": {"mode": "table_audit", "retired_on": "gaps"}},
+        "gate": {"md_path": "x", **RETIRED, "retranslate_info": gate},
     }  # fmt: skip
     assert TR._retired_gap_patches(db) == ["k"]
     ws = _ws(tmp_path, {"retranslate": True})
@@ -224,3 +228,62 @@ def test_nothing_to_do_skips_are_marked_quiet_not_read_by_wording(tmp_path):
     # a real reason to skip stays in the report
     (md / "k.en.md").write_text("")
     assert "quiet" not in TR.rebank_finished(ws, "k", {})
+
+
+# ── BANK FIRST, RE-ARM LAST ───────────────────────────────────────────
+#
+# The re-arm makes the drain owe the patch (_retranslation_pending). Written
+# after the chunks, a stop between the two leaves a retired patch with more
+# of its bank filled, which no lane takes; written before them, the drain
+# would assemble the patch with its gaps still missing. Found by the
+# 2026-12-13 audit: the order could be reversed with the suite green.
+
+PARTS = "databank/translations/k.parts.jsonl"
+
+
+def test_the_chunks_are_banked_before_the_patch_is_re_armed(tmp_path, reader):
+    from agent.databank import EXTRACTION_PATH
+
+    ws = _ws(tmp_path)
+    reader["reply"] = REPLY
+    fx = RecordingEffects(_fx(ws))
+    asyncio.run(TR.fill_gaps(fx, "k", _rec(ws), apply=True))
+    assert fx.writes == [
+        ("append_file", PARTS),  # the reader's chunks
+        ("append_file", PARTS),  # the reference ride
+        ("append_file", EXTRACTION_PATH),  # the re-arm
+    ]
+
+
+def test_a_stop_before_the_re_arm_leaves_a_retired_patch_no_lane_takes(
+    tmp_path, reader
+):
+    from agent.actions.translation_actions import _retranslation_pending
+
+    ws = _ws(tmp_path)
+    reader["reply"] = REPLY
+    fx = RecordingEffects(_fx(ws), crash_at=3)
+    with pytest.raises(WriteCrash):
+        asyncio.run(TR.fill_gaps(fx, "k", _rec(ws), apply=True))
+    rec = _rec(ws)
+    assert rec["retranslate"] is False and rec["retranslate_failed"]
+    assert not _retranslation_pending(rec), "the drain does not owe it"
+    assert (ws / "databank" / "markdown" / "k.en.md").read_text() == "English."
+    assert sorted(r["idx"] for r in _bank(ws) if "idx" in r) == [0, 1, 3]
+
+
+def test_fill_gaps_without_spend_lists_the_gaps_and_the_calls(
+    tmp_path, reader, monkeypatch, capsys
+):
+    """tools/spend.py: without --spend the command lists what it would read
+    and the calls it would make, and stops."""
+    ws = _ws(tmp_path)
+    argv = ["translation_rebank.py", "fill-gaps", "--workspace", str(ws), "--keys", "k"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert TR.main() == 0
+    first, last = capsys.readouterr().out.strip().splitlines()
+    assert set(json.loads(first)["missing"]) == {"1", "2"}
+    assert last.startswith(
+        "would call the Sonnet reader (translation_gap_fill): 1 call(s)"
+    )
+    assert reader["calls"] == []

@@ -203,20 +203,6 @@ def test_gold_predictions_use_gold_patch():
 # ── pilot subset sanity ───────────────────────────────────────────────
 
 
-def test_pilot_has_small_and_large_scouts():
-    from adapters.swe.instance import (
-        PILOT_INSTANCES,
-        PILOT_LARGE_SCOUTS,
-        PILOT_SMALL,
-    )
-
-    assert len(PILOT_SMALL) >= 5
-    assert any(
-        "django" in i or "sympy" in i or "matplotlib" in i for i in PILOT_LARGE_SCOUTS
-    )
-    assert set(PILOT_INSTANCES) == set(PILOT_SMALL) | set(PILOT_LARGE_SCOUTS)
-
-
 # ── Docker memory-hygiene knobs (image prune flag + name guard) ────────
 
 

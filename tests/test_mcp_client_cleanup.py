@@ -18,6 +18,8 @@ subprocess, but the exit calls (and their ORDER) are observable.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from agent.mcp_client import MCPClient, MCPConnection
@@ -145,3 +147,114 @@ async def test_disconnect_all_continues_past_a_broken_connection(monkeypatch):
     await client.disconnect_all()  # must not raise
 
     assert reaped == ["c1", "c3"], "sweep stopped at the wedged connection"
+
+
+# ── connect and call_tool, through the real methods ───────────────────
+#
+# The tests above drive _cleanup_connection directly; these run connect and
+# call_tool with the SDK's transport and session replaced by doubles (no
+# subprocess), so what every PTY turn returns, and whether a failed handshake
+# leaves its server running, are observable. Every session test of the agent
+# uses MockEffects.mcp_call_tool, below this layer (the 2026-12-13 audit).
+
+
+class _Transport:
+    """stdio_client's context manager: hands out two streams, records its
+    exit (the exit is what kills the server subprocess)."""
+
+    def __init__(self, log):
+        self.log = log
+
+    async def __aenter__(self):
+        self.log.append("transport up")
+        return ("read", "write")
+
+    async def __aexit__(self, *exc):
+        self.log.append("transport down")
+        return False
+
+
+def _session_class(log, *, handshake_error=None, answer=None):
+    class _Session:
+        def __init__(self, read, write):
+            assert (read, write) == ("read", "write")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            log.append("session down")
+            return False
+
+        async def initialize(self):
+            if handshake_error is not None:
+                raise handshake_error
+            from types import SimpleNamespace
+
+            return SimpleNamespace(protocolVersion="2025-06-18")
+
+        async def call_tool(self, name, arguments):
+            if isinstance(answer, BaseException):
+                raise answer
+            if answer == "hang":
+                await asyncio.Event().wait()
+            return answer
+
+    return _Session
+
+
+async def _connected(monkeypatch, log, **session_kw):
+    import agent.mcp_client as mc
+
+    monkeypatch.setattr(mc, "stdio_client", lambda params, errlog=None: _Transport(log))
+    monkeypatch.setattr(mc, "ClientSession", _session_class(log, **session_kw))
+    client = MCPClient()
+    return client, await client.connect(["mcp-server"], server_name="terminal")
+
+
+@pytest.mark.asyncio
+async def test_a_failed_handshake_takes_its_server_down_and_says_so(monkeypatch):
+    from agent.mcp_client import MCPClientError
+
+    log: list[str] = []
+    with pytest.raises(MCPClientError, match="terminal"):
+        await _connected(monkeypatch, log, handshake_error=OSError("server died"))
+    assert log == ["transport up", "session down", "transport down"]
+
+
+def _result(*, text=None, structured=None, error=False):
+    from mcp.types import CallToolResult, TextContent
+
+    content = [] if text is None else [TextContent(type="text", text=text)]
+    return CallToolResult(content=content, structuredContent=structured, isError=error)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        (_result(text="{}", structured={"output": "$ ", "status": "settled"}),
+         {"output": "$ ", "status": "settled"}),
+        (_result(text='{"output": "hi"}'), {"output": "hi"}),
+        (_result(text="plain words"), {"content": "plain words"}),
+        (_result(), {"content": ""}),
+    ],
+    ids=["structured", "json-text", "plain-text", "no-content"],
+)  # fmt: skip
+async def test_a_tool_result_becomes_a_dict(monkeypatch, answer, expected):
+    client, cid = await _connected(monkeypatch, [], answer=answer)
+    assert await client.call_tool(cid, "send_input", {"text": "ls\n"}) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [_result(text="no such session", error=True), RuntimeError("pipe closed"), "hang"],
+    ids=["tool-error", "transport-error", "timeout"],
+)
+async def test_a_failed_tool_call_raises_the_clients_error(monkeypatch, answer):
+    from agent.mcp_client import MCPClientError
+
+    client, cid = await _connected(monkeypatch, [], answer=answer)
+    with pytest.raises(MCPClientError):
+        await client.call_tool(cid, "send_input", {"text": "ls\n"}, timeout=0.05)

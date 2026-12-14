@@ -1090,12 +1090,19 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         temperature = 0.3 if attempts == 0 else 0.7
         sem = asyncio.Semaphore(_lane_seats(effects))
 
-        def _end_patch(why: str) -> str:
+        def _end_patch(why: str, retired_on: str) -> str:
             """A patch that cannot finish leaves the paper exactly as it was:
             translated, its English on disk, its pack untouched. The bank
-            stays for inspection; the reason is recorded."""
+            stays for inspection; the reason is recorded, and what retired it
+            is typed in retranslate_info.retired_on ("gaps": too many chunks
+            would be gaps, which fill-gaps repairs; "gate": the assembly
+            failed the paper gate)."""
             rec["retranslate"] = False
             rec["retranslate_failed"] = str(why)[:200]
+            rec["retranslate_info"] = {
+                **(rec.get("retranslate_info") or {}),
+                "retired_on": retired_on,
+            }
             return "patch_failed"
 
         # ROUND SLICE (the OCR drain's book-segment pattern). Papers over the
@@ -1342,10 +1349,14 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     "banked": 0,
                     "failed_chunks": sorted(failed),
                 }
-                await append_extraction_records(effects, [rec])
+                # The pack first, as every verdict below books it: stopped
+                # between the two rows, the paper is still lingual (the lane
+                # retires it again) and its original-language pack no longer
+                # reads `packed`, which the export ships.
                 await _book_pack_state_after_translation(
                     effects, rec, "failed", rec["failure_reason"]
                 )
+                await append_extraction_records(effects, [rec])
                 summary = {
                     "paper": key,
                     "chunks": n,
@@ -1532,10 +1543,13 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             # bad one in the source language behind gap markers and listed in
             # translation_quality.gaps for inspection (operator, 2026-10-05).
             # Beyond that, or on a failed gate, the English on disk stays.
-            status = _end_patch(
-                "; ".join(gate["problems"])
-                or f"{len(gaps)} of {n} chunks would be gaps (patch limit {_PATCH_MAX_GAPS})"
-            )
+            if gate["passed"]:
+                status = _end_patch(
+                    f"{len(gaps)} of {n} chunks would be gaps (patch limit {_PATCH_MAX_GAPS})",
+                    "gaps",
+                )
+            else:
+                status = _end_patch("; ".join(gate["problems"]), "gate")
         elif gate["passed"] and not too_gappy:
             en_rel = (
                 md_rel[:-3] + ".en.md" if md_rel.endswith(".md") else md_rel + ".en"
@@ -1581,6 +1595,12 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     }
                 rec["retranslate"] = False
                 rec["retranslate_failed"] = ""
+                if "retired_on" in (rec.get("retranslate_info") or {}):
+                    rec["retranslate_info"] = {
+                        k: v
+                        for k, v in rec["retranslate_info"].items()
+                        if k != "retired_on"
+                    }
                 rec["translation_quality"]["patched_at"] = datetime.now(
                     timezone.utc
                 ).isoformat()

@@ -151,15 +151,11 @@ class ChildEffects:
         self, texts: list[str], model: str = "", domain: str = ""
     ) -> list[int]:
         """Delegate, stamping this branch's domain: a routed lane's sizing
-        must use ITS server's tokenizer (see LocalEffects.token_count). A
-        parent without the ``domain`` keyword is called exactly as before."""
+        must use ITS server's tokenizer (see LocalEffects.token_count)."""
         domain = domain or self._inference_domain
         if not domain:
             return await self._parent.token_count(texts, model)
-        try:
-            return await self._parent.token_count(texts, model, domain=domain)
-        except TypeError:
-            return await self._parent.token_count(texts, model)
+        return await self._parent.token_count(texts, model, domain=domain)
 
     async def run_vision(
         self,

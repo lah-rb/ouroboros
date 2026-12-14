@@ -24,7 +24,7 @@ import pytest
 from agent.effects.mock import MockEffects
 from agent.models import FlowDefinition, StepInput
 from agent.persistence.models import DirectiveReport, module_operation_of
-from tests.test_module_frame_edit_bound import _dispatch
+from tests.conftest import dispatch_module_fix
 
 FEATURE = '''"""Reports over the store."""
 
@@ -62,7 +62,7 @@ class _Localizer(MockEffects):
 
 def _feature_dispatch(fx=None, **inputs):
     fx = fx or _Localizer({"feature.py": FEATURE}, {})
-    result = _dispatch(
+    result = dispatch_module_fix(
         fx,
         target_file_path="feature.py",
         flow_directive="Fix the quality issue in feature.py",
@@ -437,7 +437,7 @@ def test_the_rung_naming_a_line_inside_a_function_is_not_sent_to_the_rewrite():
             "change_spec": "compare types with is",
         },
     )
-    result = _dispatch(
+    result = dispatch_module_fix(
         fx,
         target_file_path="feature.py",
         flow_directive="Fix the quality issue in feature.py",

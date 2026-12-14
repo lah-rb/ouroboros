@@ -20,8 +20,11 @@ from textwrap import dedent
 
 import pytest
 
+from typing import get_args
+
 from agent.models import TurnDefinition
-from agent.schema_registry import SchemaRegistry
+from agent.schema_registry import SchemaNotFoundError, SchemaRegistry
+from agent.turn_renderer import _BANNERS as SHAPE_BANNERS
 from agent.turn_renderer import TurnRenderError, TurnRenderer
 
 # ──────────────────────────────────────────────────────────────────────
@@ -162,8 +165,17 @@ def _assert_text(
         assert s.lower() in prompt.lower(), f"missing (ci) {s!r}"
 
 
+def _option_line(prompt: str, key: str, description: str) -> str:
+    """The rest of the one line that names an option by its key and its
+    description (both the test's own data): where the renderer puts what it
+    says about that option, e.g. its argument."""
+    lines = [ln for ln in prompt.splitlines() if key in ln and description in ln]
+    assert len(lines) == 1, f"{key!r}: {len(lines)} lines in\n{prompt}"
+    return lines[0].replace(key, "", 1).replace(description, "", 1)
+
+
 _BANNERS = [
-    pytest.param({}, "=== JSON DOCUMENT ===\n", id="json_document_default"),
+    pytest.param({}, SHAPE_BANNERS["json_document"] + "\n", id="json_document_default"),
     pytest.param(
         {"mode_banner": "=== TEST EVALUATION ==="},
         "=== TEST EVALUATION ===\n",
@@ -346,8 +358,8 @@ _CODE_ENVELOPE = [
         "python",
         "",
         ["```python", "# === FILE:", "file.py"],
-        ["one fenced code block per file"],
-        "=== CODE EDITOR ===",
+        [],
+        SHAPE_BANNERS["code"],
         [],
         id="python_single_language",
     ),
@@ -447,9 +459,11 @@ def test_code_envelope(
 # ── Render errors ─────────────────────────────────────────────────────
 #
 # Collected from several clusters because they share one shape: build a turn,
-# render it, expect TurnRenderError matching a message fragment. These match
-# OUR OWN error strings (not a third party's), which is the case TESTING.md
-# tolerates — the message is the diagnostic contract.
+# render it, expect the named error type matching a message fragment. These
+# match OUR OWN error strings (not a third party's), which is the case
+# TESTING.md tolerates — the message is the diagnostic contract.
+
+_EMPTY_NS = {"input": {}, "context": {}, "meta": {}}
 
 _RENDER_ERRORS = [
     pytest.param(
@@ -463,29 +477,30 @@ _RENDER_ERRORS = [
                 _ENVELOPE,
             ]
         },
-        {"input": {}, "context": {}, "meta": {}},
+        TurnRenderError,
         "resolved to empty",
         id="dynamic_template_empty_but_required",
     ),
     pytest.param(
         {"response": {"schema_id": "no_example_schema"}},
-        {"input": {}, "context": {}, "meta": {}},
+        TurnRenderError,
         "x-example",
         id="json_envelope_schema_missing_example",
     ),
+    # The registry's own refusal, which names the schemas it has.
     pytest.param(
         {"response": {"schema_id": "not_registered"}},
-        {"input": {}, "context": {}, "meta": {}},
-        "not_registered|not in the registry",
+        SchemaNotFoundError,
+        "not in the registry",
         id="json_envelope_unknown_schema",
     ),
 ]
 
 
-@pytest.mark.parametrize("overrides,ns,match", _RENDER_ERRORS)
-def test_render_errors(renderer, overrides, ns, match) -> None:
-    with pytest.raises((TurnRenderError, Exception), match=match):
-        renderer.render(_make_turn(**overrides), namespaces=ns)
+@pytest.mark.parametrize("overrides,error,match", _RENDER_ERRORS)
+def test_render_errors(renderer, overrides, error, match) -> None:
+    with pytest.raises(error, match=match):
+        renderer.render(_make_turn(**overrides), namespaces=_EMPTY_NS)
 
 
 _MENU_ERRORS = [
@@ -516,17 +531,12 @@ def test_menu_option_errors(renderer, projection, input_ns, match) -> None:
         renderer.render(turn, namespaces={"input": input_ns, "context": {}, "meta": {}})
 
 
-def test_banner_unknown_shape_raises(renderer: TurnRenderer) -> None:
-    """Belt-and-braces — a shape Pydantic never sees. Construct a mock
-    turn manually bypassing validation to exercise the error path."""
-    # Direct TurnRenderer._banner call with a crafted input
-    from unittest.mock import MagicMock
-
-    mock_turn = MagicMock()
-    mock_turn.mode_banner = None
-    mock_turn.response_shape = "parquet"  # not in _BANNERS
-    with pytest.raises(TurnRenderError, match="Unknown response_shape"):
-        renderer._banner(mock_turn)
+def test_every_response_shape_has_a_banner() -> None:
+    """A shape added to TurnDefinition.response_shape without a banner would
+    be refused only when a turn of that shape renders; this finds it from
+    the typed declaration."""
+    shapes = get_args(TurnDefinition.model_fields["response_shape"].annotation)
+    assert set(shapes) == set(SHAPE_BANNERS)
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -661,7 +671,7 @@ def test_section_without_title_has_no_header(
         ]
     )
     prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    assert "## " not in prompt.split("=== JSON DOCUMENT ===\n\n")[1].split("Respond")[0]
+    assert not [ln for ln in prompt.splitlines() if ln.startswith("## ")], prompt
 
 
 def test_section_with_title_prepends_header(renderer: TurnRenderer) -> None:
@@ -746,7 +756,7 @@ def test_prose_envelope_omitted_cleanly(renderer: TurnRenderer) -> None:
     )
     prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
     # Banner + instruction only; no envelope fragment
-    assert prompt.startswith("=== WRITING ===")
+    assert prompt.startswith(SHAPE_BANNERS["prose"])
     assert "summarize what you saw" in prompt
     assert "```" not in prompt  # no JSON/code fence
     # No trailing whitespace from an empty envelope section
@@ -786,8 +796,8 @@ def test_menu_options_resolve_from_context_key(renderer: TurnRenderer) -> None:
             "meta": {},
         },
     )
-    assert "- **alpha** — First option" in prompt
-    assert "- **beta** — Second option" in prompt
+    _option_line(prompt, "alpha", "First option")
+    _option_line(prompt, "beta", "Second option")
 
 
 def test_menu_options_sourced_then_embedded(renderer: TurnRenderer) -> None:
@@ -848,13 +858,10 @@ def test_menu_compound_arg_shown_in_options_and_envelope(
         }
     )
     prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    # Banner-compound is recognizable
-    assert prompt.startswith("=== MENU + ARGUMENT ===")
-    # Options list shows each arg name inline
-    assert "**shell_command**" in prompt
-    assert "(argument: `command`)" in prompt
-    assert "**send_input**" in prompt
-    assert "(argument: `text`)" in prompt
+    assert prompt.startswith(SHAPE_BANNERS["menu_compound"])
+    # Each option's line names its argument
+    assert "command" in _option_line(prompt, "shell_command", "Run a shell command")
+    assert "text" in _option_line(prompt, "send_input", "Send input to session")
     # Envelope example has both "choice" and an arg field
     assert '"choice":' in prompt
     # Uses the first option's arg name as the concrete example
@@ -943,7 +950,7 @@ def test_full_set_env_turn_renders_expected_structure(
     )
 
     # Structure: banner at top
-    assert prompt.startswith("=== JSON DOCUMENT ===")
+    assert prompt.startswith(SHAPE_BANNERS["json_document"])
 
     # All expected content appears
     assert "---ACT AS---" in prompt  # from role template
@@ -1164,5 +1171,7 @@ def test_an_optional_menu_argument_is_shown_as_optional(
         }
     )
     prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    assert "**send_input** (argument: `text`)" in prompt
-    assert "**close** (optional argument: `reason`)" in prompt
+    send = _option_line(prompt, "send_input", "Send input")
+    close = _option_line(prompt, "close", "End the session")
+    assert "text" in send and "optional" not in send
+    assert "reason" in close and "optional" in close

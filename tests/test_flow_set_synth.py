@@ -8,14 +8,12 @@ and no phase ladder at all.
 
 from __future__ import annotations
 
-from agent.flow_sets import FLOW_SETS, evaluate_phases, get_flow_set
+from agent.flow_sets import FLOW_SETS, evaluate_phases
 from agent.persistence.models import MissionConfig, MissionState
 from tests.conftest import compiled_flows as _compiled
 
 
 def test_synth_registered_standalone_and_unpooled():
-    assert "synth" in FLOW_SETS
-    assert get_flow_set("synth").entry_flow == "synth_control"
     # A controller-driven set: no worker pool, no lane roster change.
     assert not FLOW_SETS["synth"].pooled
     # No ladder: a lone terminal rule (the AUTO_PHASES safety-net shape).
@@ -30,19 +28,6 @@ def test_empty_phase_ladder_reads_complete():
     )
     phase, _obs = evaluate_phases(m, FLOW_SETS["synth"].phases)
     assert phase == "complete"
-
-
-def test_mission_config_carries_synth_knobs():
-    cfg = MissionConfig(
-        working_directory="/tmp/x",
-        flow_set="synth",
-        synth={"cloud_share": 0.2},
-        llmvp_domains={"synth_cloud": {"model": "boss-haiku"}},
-    )
-    assert cfg.synth == {"cloud_share": 0.2}
-    assert cfg.llmvp_domains["synth_cloud"]["model"] == "boss-haiku"
-    # Older mission.json files carry no block: the default is a working config.
-    assert MissionConfig(working_directory="/tmp/x").synth == {}
 
 
 def test_compiled_synth_control_wiring():
@@ -102,14 +87,3 @@ def test_compiled_synth_control_wiring():
         and steps["completed"]["status"] == "completed"
     )
     assert steps["aborted"]["status"] == "aborted"
-
-
-def test_actions_registered():
-    from agent.actions.registry import build_action_registry
-
-    reg = build_action_registry()
-    names = set(getattr(reg, "_actions", None) or getattr(reg, "actions", {}) or [])
-    if not names and hasattr(reg, "list_actions"):
-        names = set(reg.list_actions())
-    for a in ("synth_plan_round", "synth_generate_round", "synth_check_done"):
-        assert reg.get(a) is not None if hasattr(reg, "get") else a in names

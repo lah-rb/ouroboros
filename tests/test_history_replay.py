@@ -23,6 +23,13 @@ from agent.trace import InferenceCall
 _LOOP = asyncio.new_event_loop()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _close_the_loop():
+    """The module's one event loop, closed after its last test."""
+    yield
+    _LOOP.close()
+
+
 class _Fake:
     calls: list[dict] = []
     closed = 0

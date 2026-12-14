@@ -258,7 +258,9 @@ async def test_the_corpus_build_carries_one_copy():
     from agent.effects.mock import MockEffects
     from agent.models import FlowMeta, StepInput
 
-    env = lambda k: json.dumps({"paper_key": k, "data": {}})
+    def env(k):
+        return json.dumps({"paper_key": k, "data": {}})
+
     recs = [{"paper_key": k, "review_status": "accepted", "pack_status": "packed",
              "dataset_path": f"databank/dataset/{k}.json", **extra}
             for k, extra in (("k", {}), ("c", {"duplicate_of": "k"}))]  # fmt: skip

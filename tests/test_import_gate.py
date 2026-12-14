@@ -1,30 +1,36 @@
-"""Structural import-decision gate.
+"""A structural goal completes from its write report only when nothing blocks.
 
-A structural goal must not auto-complete while a real import bug is unaddressed,
-but it must NOT loop forever on an import that can't be fixed yet (an expected
-first-pass cross-module import). The gate surfaces the import failure to the
-model for exactly one fix-or-defer pass, then accepts.
+A structural goal must not auto-complete while a real import bug is
+unaddressed, but it must NOT loop forever on an import that can't be fixed yet
+(an expected first-pass cross-module import). The gate surfaces the import
+failure to the model for exactly one fix-or-defer pass, then accepts. Lint
+keeps the same contract since 2026-07-27 (tests/test_lint_gate.py has the
+history: an unasked F821 auto-completed engine.py and shipped into the
+functional phase).
+
+What a failed check means is one table (agent/check_policy.py), pinned in
+tests/test_check_policy.py on the write flow, the sweep and the
+re-certification, and in tests/test_lint_gate_serial_batch_parity.py for its
+precedence. This file pins the fourth reader, the report attachment
+(``_maybe_complete_goal``), which the three-site table does not drive.
 """
 
+import pytest
+
+from agent import check_policy
 from agent.actions.reporting_actions import _maybe_complete_goal
-from agent.check_policy import block_reason
 from agent.persistence.models import CheckFinding, DirectiveReport, GoalRecord
 
 
-def _goal(
-    checks_failed,
-    *,
-    gtype="structural",
-    reviewed=False,
-    flow="file_ops",
-    status="success",
-):
+def _goal(checks_failed, reviewed=(), *, gtype="structural") -> GoalRecord:
+    """A goal whose last report is a successful file_ops write that recorded
+    ``checks_failed``, with the passes of ``reviewed`` already spent."""
     g = GoalRecord(description="loads world", type=gtype)
-    g.import_reviewed = reviewed
+    check_policy.spend(g, reviewed)
     g.reports.append(
         DirectiveReport(
-            flow=flow,
-            status=status,
+            flow="file_ops",
+            status="success",
             summary="",
             checks_failed=checks_failed,
             check_findings=[
@@ -36,86 +42,31 @@ def _goal(
     return g
 
 
-# ── block_reason ──────────────────────────────────────────
-def test_syntax_always_blocks():
-    g = _goal(["syntax: main.py"])
-    assert block_reason(g, g.reports[-1].check_findings) == "syntax"
+_COMPLETION = {
+    "clean": ([], (), "structural", "complete"),
+    # An unreviewed import bug must not auto-complete...
+    "import, unasked": (["import: main.py"], (), "structural", "incomplete"),
+    # ...and a reviewed one is accepted: no infinite loop.
+    "import, asked": (["import: main.py"], ("import",), "structural", "complete"),
+    # Syntax blocks whatever has been asked.
+    "syntax, all asked": (
+        ["syntax: main.py"],
+        ("import", "lint"),
+        "structural",
+        "incomplete",
+    ),
+    # The regression that shipped F821 into the functional phase.
+    "lint, unasked": (["lint: main.py"], (), "structural", "incomplete"),
+    # Asked once is the bound: never a loop.
+    "lint, asked": (["lint: main.py"], ("lint",), "structural", "complete"),
+    # Functional goals complete via interact, never here.
+    "a functional goal": ([], (), "functional", "incomplete"),
+}
 
 
-def test_syntax_beats_import():
-    g = _goal(["syntax: main.py", "import: main.py"])
-    assert block_reason(g, g.reports[-1].check_findings) == "syntax"
-
-
-def test_import_blocks_until_reviewed():
-    g = _goal(["import: main.py"], reviewed=False)
-    assert block_reason(g, g.reports[-1].check_findings) == "import"
-
-
-def test_import_accepted_after_review():
-    g = _goal(["import: main.py"], reviewed=True)
-    assert block_reason(g, g.reports[-1].check_findings) is None
-
-
-def test_clean_does_not_block():
-    g = _goal([])
-    assert block_reason(g, g.reports[-1].check_findings) is None
-
-
-def test_lint_blocks_until_reviewed():
-    """CHANGED 2026-07-27: lint was advisory and is now a one-pass ask.
-
-    See tests/test_lint_gate.py for the full contract and the history — it has
-    been both a hard block (deadlocked a run) and pure advice (shipped an F821
-    into the functional phase).
-    """
-    g = _goal(["lint: main.py"])
-    assert block_reason(g, g.reports[-1].check_findings) == "lint"
-
-
-def test_lint_accepted_after_review():
-    g = _goal(["lint: main.py"])
-    g.lint_reviewed = True
-    assert block_reason(g, g.reports[-1].check_findings) is None
-
-
-def test_import_is_asked_before_lint():
-    """Two different questions; import is the one that stops the program
-    running, so it goes first. Each still costs one pass."""
-    g = _goal(["import: main.py", "lint: main.py"])
-    assert block_reason(g, g.reports[-1].check_findings) == "import"
-    g.import_reviewed = True
-    assert block_reason(g, g.reports[-1].check_findings) == "lint"
-    g.lint_reviewed = True
-    assert block_reason(g, g.reports[-1].check_findings) is None
-
-
-# ── _maybe_complete_goal end-to-end ──────────────────────────────────
-def test_import_failure_blocks_completion():
-    g = _goal(["import: main.py"], reviewed=False)
+@pytest.mark.parametrize("case", list(_COMPLETION))
+def test_a_write_report_completes_the_goal_only_when_nothing_blocks(case):
+    checks_failed, reviewed, gtype, status = _COMPLETION[case]
+    g = _goal(checks_failed, reviewed, gtype=gtype)
     _maybe_complete_goal(g)
-    assert g.status == "incomplete", "unreviewed import bug must not auto-complete"
-
-
-def test_import_failure_completes_after_review():
-    g = _goal(["import: main.py"], reviewed=True)
-    _maybe_complete_goal(g)
-    assert g.status == "complete", "reviewed import is accepted (no infinite loop)"
-
-
-def test_clean_report_completes():
-    g = _goal([])
-    _maybe_complete_goal(g)
-    assert g.status == "complete"
-
-
-def test_syntax_failure_blocks_completion_even_if_reviewed():
-    g = _goal(["syntax: main.py"], reviewed=True)
-    _maybe_complete_goal(g)
-    assert g.status == "incomplete", "syntax always blocks regardless of review"
-
-
-def test_functional_goal_not_auto_completed():
-    g = _goal([], gtype="functional")
-    _maybe_complete_goal(g)
-    assert g.status == "incomplete", "functional goals complete via interact, not here"
+    assert g.status == status

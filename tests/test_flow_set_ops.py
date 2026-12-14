@@ -18,7 +18,6 @@ from agent.actions.operations_actions import (
     action_judge_task_completion,
 )
 from agent.effects.mock import MockEffects
-from agent.flow_sets import FLOW_SETS, get_flow_set
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import MissionConfig, MissionState
 from tests.conftest import compiled_flows as _compiled
@@ -42,11 +41,6 @@ def _si(mission, **ctx) -> StepInput:
 
 
 # ── registration + phases ─────────────────────────────────────────────
-
-
-def test_ops_registered_with_entry_flow():
-    assert "ops" in FLOW_SETS
-    assert get_flow_set("ops").entry_flow == "ops_control"
 
 
 @pytest.mark.asyncio

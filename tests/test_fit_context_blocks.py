@@ -13,6 +13,8 @@ blocks a prompt is assembled from never drop anything silently.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from agent import context_fit as cf
@@ -113,8 +115,25 @@ def test_name_list_rolls_up_coarser_until_it_fits():
     assert rolled == "by directory: ./ (1 file), data/raw/ (5,000 files)"
 
 
-def test_repo_map_default_budget_is_the_windows_share(monkeypatch):
-    monkeypatch.setattr(cf, "_last_window", 262144)
+class _Reports(MockEffects):
+    """A server that reports its per-sequence window."""
+
+    def __init__(self, n_ctx: int):
+        super().__init__()
+        self._n = n_ctx
+
+    async def cache_health(self):
+        return {"nCtxSeq": self._n}
+
+
+def _served(n_ctx: int) -> None:
+    """The server reports `n_ctx`, as LLMVP's health does on a lane's first
+    sizing; the synchronous formatters read the window it last reported."""
+    assert asyncio.run(cf.serving_window(_Reports(n_ctx))) == (n_ctx, True)
+
+
+def test_repo_map_default_budget_is_the_windows_share():
+    _served(262144)
     out = _repo(60).format_for_prompt()
     assert "names only" not in out and "definitions)" not in out  # all whole
     assert out.count("⋮...") == 60
@@ -136,8 +155,8 @@ def test_schema_sections_carry_their_file():
 # ── the docs listing ────────────────────────────────────────────────────
 
 
-def test_docs_beyond_the_share_are_named_with_their_size(monkeypatch):
-    monkeypatch.setattr(cf, "_last_window", 4000)  # share ≈ 3,000 chars
+def test_docs_beyond_the_share_are_named_with_their_size():
+    _served(4000)  # share ≈ 3,000 chars
     manifest = {
         "README.md": "# Play\n" + "Type north to go north.\n" * 100,  # ~2.4k
         "docs/manual.md": "# Manual\n" + "m" * 2000,

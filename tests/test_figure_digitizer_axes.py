@@ -38,23 +38,15 @@ def _render_mask(tmp_path, spec, dpi=160, name="p"):
 
 
 def test_the_axes_are_found_where_they_were_drawn(tmp_path):
+    """Also the spectrum's own baseline is not taken for the x-axis: a flat
+    baseline is a full-width dark run a few pixels above the axis, which span
+    alone cannot tell apart; only the tick test can. Picking it would show as
+    a detection several pixels high."""
     gt, mask, k = _render_mask(tmp_path, S.PlotSpec())
     xa, ya = A.find_axes(mask)
     assert xa is not None and ya is not None
     assert abs(xa.position_px - gt.interior_pt[3] * k) < 2.0
     assert abs(ya.position_px - gt.interior_pt[0] * k) < 3.0
-
-
-def test_the_spectrums_own_baseline_is_not_mistaken_for_the_axis(tmp_path):
-    """A flat baseline is a full-width dark run a few pixels above the x-axis.
-    Span alone cannot tell them apart; only the tick test can."""
-    gt, mask, k = _render_mask(tmp_path, S.PlotSpec())
-    xa, _ = A.find_axes(mask)
-    true_axis_row = gt.interior_pt[3] * k
-    assert xa.position_px == pytest.approx(true_axis_row, abs=2.0)
-    # The baseline sits well above the axis; picking it would show up as a
-    # detection many pixels high.
-    assert xa.position_px > true_axis_row - 5
 
 
 def test_gridlines_do_not_win_over_the_axis(tmp_path):

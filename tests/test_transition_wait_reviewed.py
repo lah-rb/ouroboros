@@ -7,24 +7,38 @@ from __future__ import annotations
 import tools.transition_3060 as t
 
 
+def _clock(times: list[float]) -> tuple[dict, list[float]]:
+    """The tool's own `clock` and `sleep` seams: a scripted clock, and a sleep
+    that records and refuses to loop forever, so a wait that never ends fails
+    instead of hanging the suite."""
+    slept: list[float] = []
+    ticks = iter(times)
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        assert len(slept) < 10, "wait_reviewed never returned"
+
+    return {"clock": lambda: next(ticks, 0.0), "sleep": sleep}, slept
+
+
 def test_wait_reviewed_returns_once_every_paper_has_a_verdict_or_park(monkeypatch):
     states = iter([
         {"a": "accepted", "b": "", "c": ""},
         {"a": "accepted", "b": "denied", "c": "parked"},
     ])  # fmt: skip
-    slept = []
     monkeypatch.setattr(t, "reviewed", lambda keys: next(states))
-    monkeypatch.setattr(t.time, "sleep", lambda s: slept.append(s))
-    t.wait_reviewed(["a", "b", "c"], poll_s=5)
+    seams, slept = _clock([])
+    t.wait_reviewed(["a", "b", "c"], poll_s=5, **seams)
     assert slept == [5]
 
 
 def test_wait_reviewed_gives_up_after_the_cap(monkeypatch):
-    clock = iter([0.0, 10.0, 10_000.0])
+    """A review stuck in fault backoff must not hold the Mac forever: one
+    poll inside the cap, then the deadline passes and it returns."""
     monkeypatch.setattr(t, "reviewed", lambda keys: {"a": ""})
-    monkeypatch.setattr(t.time, "time", lambda: next(clock))
-    monkeypatch.setattr(t.time, "sleep", lambda s: None)
-    t.wait_reviewed(["a"], poll_s=1, max_h=1.0)  # returns instead of looping
+    seams, slept = _clock([0.0, 10.0, 10_000.0])
+    t.wait_reviewed(["a"], poll_s=1, max_h=1.0, **seams)
+    assert slept == [1]
 
 
 def test_reviewed_reads_verdicts_parks_and_pending(tmp_path, monkeypatch):

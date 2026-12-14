@@ -170,10 +170,10 @@ async def test_a_session_stays_on_the_server_it_was_opened_on(tmp_path):
 async def test_a_routed_figtext_lane_points_the_tool_at_its_host(monkeypatch):
     from agent.effects.protocol import CommandResult
     from agent.models import StepInput
-    from tests.test_fig_review_backend import _bank, _fig_cmd
+    from tests.conftest import fig_review_argv, fig_review_bank
 
     async def dispatch(domain):
-        fx = MockEffects(files=_bank("a"))
+        fx = MockEffects(files=fig_review_bank("a"))
         fx._llmvp_domains = ROUTES
         fx._commands[os.path.join(ca._repo_root(), ca._FIG_TOOL_PY)] = CommandResult(
             return_code=0,
@@ -187,7 +187,7 @@ async def test_a_routed_figtext_lane_points_the_tool_at_its_host(monkeypatch):
         await ca.action_fig_review_batch(
             StepInput(inputs=inputs, context={}, effects=child)
         )
-        return _fig_cmd(fx)
+        return fig_review_argv(fx)
 
     routed = await dispatch("mac")
     assert routed[routed.index("--llmvp-url") + 1] == "http://192.168.1.209:8008"
@@ -201,9 +201,7 @@ async def test_a_routed_figtext_lane_points_the_tool_at_its_host(monkeypatch):
 async def test_the_serving_window_is_the_routed_seat():
     import agent.context_fit as cf
 
-    cf._last_window = None
     mac = ChildEffects(_Parent(), "translate_r1", inference_domain="mac")
     assert await cf.serving_window(mac) == (32768, True)
     assert await cf.lane_window(mac) == (32768, "route seat")
     assert await cf.serving_window(ChildEffects(_Parent(), "translate")) == (4096, True)
-    assert cf._last_window == 4096

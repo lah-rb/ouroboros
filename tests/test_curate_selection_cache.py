@@ -8,7 +8,6 @@ and a 1.1 park margin (starved, never parked, never selectable).
 
 from __future__ import annotations
 
-import json
 
 import pytest
 
@@ -25,6 +24,7 @@ from agent.actions.curate_doc import (
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.actions import curate_doc as cd
+from tests.conftest import databank_files
 
 
 def _rec(key: str, **extra) -> dict:
@@ -42,7 +42,7 @@ def _rec(key: str, **extra) -> dict:
 
 
 def _files(records: list[dict], markdown: dict[str, str]) -> dict[str, str]:
-    files = {"databank/papers.jsonl": "\n".join(json.dumps(r) for r in records) + "\n"}
+    files = databank_files(records)
     for key, md in markdown.items():
         files[f"databank/markdown/{key}.md"] = md
     return files

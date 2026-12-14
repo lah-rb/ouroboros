@@ -19,14 +19,13 @@ region are terminal stubs.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 
 import pytest
 
 from agent.effects.mock import MockEffects
-from agent.models import FlowDefinition
+from tests.conftest import dispatch_module_fix
 
 UTIL = '''"""Formatting helpers."""
 
@@ -40,48 +39,6 @@ def join(parts):
 '''
 
 ALL_LINE = '__all__ = ["label", "join"]'
-
-# Where the module-fix region of file_ops hands over: a terminal stub each,
-# whose status names the step.
-EXITS = (
-    "lookup_env",
-    "compile_report_failure",
-    "compile_report_bail",
-    "run_rewrite",
-    "run_patch",
-    "run_add_symbol",
-    "run_data_patch",
-    "run_create",
-    "next_import_fix",
-)
-
-
-def _file_ops_region() -> FlowDefinition:
-    from tests.conftest import compiled_flow
-
-    fo = compiled_flow("file_ops")
-    end = {"action": "noop", "description": "end", "terminal": True}
-    steps = dict(fo["steps"])
-    for name in EXITS:
-        steps[name] = {**end, "status": name}
-    steps = {
-        name: step
-        for name, step in steps.items()
-        if name
-        in (
-            "check_exists",
-            "read_target",
-            "check_module_fix",
-            "run_module_frame_edit",
-            "reread_after_module_fix",
-            "extract_symbols",
-            "run_localize",
-            *EXITS,
-        )
-    }
-    return FlowDefinition.model_validate(
-        {**fo, "steps": steps, "entry": "check_exists", "returns": {}}
-    )
 
 
 class _Model(MockEffects):
@@ -117,34 +74,11 @@ class _Model(MockEffects):
         return await super().run_inference(prompt, config_overrides, **kw)
 
 
-def _dispatch(fx, **inputs):
-    from agent.actions.registry import build_action_registry
-    from agent.runtime import execute_flow
-    from tests.conftest import load_compiled_flow
-
-    return asyncio.run(
-        execute_flow(
-            flow_def=_file_ops_region(),
-            inputs={
-                "mission_id": "m",
-                "goal_id": "g",
-                "target_file_path": "util.py",
-                "flow_directive": "Fix the quality issue in util.py",
-                **inputs,
-            },
-            action_registry=build_action_registry(),
-            effects=fx,
-            flow_registry={"patch_module": load_compiled_flow("patch_module")},
-            max_steps=60,
-        )
-    )
-
-
 def test_the_probe_cycle_ends_after_one_frame_edit():
     """F405-typo's dispatch: a module fix whose named target is not a symbol
     name. One frame edit, no localization, then validation with the edit."""
     fx = _Model({"util.py": UTIL}, ALL_LINE)
-    result = _dispatch(
+    result = dispatch_module_fix(
         fx,
         target_symbol="util.py:__all__",
         diagnosis_kind="module_fix",
@@ -163,7 +97,7 @@ def test_a_localized_module_line_is_edited_once():
     """The rung's way in: no module fix declared, a target that is not a
     symbol name. The rung runs once, the frame is edited once."""
     fx = _Model({"util.py": UTIL}, ALL_LINE)
-    result = _dispatch(
+    result = dispatch_module_fix(
         fx,
         target_symbol="util.py:__all__",
         diagnosis_kind="fix",
@@ -178,7 +112,7 @@ def test_the_second_half_of_a_multi_part_fix_still_lands():
     the patch; a symbol the file does not define: to add_symbol."""
     for target, end in (("join", "run_patch"), ("slugify", "run_add_symbol")):
         fx = _Model({"util.py": UTIL}, "import re")
-        result = _dispatch(
+        result = dispatch_module_fix(
             fx,
             target_symbol=target,
             diagnosis_kind="module_fix",
@@ -216,7 +150,7 @@ def test_after_the_frame_edit_a_target_that_is_not_plain_goes_to_validation(
     rung or the whole-file rewrite goes to validation with what was written
     (before the bound: `before`)."""
     fx = _Model({"util.py": content}, "import re")
-    result = _dispatch(
+    result = dispatch_module_fix(
         fx,
         target_symbol=target,
         diagnosis_kind="module_fix",

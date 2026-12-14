@@ -54,6 +54,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -425,11 +426,19 @@ def reviewed(keys: list[str]) -> dict[str, str]:
     return out
 
 
-def wait_reviewed(keys: list[str], poll_s: int = 300, max_h: float = 8.0) -> None:
+def wait_reviewed(
+    keys: list[str],
+    poll_s: int = 300,
+    max_h: float = 8.0,
+    *,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
     """Until every key has a verdict or is parked (nothing left for the Mac's
     review seat), or `max_h` hours pass (a review stuck in fault backoff must
-    not hold the Mac forever)."""
-    deadline = time.time() + max_h * 3600
+    not hold the Mac forever). `clock` and `sleep` are the wall clock and the
+    wait between polls."""
+    deadline = clock() + max_h * 3600
     while True:
         st = reviewed(keys)
         log(
@@ -437,12 +446,12 @@ def wait_reviewed(keys: list[str], poll_s: int = 300, max_h: float = 8.0) -> Non
         )
         if all(st.values()):
             return
-        if time.time() > deadline:
+        if clock() > deadline:
             log(
                 f"wait-reviewed: {max_h} h passed with reviews still pending -- proceeding"
             )
             return
-        time.sleep(poll_s)
+        sleep(poll_s)
 
 
 def wait_repack_idle(poll_s: int = 600, rounds: int = 3) -> None:

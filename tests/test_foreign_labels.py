@@ -19,20 +19,14 @@ from agent.actions.curation_actions import action_curate_drain_batch
 from agent.databank import read_databank
 from agent.language import foreign_label_problem
 from agent.effects.mock import MockEffects
-from tests.test_curate_drain import _bank_files, _clear_state, _rec, _si
 from agent.actions import curate_doc as cd
-
-GERMAN_TABLE = (
-    "<table><tr><td>Mineral</td><td>Formel</td><td>Raumgruppe</td><td>Elementarzelle</td></tr>"
-    + "".join(
-        f"<tr><td>Granat {i}</td><td>Ca3Al2[SiO4]3</td><td>Ia3d</td><td>a = 11.85 mit Farbe und Dichte</td></tr>"
-        for i in range(6)
-    )
-    + "</table>"
-)
-ENGLISH_PROSE = (
-    "Garnets of the grossular-andradite series were measured by Raman spectroscopy. "
-    * 30
+from tests.conftest import (
+    ENGLISH_PROSE,
+    GERMAN_TABLE,
+    clear_curate_state,
+    curate_bank_files,
+    curate_paper,
+    curate_step,
 )
 
 
@@ -61,11 +55,11 @@ def test_place_names_and_ocr_splits_are_not_labels():
 
 @pytest.mark.asyncio
 async def test_a_pack_only_paper_with_foreign_labels_goes_to_translation(monkeypatch):
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files(
+        files=curate_bank_files(
             [
-                _rec(
+                curate_paper(
                     "binder",
                     review_status="accepted",
                     binder=True,
@@ -88,7 +82,7 @@ async def test_a_pack_only_paper_with_foreign_labels_goes_to_translation(monkeyp
 
     monkeypatch.setattr(ca, "select_curate_paper", fake_select)
     monkeypatch.setattr(ca, "_pack_only_raw", never_pack)
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["outcomes"][0]["outcome"] == "awaiting_translation"
     rec = (await read_databank(fx))["binder"]
     assert rec["extraction_status"] == "extract_lingual" and rec["translated"] is False
@@ -97,8 +91,8 @@ async def test_a_pack_only_paper_with_foreign_labels_goes_to_translation(monkeyp
 
 @pytest.mark.asyncio
 async def test_an_accept_with_foreign_labels_defers_the_pack():
-    _clear_state()
-    rec = _rec("p")
+    clear_curate_state()
+    rec = curate_paper("p")
     fx = MockEffects(
         files={
             "databank/papers.jsonl": json.dumps(rec) + "\n",
@@ -140,10 +134,12 @@ def test_the_label_audit_distrusts_only_a_unit_whose_english_kept_foreign_labels
 async def test_an_operator_accept_that_fits_a_seat_is_never_re_reviewed(fields):
     """Pack-only, not a model review whose verdict would overwrite the ruling
     (operator split handling, 2026-10-07)."""
-    _clear_state()
-    rec = _rec("op", review_status="accepted", figtext_status="figtext_done", **fields)
+    clear_curate_state()
+    rec = curate_paper(
+        "op", review_status="accepted", figtext_status="figtext_done", **fields
+    )
     fx = MockEffects(
-        files=_bank_files([rec], {"op": ENGLISH_PROSE}),
+        files=curate_bank_files([rec], {"op": ENGLISH_PROSE}),
         pool_health={"kvPoolTokens": 65536},
     )
     db = await read_databank(fx)
@@ -157,11 +153,11 @@ async def test_a_model_accept_owed_a_pack_is_pack_only_too():
     never reviewed a second time (a deny would undo the accept) and never
     waits for a seat the pack does not need -- 20 accepted theses sat ready
     for an hour with no lane able to take them."""
-    _clear_state()
-    rec = _rec("m", review_status="accepted", figtext_status="figtext_done",
+    clear_curate_state()
+    rec = curate_paper("m", review_status="accepted", figtext_status="figtext_done",
                curation_method="muse-glimmer-30b-cuda+muse-glimmer-30b")  # fmt: skip
     fx = MockEffects(
-        files=_bank_files([rec], {"m": ENGLISH_PROSE}),
+        files=curate_bank_files([rec], {"m": ENGLISH_PROSE}),
         pool_health={"kvPoolTokens": 65536},
     )
     db = await read_databank(fx)
@@ -175,10 +171,10 @@ async def test_an_accepted_thesis_over_the_lane_seat_is_packed_not_left_waiting(
 ):
     """Between the local seat and the catalog's largest: it used to wait for
     the big seat; the pack windows raw text on any lane."""
-    _clear_state()
-    rec = _rec("t", review_status="accepted", figtext_status="figtext_done")
+    clear_curate_state()
+    rec = curate_paper("t", review_status="accepted", figtext_status="figtext_done")
     fx = MockEffects(
-        files=_bank_files([rec], {"t": ENGLISH_PROSE}),
+        files=curate_bank_files([rec], {"t": ENGLISH_PROSE}),
         pool_health={"kvPoolTokens": 65536},
     )
     fx._fleet_view = {"assigned_curate_seats": {"local": 131072},
@@ -199,9 +195,9 @@ async def test_a_doc_that_grew_since_its_size_was_cached_releases_its_claim(
 ):
     """`CURATE_CLAIMS.release` raised on the plain set and pinned the paper
     for the process (a crashed round, 2026-10-08)."""
-    _clear_state()
-    rec = _rec("u")
-    fx = MockEffects(files=_bank_files([rec], {"u": ENGLISH_PROSE}),
+    clear_curate_state()
+    rec = curate_paper("u")
+    fx = MockEffects(files=curate_bank_files([rec], {"u": ENGLISH_PROSE}),
                      pool_health={"kvPoolTokens": 65536})  # fmt: skip
 
     async def sizes(effects, key, rec):

@@ -42,7 +42,12 @@ def _si(effects, target, **files) -> StepInput:
         ("world.yaml", "rooms:\n  hall:\n    name: Hall\n    exits: {north: cave}\n"),
         ("save.json", '{"current_room": "hall", "inventory": ["key"]}'),
         ("pyproject.toml", 'name = "demo"\n[tool.x]\nval = 1\n'),
+        # An empty file parses as valid in all three formats: nothing to flag.
+        ("world.yaml", ""),
+        ("save.json", ""),
+        ("pyproject.toml", ""),
     ],
+    ids=["yaml", "json", "toml", "empty yaml", "empty json", "empty toml"],
 )
 async def test_valid_data_files_pass(fname, content):
     effects = MockEffects(files={fname: content})
@@ -69,14 +74,6 @@ async def test_malformed_data_files_block(fname, content):
     check = out.context_updates["validation_results"][0]
     assert check["name"] == f"syntax: {fname}"
     assert check["required"] is True and check["passed"] is False
-
-
-@pytest.mark.asyncio
-async def test_empty_data_file_passes():
-    """An empty file parses as valid for all three formats — nothing to flag."""
-    effects = MockEffects(files={"world.yaml": ""})
-    out = await action_check_data_file(_si(effects, "world.yaml"))
-    assert out.result["all_passing"] is True
 
 
 @pytest.mark.asyncio

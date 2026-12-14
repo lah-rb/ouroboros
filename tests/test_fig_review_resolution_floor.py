@@ -127,3 +127,37 @@ def test_a_real_large_png_is_returned_byte_identical(tmp_path):
     p = tmp_path / "large.png"
     Image.new("RGB", (1400, 900), "white").save(p)
     assert _M._read_at_floor(str(p)) == p.read_bytes()
+
+
+def test_a_fleet_figure_read_sends_the_enlarged_crop_and_its_caption(
+    tmp_path, monkeypatch
+):
+    """The fleet route (an endpoint ending in /graphql) as every review asks
+    it: the request goes to that endpoint, the image is the floor-enlarged
+    crop as a PNG data URI, the caption is in the prompt. A broken URL would
+    fail every read as a wire fault, which spends no attempt: every paper
+    deferred every round, nothing booked, visible only in logs."""
+    import base64
+    import io
+
+    Image = pytest.importorskip("PIL.Image")
+    p = tmp_path / "fig_01.png"
+    Image.new("RGB", (400, 300), "white").save(p)
+    sent = []
+
+    def vision_completion(url, request, **kw):
+        sent.append((url, request))
+        return {"text": "a reading", "visionModel": "muse"}
+
+    monkeypatch.setattr(_M.llmvp_wire, "vision_completion", vision_completion)
+    caption = "Fig. 1 Raman spectra of calcite"
+    assert _M._chat_figure("http://h:8008/graphql", "", str(p), caption, False) == (
+        "a reading",
+        "muse",
+    )
+    ((url, request),) = sent
+    assert url == "http://h:8008/graphql"
+    head, b64 = request["images"][0]["url"].split(",", 1)
+    assert head == "data:image/png;base64"
+    assert Image.open(io.BytesIO(base64.b64decode(b64))).size[0] > 400
+    assert caption in request["prompt"] and "model" not in request

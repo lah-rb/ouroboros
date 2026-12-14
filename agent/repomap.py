@@ -147,6 +147,7 @@ def _extract_generic_tree_sitter(
         return [], []
 
     definitions: list[SymbolDef] = []
+    lines = content.splitlines()
 
     def _walk(node: Any, parent: str | None = None) -> None:
         kind = def_kinds.get(node.type)
@@ -162,7 +163,7 @@ def _extract_generic_tree_sitter(
                         end_line=node.end_point[0] + 1,
                         start_byte=node.start_byte,
                         end_byte=node.end_byte,
-                        signature=_node_first_line(node, content),
+                        signature=_node_first_line(node, lines),
                         parent=parent,
                     )
                 )
@@ -194,7 +195,7 @@ def _extract_python_tree_sitter(
 
     definitions: list[SymbolDef] = []
     references: list[SymbolRef] = []
-    defined_names: set[str] = set()
+    lines = content.splitlines()
 
     def _walk(node: Any, parent_class: str | None = None) -> None:
         """Recursively walk the AST to extract definitions."""
@@ -203,7 +204,7 @@ def _extract_python_tree_sitter(
             if name_node:
                 name = name_node.text.decode("utf-8")
                 # Build signature from class line
-                sig = _node_first_line(node, content)
+                sig = _node_first_line(node, lines)
                 # Include decorators: if the parent is a decorated_definition,
                 # extend start_byte to cover the decorator lines.  This ensures
                 # the symbol body shown to the LLM includes @dataclass etc.,
@@ -229,7 +230,6 @@ def _extract_python_tree_sitter(
                         parent=parent_class,
                     )
                 )
-                defined_names.add(name)
                 # Recurse into class body for methods
                 body = node.child_by_field_name("body")
                 if body:
@@ -241,7 +241,7 @@ def _extract_python_tree_sitter(
             name_node = node.child_by_field_name("name")
             if name_node:
                 name = name_node.text.decode("utf-8")
-                sig = _node_first_line(node, content)
+                sig = _node_first_line(node, lines)
                 kind = "method" if parent_class else "function"
                 # Include decorators — same logic as class_definition above
                 effective_start = node.start_byte
@@ -265,7 +265,6 @@ def _extract_python_tree_sitter(
                         parent=parent_class,
                     )
                 )
-                defined_names.add(name)
                 return  # Don't recurse into function bodies
 
         elif node.type == "import_statement":
@@ -335,7 +334,7 @@ def _extract_python_tree_sitter(
                 left = first_child.child_by_field_name("left")
                 if left and left.type == "identifier":
                     name = left.text.decode("utf-8")
-                    sig = _node_first_line(node, content)
+                    sig = _node_first_line(node, lines)
                     # 88c regression fix — previously we populated only
                     # line + signature. The downstream splice path in
                     # action_rewrite_symbol_turn reads end_line /
@@ -366,11 +365,6 @@ def _extract_python_tree_sitter(
                             parent=parent_class,
                         )
                     )
-                    # Only module-level names shadow at module scope; a class
-                    # attribute must NOT enter defined_names or an unrelated
-                    # module-level reference to the same word resolves to it.
-                    if parent_class is None:
-                        defined_names.add(name)
 
         # Recurse into children
         for child in node.children:
@@ -414,9 +408,10 @@ def _extract_references(
     _walk_refs(root)
 
 
-def _node_first_line(node: Any, content: str) -> str:
-    """Get the first line of source for a node."""
-    lines = content.splitlines()
+def _node_first_line(node: Any, lines: list[str]) -> str:
+    """The first line of source for a node, from the file's lines split once
+    per extraction (splitting per symbol made extraction quadratic: 47 s for a
+    40,000-line file of assignments, audit 2026-12-13)."""
     line_idx = node.start_point[0]
     if line_idx < len(lines):
         return lines[line_idx].strip()

@@ -1458,9 +1458,11 @@ def lend_idle_lanes(
         )
 
     # surplus per pair: the drain's lanes, fastest first, until they finish its
-    # backlog within the horizon (at least one)
+    # backlog within the horizon (at least one). Drains in the declared order, so
+    # a tie between lenders of equal rate (the stable sort below) goes the same
+    # way under every hash seed.
     surplus: dict[tuple[str, str], int] = {}
-    for d in {k[0] for k, n in lanes.items() if n}:
+    for d in BALANCED:
         mine = sorted(
             (k for k, n in lanes.items() if k[0] == d and n and k in by_key),
             key=lambda k: -by_key[k].rate,

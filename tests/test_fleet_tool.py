@@ -14,14 +14,14 @@ import pytest
 import tools.fleet as FT
 import tools.transition_3060 as T
 from agent.scheduler import fleet as F
-from tests.test_fleet import _domains
+from tests.conftest import fleet_domains
 
 
 #: one state's lane-count knobs: the Mac reviews (qwen3-next), the box reads OCR
 def _all_routes_fleet() -> dict:
     """A fleet assigning every remote route's lanes: each host's LOADED model
     decides which of them run (its catalog drains)."""
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "ocr"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "ocr"))
     lanes = fleet["lanes"]
     lanes["curate"]["mac"] = 1
     lanes["ocr"]["box"] = 2
@@ -33,7 +33,7 @@ def _all_routes_fleet() -> dict:
 
 def _mission(tmp_path, fleet=None):
     (tmp_path / ".agent").mkdir(exist_ok=True)
-    cfg = {"llmvp_domains": _domains("qwen3-next-80b-a3", "repack")}
+    cfg = {"llmvp_domains": fleet_domains("qwen3-next-80b-a3", "repack")}
     if fleet is not None:
         cfg["fleet"] = fleet
     (tmp_path / ".agent" / "mission.json").write_text(json.dumps({"config": cfg}))
@@ -43,7 +43,7 @@ def _mission(tmp_path, fleet=None):
 def test_write_only_while_the_mission_is_stopped(tmp_path, monkeypatch):
     path = _mission(tmp_path)
     fleet = FT.derived_fleet(
-        _domains("qwen3-next-80b-a3", "repack"),
+        fleet_domains("qwen3-next-80b-a3", "repack"),
         {"mac": "qwen3-next-80b-a3", "box": "gemma-4-12b-3060"},
     )
     monkeypatch.setattr(T, "loop_pids", lambda: [123])
@@ -59,7 +59,7 @@ def test_write_only_while_the_mission_is_stopped(tmp_path, monkeypatch):
 
 def test_the_derived_fleet_carries_the_loaded_models(monkeypatch):
     fleet = FT.derived_fleet(
-        _domains("qwen3-next-80b-a3", "ocr"),
+        fleet_domains("qwen3-next-80b-a3", "ocr"),
         {"mac": "muse-glimmer-30b-mac", "box": "paddle-ocr-vl-3060", "x": "y"},
     )
     assert fleet["hosts"]["mac"]["model"] == "muse-glimmer-30b-mac"

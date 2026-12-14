@@ -1384,6 +1384,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                 name,
             )
             has_next = len(queue) > 0
+            dropped.append(f"{name} (refused: the reply was not a {kind_label})")
             return StepOutput(
                 result={"rewrite_success": False, "has_next": has_next},
                 observations=f"Kind mismatch for {name}: expected {kind}, replacement is wrong type",
@@ -1392,6 +1393,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                     "current_symbol": queue.pop(0) if queue else None,
                     "rewrite_queue": queue,
                     "file_content_updated": file_content,
+                    "dropped_rewrites": dropped,
                 },
             )
 
@@ -1461,6 +1463,10 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                         retry_kind_ok,
                     )
                     has_next = len(queue) > 0
+                    dropped.append(
+                        f"{name} (refused: the reply held {def_count} "
+                        f"definitions, the retry {retry_count})"
+                    )
                     return StepOutput(
                         result={"rewrite_success": False, "has_next": has_next},
                         observations=(
@@ -1473,11 +1479,15 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                             "current_symbol": queue.pop(0) if queue else None,
                             "rewrite_queue": queue,
                             "file_content_updated": file_content,
+                            "dropped_rewrites": dropped,
                         },
                     )
             except Exception as e:
                 logger.warning("Re-prompt for scope correction failed: %s", e)
                 has_next = len(queue) > 0
+                dropped.append(
+                    f"{name} (refused: the scope retry failed: {str(e)[:80]})"
+                )
                 return StepOutput(
                     result={"rewrite_success": False, "has_next": has_next},
                     observations=(
@@ -1489,6 +1499,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                         "current_symbol": queue.pop(0) if queue else None,
                         "rewrite_queue": queue,
                         "file_content_updated": file_content,
+                        "dropped_rewrites": dropped,
                     },
                 )
 
@@ -1632,6 +1643,10 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                     e,
                 )
                 has_next = len(queue) > 0
+                dropped.append(
+                    f"{name} (refused: the spliced file does not parse: "
+                    f"{e.msg} at line {e.lineno})"
+                )
                 return StepOutput(
                     result={"rewrite_success": False, "has_next": has_next},
                     observations=(
@@ -1645,6 +1660,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                         # Preserve the pre-splice content — critical: do NOT
                         # publish the corrupted updated_content downstream.
                         "file_content_updated": file_content,
+                        "dropped_rewrites": dropped,
                     },
                 )
 
@@ -1727,9 +1743,10 @@ def _reindent(code: str, target_indent: str) -> str:
     is made to normalize mixed-indent input; such input is left to the
     post-splice parse gate to catch.
 
-    Even when source_indent == target_indent, the function runs — the
-    loop body is a no-op shift for correctly-aligned lines and
-    corrects lines that drifted from the anchor.
+    When source_indent == target_indent the shift is the identity on
+    every line: a line that drifted from the anchor (a decorator at
+    another column than its ``def``) stays as it is, and the post-splice
+    parse gate refuses it.
     """
     if not code or not code.strip():
         return code
@@ -1757,10 +1774,6 @@ def _reindent(code: str, target_indent: str) -> str:
                 break
     if source_indent is None:
         return code  # all blank/comments — nothing to do
-
-    # Note: no short-circuit on source_indent == target_indent.
-    # When equal, the shift below is a no-op for well-aligned lines
-    # and still corrects any line whose indent drifted from the anchor.
 
     src_len = len(source_indent)
     result_lines: list[str] = []

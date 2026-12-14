@@ -13,6 +13,9 @@ import pytest
 from agent.scheduler.fleet import FleetError, derive_fleet
 from agent.flow_sets import FLOW_SETS
 from agent.scheduler.lifecycle import worker_pool_for
+from tests.conftest import REPO_ROOT
+
+FLOWS = str(REPO_ROOT / "flows")
 
 
 class _Fx:
@@ -45,7 +48,7 @@ class _Fx:
 @pytest.mark.asyncio
 async def test_a_mission_on_an_unpooled_set_gets_no_pool_and_no_feed():
     fx = _Fx("extractor")
-    async with worker_pool_for(fx, flows_dir="flows") as pool:
+    async with worker_pool_for(fx, flows_dir=FLOWS) as pool:
         assert pool is None
     assert not fx.capacity_started, "an unpooled mission must not even open a feed"
 
@@ -58,14 +61,14 @@ async def test_an_unknown_or_unreadable_mission_gets_no_pool():
         async def load_mission(self):
             raise RuntimeError("no mission")
 
-    async with worker_pool_for(_Broken(), flows_dir="flows") as pool:
+    async with worker_pool_for(_Broken(), flows_dir=FLOWS) as pool:
         assert pool is None
 
 
 @pytest.mark.asyncio
 async def test_a_pooled_mission_starts_lanes_and_stops_them_cleanly():
     fx = _Fx("scraper_v3")
-    async with worker_pool_for(fx, flows_dir="flows") as pool:
+    async with worker_pool_for(fx, flows_dir=FLOWS) as pool:
         assert pool is not None
         # The set assertion pins the LIVE lane roster so a lane can't
         # vanish silently. Translate lanes reopened 2026-08-29 as the
@@ -115,7 +118,7 @@ async def test_a_pooled_mission_without_a_fleet_block_does_not_start():
     message naming what to add, before any feed opens."""
     fx = _Fx("scraper_v3", fleet={})
     with pytest.raises(FleetError, match="no fleet block.*tools/fleet.py"):
-        async with worker_pool_for(fx, flows_dir="flows"):
+        async with worker_pool_for(fx, flows_dir=FLOWS):
             pass
     assert not fx.capacity_started
 
@@ -129,14 +132,14 @@ async def test_the_mission_still_runs_when_the_pool_cannot_start(monkeypatch):
         raise RuntimeError("registry exploded")
 
     monkeypatch.setattr("agent.loop._load_flows", boom)
-    async with worker_pool_for(_Fx("scraper_v3"), flows_dir="flows") as pool:
+    async with worker_pool_for(_Fx("scraper_v3"), flows_dir=FLOWS) as pool:
         assert pool is None  # degraded, not raised
 
 
 @pytest.mark.asyncio
 async def test_the_deadline_is_handed_to_the_pool():
     fx = _Fx("scraper_v3")
-    async with worker_pool_for(fx, flows_dir="flows", max_wall_clock_s=123) as pool:
+    async with worker_pool_for(fx, flows_dir=FLOWS, max_wall_clock_s=123) as pool:
         assert pool.deadline is not None
 
 
@@ -156,7 +159,7 @@ async def test_an_exception_from_the_mission_passes_through_untouched():
     """
     fx = _Fx("scraper_v3")
     with pytest.raises(RuntimeError, match="Mission parked as paused"):
-        async with worker_pool_for(fx, flows_dir="flows"):
+        async with worker_pool_for(fx, flows_dir=FLOWS):
             raise RuntimeError("Agent completed 3 cycles. Mission parked as paused")
     # And the pool still shut down on the way out.
     assert fx.capacity_stopped
@@ -167,7 +170,7 @@ async def test_the_pool_stops_even_when_the_mission_raises():
     fx = _Fx("scraper_v3")
     seen = {}
     with pytest.raises(ValueError):
-        async with worker_pool_for(fx, flows_dir="flows") as pool:
+        async with worker_pool_for(fx, flows_dir=FLOWS) as pool:
             seen["pool"] = pool
             raise ValueError("boom")
     assert seen["pool"] is not None and seen["pool"].stopping

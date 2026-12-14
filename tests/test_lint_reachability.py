@@ -13,6 +13,8 @@ needing real flow fixtures to reproduce the bug shapes.
 
 from __future__ import annotations
 
+import pytest
+
 from agent.flow_lint import (
     _COND_FALSE,
     _COND_TRUE,
@@ -26,38 +28,29 @@ from agent.flow_lint import (
 # ── Condition-evaluator unit tests ───────────────────────────────────
 
 
-def test_evaluate_condition_true_literal() -> None:
-    assert _evaluate_condition("true", frozenset()) == _COND_TRUE
+# Step-result references can't be evaluated statically: any condition
+# involving ``result.X`` (or operators, comparisons, boolean composition) must
+# be UNKNOWN so both branches stay explorable. Returning TRUE or FALSE there
+# would cause the walker to prune real paths or admit impossible ones.
+_CONDITIONS = [
+    pytest.param("true", set(), _COND_TRUE, id="true_literal"),
+    pytest.param("context.get('x')", {"x"}, _COND_TRUE, id="get_published"),
+    pytest.param('context.get("x")', {"x"}, _COND_TRUE, id="get_published_dquote"),
+    pytest.param("context.get('x')", {"y"}, _COND_FALSE, id="get_unpublished"),
+    pytest.param("not context.get('x')", {"x"}, _COND_FALSE, id="not_get_published"),
+    pytest.param("not context.get('x')", set(), _COND_TRUE, id="not_get_unpublished"),
+    pytest.param(
+        "result.session_started == true", set(), _COND_UNKNOWN, id="result_ref"
+    ),
+    pytest.param(
+        "len(context.get('x', [])) > 0", set(), _COND_UNKNOWN, id="expression"
+    ),
+]
 
 
-def test_evaluate_condition_context_get_published() -> None:
-    assert _evaluate_condition("context.get('x')", frozenset({"x"})) == _COND_TRUE
-    assert _evaluate_condition('context.get("x")', frozenset({"x"})) == _COND_TRUE
-
-
-def test_evaluate_condition_context_get_unpublished() -> None:
-    assert _evaluate_condition("context.get('x')", frozenset({"y"})) == _COND_FALSE
-
-
-def test_evaluate_condition_not_context_get() -> None:
-    assert _evaluate_condition("not context.get('x')", frozenset({"x"})) == _COND_FALSE
-    assert _evaluate_condition("not context.get('x')", frozenset()) == _COND_TRUE
-
-
-def test_evaluate_condition_result_ref_is_unknown() -> None:
-    """Step-result references can't be evaluated statically — any
-    condition involving ``result.X`` (or operators, comparisons,
-    boolean composition) must be UNKNOWN so both branches stay
-    explorable. Returning TRUE or FALSE here would cause the walker
-    to prune real paths or admit impossible ones."""
-    assert (
-        _evaluate_condition("result.session_started == true", frozenset())
-        == _COND_UNKNOWN
-    )
-    assert (
-        _evaluate_condition("len(context.get('x', [])) > 0", frozenset())
-        == _COND_UNKNOWN
-    )
+@pytest.mark.parametrize("condition, published, expected", _CONDITIONS)
+def test_evaluate_condition(condition, published, expected) -> None:
+    assert _evaluate_condition(condition, frozenset(published)) == expected
 
 
 # ── Short-circuit resolver semantics ─────────────────────────────────

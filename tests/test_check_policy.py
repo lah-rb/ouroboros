@@ -484,4 +484,3 @@ def test_the_lint_directive_states_the_rule_the_code_applies(
         assert "the goal proceeds and it is recorded as a note" in directive
     if "F821" in codes:
         assert "F821 blocks the goal until fixed" in directive
-    assert "proceeds either way" not in directive

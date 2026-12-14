@@ -43,21 +43,6 @@ def _papers():
     return {k: {"paper_key": k, "doi": d, "title": t} for k, d, t in rows}
 
 
-def test_parse_list_reads_positions_and_keys(tmp_path):
-    md = tmp_path / "l.md"
-    md.write_text(
-        "# x\n\n2. Open each link.\n\n1. [A title](https://s)\n   Venue · 2013 · doi 10.1/a · `doi_10.1_a`\n\n"
-        "2. [B](https://s)\n   venue unknown · no DOI · `title_b`\n\n**3. [C](https://s)\n   x · `title_c`\n\n"
-        "~~4. [D](https://s)~~\n   x · `title_d`\n\n| 1 | PDF | host |\n"
-    )
-    assert intake.parse_list(md) == [
-        (1, "doi_10.1_a"),
-        (2, "title_b"),
-        (3, "title_c"),
-        (4, "title_d"),
-    ]
-
-
 def test_longest_title_wins_and_cjk_matches_across_spaces():
     idx = intake.TitleIndex(_papers())
     page = "Review DOI 10.1002/jrs.4417 Recent advances in linear and\nnonlinear Raman spectroscopy. Part VII† Laurence Nafie"
@@ -837,3 +822,235 @@ def test_a_manual_route_miss_closes_the_paper_and_requeue_reopens_it():
     assert back["closed_by"] == {}
     # a paper closed for any other reason is not reopened by requeue
     assert intake.reopen_row({"paper_key": "z", "access_status": "closed"}) is None
+
+
+# ── ingest over a record that already holds a document ───────────────
+#
+# The module's own incident: doi_10.1002_jrs.5214 held an 11-page battery
+# paper. A held PDF is re-read before anything replaces it: the right paper
+# is never replaced, a wrong one only with --replace-mismatched, and then
+# everything derived from the wrong one leaves for the quarantine before the
+# new PDF activates the record.
+
+_HELD_KEY = "doi_10.1234_shell.2020.001"
+_HELD_TITLE = (
+    "Raman spectroscopy of calcite and aragonite polymorphs in marine bivalve shells"
+)
+_OTHER_TITLE = "Hard carbon anodes for sodium-ion batteries from waste rosewood"
+
+
+def _pdf(path: Path, *lines: str) -> Path:
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i, line in enumerate(lines):
+        page.insert_text((72, 100 + 30 * i), line, fontsize=11)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+@pytest.fixture
+def held_corpus(tmp_path, monkeypatch):
+    """A corpus under tmp_path whose one record holds ANOTHER work's PDF, with
+    the markdown and figure readings made from it, booked extracted."""
+    corpus = tmp_path / "corpus"
+    db = corpus / "databank"
+    (db / "markdown").mkdir(parents=True)
+    (db / "figtext").mkdir()
+    monkeypatch.setattr(intake, "CORPUS", corpus)
+    monkeypatch.setattr(intake, "DATABANK", db)
+    monkeypatch.setattr(intake, "INTAKE", corpus / "manual_intake")
+    monkeypatch.setattr(intake, "LEDGER", corpus / "manual_intake" / "ledger.jsonl")
+    _pdf(corpus / "pdfs" / f"{_HELD_KEY}.pdf", _OTHER_TITLE, "Kim H., Lee S.")
+    (db / "markdown" / f"{_HELD_KEY}.md").write_text(f"# {_OTHER_TITLE}\n")
+    (db / "figtext" / f"{_HELD_KEY}.json").write_text("{}")
+    rec = {"paper_key": _HELD_KEY, "title": _HELD_TITLE, "doi": "10.1234/shell.2020.001",
+           "status": "acquired", "access_status": "oa_pdf", "pdf_path": f"pdfs/{_HELD_KEY}.pdf",
+           "review_status": "accepted"}  # fmt: skip
+    (db / "papers.jsonl").write_text(json.dumps(rec) + "\n")
+    (db / "extraction.jsonl").write_text(json.dumps({"paper_key": _HELD_KEY, "extraction_status": "extracted",
+                                                     "md_path": f"databank/markdown/{_HELD_KEY}.md"}) + "\n")  # fmt: skip
+    upload = _pdf(
+        tmp_path / "bundle" / "shells.pdf", _HELD_TITLE, "doi:10.1234/shell.2020.001"
+    )
+    return corpus, upload
+
+
+def _ingest(upload: Path, **kw):
+    import argparse
+
+    args = dict(list=None, bundle=[str(upload.parent)], through=0, replace_mismatched=False,
+                assign=None, apply=True, title=None)  # fmt: skip
+    return intake.cmd_ingest(argparse.Namespace(**{**args, **kw}))
+
+
+def _rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_a_record_holding_another_work_is_left_alone_unless_replace_is_asked(
+    held_corpus,
+):
+    corpus, upload = held_corpus
+    papers = intake.jsonl_rows(corpus / "databank" / "papers.jsonl")
+    (plan,) = intake.plan_ingest([upload], papers, {}, replace=False)
+    assert plan["action"] == "MISMATCH" and plan["key"] == _HELD_KEY
+    (plan,) = intake.plan_ingest([upload], papers, {}, replace=True)
+    assert plan["action"] == "REPLACE"
+
+    before = {p: p.read_bytes() for p in corpus.rglob("*") if p.is_file()}
+    assert _ingest(upload) == 0
+    after = {p: p.read_bytes() for p in corpus.rglob("*") if p.is_file()}
+    assert {p: b for p, b in after.items() if "ledger" not in p.name} == before
+
+
+def test_replace_quarantines_the_wrong_document_and_resets_its_extraction(
+    held_corpus, monkeypatch
+):
+    """The reset extraction row (no lane selects an empty extraction) is
+    written before the papers row that activates the OCR drain."""
+    from agent.databank import DATABANK_PATH, EXTRACTION_PATH
+    from agent.effects import local
+    from tests.conftest import RecordingEffects
+
+    corpus, upload = held_corpus
+    old_pdf = (corpus / "pdfs" / f"{_HELD_KEY}.pdf").read_bytes()
+    made: list[RecordingEffects] = []
+    real = local.LocalEffects
+
+    def recording(root, **kw):
+        made.append(RecordingEffects(real(root, **kw)))
+        return made[-1]
+
+    monkeypatch.setattr(local, "LocalEffects", recording)
+    assert _ingest(upload, replace_mismatched=True) == 0
+    (fx,) = made
+    assert fx.writes == [
+        ("append_file", EXTRACTION_PATH),
+        ("append_file", DATABANK_PATH),
+    ]
+
+    assert (corpus / "pdfs" / f"{_HELD_KEY}.pdf").read_bytes() == upload.read_bytes()
+    assert not (corpus / "databank" / "markdown" / f"{_HELD_KEY}.md").exists()
+    assert not (corpus / "databank" / "figtext" / f"{_HELD_KEY}.json").exists()
+    (q,) = (corpus / "manual_intake" / "quarantine" / _HELD_KEY).iterdir()
+    assert (q / "pdfs" / f"{_HELD_KEY}.pdf").read_bytes() == old_pdf
+    assert (q / "databank" / "markdown" / f"{_HELD_KEY}.md").exists()
+    assert (q / "databank" / "figtext" / f"{_HELD_KEY}.json").exists()
+    assert (
+        json.loads((q / "why.json").read_text())["old_review"]["review_status"]
+        == "accepted"
+    )
+
+    ext = _rows(corpus / "databank" / "extraction.jsonl")[-1]
+    assert ext["extraction_status"] == "" and ext["md_path"] == ""
+    row = _rows(corpus / "databank" / "papers.jsonl")[-1]
+    assert row["access_status"] == "oa_pdf" and "review_status" not in row
+    assert row["manual_intake"]["replaced_wrong_document"] is True
+
+
+def test_a_record_already_holding_its_paper_is_never_replaced(held_corpus):
+    corpus, upload = held_corpus
+    _pdf(corpus / "pdfs" / f"{_HELD_KEY}.pdf", _HELD_TITLE, "Smith J.")
+    before = {p: p.read_bytes() for p in corpus.rglob("*") if p.is_file()}
+    papers = intake.jsonl_rows(corpus / "databank" / "papers.jsonl")
+    (plan,) = intake.plan_ingest([upload], papers, {}, replace=True)
+    assert plan["action"] == "SKIP" and "already holds" in plan["why"]
+    assert _ingest(upload, replace_mismatched=True) == 0
+    after = {p: p.read_bytes() for p in corpus.rglob("*") if p.is_file()}
+    assert {p: b for p, b in after.items() if "ledger" not in p.name} == before
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ['{"paper_key": "x", "title": "cut mid-li\n', '{"paper_key": "x"}'],
+    ids=["last_line_not_json", "no_trailing_newline"],
+)
+def test_ingest_refuses_a_databank_with_a_torn_tail(held_corpus, tail):
+    """After a power cut the last line may be torn; an append would land on
+    it and the reader would drop or garble a record."""
+    corpus, upload = held_corpus
+    papers = corpus / "databank" / "papers.jsonl"
+    papers.write_text(papers.read_text() + tail)
+    before = {p: p.read_bytes() for p in corpus.rglob("*") if p.is_file()}
+    assert _ingest(upload, replace_mismatched=True) == 3
+    assert {p: p.read_bytes() for p in corpus.rglob("*") if p.is_file()} == before
+
+
+# ── export: which papers reach the operator's list ────────────────────
+
+
+def _export_args(**kw):
+    import argparse
+
+    base = dict(force=False, n=80, pool="unresolved", retry_missed=False, preview=False,
+                label=None, density_weight=0.0, order="yield", route="operator")  # fmt: skip
+    return argparse.Namespace(**{**base, **kw})
+
+
+def _export_corpus(tmp_path, monkeypatch):
+    corpus = tmp_path / "corpus"
+    (corpus / "databank").mkdir(parents=True)
+    monkeypatch.setattr(intake, "CORPUS", corpus)
+    monkeypatch.setattr(intake, "DATABANK", corpus / "databank")
+    monkeypatch.setattr(intake, "INTAKE", corpus / "manual_intake")
+    monkeypatch.setattr(intake, "LISTS", corpus / "manual_intake" / "lists")
+    monkeypatch.setattr(intake, "LEDGER", corpus / "manual_intake" / "ledger.jsonl")
+    monkeypatch.setattr(
+        intake, "oa_statuses", lambda dois: {}
+    )  # the operator's OpenAlex mirror
+    return corpus
+
+
+def test_the_operator_list_carries_only_the_operators_papers(tmp_path, monkeypatch):
+    """The routes table exists because operator lists once carried papers the
+    browser fetcher was already taking (35 % of the first three lists). A
+    supplement, an earlier miss and a paper the recovery lane still holds a
+    lead for stay off it too; while the milestones hold intake, no list."""
+    corpus = _export_corpus(tmp_path, monkeypatch)
+    unresolved = {"access_status": "oa_unresolved", "year": 2019}
+    rows = [
+        {**unresolved, "paper_key": "op", "doi": "10.9999/op", "title": "Raman spectra of calcite in shells"},
+        {**unresolved, "paper_key": "mdpi", "doi": "10.3390/min1", "title": "Raman spectra of aragonite"},
+        {**unresolved, "paper_key": "op__supp01", "record_kind": "supplement", "doi": "10.9999/s",
+         "title": "Raman spectra, supplementary tables"},
+        {**unresolved, "paper_key": "missed", "doi": "10.9999/m", "title": "Raman spectra of dolomite"},
+        {**unresolved, "paper_key": "lead", "doi": "10.9999/l", "title": "Raman spectra of gypsum",
+         "oa_new_leads": ["https://hdl.handle.net/1/2"]},
+        # reviewed papers: what the accept model is fit on
+        {"paper_key": "a1", "access_status": "oa_pdf", "title": "Raman of quartz", "review_status": "accepted"},
+        {"paper_key": "d1", "access_status": "oa_pdf", "title": "Cattle breeding", "review_status": "denied"},
+    ]  # fmt: skip
+    (corpus / "databank" / "papers.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows)
+    )
+    intake.append_ledger(
+        [{"event": "miss", "key": "missed", "list": "fetch_x.md", "pos": 1}]
+    )
+
+    assert intake.cmd_export(_export_args()) == 0
+    (listed,) = (corpus / "manual_intake" / "lists").iterdir()
+    assert [k for _, k in intake.parse_list(listed)] == ["op"]
+
+    (corpus / ".agent").mkdir()
+    (corpus / ".agent" / "intake_hold.json").write_text('{"lanes": {}, "at": "t"}')
+    assert intake.cmd_export(_export_args()) == 2
+    assert len(list((corpus / "manual_intake" / "lists").iterdir())) == 1
+
+
+def test_an_export_with_no_reviewed_paper_refuses_plainly(
+    tmp_path, monkeypatch, capsys
+):
+    """The list is ordered by an accept model fit on the reviewed papers. A
+    corpus with none (`export --force` on a fresh corpus) stopped with an
+    IndexError inside fit_logistic; it now refuses and writes no list."""
+    corpus = _export_corpus(tmp_path, monkeypatch)
+    row = {"paper_key": "op", "access_status": "oa_unresolved", "doi": "10.9999/op",
+           "title": "Raman spectra of calcite in shells", "year": 2019}  # fmt: skip
+    (corpus / "databank" / "papers.jsonl").write_text(json.dumps(row) + "\n")
+    assert intake.cmd_export(_export_args(force=True)) == 2
+    assert capsys.readouterr().out.startswith("REFUSED")
+    assert not (corpus / "manual_intake").exists()

@@ -304,10 +304,10 @@ async def test_a_range_too_large_for_the_session_is_asked_to_narrow():
 
 
 @pytest.mark.asyncio
-async def test_terminal_bounds_follow_the_last_reported_window(monkeypatch):
+async def test_terminal_bounds_follow_the_last_reported_window():
     from agent.formatters import _RECENT_TURNS_FULL, _history_turn_max, _last_turn_max
 
-    monkeypatch.setattr(cf, "_last_window", None)
+    # tests/conftest.py forgets the last reported window before every test.
     assert cf.known_window() == cf.UNKNOWN_WINDOW
     small = _last_turn_max()
     await cf.serving_window(_Window(262144))

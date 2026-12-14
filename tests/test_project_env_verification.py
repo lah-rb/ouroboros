@@ -34,6 +34,50 @@ def _si(effects):
     )
 
 
+_PRESENT = "ouro-probe-present"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "declared, missing",
+    [
+        ([_PRESENT], []),
+        (
+            [_PRESENT, "nosuchdist-xyz", "nosuchdist-abc"],
+            ["nosuchdist-xyz", "nosuchdist-abc"],
+        ),
+    ],
+    ids=["all installed", "two missing"],
+)
+async def test_the_probe_itself_runs_in_the_projects_interpreter(
+    tmp_path, monkeypatch, declared, missing
+):
+    """The probe is a Python program in a string, run as `python -c`. Every
+    other test of the action returns canned stdout, so a typo in the probe
+    would make every project's environment unverifiable, unseen. Here it runs
+    for real (no .venv: the ambient interpreter), against a distribution this
+    test installs on its PYTHONPATH and one that exists nowhere."""
+    from agent.effects.local import LocalEffects
+
+    site = tmp_path / "site"
+    meta = site / "ouro_probe_present-1.0.dist-info"
+    meta.mkdir(parents=True)
+    (meta / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {_PRESENT}\nVersion: 1.0\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    project = tmp_path / "project"
+    project.mkdir()
+    deps = ", ".join(f'"{d}"' for d in declared)
+    (project / "pyproject.toml").write_text(
+        f'[project]\nname = "x"\ndependencies = [{deps}]\n'
+    )
+    out = await action_verify_project_env(
+        _si(LocalEffects(working_directory=str(project)))
+    )
+    assert out.result == {"env_verified": not missing, "missing": missing}
+
+
 class TestDeclaredDistributions:
     def test_reads_pyproject_dependencies(self):
         toml = '[project]\nname = "x"\ndependencies = ["PyYAML>=6.0", "rich"]\n'
@@ -116,31 +160,94 @@ class TestVerifyAction:
         assert out.result["env_verified"] is False
 
 
-class TestWiring:
-    @pytest.fixture(scope="class")
-    def po(self):
-        return json.loads(COMPILED.read_text())["project_ops"]["steps"]
+# project_ops' install leg, resolved on the compiled graph: (step, result,
+# context) -> next step. "The install commands exited 0" is not "the
+# dependencies are installed": an empty venv reported success on every cycle
+# while installing nothing, so a successful install is verified before it is
+# believed, and an escalation's own "resolved" is verified again.
+_INSTALL_LEG = {
+    "installs found": (
+        "collect_installs",
+        {"commands_found": True},
+        {},
+        "run_installs",
+    ),
+    # No main installs: the test dependencies are still checked.
+    "no installs": (
+        "collect_installs",
+        {"commands_found": False},
+        {},
+        "collect_test_installs",
+    ),
+    "installs exit 0": ("run_installs", {}, {"all_passed": True}, "verify_env"),
+    "an install fails": ("run_installs", {}, {"all_passed": False}, "escalate_env"),
+    "env verified": ("verify_env", {"env_verified": True}, {}, "collect_test_installs"),
+    "env not verified": ("verify_env", {"env_verified": False}, {}, "escalate_env"),
+    "escalation resolved": (
+        "escalate_env",
+        {"status": "resolved"},
+        {},
+        "verify_env_after_escalation",
+    ),
+    "escalation deferred": (
+        "escalate_env",
+        {"status": "deferred"},
+        {},
+        "build_report_failure",
+    ),
+    "re-verified": (
+        "verify_env_after_escalation",
+        {"env_verified": True},
+        {},
+        "collect_test_installs",
+    ),
+    # A persistently missing dependency ends the flow, never escalate ->
+    # verify -> escalate forever.
+    "still missing": (
+        "verify_env_after_escalation",
+        {"env_verified": False},
+        {},
+        "build_report_failure",
+    ),
+    "test installs found": (
+        "collect_test_installs",
+        {"commands_found": True},
+        {},
+        "run_test_installs",
+    ),
+    "no test installs": (
+        "collect_test_installs",
+        {"commands_found": False},
+        {},
+        "build_report_success",
+    ),
+    # Best effort: a failed test install does not fail the flow.
+    "test installs fail": (
+        "run_test_installs",
+        {"status": "failed"},
+        {},
+        "build_report_success",
+    ),
+}
 
-    def test_a_successful_install_is_verified_before_being_believed(self, po):
-        rules = po["run_installs"]["resolver"]["rules"]
-        assert rules[0]["transition"] == "verify_env"
 
-    def test_failed_verification_escalates_rather_than_reporting_success(self, po):
-        assert po["verify_env"]["resolver"]["rules"][-1]["transition"] == "escalate_env"
+@pytest.mark.parametrize("case", list(_INSTALL_LEG))
+def test_the_install_leg_routes(case):
+    from agent.resolvers.rule import resolve_rule
+    from tests.conftest import StubStepOutput
 
-    def test_escalation_result_is_re_verified_not_taken_on_trust(self, po):
-        """'resolved' is the escalation's own claim about its own work — the
-        exact class of claim that produced this trap."""
-        assert po["escalate_env"]["resolver"]["rules"][0]["transition"] == (
-            "verify_env_after_escalation"
+    step, result, context, expected = _INSTALL_LEG[case]
+    steps = json.loads(COMPILED.read_text())["project_ops"]["steps"]
+    resolver = steps[step]["resolver"]
+    assert (
+        resolve_rule(
+            resolver, step_output=StubStepOutput(result), context=context, meta={}
         )
+        == expected
+    )
 
-    def test_the_escalate_verify_loop_terminates(self, po):
-        """A persistently-missing dependency must not cycle
-        escalate -> verify -> escalate forever."""
-        after = [
-            r["transition"]
-            for r in po["verify_env_after_escalation"]["resolver"]["rules"]
-        ]
-        assert "escalate_env" not in after
-        assert after[-1] == "build_report_failure"
+
+def test_the_test_install_leg_reads_its_own_field_and_never_stops_the_run():
+    steps = json.loads(COMPILED.read_text())["project_ops"]["steps"]
+    assert steps["collect_test_installs"]["params"]["field"] == "test_install_command"
+    assert steps["run_test_installs"]["input_map"]["stop_on_error"] is False

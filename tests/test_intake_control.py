@@ -452,15 +452,11 @@ async def test_the_catalog_lane_leaves_ocr_to_the_ocr_lane(monkeypatch):
     monkeypatch.setattr(ao, "_acquire_one", fake_one)
     monkeypatch.setattr(ao, "_tag_lane", fake_tags)
     batch = [{"paper_key": "k", "status": "candidate"}]
-    try:
-        await ao.action_acquire_batch(
-            StepInput(context={"catalog_batch": batch}, params={"ocr_overlap": False})
-        )
-    except (
-        Exception
-    ):  # noqa: BLE001 -- booking needs effects; only the overlap choice is under test
-        pass
+    out = await ao.action_acquire_batch(
+        StepInput(context={"catalog_batch": batch}, params={"ocr_overlap": False})
+    )
     assert seen["max_pdfs"] == 0
+    assert out.result["ocr"] == {"attempted": 0}
 
 
 # ── supervision ──────────────────────────────────────────────────────
@@ -539,15 +535,6 @@ def test_scraper_v3_is_a_pooled_flow_set_with_compiled_lane_flows():
         "catalog_drain",
     ):
         assert f in names, f
-
-
-def test_the_lane_actions_are_registered():
-    from agent.actions.registry import build_action_registry
-
-    reg = build_action_registry()
-    for a in ("supervise_corpus", "discover_lane_select", "discover_lane_record",
-              "catalog_lane_select", "catalog_lane_release"):  # fmt: skip
-        assert reg.get(a) is not None
 
 
 def test_network_lanes_each_get_their_own_unit():

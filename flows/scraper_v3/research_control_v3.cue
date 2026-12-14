@@ -85,6 +85,7 @@ research_control_v3: #FlowDefinition & {
 				type: "rule"
 				rules: [
 					{condition: "result.phase == 'plan'", transition: "dispatch_planning"},
+					{condition: "result.phase == 'supervise'", transition: "supervise"},
 					{condition: "true", transition: "supervise"},
 				]
 			}

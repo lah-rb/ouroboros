@@ -19,7 +19,7 @@ import pytest
 from agent.effects.local import LocalEffects
 from agent.history import reader
 from agent.trace import step_context
-from tests.test_history_ingestion import _FakeInference
+from tests.conftest import FakeInferenceClient
 
 
 @pytest.mark.asyncio
@@ -53,7 +53,7 @@ async def test_routed_vision_names_the_route_model(tmp_path):
     assert "model" not in sent[2], "the default client names none, as before"
 
 
-class _Host(_FakeInference):
+class _Host(FakeInferenceClient):
     def __init__(self, thinking_by_id):
         super().__init__(thinking="")
         self.by_id = thinking_by_id
@@ -121,14 +121,13 @@ async def test_an_unrouted_turn_keeps_the_latest_generation_fallback(tmp_path):
     assert turn["thinking_content"] == "latest" and sampled == [1]
 
 
-def test_a_wrong_model_refusal_is_a_toolchain_fault():
+def test_a_wrong_model_refusal_is_a_toolchain_fault(monkeypatch):
     """A host serving another model refuses a named one (MODEL_NOT_LOADED):
     the host's role is wrong, not the paper."""
     import os
-    import sys
 
-    sys.path.insert(
-        0, os.path.join(os.path.dirname(__file__), "..", "tools", "pdf_extract")
+    monkeypatch.syspath_prepend(
+        os.path.join(os.path.dirname(__file__), "..", "tools", "pdf_extract")
     )
     import llmvp_wire
 

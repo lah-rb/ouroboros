@@ -21,15 +21,6 @@ STATE = (
     "_ENGINE_FLOOR",
     "DOC_FORMS",
 )
-#: The names the same state had while it lived in curation_actions.
-FORMER = (
-    "_CURATE_CLAIMS",
-    "_CURATE_DOC_CACHE",
-    "_SIZE_INFLIGHT",
-    "_SCRIPT_DENSE",
-    "_ENGINE_FLOOR",
-    "_DOC_FORMS",
-)
 
 
 def _agent_modules():
@@ -49,10 +40,7 @@ def test_no_other_module_binds_or_copies_the_state():
                 continue
             attrs = vars(mod)
             assert not any(v is obj for v in attrs.values()), (name, mod_name)
-            assert name not in attrs and FORMER[STATE.index(name)] not in attrs, (
-                name,
-                mod_name,
-            )
+            assert name not in attrs, (name, mod_name)
 
 
 def test_curation_works_on_the_owners_objects():

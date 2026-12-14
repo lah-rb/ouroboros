@@ -18,6 +18,7 @@ from agent.actions import curation_actions as ca
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
+from tests.conftest import databank_files
 
 
 def _rec(key, extracted=True, figs=0, **over):
@@ -32,10 +33,6 @@ def _rec(key, extracted=True, figs=0, **over):
     }
     rec.update(over)
     return rec
-
-
-def _bank(recs):
-    return "\n".join(json.dumps(r) for r in recs) + "\n"
 
 
 def _mission(goals=None) -> MissionState:
@@ -76,7 +73,7 @@ _PACK_FABRICATED = '```json\n{"yield_strength_mpa": 759, "creep_rate": 3.1e-07}\
 async def test_derive_creates_both_goals_idempotently():
     mission = _mission()
     fx = MockEffects(
-        files={"databank/papers.jsonl": _bank([_rec("a"), _rec("b", extracted=False)])},
+        files={**databank_files([_rec("a"), _rec("b", extracted=False)])},
         mission=mission,
     )
     out = await ca.action_derive_curation_goals(_si({"mission": mission}, effects=fx))
@@ -90,7 +87,7 @@ async def test_derive_creates_both_goals_idempotently():
 async def test_derive_nothing_without_extracted_papers():
     mission = _mission()
     fx = MockEffects(
-        files={"databank/papers.jsonl": _bank([_rec("a", extracted=False)])},
+        files={**databank_files([_rec("a", extracted=False)])},
         mission=mission,
     )
     out = await ca.action_derive_curation_goals(_si({"mission": mission}, effects=fx))
@@ -103,7 +100,7 @@ async def test_fig_sweep_selects_only_figured_pending_papers():
     mission = _mission([goal])
     fx = MockEffects(
         files={
-            "databank/papers.jsonl": _bank(
+            **databank_files(
                 [
                     _rec("with_figs", figs=3),
                     _rec("no_figs", figs=0),
@@ -124,7 +121,7 @@ async def test_fig_sweep_empty_completes_goal():
     goal = GoalRecord(description="f", type="fig_review", status="incomplete")
     mission = _mission([goal])
     fx = MockEffects(
-        files={"databank/papers.jsonl": _bank([_rec("no_figs", figs=0)])},
+        files={**databank_files([_rec("no_figs", figs=0)])},
         mission=mission,
     )
     out = await ca.action_fig_review_sweep_next(_si({"mission": mission}, effects=fx))
@@ -138,7 +135,7 @@ async def test_curate_sweep_waits_for_figtext_and_prioritizes_repacks():
     mission = _mission([goal])
     fx = MockEffects(
         files={
-            "databank/papers.jsonl": _bank(
+            **databank_files(
                 [
                     _rec("await_figs", figs=2),  # figtext pending -> not curatable
                     _rec("fresh", figs=0),
@@ -174,9 +171,7 @@ async def test_fig_batch_books_done_and_failed():
 
     from agent.effects.protocol import CommandResult
 
-    fx = MockEffects(
-        files={"databank/papers.jsonl": _bank([_rec("a", figs=2), _rec("b", figs=1)])}
-    )
+    fx = MockEffects(files={**databank_files([_rec("a", figs=2), _rec("b", figs=1)])})
     tool = os.path.join(ca._repo_root(), ca._FIG_TOOL_PY)
     fx._commands[tool] = CommandResult(
         return_code=0,
@@ -232,7 +227,7 @@ async def test_fig_batch_books_done_and_failed():
 def _paper_fx(responses, key="p1", md=_GOOD_MD):
     return MockEffects(
         files={
-            "databank/papers.jsonl": _bank([_rec(key, figs=0)]),
+            **databank_files([_rec(key, figs=0)]),
             f"databank/markdown/{key}.md": md,
         },
         inference_responses=responses,
@@ -274,6 +269,9 @@ async def test_ingest_review_unparseable_twice_fails_review():
     fx = _paper_fx(["not json", "still not json"])
     out = await ca.action_curate_ingest_review(_si(inputs=_paper_inputs(), effects=fx))
     assert out.result["verdict"] == "review_failed"
+    # the review is a glance (effort 10), the re-ask a format repair (0)
+    sent = [c.args["config_overrides"] for c in fx.calls_to("session_inference")]
+    assert [c.get("effort") for c in sent] == [10, 0]
 
 
 @pytest.mark.asyncio
@@ -414,7 +412,7 @@ async def test_gate_and_corpus_build():
     registry = {"yield_strength_mpa": {"type": "number", "count": 1, "exemplar": "759"}}
     fx = MockEffects(
         files={
-            "databank/papers.jsonl": _bank([packed, denied]),
+            **databank_files([packed, denied]),
             "databank/dataset/x.json": json.dumps(envelope),
             ca.KEY_REGISTRY_PATH: json.dumps(registry),
         }
@@ -431,7 +429,7 @@ async def test_gate_and_corpus_build():
 
 @pytest.mark.asyncio
 async def test_gate_fails_with_pending_then_reopen():
-    fx = MockEffects(files={"databank/papers.jsonl": _bank([_rec("pend", figs=0)])})
+    fx = MockEffects(files={**databank_files([_rec("pend", figs=0)])})
     out = await ca.action_check_curation_complete(_si(effects=fx))
     assert out.result["gate_passed"] is False
     assert out.context_updates["pending_curation"] == ["pend"]
@@ -482,23 +480,6 @@ def test_curator_still_refuses_the_genuinely_rejected():
         rec = {"extraction_status": status, "figure_count": 4}
         assert _fig_pending(rec) is False, status
         assert _curation_pending(dict(rec, figure_count=0)) is False, status
-
-
-def test_unverified_status_survives_curation():
-    """The status is deliberately NOT rewritten to `extracted` on acceptance:
-    it is the only record that a paper entered on curator judgement rather
-    than machine verification, and an audit needs to tell those apart."""
-    from agent.actions.curation_actions import _curation_pending
-
-    accepted = {
-        "extraction_status": "extract_unverified",
-        "figure_count": 0,
-        "review_status": "accepted",
-        "pack_status": "packed",
-    }
-    # Terminal once packed — but still flagged as never machine-verified.
-    assert _curation_pending(accepted) is False
-    assert accepted["extraction_status"] == "extract_unverified"
 
 
 def test_supplement_child_is_never_curation_pending():

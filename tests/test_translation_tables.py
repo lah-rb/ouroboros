@@ -9,9 +9,7 @@ broken table, and the re-bank can patch exactly the units whose tables broke.
 
 from __future__ import annotations
 
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
@@ -49,7 +47,7 @@ def test_table_problem_names_each_defect():
 
 def test_the_span_check_includes_tables():
     t = _table("1.5", "2.5", "3.5")
-    assert _span_problem(t, _table("1.5", "2.5")) == "table rows 2 != source 3"
+    assert _span_problem(t, _table("1.5", "2.5")).kind == "table"
 
 
 # ── the drain ───────────────────────────────────────────────────────────
@@ -190,11 +188,9 @@ def test_a_same_source_rebank_patches_only_the_broken_table():
 
 
 def _tool():
-    path = Path(__file__).resolve().parents[1] / "tools" / "translation_rebank.py"
-    spec = importlib.util.spec_from_file_location("translation_rebank_tool", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    import tools.translation_rebank as tool
+
+    return tool
 
 
 def test_the_bank_audit_drops_only_broken_banked_chunks(tmp_path):

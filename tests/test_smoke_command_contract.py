@@ -81,8 +81,9 @@ async def test_parse_stores_both_commands():
     assert arch.effective_smoke_command == "echo quit | python main.py"
 
 
-def test_effective_smoke_falls_back_for_pre_split_architectures():
-    # Pre-split mission.json: run_command holds the piped form, no smoke key.
+def test_effective_smoke_falls_back_to_the_run_command_without_a_smoke_command():
+    # No smoke command (a foreign repository's architecture leaves it null):
+    # the run command is the smoke, piped form and all.
     arch = ArchitectureState(run_command='printf "quit\\n" | python main.py')
     assert arch.effective_smoke_command == 'printf "quit\\n" | python main.py'
 
@@ -131,8 +132,8 @@ async def test_probes_use_run_command_directly_under_contract_split():
 
 
 @pytest.mark.asyncio
-async def test_pre_split_architecture_prefers_captured_ux_launch():
-    # smoke == run (effective fallback) -> run may be the piped form.
+async def test_without_a_smoke_command_the_captured_ux_launch_is_preferred():
+    # smoke == run (the effective fallback) -> run may be the piped form.
     piped = 'printf "quit\\n" | python main.py'
     out = await action_prepare_finding_verification(
         _prepare_si(run_command=piped, smoke_command=piped, ux_launch="python main.py")

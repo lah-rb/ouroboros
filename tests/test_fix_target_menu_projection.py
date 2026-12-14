@@ -156,21 +156,3 @@ def test_module_order_preserved() -> None:
     )
     result = materialize("project_fix_target_menu", _mission(arch), {})
     assert [r["id"] for r in result] == ["a.py", "b.py", "c.py"]
-
-
-def test_projection_returns_list_not_dict() -> None:
-    """Sanity check on the shape contract."""
-    arch = ArchitectureState(
-        modules=[ModuleSpec(file="x.py", responsibility="x", defines=[])]
-    )
-    result = materialize("project_fix_target_menu", _mission(arch), {})
-    assert isinstance(result, list)
-    assert all(isinstance(e, dict) and "id" in e and "description" in e for e in result)
-
-
-def test_materializer_registered() -> None:
-    """The projection name must be registered so CUE's materializer
-    reference resolves at runtime."""
-    from agent.projections import MATERIALIZER_REGISTRY
-
-    assert "project_fix_target_menu" in MATERIALIZER_REGISTRY

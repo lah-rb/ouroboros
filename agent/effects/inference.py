@@ -1609,7 +1609,8 @@ class InferenceEffect:
                             eval_dur,
                         )
                         # Cancel if eval takes unreasonably long. The
-                        # floor is 300s (OURO_EVAL_STUCK_S overrides);
+                        # floor is _watchdog_eval_stuck_s, or when that is
+                        # None OURO_EVAL_STUCK_S (default 300s);
                         # when the server advertises expectedEvalSeconds
                         # (its measured worst-case prefill estimate for
                         # THIS prompt), honor it with 2x headroom — the
@@ -1620,7 +1621,9 @@ class InferenceEffect:
                         # hardcoded 300s cancel discarded nine COMPLETED
                         # generations at 90%+ (each cancel also briefly
                         # wedges the single instance for the retry).
-                        _eval_limit = knob("OURO_EVAL_STUCK_S")
+                        _eval_limit = self._watchdog_eval_stuck_s
+                        if _eval_limit is None:
+                            _eval_limit = knob("OURO_EVAL_STUCK_S")
                         if expected_eval:
                             _eval_limit = max(_eval_limit, 2.0 * float(expected_eval))
                         if elapsed and elapsed > _eval_limit:
@@ -1814,12 +1817,14 @@ class InferenceEffect:
 
         Best-effort by contract: any failure comes back as
         ``{"ok": False, "reason": ...}``, never an exception, so a caller's
-        retry proceeds as if no rewind had been asked for."""
+        retry proceeds as if no rewind had been asked for. A control request,
+        bounded like the others (``_graphql``'s timeout): it ran with none,
+        and no watchdog covers it, so a server that never answered held the
+        retry forever (the 2026-12-13 audit)."""
         try:
             data, err = await self._graphql(
                 REWIND_SESSION_TURN_MUTATION,
                 {"sessionId": session_id, "turnId": int(turn_id)},
-                timeout=None,
             )
             if err:
                 return {"ok": False, "reason": f"errors: {err}"[:300]}

@@ -25,7 +25,7 @@ from agent.actions.scholarly_actions import (
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 
-from tests.test_scholarly_actions import _CORE_HIT, _OPENALEX_HIT, _S2_HIT, _http
+from tests._scholarly_canned import _CORE_HIT, _OPENALEX_HIT, _S2_HIT, _http
 
 
 def _si(effects, context=None, params=None) -> StepInput:
@@ -179,9 +179,9 @@ async def test_the_cap_keeps_the_recent_frontier_and_says_what_it_dropped():
 async def test_the_ledger_is_its_own_file():
     """It is not a property of any paper, so it has no home in papers.jsonl
     and must never be read back as one."""
-    fx = MockEffects()
+    paper = '{"paper_key": "a", "title": "A"}\n'
+    fx = MockEffects(files={"databank/papers.jsonl": paper})
     await record_search_queries(fx, "libs", [{"query": "q", "hits": 1}])
     fc = await fx.read_file(QUERY_LEDGER_PATH)
     assert fc.exists
-    papers = await fx.read_file("databank/papers.jsonl")
-    assert not getattr(papers, "exists", False) or '"query"' not in papers.content
+    assert (await fx.read_file("databank/papers.jsonl")).content == paper

@@ -122,3 +122,52 @@ async def test_a_file_too_large_for_the_session_comes_back_as_its_index():
     assert "too large to show whole here" in tc
     assert "3000 lines." in tc and "1-200" in tc
     assert "echo line 2999" not in tc and "truncated" not in tc
+
+
+# ── a resolved trace carries both sides of the symbol ────────────────
+
+_ENGINE = """from loader import load
+
+
+class Engine:
+    ACTIONS = {"go": "move"}
+
+    def run(self):
+        return load(self.ACTIONS)
+"""
+_FILE_CONTEXT = {
+    "interfaces": [{"symbol": "load(path)", "signature": "def load(path, actions)"}],
+    "reverse_deps": [
+        {
+            "file": "main.py",
+            "responsibility": "entry",
+            "call_sites": [
+                {"symbol": "Engine", "line": 9, "snippet": "Engine().run()"}
+            ],
+        }
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_trace_shows_its_data_its_imports_and_its_callers():
+    """Every symbol trace in a diagnosis goes through these enrichments: the
+    class data the method reads, the signature of what it imports, and the
+    call sites upstream (f3d cycle 27: `Room.from_dict` was patched over and
+    over while the bug was in its caller `loader._load_rooms`)."""
+    from agent.actions.ast_actions import _build_symbol_table
+
+    out = await trace_function(
+        _step(
+            selected_symbol_name="Engine.run",
+            symbol_table=_build_symbol_table("engine.py", _ENGINE),
+            target_file={"path": "engine.py", "content": _ENGINE},
+            file_context=_FILE_CONTEXT,
+        )
+    )
+    assert out.result == {"traced": True, "symbol_count": 4}
+    traced = out.context_updates["traced_context"]
+    assert 'ACTIONS = {"go": "move"}' in traced
+    assert "load (from loader): def load(path, actions)" in traced
+    upstream = traced[traced.index("--- Called by (upstream) ---") :]
+    assert "main.py:9" in upstream and "Engine().run()" in upstream

@@ -215,11 +215,9 @@ def test_the_objective_rides_even_without_an_architecture():
     assert ctx["design_notes"] == "" and ctx["content_canon"] == []
 
 
-def test_render_objective_brief_whole_when_it_fits(monkeypatch):
-    import agent.context_fit as cf
+def test_render_objective_brief_whole_when_it_fits():
     from agent.renderers import render_objective_brief
 
-    monkeypatch.setattr(cf, "_last_window", None)
     ctx = project_file_context(_brief_mission(), {"target_file": "cli.py"})
     out = render_objective_brief({"source": ctx}, {})
     assert out == "Build a study CLI with the commands add, quiz, stats and quit."
@@ -249,7 +247,6 @@ def test_render_design_canon_notes_and_canon_whole_or_named(monkeypatch):
     import agent.context_fit as cf
     from agent.renderers import render_design_canon
 
-    monkeypatch.setattr(cf, "_last_window", None)
     ctx = {
         "design_notes": "Saves write atomically.",
         "content_canon": [

@@ -281,10 +281,14 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
             goals_added += 1
             logger.info("Operator goal added via message: %s", msg[:80])
 
-    # Remove the processed events only: one pushed since load_mission_state
-    # read the queue stays for the next cycle.
-    await effects.ack_events({e.id for e in events})
+    # Save the mission these events changed FIRST, then remove the processed
+    # events only (one pushed since load_mission_state read the queue stays
+    # for the next cycle). A stop between the two writes leaves the events
+    # queued, to be applied again next cycle (a goal is deduplicated above, a
+    # pause is a status); the other order lost an operator's pause or goal
+    # with the queue already emptied (2026-12-13 audit).
     await effects.save_mission(mission)
+    await effects.ack_events({e.id for e in events})
 
     return StepOutput(
         result={

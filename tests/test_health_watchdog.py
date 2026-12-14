@@ -30,60 +30,7 @@ import asyncio
 import pytest
 
 from agent.effects.inference import InferenceEffect
-
-
-def _effects(payloads, eval_stuck=None):
-    """An InferenceEffect whose health polls return `payloads` in order.
-
-    Timing knobs are shrunk to ~0 so the loop runs at test speed; the last
-    payload repeats so a loop that declines to cancel simply keeps polling
-    (and the test's timeout, not a lucky exhaustion, is what fails it).
-    """
-    fx = InferenceEffect(endpoint="http://unused")
-    fx._watchdog_grace_s = 0
-    fx._watchdog_poll_s = 0
-    fx._watchdog_stall_s = 60
-    fx._watchdog_eval_stuck_s = eval_stuck
-    seq = list(payloads)
-    fx.polls = 0
-
-    async def _poll(query):
-        fx.polls += 1
-        return seq[min(fx.polls - 1, len(seq) - 1)]
-
-    fx._poll_health = _poll  # type: ignore[method-assign]
-    return fx
-
-
-class _FakeTask:
-    """Stands in for the request task. The watchdog touches exactly two
-    things on it — `.done()` and `.cancel()` — so this observes the DECISION
-    directly, rather than inferring it from a real Task's state (which is not
-    `cancelled()` until it has actually processed the cancellation)."""
-
-    def __init__(self) -> None:
-        self.cancels = 0
-
-    def done(self) -> bool:
-        return False
-
-    def cancel(self) -> None:
-        self.cancels += 1
-
-
-async def _run_watchdog(fx, ceiling=None, timeout=1.0):
-    """Drive the real decision loop. Returns True iff it cancelled."""
-    task = _FakeTask()
-    wd = asyncio.create_task(fx._health_watchdog(task, ceiling))
-    try:
-        await asyncio.wait_for(wd, timeout=timeout)
-    except asyncio.TimeoutError:
-        wd.cancel()
-        try:
-            await wd
-        except asyncio.CancelledError:
-            pass
-    return task.cancels > 0
+from tests.conftest import run_watchdog, watchdog_effects
 
 
 def _gen(**kw):
@@ -107,63 +54,66 @@ def _gen(**kw):
 async def test_cancels_a_runaway_generation_past_the_ceiling():
     """Tokens still ADVANCING, so stall detection can never fire on this —
     a repetition loop is only catchable by the ceiling."""
-    fx = _effects([_gen(tokensGenerated=9999)])
-    assert await _run_watchdog(fx, ceiling=500) is True
+    fx = watchdog_effects([_gen(tokensGenerated=9999)])
+    assert await run_watchdog(fx, ceiling=500) is True
 
 
 @pytest.mark.asyncio
 async def test_does_not_cancel_below_the_ceiling():
-    fx = _effects([_gen(tokensGenerated=100)])
-    assert await _run_watchdog(fx, ceiling=500) is False
+    fx = watchdog_effects([_gen(tokensGenerated=100)])
+    assert await run_watchdog(fx, ceiling=500) is False
 
 
 @pytest.mark.asyncio
 async def test_no_ceiling_means_no_runaway_cancel():
     """A request type without a ceiling must not inherit one."""
-    fx = _effects([_gen(tokensGenerated=10**6)])
-    assert await _run_watchdog(fx, ceiling=None) is False
+    fx = watchdog_effects([_gen(tokensGenerated=10**6)])
+    assert await run_watchdog(fx, ceiling=None) is False
 
 
 # ── decision 2: eval phase stuck ──────────────────────────────────────────
 
 
+def _eval(elapsed, **kw):
+    """A health payload of a request still evaluating its prompt."""
+    return _gen(generationPhase="eval", tokensGenerated=0, elapsedSeconds=elapsed, **kw)
+
+
+# The limits below are not the knob's default (300 s): until 2026-12-13 the
+# watchdog read only OURO_EVAL_STUCK_S and ignored _watchdog_eval_stuck_s, the
+# override its comment documents, and these tests set 300 and passed by the
+# coincidence (the 2026-12-13 audit).
+
+
 @pytest.mark.asyncio
 async def test_cancels_when_eval_exceeds_the_limit():
-    fx = _effects(
-        [_gen(generationPhase="eval", tokensGenerated=0, elapsedSeconds=400)],
-        eval_stuck=300,
-    )
-    assert await _run_watchdog(fx) is True
+    fx = watchdog_effects([_eval(150)], eval_stuck=100)
+    assert await run_watchdog(fx) is True
 
 
 @pytest.mark.asyncio
 async def test_slow_eval_under_the_limit_is_left_alone():
     """The 2026-07-23 incident direction: a legitimately slow prefill must
     NOT be cancelled."""
-    fx = _effects(
-        [_gen(generationPhase="eval", tokensGenerated=0, elapsedSeconds=200)],
-        eval_stuck=300,
-    )
-    assert await _run_watchdog(fx) is False
+    fx = watchdog_effects([_eval(400)], eval_stuck=1000)
+    assert await run_watchdog(fx) is False
+
+
+@pytest.mark.asyncio
+async def test_without_an_override_the_knob_is_the_limit(monkeypatch):
+    monkeypatch.setenv("OURO_EVAL_STUCK_S", "100")
+    assert await run_watchdog(watchdog_effects([_eval(150)])) is True
+    monkeypatch.setenv("OURO_EVAL_STUCK_S", "1000")
+    assert await run_watchdog(watchdog_effects([_eval(400)])) is False
 
 
 @pytest.mark.asyncio
 async def test_server_advertised_expected_eval_raises_the_limit():
     """When the server offers expectedEvalSeconds (its measured worst case for
     THIS prompt), it gets 2x headroom — the server owns model-speed knowledge.
-    400s elapsed would trip the 300s floor but must not trip 2 x 250s."""
-    fx = _effects(
-        [
-            _gen(
-                generationPhase="eval",
-                tokensGenerated=0,
-                elapsedSeconds=400,
-                expectedEvalSeconds=250,
-            )
-        ],
-        eval_stuck=300,
-    )
-    assert await _run_watchdog(fx) is False
+    400s elapsed would trip the 100s limit but must not trip 2 x 250s."""
+    fx = watchdog_effects([_eval(400, expectedEvalSeconds=250)], eval_stuck=100)
+    assert await run_watchdog(fx) is False
 
 
 # ── decision 3: token stall ───────────────────────────────────────────────
@@ -173,24 +123,24 @@ async def test_server_advertised_expected_eval_raises_the_limit():
 async def test_cancels_when_tokens_stop_advancing():
     """Same token count twice AND the server confirms the stall."""
     stalled = _gen(tokensGenerated=42, secondsSinceLastToken=120)
-    fx = _effects([stalled, stalled])
-    assert await _run_watchdog(fx) is True
+    fx = watchdog_effects([stalled, stalled])
+    assert await run_watchdog(fx) is True
 
 
 @pytest.mark.asyncio
 async def test_advancing_tokens_reset_the_stall_tracking():
     """A slow but live generation must survive indefinitely."""
-    fx = _effects(
+    fx = watchdog_effects(
         [_gen(tokensGenerated=n, secondsSinceLastToken=1) for n in (10, 20, 30, 40)]
     )
-    assert await _run_watchdog(fx) is False
+    assert await run_watchdog(fx) is False
 
 
 @pytest.mark.asyncio
 async def test_stall_below_threshold_does_not_cancel():
     stalled = _gen(tokensGenerated=42, secondsSinceLastToken=5)
-    fx = _effects([stalled, stalled])
-    assert await _run_watchdog(fx) is False
+    fx = watchdog_effects([stalled, stalled])
+    assert await run_watchdog(fx) is False
 
 
 # ── decision 4: finish, and the degradation paths ─────────────────────────
@@ -199,10 +149,10 @@ async def test_stall_below_threshold_does_not_cancel():
 @pytest.mark.asyncio
 async def test_returns_quietly_once_generation_finishes():
     """Not a cancel: the watchdog stands down and lets the request land."""
-    fx = _effects(
+    fx = watchdog_effects(
         [_gen(tokensGenerated=10), {"generationActive": False, "tokensGenerated": 10}]
     )
-    assert await _run_watchdog(fx) is False
+    assert await run_watchdog(fx) is False
 
 
 @pytest.mark.asyncio
@@ -217,16 +167,16 @@ async def test_a_failing_health_poll_never_kills_the_request():
         raise RuntimeError("health endpoint down")
 
     fx._poll_health = _boom  # type: ignore[method-assign]
-    assert await _run_watchdog(fx, timeout=0.5) is False
+    assert await run_watchdog(fx) is False
 
 
 @pytest.mark.asyncio
 async def test_empty_health_keeps_the_watchdog_polling():
     """An empty health payload is no verdict: the watchdog keeps polling — a
     silent no-op watchdog is an unbounded request."""
-    fx = _effects([{}, {}, _gen(tokensGenerated=5)])
-    await _run_watchdog(fx, timeout=0.5)
-    assert fx.polls >= 2, "watchdog stopped polling after an empty health payload"
+    fx = watchdog_effects([{}, {}, _gen(tokensGenerated=5)])
+    await run_watchdog(fx, turns=10)
+    assert fx.polls == 10, "watchdog stopped polling after an empty health payload"
 
 
 @pytest.mark.asyncio

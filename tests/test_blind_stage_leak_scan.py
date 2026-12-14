@@ -239,3 +239,39 @@ class TestTheRunnerStagesThroughTheScript:
         monkeypatch.setattr(runner.subprocess, "run", fake_run)
         _, manifest = self._stage(tmp_path, {"main.py": "print(1)\n"}, "ventus-30b")
         assert manifest.split()[-1] == "BLOCKED_model_name_leak"
+
+
+class TestTheStripReachesEveryDepth:
+    """stage_one removes identifying material AT EVERY DEPTH. Both of its
+    loops used to be top-level only, and on 2026-07-29 a nested
+    `src/__pycache__/__init__.cpython-312.pyc`, with the model name compiled
+    into it, reached a judge packet. The scan above tests what remains; this
+    tests the strip itself (the 2026-12-13 audit)."""
+
+    def test_nested_caches_logs_and_agent_state_are_stripped(self, tmp_path):
+        src = tmp_path / "arm"
+        authored = {
+            "main.py": "print('play')\n",
+            "src/game/engine.py": "STATE = {}\n",
+            "README.md": "# The game\n",
+            "a/b/notes.txt": "kept: the agent's own notes are the artifact\n",
+        }
+        identifying = [
+            ".agent/mission.json",
+            "src/__pycache__/__init__.cpython-312.pyc",
+            "src/game/__pycache__/engine.cpython-312.pyc",
+            "a/b/logs/run.log",
+            "a/b/.pytest_cache/v/cache/lastfailed",
+            "tools/.venv/lib/site.py",
+            "deep/er/figure.png",
+        ]
+        for rel in [*authored, *identifying]:
+            (src / rel).parent.mkdir(parents=True, exist_ok=True)
+            (src / rel).write_text(authored.get(rel, "qwen3-next-80b was here\n"))
+
+        dest = tmp_path / "staged"
+        stage.stage_one(src, dest)
+
+        left = sorted(str(p.relative_to(dest)) for p in dest.rglob("*") if p.is_file())
+        assert left == sorted(authored)
+        assert (src / "src/__pycache__/__init__.cpython-312.pyc").exists()

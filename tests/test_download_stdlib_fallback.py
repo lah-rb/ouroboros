@@ -16,41 +16,44 @@ from __future__ import annotations
 
 import asyncio
 import os
-from types import SimpleNamespace
+import urllib.request
 
+import httpx
 import pytest
 
 from agent.effects.local import LocalEffects
-
-
-@pytest.fixture
-def fx(tmp_path):
-    return LocalEffects(working_directory=str(tmp_path))
-
+from agent.effects.protocol import DownloadRefusal
 
 #: A COMPLETE little PDF. The old fixture was b"%PDF-1.4 x", which is
 #: exactly the shape of a truncated download and is now rejected.
 _WHOLE_PDF = b"%PDF-1.4 x\ntrailer\n%%EOF\n"
 
 
-def _run(
-    fx,
-    url,
-    path,
-    monkeypatch,
-    *,
-    status=200,
-    ctype="application/pdf",
-    body=_WHOLE_PDF,
+@pytest.fixture
+def fx(tmp_path):
+    """The effects as the agent builds them, their client answering every
+    download with a publisher's HTML interstitial (the case the second
+    transport exists for)."""
+    interstitial = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, text="<html>interstitial</html>", headers={"content-type": "text/html"}
+        )
+    )
+    return LocalEffects(working_directory=str(tmp_path), http_transport=interstitial)
+
+
+def _stdlib_answers(
+    monkeypatch, *, status=200, ctype="application/pdf", body=_WHOLE_PDF, error=None
 ):
-    """Drive _retry_download_stdlib with a stubbed urllib fetch."""
+    """The second transport (urllib) answers with this; returns its requests."""
+    sent: list = []
 
     class _Resp:
-        status = None
-        headers = {}
+        def __init__(self):
+            self.status, self.headers = status, {"content-type": ctype}
 
         def read(self, n):
-            return body
+            return body[:n]
 
         def __enter__(self):
             return self
@@ -58,141 +61,76 @@ def _run(
         def __exit__(self, *a):
             return False
 
-    resp = _Resp()
-    resp.status = status
-    resp.headers = {"content-type": ctype}
-    monkeypatch.setattr(
-        "urllib.request.urlopen", lambda req, timeout=None: resp, raising=False
-    )
-    monkeypatch.setattr(
-        fx, "_get_http_client", lambda: SimpleNamespace(headers={"User-Agent": "x"})
-    )
-    resolved = os.path.join(fx.working_directory, path)
-    return asyncio.run(
-        fx._retry_download_stdlib(url, resolved, path, 10.0, 50_000_000, 0.0)
-    )
+    def urlopen(req, timeout=None):
+        sent.append(req)
+        if error is not None:
+            raise error
+        return _Resp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return sent
+
+
+def _download(fx, path="pdfs/a.pdf", **kw):
+    return asyncio.run(fx.http_download("https://pub.example/x", path, **kw))
 
 
 def test_recovers_a_real_pdf(fx, monkeypatch):
-    out = _run(fx, "https://pub/x.pdf", "pdfs/a.pdf", monkeypatch)
-    assert out is not None and out.success
-    assert out.bytes_written == len(_WHOLE_PDF)
-    assert os.path.isfile(os.path.join(fx.working_directory, "pdfs/a.pdf"))
-
-
-def test_declines_when_stdlib_also_returns_html(fx, monkeypatch):
-    """The common case, and it must fall THROUGH to the original rejection —
-    returning None, not a failure result that masks httpx's real answer."""
-    out = _run(
-        fx,
-        "https://pub/x.pdf",
-        "pdfs/a.pdf",
-        monkeypatch,
-        ctype="text/html; charset=utf-8",
-        body=b"<html>nope</html>",
+    _stdlib_answers(monkeypatch)
+    out = _download(fx)
+    assert out.success and out.bytes_written == len(_WHOLE_PDF)
+    assert (
+        open(os.path.join(fx.working_directory, "pdfs/a.pdf"), "rb").read()
+        == _WHOLE_PDF
     )
-    assert out is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # the common case: stdlib gets the HTML too
+        {"ctype": "text/html; charset=utf-8", "body": b"<html>nope</html>"},
+        {"status": 403},
+        # a JPEG served at a .pdf URL passed every earlier check once and
+        # became a vacuously-verified 1-page paper: the same magic rule (this
+        # one even ends like a PDF, so only the magic rule refuses it)
+        {"body": b"\xff\xd8\xff\xe0 jpeg\n%%EOF\n"},
+        # the primary path's truncation rule, or a severed body routes around it
+        {"body": b"%PDF-1.4 head with no trailer"},
+        {"body": b"%PDF-" + b"x" * 200},  # over max_bytes=100
+        {"error": OSError("connection reset")},
+    ],
+    ids=[
+        "html_again",
+        "non_200",
+        "jpeg_magic",
+        "truncated",
+        "over_max_bytes",
+        "network_error",
+    ],
+)
+def test_a_declined_retry_returns_the_original_html_refusal(fx, monkeypatch, answer):
+    """Whatever the second transport gets wrong, the result is the refusal
+    httpx already gave (HTML), never a failure that masks it, and no file."""
+    sent = _stdlib_answers(monkeypatch, **answer)
+    out = _download(fx, max_bytes=100)
+    assert (out.success, out.refused) == (False, DownloadRefusal.HTML)
+    assert len(sent) == 1, "one extra request, no retry storm"
     assert not os.path.exists(os.path.join(fx.working_directory, "pdfs/a.pdf"))
-
-
-def test_declines_on_non_200(fx, monkeypatch):
-    out = _run(fx, "https://pub/x.pdf", "pdfs/a.pdf", monkeypatch, status=403)
-    assert out is None
-
-
-def test_enforces_pdf_magic(fx, monkeypatch):
-    """A JPEG served at a .pdf URL passed every earlier check once and became
-    a vacuously-verified 1-page paper. The fallback obeys the same rule."""
-    out = _run(
-        fx,
-        "https://pub/x.pdf",
-        "pdfs/a.pdf",
-        monkeypatch,
-        ctype="application/pdf",
-        body=b"\xff\xd8\xff\xe0 jpeg",
-    )
-    assert out is None
-    assert not os.path.exists(os.path.join(fx.working_directory, "pdfs/a.pdf"))
-
-
-def test_enforces_max_bytes(fx, monkeypatch):
-    class _Resp:
-        status = 200
-        headers = {"content-type": "application/pdf"}
-
-        def read(self, n):
-            return b"%PDF-" + b"x" * n  # always over the cap
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    monkeypatch.setattr(
-        "urllib.request.urlopen", lambda req, timeout=None: _Resp(), raising=False
-    )
-    monkeypatch.setattr(fx, "_get_http_client", lambda: SimpleNamespace(headers={}))
-    resolved = os.path.join(fx.working_directory, "pdfs/a.pdf")
-    out = asyncio.run(
-        fx._retry_download_stdlib("u", resolved, "pdfs/a.pdf", 10.0, 100, 0.0)
-    )
-    assert out is None
-
-
-def test_network_error_declines_quietly(fx, monkeypatch):
-    def boom(req, timeout=None):
-        raise OSError("connection reset")
-
-    monkeypatch.setattr("urllib.request.urlopen", boom, raising=False)
-    monkeypatch.setattr(fx, "_get_http_client", lambda: SimpleNamespace(headers={}))
-    resolved = os.path.join(fx.working_directory, "pdfs/a.pdf")
-    out = asyncio.run(
-        fx._retry_download_stdlib("u", resolved, "pdfs/a.pdf", 10.0, 1000, 0.0)
-    )
-    assert out is None
 
 
 def test_kill_switch(fx, monkeypatch):
     """One env var turns the second transport off entirely."""
     monkeypatch.setenv("OUROBOROS_DOWNLOAD_FALLBACK", "0")
-    calls = []
-    monkeypatch.setattr(
-        "urllib.request.urlopen",
-        lambda *a, **k: calls.append(1),
-        raising=False,
-    )
-    resolved = os.path.join(fx.working_directory, "pdfs/a.pdf")
-    out = asyncio.run(
-        fx._retry_download_stdlib("u", resolved, "pdfs/a.pdf", 10.0, 1000, 0.0)
-    )
-    assert out is None
-    assert calls == [], "kill switch must prevent the request, not just the write"
+    sent = _stdlib_answers(monkeypatch)
+    out = _download(fx)
+    assert out.refused == DownloadRefusal.HTML
+    assert sent == [], "kill switch must prevent the request, not just the write"
 
 
 def test_non_pdf_destination_skips_the_magic_rule(fx, monkeypatch):
     """The magic check keys off the DESTINATION, so a non-.pdf download is
     still allowed to be something else."""
-    out = _run(
-        fx,
-        "https://pub/x.xml",
-        "data/a.xml",
-        monkeypatch,
-        ctype="application/xml",
-        body=b"<root/>",
-    )
-    assert out is not None and out.success
-
-
-def test_declines_a_truncated_pdf(fx, monkeypatch):
-    """The stdlib fallback must apply the same truncation rule as the
-    primary path, or a severed body simply routes around the fix."""
-    out = _run(
-        fx,
-        "https://pub/x.pdf",
-        "pdfs/a.pdf",
-        monkeypatch,
-        body=b"%PDF-1.4 head with no trailer",
-    )
-    assert out is None
-    assert not os.path.isfile(os.path.join(fx.working_directory, "pdfs/a.pdf"))
+    _stdlib_answers(monkeypatch, ctype="application/xml", body=b"<root/>")
+    out = _download(fx, path="data/a.xml")
+    assert out.success

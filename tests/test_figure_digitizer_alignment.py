@@ -84,20 +84,58 @@ def test_no_candidate_near_the_reference_is_refused():
     assert al.reason == "no peak near any reference"
 
 
-def test_references_that_disagree_are_refused():
+@pytest.mark.parametrize(
+    "positions, references",
+    [
+        # Both references find a candidate inside their window, but no single
+        # linear map explains both: the implied stretch is far from unity.
+        ([391.0, 592.0], [393.366, 589.0]),
+        # With exactly two references the fit is EXACT and its residual is
+        # identically zero, so the scale bound is the only guard between a
+        # mismatched pair and a confident wrong answer.
+        ([300.0, 320.0], [300.0, 322.0]),
+    ],
+    ids=["stretch_above_unity", "exact_two_point_fit"],
+)
+def test_references_that_disagree_are_refused_by_the_scale_bound(positions, references):
     """Two independent references must tell the same story. When they do not,
-    at least one matched a neighbouring line rather than the line it names —
-    which is exactly how a large axis error fails."""
-    # Both references find a candidate inside their window, but no single
-    # linear map explains both: the implied stretch is far from unity.
-    found = _peaks([391.0, 592.0])
-    al = PK.align_to_reference(found, [393.366, 589.0], resolvable=1.87)
+    at least one matched a neighbouring line rather than the line it names --
+    which is exactly how a large axis error fails. Caught by the SCALE bound
+    rather than by comparing raw shifts: comparing shifts before fitting was
+    tried and removed, since a genuine scale error IS different shifts at
+    different references, so that test rejected exactly the case the joint
+    fit exists to handle."""
+    al = PK.align_to_reference(_peaks(positions), references, resolvable=1.87)
     assert not al.applied
-    # Caught by the SCALE bound rather than by comparing raw shifts. Comparing
-    # shifts before fitting was tried and removed: a genuine scale error IS
-    # different shifts at different references, so that test rejected exactly
-    # the case the joint fit exists to handle.
     assert "scale" in al.reason
+
+
+def test_references_that_agree_on_too_large_a_move_are_refused():
+    """The cap on how far references may move the spectrum holds with several
+    of them too: a pair whose fit is a clean unit scale but moves every peak
+    4.5 nm (beyond the 2-width cap of 3.74 nm) matched the wrong lines."""
+    al = PK.align_to_reference(_peaks([295.5, 695.5]), [300.0, 700.0], resolvable=1.87)
+    assert abs(al.scale - 1.0) < PK.MAX_SCALE_DEVIATION
+    assert not al.applied and "exceeds" in al.reason
+
+
+@pytest.mark.parametrize(
+    "references, resolvable, reason",
+    [
+        ([], 1.87, "no reference available"),
+        ([393.366], float("nan"), "figure has no resolvable width"),
+        ([393.366], 0.0, "figure has no resolvable width"),
+    ],
+    ids=["no_reference", "no_resolvable_width", "zero_width"],
+)
+def test_an_alignment_without_a_reference_or_a_width_is_refused(
+    references, resolvable, reason
+):
+    """Refused for what is missing, not as a search that found nothing."""
+    al = PK.align_to_reference(
+        _peaks([393.0, 500.0]), references, resolvable=resolvable
+    )
+    assert not al.applied and al.reason == reason
 
 
 def test_references_closer_than_the_search_window_are_not_independent():
@@ -176,16 +214,6 @@ def test_a_correct_axis_is_left_alone_with_many_references():
     al = PK.align_to_reference(found, [300.0, 700.0], resolvable=1.87)
     assert not al.applied
     assert "below" in al.reason
-
-
-def test_an_absurd_fitted_scale_is_refused():
-    """With exactly two references the fit is EXACT and its residual is
-    identically zero, so the scale bound is the only guard between a
-    mismatched pair and a confident wrong answer."""
-    found = _peaks([300.0, 320.0])
-    al = PK.align_to_reference(found, [300.0, 322.0], resolvable=1.87)
-    assert not al.applied
-    assert "scale" in al.reason
 
 
 def test_three_references_that_do_not_fit_one_line_are_refused():

@@ -23,6 +23,7 @@ import pytest
 
 from agent.actions.mission_actions import (
     UNRESOLVED_TARGET_FLOW,
+    action_apply_fix_target,
     action_functional_sweep_next,
     action_record_unresolved_fix_target,
 )
@@ -127,6 +128,63 @@ async def test_an_unresolved_target_is_recorded_with_its_cause(inference_error, 
     assert cause in report.summary
 
 
+# ── the answered path ───────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_an_answered_menu_sends_the_fix_to_the_chosen_file():
+    """Every functional fix whose diagnosis named no file comes through here:
+    the chosen file goes into the dispatch, its structural goal is reopened
+    (with regression provenance) so its gates re-run, and the startup goal is
+    reopened so the startup check re-verifies the edit. Nothing else moves."""
+    goal = _goal()
+    engine = GoalRecord(
+        description="engine",
+        type="structural",
+        status="complete",
+        associated_files=["engine.py"],
+    )
+    models = GoalRecord(
+        description="models",
+        type="structural",
+        status="complete",
+        associated_files=["models.py"],
+    )
+    startup = GoalRecord(
+        description="Program starts cleanly",
+        type="functional",
+        status="complete",
+        interaction_mode="deterministic",
+    )
+    m = _mission(goal)
+    m.goals += [engine, models, startup]
+    out = await action_apply_fix_target(
+        StepInput(
+            context={
+                "mission": m,
+                "selected_fix_target": "engine.py",
+                "dispatch_config": {
+                    "goal_id": "g1",
+                    "goal_description": goal.description,
+                    "diagnosis_summary": "the boss never drops the key",
+                },
+            },
+            params={},
+            meta=FlowMeta(flow_name="mission_control", step_id="apply_fix_target"),
+            effects=MockEffects(mission=m),
+        )
+    )
+    assert out.result["target_applied"] is True
+    dc = out.context_updates["dispatch_config"]
+    assert dc["target_file_path"] == "engine.py"
+    assert dc["goal_files"] == ["engine.py"]
+    assert "engine.py" in dc["flow_directive"]
+    assert "the boss never drops the key" in dc["flow_directive"]
+    assert (engine.status, engine.regression_reopened) == ("incomplete", True)
+    assert startup.status == "incomplete"
+    assert (models.status, goal.status) == ("complete", "incomplete")
+
+
 # ── the sweep: the next pass is a re-diagnosis, never the same menu ─────
 
 
@@ -170,8 +228,10 @@ async def test_the_re_diagnosis_starts_from_the_play_test_not_the_failure():
 def test_no_answer_records_and_ends_the_cycle(flow):
     steps = compiled_flows()[flow]["steps"]
     turn = steps["resolve_fix_target"]["turn"]
-    # The token cap still turns a runaway into a fast no_answer.
-    assert turn["config"]["max_tokens"] == 4096
+    # A token cap (its value is the step's config) still turns a runaway into a
+    # fast no_answer.
+    assert isinstance(turn["config"]["max_tokens"], int)
+    assert turn["config"]["max_tokens"] > 0
     assert turn["transitions"]["no_answer"] == "record_unresolved_fix_target"
     record = steps["record_unresolved_fix_target"]
     assert record["action"] == "record_unresolved_fix_target"

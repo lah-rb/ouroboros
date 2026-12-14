@@ -109,3 +109,110 @@ def test_a_failed_drop_keeps_the_queue_intact(tmp_path, monkeypatch):
         "pause",
         "user_message",
     ]
+
+
+# ── a completed mission reopens only for a raised ceiling ─────────────
+#
+# Phase stacking: a mission that completed at one phase comes back when its
+# top_phase is raised above it, with the flags it already earned set, so the
+# tiers below are not verified again (flow_sets.reopen_for_raised_ceiling).
+# Ran in no test (2026-12-13 audit).
+
+
+@pytest.mark.parametrize(
+    "completed_at, top, reopens",
+    [("test_suite", "quality", True), ("quality", "quality", False),
+     ("quality", "test_suite", False)],
+    ids=["raised", "equal", "lower"],
+)  # fmt: skip
+def test_resume_of_a_completed_mission_reopens_only_above_its_phase(
+    tmp_path, completed_at, top, reopens
+):
+    pm = _mission(tmp_path, "completed")
+    m = pm.load_mission()
+    m.completed_at_phase = completed_at
+    m.config.top_phase = top
+    pm.save_mission(m)
+
+    cmd_mission_resume(_args(tmp_path))
+
+    m = PersistenceManager(str(tmp_path)).load_mission()
+    if reopens:
+        assert m.status == "active" and _types(pm) == ["resume"]
+        # earned at test_suite; quality is the new rung, still to verify
+        assert m.environment_verified and m.tests_verified
+        assert not m.quality_verified
+    else:
+        assert m.status == "completed" and _types(pm) == []
+        assert not (m.environment_verified or m.tests_verified)
+
+
+def test_mission_abort_ends_the_run_aborted_not_completed(tmp_path):
+    """`mission abort` queues an abort; the agent's next cycle reads it
+    (handle_events), routes to the aborted step and finalizes the mission
+    `aborted`, with no completed_at_phase, which `mission resume` would read
+    as a finished ladder. None of the three links ran in a test, and a
+    finalize that ignored the abort left the suite green (2026-12-13 audit).
+    The agent runs on MockEffects (no model) with the event the CLI queued."""
+    import asyncio
+
+    from agent.effects.mock import MockEffects
+    from agent.loop import run_agent
+    from ouroboros import cmd_mission_abort
+    from tests.conftest import REPO_ROOT
+
+    pm = _mission(tmp_path, "active")
+    cmd_mission_abort(_args(tmp_path))
+    (queued,) = pm.read_events()
+    assert queued.type == "abort"
+
+    fx = MockEffects(mission=pm.load_mission())
+
+    async def run():
+        await fx.push_event(queued)
+        out = await run_agent(
+            mission_id=(await fx.load_mission()).id,
+            effects=fx,
+            flows_dir=str(REPO_ROOT / "flows"),
+            prompts_dir=str(REPO_ROOT / "prompts"),
+            entry_flow="mission_control",
+            max_cycles=3,
+        )
+        return out, await fx.load_mission(), await fx.read_events()
+
+    out, m, left = asyncio.run(run())
+    assert out.status == "aborted"
+    assert m.status == "aborted" and m.completed_at_phase == ""
+    assert left == []
+
+
+def test_pause_queues_a_pause_for_an_active_mission_only(tmp_path):
+    from ouroboros import cmd_mission_pause
+
+    pm = _mission(tmp_path, "active")
+    cmd_mission_pause(_args(tmp_path))
+    assert _types(pm) == ["pause"]
+    assert pm.load_mission().status == "active", "the agent applies it, not the CLI"
+
+    paused = _mission(tmp_path / "p", "paused")
+    with pytest.raises(SystemExit):
+        cmd_mission_pause(_args(tmp_path / "p"))
+    assert _types(paused) == []
+
+
+def test_set_top_phase_takes_a_ladder_rung_and_refuses_anything_else(tmp_path):
+    """The ceiling a completed mission is reopened against (the raised-ceiling
+    resume above): a rung of flow_sets.TOP_PHASES, refused otherwise."""
+    from types import SimpleNamespace
+
+    from ouroboros import cmd_mission_set_top_phase
+
+    pm = _mission(tmp_path, "completed")
+    args = SimpleNamespace(working_dir=str(tmp_path), phase="polish")
+    cmd_mission_set_top_phase(args)
+    assert pm.load_mission().config.top_phase == "polish"
+    with pytest.raises(SystemExit):
+        cmd_mission_set_top_phase(
+            SimpleNamespace(working_dir=str(tmp_path), phase="gold")
+        )
+    assert PersistenceManager(str(tmp_path)).load_mission().config.top_phase == "polish"

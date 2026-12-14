@@ -28,7 +28,6 @@ class TestTheStatusIsAReviewQueueNotARejection:
         from agent.actions.extraction_actions import _TERMINAL_EXTRACTION
 
         assert "extract_off_topic" in _TERMINAL_EXTRACTION
-        assert "extract_off_topic" != "extract_failed"
 
 
 class TestTheVerdictFieldsSurviveTheWrite:
@@ -43,14 +42,12 @@ class TestTheVerdictFieldsSurviveTheWrite:
 
 
 def _spectra_priorities():
-    from pathlib import Path
-
+    """The priority aspects (a charter's and its alias) and techniques of the
+    suite's charter file, as curation reads them from the active charters."""
     from agent.actions.charters import parse_charter_text
+    from tests.conftest import MINIMAL_CHARTERS
 
-    path = (
-        Path(__file__).resolve().parents[1] / "missions" / "charters" / "spectra.yaml"
-    )
-    cs = parse_charter_text(path.read_text(encoding="utf-8"))
+    cs = parse_charter_text(MINIMAL_CHARTERS)
     return cs.priority_aspects(), frozenset(cs.priority_techniques)
 
 
@@ -76,6 +73,10 @@ class TestContentBinBeatsTheSearchAspect:
         )
         assert _aspect_priority({"content_bin": "raman"}, *prio) == 0
         assert _aspect_priority({}, *prio) == 1
+        # a charter not marked priority gives its aspect no head start
+        assert (
+            _aspect_priority({"source_aspects": ["XRD mineral patterns"]}, *prio) == 1
+        )
 
     def test_a_charter_file_that_marks_no_priority_curates_in_one_tier(self):
         """The thin bins are the spectra charter file's, not the host code's:
@@ -84,14 +85,6 @@ class TestContentBinBeatsTheSearchAspect:
 
         rec = {"source_aspects": ["LIBS mineral spectra"], "content_bin": "libs"}
         assert _aspect_priority(rec, frozenset(), frozenset()) == 1
-
-    def test_the_spectra_priorities_are_the_ones_the_code_held(self):
-        aspects, techniques = _spectra_priorities()
-        assert aspects == {"libs mineral spectra", "emission_spectroscopy",
-                           "raman ftir cultural heritage", "vibrational_spectroscopy",
-                           "spectroscopy technique physics",
-                           "mineral formation and chemistry"}  # fmt: skip
-        assert techniques == {"libs", "raman", "ftir"}
 
 
 class TestOcrSelectionHonoursContentPriority:

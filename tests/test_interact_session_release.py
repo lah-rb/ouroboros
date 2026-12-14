@@ -261,3 +261,77 @@ async def test_the_probe_sizes_the_gates_own_prompt():
     )
 
     assert out.result["in_session_fits"] is False
+
+
+# ── close_interactive_session: which session it ends ──────────────────
+#
+# run_session, consumer_session and run_commands all end their terminal
+# session with this action; it decides whether the tester's inference session
+# is ended or handed up for the evaluation, and what transcript the caller
+# sees. It ran in no test (the 2026-12-13 audit).
+
+
+class _CloseFx:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    async def mcp_call_tool(self, conn_id, tool, arguments):
+        self.calls.append(("mcp", conn_id, tool, arguments))
+        return {"success": True, "total_turns": 2, "transcript": ""}
+
+    async def end_inference_session(self, session_id):
+        self.calls.append(("end", session_id))
+        return True
+
+
+def _close_input(fx, *, keep: bool, history=(), **context):
+    from agent.models import StepInput
+
+    base = {
+        "mcp_connection_id": "conn-1",
+        "mcp_session_id": "pty-1",
+        "inference_session_id": "inf-1",
+        "session_history": list(history),
+    }
+    return StepInput(
+        context={**base, **context},
+        params={"keep_inference_session": keep},
+        effects=fx,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keep", [False, True], ids=["ends-it", "hands-it-up"])
+async def test_closing_the_terminal_ends_or_hands_up_the_inference_session(keep):
+    from agent.actions.interactive_actions import action_close_interactive_session
+
+    fx = _CloseFx()
+    out = await action_close_interactive_session(_close_input(fx, keep=keep))
+    assert fx.calls[0] == ("mcp", "conn-1", "close_session", {"session_id": "pty-1"})
+    ended = [c for c in fx.calls if c[0] == "end"]
+    if keep:
+        assert ended == [], "a session kept for the evaluation was ended"
+        assert out.context_updates["inference_session_id"] == "inf-1"
+    else:
+        assert ended == [("end", "inf-1")], "the tester's seat stays held"
+        assert "inference_session_id" not in out.context_updates
+    assert out.result == {"session_closed": True, "total_turns": 2}
+
+
+@pytest.mark.asyncio
+async def test_the_transcript_comes_from_the_history_or_stays_as_published():
+    """run_commands publishes terminal_output itself and has no history:
+    the close must not overwrite it with an empty transcript."""
+    from agent.actions.interactive_actions import action_close_interactive_session
+
+    kept = await action_close_interactive_session(
+        _close_input(_CloseFx(), keep=False, terminal_output="$ make\nok\n")
+    )
+    assert kept.context_updates["terminal_output"] == "$ make\nok\n"
+
+    history = [{"turn": 1, "action": "send", "input": "ls", "output": "a.py"}]
+    built = await action_close_interactive_session(
+        _close_input(_CloseFx(), keep=False, history=history, terminal_output="old")
+    )
+    lines = built.context_updates["terminal_output"].splitlines()
+    assert lines == ["[Turn 1] (send)", "  > ls", "a.py"]

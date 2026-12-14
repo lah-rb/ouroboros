@@ -78,17 +78,3 @@ def test_markdown_files_get_the_four_backtick_fence(real_turn_renderer):
     )
     assert "wrap .md files in" in prompt and "FOUR backticks" in prompt
     assert "````markdown" in prompt
-
-
-def test_a_four_backtick_readme_survives_its_interior_blocks():
-    """The fence the rule asks for keeps arm 2's README shape whole. (In a
-    ```markdown fence the same body is cut at its first bare interior opener,
-    and the §20 re-stitch does not fire on the even parity that leaves: a hole
-    in the backstop, which the rule routes around rather than this test
-    pinning.)"""
-    from agent.markdown_fence import parse_file_blocks
-
-    body = "# Gallows Light\n\n## Running\n\n```\npython main.py\n```\n\n## Commands\n\n- look\n"
-    four = "````markdown\n# === FILE: README.md ===\n" + body + "````\n"
-    whole = dict(parse_file_blocks(four))["README.md"]
-    assert "## Commands" in whole and "python main.py" in whole

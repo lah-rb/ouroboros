@@ -30,6 +30,23 @@ def test_a_failed_write_keeps_the_old_file_and_no_temp(tmp_path):
     assert os.listdir(tmp_path) == ["f.json"]
 
 
+def test_a_failed_rename_keeps_the_old_file_and_no_temp(tmp_path, monkeypatch):
+    """The other failure point: the temp is written and the rename onto the
+    target fails (a full disk, a read-only mount). The rollback unlinks the
+    temp, or `.agent/` gains a `*.tmp` per failed save."""
+    path = tmp_path / "f.json"
+    path.write_text("old")
+
+    def _no_rename(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", _no_rename)
+    with pytest.raises(OSError):
+        atomic_write_text(str(path), "new", mode=0o600)
+    assert path.read_text() == "old"
+    assert os.listdir(tmp_path) == ["f.json"]
+
+
 def test_mode_is_applied(tmp_path):
     path = tmp_path / "secret"
     atomic_write_bytes(str(path), b"x", mode=0o600)

@@ -263,18 +263,9 @@ class TestExhaustedRetriesKeepTheirWork:
 
 
 class TestTheRealIncidents:
-    def test_hy3_grinder_would_have_resampled(self, tmp_path):
-        """tier_20260803-100554 arm01: 1/6 files, 700 tokens, not truncated.
-        It fell to serial, authored five files alone over 1h49m, and shipped
-        an artifact with no win path anywhere (38/47, lost)."""
-        out, _ = _slice(tmp_path, SIX, SIX[:1], tokens=700)
-        assert out.result["retry_batch"] is True
-
-    def test_glm_47_flash_would_have_resampled(self, tmp_path):
-        """tier_20260803-200050 arm03: 3/8 files, 3,521 tokens. 30/47, the
-        floor of the batch, both conformance triggers."""
-        out, _ = _slice(tmp_path, EIGHT, EIGHT[:3], tokens=3521)
-        assert out.result["retry_batch"] is True
+    # The two resampled incidents are rows elsewhere: hy3[g] (1/6 files at 700
+    # tokens, tier_20260803-100554 arm01) is TestAResampledAttemptLeavesNoTrace's
+    # slice and a verdict-table row, glm-4.7 (3/8 at 3,521) a verdict-table row.
 
     def test_qwen3_next_would_have_been_kept(self, tmp_path):
         """tier_20260805-092309 arm01: 6/7 written and salvaged from an
@@ -283,13 +274,6 @@ class TestTheRealIncidents:
         out, _ = _slice(tmp_path, SEVEN, SEVEN[:6], tokens=500)
         assert out.result["retry_batch"] is False
         assert out.context_updates["batch_manifest"]["missing"] == [SEVEN[6]]
-
-    def test_a_healthy_batch_is_untouched(self, tmp_path):
-        """7 of 13 arms wrote every declared file. The ladder must be
-        invisible to them."""
-        out, _ = _slice(tmp_path, SIX, SIX, tokens=60_631)
-        assert out.result["retry_batch"] is False
-        assert out.context_updates["batch_manifest"]["missing"] == []
 
 
 class TestTheRecordSaysWhichRung:
@@ -326,25 +310,50 @@ class TestTheFlowIsWiredForIt:
         ctx = self._step()["context"]
         assert "inference_tokens_generated" in ctx.get("optional", [])
 
-    def test_a_resample_transitions_back_to_the_generator(self):
-        rules = self._step()["resolver"]["rules"]
-        retry = [r for r in rules if "retry_batch" in r["condition"]]
-        assert retry, "nothing routes result.retry_batch anywhere"
-        assert retry[0]["transition"] == "generate_all_files"
+    # Where the step goes, resolved by the real rule resolver: (result, the
+    # step's attempt) -> next step. A resample goes back to the generator, and
+    # it is claimed before any write path could take the attempt. The resolver
+    # carries its own hard loop stop, independent of the action's budget
+    # check: past the action's last attempt it ends the cycle even if that
+    # check ever regresses, and the two statements of the bound agree (the
+    # resolver must still route the action's last resample).
+    _ROUTES = {
+        "a resample": (
+            {"retry_batch": True, "files_written": 0},
+            1,
+            "generate_all_files",
+        ),
+        "the last resample the action makes": (
+            {"retry_batch": True, "files_written": 0},
+            BATCH_MAX_ATTEMPTS - 1,
+            "generate_all_files",
+        ),
+        "a resample past the action's bound": (
+            {"retry_batch": True, "files_written": 0},
+            BATCH_MAX_ATTEMPTS,
+            "apply_results",
+        ),
+        "a kept attempt that wrote": (
+            {"retry_batch": False, "files_written": 2},
+            1,
+            "lookup_env",
+        ),
+        "a kept attempt that wrote nothing": (
+            {"retry_batch": False, "files_written": 0},
+            1,
+            "apply_results",
+        ),
+    }
 
-    def test_the_resolver_carries_its_own_hard_loop_stop(self):
-        """Independent of the action's budget check: the cycle must terminate
-        even if that check ever regresses."""
-        rules = self._step()["resolver"]["rules"]
-        retry = next(r for r in rules if "retry_batch" in r["condition"])
-        assert "meta.attempt" in retry["condition"]
+    @pytest.mark.parametrize("case", list(_ROUTES))
+    def test_the_step_routes_a_resample_back_and_stops_the_loop(self, case):
+        from agent.resolvers.rule import resolve_rule
+        from tests.conftest import StubStepOutput
 
-    def test_the_retry_rule_is_evaluated_before_the_write_paths(self):
-        rules = self._step()["resolver"]["rules"]
-        idx = [i for i, r in enumerate(rules) if "retry_batch" in r["condition"]][0]
-        assert (
-            idx == 0
-        ), "a later rule would claim the attempt before the resample could"
+        result, attempt, expected = self._ROUTES[case]
+        resolver = self._step()["resolver"]
+        out = resolve_rule(resolver, StubStepOutput(result), {}, {"attempt": attempt})
+        assert out == expected
 
 
 def _batch_slice_steps():

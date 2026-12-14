@@ -231,3 +231,53 @@ def test_expand_zip_extracts_documents_only_with_safe_names(tmp_path):
     ).read_bytes() == b"PK data2"
     # Re-running is a no-op on disk and returns the same entries.
     assert [e["name"] for e in expand_zip(zp, "doi_p", str(tmp_path))] == names
+
+
+# ── spawn: what reaches the databank as a child document ──────────────
+
+
+def test_spawn_books_one_child_per_real_pdf_under_an_unused_key(tmp_path):
+    """A child row is the LAST row for its key (last-row-replaces), so a reused
+    key would replace another supplement's record; a JPEG saved as .pdf would
+    enter the OCR drain as a document. Only an accepted parent spawns."""
+    import json
+
+    from tools import supplement_records as sr
+
+    supp = tmp_path / sr.SUPP_DIR / "p"
+    supp.mkdir(parents=True)
+    (supp / "s1.pdf").write_bytes(b"%PDF-1.4 a real supplement")
+    (supp / "s2.pdf").write_bytes(b"\xff\xd8\xff\xe0 a jpeg")
+    (supp / "s3.pdf").write_bytes(b"%PDF-1.4 spawned already")
+    entry = {"form": "si_pdf", "route": "document"}
+    parent = {"paper_key": "p", "title": "P", "review_status": "accepted",
+              "supplements": [{**entry, "name": "s1.pdf"}, {**entry, "name": "s2.pdf"},
+                              {**entry, "name": "s3.pdf", "child_key": "p__supp09"}]}  # fmt: skip
+    denied = {**parent, "paper_key": "q", "review_status": "denied"}
+    # the next index after the parent's own children (09) is already a record
+    taken = {
+        "paper_key": "p__supp10",
+        "record_kind": "supplement",
+        "title": "another child",
+    }
+    db = tmp_path / "databank"
+    db.mkdir()
+    rows = "".join(json.dumps(r) + "\n" for r in (parent, denied, taken))
+    (db / "papers.jsonl").write_text(rows)
+
+    sr.cmd_spawn(str(tmp_path), False, ("si_pdf",), 0)
+    assert (db / "papers.jsonl").read_text() == rows, "a dry run writes nothing"
+
+    sr.cmd_spawn(str(tmp_path), True, ("si_pdf",), 0)
+    written = [
+        json.loads(line) for line in (db / "papers.jsonl").read_text().splitlines()[3:]
+    ]
+    child, booked_parent = written
+    assert child["paper_key"] == "p__supp11" and child["pdf_path"].endswith("p/s1.pdf")
+    by_name = {e["name"]: e for e in booked_parent["supplements"]}
+    assert by_name["s1.pdf"]["child_key"] == "p__supp11"
+    assert (by_name["s2.pdf"]["route"], by_name["s2.pdf"].get("child_key")) == (
+        "skip",
+        None,
+    )
+    assert by_name["s3.pdf"]["child_key"] == "p__supp09"

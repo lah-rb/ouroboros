@@ -1686,13 +1686,13 @@ async def action_flush_transient_files(step_input: StepInput) -> StepOutput:
     declared input data (data_shapes) are never deleted even if a glob
     matches them.
 
-    Result: flushed (int — number of files deleted)
+    Result: recorded (int — the files recorded for the pre-session flush)
     """
     import fnmatch
 
     effects = step_input.effects
     if effects is None:
-        return StepOutput(result={"flushed": 0}, observations="no effects")
+        return StepOutput(result={"recorded": 0}, observations="no effects")
 
     try:
         mission = await effects.load_mission()
@@ -1800,7 +1800,6 @@ async def action_flush_transient_files(step_input: StepInput) -> StepOutput:
     # on mission pause, and at mission completion — the contamination
     # guarantee is preserved (no session ever STARTS with stale state)
     # while the gap between sessions keeps the files on disk.
-    flushed: list[str] = []  # nothing is deleted at session end anymore
     recorded: list[str] = []
     if mission is not None and (victims or observed):
         known = set(getattr(mission, "observed_transient_files", None) or [])
@@ -1922,10 +1921,8 @@ async def action_flush_transient_files(step_input: StepInput) -> StepOutput:
         )
         await _note_flush_mismatch(effects, mission, safe_patterns, stale)
 
-    # `flushed` stays in the result for flow/telemetry compatibility; it is
-    # always 0 now that deletion is deferred to the pre-session flush.
     return StepOutput(
-        result={"flushed": len(flushed), "recorded": len(accounted)},
+        result={"recorded": len(accounted)},
         observations=observation,
     )
 

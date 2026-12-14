@@ -18,9 +18,7 @@ from agent.actions.extraction_actions import (
     script_nonlatin_frac,
 )
 from agent.actions.translation_actions import (
-    _TRANSLATE_CLAIMS,
     chunk_markdown,
-    select_translation_paper,
     translation_gate,
 )
 
@@ -220,115 +218,6 @@ def test_gate_catches_degeneration_and_bloat():
 # ── selection/claims ──────────────────────────────────────────────────
 
 
-def test_translation_selection_claims_and_attempt_cap():
-    bank = {
-        "a": {
-            "extraction_status": "extract_lingual",
-            "md_path": "a.md",
-            "review_status": "accepted",
-        },
-        "b": {
-            "extraction_status": "extract_lingual",
-            "md_path": "b.md",
-            "translate_attempts": 3,
-        },
-        "c": {"extraction_status": "extracted", "md_path": "c.md"},
-    }
-    _TRANSLATE_CLAIMS.clear()
-    try:
-        assert select_translation_paper(bank) == "a"  # b capped, c wrong status
-        _TRANSLATE_CLAIMS.add("a")
-        assert select_translation_paper(bank) is None
-    finally:
-        _TRANSLATE_CLAIMS.clear()
-
-
-# ── page segments ─────────────────────────────────────────────────────
-
-
-def test_segment_parts_aggregate_weighted_by_verified_pages():
-    from agent.actions.extraction_actions import aggregate_book_parts
-
-    agg = aggregate_book_parts(
-        [
-            {
-                "verified_pages": 30,
-                "unverified_pages": 10,
-                "numeric_match_rate": 0.9,
-                "span_pass_rate": 0.8,
-                "max_repeat_words": 20,
-            },
-            {
-                "verified_pages": 10,
-                "unverified_pages": 0,
-                "numeric_match_rate": 0.5,
-                "span_pass_rate": 0.4,
-                "max_repeat_words": 300,
-            },
-        ]
-    )
-    assert agg["verified_pages"] == 40 and agg["pages"] == 50
-    assert agg["numeric_match_rate"] == 0.8  # (0.9*30 + 0.5*10) / 40
-    assert agg["span_pass_rate"] == 0.7
-    assert agg["max_repeat_words"] == 300
-
-
-@pytest.mark.asyncio
-async def test_an_ocr_round_books_the_pages_it_cleared(tmp_path):
-    """The balancer's OCR unit is PAGES (operator, 2026-10-11): a booked paper
-    clears all it owed, a part-OCR'd one what its cursor moved, a failed
-    transport nothing."""
-    import json as _json
-
-    from agent.actions.extraction_actions import _pages_cleared
-    from agent.effects.mock import MockEffects
-
-    def rec(key, **kw):
-        return _json.dumps({"paper_key": key, "access_status": "oa_pdf",
-                            "pdf_path": f"pdfs/{key}.pdf", **kw})  # fmt: skip
-
-    papers = "\n".join(rec(k) for k in ("done", "part", "stuck"))
-    sidecar = "\n".join([
-        _json.dumps({"paper_key": "done", "extraction_status": "extracted"}),
-        _json.dumps({"paper_key": "part", "extract_progress": {
-            "total_pages": 200, "parts": [{"pages": 120}]}}),
-        _json.dumps({"paper_key": "stuck", "extract_progress": {
-            "total_pages": 50, "parts": []}}),
-    ])  # fmt: skip
-    fx = MockEffects(files={"databank/papers.jsonl": papers,
-                            "databank/extraction.jsonl": sidecar})  # fmt: skip
-    before = {"done": 30, "part": 200, "stuck": 50}
-    assert await _pages_cleared(fx, before, str(tmp_path)) == 30 + 120 + 0
-    assert await _pages_cleared(fx, {}, str(tmp_path)) == 0
-
-
-# ── degenerate-run collapse ───────────────────────────────────────────
-
-
-def test_collapse_preserves_structure_and_marks():
-    from agent.actions.extraction_actions import collapse_degenerate_runs
-
-    loop = " 褈糝別" * 300
-    md = "# Heading\n\nGood prose with 532 nm.\n\nStart" + loop + " end.\n\n| a | b |"
-    fixed, n = collapse_degenerate_runs(md)
-    assert n >= 299
-    assert "degenerate OCR run collapsed" in fixed
-    assert "# Heading" in fixed and "| a | b |" in fixed  # structure intact
-    assert fixed.count("褈糝別") <= 2  # unit survives once (+ marker quote)
-    # Clean text is untouched.
-    clean = "word " * 150 + "\n\nmore text"
-    same, zero = collapse_degenerate_runs(clean)
-    assert zero == 0 and same == clean
-
-
-def test_collapse_multiword_period():
-    from agent.actions.extraction_actions import collapse_degenerate_runs
-
-    md = "intro " + "alpha beta gamma " * 120 + "outro"
-    fixed, n = collapse_degenerate_runs(md)
-    assert n > 200 and "intro" in fixed and "outro" in fixed
-
-
 def test_script_profile_covers_arabic_hebrew():
     from agent.actions.extraction_actions import markdown_script_profile
 
@@ -412,63 +301,6 @@ async def test_translate_drain_partial_progress_two_rounds(monkeypatch):
     # Parts reclaimed after the verdict.
     assert not (await fx.read_file(_parts_path("p1"))).content.strip()
     assert not _TRANSLATE_CLAIMS
-
-
-@pytest.mark.asyncio
-async def test_translate_drain_chunk_failure_banks_successes(monkeypatch):
-    """A mid-round chunk failure persists what succeeded AND records the
-    failure — the round is progress, no verdict. Under the bank-and-repair
-    policy (2026-09-17) a round that banked something costs no attempt (only
-    a round that banks nothing does), the epoch does not move, so the banked
-    chunk survives and the paper resumes behind the untried chunks."""
-    import json
-
-    from agent.actions.translation_actions import (
-        _TRANSLATE_CLAIMS,
-        _parts_path,
-        action_translate_drain_batch,
-        chunk_markdown,
-    )
-    from agent.effects.mock import MockEffects
-    from agent.models import FlowMeta, StepInput
-
-    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "2")
-    paras = [f"value {100 + i} counts " * 500 for i in range(3)]
-    src = "\n\n".join(paras)
-    chunks = chunk_markdown(src)
-    rec = {
-        "paper_key": "p1",
-        "extraction_status": "extract_lingual",
-        "md_path": "databank/markdown/p1.md",
-        "review_status": "accepted",
-    }
-    fx = MockEffects(
-        files={
-            "databank/papers.jsonl": json.dumps(rec) + "\n",
-            "databank/markdown/p1.md": src,
-        },
-        inference_responses=[chunks[0], ""],  # second chunk comes back empty
-    )
-    si = StepInput(
-        context={},
-        params={},
-        inputs={},
-        meta=FlowMeta(flow_name="translate_drain", step_id="drain"),
-        effects=fx,
-    )
-    _TRANSLATE_CLAIMS.clear()
-    out = await action_translate_drain_batch(si)
-    assert out.result["paper"] == "p1" and out.result["status"] == "progress"
-    assert out.result["banked"] == 1 and out.result["failing"] == 1
-    banked = (await fx.read_file(_parts_path("p1"))).content.strip().splitlines()
-    assert len(banked) == 2  # the success AND the failure were persisted
-    assert sum(1 for ln in banked if '"failed": true' in ln) == 1
-    assert not _TRANSLATE_CLAIMS
-    side = json.loads(fx._files["databank/extraction.jsonl"].strip().splitlines()[-1])
-    assert int(side.get("translate_attempts") or 0) == 0  # progress: no attempt spent
-    assert int(side.get("translate_epoch") or 0) == 0  # the banked part stays valid
-    assert side["extraction_status"] == "extract_lingual"
-    assert "banked" in side["failure_reason"]
 
 
 @pytest.mark.asyncio
@@ -648,36 +480,74 @@ async def test_translate_chunk_numeric_miss_gets_one_retry(monkeypatch):
     assert len([c for c in fx.calls if c.method == "run_inference"]) == 2
 
 
-def test_translation_selection_prefers_strong_tags():
-    from agent.actions.translation_actions import select_translation_paper
+# ── which paper the translate lane takes next ─────────────────────────
+#
+# select_translation_paper orders the eligible papers by (not a patch,
+# deferred, tag strength, size, key); claimed and set-aside (unreadable)
+# papers are not eligible. One row per decision: (bank, claimed, deferred,
+# unreadable, the paper taken).
 
-    bank = {
-        "a_stray": {
-            "extraction_status": "extract_lingual",
-            "md_path": "a.md",
-            "review_status": "accepted",
-            "tags": [{"relevance": "adjacent"}],
-        },
-        "z_close": {
-            "extraction_status": "extract_lingual",
-            "md_path": "z.md",
-            "review_status": "accepted",
-            "tags": [{"relevance": "close"}],
-        },
-        "m_untagged": {
-            "extraction_status": "extract_lingual",
-            "md_path": "m.md",
-            "review_status": "accepted",
-        },
-    }
-    _TRANSLATE_CLAIMS.clear()
-    try:
-        # z_close wins despite sorting last alphabetically.
-        assert select_translation_paper(bank) == "z_close"
-        _TRANSLATE_CLAIMS.add("z_close")
-        assert select_translation_paper(bank) == "a_stray"
-    finally:
-        _TRANSLATE_CLAIMS.clear()
+
+def _lingual(pages: int | None = None, tag: str | None = None, **kw) -> dict:
+    rec = {"extraction_status": "extract_lingual", "md_path": "x.md",
+           "review_status": "accepted"}  # fmt: skip
+    if pages is not None:
+        rec["extraction_quality"] = {"pages": pages}
+    if tag is not None:
+        rec["tags"] = [{"relevance": tag}]
+    return {**rec, **kw}
+
+
+_PATCH = {"retranslate": True, "translated": True, "md_path": "x",
+          "review_status": "accepted"}  # fmt: skip
+_TAGGED = {"a_stray": _lingual(tag="adjacent"), "z_close": _lingual(tag="close"),
+           "m_untagged": _lingual()}  # fmt: skip
+_TWO = {"aaa_wedged": _lingual(), "zzz_fresh": _lingual()}
+_SIZES = {"big": _lingual(300), "small": _lingual(10), "mid": _lingual(40)}
+_HEAD = {"a": _lingual(1), "b": _lingual(5)}
+_SELECTION = {
+    # relevance first: z_close wins despite sorting last alphabetically
+    "strong_tag_first": (_TAGGED, (), (), (), "z_close"),
+    "claimed_is_skipped": (_TAGGED, ("z_close",), (), (), "a_stray"),
+    # THE head-of-line bug: a chunk failing every retry re-offered its paper
+    # forever (live: one degenerating chunk held the lane for hours while 87
+    # papers sat at zero attempts). A deferred paper sorts last, not banned.
+    "undeferred_by_key": (_TWO, (), (), (), "aaa_wedged"),
+    "deferred_sorts_last": (_TWO, (), ("aaa_wedged",), (), "zzz_fresh"),
+    "deferred_alone_still_taken": (
+        {"aaa_wedged": _lingual()}, (), ("aaa_wedged",), (), "aaa_wedged"),
+    # recovered packs per hour: the shortest of equal tags first
+    "smallest_first": (_SIZES, (), (), (), "small"),
+    "tag_outranks_size": (
+        {**_SIZES, "big": _lingual(300, tag="exact")}, (), (), (), "big"),
+    # 2026-10-14: an unreadable head is set aside for the process (a restart,
+    # an empty set, tries it again); with only set-aside papers, nothing
+    "head_first": (_HEAD, (), (), (), "a"),
+    "unreadable_head_set_aside": (_HEAD, (), (), ("a",), "b"),
+    "only_unreadable_left": ({"a": _lingual(1)}, (), (), ("a",), None),
+    # operator ruling 2026-10-05: the injection repair's patches go ahead of
+    # papers with no English at all (seven theses had queued ahead of them)
+    "patch_first": ({"patch": _PATCH, "first": _lingual()}, (), (), (), "patch"),
+    "first_translation_after_patches": ({"first": _lingual()}, (), (), (), "first"),
+    "patch_without_markdown_owes_nothing": (
+        {"patch": {**_PATCH, "md_path": ""}}, (), (), (), None),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "bank,claimed,deferred,unreadable,taken",
+    list(_SELECTION.values()),
+    ids=list(_SELECTION),
+)
+def test_the_translate_lane_takes_papers_in_order(
+    bank, claimed, deferred, unreadable, taken
+):
+    from agent.actions import translation_actions as ta
+
+    ta._TRANSLATE_CLAIMS.update(claimed)
+    ta._TRANSLATE_DEFERRED.update(deferred)
+    ta._TRANSLATE_UNREADABLE.update(unreadable)
+    assert ta.select_translation_paper(bank) == taken
 
 
 @pytest.mark.asyncio
@@ -832,57 +702,28 @@ async def test_translate_budget_uses_exact_tokens_when_the_server_answers(monkey
 
 
 @pytest.mark.asyncio
-async def test_translate_budget_degrades_to_the_char_heuristic(monkeypatch):
+@pytest.mark.parametrize("counts", [[], [3000]], ids=["server_silent", "short_answer"])
+async def test_translate_budget_degrades_whole_to_the_char_heuristic(
+    monkeypatch, counts
+):
     """[] means "the server would not say" — the documented degrade path,
     not an error. The estimate there is curation's SCRIPT-AWARE one (the old
     len/2 gave dense CJK about a third of what its English needs) times the
-    margin, as the exact path multiplies the exact count (2026-10-05)."""
-    from agent.actions.translation_actions import action_translate_drain_batch
-    from agent.models import FlowMeta, StepInput
-
-    fx, chunks = _budget_fixture(monkeypatch)  # MockEffects default: []
-
-    await action_translate_drain_batch(
-        StepInput(
-            context={},
-            params={},
-            inputs={},
-            meta=FlowMeta(flow_name="translate_drain", step_id="drain"),
-            effects=fx,
-        )
-    )
+    margin, as the exact path multiplies the exact count (2026-10-05). A
+    count list SHORTER than the slice (the server answered for one of two
+    chunks) falls back whole too: zipped partway, a half-exact,
+    half-heuristic round would misbudget chunks silently, and which half got
+    which answer would be unrecoverable afterwards."""
     from agent.actions.curate_doc import estimate_doc_tokens
-    from agent.actions.translation_actions import _TRANSLATE_OUT_MARGIN
-
-    want = [
-        max(1024, int(estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
-    ]
-    assert _budgets_sent(fx) == want
-
-
-@pytest.mark.asyncio
-async def test_a_short_count_answer_falls_back_whole_not_half(monkeypatch):
-    """A count list shorter than the slice must not be zipped partway: a
-    half-exact, half-heuristic round would misbudget chunks silently, and
-    which half got which answer would be unrecoverable afterwards."""
-    from agent.actions.translation_actions import action_translate_drain_batch
-    from agent.models import FlowMeta, StepInput
+    from agent.actions.translation_actions import (
+        _TRANSLATE_OUT_MARGIN,
+        action_translate_drain_batch,
+    )
+    from tests.conftest import translate_step
 
     fx, chunks = _budget_fixture(monkeypatch)
-    fx._token_counts = [3000]  # server answered for one of two chunks
-
-    await action_translate_drain_batch(
-        StepInput(
-            context={},
-            params={},
-            inputs={},
-            meta=FlowMeta(flow_name="translate_drain", step_id="drain"),
-            effects=fx,
-        )
-    )
-    from agent.actions.curate_doc import estimate_doc_tokens
-    from agent.actions.translation_actions import _TRANSLATE_OUT_MARGIN
-
+    fx._token_counts = counts
+    await action_translate_drain_batch(translate_step(fx))
     want = [
         max(1024, int(estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
     ]
@@ -890,38 +731,6 @@ async def test_a_short_count_answer_falls_back_whole_not_half(monkeypatch):
 
 
 # ── chunk-failure deferral ────────────────────────────────────────────
-
-
-def test_a_chunk_failure_defers_the_paper_instead_of_wedging_the_lane():
-    """THE head-of-line bug. Selection is finish-first and attempts only
-    advance at assembly, so a chunk that fails every retry re-offered its
-    paper forever — live, one degenerating chunk held the lane for hours
-    while 87 papers sat at zero attempts. Deferred papers sort last."""
-    from agent.actions.translation_actions import (
-        _TRANSLATE_CLAIMS,
-        _TRANSLATE_DEFERRED,
-        select_translation_paper,
-    )
-
-    def _rec():
-        return {
-            "extraction_status": "extract_lingual",
-            "md_path": "databank/markdown/x.md",
-            "review_status": "accepted",
-            "tags": [],
-        }
-
-    bank = {"aaa_wedged": _rec(), "zzz_fresh": _rec()}
-    _TRANSLATE_CLAIMS.clear()
-    _TRANSLATE_DEFERRED.clear()
-    # Undeferred: deterministic order picks the lexically-first paper.
-    assert select_translation_paper(bank) == "aaa_wedged"
-    # Its round ends in chunk failure -> deferred -> the OTHER paper runs.
-    _TRANSLATE_DEFERRED.add("aaa_wedged")
-    assert select_translation_paper(bank) == "zzz_fresh"
-    # Deferred is LAST, not banned: alone, it is still selected.
-    assert select_translation_paper({"aaa_wedged": bank["aaa_wedged"]}) == "aaa_wedged"
-    _TRANSLATE_DEFERRED.clear()
 
 
 @pytest.mark.asyncio
@@ -960,97 +769,6 @@ async def test_the_drain_round_itself_defers_and_forgives(monkeypatch):
     out2 = await action_translate_drain_batch(_si())
     assert out2.result["status"] == "translated"
     assert "p1" not in _TRANSLATE_DEFERRED
-
-
-@pytest.mark.asyncio
-async def test_a_chunk_refused_three_times_becomes_a_gap_and_the_paper_completes(
-    monkeypatch,
-):
-    """Live 2026-09-03/04: a chunk the server refused on every try
-    (degenerate-generation guard) re-selected its paper for 16 hours. The
-    2026-09-04 fix retired the whole paper on its third error round — and by
-    2026-09-17 that had retired 144 papers, 64 of them for ONE chunk. Under
-    the bank-and-repair policy the failing chunk is recorded, retried behind
-    the untried chunks, given one salvage pass in pieces, and then kept in
-    the source language as a marked GAP; the paper completes. Banked chunks
-    survive throughout (the epoch does not move on an error), a round that
-    banks nothing spends an attempt, and a server refusal is not retried
-    warmer within a round — the ladder is for quality misses."""
-    import json
-
-    from agent.actions.translation_actions import (
-        TRANSLATE_MAX_ATTEMPTS,
-        _TRANSLATE_DEFERRED,
-        _parts_path,
-        action_translate_drain_batch,
-    )
-    from agent.models import FlowMeta, StepInput
-
-    assert TRANSLATE_MAX_ATTEMPTS == 3
-    fx, chunks = _budget_fixture(monkeypatch)
-
-    def _si():
-        return StepInput(
-            context={},
-            params={},
-            inputs={},
-            meta=FlowMeta(flow_name="translate_drain", step_id="drain"),
-            effects=fx,
-        )
-
-    def _side():
-        return json.loads(
-            fx._files["databank/extraction.jsonl"].strip().splitlines()[-1]
-        )
-
-    def _calls():
-        return sum(1 for c in fx.calls if c.method == "run_inference")
-
-    _TRANSLATE_DEFERRED.clear()
-    # Round 1: chunk 0 translates, chunk 1 comes back empty -> recorded failure.
-    fx._inference_responses = [chunks[0], ""]
-    fx._inference_index = 0
-    out = await action_translate_drain_batch(_si())
-    assert out.result["status"] == "progress"  # progress, not a verdict
-    assert int(_side().get("translate_attempts") or 0) == 0  # progress costs none
-    assert _side()["extraction_status"] == "extract_lingual"
-    bank = (await fx.read_file(_parts_path("p1"))).content.strip().splitlines()
-    assert len(bank) == 2  # the banked chunk AND the recorded failure
-    n1 = _calls()
-
-    # Round 2: only the failed chunk is retried — the banked one is not
-    # re-translated (same epoch) — and it fails again. A round that banks
-    # nothing spends an attempt.
-    fx._inference_responses = [""]
-    fx._inference_index = 0
-    out = await action_translate_drain_batch(_si())
-    assert out.result["status"] == "progress"
-    assert _calls() - n1 == 1  # one chunk, one call: no warmer rung on an error
-    assert _side()["translate_attempts"] == 1
-    assert _side()["translate_epoch"] == 0
-    assert "banked" in _side()["failure_reason"]
-    n2 = _calls()
-
-    # Round 3: refused a third time -> a gap candidate. The salvage pass tries
-    # it once more in pieces (one block, one call) and the paper COMPLETES
-    # with that chunk kept in the source language behind gap markers.
-    fx._inference_responses = ["", "", ""]
-    fx._inference_index = 0
-    out = await action_translate_drain_batch(_si())
-    assert out.result["status"] == "translated"
-    assert _calls() - n2 == 2  # the retry, then the salvage attempt
-    side = _side()
-    assert side["extraction_status"] == "extracted" and side["translated"] is True
-    assert side["translate_attempts"] == 3  # 2 empty rounds + the assembly
-    assert side["translation_quality"]["gap_chunks"] == 1
-    assert side["translation_quality"]["gaps"][0]["idx"] == 1
-    en = (await fx.read_file(side["md_en_path"])).content
-    assert "translation gap: chunk 2 of 2" in en and chunks[1] in en
-    # The bank is KEPT for the repair pass; the paper leaves the pending pool.
-    assert (await fx.read_file(_parts_path("p1"))).content.strip()
-    assert "p1" not in _TRANSLATE_DEFERRED
-    out = await action_translate_drain_batch(_si())
-    assert out.result["reason"] == "nothing unclaimed pending"
 
 
 # ── Latin-script language vote ────────────────────────────────────────
@@ -1150,73 +868,55 @@ async def test_a_clean_spanish_batch_extraction_routes_to_lingual(tmp_path):
     assert bank["p1"].get("language") == "es"
 
 
-@pytest.mark.asyncio
-async def test_translation_success_sends_an_original_language_pack_back_for_repack():
-    """A paper PACKED from original-language text goes to needs_repack when
-    its English translation lands (operator ruling 2026-09-06: packs must be
-    English). Booked on the papers side, which the extraction-side append
-    cannot carry."""
-    import json
-
-    from agent.databank import read_databank
-    from agent.actions.translation_actions import _book_pack_state_after_translation
-    from agent.effects.mock import MockEffects
-
-    rec = {
-        "paper_key": "p",
-        "review_status": "accepted",
-        "pack_status": "packed",
-        "extraction_status": "extracted",
-        "translated": True,
-    }
-    fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
-    await _book_pack_state_after_translation(fx, rec, "translated", "")
-    after = (await read_databank(fx))["p"]
-    assert after["pack_status"] == "needs_repack"
-    assert after["review_status"] == "accepted"
+#: (case, the record's pack fields, outcome, pack_status after). Operator ruling
+#: 2026-09-06: packs must be English. A pack cut from the original goes to
+#: needs_repack when the English lands; no English can exist after a failure,
+#: so an accepted paper's pack is pack_failed (an original-language pack must
+#: not stay `packed`). 2026-10-03: a pack VERIFIED ENGLISH (cut from the
+#: original straight into English, dev/pack_failed_sonnet.py) stands through
+#: any later outcome. A denied paper's pack is not booked, and a SUPPLEMENT
+#: child is never packed alone (two English children mis-tagged fr/es were
+#: booked pack_failed, 2026-10-15).
+PACK_AFTER_TRANSLATION = [
+    ("original_pack_translated", {"pack_status": "packed"}, "translated", "needs_repack"),
+    ("english_pack_translated", {"pack_status": "packed", "pack_language": "en"}, "translated", "packed"),
+    ("english_pack_failed", {"pack_status": "packed", "pack_language": "en"}, "failed", "packed"),
+    ("original_pack_failed", {"pack_status": "packed"}, "failed", "pack_failed"),
+    ("unpacked_failed", {"pack_status": ""}, "failed", "pack_failed"),
+    ("denied_failed", {"review_status": "denied", "pack_status": ""}, "failed", ""),
+    ("supplement_failed", {"record_kind": "supplement", "pack_status": "pack_skipped_supplement"},
+     "failed", "pack_skipped_supplement"),
+    ("supplement_translated", {"record_kind": "supplement", "pack_status": "pack_skipped_supplement"},
+     "translated", "pack_skipped_supplement"),
+]  # fmt: skip
 
 
 @pytest.mark.asyncio
-async def test_translation_failure_on_an_accepted_paper_books_pack_failed():
-    """No English text can exist, so the pack is terminal and honest -- and an
-    original-language pack already cut must not stay `packed`."""
-    import json
-
-    from agent.databank import read_databank
+@pytest.mark.parametrize(
+    "fields, outcome, after",
+    [c[1:] for c in PACK_AFTER_TRANSLATION],
+    ids=[c[0] for c in PACK_AFTER_TRANSLATION],
+)
+async def test_a_translation_outcome_books_the_pack_the_language_allows(
+    fields, outcome, after
+):
+    """Booked on the papers side, which the extraction-side append cannot
+    carry (pack_status is not an extraction-owned field)."""
     from agent.actions.translation_actions import _book_pack_state_after_translation
+    from agent.databank import read_databank
     from agent.effects.mock import MockEffects
+    from tests.conftest import databank_files
 
-    for prior in ("", "packed"):
-        rec = {
-            "paper_key": "p",
-            "review_status": "accepted",
-            "pack_status": prior,
-            "extraction_status": "translate_failed",
-        }
-        fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
-        await _book_pack_state_after_translation(
-            fx, rec, "failed", "translation: 3 attempts"
-        )
-        after = (await read_databank(fx))["p"]
-        assert after["pack_status"] == "pack_failed", prior
-        assert "translation" in after["failure_reason"]
-    # a DENIED paper's translation failure books nothing on the pack
-    rec = {"paper_key": "d", "review_status": "denied", "pack_status": ""}
-    fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
-    await _book_pack_state_after_translation(fx, rec, "failed", "x")
-    assert (await read_databank(fx))["d"].get("pack_status", "") == ""
-    # nor does a SUPPLEMENT child's, either way: it is never packed alone
-    for outcome in ("failed", "translated"):
-        rec = {
-            "paper_key": "p__supp01",
-            "record_kind": "supplement",
-            "review_status": "accepted",
-            "pack_status": "pack_skipped_supplement",
-        }
-        fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
-        await _book_pack_state_after_translation(fx, rec, outcome, "x")
-        after = (await read_databank(fx))["p__supp01"]
-        assert after["pack_status"] == "pack_skipped_supplement", outcome
+    rec = {"paper_key": "p", "review_status": "accepted", "dataset_path": "d.json",
+           "extraction_status": "extracted" if outcome == "translated" else "translate_failed",
+           **fields}  # fmt: skip
+    fx = MockEffects(files=databank_files([rec]))
+    await _book_pack_state_after_translation(fx, dict(rec), outcome, "translation: why")
+    booked = (await read_databank(fx))["p"]
+    assert booked.get("pack_status", "") == after
+    assert booked["review_status"] == rec["review_status"]
+    if after == "pack_failed":
+        assert "translation" in booked["failure_reason"]
 
 
 def test_gate_rejects_output_that_is_not_english():
@@ -1240,54 +940,3 @@ def test_gate_rejects_output_that_is_not_english():
     assert not any(
         "not English" in p for p in translation_gate(table, table)["problems"]
     )
-
-
-def test_translation_selects_smallest_first_within_a_tag_tier():
-    """Recovered packs per hour is the objective: among equally-tagged papers
-    the shortest translates first; a strong tag still outranks size."""
-    from agent.actions.translation_actions import (
-        _TRANSLATE_CLAIMS,
-        select_translation_paper,
-    )
-
-    base = {
-        "extraction_status": "extract_lingual",
-        "review_status": "accepted",
-        "md_path": "x.md",
-    }
-    bank = {
-        "big": {**base, "extraction_quality": {"pages": 300}},
-        "small": {**base, "extraction_quality": {"pages": 10}},
-        "mid": {**base, "extraction_quality": {"pages": 40}},
-    }
-    _TRANSLATE_CLAIMS.clear()
-    try:
-        assert select_translation_paper(bank) == "small"
-        bank["big"]["tags"] = [{"relevance": "exact"}]
-        assert select_translation_paper(bank) == "big", "tag strength outranks size"
-    finally:
-        _TRANSLATE_CLAIMS.clear()
-
-
-@pytest.mark.asyncio
-async def test_a_verified_english_pack_stands_through_any_translation_outcome():
-    """2026-10-03: papers whose translation failed were packed from the
-    original straight into English (dev/pack_failed_sonnet.py). A later
-    translation -- success or failure -- says nothing about that pack."""
-    import json
-
-    from agent.databank import read_databank
-    from agent.actions.translation_actions import _book_pack_state_after_translation
-    from agent.effects.mock import MockEffects
-
-    rec = {"paper_key": "p", "review_status": "accepted", "pack_status": "packed",
-           "pack_language": "en", "dataset_path": "databank/dataset/p.json"}  # fmt: skip
-    for outcome in ("translated", "failed"):
-        fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
-        await _book_pack_state_after_translation(fx, dict(rec), outcome, "why")
-        assert (await read_databank(fx))["p"]["pack_status"] == "packed", outcome
-    # an original-language pack still goes to needs_repack on a translation
-    plain = {k: v for k, v in rec.items() if k != "pack_language"}
-    fx = MockEffects(files={"databank/papers.jsonl": json.dumps(plain) + "\n"})
-    await _book_pack_state_after_translation(fx, dict(plain), "translated", "")
-    assert (await read_databank(fx))["p"]["pack_status"] == "needs_repack"

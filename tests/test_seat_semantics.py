@@ -22,8 +22,12 @@ from agent.actions import curation_actions as ca
 from agent.actions.curation_actions import release_curate_keys, select_curate_paper
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
-from tests.test_curate_drain import _bank_files, _clear_state, _rec
 from agent.actions import curate_doc as cd
+from tests.conftest import (
+    clear_curate_state,
+    curate_bank_files,
+    curate_paper,
+)
 
 LOCAL, BIG, SMALL = 131_072, 262_144, 32_768
 VIEW = {
@@ -35,7 +39,9 @@ VIEW = {
 
 def _fx(keys, view=None, domains=None):
     fx = MockEffects(
-        files=_bank_files([_rec(k) for k in keys], {k: "x" * 100 for k in keys})
+        files=curate_bank_files(
+            [curate_paper(k) for k in keys], {k: "x" * 100 for k in keys}
+        )
     )
     fx._llmvp_domains = domains or {
         "curate_remote": {"endpoint": "http://mac", "seat_tokens": SMALL}
@@ -47,12 +53,12 @@ def _fx(keys, view=None, domains=None):
 
 @pytest.fixture(autouse=True)
 def _clean():
-    _clear_state()
+    clear_curate_state()
     cd.SCRIPT_DENSE.clear()
     cd._ENGINE_FLOOR.clear()
     ca._SEAT_STARVATION_LOGGED[0] = float("-inf")
     yield
-    _clear_state()
+    clear_curate_state()
 
 
 def _sizes(monkeypatch, table):
@@ -71,7 +77,7 @@ async def test_a_role_swap_never_parks_what_the_big_seat_will_take(monkeypatch):
     assert (await read_databank(legacy))["thesis"][
         "extraction_status"
     ] == "curate_oversize"
-    _clear_state()
+    clear_curate_state()
     fleet = _fx(["thesis"], view=VIEW)
     key, _ = await select_curate_paper(fleet, await read_databank(fleet), 100_000)
     assert (

@@ -595,6 +595,14 @@ def category(rec: dict, labels: dict[str, dict]) -> str:
     return row["label"]
 
 
+def reviewed_papers(papers: dict[str, dict]) -> list[dict]:
+    """The papers the curator accepted or denied: what the accept model of
+    rank_pool is fit on."""
+    return [
+        r for r in papers.values() if r.get("review_status") in ("accepted", "denied")
+    ]
+
+
 def rank_pool(
     papers: dict[str, dict],
     pool: list[dict],
@@ -612,9 +620,7 @@ def rank_pool(
     import numpy as np
 
     cites = cited_counts(papers)
-    reviewed = [
-        r for r in papers.values() if r.get("review_status") in ("accepted", "denied")
-    ]
+    reviewed = reviewed_papers(papers)
     X = [features(r, cites) for r in reviewed]
     y = [r["review_status"] == "accepted" for r in reviewed]
     w = fit_logistic(X, y)
@@ -707,6 +713,12 @@ def cmd_export(args) -> int:
         )
         return 2
     papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
+    if not reviewed_papers(papers):
+        print(
+            f"REFUSED: {DATABANK / 'papers.jsonl'} has no reviewed paper (accepted "
+            "or denied), and the list is ordered by an accept model fit on them"
+        )
+        return 2
     statuses = {
         "unresolved": ("oa_unresolved",),
         "closed": ("closed",),

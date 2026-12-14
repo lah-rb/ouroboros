@@ -184,21 +184,6 @@ async def test_capability_absent_explore_routes_to_build_not_complete():
     assert out.context_updates["dispatch_config"]["flow"] == "diagnose_issue"
 
 
-@pytest.mark.asyncio
-async def test_capability_absent_completes_after_build_and_retest():
-    # Once a build (file_ops) has happened, a successful re-test interact
-    # completes the goal like any functional goal.
-    g = _cgoal(
-        reports=[
-            DirectiveReport(flow="interact", status="success", summary="spec"),
-            DirectiveReport(flow="file_ops", status="success", summary="built it"),
-            DirectiveReport(flow="interact", status="success", summary="works"),
-        ]
-    )
-    await action_functional_sweep_next(_si(_mission([g])))
-    assert g.status == "complete"
-
-
 # ── Fix 3: post-fix re-test directive polarity ───────────────────────────
 
 
@@ -393,6 +378,8 @@ async def test_harvested_shape_goal_is_data_linked():
 
 @pytest.mark.asyncio
 async def test_verified_completion_discharges_capability_absent():
+    # Once a build (file_ops) has happened, a successful re-test interact
+    # completes the goal like any functional goal, and discharges the flag.
     g = _cgoal(
         reports=[
             DirectiveReport(flow="interact", status="success", summary="spec"),

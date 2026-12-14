@@ -346,4 +346,8 @@ def test_without_a_waiting_diagnosis_the_seam_gate_still_runs(tmp_path):
         flow="file_ops", status="failed", summary="checks failed"
     )
     out = _sweep(tmp_path, failed_write)
-    assert "Seam gate" in out.observations, out.observations
+    config = out.context_updates["dispatch_config"]
+    assert (config["flow"], config["target_file_path"]) == ("file_ops", "feature.py")
+    # The gate's own finding, not a diagnosis's change.
+    assert "qty_of() called with 2 positional args" in config["error_output"]
+    assert "change_spec" not in config

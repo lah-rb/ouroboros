@@ -74,43 +74,39 @@ async def test_bytes_received_total_advances_monotonically(tmp_path):
 async def test_leftover_prefix_rides_along_next_turn(tmp_path):
     """Option B: bytes that arrive between turns are NOT discarded.
 
-    Force a between-turns arrival by sending a command that produces
-    output and then sleeping (without sending) — the reader protocol
-    accumulates bytes into the buffer. The next send_input must NOT
-    erase them; they should appear in the drained output of the next
-    turn alongside that turn's response.
-    """
+    Turn 1 prints, goes quiet for a second (its settle window ends turn 1
+    there), then prints a late line into the buffer between turns. Turn 2's
+    drained output must carry that late line beside its own. The late line is
+    computed by the shell (`late-$((40+2))` prints late-42), so the echo of
+    the typed command cannot stand in for it. (The test used to check only
+    turn 2's own output: a buffer clear at the start of send_input passed
+    it, the 2026-12-13 audit.)"""
     mgr = PTYSessionManager()
     sid = await mgr.create_session(working_directory=str(tmp_path))
 
     try:
-        # Turn 1: kick off output and immediately ask for short settle —
-        # we want to leave room for "late" bytes that don't make this
-        # turn's settle window.
-        await mgr.send_input(sid, "echo first-burst\n", settle_ms=200, timeout_ms=2000)
+        first = await mgr.send_input(
+            sid,
+            "echo first-burst; sleep 1; echo late-$((40+2))\n",
+            settle_ms=150,
+            timeout_ms=5000,
+        )
+        assert "late-42" not in first.output, "turn 1 waited for the late line"
 
-        # Wait long enough for any straggler bytes (a second prompt,
-        # bash status messages, whatever) to land in the buffer.
-        await asyncio.sleep(0.3)
+        session = mgr._sessions[sid]
+        after_turn_1 = session.bytes_received_total
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 5
+        while session.bytes_received_total == after_turn_1:
+            assert loop.time() < deadline, "the late line never arrived"
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.2)  # the rest of it, and the prompt after
 
-        # Turn 2: ask for an obviously different output. The Option B
-        # contract says any leftover prefix from turn 1 is preserved
-        # and appears in this turn's output.
         result = await mgr.send_input(
             sid, "echo second-burst\n", settle_ms=200, timeout_ms=2000
         )
-        # The new bytes from this turn must be present.
-        assert (
-            "second-burst" in result.output
-        ), f"expected 'second-burst' in output, got {result.output!r}"
-        # We don't strictly require leftover from turn 1 to show up
-        # (a fast settle on turn 1 may have captured everything
-        # already — that's fine and expected most of the time).
-        # The hard contract is "we did not actively discard buffer
-        # contents at turn 2's start", which the absence of any
-        # _output_buffer.clear() in send_input now guarantees by
-        # construction. Asserting on observable output keeps this
-        # test deterministic across CI timing variance.
+        assert "late-42" in result.output, result.output
+        assert "second-burst" in result.output, result.output
     finally:
         await mgr.close_session(sid)
 
@@ -124,13 +120,15 @@ async def test_close_session_idempotent_after_child_exit(tmp_path):
         # `exit` makes bash terminate; the protocol's eof_received
         # fires, _reap_session_pid runs, session._exited goes True.
         await mgr.send_input(sid, "exit\n", timeout_ms=3000)
-        # Give the EOF a moment to propagate through the transport.
-        await asyncio.sleep(0.1)
-        session = mgr._sessions.get(sid)
-        # Session may have been removed by close_session in some races;
-        # if it's still here, _exited should be True.
-        if session is not None:
-            assert session._exited is True, "expected child to be reaped"
+        # Only close_session removes a session, so it is still here; the
+        # reader notices the exit on its own schedule. (The check used to sit
+        # under `if session is not None` after a fixed 0.1 s, 2026-12-13.)
+        session = mgr._sessions[sid]
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 5
+        while not session._exited:
+            assert loop.time() < deadline, "the exited shell was never reaped"
+            await asyncio.sleep(0.02)
     finally:
         outcome = await mgr.close_session(sid)
         # Either way, close_session reports success — it handles the

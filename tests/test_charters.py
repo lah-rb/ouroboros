@@ -1,14 +1,16 @@
 """Charter-mode curation (operator, 2026-10-10): agent/actions/charters.py + curation_actions._review_with_charters."""
 
-import json
 from pathlib import Path
 
 import pytest
 
 from agent.actions import charters as ch
 from agent.actions import curation_actions as ca
-from agent.effects.mock import MockEffects
 from agent.effects.protocol import InferenceResult
+from tests.conftest import (
+    SessionScriptEffects,
+    json_fence,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECTRA = (ROOT / "missions" / "charters" / "spectra.yaml").read_text()
@@ -238,39 +240,7 @@ async def test_prompts_render_the_charter_text():
 # ── the session loop ─────────────────────────────────────────────────
 
 
-class _Fx(MockEffects):
-    """MockEffects with turn ids, a scriptable rewind and a prompt log."""
-
-    def __init__(self, responses, rewind_ok=True, files=None):
-        super().__init__(files=files or {"databank/papers.jsonl": ""})
-        self._responses = list(responses)
-        self.prompts, self.rewinds, self.ended = [], [], []
-        self._turn, self._rewind_ok = 0, rewind_ok
-
-    async def start_inference_session(self, config=None, **kw):
-        return "s1"
-
-    async def session_inference(self, session_id, prompt, config_overrides=None):
-        self._turn += 1
-        self.prompts.append(prompt)
-        return InferenceResult(
-            text=self._responses.pop(0), tokens_generated=5, session_turn_id=self._turn
-        )
-
-    async def rewind_inference_session_turn(self, session_id, turn_id):
-        self.rewinds.append(turn_id)
-        return {"ok": self._rewind_ok, "reason": "" if self._rewind_ok else "refused"}
-
-    async def end_inference_session(self, session_id):
-        self.ended.append(session_id)
-        return True
-
-
-def _j(obj) -> str:
-    return "```json\n" + json.dumps(obj) + "\n```"
-
-
-DATA_OK = _j(
+DATA_OK = json_fence(
     {
         "verdict": "usable",
         "document_form": "article",
@@ -285,8 +255,8 @@ DOC = "Calcite bands at 1086 cm-1 measured on marble."
 @pytest.mark.asyncio
 async def test_loop_rewinds_each_charter_and_stops_at_the_first_accept():
     cs = ch.parse_charter_text(_mini())
-    fx = _Fx([DATA_OK, _j({"fit": "none", "reason": "no"}),
-              _j({"fit": "core", "evidence": "Calcite bands at 1086 cm-1", "reason": "fits"})])  # fmt: skip
+    fx = SessionScriptEffects([DATA_OK, json_fence({"fit": "none", "reason": "no"}),
+              json_fence({"fit": "core", "evidence": "Calcite bands at 1086 cm-1", "reason": "fits"})])  # fmt: skip
     r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
     assert r["status"] == "accepted"
     cr = r["charter_review"]
@@ -303,12 +273,17 @@ async def test_loop_rewinds_each_charter_and_stops_at_the_first_accept():
     assert DOC in fx.prompts[0] and "RULES-TEXT" in fx.prompts[0]
     assert DOC not in fx.prompts[1], "a charter turn carries only the charter"
     assert fx.ended == ["s1"]
+    # the data review is a glance (effort 10); a charter turn thinks not at all
+    # (0): its 1,024-token cap is one real thinking would truncate
+    assert [c.get("effort") for c in fx.configs] == [10, 0, 0]
 
 
 @pytest.mark.asyncio
 async def test_discovery_charter_runs_first():
     cs = ch.parse_charter_text(_mini())
-    fx = _Fx([DATA_OK, _j({"fit": "transfer", "evidence": "", "reason": "fits"})])
+    fx = SessionScriptEffects(
+        [DATA_OK, json_fence({"fit": "transfer", "evidence": "", "reason": "fits"})]
+    )
     r = await ca._review_with_charters(
         fx, "p", DOC, {"source_aspects": ["Aspect C"]}, cs
     )
@@ -322,8 +297,9 @@ async def test_discovery_charter_runs_first():
 @pytest.mark.asyncio
 async def test_refused_rewind_runs_the_rest_as_successive_turns():
     cs = ch.parse_charter_text(_mini())
-    fx = _Fx(
-        [DATA_OK] + [_j({"fit": "none", "reason": f"no {i}"}) for i in range(3)],
+    fx = SessionScriptEffects(
+        [DATA_OK]
+        + [json_fence({"fit": "none", "reason": f"no {i}"}) for i in range(3)],
         rewind_ok=False,
     )
     r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
@@ -338,8 +314,8 @@ async def test_refused_rewind_runs_the_rest_as_successive_turns():
 @pytest.mark.asyncio
 async def test_unparseable_charter_gets_one_nudge_then_counts_as_none():
     cs = ch.parse_charter_text(_mini())
-    fx = _Fx([DATA_OK, "no json here", _j({"fit": "none", "reason": "no"}), "junk", "junk",
-              _j({"fit": "none", "reason": "no"})])  # fmt: skip
+    fx = SessionScriptEffects([DATA_OK, "no json here", json_fence({"fit": "none", "reason": "no"}), "junk", "junk",
+              json_fence({"fit": "none", "reason": "no"})])  # fmt: skip
     r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
     tried = r["charter_review"]["tried"]
     assert [t["parsed"] for t in tried] == [True, False, True]
@@ -352,7 +328,7 @@ async def test_unparseable_charter_gets_one_nudge_then_counts_as_none():
 @pytest.mark.asyncio
 async def test_all_unparseable_is_review_failed():
     cs = ch.parse_charter_text(_mini())
-    fx = _Fx([DATA_OK] + ["junk"] * 6)
+    fx = SessionScriptEffects([DATA_OK] + ["junk"] * 6)
     assert (await ca._review_with_charters(fx, "p", DOC, {}, cs))[
         "status"
     ] == "review_failed"
@@ -361,9 +337,9 @@ async def test_all_unparseable_is_review_failed():
 @pytest.mark.asyncio
 async def test_non_paper_form_is_denied_before_any_charter():
     cs = ch.parse_charter_text(_mini())
-    fx = _Fx(
+    fx = SessionScriptEffects(
         [
-            _j(
+            json_fence(
                 {
                     "verdict": "usable",
                     "document_form": "newsletter",
@@ -383,7 +359,7 @@ async def test_non_paper_form_is_denied_before_any_charter():
 # ── the two-review rule (operator, 2026-10-15) ───────────────────────
 
 
-class _Sessions(_Fx):
+class _Sessions(SessionScriptEffects):
     """Each session gets its own id; every prompt is logged with its session."""
 
     def __init__(self, responses, **kw):
@@ -399,7 +375,7 @@ class _Sessions(_Fx):
         return await super().session_inference(session_id, prompt, config_overrides)
 
 
-DATA_DAMAGED = _j({"verdict": "unusable", "deny_category": "extraction_damage", "document_form": "article",
+DATA_DAMAGED = json_fence({"verdict": "unusable", "deny_category": "extraction_damage", "document_form": "article",
                    "values": "in_text", "summary": "elided entries", "issues": ["truncated"]})  # fmt: skip
 
 
@@ -418,8 +394,8 @@ async def test_extraction_damage_needs_a_second_review_that_agrees():
 @pytest.mark.asyncio
 async def test_a_second_review_that_reads_it_usable_carries_the_paper_on():
     cs = ch.parse_charter_text(_mini())
-    fx = _Sessions([DATA_DAMAGED, DATA_OK, _j({"fit": "none", "reason": "no"}),
-                    _j({"fit": "core", "evidence": "Calcite bands at 1086 cm-1", "reason": "fits"})])  # fmt: skip
+    fx = _Sessions([DATA_DAMAGED, DATA_OK, json_fence({"fit": "none", "reason": "no"}),
+                    json_fence({"fit": "core", "evidence": "Calcite bands at 1086 cm-1", "reason": "fits"})])  # fmt: skip
     r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
     assert r["status"] == "accepted"
     assert r["charter_review"]["two_review"]["agreed"] is False
@@ -440,7 +416,7 @@ async def test_an_unparseable_second_review_denies_nothing():
 @pytest.mark.asyncio
 async def test_other_integrity_denials_take_one_review():
     cs = ch.parse_charter_text(_mini())
-    fx = _Sessions([_j({"verdict": "unusable", "deny_category": "implausible", "document_form": "article",
+    fx = _Sessions([json_fence({"verdict": "unusable", "deny_category": "implausible", "document_form": "article",
                         "values": "in_text", "summary": "contradictions", "issues": []})])  # fmt: skip
     r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
     assert (
@@ -453,7 +429,7 @@ async def test_other_integrity_denials_take_one_review():
 async def test_transport_fault_raises_and_ends_the_session():
     cs = ch.parse_charter_text(_mini())
 
-    class _Faulty(_Fx):
+    class _Faulty(SessionScriptEffects):
         async def session_inference(self, session_id, prompt, config_overrides=None):
             return InferenceResult(
                 text="", tokens_generated=0, error="All inference instances are busy"
@@ -471,7 +447,9 @@ async def test_transport_fault_raises_and_ends_the_session():
 @pytest.mark.asyncio
 async def test_drain_uses_charters_when_the_file_is_active():
     files = {"databank/papers.jsonl": "", ch.CHARTERS_PATH: _mini()}
-    fx = _Fx([DATA_OK] + [_j({"fit": "none", "reason": "no"})] * 3, files=files)
+    fx = SessionScriptEffects(
+        [DATA_OK] + [json_fence({"fit": "none", "reason": "no"})] * 3, files=files
+    )
     state = await ca._curate_stateless(fx, "p", DOC, rec={})
     assert state["review"]["status"] == "denied" and "pack" not in state
     assert state["review"]["charter_review"]["decided_by"] == "charters"
@@ -479,7 +457,7 @@ async def test_drain_uses_charters_when_the_file_is_active():
 
 @pytest.mark.asyncio
 async def test_invalid_charter_file_declines_the_round():
-    fx = _Fx(
+    fx = SessionScriptEffects(
         [], files={"databank/papers.jsonl": "", ch.CHARTERS_PATH: "schema: nope\n"}
     )
     with pytest.raises(ca._CurateTransportFault, match="charters invalid"):

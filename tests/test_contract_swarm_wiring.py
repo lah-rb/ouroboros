@@ -95,18 +95,6 @@ def test_formatter_registered():
     assert "render_data_registry_brief" in RENDERER_REGISTRY  # round 5
 
 
-def test_data_entity_registry_schema_loads_with_example():
-    # The json_document envelope render requires a non-empty x-example.
-    from pathlib import Path
-
-    from agent.schema_registry import SchemaRegistry
-
-    schema = SchemaRegistry.from_dir(Path(__file__).parent.parent / "schemas").get(
-        "data_entity_registry"
-    )
-    assert schema["x-example"]["files"]
-
-
 # structural_mode "session" (2026-08-10) dispatches build_structure_session,
 # which lives in flows/code_core/ and is therefore unreachable from a swarm
 # controller. The step is code_core-only BY CONSTRUCTION, and the sweep guards

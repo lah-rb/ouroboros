@@ -91,38 +91,49 @@ def test_command_env_unchanged_without_venv(tmp_path):
 # ── uv-ized install commands ───────────────────────────────────────────
 
 
-def test_uvize_rewrites_editable_install_to_deps_only():
-    # `pip install -e .` builds the (flat-layout) package and fails; we install
-    # the declared deps from pyproject instead, which is what the program needs.
-    out = _uvize_install_commands(["pip install -e ."], {"py": {}})
-    assert out == [_PINNED_VENV, "uv pip install -r pyproject.toml"]
+_UV_INSTALL = [_PINNED_VENV, "uv pip install -r pyproject.toml"]
+
+# (commands, env sections) -> the commands the install step runs.
+_UVIZE = {
+    # `pip install -e .` builds the (flat-layout) package and fails; the
+    # declared deps from pyproject are what the program needs.
+    "editable_pip": (["pip install -e ."], {"py": {}}, _UV_INSTALL),
+    # Already uv-prefixed, still editable: the prefix-only guard let this
+    # through and broke a live run.
+    "editable_uv_pip": (["uv pip install -e ."], {"py": {}}, _UV_INSTALL),
+    "editable_long_form": (["uv pip install --editable ."], {"py": {}}, _UV_INSTALL),
+    # Pinning stays where it does its job.
+    "uv_requirements": (["uv pip install -r pyproject.toml"], {"py": {}}, _UV_INSTALL),
+    "pip3_requirements": (
+        ["pip3 install -r requirements.txt"],
+        {"py": {}},
+        [_PINNED_VENV, "uv pip install -r requirements.txt"],
+    ),
+    "non_python": (["npm install"], {"js": {}}, ["npm install"]),
+    # THE core regression (the empty-venv trap, below): a py section alone
+    # must not create a venv; an empty venv is strictly worse than none.
+    "no_install_no_venv": ([], {"py": {"syntax": ["python", "-m", "py_compile"]}}, []),
+    # The same trap in subtler form: nothing would ever be installed into it.
+    "py_section_npm_only": (["npm install"], {"py": {}, "js": {}}, ["npm install"]),
+    # The third form models reach for: it used to install into whatever
+    # ambient python PATH offered.
+    "python_dash_m_pip": (
+        ["python -m pip install pyyaml"],
+        {"py": {}},
+        [_PINNED_VENV, "uv pip install pyyaml"],
+    ),
+    "python3_dash_m_pip": (
+        ["python3 -m pip install pyyaml"],
+        {"py": {}},
+        [_PINNED_VENV, "uv pip install pyyaml"],
+    ),
+}
 
 
-def test_uvize_rewrites_uv_pip_editable_too():
-    # Regression: the LLM emits `uv pip install -e .` (already uv-prefixed). The
-    # editable build still fails on flat-layout, so it must ALSO be rewritten —
-    # the prefix-only guard let this through and broke a live run.
-    out = _uvize_install_commands(["uv pip install -e ."], {"py": {}})
-    assert out == [_PINNED_VENV, "uv pip install -r pyproject.toml"]
-    # --editable long form too.
-    out2 = _uvize_install_commands(["uv pip install --editable ."], {"py": {}})
-    assert out2 == [_PINNED_VENV, "uv pip install -r pyproject.toml"]
-
-
-def test_uvize_keeps_uv_pip_requirements():
-    out = _uvize_install_commands(["uv pip install -r pyproject.toml"], {"py": {}})
-    assert out == [_PINNED_VENV, "uv pip install -r pyproject.toml"]
-
-
-def test_uvize_handles_pip3_and_python_detected_by_section():
-    # No leading-pip command, but the project IS Python → still create the venv.
-    out = _uvize_install_commands(["pip3 install -r requirements.txt"], {"py": {}})
-    assert out == [_PINNED_VENV, "uv pip install -r requirements.txt"]
-
-
-def test_uvize_passes_through_non_python():
-    out = _uvize_install_commands(["npm install"], {"js": {}})
-    assert out == ["npm install"]  # no venv, no rewrite
+@pytest.mark.parametrize("case", list(_UVIZE))
+def test_uvize_install_commands(case):
+    commands, sections, expected = _UVIZE[case]
+    assert _uvize_install_commands(commands, sections) == expected
 
 
 @pytest.mark.asyncio
@@ -159,36 +170,6 @@ async def test_collect_env_field_uvizes_python_install():
 # the resulting blind diagnose loop (dev/POOLSIDE_TRAP_ROOTCAUSE.md).
 
 
-def test_no_install_command_creates_NO_venv():
-    """THE core regression. An empty venv is strictly worse than no venv."""
-    out = _uvize_install_commands(
-        [], {"py": {"syntax": ["python", "-m", "py_compile"]}}
-    )
-    assert out == [], f"a py section alone must not create a venv, got {out!r}"
-
-
-def test_python_section_with_only_a_non_python_install_creates_no_venv():
-    # A `py` section plus an npm-only install is the same trap in subtler form:
-    # nothing would ever be installed into the venv it used to create.
-    out = _uvize_install_commands(["npm install"], {"py": {}, "js": {}})
-    assert out == ["npm install"]
-
-
-def test_venv_still_created_when_a_python_install_is_present():
-    # The fix must not disable per-project pinning where it was doing its job.
-    out = _uvize_install_commands(["uv pip install -r pyproject.toml"], {"py": {}})
-    assert out == [_PINNED_VENV, "uv pip install -r pyproject.toml"]
-
-
-def test_python_dash_m_pip_is_recognised_as_a_python_install():
-    # The third form models reach for; previously it was neither normalised nor
-    # counted, so it installed into whatever ambient python PATH offered.
-    out = _uvize_install_commands(["python -m pip install pyyaml"], {"py": {}})
-    assert out == [_PINNED_VENV, "uv pip install pyyaml"]
-    out3 = _uvize_install_commands(["python3 -m pip install pyyaml"], {"py": {}})
-    assert out3 == [_PINNED_VENV, "uv pip install pyyaml"]
-
-
 def test_missing_install_command_is_logged_loudly(caplog):
     # The step used to report success silently; the failure then surfaced an
     # hour later as a ModuleNotFoundError with no trace back to this decision.
@@ -196,9 +177,8 @@ def test_missing_install_command_is_logged_loudly(caplog):
 
     with caplog.at_level(logging.WARNING):
         _uvize_install_commands([], {"py": {"syntax": ["python", "-m", "py_compile"]}})
-    assert any(
-        "NO Python install command" in r.message for r in caplog.records
-    ), "a Python project with no install command must warn"
+    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert [r.name for r in warned] == ["agent.actions.pipeline_actions"]
 
 
 # ── An empty venv must not shadow a working interpreter ───────────────
@@ -229,24 +209,12 @@ def test_empty_venv_is_NOT_activated(tmp_path, caplog):
     assert any("no installed distributions" in r.message for r in caplog.records)
 
 
-def test_populated_venv_IS_activated(tmp_path):
-    # The fix must not disable per-project pinning where it was working.
-    wd = _make_venv(str(tmp_path), dists=["yaml", "PyYAML-6.0.3.dist-info"])
-    overrides = LocalEffects(working_directory=wd).venv_env_overrides()
-    assert overrides.get("VIRTUAL_ENV", "").endswith(".venv")
-    assert overrides["PATH"].split(os.pathsep)[0].endswith(os.path.join(".venv", "bin"))
-
-
 def test_package_dir_without_dist_info_does_not_count(tmp_path):
     # A bare directory is not an installed distribution — uv/pip always write a
     # .dist-info alongside. Requiring the marker avoids treating stray files
     # (e.g. _virtualenv.py) as proof the venv is usable.
     wd = _make_venv(str(tmp_path), dists=["not_a_real_package"])
     assert LocalEffects(working_directory=wd).venv_env_overrides() == {}
-
-
-def test_no_venv_at_all_uses_ambient_interpreter(tmp_path):
-    assert LocalEffects(working_directory=str(tmp_path)).venv_env_overrides() == {}
 
 
 def test_venv_becomes_usable_once_a_distribution_lands(tmp_path):

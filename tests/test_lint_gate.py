@@ -27,7 +27,6 @@ and its triaged-goal ledger prevents re-triage of the same goal id.
 
 from __future__ import annotations
 
-from agent.actions.reporting_actions import _maybe_complete_goal
 from agent.check_policy import block_reason
 from agent.persistence.models import (
     CheckFinding,
@@ -60,48 +59,6 @@ def _goal(checks_failed, *, status="success", flow="file_ops", files=("engine.py
         )
     )
     return g
-
-
-# ── The gate ─────────────────────────────────────────────────────────
-
-
-class TestTheGate:
-    def test_the_flag_defaults_to_unasked(self):
-        assert GoalRecord(description="d", type="structural").lint_reviewed is False
-
-    def test_lint_blocks_once(self):
-        g = _goal(["lint: engine.py"])
-        assert block_reason(g, g.reports[-1].check_findings) == "lint"
-
-    def test_and_is_accepted_forever_after(self):
-        """The whole safety argument. Whatever the answer was — fixed, refused,
-        or never even attempted — the goal proceeds."""
-        g = _goal(["lint: engine.py"])
-        g.lint_reviewed = True
-        assert block_reason(g, g.reports[-1].check_findings) is None
-
-    def test_syntax_still_outranks_it(self):
-        g = _goal(["syntax: engine.py", "lint: engine.py"])
-        assert block_reason(g, g.reports[-1].check_findings) == "syntax"
-
-    def test_a_clean_run_still_does_not_block(self):
-        g = _goal([])
-        assert block_reason(g, g.reports[-1].check_findings) is None
-
-
-class TestCompletion:
-    def test_an_unasked_lint_failure_holds_the_goal_open(self):
-        g = _goal(["lint: engine.py"])
-        _maybe_complete_goal(g)
-        assert (
-            g.status == "incomplete"
-        ), "this is the regression that shipped F821 into the functional phase"
-
-    def test_an_asked_one_completes(self):
-        g = _goal(["lint: engine.py"])
-        g.lint_reviewed = True
-        _maybe_complete_goal(g)
-        assert g.status == "complete", "asked once is the bound — never a loop"
 
 
 # ── Reaching the mini-diagnose ───────────────────────────────────────

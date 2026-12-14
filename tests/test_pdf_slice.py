@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -104,9 +103,6 @@ def test_an_article_opens_on_its_own_title_page(tmp_path):
                             mode="article"))  # fmt: skip
     # one page ahead, not four into the last article
     assert p["applied"] and p["keep"] == [[99, 124]]
-    assert 'ONE work inside it: "A Raman study"' in ps._ARTICLE_NOTE.format(
-        title="A Raman study"
-    )
 
 
 def test_a_plan_that_keeps_almost_everything_or_doubts_is_not_applied(tmp_path):
@@ -217,8 +213,8 @@ async def test_a_sliced_paper_is_ocrd_only_on_its_ranges(tmp_path):
 
 
 def _screened(tmp_path, replies, recs):
-    root = Path(__file__).resolve().parents[1]
-    charters = (root / "missions" / "charters" / "spectra.yaml").read_text()
+    from tests.conftest import MINIMAL_CHARTERS as charters
+
     db = {}
     for i, extra in enumerate(recs):
         _pdf(tmp_path / f"p{i}.pdf", 200)
@@ -326,3 +322,24 @@ def test_without_a_staging_dir_dataset_pages_stay_in_the_text(tmp_path):
     md = ps.assemble(str(wd), "t", parts, rec, "T", staging_dir=str(tmp_path / "st"))
     assert "moved to the dataset staging" in md.split(SEP)[2]
     assert (tmp_path / "st" / "t" / "pages_0003-0003.md").exists()
+
+
+def test_a_part_that_lost_its_page_separators_books_no_page_map(tmp_path):
+    """The OCR of a part did not keep one chunk per page: its text is kept
+    once, in order, under the part's first page, so the slice can no longer
+    say which PDF page each markdown page is. It must not claim one: table
+    triage would render every table of the part from its FIRST page and let
+    the model "fix" numbers from the wrong image. Without the map the paper is
+    skipped by table triage as a page-map mismatch, the safe side."""
+    wd = tmp_path / "ws"
+    (wd / "databank" / "markdown").mkdir(parents=True)
+    (wd / "databank" / "markdown" / "t.part.md").write_text(
+        "Pages one to three, run together."
+    )
+    rec = {"pdf_slice": {"applied": True, "pages": 3, "keep": [[1, 3]]}}
+    parts = [{"range": [0, 3], "md_path": "markdown/t.part.md"}]
+    md = ps.assemble(str(wd), "t", parts, rec, "T")
+    assert md.count("Pages one to three, run together.") == 1
+    assert ps.md_page_map(rec, md.count(SEP) + 1) is None
+    prov = json.loads((wd / "databank" / "pdf_slices" / "t.json").read_text())
+    assert ps.md_page_map({"pdf_slice": prov}, md.count(SEP) + 1) is None

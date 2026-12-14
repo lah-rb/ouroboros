@@ -43,18 +43,6 @@ def test_the_prompt_and_the_cap_state_the_same_number():
     assert str(cap) in steps["plan_queries"]["description"]
 
 
-def test_the_number_is_defined_once_in_cue():
-    src = (ROOT / "flows" / "shared" / "research.cue").read_text()
-    assert re.search(r"^_research_max_queries: \d+$", src, re.M)
-    assert "max_queries: _research_max_queries" in src
-    assert "\\(_research_max_queries)" in src
-    # and the guidance prose no longer carries its own count
-    guidance = (
-        ROOT / "prompts" / "research" / "plan_queries_guidance.yaml"
-    ).read_text()
-    assert "a couple" not in guidance
-
-
 @pytest.mark.asyncio
 async def test_the_extractor_keeps_the_first_n_in_order():
     cap = _research()["steps"]["extract_queries"]["params"]["max_queries"]

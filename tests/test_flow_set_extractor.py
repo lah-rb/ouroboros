@@ -16,7 +16,6 @@ import pytest
 from agent.actions.mission_actions import action_check_pipeline_phase
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
-from agent.flow_sets import FLOW_SETS, get_flow_set
 from tests.conftest import compiled_flows as _compiled
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
@@ -41,11 +40,6 @@ def _si(mission) -> StepInput:
 
 
 # ── registry + phases ─────────────────────────────────────────────────
-
-
-def test_extractor_registered_with_entry_flow():
-    assert "extractor" in FLOW_SETS
-    assert get_flow_set("extractor").entry_flow == "extract_control"
 
 
 @pytest.mark.asyncio

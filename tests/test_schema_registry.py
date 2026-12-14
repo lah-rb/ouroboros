@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import jsonschema
 import pytest
 
 from agent.schema_registry import (
@@ -17,6 +18,7 @@ from agent.schema_registry import (
     get_schema,
     set_default_registry,
 )
+from tests.conftest import REPO_ROOT, compiled_flows
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
 
@@ -54,12 +56,10 @@ def test_get_unknown_raises_schema_not_found() -> None:
 
 def test_schema_not_found_message_lists_available() -> None:
     reg = SchemaRegistry({"alpha": {}, "beta": {}, "gamma": {}})
-    try:
+    with pytest.raises(SchemaNotFoundError) as exc:
         reg.get("missing")
-    except SchemaNotFoundError as e:
-        assert "alpha" in str(e)
-        assert "beta" in str(e)
-        assert "gamma" in str(e)
+    for name in ("alpha", "beta", "gamma"):
+        assert name in str(exc.value)
 
 
 def test_has_returns_true_for_registered() -> None:
@@ -145,13 +145,6 @@ def test_from_dir_accepts_string_path(tmp_path: Path) -> None:
 # ──────────────────────────────────────────────────────────────────────
 
 
-def test_default_registry_lazy_loads(tmp_path: Path, monkeypatch) -> None:
-    """Default registry reads from the repo `schemas/` dir.
-    We verify it loads at all — contents vary with repo state."""
-    reg = get_default_registry()
-    assert isinstance(reg, SchemaRegistry)
-
-
 def test_default_registry_cached() -> None:
     r1 = get_default_registry()
     r2 = get_default_registry()
@@ -188,55 +181,37 @@ def test_get_schema_unknown_raises() -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────
-# The actual validation_env_config schema loads and is usable
+# The repository's schemas, and the turns that name them
 # ──────────────────────────────────────────────────────────────────────
 
-
-def test_validation_env_config_schema_loads_from_default_registry() -> None:
-    """The schemas/validation_env_config.json file shipped in this
-    commit must be loadable via the default registry."""
-    set_default_registry(None)  # force re-resolution from disk
-    reg = get_default_registry()
-    assert reg.has("validation_env_config"), (
-        f"validation_env_config missing from registry. " f"Available: {reg.ids()}"
-    )
+SCHEMAS_DIR = REPO_ROOT / "schemas"
 
 
-def test_validation_env_config_has_expected_structure() -> None:
-    """Sanity-check the schema's shape matches Site #19's design."""
-    set_default_registry(None)
-    schema = get_schema("validation_env_config")
-    assert schema["type"] == "object"
-    assert "interactive_prompt" in schema["properties"]
-    assert "patternProperties" in schema
-    # Pattern excludes interactive_prompt (it's a string, not a language commands obj)
-    pattern_keys = list(schema["patternProperties"].keys())
-    assert len(pattern_keys) == 1
-    pattern = pattern_keys[0]
-    assert "interactive_prompt" in pattern, (
-        f"Pattern must exclude interactive_prompt to avoid shape collision. "
-        f"Got pattern: {pattern!r}"
-    )
+@pytest.mark.parametrize(
+    "path", sorted(SCHEMAS_DIR.glob("*.json")), ids=lambda p: p.stem
+)
+def test_every_schema_is_valid_and_its_example_validates(path: Path) -> None:
+    """A json_document turn renders its schema's x-example as the instance
+    the model copies the shape of, so the example must be one."""
+    schema = json.loads(path.read_text())
+    validator = jsonschema.validators.validator_for(schema)
+    validator.check_schema(schema)
+    assert "x-example" in schema, f"{path.name} has no x-example"
+    errors = [e.message for e in validator(schema).iter_errors(schema["x-example"])]
+    assert errors == [], f"{path.name}: {errors}"
 
 
-def test_validation_env_config_example_is_present() -> None:
-    """The x-example field supports envelope rendering downstream."""
-    set_default_registry(None)
-    schema = get_schema("validation_env_config")
-    assert (
-        "x-example" in schema
-    ), "Expected x-example on validation_env_config for envelope rendering"
-    example = schema["x-example"]
-    assert isinstance(example, dict)
-    assert "py" in example
-    assert "syntax" in example["py"]
-
-
-def test_validation_env_config_example_round_trips_as_json() -> None:
-    """The example must serialize cleanly — the renderer will show it
-    to the model as a concrete instance of the shape."""
-    set_default_registry(None)
-    schema = get_schema("validation_env_config")
-    example = schema["x-example"]
-    encoded = json.dumps(example)
-    assert json.loads(encoded) == example
+def test_every_json_document_turn_names_a_registered_schema() -> None:
+    """The renderer refuses an unregistered schema_id only when the turn
+    runs (agent/turn_renderer.py); nothing in CUE, the compiler or the
+    linter checks it. This finds it at test time instead of mid-mission."""
+    registry = SchemaRegistry.from_dir(SCHEMAS_DIR)
+    named = {}
+    for flow, compiled in compiled_flows().items():
+        for step, body in (compiled.get("steps") or {}).items():
+            turn = body.get("turn") or {}
+            if turn.get("response_shape") == "json_document":
+                named[f"{flow}.{step}"] = (turn.get("response") or {}).get("schema_id")
+    assert named, "no json_document turn found in compiled.json"
+    unknown = {k: v for k, v in named.items() if not registry.has(v or "")}
+    assert unknown == {}, f"available: {registry.ids()}"

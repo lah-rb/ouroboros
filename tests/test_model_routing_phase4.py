@@ -119,20 +119,22 @@ async def _run_do_consult(step_def, flow, config):
 
 @pytest.mark.asyncio
 async def test_do_consult_routes_stateless_with_model_and_its_effort():
-    """do_consult's cue-authored effort 90 (xhigh on a claude_cli boss) reaches the
-    boss (operator ruling A7, 2026-12-04; 100 = max until the operator "bump it
-    down to xhigh"); before, the runtime dropped every effort
-    under a model override and the boss never saw it."""
+    """do_consult's cue-authored effort (90 today, xhigh on a claude_cli boss)
+    reaches the boss beside its model (operator ruling A7, 2026-12-04); before,
+    the runtime dropped every effort under a model override and the boss never
+    saw it. The values are the step's own config, whatever the operator tunes
+    them to."""
     flow = _escalate_flow()
     step_def = flow.steps["do_consult"]
-    assert (step_def.config or {}).get("effort") == 90  # the authored value
-    effects, out = await _run_do_consult(step_def, flow, dict(step_def.config))
+    authored = dict(step_def.config or {})
+    assert authored.get("model") and isinstance(authored.get("effort"), int)
+    effects, out = await _run_do_consult(step_def, flow, authored)
 
     assert effects.session_calls == []  # never the session path
     assert len(effects.run_calls) == 1
     overrides = effects.run_calls[0]["overrides"]
-    assert overrides.get("model") == "boss-sonnet"
-    assert overrides.get("effort") == 90
+    assert overrides.get("model") == authored["model"]
+    assert overrides.get("effort") == authored["effort"]
     assert "reasoning" not in overrides
     prompt = effects.run_calls[0]["prompt"]
     assert "lint E402" in prompt and "stale workaround" in prompt
@@ -152,7 +154,7 @@ async def test_a_model_override_takes_the_high_steps_rung_too(monkeypatch):
     effects, _ = await _run_do_consult(step_def, flow, config)
     assert effects.session_calls == []
     overrides = effects.run_calls[0]["overrides"]
-    assert overrides.get("model") == "boss-sonnet"
+    assert overrides.get("model") == step_def.config["model"]
     assert overrides.get("effort") == 75
 
 
@@ -166,7 +168,7 @@ async def test_a_model_override_with_no_effort_sends_none(monkeypatch):
     config = {k: v for k, v in dict(step_def.config).items() if k != "effort"}
     effects, _ = await _run_do_consult(step_def, flow, config)
     overrides = effects.run_calls[0]["overrides"]
-    assert overrides.get("model") == "boss-sonnet"
+    assert overrides.get("model") == step_def.config["model"]
     assert "effort" not in overrides and "reasoning" not in overrides
 
 
@@ -186,7 +188,7 @@ async def test_reasoning_off_still_drops_a_boss_routes_effort(monkeypatch):
 def test_compiled_escalate_carries_consult_wiring():
     raw = json.loads((_REPO / "flows" / "compiled.json").read_text())["escalate"]
     steps = raw["steps"]
-    assert steps["do_consult"]["config"]["model"] == "boss-sonnet"
+    assert steps["do_consult"]["config"]["model"], "the consult names a boss model"
     work_transitions = steps["work"]["turn"]["transitions"]["options"]
     assert work_transitions["consult_boss"] == "do_consult"
     assert steps["fold_consult"]["action"] == "escalation_fold_consult"

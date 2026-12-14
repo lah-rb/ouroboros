@@ -39,11 +39,26 @@ def _build_step_input(
     )
 
 
+#: (case, the tags a flow passes, the tags saved). Empty strings (a CUE $ref
+#: with default "" that resolved to nothing) would match substring queries on
+#: note.tags by accident; a real target_file_path ("engine.py") must survive
+#: so _filter_notes_for_file can match on it, beside three other tags; a $ref
+#: may resolve to a number or a bool: falsy values drop, the rest become text
+#: so code that treats tags as str[] does not crash.
+TAG_ROWS = [
+    ("ref_default_empty", ["bail", "wrong_target", "unchanged", ""],
+     ["bail", "wrong_target", "unchanged"]),
+    ("file_path_kept", ["bail", "wrong_target", "unchanged", "engine.py"],
+     ["bail", "wrong_target", "unchanged", "engine.py"]),
+    ("mixed_types", ["real", 0, False, 42, "", None], ["real", "42"]),
+]  # fmt: skip
+
+
 @pytest.mark.asyncio
-async def test_push_note_drops_empty_string_tags():
-    """Empty-string tags (from a $ref with default: '' that resolved to
-    nothing) must not be persisted. They would match substring queries
-    against note.tags accidentally and pollute the note journal."""
+@pytest.mark.parametrize(
+    "tags, saved", [r[1:] for r in TAG_ROWS], ids=[r[0] for r in TAG_ROWS]
+)
+async def test_push_note_saves_the_tags_a_reader_can_match(tags, saved):
     effects = MockEffects()
     step_input = _build_step_input(
         effects,
@@ -51,8 +66,7 @@ async def test_push_note_drops_empty_string_tags():
         params={
             "content_key": "bail_reason",
             "category": "approach_rejected",
-            # Simulates CUE $ref resolving to "" when target_file_path is absent
-            "tags": ["bail", "wrong_target", "unchanged", ""],
+            "tags": tags,
             "source_flow": "file_ops",
         },
     )
@@ -60,63 +74,8 @@ async def test_push_note_drops_empty_string_tags():
     output = await action_push_note(step_input)
 
     assert output.result.get("note_saved") is True
-    # One push_note call, with the empty tag already stripped
-    notes = effects._state.get("notes", [])
-    assert len(notes) == 1
-    saved_tags = notes[0]["tags"]
-    assert "" not in saved_tags
-    assert saved_tags == ["bail", "wrong_target", "unchanged"]
-
-
-@pytest.mark.asyncio
-async def test_push_note_preserves_non_empty_tags_including_file_path():
-    """The common case: a real target_file_path resolves to a path
-    string (e.g. "main.py") — it must flow through as a real tag so
-    _filter_notes_for_file can match on it."""
-    effects = MockEffects()
-    step_input = _build_step_input(
-        effects,
-        context={"bail_reason": "Editor declined to modify"},
-        params={
-            "content_key": "bail_reason",
-            "category": "approach_rejected",
-            "tags": ["bail", "wrong_target", "unchanged", "engine.py"],
-            "source_flow": "file_ops",
-        },
-    )
-
-    output = await action_push_note(step_input)
-
-    assert output.result.get("note_saved") is True
-    notes = effects._state.get("notes", [])
-    assert notes[0]["tags"] == ["bail", "wrong_target", "unchanged", "engine.py"]
-
-
-@pytest.mark.asyncio
-async def test_push_note_coerces_non_string_tags_to_strings():
-    """Tags list may receive non-string values if a $ref resolves
-    to a non-string type (number, bool). The filter coerces to str
-    so downstream code that treats tags as str[] doesn't crash."""
-    effects = MockEffects()
-    step_input = _build_step_input(
-        effects,
-        context={"bail_reason": "reason"},
-        params={
-            "content_key": "bail_reason",
-            "category": "general",
-            # Mix of types — 0 and False are falsy and should drop;
-            # 42 and "real" should survive.
-            "tags": ["real", 0, False, 42, "", None],
-            "source_flow": "test",
-        },
-    )
-
-    output = await action_push_note(step_input)
-
-    assert output.result.get("note_saved") is True
-    saved_tags = effects._state["notes"][0]["tags"]
-    # Falsy values dropped; truthy values coerced to strings
-    assert saved_tags == ["real", "42"]
+    (call,) = effects.calls_to("push_note")
+    assert call.args["tags"] == saved
 
 
 @pytest.mark.asyncio

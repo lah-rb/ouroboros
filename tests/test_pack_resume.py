@@ -14,13 +14,9 @@ import pytest
 
 from agent.actions import curation_actions as ca
 from agent.effects.mock import MockEffects
+from tests.conftest import PACK_DOC
 
-DOC = (
-    "# Paper\n\nIntro text with no numbers.\n\n"
-    "## Methods\n\nRaman spectra were collected at 532 nm on quartz with 10 accumulations.\n\n"
-    "## Results\n\nPeaks at 465 and 1091 cm-1 were observed for the quartz sample.\n\n"
-    "## Discussion\n\nThe 465 band is the A1 mode; the sample count was 3.\n\n"
-)
+DOC = PACK_DOC
 ANSWERS = [
     json.dumps({}),  # w0 intro: nothing
     json.dumps({}),  # w0 retry

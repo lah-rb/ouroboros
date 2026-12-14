@@ -18,7 +18,7 @@ import pytest
 
 from agent.scheduler import fleet as F
 from agent.scheduler.worker_pool import Lane, WorkerPool
-from tests.test_fleet import _domains
+from tests.conftest import fleet_domains
 
 
 class _Fx:
@@ -29,14 +29,14 @@ class _Fx:
 
 
 def test_no_fleet_block_is_refused_with_what_to_add():
-    fx = _Fx(domains=_domains("qwen3-next-80b-a3", "repack"))
+    fx = _Fx(domains=fleet_domains("qwen3-next-80b-a3", "repack"))
     with pytest.raises(F.FleetError, match="no fleet block.*tools/fleet.py"):
         F.lanes_for_mission(fx)
 
 
 def test_a_fleet_supplies_lanes_caps_and_routes(monkeypatch, caplog):
     monkeypatch.delenv("OUROBOROS_DISABLE_LANES", raising=False)
-    fleet = F.derive_fleet({}, _domains("muse-glimmer-30b-mac", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("muse-glimmer-30b-mac", "repack"))
     fleet["lanes"]["figtext"] = {"local": 2, "mac": 1}
     fx = _Fx(fleet=fleet, domains={})
     with caplog.at_level(logging.WARNING, logger="agent.scheduler.fleet"):
@@ -51,7 +51,7 @@ def test_a_fleet_supplies_lanes_caps_and_routes(monkeypatch, caplog):
 
 def test_disable_lanes_is_still_the_emergency_switch(monkeypatch):
     monkeypatch.setenv("OUROBOROS_DISABLE_LANES", "curate5,ocr")
-    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "ocr"))
+    fleet = F.derive_fleet({}, fleet_domains("qwen3-next-80b-a3", "ocr"))
     lanes, _ = F.lanes_for_mission(_Fx(fleet=fleet))
     names = {ln.name for ln in lanes}
     assert "curate5" not in names and "curate4" in names

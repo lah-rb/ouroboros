@@ -152,12 +152,14 @@ class TestRegression:
     async def test_stable_dead_never_flags(self, tmp_path):
         """The arm04 confound: a symbol dead at EVERY check (computed-name
         dispatch fakes this) must never trip the regression — no transition,
-        no block."""
+        no block. Each sweep sees an edited tree, so the gate runs every time
+        (an unchanged tree is skipped after a clean verdict)."""
         _touch(tmp_path, ["engine.py", "main.py"])
         mission = _mission(tmp_path)
-        for _ in range(3):
+        for i in range(3):
+            engine = COMBAT_V2 + f"\n# edit {i}\n"
             out = await action_structural_sweep_next(
-                _si(mission, {"engine.py": COMBAT_V2, "main.py": MAIN_SRC})
+                _si(mission, {"engine.py": engine, "main.py": MAIN_SRC})
             )
             assert out.result.get("sweep_complete") is True
 

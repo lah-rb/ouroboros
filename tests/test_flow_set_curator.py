@@ -13,7 +13,6 @@ from __future__ import annotations
 import pytest
 
 from agent.actions.mission_actions import action_check_pipeline_phase
-from agent.flow_sets import FLOW_SETS, get_flow_set
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 from tests.conftest import compiled_flows as _compiled
@@ -35,11 +34,6 @@ def _si(mission) -> StepInput:
         meta=FlowMeta(flow_name="curate_control", step_id="check_phase"),
         effects=None,
     )
-
-
-def test_curator_registered_with_entry_flow():
-    assert "curator" in FLOW_SETS
-    assert get_flow_set("curator").entry_flow == "curate_control"
 
 
 @pytest.mark.asyncio

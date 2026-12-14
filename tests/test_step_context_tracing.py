@@ -19,15 +19,27 @@ trace events. These tests assert:
    with the bound context when called inside a step.
 3. Outside a step, ``session_inference`` does not emit a trace event
    (callers from tests/tooling don't pollute the trace).
+4. LocalEffects itself emits SessionStart/SessionEnd, CommandRun,
+   McpToolCall and NotePushed inside a step, and nothing outside one.
 """
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
+from agent.effects.local import LocalEffects
 from agent.effects.mock import MockEffects
 from agent.trace import (
+    _NOTE_PREVIEW_CHARS,
+    _OUTPUT_PREVIEW_CHARS,
+    CommandRun,
     InferenceCall,
+    McpToolCall,
+    NotePushed,
+    SessionEnd,
+    SessionStart,
     get_step_context,
     step_context,
 )
@@ -161,6 +173,37 @@ async def test_a_sub_flows_own_goal_wins_over_the_parents():
     assert seen["cycle"] == 40
 
 
+@pytest.mark.asyncio
+async def test_a_steps_observations_reach_its_step_end_bounded():
+    """The quality gate's PASSING conclusion was unrecoverable after the fact:
+    no note (fail-only), no trace field, and a server log truncated per boot.
+    StepEnd carries the step's observations, capped so it stays a review aid
+    (the old test built a StepEnd by hand and never ran the cap)."""
+    from agent.models import StepOutput
+    from agent.runtime import _OBSERVATIONS_PREVIEW_CAP, execute_flow
+    from agent.trace import StepEnd
+
+    long_text = "the gate passed: " + "x" * 5000
+
+    async def talk(step_input) -> StepOutput:
+        return StepOutput(result={}, observations=long_text)
+
+    async def noop(step_input) -> StepOutput:
+        return StepOutput(result={})
+
+    flows = _two_level({})
+    fx = MockEffects()
+    await execute_flow(
+        flow_def=flows["child"],
+        inputs={"mission_id": "m1"},
+        action_registry={"peek": talk, "noop": noop},
+        effects=fx,
+        flow_registry=flows,
+    )
+    (end,) = [e for e in fx.trace_events if isinstance(e, StepEnd) and e.step == "peek"]
+    assert end.observations_preview == long_text[:_OBSERVATIONS_PREVIEW_CAP]
+
+
 # ── Effects-side emission ────────────────────────────────────────────
 
 
@@ -223,217 +266,168 @@ async def test_mock_session_inference_emits_one_event_per_turn():
     assert all(e.purpose == "session_inference" for e in inference_events)
 
 
-# ── Session lifecycle events ─────────────────────────────────────────
+# ── LocalEffects' own emission ───────────────────────────────────────
+#
+# The five events below are emitted by LocalEffects (agent/effects/local.py).
+# Until 2026-12-13 they were tested on MockEffects, which carries its own copy
+# of the emission code: switching all five production sites off left the suite
+# green. These drive LocalEffects in a temporary workspace; the trace sink is
+# its own `emit_trace` (overridden to collect), the inference client a stub (no
+# server), the MCP client a stub (no subprocess).
 
 
-@pytest.mark.asyncio
-async def test_session_start_emits_event_in_step_context():
-    """start_inference_session emits SessionStart with config snapshot."""
-    from agent.trace import SessionStart
+class _StubSessions:
+    """The two session calls LocalEffects makes on its inference client."""
 
-    effects = MockEffects()
-    with step_context(
-        mission_id="m", cycle=1, flow="diagnose_issue", step="start_session"
-    ):
-        session_id = await effects.start_inference_session({"ttl_seconds": 600})
+    async def start_session(self, config, from_snapshot=None):
+        return "sess-1"
 
-    events = [e for e in effects.trace_events if isinstance(e, SessionStart)]
-    assert len(events) == 1
-    assert events[0].session_id == session_id
-    assert events[0].config == {"ttl_seconds": 600}
-    assert events[0].flow == "diagnose_issue"
-    assert events[0].step == "start_session"
+    async def end_session(self, session_id):
+        return True
 
 
-@pytest.mark.asyncio
-async def test_session_end_emits_event_in_step_context():
-    """end_inference_session emits SessionEnd and marks success."""
-    from agent.trace import SessionEnd, SessionStart
+class _StubMcp:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
 
-    effects = MockEffects()
-    with step_context(
-        mission_id="m", cycle=1, flow="diagnose_issue", step="start_session"
-    ):
-        session_id = await effects.start_inference_session()
-    with step_context(
-        mission_id="m", cycle=2, flow="diagnose_issue", step="end_session"
-    ):
-        ok = await effects.end_inference_session(session_id)
+    async def connect(self, server_command, server_name="", env=None):
+        return "conn-7f3a"
 
-    assert ok is True
-    start_events = [e for e in effects.trace_events if isinstance(e, SessionStart)]
-    end_events = [e for e in effects.trace_events if isinstance(e, SessionEnd)]
-    assert len(start_events) == 1
-    assert len(end_events) == 1
-    assert end_events[0].session_id == session_id
-    assert end_events[0].success is True
-    # Different step between start and end — both attribute correctly
-    assert start_events[0].step == "start_session"
-    assert end_events[0].step == "end_session"
+    async def call_tool(self, connection_id, tool_name, arguments=None, timeout=60.0):
+        if self.fail:
+            raise RuntimeError("search quota exhausted")
+        return {"results": ["a", "b"]}
 
 
-@pytest.mark.asyncio
-async def test_session_lifecycle_outside_step_context_no_events():
-    """Outside step context, session lifecycle emits no trace events."""
-    from agent.trace import SessionEnd, SessionStart
+class _TracedLocal(LocalEffects):
+    def __init__(self, workspace, *, mcp_fails: bool = False) -> None:
+        super().__init__(working_directory=str(workspace))
+        self.events: list = []
+        self._mcp_client = _StubMcp(fail=mcp_fails)
 
-    effects = MockEffects()
-    session_id = await effects.start_inference_session()
-    await effects.end_inference_session(session_id)
+    async def emit_trace(self, event) -> None:
+        self.events.append(event)
 
-    assert [e for e in effects.trace_events if isinstance(e, SessionStart)] == []
-    assert [e for e in effects.trace_events if isinstance(e, SessionEnd)] == []
+    def _get_inference(self, domain: str = ""):
+        return _StubSessions()
+
+    def of(self, kind) -> list:
+        return [e for e in self.events if isinstance(e, kind)]
 
 
-# ── Command events ───────────────────────────────────────────────────
+def _mission(workspace):
+    from agent.persistence.models import MissionConfig, MissionState
 
-
-@pytest.mark.asyncio
-async def test_command_run_emits_event_with_output_previews():
-    """run_command emits CommandRun with stdout/stderr previews."""
-    from agent.effects.protocol import CommandResult
-    from agent.trace import CommandRun
-
-    effects = MockEffects(
-        commands={
-            "echo hi": CommandResult(
-                return_code=0,
-                stdout="hi\n",
-                stderr="",
-                command="echo hi",
-            )
-        }
+    return MissionState(
+        objective="o",
+        status="active",
+        config=MissionConfig(working_directory=str(workspace)),
     )
-    with step_context(
-        mission_id="m", cycle=1, flow="interact", step="execute_commands"
-    ):
-        await effects.run_command(["echo", "hi"])
 
-    events = [e for e in effects.trace_events if isinstance(e, CommandRun)]
-    assert len(events) == 1
-    assert events[0].command == "echo hi"
-    assert events[0].return_code == 0
-    assert events[0].timed_out is False
-    assert events[0].stdout_preview == "hi\n"
-    assert events[0].flow == "interact"
-    assert events[0].step == "execute_commands"
+
+def _in_step(step: str = "s", flow: str = "f"):
+    return step_context(mission_id="m", cycle=4, flow=flow, step=step)
 
 
 @pytest.mark.asyncio
-async def test_command_run_truncates_large_stdout():
-    """Long stdout is truncated in the trace event."""
-    from agent.effects.protocol import CommandResult
-    from agent.trace import CommandRun, _OUTPUT_PREVIEW_CHARS
-
-    huge = "x" * (_OUTPUT_PREVIEW_CHARS + 500)
-    effects = MockEffects(
-        commands={
-            "spew": CommandResult(return_code=0, stdout=huge, stderr="", command="spew")
-        }
+async def test_a_session_start_and_end_are_traced_with_their_own_steps(tmp_path):
+    fx = _TracedLocal(tmp_path)
+    with _in_step("start_session", "diagnose_issue"):
+        sid = await fx.start_inference_session({"ttl_seconds": 600})
+    with _in_step("end_session", "diagnose_issue"):
+        assert await fx.end_inference_session(sid) is True
+    (start,) = fx.of(SessionStart)
+    (end,) = fx.of(SessionEnd)
+    assert (start.session_id, start.config, start.step) == (
+        "sess-1",
+        {"ttl_seconds": 600},
+        "start_session",
     )
-    with step_context(mission_id="m", cycle=1, flow="interact", step="s"):
-        await effects.run_command(["spew"])
-
-    events = [e for e in effects.trace_events if isinstance(e, CommandRun)]
-    assert len(events) == 1
-    # Preview is shorter than input, contains the truncation marker.
-    assert len(events[0].stdout_preview) < len(huge)
-    assert "truncated" in events[0].stdout_preview
+    assert (end.session_id, end.success, end.step) == ("sess-1", True, "end_session")
+    assert end.span_ms >= 0 and start.flow == end.flow == "diagnose_issue"
 
 
 @pytest.mark.asyncio
-async def test_command_run_outside_step_context_no_event():
-    from agent.trace import CommandRun
-
-    effects = MockEffects()
-    await effects.run_command(["ls"])
-
-    assert [e for e in effects.trace_events if isinstance(e, CommandRun)] == []
-
-
-# ── MCP tool call events ─────────────────────────────────────────────
+async def test_a_command_is_traced_with_its_outcome(tmp_path):
+    fx = _TracedLocal(tmp_path)
+    with _in_step("execute_commands", "interact"):
+        await fx.run_command(["echo", "hi"])
+        await fx.run_command(["no-such-binary-xyz"])
+    ran, missing = fx.of(CommandRun)
+    assert (ran.command, ran.return_code, ran.timed_out) == ("echo hi", 0, False)
+    assert ran.stdout_preview == "hi\n" and ran.wall_ms > 0
+    assert (ran.flow, ran.step, ran.cycle) == ("interact", "execute_commands", 4)
+    assert missing.command == "no-such-binary-xyz" and missing.return_code == -1
+    assert missing.stderr_preview
 
 
 @pytest.mark.asyncio
-async def test_mcp_call_tool_emits_event_with_server_name_resolved():
-    """McpToolCall uses server_name from mcp_connections, not raw conn_id."""
-    from agent.trace import McpToolCall
-
-    effects = MockEffects()
-    with step_context(mission_id="m", cycle=1, flow="research", step="search"):
-        conn_id = await effects.mcp_connect("exa")
-        await effects.mcp_call_tool(
-            conn_id, "web_search_exa", {"query": "test", "numResults": 5}
+async def test_a_commands_long_output_is_cut_in_the_trace(tmp_path):
+    fx = _TracedLocal(tmp_path)
+    size = _OUTPUT_PREVIEW_CHARS + 500
+    with _in_step():
+        result = await fx.run_command(
+            [sys.executable, "-c", f"print('x' * {size}, end='')"]
         )
-
-    events = [e for e in effects.trace_events if isinstance(e, McpToolCall)]
-    assert len(events) == 1
-    assert events[0].server == "exa"  # resolved, not conn_id
-    assert events[0].tool == "web_search_exa"
-    assert set(events[0].arg_keys) == {"query", "numResults"}
-    assert events[0].error == ""
+    assert len(result.stdout) == size  # the caller gets it whole
+    (event,) = fx.of(CommandRun)
+    assert len(event.stdout_preview) < size and "truncated" in event.stdout_preview
 
 
 @pytest.mark.asyncio
-async def test_mcp_call_tool_outside_step_context_no_event():
-    from agent.trace import McpToolCall
-
-    effects = MockEffects()
-    conn_id = await effects.mcp_connect("exa")
-    await effects.mcp_call_tool(conn_id, "web_search_exa", {"query": "test"})
-
-    assert [e for e in effects.trace_events if isinstance(e, McpToolCall)] == []
-
-
-# ── Note events ──────────────────────────────────────────────────────
+@pytest.mark.parametrize("fails", [False, True], ids=["answered", "raised"])
+async def test_an_mcp_call_is_traced_under_its_server_name(tmp_path, fails):
+    fx = _TracedLocal(tmp_path, mcp_fails=fails)
+    with _in_step("search", "research"):
+        conn = await fx.mcp_connect("exa", server_command=["exa-server"])
+        try:
+            await fx.mcp_call_tool(conn, "web_search_exa", {"query": "q", "n": 5})
+        except RuntimeError:
+            assert fails
+    (event,) = fx.of(McpToolCall)
+    assert (event.server, event.tool) == ("exa", "web_search_exa")  # not conn-7f3a
+    assert set(event.arg_keys) == {"query", "n"} and event.step == "search"
+    if fails:
+        assert (event.error, event.result_preview) == ("search quota exhausted", "")
+    else:
+        assert event.error == "" and "results" in event.result_preview
 
 
 @pytest.mark.asyncio
-async def test_push_note_emits_event_in_step_context():
-    """push_note emits NotePushed with category, tags, and content preview."""
-    from agent.trace import NotePushed
-
-    effects = MockEffects()
-    with step_context(
-        mission_id="m", cycle=1, flow="diagnose_issue", step="compile_diagnosis"
-    ):
-        await effects.push_note(
-            "investigation found root cause in loader.py",
+async def test_a_note_is_traced_with_whether_it_was_saved(tmp_path):
+    fx = _TracedLocal(tmp_path)
+    long_note = "root cause in loader.py " + "y" * _NOTE_PREVIEW_CHARS
+    with _in_step("compile_diagnosis", "diagnose_issue"):
+        # No mission saved yet: nothing to append to.
+        assert await fx.push_note("lost", category="general") is False
+        await fx.save_mission(_mission(tmp_path))
+        assert await fx.push_note(
+            long_note,
             category="failure_analysis",
-            tags=["loader", "staticmethod"],
+            tags=["loader"],
             source_flow="diagnose_issue",
         )
-
-    events = [e for e in effects.trace_events if isinstance(e, NotePushed)]
-    assert len(events) == 1
-    assert events[0].category == "failure_analysis"
-    assert events[0].tags == ["loader", "staticmethod"]
-    assert events[0].source_flow == "diagnose_issue"
-    assert "loader.py" in events[0].content_preview
-    assert events[0].success is True
-
-
-@pytest.mark.asyncio
-async def test_push_note_truncates_long_content():
-    """Very long note content gets truncated to _NOTE_PREVIEW_CHARS."""
-    from agent.trace import NotePushed, _NOTE_PREVIEW_CHARS
-
-    big = "y" * (_NOTE_PREVIEW_CHARS + 200)
-    effects = MockEffects()
-    with step_context(mission_id="m", cycle=1, flow="f", step="s"):
-        await effects.push_note(big, category="general")
-
-    events = [e for e in effects.trace_events if isinstance(e, NotePushed)]
-    assert len(events) == 1
-    assert len(events[0].content_preview) < len(big)
-    assert "truncated" in events[0].content_preview
+    unsaved, saved = fx.of(NotePushed)
+    assert unsaved.success is False
+    assert saved.success is True
+    assert (saved.category, saved.tags, saved.source_flow) == (
+        "failure_analysis",
+        ["loader"],
+        "diagnose_issue",
+    )
+    assert saved.content_preview.startswith("root cause in loader.py")
+    assert "truncated" in saved.content_preview
 
 
 @pytest.mark.asyncio
-async def test_push_note_outside_step_context_no_event():
-    from agent.trace import NotePushed
-
-    effects = MockEffects()
-    await effects.push_note("a note", category="general")
-
-    assert [e for e in effects.trace_events if isinstance(e, NotePushed)] == []
+async def test_nothing_is_traced_outside_a_step(tmp_path):
+    """Calls from tests and tooling, outside any flow step, leave no events."""
+    fx = _TracedLocal(tmp_path)
+    await fx.save_mission(_mission(tmp_path))
+    sid = await fx.start_inference_session()
+    await fx.end_inference_session(sid)
+    await fx.run_command(["echo", "hi"])
+    conn = await fx.mcp_connect("exa", server_command=["exa-server"])
+    await fx.mcp_call_tool(conn, "web_search_exa", {"query": "q"})
+    assert await fx.push_note("a note") is True
+    assert fx.events == []

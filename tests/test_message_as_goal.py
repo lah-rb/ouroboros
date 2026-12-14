@@ -16,10 +16,18 @@ from __future__ import annotations
 
 import asyncio
 
-from agent.actions.mission_actions import action_handle_events
+import pytest
+
+from agent.actions.mission_actions import (
+    action_handle_events,
+    action_load_mission_state,
+)
+from agent.effects.local import LocalEffects
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import Event, MissionConfig, MissionState
+from tests.conftest import RecordingEffects, WriteCrash
 
 
 def _mission() -> MissionState:
@@ -168,3 +176,72 @@ class TestDirectiveGoalsSweepFirst:
         ]
         out = self._sweep(m)
         assert out.context_updates["dispatch_config"]["goal_id"] == m.goals[0].id
+
+
+# ── the queue is cleared only after the mission it changed is saved ────
+#
+# handle_events applies the queued events to the mission, saves it, and only
+# then removes them from the queue. A stop between the two writes must leave
+# the events to be applied again next cycle (a goal is deduplicated, a pause
+# is a status), never a queue already emptied of an operator's pause or goal
+# that the saved mission never received. Found by the 2026-12-13 audit: the
+# queue was cleared first, so that stop lost them for good.
+
+
+class _QueueRecording(RecordingEffects):
+    RECORDED = ("save_mission", "ack_events")
+
+
+def _queued(tmp_path) -> PersistenceManager:
+    pm = PersistenceManager(str(tmp_path))
+    pm.init_agent_dir()
+    pm.save_mission(
+        MissionState(
+            objective="t",
+            status="active",
+            config=MissionConfig(working_directory=str(tmp_path)),
+        )
+    )
+    pm.push_event(Event(type="pause", payload={}))
+    pm.push_event(
+        Event(type="user_message", payload={"message": DIRECTIVE, "as_goal": True})
+    )
+    return pm
+
+
+async def _cycle(fx):
+    loaded = await action_load_mission_state(StepInput(effects=fx))
+    return await action_handle_events(
+        StepInput(
+            effects=fx,
+            context=dict(loaded.context_updates),
+            meta=FlowMeta(flow_name="mission_control", step_id="handle_events"),
+        )
+    )
+
+
+def test_the_mission_is_saved_before_its_events_leave_the_queue(tmp_path):
+    _queued(tmp_path)
+    fx = _QueueRecording(LocalEffects(str(tmp_path), history_mode="off"))
+    asyncio.run(_cycle(fx))
+    assert fx.writes == [("save_mission", ""), ("ack_events", "")]
+
+
+def test_a_stop_between_the_save_and_the_ack_applies_the_events_once_next_cycle(
+    tmp_path,
+):
+    _queued(tmp_path)
+    fx = _QueueRecording(LocalEffects(str(tmp_path), history_mode="off"), crash_at=2)
+    with pytest.raises(WriteCrash):
+        asyncio.run(_cycle(fx))
+
+    after = PersistenceManager(str(tmp_path))  # the next process
+    m = after.load_mission()
+    assert m.status == "paused" and [g.description for g in m.goals] == [DIRECTIVE]
+    assert [e.type for e in after.read_events()] == ["pause", "user_message"]
+
+    asyncio.run(_cycle(LocalEffects(str(tmp_path), history_mode="off")))
+    after = PersistenceManager(str(tmp_path))
+    m = after.load_mission()
+    assert m.status == "paused" and [g.description for g in m.goals] == [DIRECTIVE]
+    assert after.read_events() == []

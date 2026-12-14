@@ -26,13 +26,7 @@ import pytest
 
 import agent.actions.curation_actions as ca
 from agent.effects.mock import MockEffects
-
-
-def _fig_cmd(fx) -> list[str]:
-    """The argv fig_review was dispatched with."""
-    runs = [c for c in fx._calls if c.method == "run_command"]
-    assert runs, "fig_review was never dispatched"
-    return list(runs[-1].args["command"])
+from tests.conftest import fig_review_argv, fig_review_bank
 
 
 def _si(inputs, effects):
@@ -41,26 +35,10 @@ def _si(inputs, effects):
     return StepInput(inputs=inputs, context={}, effects=effects)
 
 
-def _bank(*keys) -> dict:
-    return {
-        "databank/papers.jsonl": "\n".join(
-            json.dumps(
-                {
-                    "paper_key": k,
-                    "access_status": "oa_pdf",
-                    "extraction_status": "extracted",
-                    "figure_count": 1,
-                }
-            )
-            for k in keys
-        )
-    }
-
-
-async def _dispatch(monkeypatch, backend: str | None, mlx_model: str = ""):
+async def _dispatch(monkeypatch, backend: str | None, mlx_model: str = "", **inputs):
     from agent.effects.protocol import CommandResult
 
-    fx = MockEffects(files=_bank("a"))
+    fx = MockEffects(files=fig_review_bank("a"))
     reader = {"mlx_model": mlx_model} if mlx_model else {}
     if backend is not None:
         reader["backend"] = backend
@@ -81,11 +59,12 @@ async def _dispatch(monkeypatch, backend: str | None, mlx_model: str = ""):
                 "mission_id": "m",
                 "goal_id": "g",
                 "flow_directive": "figs",
+                **inputs,
             },
             fx,
         )
     )
-    return _fig_cmd(fx)
+    return fig_review_argv(fx)
 
 
 # ── which backend gets dispatched ─────────────────────────────────────
@@ -125,6 +104,17 @@ async def test_the_backend_is_read_per_call_not_at_import(monkeypatch):
     assert cmd[cmd.index("--vl-backend") + 1] == "mlx"
     cmd = await _dispatch(monkeypatch, "llmvp")
     assert cmd[cmd.index("--vl-backend") + 1] == "llmvp"
+
+
+@pytest.mark.asyncio
+async def test_the_rounds_figure_budget_reaches_the_tool(monkeypatch):
+    """The drain sizes a round by figures (a big paper is taken alone); the
+    tool caps its reading at the budget it is handed. Without the flag a
+    figure-heavy paper is read whole in one dispatch, past the round's
+    timeout, and every paper without a report is booked figtext_failed."""
+    cmd = await _dispatch(monkeypatch, None, max_figures=12)
+    assert cmd[cmd.index("--max-figures") + 1] == "12"
+    assert "--max-figures" not in await _dispatch(monkeypatch, None)
 
 
 # ── provenance: the record must name the model that actually read ─────
@@ -199,7 +189,6 @@ def test_figure_heavy_papers_do_not_stack_past_the_budget():
     and every paper in it would book figtext_failed."""
     batch = ca._fig_batch(_pending(a=54, b=53, c=40))
     assert batch == ["a"], "a 54-figure paper must not be batched with more"
-    assert sum(54 for _ in batch) <= ca.FIG_BATCH_FIGURES + 54
 
 
 def test_small_papers_still_batch_up_to_the_paper_cap():

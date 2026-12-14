@@ -281,7 +281,16 @@ async def action_escalation_propose(step_input: StepInput) -> StepOutput:
             "JSON action.",
         )
 
-    elided = [(p, m) for p, c in blocks if (m := elision_marker(c))]
+    # A marker on a line the file already holds is its code (elision_marker),
+    # so the file is read for a proposal that holds a marker.
+    elided = []
+    for p, c in blocks:
+        if not elision_marker(c, ""):
+            continue
+        fc = await step_input.effects.read_file(p) if step_input.effects else None
+        on_disk = (fc.content or "") if getattr(fc, "exists", False) else ""
+        if m := elision_marker(c, on_disk):
+            elided.append((p, m))
     if elided:
         path, marker = elided[0]
         return _correction(

@@ -48,11 +48,10 @@ def contact(home, monkeypatch):
 
 
 @pytest.fixture
-def pacer(monkeypatch):
-    """A pacer that never sleeps (the hosts' spacing is not under test)."""
-    p = HostPacer(default_interval=0.0, intervals={})
-    monkeypatch.setattr(sa, "_pacer_singleton", p)
-    return p
+def pacer(_pacer_never_sleeps):
+    """The suite's pacer that never sleeps (tests/conftest.py): the hosts'
+    spacing is not under test, the requests it counted are."""
+    return _pacer_never_sleeps
 
 
 def _recording_effects(tmp_path, seen: list, respond=None):

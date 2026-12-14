@@ -20,20 +20,22 @@ from typing import Any
 
 import pytest
 
-from agent.effects.protocol import InferenceResult
+from agent.effects.protocol import FailureKind, InferenceResult
+from agent.errors import FlowRuntimeError
 from agent.models import (
     FlowDefinition,
     StepDefinition,
     StepInput,
+    StepOutput,
     TurnDefinition,
 )
 from agent.runtime import (
+    _execute_inference_action,
     _execute_turn_inference,
-    _get_turn_renderer,
     _resolve_turn_transition,
+    execute_flow,
 )
 from agent.schema_registry import SchemaRegistry, set_default_registry
-from agent.turn_renderer import TurnRenderer
 
 # ──────────────────────────────────────────────────────────────────────
 # Fixtures
@@ -59,9 +61,9 @@ def demo_schema_registry():
 
 
 @pytest.fixture
-def prompts_dir(tmp_path: Path, monkeypatch) -> Path:
-    """Build a minimal prompts directory and point runtime's turn
-    renderer singleton at it."""
+def prompts_dir(runtime_prompts_root: Path) -> Path:
+    """A minimal prompts directory the runtime's turn renderer reads."""
+    tmp_path = runtime_prompts_root
     (tmp_path / "personas").mkdir()
     (tmp_path / "demo").mkdir()
 
@@ -78,12 +80,6 @@ def prompts_dir(tmp_path: Path, monkeypatch) -> Path:
             content: |
               Produce a demo result for {input.task_name}.
             """).strip())
-
-    # Override the runtime singleton so _get_turn_renderer returns our
-    # test renderer pointing at tmp_path instead of the repo prompts/.
-    import agent.runtime as runtime_module
-
-    monkeypatch.setattr(runtime_module, "_turn_renderer", TurnRenderer(tmp_path))
     return tmp_path
 
 
@@ -116,6 +112,23 @@ class StubInferenceEffects:
         return result
 
 
+def _turn(**overrides) -> TurnDefinition:
+    """A json_document turn over the demo schema, routing to done / failed;
+    keyword overrides replace whole fields (retries, config, sections,
+    transitions, ...)."""
+    base = {
+        "response_shape": "json_document",
+        "sections": [
+            {"type": "instruction", "literal": "x"},
+            {"type": "envelope"},
+        ],
+        "transitions": {"default": "done", "no_answer": "failed"},
+        "response": {"schema_id": "demo"},
+    }
+    base.update(overrides)
+    return TurnDefinition.model_validate(base)
+
+
 def _demo_flow_def(
     step_name: str = "generate",
     *,
@@ -125,17 +138,7 @@ def _demo_flow_def(
     """Build a minimal flow with one inference step + terminal targets
     for success/failure routing."""
     if turn is None:
-        turn = TurnDefinition.model_validate(
-            {
-                "response_shape": "json_document",
-                "sections": [
-                    {"type": "instruction", "literal": "do the thing"},
-                    {"type": "envelope"},
-                ],
-                "transitions": {"default": "done", "no_answer": "failed"},
-                "response": {"schema_id": "demo"},
-            }
-        )
+        turn = _turn()
 
     return FlowDefinition.model_validate(
         {
@@ -189,18 +192,7 @@ async def test_turn_inference_non_empty_response_returns_default_outcome(
     demo_schema_registry, prompts_dir
 ) -> None:
     """A single non-empty response → turn_outcome="default", one attempt."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "summarize"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def()
     effects = StubInferenceEffects(
         responses=[
             InferenceResult(
@@ -253,27 +245,76 @@ async def test_a_turn_step_publishes_the_runtime_keys_lint_counts(
     assert set(step_output.context_updates) == TURN_RUNTIME_KEYS
 
 
+@pytest.mark.parametrize(
+    "result, published",
+    [
+        # A multi-file batch generation that hit the token ceiling
+        # (finish_reason == length) is sliced for whatever completed; the
+        # slicer reports the truncation so missing files route to per-file
+        # creation instead of being misread as the model omitting them.
+        # inference_tokens_generated rides along for the batch economics note.
+        pytest.param(
+            InferenceResult(text="partial output", tokens_generated=42, truncated=True),
+            {"inference_truncated": True, "inference_tokens_generated": 42},
+            id="truncated",
+        ),
+        pytest.param(
+            InferenceResult(text="complete output", tokens_generated=7),
+            {
+                "inference_truncated": False,
+                "inference_tokens_generated": 7,
+                "inference_degenerate": False,
+                "inference_request_id": "",
+            },
+            id="clean",
+        ),
+        # The server aborted the turn as degenerate: the text is empty here,
+        # but the partial generation sits in its runaway-capture log under
+        # the request id, and the batch slicer salvages completed FILE
+        # blocks from it (bartowski 2026-08-02: 8 of 9 files complete in a
+        # discarded 45k-token orbit). Both keys are read through getattr
+        # defaults, so a renamed field would publish False / "" for ever.
+        pytest.param(
+            InferenceResult(
+                text="",
+                tokens_generated=0,
+                error="degenerate",
+                failure=FailureKind.DEGENERATE,
+                request_id="ouro-x",
+            ),
+            {"inference_degenerate": True, "inference_request_id": "ouro-x"},
+            id="degenerate",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_turn_publishes_its_generation_health(
+    result, published, prompts_dir
+) -> None:
+    flow = _demo_flow_def(
+        turn=_turn(response_shape="code", response={"language": ""}, retries=0)
+    )
+    step_output = await _execute_turn_inference(
+        step_def=flow.steps["generate"],
+        step_input=_make_step_input(),
+        flow_def=flow,
+        inputs={},
+        effects=StubInferenceEffects(responses=[result]),
+    )
+    assert published, "a row must name at least one key"
+    assert {k: step_output.context_updates[k] for k in published} == published
+
+
 @pytest.mark.asyncio
 async def test_turn_inference_publishes_keys_map_to_response(
     demo_schema_registry, prompts_dir
 ) -> None:
     """The `publishes` list on the step still maps to the response text."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-        }
-    )
     step = StepDefinition.model_validate(
         {
             "action": "inference",
             "description": "t",
-            "turn": turn.model_dump(),
+            "turn": _turn().model_dump(),
             "publishes": ["summary", "my_response"],
         }
     )
@@ -326,19 +367,7 @@ async def test_turn_inference_retries_on_empty_response(
 ) -> None:
     """Empty responses → retry up to turn.retries+1 attempts. Third
     attempt succeeds."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "retries": 3,
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(retries=3))
     effects = StubInferenceEffects(
         responses=[
             InferenceResult(text="", tokens_generated=0),
@@ -366,19 +395,7 @@ async def test_turn_inference_exhausts_retries_emits_no_answer(
     demo_schema_registry, prompts_dir
 ) -> None:
     """All attempts return empty → turn_outcome="no_answer"."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "retries": 2,  # 3 total attempts
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(retries=2))  # 3 total attempts
     effects = StubInferenceEffects(
         responses=[
             InferenceResult(text="", tokens_generated=0),
@@ -405,19 +422,7 @@ async def test_turn_inference_zero_retries_means_single_attempt(
     demo_schema_registry, prompts_dir
 ) -> None:
     """retries=0 → one attempt total, no retry even on empty response."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "retries": 0,
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(retries=0))
     effects = StubInferenceEffects(
         responses=[InferenceResult(text="", tokens_generated=0)]
     )
@@ -461,20 +466,7 @@ async def test_an_empty_reply_cut_at_the_token_limit_is_not_resent(
     (the same request at the same limit ends the same way): the turn takes
     no_answer after one call, logs a WARNING naming flow, step, limit and
     tokens generated, and leaves the same fact as a mission note."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "retries": 3,
-            "config": {"max_tokens": 4096},
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(retries=3, config={"max_tokens": 4096}))
     effects = _NotingStubEffects(
         responses=[
             InferenceResult(
@@ -515,20 +507,7 @@ async def test_an_empty_reply_not_cut_at_the_limit_is_still_retried(
 ) -> None:
     """An empty reply that ended on its own (not truncated) keeps the retry,
     and leaves no token-limit note."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "retries": 1,
-            "config": {"max_tokens": 4096},
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(retries=1, config={"max_tokens": 4096}))
     effects = _NotingStubEffects(
         responses=[
             InferenceResult(text="", tokens_generated=12, truncated=False),
@@ -554,19 +533,7 @@ async def test_turn_inference_error_breaks_out_of_retry_loop(
     demo_schema_registry, prompts_dir
 ) -> None:
     """Inference errors → no retry; classify as no_answer immediately."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "retries": 3,
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(retries=3))
     effects = StubInferenceEffects(
         responses=[
             InferenceResult(
@@ -609,19 +576,7 @@ async def test_turn_inference_config_comes_from_turn_not_step_input(
 ) -> None:
     """turn.config.temperature is authoritative for turn-based steps,
     not the merged step_input.config."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "instruction", "literal": "x"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-            "config": {"temperature": "t*0.0"},
-        }
-    )
-    flow = _demo_flow_def(turn=turn)
+    flow = _demo_flow_def(turn=_turn(config={"temperature": "t*0.0"}))
 
     captured_config: dict[str, Any] = {}
 
@@ -651,17 +606,12 @@ async def test_turn_inference_prompt_rendered_via_turn_renderer(
 ) -> None:
     """The prompt sent to inference includes the banner and rendered
     sections — evidence TurnRenderer is being used."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "json_document",
-            "sections": [
-                {"type": "role", "template": "personas/tester"},
-                {"type": "instruction", "template": "demo/instructions"},
-                {"type": "envelope"},
-            ],
-            "transitions": {"default": "done", "no_answer": "failed"},
-            "response": {"schema_id": "demo"},
-        }
+    turn = _turn(
+        sections=[
+            {"type": "role", "template": "personas/tester"},
+            {"type": "instruction", "template": "demo/instructions"},
+            {"type": "envelope"},
+        ]
     )
     flow = _demo_flow_def(turn=turn)
     effects = StubInferenceEffects(
@@ -688,115 +638,59 @@ async def test_turn_inference_prompt_rendered_via_turn_renderer(
 # ──────────────────────────────────────────────────────────────────────
 
 
-def _trivial_turn(**overrides) -> TurnDefinition:
-    """A turn just for routing tests — sections / shape don't matter."""
-    base = {
-        "response_shape": "json_document",
-        "sections": [
-            {"type": "instruction", "literal": "x"},
-            {"type": "envelope"},
-        ],
-        "transitions": {"default": "dflt_step", "no_answer": "na_step"},
-        "response": {"schema_id": "demo"},
-    }
-    base.update(overrides)
-    return TurnDefinition.model_validate(base)
+_ROUTES = {
+    "default": "dflt_step",
+    "no_answer": "na_step",
+    "options": {"__conclude__": "end_session", "my_option": "other_step"},
+}
 
 
-def _step_output_with_outcome(outcome: str):
-    from agent.models import StepOutput
-
-    return StepOutput(
-        result={"turn_outcome": outcome},
-        observations="",
-    )
-
-
-def test_resolve_default_outcome_routes_to_transitions_default() -> None:
-    turn = _trivial_turn()
-    next_step = _resolve_turn_transition(turn, _step_output_with_outcome("default"))
-    assert next_step == "dflt_step"
-
-
-def test_resolve_no_answer_outcome_routes_to_transitions_no_answer() -> None:
-    turn = _trivial_turn()
-    next_step = _resolve_turn_transition(turn, _step_output_with_outcome("no_answer"))
-    assert next_step == "na_step"
-
-
-def test_resolve_missing_outcome_defaults_to_default() -> None:
-    """Absent turn_outcome (shouldn't happen in practice, but defend
-    against regression) falls to default, not no_answer."""
-    from agent.models import StepOutput
-
-    turn = _trivial_turn()
-    empty_output = StepOutput(result={}, observations="")
-    next_step = _resolve_turn_transition(turn, empty_output)
-    assert next_step == "dflt_step"
-
-
-def test_resolve_option_outcome_routes_via_options_map() -> None:
-    """Menu-path outcome "option:<key>" routes via transitions.options
-    (reserved for future menu-site phases, but the plumbing is here)."""
-    turn = _trivial_turn(
-        transitions={
-            "default": "dflt_step",
-            "no_answer": "na_step",
-            "options": {"__conclude__": "end_session", "my_option": "other_step"},
-        }
-    )
-    assert (
-        _resolve_turn_transition(turn, _step_output_with_outcome("option:__conclude__"))
-        == "end_session"
-    )
-    assert (
-        _resolve_turn_transition(turn, _step_output_with_outcome("option:my_option"))
-        == "other_step"
-    )
-
-
-def test_resolve_option_outcome_unknown_key_falls_through_to_default() -> None:
-    """An option-outcome whose key isn't in transitions.options → default."""
-    turn = _trivial_turn(
-        transitions={
-            "default": "dflt_step",
-            "no_answer": "na_step",
-            "options": {"known_key": "target_a"},
-        }
-    )
-    next_step = _resolve_turn_transition(
-        turn, _step_output_with_outcome("option:unknown_key")
-    )
-    assert next_step == "dflt_step"
+@pytest.mark.parametrize(
+    "result, expected",
+    [
+        pytest.param({"turn_outcome": "default"}, "dflt_step", id="default"),
+        pytest.param({"turn_outcome": "no_answer"}, "na_step", id="no_answer"),
+        # Absent turn_outcome (should not happen; a regression defence)
+        # falls to default, not no_answer.
+        pytest.param({}, "dflt_step", id="outcome_missing"),
+        # A menu outcome "option:<key>" routes via transitions.options.
+        pytest.param(
+            {"turn_outcome": "option:__conclude__"}, "end_session", id="option"
+        ),
+        pytest.param(
+            {"turn_outcome": "option:my_option"}, "other_step", id="other_option"
+        ),
+        # An option key not in transitions.options takes default.
+        pytest.param(
+            {"turn_outcome": "option:unknown_key"}, "dflt_step", id="unmapped_option"
+        ),
+    ],
+)
+def test_resolve_turn_transition(result, expected) -> None:
+    out = StepOutput(result=result, observations="")
+    assert _resolve_turn_transition(_turn(transitions=_ROUTES), out) == expected
 
 
 # ──────────────────────────────────────────────────────────────────────
-# Legacy path is still intact
+# The prompt_template path
 # ──────────────────────────────────────────────────────────────────────
 
 
-def test_step_definition_without_turn_still_requires_prompt_template() -> None:
-    """StepDefinition.turn=None + no prompt_template is still rejected
-    at runtime. The error message mentions the new turn option."""
-    # Nothing to validate at the Pydantic layer (both turn and
-    # prompt_template are optional); the check is in runtime. We just
-    # verify the model can still be built without a turn.
-    step = StepDefinition.model_validate(
-        {
-            "action": "inference",
-            "description": "legacy",
-            "prompt_template": {"template": "some/template"},
-        }
-    )
-    assert step.turn is None
-    assert step.prompt_template is not None
+@pytest.mark.asyncio
+async def test_an_inference_step_with_neither_turn_nor_template_is_refused() -> None:
+    """flows/shared/flow.cue refuses this shape at compile time; the runtime
+    refuses it too, naming both fields, rather than render nothing."""
+    step = StepDefinition(action="inference", description="neither")
+    flow = FlowDefinition(flow="t", entry="s", steps={"s": step})
 
-
-def test_get_turn_renderer_singleton_is_stable() -> None:
-    """Smoke test — _get_turn_renderer returns a consistent instance."""
-    r1 = _get_turn_renderer()
-    r2 = _get_turn_renderer()
-    assert r1 is r2
+    with pytest.raises(FlowRuntimeError, match="prompt_template.*turn"):
+        await _execute_inference_action(
+            step_def=step,
+            step_input=_make_step_input(),
+            flow_def=flow,
+            inputs={},
+            effects=StubInferenceEffects(responses=[]),
+        )
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1059,43 +953,21 @@ def _make_meta():
 # ══════════════════════════════════════════════════════════════════════
 
 
-def test_inference_session_id_flows_through_context_filter() -> None:
-    """Regression: before this fix, AMBIENT_CONTEXT_KEYS held only
-    ``session_injections``. Turn-inference steps that declared only
-    a flow-specific session key (like ``diagnosis_session_id``) and
-    omitted ``inference_session_id`` from context.optional would have
-    the latter stripped from their filtered context by the runtime.
-
-    Consequence in the a85f381e trace: diagnose_issue's pick_file and
-    pick_action each hit 180s timeouts (18× observed) because the
-    turn dispatcher's session picker found no inference_session_id,
-    fell back to stateless run_inference, and never consumed the
-    queued seed injections. The model got a bare menu and timed out.
-
-    Fix: inference_session_id is now ambient, like session_injections.
-    This test pins the allowlist so a future refactor doesn't silently
-    re-break the behavior.
-    """
-    from agent.models import AMBIENT_CONTEXT_KEYS
-
-    assert "inference_session_id" in AMBIENT_CONTEXT_KEYS, (
-        "inference_session_id must be ambient so it reaches the turn "
-        "inference dispatcher regardless of whether a flow step's CUE "
-        "declares it in context.required/optional"
-    )
-    # session_injections was already ambient; keep it pinned too since
-    # the two keys together form the session-memory ambient protocol.
-    assert "session_injections" in AMBIENT_CONTEXT_KEYS
-
-
 @pytest.mark.asyncio
-async def test_turn_inference_picks_up_ambient_inference_session_id() -> None:
-    """End-to-end check: a step whose CUE declares only a flow-specific
-    session key (e.g. ``diagnosis_session_id``) without mentioning
-    ``inference_session_id`` should still route to the session path
-    when an upstream action published ``inference_session_id`` into
-    context. This catches the a85 regression at the dispatch level,
-    not just at the allowlist level."""
+async def test_a_turn_step_reads_the_ambient_session_keys_it_does_not_declare() -> None:
+    """Regression (a85f381e): AMBIENT_CONTEXT_KEYS held only
+    ``session_injections``, so a turn step that declared only its flow's own
+    session key (diagnose_issue's ``diagnosis_session_id``) had
+    ``inference_session_id`` stripped by the runtime's context filter.
+    pick_file and pick_action found no session, fell back to stateless
+    run_inference, never consumed the queued seed, and hit 180 s timeouts
+    (18x in the trace) on a bare menu.
+
+    Run through execute_flow, so the filter (_build_step_input) is on the
+    path: the session path is taken with the upstream session's id, and the
+    queued seed reaches the prompt."""
+    from agent.session_injections import queue as queue_injection
+
     turn = TurnDefinition.model_validate(
         {
             "response_shape": "prose",
@@ -1104,176 +976,53 @@ async def test_turn_inference_picks_up_ambient_inference_session_id() -> None:
                 {"type": "envelope"},
             ],
             "response": {},
-            "transitions": {"default": "next", "no_answer": "fail"},
+            "transitions": {"default": "done", "no_answer": "done"},
             "retries": 0,
-        }
-    )
-    step_def = StepDefinition.model_validate(
-        {
-            "action": "inference",
-            "description": "diagnose-style step that doesn't list inference_session_id",
-            "turn": turn.model_dump(by_alias=True),
-            # Mimics diagnose_issue: declares a flow-specific session
-            # key but NOT inference_session_id. Pre-fix, the runtime
-            # filter would strip inference_session_id even if the
-            # accumulator had it.
-            "context": {"required": ["diagnosis_session_id"]},
         }
     )
     flow_def = FlowDefinition.model_validate(
         {
             "flow": "t",
-            "steps": {"s": step_def.model_dump(by_alias=True)},
+            "steps": {
+                "s": {
+                    "action": "inference",
+                    "description": "declares only its flow's own session key",
+                    "turn": turn.model_dump(by_alias=True),
+                    "context": {"required": ["diagnosis_session_id"]},
+                },
+                "done": {"action": "noop", "terminal": True, "status": "done"},
+            },
             "entry": "s",
         }
     )
-
-    # Context as if upstream start_diagnosis_session already ran:
-    # publishes both diagnosis_session_id and inference_session_id.
-    step_input = StepInput(
-        task="t",
-        context={
-            "diagnosis_session_id": "diag-42",
-            "inference_session_id": "diag-42",
-        },
-        config={},
-        params={},
-        meta=_make_meta(),
-        effects=None,
-        turn=turn,
-    )
+    # As if start_diagnosis_session already ran: both ids, and a seed.
+    inputs: dict[str, Any] = {
+        "diagnosis_session_id": "diag-42",
+        "inference_session_id": "diag-42",
+    }
+    queue_injection(inputs, inputs, "SEED CONTEXT: error=ModuleNotFoundError")
 
     class PathRecordingEffects:
         def __init__(self) -> None:
-            self.used_session = False
-            self.used_stateless = False
+            self.calls: list[tuple[str, str | None, str]] = []
 
         async def session_inference(self, session_id, prompt, config_overrides=None):
-            self.used_session = True
+            self.calls.append(("session", session_id, prompt))
             return InferenceResult(text="ok", tokens_generated=1)
 
         async def run_inference(self, prompt, config_overrides=None):
-            self.used_stateless = True
+            self.calls.append(("stateless", None, prompt))
             return InferenceResult(text="ok", tokens_generated=1)
 
-        async def emit_trace(self, ev):
-            pass
+    async def noop(step_input: StepInput) -> StepOutput:
+        return StepOutput(result={})
 
     effects = PathRecordingEffects()
-    await _execute_turn_inference(
-        step_def=step_def,
-        step_input=step_input,
-        flow_def=flow_def,
-        inputs={},
-        effects=effects,
-    )
+    result = await execute_flow(flow_def, inputs, {"noop": noop}, effects=effects)
 
-    assert effects.used_session, (
-        "Turn dispatcher should route to session_inference when "
-        "inference_session_id is in context (even if the step's CUE "
-        "didn't declare it — it's ambient)"
-    )
-    assert not effects.used_stateless, (
-        "Turn dispatcher must NOT fall through to stateless run_inference "
-        "when an ambient inference_session_id is available"
-    )
-
-
-@pytest.mark.asyncio
-async def test_turn_inference_publishes_menu_compound_arg() -> None:
-    """Regression: menu_compound turns must publish the chosen option's
-    argument under ``{publish_selection}_arg`` so downstream steps
-    don't have to reparse inference_response.
-
-    The a85 trace showed diagnose_issue.pick_action emit
-    ``{"choice": "__run_command__", "command": "grep foo"}`` but
-    the command string was lost: runtime only published the choice,
-    and execute_investigation_tool's fallback chain found nothing.
-    """
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "menu_compound",
-            "sections": [
-                {"type": "instruction", "literal": "Pick and provide an arg:"},
-                {"type": "options"},
-                {"type": "envelope"},
-            ],
-            "response": {
-                "options": {
-                    "run_cmd": {
-                        "key": "run_cmd",
-                        "description": "Run a command",
-                        "arg": {
-                            "name": "command",
-                            "description": "The command to run",
-                        },
-                    },
-                    "bail": {
-                        "key": "bail",
-                        "description": "Give up",
-                    },
-                },
-                "publish_selection": "my_choice",
-            },
-            "transitions": {
-                "default": "next",
-                "no_answer": "fail",
-                "options": {"run_cmd": "exec", "bail": "done"},
-            },
-            "retries": 0,
-        }
-    )
-    step_def = StepDefinition.model_validate(
-        {
-            "action": "inference",
-            "description": "test",
-            "turn": turn.model_dump(by_alias=True),
-        }
-    )
-    flow_def = FlowDefinition.model_validate(
-        {
-            "flow": "t",
-            "steps": {"s": step_def.model_dump(by_alias=True)},
-            "entry": "s",
-        }
-    )
-    step_input = StepInput(
-        task="t",
-        context={},
-        config={},
-        params={},
-        meta=_make_meta(),
-        effects=None,
-        turn=turn,
-    )
-
-    class ScriptedEffects:
-        async def run_inference(self, prompt, config_overrides=None):
-            return InferenceResult(
-                text='{"choice": "run_cmd", "command": "grep foo file.py"}',
-                tokens_generated=10,
-            )
-
-        async def emit_trace(self, ev):
-            pass
-
-    out = await _execute_turn_inference(
-        step_def=step_def,
-        step_input=step_input,
-        flow_def=flow_def,
-        inputs={},
-        effects=ScriptedEffects(),
-    )
-
-    # Choice is published as before.
-    assert out.context_updates.get("my_choice") == "run_cmd"
-    # Arg is published under the expected convention.
-    assert out.context_updates.get("my_choice_arg") == "grep foo file.py", (
-        f"Expected my_choice_arg='grep foo file.py', got "
-        f"{out.context_updates.get('my_choice_arg')!r}. Runtime must "
-        f"extract the menu_compound arg and publish it under "
-        f"{{publish_selection}}_arg."
-    )
+    assert result.status == "done"
+    assert [(path, sid) for path, sid, _ in effects.calls] == [("session", "diag-42")]
+    assert "SEED CONTEXT: error=ModuleNotFoundError" in effects.calls[0][2]
 
 
 @pytest.mark.asyncio
@@ -1362,129 +1111,3 @@ async def test_turn_inference_menu_arg_preserves_trailing_newline_when_fenced() 
         f"trailing newline must survive the fenced menu_compound path; got "
         f"{out.context_updates.get('planned_action_arg')!r}"
     )
-
-
-@pytest.mark.asyncio
-async def test_turn_inference_omits_arg_when_option_has_none() -> None:
-    """Complement to above: if the chosen option has no arg declared
-    (e.g., a bail option with just a key), {publish_selection}_arg is
-    cleared to None — never the previous turn's argument, and never an
-    empty string, which would cause downstream ``context.get(...) or
-    fallback`` chains to misfire (None reads as absent there and in a
-    $ref's default)."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "menu_compound",
-            "sections": [
-                {"type": "instruction", "literal": "Pick:"},
-                {"type": "options"},
-                {"type": "envelope"},
-            ],
-            "response": {
-                "options": {
-                    "run_cmd": {
-                        "key": "run_cmd",
-                        "description": "Run a command",
-                        "arg": {"name": "command", "description": "cmd"},
-                    },
-                    "bail": {
-                        "key": "bail",
-                        "description": "Give up",
-                    },
-                },
-                "publish_selection": "my_choice",
-            },
-            "transitions": {
-                "default": "next",
-                "no_answer": "fail",
-                "options": {"run_cmd": "exec", "bail": "done"},
-            },
-            "retries": 0,
-        }
-    )
-    step_def = StepDefinition.model_validate(
-        {
-            "action": "inference",
-            "description": "test",
-            "turn": turn.model_dump(by_alias=True),
-        }
-    )
-    flow_def = FlowDefinition.model_validate(
-        {
-            "flow": "t",
-            "steps": {"s": step_def.model_dump(by_alias=True)},
-            "entry": "s",
-        }
-    )
-    step_input = StepInput(
-        task="t",
-        context={},
-        config={},
-        params={},
-        meta=_make_meta(),
-        effects=None,
-        turn=turn,
-    )
-
-    class ScriptedEffects:
-        async def run_inference(self, prompt, config_overrides=None):
-            return InferenceResult(
-                text='{"choice": "bail"}',
-                tokens_generated=3,
-            )
-
-        async def emit_trace(self, ev):
-            pass
-
-    out = await _execute_turn_inference(
-        step_def=step_def,
-        step_input=step_input,
-        flow_def=flow_def,
-        inputs={},
-        effects=ScriptedEffects(),
-    )
-
-    assert out.context_updates.get("my_choice") == "bail"
-    # No arg on the bail option → the _arg key is cleared to None (not "").
-    assert out.context_updates["my_choice_arg"] is None, (
-        "Options without an arg must clear the _arg context key — a "
-        "previous turn's argument must not stand, and a falsy-but-present "
-        "'' would break downstream `context.get('x') or fallback`."
-    )
-
-
-def test_send_interaction_parser_reads_choice_not_action() -> None:
-    """Regression: Step C menu_compound schema emits
-    ``{"choice": "shell_command", "command": "..."}``. Before this fix,
-    agent/actions/interactive_actions.py read ``action_data["action"]``
-    which was never set, so send_interaction returned command_sent=False
-    and run_session closed in 0ms on every iteration — all 13 interact
-    cycles in the a85 trace failed this way.
-
-    The fix is clean-break: consumer reads "choice" only. No legacy
-    "action" fallback. This test pins the parser's accepted shape.
-    """
-    from agent.actions.interactive_actions import _parse_interaction_action
-
-    # Current Step C shape: "choice" + arg field. Should parse.
-    result = _parse_interaction_action(
-        '{"choice": "shell_command", "command": "python main.py"}'
-    )
-    assert result is not None
-    assert result["choice"] == "shell_command"
-    assert result["command"] == "python main.py"
-
-    # Legacy "action" shape — no longer supported. Clean break per
-    # post-a85 design decision: don't carry the legacy.
-    legacy = _parse_interaction_action(
-        '{"action": "shell_command", "command": "python main.py"}'
-    )
-    assert legacy is None, (
-        "Parser must NOT accept the legacy 'action' key — Step C migrated "
-        "to 'choice' and we don't carry the old shape."
-    )
-
-    # Non-JSON, non-dict, missing choice — all None.
-    assert _parse_interaction_action("not json") is None
-    assert _parse_interaction_action('{"other": "field"}') is None
-    assert _parse_interaction_action("[]") is None

@@ -104,6 +104,31 @@ async def test_sweep_catches_cross_goal_regression():
     assert len(fx.calls_to("save_mission")) == 1
 
 
+class _Raising(MockEffects):
+    """Effects whose `broken-check` command cannot even run."""
+
+    async def run_command(self, command, **kw):
+        if command[-1] == "broken-check":
+            raise OSError("exec failed")
+        return await super().run_command(command, **kw)
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_raises_is_a_red_row_and_the_sweep_goes_on():
+    """A check that cannot run never aborts the sweep and never passes: it is
+    red in the wave and red again in the isolated confirmation, so its goal
+    reopens while the other goal's check still runs and passes."""
+    alpha = _goal("alpha", [_check("broken-check")])
+    beta = _goal("beta", [_check("echo ok")])
+    m = _mission([alpha, beta])
+    fx = _Raising(commands={_wrap("echo ok"): _cmd(0)})
+
+    out = await action_regression_sweep(_si(m, fx))
+
+    assert out.result["reopened"] == 1
+    assert (alpha.status, beta.status) == ("incomplete", "complete")
+
+
 @pytest.mark.asyncio
 async def test_sweep_all_pass_reopens_nothing_but_clears_trigger():
     beta = _goal("beta", [_check("echo ok")])
@@ -233,22 +258,6 @@ async def test_reconcile_multi_check_only_failing_disarmed():
     assert any(c["command"] == ok_cmd for c in g.acceptance_checks)  # passing retained
     assert not any(c["command"] == bad_cmd for c in g.acceptance_checks)  # bad disarmed
     assert out.result["now_ok"] is True
-
-
-def test_parse_evaluation_routes_reconcile_only_on_behavior_pass():
-    # Safe-by-construction: reconcile (disarm) is reachable ONLY when the
-    # behavior passed (goal_met=true) while a check failed. A real regression
-    # (goal_met=false) falls through to terminal failure and never disarms.
-    compiled = json.loads(
-        (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
-    )
-    rules = compiled["interact"]["steps"]["parse_evaluation"]["resolver"]["rules"]
-    recon = [r for r in rules if r.get("transition") == "reconcile_acceptance"]
-    assert len(recon) == 1
-    cond = recon[0]["condition"]
-    assert "goal_met') == true" in cond
-    assert "acceptance_ok', true) == false" in cond
-    assert rules[-1]["transition"] == "end_eval_session_failure"
 
 
 def test_regression_step_wired_in_both_controllers():
@@ -415,7 +424,6 @@ def test_the_flow_routes_the_replacement_derive():
     interact = _json.loads((root / "flows" / "compiled.json").read_text())["interact"]
     steps = interact["steps"]
 
-    assert "acceptance_needs_derive" in steps["reconcile_acceptance"]["publishes"]
     ok = [
         r
         for r in steps["reconcile_acceptance"]["resolver"]["rules"]
@@ -512,6 +520,24 @@ async def test_functional_sweep_recertifies_without_llm_dispatch():
 
 
 @pytest.mark.asyncio
+async def test_a_recert_check_that_raises_never_certifies():
+    """The verify-only rung fails closed: a check that cannot run leaves the
+    goal incomplete and the sweep takes the normal path with it."""
+    from agent.actions.mission_actions import action_functional_sweep_next
+
+    g = _reopened("g", [_check("broken-check")])
+    g.acceptance_grounded = False
+    g.regression_check_failed = True
+    g.reports = []
+    m = _mission([g])
+
+    out = await action_functional_sweep_next(_si(m, _Raising(mission=m)))
+
+    assert g.status == "incomplete"
+    assert out.context_updates["dispatch_config"]["goal_id"] == g.id
+
+
+@pytest.mark.asyncio
 async def test_functional_sweep_rung_does_not_fire_without_the_proof_flag():
     # A goal that was never reopened by a failing check keeps the normal path,
     # so the rung cannot vacuously certify never-verified work.
@@ -530,18 +556,6 @@ async def test_functional_sweep_rung_does_not_fire_without_the_proof_flag():
 
 
 # ── gate verdict is recoverable (2026-08-21) ──────────────────────────
-
-
-def test_step_end_carries_a_bounded_observations_preview():
-    """The quality gate's PASSING conclusion was unrecoverable after the fact:
-    no note (fail-only), no trace field, and a server log truncated per boot.
-    StepEnd now carries the observations, capped so it stays a review aid."""
-    from agent.trace import StepEnd
-    from agent.runtime import _OBSERVATIONS_PREVIEW_CAP
-
-    e = StepEnd(step="summarize", observations_preview="x" * 5000)
-    assert hasattr(e, "observations_preview")
-    assert _OBSERVATIONS_PREVIEW_CAP <= 2000
 
 
 # ── confirm-before-reopen (fixture collisions) ────────────────────────

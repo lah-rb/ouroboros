@@ -167,21 +167,11 @@ async def test_attr_access_handler_surfaces_dialogue_tree():
     # The payoff: the gated node + the choice that reaches it are now visible.
     assert "compass_hint" in ev
     assert "Show the compass" in ev
-
-
-@pytest.mark.asyncio
-async def test_hop_connects_via_distinctive_model_fields():
-    """The connection is made through distinctive model fields (`npcs`,
-    `dialogue_nodes`), not generic ones — so the evidence header names the
-    model path, not a dict-key guess."""
-    ev = await build_data_trace_evidence(
-        target_sym=_talk_sym(),
-        symbol_table=[_talk_sym(), _loader_sym()],
-        file_content=ENGINE_SRC,
-        file_context=_file_context(),
-        effects=_effects(),
-    )
-    assert "Connected data" in ev
+    # The connection is made through distinctive model fields (`npcs` on the
+    # NPC model), not generic ones, so the header names the model path rather
+    # than a dict-key guess.
+    header = ev.splitlines()[0]
+    assert "NPC" in header and "npcs" in header, header
 
 
 @pytest.mark.asyncio

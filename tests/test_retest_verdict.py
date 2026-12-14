@@ -15,8 +15,9 @@ concrete charter steps computed from code + data + transcript, the three
 things only the diagnostician holds at once. The sweep dispatches a guided
 re-test instead of a fix; the guidance rides the goal and is appended to
 every future retest directive. Guardrails against over-blaming the test
-(the operator's explicit worry): retest without guidance demotes, and
-_RETEST_MAX caps the loop before it becomes the acceptance-veto shape again.
+(the operator's explicit worry): retest without guidance demotes, and the
+retest streak escalates a loop (tests/test_retest_streak.py); the old
+_RETEST_MAX cap was removed (test_retest_is_uncapped).
 Guidance WITHOUT retest was zeroed too until FIX_LIST tier_20260924 §12.5: a
 fix verdict's guidance is the post-fix retest's route, and dropping it sent
 that retest out with none.
@@ -360,6 +361,7 @@ async def test_retest_verdict_dispatches_a_guided_retest_not_a_fix():
     assert "TEST GUIDANCE" in dc["flow_directive"]
     assert GUIDANCE in dc["flow_directive"]
     assert g.retest_count == 1
+    assert g.retest_streak == 1  # the streak the search gate escalates on
 
 
 @pytest.mark.asyncio
@@ -387,9 +389,9 @@ async def test_retest_without_goal_guidance_falls_through():
 
 
 def test_every_retest_directive_carries_the_goal_guidance():
-    """Once the route is known, EVERY future session uses it — including the
-    after-fix retest and regression rechecks, which all build their directive
-    here."""
+    """Once the route is known, every after-fix retest uses it, whatever the
+    goal's origin. (Regression rechecks carry none:
+    test_sweep_reopened_goals_recheck_without_guidance.)"""
     g = _sweep_goal()
     directive = _functional_retest_directive(g, after="fix")
     assert "TEST GUIDANCE" in directive
@@ -417,21 +419,9 @@ class TestTheFlowGraphCarriesTheVerdict:
             "diagnose_issue"
         ]
 
-    def test_conclude_publishes_test_guidance(self, diagnose_flow):
-        assert "test_guidance" in diagnose_flow["steps"]["conclude"]["publishes"]
-
     def test_compile_declares_test_guidance(self, diagnose_flow):
         opt = diagnose_flow["steps"]["compile_diagnosis"]["context"]["optional"]
         assert "test_guidance" in opt
-
-    def test_goal_record_defaults(self):
-        g = GoalRecord(description="d", type="functional")
-        assert g.test_guidance == ""
-        assert g.retest_count == 0
-
-    def test_directive_report_default(self):
-        r = DirectiveReport(flow="diagnose_issue", status="success", summary="s")
-        assert r.test_guidance == ""
 
     def test_conclude_prompt_documents_the_bar(self):
         """The operator's guardrail: careful prompting against over-blaming

@@ -212,6 +212,20 @@ def test_vision_records_the_readers_verdict_per_run(tmp_path, reader):
     assert O.held(_rec(ws, "s"))
 
 
+def test_the_vision_check_without_spend_calls_nobody(tmp_path, reader, capsys):
+    """tools/spend.py: without --spend the command says what it would call and
+    stops."""
+    ws = _corpus(tmp_path)
+    work = _scan_and_verify(ws)
+    chosen = [r for r in _rows(work / "verified.jsonl") if r["key"] == "s"]
+    (ws / "look.json").write_text(json.dumps(chosen))
+    assert asyncio.run(C.cmd_vision(ws, work, str(ws / "look.json"), spend=False)) == 0
+    assert "would call the Sonnet reader (cjk_vision_check): 1 call(s)" in (
+        capsys.readouterr().out
+    )
+    assert reader["calls"] == [] and not (work / "vision.jsonl").exists()
+
+
 def test_vision_marks_every_run_skip_when_the_reader_is_unavailable(tmp_path, reader):
     ws = _corpus(tmp_path)
     work = _scan_and_verify(ws)

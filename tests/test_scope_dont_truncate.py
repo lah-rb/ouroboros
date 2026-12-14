@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 import agent.projections as pj
+from agent.effects.mock import MockEffects
 from agent.renderers import render_dependency_excerpts
 
 UI_PY = (
@@ -62,8 +63,6 @@ class TestImportDepsFallback:
         assert len(deps) == 1
         d = deps[0]
         assert d["file"] == "ui.py"
-        # >200 lines -> imported bodies (the UI class), not raw content
-        assert "symbol_bodies" in d or "content" in d
         assert "symbols" in d  # the signature table always rides along
 
     def test_no_imports_no_deps(self):
@@ -279,18 +278,43 @@ class TestInteractionMapIsWhole:
         assert "more items)" not in shown
 
 
-class TestWorkerScoping:
-    # MockEffects reports no window, so the rule assumes 32,768 tokens and a
-    # 8,192-token share; a file over ~25k chars is not whole.
+class _SmallWindow(MockEffects):
+    """A server reporting a 2,000-token window: one read's share is ~1,500
+    chars, so a file of a few hundred lines is not whole. (The tests once
+    used 40,000-line files against the assumed 32k window, and took 47 s.)"""
 
+    async def cache_health(self):
+        return {"nCtxSeq": 2000}
+
+
+@pytest.mark.parametrize(
+    "path, line",
+    [("m.py", "x = 2\n"), ("m.js", "function f() {}\n")],
+    ids=["python", "a language-pack grammar"],
+)
+def test_symbol_extraction_is_linear_in_the_file(path, line):
+    """Each symbol's signature split the whole file again, so extraction was
+    quadratic: 40,000 one-line assignments took 47 s, a fifth of the suite's
+    wall time (audit 2026-12-13), and 20,000 took 5.5 s (6.3 s for
+    JavaScript). The file is now split once per extraction: 30,000 take a
+    quarter of a second; the bound leaves a wide margin for a loaded machine."""
+    import time
+
+    from agent.repomap import extract_file_symbols
+
+    started = time.perf_counter()
+    definitions, _refs = extract_file_symbols(path, line * 30000)
+    assert len(definitions) == 30000
+    assert time.perf_counter() - started < 3.0
+
+
+class TestWorkerScoping:
     @pytest.mark.asyncio
     async def test_line_mapped_symbols_full_bodies(self):
         from agent.actions.contract_swarm_actions import _scope_worker_content
-        from agent.effects.mock import MockEffects
 
-        big = UI_PY + "\n# pad\n" * 20000
         gate = "ui.py:{}:1: F821 whatever".format(UI_PY.count("\n"))  # prompt's line
-        out = await _scope_worker_content(MockEffects(), "ui.py", big, gate)
+        out = await _scope_worker_content(_SmallWindow(), "ui.py", UI_PY, gate)
         assert "symbol-scoped view" in out
         assert "def prompt(self, text: str)" in out
         assert "all definitions in the file" in out
@@ -300,38 +324,15 @@ class TestWorkerScoping:
         # Not a head+tail cut of arbitrary code any more: the file's index,
         # so the worker can still name the symbol to change (2026-09-26).
         from agent.actions.contract_swarm_actions import _scope_worker_content
-        from agent.effects.mock import MockEffects
 
-        raw = "HEAD = 1\n" + "x = 2\n" * 40000 + "TAIL = 3\n"
-        out = await _scope_worker_content(
-            MockEffects(), "m.py", raw, "no line info here"
-        )
+        raw = "HEAD = 1\n" + "x = 2\n" * 300 + "TAIL = 3\n"
+        out = await _scope_worker_content(_SmallWindow(), "m.py", raw, "no line")
         assert out.startswith("(index of m.py — too large to show whole here")
         assert "[middle elided]" not in out
+        assert "HEAD = 1" in out and out.rstrip().endswith("TAIL = 3")
 
     @pytest.mark.asyncio
     async def test_small_file_whole(self):
         from agent.actions.contract_swarm_actions import _scope_worker_content
-        from agent.effects.mock import MockEffects
 
         assert await _scope_worker_content(MockEffects(), "m.py", "tiny", "x") == "tiny"
-
-
-class TestSeamEvidenceCaps:
-    def test_regressions_lead_and_later_problems_survive(self, monkeypatch):
-        # Unit-level: replicate the ordering/cap logic contract via the gate's
-        # directive output is covered in the gate suites; here assert the
-        # ordering primitive on a synthetic problems dict.
-        problems = {
-            "a.py": ["typecheck: " + "y" * 400],
-            "b.py": ["REGRESSION: Engine.start was reachable..."],
-            "c.py": ["typecheck: " + "z" * 400],
-        }
-        ordered = sorted(
-            (v for vs in problems.values() for v in vs),
-            key=lambda v: 0 if v.startswith("REGRESSION:") else 1,
-        )
-        seams = "\n".join(v[:300] for v in ordered)[:1600]
-        assert seams.startswith("REGRESSION:")
-        # the third problem is still present (old global [:800] dropped it)
-        assert "z" in seams

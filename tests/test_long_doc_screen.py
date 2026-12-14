@@ -84,8 +84,8 @@ def _pdf(path: Path, pages: int) -> None:
 
 
 def _setup(tmp_path, replies, pages=(160,)):
-    root = Path(__file__).resolve().parents[1]
-    charters = (root / "missions" / "charters" / "spectra.yaml").read_text()
+    from tests.conftest import MINIMAL_CHARTERS as charters
+
     db = {}
     for i, n in enumerate(pages):
         _pdf(tmp_path / f"p{i}.pdf", n)

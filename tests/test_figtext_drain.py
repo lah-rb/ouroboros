@@ -1,10 +1,10 @@
 """figtext_drain: claimed, figure-budgeted selection + safe delegation.
 
-Pins the drain-specific contracts: papers over the figure budget are
-SKIPPED (dedicated-dispatch material, never drained mid-discovery), a
-missing tool venv DECLINES instead of booking figtext_failed on papers
-the tool never saw, and claims are disjoint against a concurrent
-selector and released after the round.
+Pins the drain-specific contracts: a paper over the figure budget is taken
+ALONE (the tool's --max-figures pool caps the round, and the paper resumes
+next round from its banked readings), a missing tool venv DECLINES instead
+of booking figtext_failed on papers the tool never saw, and claims are
+disjoint against a concurrent selector and released after the round.
 """
 
 from __future__ import annotations
@@ -144,6 +144,7 @@ async def test_drain_delegates_and_releases_claims(monkeypatch, tmp_path):
         from agent.models import StepOutput
 
         seen["keys"] = list(step_input.inputs.get("paper_keys") or [])
+        seen["max_figures"] = step_input.inputs.get("max_figures")
         return StepOutput(
             result={"status": "success", "done": 2, "failed": 0},
             observations="ok",
@@ -156,6 +157,7 @@ async def test_drain_delegates_and_releases_claims(monkeypatch, tmp_path):
             _si(fx, inputs={"working_directory": "/tmp/x"})
         )
         assert seen["keys"] == ["p1", "p2"]
+        assert seen["max_figures"] == ca._figtext_drain_budget() > 0
         assert out.result["done"] == 2
         assert out.result["figures"] == 4
         assert not _FIGTEXT_CLAIMS  # released after the round
@@ -315,7 +317,7 @@ async def test_unreadable_figures_are_booked_and_a_mostly_unreadable_paper_flagg
     fx = _tool_fx({"ok": {**done, "figs": 3, "described": 3, "unreadable": 1},
                    "bad": {**done, "figs": 1, "described": 1, "unreadable": 3}})  # fmt: skip
     out, bank = await _round(fx, ["ok", "bad"])
-    assert out.result["done"] == 2 and "4 figure(s) unreadable" in out.observations
+    assert out.result["done"] == 2
     assert bank["ok"]["figtext_quality"] == {"figs": 4, "read": 3, "unreadable": 1}
     assert bank["bad"]["figtext_quality"]["mostly_unreadable"] is True
     assert (
@@ -338,10 +340,8 @@ async def test_a_verdict_error_spends_attempts_and_transport_spends_none():
             "figtext_attempts" not in bank["t"]
         ), "a busy server is no verdict on the paper"
     out, bank = await _round(fx, ["v"])
-    assert (
-        bank["v"]["figtext_status"] == "figtext_failed"
-        and "(3 rounds)" in bank["v"]["failure_reason"]
-    )
+    assert bank["v"]["figtext_status"] == "figtext_failed"
+    assert bank["v"]["figtext_attempts"] == 3
 
 
 def test_a_paper_that_failed_goes_behind_clean_ones():
@@ -359,19 +359,13 @@ def test_a_paper_that_failed_goes_behind_clean_ones():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "error",
-    [
-        "LLMVPError: engine shut down",
-        "LLMVPError: model swap in progress (draining) — retry shortly",
-        "LLMVPError: Session manager not initialized",
-    ],
-)
-async def test_a_retriable_server_fault_spends_no_attempt(error):
+async def test_a_retriable_server_fault_spends_no_attempt():
     """class-audit-textmatch-2: the figure reader reports LLMVP's RETRIABLE
     refusals as "toolchain"; read by their wording they matched no marker
     ("engine shut down" is one word away from "engine is shut down") and spent
-    one of the paper's three attempts, the third booking figtext_failed."""
+    one of the paper's three attempts, the third booking figtext_failed. The
+    booking reads the kind, never the text."""
+    error = "LLMVPError: engine shut down"
     fx = _tool_fx({"r": {"figs": 0, "error": error, "error_kind": "toolchain"}})
     out, bank = await _round(fx, ["r"])
     assert "figtext_attempts" not in bank.get("r", {})

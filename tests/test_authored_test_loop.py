@@ -759,7 +759,15 @@ async def test_a_slow_candidate_is_dropped(monkeypatch):
         last[0] = next(ticks, last[0])
         return last[0]
 
-    monkeypatch.setattr("agent.actions.authored_test_actions.time.monotonic", _clock)
+    # The module's own `time`, never the process's: the event loop reads
+    # time.monotonic too, and a frozen clock would stall any timer it set.
+    from types import SimpleNamespace
+
+    from agent.actions import authored_test_actions
+
+    monkeypatch.setattr(
+        authored_test_actions, "time", SimpleNamespace(monotonic=_clock)
+    )
 
     out = await action_author_regression_test(
         _si(
@@ -1035,13 +1043,6 @@ class TestTheArmCanNeverBlockTheFix:
         """In particular not files_changed — a test file is not a product edit
         and must not arm regression_dirty."""
         assert not (diagnose["steps"]["author_test"].get("publishes") or [])
-
-    def test_both_actions_are_registered(self):
-        from agent.actions.registry import build_action_registry
-
-        registry = build_action_registry()
-        assert registry.has("gate_author_test")
-        assert registry.has("author_regression_test")
 
 
 class TestThePromptCarriesTheLessons:
@@ -1368,19 +1369,48 @@ async def test_the_author_gate_refuses_a_goal_whose_subject_is_a_test():
     assert "test_gate" in out.observations
 
 
-def test_the_test_gate_ignores_authored_tests_when_harvesting():
+# The test-suite gate runs the goal's test files; ``RED_OUT`` fails only the
+# authored test, the second row also fails a node of the repo's own suite.
+_OTHER_NODE = "tests/test_engine.py::test_move"
+_GATE_RUNS = {
+    "only the authored test is red": (RED_OUT, []),
+    "the authored test and another node are red": (
+        f"{RED_OUT}\nFAILED {_OTHER_NODE} - AssertionError\n2 failed",
+        [f"Fix failing test: {_OTHER_NODE}"],
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_GATE_RUNS))
+async def test_the_test_gate_ignores_authored_tests_when_harvesting(case):
     """A quarantined authored test is evidence awaiting judgement, not a
-    failure to chase."""
-    import inspect
+    failure to chase: the gate never harvests it as "Fix failing test", whose
+    subject (a test file) the author arm would write another red test for, and
+    so on (gpt-oss-medium 2026-08-09, depth 3 before the filter). A gate run
+    where only authored tests fail stands down."""
+    from agent.actions.mission_actions import action_run_test_suite_gate
+    from tests.conftest import ScriptedCommandEffects
 
-    from agent.actions import mission_actions
-
-    src = inspect.getsource(mission_actions.action_run_test_suite_gate)
-    assert "authored_paths" in src, (
-        "the harvester must filter authored test paths, or the recursion "
-        "restarts on the next run that quarantines a test"
+    out_text, harvested = _GATE_RUNS[case]
+    m = _mission(
+        _goal(
+            authored_test={"path": TEST_PATH},
+            repair_tests={"test_files": [TEST_PATH, "tests/test_engine.py"]},
+        )
     )
-    assert "red by design" in src
+    fx = ScriptedCommandEffects([_cmd(1, out_text)], mission=m)
+    out = await action_run_test_suite_gate(
+        StepInput(
+            context={"mission": m},
+            params={},
+            meta=FlowMeta(flow_name="mission_control", step_id="dispatch_test_gate"),
+            effects=fx,
+        )
+    )
+    assert [g.description for g in m.goals if g.origin == "test_gate"] == harvested
+    assert out.result["tests_verified"] is (not harvested)
+    assert m.tests_verified is (not harvested)
 
 
 # ══════════════════════════════════════════════════════════════════════

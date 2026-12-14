@@ -30,25 +30,13 @@ from agent.actions.curate_doc import (
 )
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
-from agent.models import FlowMeta, StepInput
 from agent.actions import curate_doc as cd
-
-
-def _si(effects) -> StepInput:
-    return StepInput(
-        context={},
-        params={},
-        inputs={},
-        meta=FlowMeta(flow_name="curate_drain", step_id="drain"),
-        effects=effects,
-    )
-
-
-def _bank_files(records: list[dict], markdown: dict[str, str]) -> dict[str, str]:
-    files = {"databank/papers.jsonl": "\n".join(json.dumps(r) for r in records) + "\n"}
-    for key, md in markdown.items():
-        files[f"databank/markdown/{key}.md"] = md
-    return files
+from tests.conftest import (
+    clear_curate_state,
+    curate_bank_files,
+    curate_paper,
+    curate_step,
+)
 
 
 def _with_spectra_charters(files: dict[str, str]) -> dict[str, str]:
@@ -59,34 +47,12 @@ def _with_spectra_charters(files: dict[str, str]) -> dict[str, str]:
     return {**files, ".agent/charters.yaml": path.read_text(encoding="utf-8")}
 
 
-def _rec(key: str, **extra) -> dict:
-    return {
-        "paper_key": key,
-        "title": f"Paper {key}",
-        "doi": f"10.1/{key}",
-        "license": "cc-by",
-        "year": 2024,
-        "extraction_status": "extracted",
-        "figure_count": 0,
-        **extra,
-    }
-
-
-def _clear_state():
-    from agent.actions.curation_actions import _CURATE_FAULT_BACKOFF
-
-    CURATE_CLAIMS.clear()
-    DOC_SIZE_CACHE.clear()
-    _CURATE_BOOKED.clear()
-    _CURATE_FAULT_BACKOFF.clear()
-
-
 # ── Budget derivation ────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_budget_self_gates_below_whole_paper_threshold():
-    _clear_state()
+    clear_curate_state()
     # Server unreachable → 0; the 32k production cell → 0 (below threshold);
     # the grown cell → a positive char budget.
     assert await curate_doc_budget_chars(MockEffects(pool_health={})) == 0
@@ -107,14 +73,14 @@ async def test_budget_env_override(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_selection_smallest_fitting_claims_and_oversize_skip():
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files(
+        files=curate_bank_files(
             [
-                _rec("small"),
-                _rec("mid"),
-                _rec("huge"),
-                _rec("done", review_status="denied"),
+                curate_paper("small"),
+                curate_paper("mid"),
+                curate_paper("huge"),
+                curate_paper("done", review_status="denied"),
             ],
             {"small": "x" * 100, "mid": "y" * 500, "huge": "z" * 9000},
         )
@@ -133,7 +99,7 @@ async def test_selection_smallest_fitting_claims_and_oversize_skip():
         key4, _ = await select_curate_paper(fx, bank, 1000)
         assert key4 == "small"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -150,10 +116,10 @@ async def test_booked_shadow_is_timed_so_a_hand_rearm_is_seen_again():
     it. Both papers here are pending on disk; 'rearmed' is the smaller, so
     smallest-first picks it unless the shadow says otherwise.
     """
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files(
-            [_rec("rearmed"), _rec("fresh")],
+        files=curate_bank_files(
+            [curate_paper("rearmed"), curate_paper("fresh")],
             {"rearmed": "r" * 100, "fresh": "f" * 300},
         )
     )
@@ -172,7 +138,7 @@ async def test_booked_shadow_is_timed_so_a_hand_rearm_is_seen_again():
         assert key == "rearmed" and len(doc) == 100
         assert "rearmed" not in _CURATE_BOOKED, "expired shadow was not pruned"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -185,12 +151,12 @@ async def test_a_remote_lane_takes_the_papers_only_it_can_take_first(monkeypatch
     waited and the remote lane judged one of them.
     """
 
-    _clear_state()
+    clear_curate_state()
     # local usable = (15,000 - 14,000 overhead) * 1.1 margin * 3.3 chars/tok ~ 3,630 chars
     monkeypatch.setenv("OUROBOROS_CURATE_SEAT_TOKENS", "15000")
     fx = MockEffects(
-        files=_bank_files(
-            [_rec("small"), _rec("big")],
+        files=curate_bank_files(
+            [curate_paper("small"), curate_paper("big")],
             {"small": "s" * 100, "big": "b" * 5_000},
         )
     )
@@ -213,7 +179,7 @@ async def test_a_remote_lane_takes_the_papers_only_it_can_take_first(monkeypatch
         key, _ = await select_curate_paper(fx, bank, 1_000_000)
         assert key == "small"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -224,13 +190,14 @@ async def test_a_remote_lane_first_takes_a_raw_doc_a_local_lane_could_only_compr
     local seat, so every lane ranked them smallest-first -- last -- while the
     262k Mac lane, which reads them whole, took small papers."""
 
-    _clear_state()
+    clear_curate_state()
     monkeypatch.setenv(
         "OUROBOROS_CURATE_SEAT_TOKENS", "15000"
     )  # local usable ~3,630 chars
     fx = MockEffects(
-        files=_bank_files(
-            [_rec("small"), _rec("thesis")], {"small": "s" * 100, "thesis": "t" * 100}
+        files=curate_bank_files(
+            [curate_paper("small"), curate_paper("thesis")],
+            {"small": "s" * 100, "thesis": "t" * 100},
         )
     )
     fx._llmvp_domains = {"curate_remote": {"seat_tokens": 100_000}}
@@ -252,7 +219,7 @@ async def test_a_remote_lane_first_takes_a_raw_doc_a_local_lane_could_only_compr
         key, _ = await select_curate_paper(fx, bank, 1_000_000)
         assert key == "thesis"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -261,11 +228,11 @@ async def test_drain_routes_an_accepted_oversize_paper_to_pack_only(monkeypatch)
     drain must take the pack-only path and never the review path."""
     from agent.actions import curation_actions as ca
 
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files(
+        files=curate_bank_files(
             [
-                _rec(
+                curate_paper(
                     "big",
                     review_status="accepted",
                     review_summary="quartz Raman",
@@ -307,7 +274,7 @@ async def test_drain_routes_an_accepted_oversize_paper_to_pack_only(monkeypatch)
     monkeypatch.setattr(ca, "select_curate_paper", fake_select)
     monkeypatch.setattr(ca, "_pack_only_raw", fake_pack_only)
     monkeypatch.setattr(ca, "_curate_stateless", never_review)
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     assert seen["pack_only"] == ("big", "quartz Raman")
     rec = (await read_databank(fx))["big"]
@@ -323,12 +290,12 @@ async def test_pack_only_raw_carries_the_verdict_and_windows_the_raw_doc(monkeyp
     verbatim, the doc cut at budget 0 (raw), form recorded as raw-oversize."""
     from agent.actions import curation_actions as ca
 
-    _clear_state()
+    clear_curate_state()
     md = "# Results\nRaman band at 465 cm-1 for quartz.\n"
     fx = MockEffects(
-        files=_bank_files(
+        files=curate_bank_files(
             [
-                _rec(
+                curate_paper(
                     "p",
                     review_status="accepted",
                     review_summary="quartz Raman",
@@ -354,7 +321,7 @@ async def test_pack_only_raw_carries_the_verdict_and_windows_the_raw_doc(monkeyp
     }
     assert state["pack"]["status"] == "packed"
     assert cd.DOC_FORMS["p"] == "raw-oversize"
-    _clear_state()
+    clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -366,9 +333,9 @@ async def test_the_pack_reads_the_raw_doc_even_when_the_review_saw_a_compressed_
     (operator ruling 2026-09-06)."""
     from agent.actions import curation_actions as ca
 
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files([_rec("p")], {"p": "unused here"}),
+        files=curate_bank_files([curate_paper("p")], {"p": "unused here"}),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
@@ -388,7 +355,7 @@ async def test_the_pack_reads_the_raw_doc_even_when_the_review_saw_a_compressed_
     assert "RAW PARAGRAPH" in pack_prompt and "COMPRESSED REVIEW DOC" not in pack_prompt
     assert state["pack"]["status"] == "packed"
     assert state["pack_doc_form"] == "raw"
-    _clear_state()
+    clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -401,10 +368,10 @@ async def test_an_accepted_lingual_paper_is_reviewed_but_not_packed_this_round()
     translation lands."""
     from agent.actions import curation_actions as ca
 
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files(
-            [_rec("es", extraction_status="extract_lingual", language="es")],
+        files=curate_bank_files(
+            [curate_paper("es", extraction_status="extract_lingual", language="es")],
             {"es": "Los espectros Raman del cuarzo se obtuvieron a 532 nm. " * 30},
         ),
         pool_health={"kvPoolTokens": 65536},
@@ -412,7 +379,7 @@ async def test_an_accepted_lingual_paper_is_reviewed_but_not_packed_this_round()
             json.dumps({"verdict": "accept", "summary": "in scope", "issues": []})
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     calls = [c for c in fx.calls if c.method == "run_inference"]
     assert len(calls) == 1, "review only -- no pack turn on original-language text"
@@ -427,10 +394,10 @@ async def test_an_accepted_lingual_paper_is_reviewed_but_not_packed_this_round()
 async def test_a_paper_the_extraction_flag_missed_is_caught_by_its_text_and_flagged():
     """extraction_status 'extracted' but Spanish text: the text-level check
     defers the pack AND writes extract_lingual so the translate lane queues it."""
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files(
-            [_rec("es2")],  # extraction_status extracted -- the flag missed it
+        files=curate_bank_files(
+            [curate_paper("es2")],  # extraction_status extracted -- the flag missed it
             {
                 "es2": "# Resultados\n"
                 + "Los espectros Raman del cuarzo se obtuvieron a 532 nm con un láser verde. "
@@ -442,7 +409,7 @@ async def test_a_paper_the_extraction_flag_missed_is_caught_by_its_text_and_flag
             json.dumps({"verdict": "accept", "summary": "in scope", "issues": []})
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     assert len([c for c in fx.calls if c.method == "run_inference"]) == 1
     rec = (await read_databank(fx))["es2"]
@@ -457,12 +424,12 @@ async def test_a_paper_the_extraction_flag_missed_is_caught_by_its_text_and_flag
 
 @pytest.mark.asyncio
 async def test_drain_declines_on_small_cell_without_inference():
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files([_rec("a")], {"a": "text"}),
+        files=curate_bank_files([curate_paper("a")], {"a": "text"}),
         pool_health={"kvPoolTokens": 32768},
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 0
     assert "threshold" in out.result["reason"]
     assert not [c for c in fx.calls if c.method == "run_inference"]
@@ -470,17 +437,17 @@ async def test_drain_declines_on_small_cell_without_inference():
 
 @pytest.mark.asyncio
 async def test_drain_accept_pack_books_production_path():
-    _clear_state()
+    clear_curate_state()
     md = "Raman spectra were collected at 532 nm on quartz."
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": md}),
+        files=curate_bank_files([curate_paper("p1")], {"p1": md}),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps({"verdict": "accept", "summary": "relevant", "issues": []}),
             json.dumps({"laser_nm": 532}),
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     assert out.result["outcomes"][0]["paper_key"] == "p1"
     bank = await read_databank(fx)
@@ -492,10 +459,33 @@ async def test_drain_accept_pack_books_production_path():
 
 
 @pytest.mark.asyncio
-async def test_drain_denied_books_without_pack_turn():
-    _clear_state()
+async def test_an_unverified_paper_keeps_its_status_through_acceptance_and_pack():
+    """extract_unverified is deliberately NOT rewritten to `extracted` on
+    acceptance: it is the only record that a paper entered on curator judgement
+    rather than machine verification, and an audit needs to tell those apart."""
+    clear_curate_state()
+    md = "Raman spectra were collected at 532 nm on quartz."
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": "off-topic text"}),
+        files=curate_bank_files(
+            [curate_paper("p1", extraction_status="extract_unverified")], {"p1": md}
+        ),
+        pool_health={"kvPoolTokens": 65536},
+        inference_responses=[
+            json.dumps({"verdict": "accept", "summary": "relevant", "issues": []}),
+            json.dumps({"laser_nm": 532}),
+        ],
+    )
+    await action_curate_drain_batch(curate_step(fx))
+    rec = (await read_databank(fx))["p1"]
+    assert (rec["review_status"], rec["pack_status"]) == ("accepted", "packed")
+    assert rec["extraction_status"] == "extract_unverified"
+
+
+@pytest.mark.asyncio
+async def test_drain_denied_books_without_pack_turn():
+    clear_curate_state()
+    fx = MockEffects(
+        files=curate_bank_files([curate_paper("p1")], {"p1": "off-topic text"}),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps(
@@ -508,7 +498,7 @@ async def test_drain_denied_books_without_pack_turn():
             ),
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["outcomes"][0]["outcome"]
     bank = await read_databank(fx)
     assert bank["p1"]["review_status"] == "denied"
@@ -519,17 +509,17 @@ async def test_drain_denied_books_without_pack_turn():
 
 @pytest.mark.asyncio
 async def test_drain_transport_fault_books_nothing():
-    _clear_state()
+    clear_curate_state()
 
     class _DownEffects(MockEffects):
         async def run_inference(self, *a, **k):  # noqa: D102
             raise ConnectionError("server unreachable")
 
     fx = _DownEffects(
-        files=_bank_files([_rec("p1")], {"p1": "some text"}),
+        files=curate_bank_files([curate_paper("p1")], {"p1": "some text"}),
         pool_health={"kvPoolTokens": 65536},
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 0
     bank = await read_databank(fx)
     assert "review_status" not in bank["p1"]  # paper NOT burned
@@ -540,13 +530,14 @@ async def test_drain_transport_fault_books_nothing():
 async def test_drain_empty_response_defers_not_books():
     """An empty response is contention, not a verdict — the paper must NOT
     be booked review_failed (that exclusion is permanent); it defers."""
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": "some text"}),
+        files=curate_bank_files([curate_paper("p1")], {"p1": "some text"}),
         pool_health={"kvPoolTokens": 65536},
-        inference_responses=["", ""],  # both review attempts come back empty
+        inference_responses=[""],  # the review comes back empty
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
+    assert fx.call_count("run_inference") == 1, "an empty reply defers at once"
     assert out.result["attempted"] == 0
     assert "transport" in out.result["reason"]
     bank = await read_databank(fx)
@@ -559,11 +550,13 @@ async def test_drain_budget_curates_multiple_papers_serially(monkeypatch):
     """OUROBOROS_CURATE_PAPERS is a real count: budget 2 curates two papers
     in one round (serially), not a kill-switch that still does one."""
     monkeypatch.setenv("OUROBOROS_CURATE_PAPERS", "2")
-    _clear_state()
+    clear_curate_state()
     md_a = "Raman at 532 nm on quartz."
     md_b = "XRD peak at 26.6 degrees for quartz."
     fx = MockEffects(
-        files=_bank_files([_rec("a"), _rec("b")], {"a": md_a, "b": md_b}),
+        files=curate_bank_files(
+            [curate_paper("a"), curate_paper("b")], {"a": md_a, "b": md_b}
+        ),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
@@ -578,7 +571,7 @@ async def test_drain_budget_curates_multiple_papers_serially(monkeypatch):
             ),
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 2
     keys = {o["paper_key"] for o in out.result["outcomes"]}
     assert keys == {"a", "b"}
@@ -591,14 +584,16 @@ async def test_drain_budget_curates_multiple_papers_serially(monkeypatch):
 @pytest.mark.asyncio
 async def test_thin_bin_aspects_are_selected_before_bigger_thick_bin_papers():
     """Coverage priority outranks size; size still orders within a tier."""
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
         files=_with_spectra_charters(
-            _bank_files(
+            curate_bank_files(
                 [
-                    _rec("tiny_xrd", source_aspects=["XRD phase identification"]),
-                    _rec("big_libs", source_aspects=["LIBS mineral spectra"]),
-                    _rec("mid_libs", source_aspects=["emission_spectroscopy"]),
+                    curate_paper(
+                        "tiny_xrd", source_aspects=["XRD phase identification"]
+                    ),
+                    curate_paper("big_libs", source_aspects=["LIBS mineral spectra"]),
+                    curate_paper("mid_libs", source_aspects=["emission_spectroscopy"]),
                 ],
                 {"tiny_xrd": "x" * 50, "big_libs": "y" * 900, "mid_libs": "z" * 300},
             )
@@ -620,11 +615,14 @@ async def test_thin_bin_aspects_are_selected_before_bigger_thick_bin_papers():
 
 @pytest.mark.asyncio
 async def test_priority_is_finite_and_untagged_papers_still_run():
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
         files=_with_spectra_charters(
-            _bank_files(
-                [_rec("plain"), _rec("libs", source_aspects=["LIBS mineral spectra"])],
+            curate_bank_files(
+                [
+                    curate_paper("plain"),
+                    curate_paper("libs", source_aspects=["LIBS mineral spectra"]),
+                ],
                 {"plain": "x" * 100, "libs": "y" * 100},
             )
         )
@@ -667,7 +665,7 @@ class _CapEffects(MockEffects):
 
 @pytest.mark.asyncio
 async def test_the_budget_follows_live_free_cells_not_the_configured_cell():
-    _clear_state()
+    clear_curate_state()
     fx = _CapEffects(_Snap(free_cells=30_000), pool_health={"kvPoolTokens": 65536})
     got = await curate_doc_budget_chars(fx)
     # (30,000 - 14,000 overhead) * 3.3
@@ -683,7 +681,7 @@ async def test_a_dispatcher_claim_beats_the_snapshot():
     """The snapshot has not seen the sibling lanes' reservations; the claim
     has. Sizing off the snapshot when a claim exists re-creates the
     oversubscription the claim exists to prevent."""
-    _clear_state()
+    clear_curate_state()
     fx = _CapEffects(_Snap(free_cells=60_000), pool_health={"kvPoolTokens": 65536})
     got = await curate_doc_budget_chars(fx, claim_tokens=40_000)
     assert got == int((40_000 - 14_000) * 3.3)
@@ -694,14 +692,14 @@ async def test_the_budget_is_capped_by_the_per_seat_window():
     """A SEAT's window can be smaller than the pool, and the engine rejects
     a prompt against the seat, not the cell. Without this cap the action
     builds a document the engine will refuse."""
-    _clear_state()
+    clear_curate_state()
     fx = _CapEffects(_Snap(free_cells=120_000, n_ctx_seq=32_768))
     assert await curate_doc_budget_chars(fx) == int((32_768 - 14_000) * 3.3)
 
 
 @pytest.mark.asyncio
 async def test_a_parked_or_head_blocked_server_yields_no_budget():
-    _clear_state()
+    clear_curate_state()
     for snap in (
         _Snap(free_cells=60_000, serving=False),
         _Snap(free_cells=60_000, engine_fatal="boom"),
@@ -715,7 +713,7 @@ async def test_a_degraded_feed_falls_back_to_the_static_cell():
     """Correct BECAUSE degradation collapses the pool to width 1: with no
     signal exactly one unit runs, so the whole cell is not oversubscription.
     This rung must reproduce the pre-2026-08-25 number exactly."""
-    _clear_state()
+    clear_curate_state()
     legacy = await curate_doc_budget_chars(
         MockEffects(pool_health={"kvPoolTokens": 65536})
     )
@@ -824,9 +822,11 @@ async def test_concurrent_selectors_cannot_claim_the_same_paper(monkeypatch):
     unclaimed."""
     import asyncio
 
-    _clear_state()
+    clear_curate_state()
     _yielding_build(monkeypatch)
-    fx = MockEffects(files=_bank_files([_rec("solo")], {"solo": "x" * 100}))
+    fx = MockEffects(
+        files=curate_bank_files([curate_paper("solo")], {"solo": "x" * 100})
+    )
     bank = await read_databank(fx)
     try:
         results = await asyncio.gather(
@@ -835,7 +835,7 @@ async def test_concurrent_selectors_cannot_claim_the_same_paper(monkeypatch):
         claimed = [k for k, _ in results if k]
         assert claimed == ["solo"], f"double-claim: {claimed}"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -844,10 +844,12 @@ async def test_a_lost_race_falls_through_to_the_next_paper(monkeypatch):
     pending and four selectors, exactly two DISTINCT keys come back."""
     import asyncio
 
-    _clear_state()
+    clear_curate_state()
     _yielding_build(monkeypatch)
     fx = MockEffects(
-        files=_bank_files([_rec("a"), _rec("b")], {"a": "x" * 100, "b": "y" * 200})
+        files=curate_bank_files(
+            [curate_paper("a"), curate_paper("b")], {"a": "x" * 100, "b": "y" * 200}
+        )
     )
     bank = await read_databank(fx)
     try:
@@ -857,7 +859,7 @@ async def test_a_lost_race_falls_through_to_the_next_paper(monkeypatch):
         claimed = sorted(k for k, _ in results if k)
         assert claimed == ["a", "b"], f"got {claimed}"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -865,8 +867,8 @@ async def test_an_oversize_or_failing_build_releases_its_claim(monkeypatch):
     """The claim is now taken BEFORE the build, so every exit after it must
     hand the key back or the paper is pinned for the life of the process."""
 
-    _clear_state()
-    fx = MockEffects(files=_bank_files([_rec("p")], {"p": "x" * 100}))
+    clear_curate_state()
+    fx = MockEffects(files=curate_bank_files([curate_paper("p")], {"p": "x" * 100}))
     bank = await read_databank(fx)
     try:
         # oversize after build: doc "changed since caching"
@@ -884,7 +886,7 @@ async def test_an_oversize_or_failing_build_releases_its_claim(monkeypatch):
             await select_curate_paper(fx, bank, 1000)
         assert "p" not in CURATE_CLAIMS
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 # ── a booked paper is never re-selected off a stale snapshot ───────────
@@ -901,9 +903,11 @@ async def test_a_paper_booked_this_process_is_not_reselected_from_a_stale_snapsh
     guards work in flight; the on-disk status guards booked work; the gap
     between them is the length of a 15k-row databank read."""
     monkeypatch.setenv("OUROBOROS_CURATE_PAPERS", "1")
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
-        files=_bank_files([_rec("a")], {"a": "Raman at 532 nm on quartz."}),
+        files=curate_bank_files(
+            [curate_paper("a")], {"a": "Raman at 532 nm on quartz."}
+        ),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps(
@@ -918,7 +922,7 @@ async def test_a_paper_booked_this_process_is_not_reselected_from_a_stale_snapsh
     )
     stale = await read_databank(fx)  # the sibling's view, taken BEFORE the round
     try:
-        out = await action_curate_drain_batch(_si(fx))
+        out = await action_curate_drain_batch(curate_step(fx))
         assert {o["paper_key"] for o in out.result["outcomes"]} == {"a"}
         assert not CURATE_CLAIMS, "claim must be released after booking"
         assert "a" in _CURATE_BOOKED, "terminal booking was not recorded"
@@ -926,7 +930,7 @@ async def test_a_paper_booked_this_process_is_not_reselected_from_a_stale_snapsh
         key, _ = await select_curate_paper(fx, stale, 1000)
         assert key == "", "a booked paper was handed out again off a stale snapshot"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 def test_booked_terminal_mirrors_the_pending_predicate():
@@ -970,9 +974,9 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
 
     SEAT_TOKENS = seat_tokens()
 
-    _clear_state()
+    clear_curate_state()
     big_md = "z" * 400_000  # ~121k tokens at floor: over 65k, under 256k
-    fx = MockEffects(files=_bank_files([_rec("big")], {"big": big_md}))
+    fx = MockEffects(files=curate_bank_files([curate_paper("big")], {"big": big_md}))
     fx._llmvp_domains = {"curate_remote": {"seat_tokens": 262_144}}
     assert largest_seat_tokens(fx) == 262_144
     assert largest_seat_tokens(MockEffects()) == SEAT_TOKENS
@@ -986,8 +990,10 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
             f"{after['big'].get('failure_reason')}"
         )
         # ...and with NO larger seat anywhere, the park still happens.
-        _clear_state()
-        fx2 = MockEffects(files=_bank_files([_rec("big")], {"big": big_md}))
+        clear_curate_state()
+        fx2 = MockEffects(
+            files=curate_bank_files([curate_paper("big")], {"big": big_md})
+        )
         bank2 = await read_databank(fx2)
         key2, _ = await select_curate_paper(fx2, bank2, 1_000)
         assert key2 == ""
@@ -995,7 +1001,7 @@ async def test_a_doc_over_the_local_seat_but_under_a_remote_seat_is_not_parked()
         assert after2["big"].get("extraction_status") == "curate_oversize"
         assert f"{SEAT_TOKENS:,}-token seat" in after2["big"]["failure_reason"]
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 def test_provenance_names_the_lane_domain_model_not_the_local_config():
@@ -1025,13 +1031,35 @@ def _three_section_doc() -> str:
 
 
 @pytest.mark.asyncio
+async def test_the_drain_reviews_at_10_and_packs_at_0(monkeypatch):
+    clear_curate_state()
+    monkeypatch.delenv("OUROBOROS_PACK_WINDOW_TOKENS", raising=False)
+    fx = MockEffects(
+        files=curate_bank_files([curate_paper("p1")], {"p1": _three_section_doc()}),
+        pool_health={"kvPoolTokens": 65536},
+        inference_responses=[
+            json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
+            json.dumps({"laser_nm": 532, "raman_peak_wavenumber_cm-1": [465, 1091]}),
+        ],
+    )
+    out = await action_curate_drain_batch(curate_step(fx))
+    assert out.result["attempted"] == 1
+    review, pack = [c.args["config_overrides"] for c in fx.calls_to("run_inference")][
+        :2
+    ]
+    assert (review["max_tokens"], review["effort"]) == (4096, 10)
+    assert (pack["max_tokens"], pack["effort"]) == (8192, 0)
+    clear_curate_state()
+
+
+@pytest.mark.asyncio
 async def test_a_small_paper_is_one_window_and_the_prompt_is_unchanged(monkeypatch):
     """The un-windowed strategy is gone (operator, 2026-09-03), so small papers
     must come through the windowed path BYTE-IDENTICAL: one window, no
     part-of-N preface, gates once against the whole doc."""
     import agent.actions.curation_actions as CA
 
-    _clear_state()
+    clear_curate_state()
     monkeypatch.delenv("OUROBOROS_PACK_WINDOW_TOKENS", raising=False)
     doc = _three_section_doc()
     seen: list[str] = []
@@ -1043,14 +1071,14 @@ async def test_a_small_paper_is_one_window_and_the_prompt_is_unchanged(monkeypat
 
     monkeypatch.setattr(CA, "_curate_turn", _capture)
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": doc}),
+        files=curate_bank_files([curate_paper("p1")], {"p1": doc}),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
             json.dumps({"laser_nm": 532, "raman_peak_wavenumber_cm-1": [465, 1091]}),
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     bank = await read_databank(fx)
     assert bank["p1"]["pack_status"] == "packed"
@@ -1067,7 +1095,7 @@ async def test_a_small_paper_is_one_window_and_the_prompt_is_unchanged(monkeypat
         "Keys ALREADY USED" not in pack_prompts[0]
     ), "no prior-keys block on a single window"
     assert doc.strip()[:40] in pack_prompts[0][:400], "the doc itself opens the prompt"
-    _clear_state()
+    clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -1076,7 +1104,7 @@ async def test_a_large_paper_packs_window_by_window_and_a_fabricating_window_cos
 ):
     import agent.actions.curation_actions as CA
 
-    _clear_state()
+    clear_curate_state()
     # Sections run ~12-30 tokens; target 20 / cap 60 -> every section is its
     # own window (a 12-token lead plus a 27-token Methods would exceed 20).
     monkeypatch.setenv("OUROBOROS_PACK_WINDOW_TOKENS", "20")
@@ -1091,7 +1119,7 @@ async def test_a_large_paper_packs_window_by_window_and_a_fabricating_window_cos
 
     monkeypatch.setattr(CA, "_curate_turn", _capture)
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": doc}),
+        files=curate_bank_files([curate_paper("p1")], {"p1": doc}),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
@@ -1111,7 +1139,7 @@ async def test_a_large_paper_packs_window_by_window_and_a_fabricating_window_cos
             ),  # w3 discussion: grounded
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     bank = await read_databank(fx)
     rec = bank["p1"]
@@ -1138,7 +1166,7 @@ async def test_a_large_paper_packs_window_by_window_and_a_fabricating_window_cos
     assert (
         "Keys ALREADY USED" in prefaced[5] and "laser_nm" in prefaced[5]
     ), "the last window must be handed the keys earlier windows packed"
-    _clear_state()
+    clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -1146,7 +1174,7 @@ async def test_shape_repair_runs_inside_the_production_pack_path(monkeypatch):
     """A grounded peak list returned as bare numbers where the registry holds
     list[object] is re-wrapped before the gates -- 1,454 grounded values were
     lost to exactly this in the staged-pack run."""
-    _clear_state()
+    clear_curate_state()
     monkeypatch.delenv("OUROBOROS_PACK_WINDOW_TOKENS", raising=False)
     from agent.actions.curation_actions import KEY_REGISTRY_PATH
 
@@ -1157,7 +1185,7 @@ async def test_shape_repair_runs_inside_the_production_pack_path(monkeypatch):
             "exemplar": '[{"peak_cm-1": 1295, "assignment": "CH2"}]',
         }
     }
-    files = _bank_files([_rec("p1")], {"p1": _three_section_doc()})
+    files = curate_bank_files([curate_paper("p1")], {"p1": _three_section_doc()})
     files[KEY_REGISTRY_PATH] = json.dumps(registry)
     fx = MockEffects(
         files=files,
@@ -1167,7 +1195,7 @@ async def test_shape_repair_runs_inside_the_production_pack_path(monkeypatch):
             json.dumps({"raman_peak_wavenumber_cm-1": [465, 1091]}),  # bare numbers
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     rec = (await read_databank(fx))["p1"]
     assert rec["pack_status"] == "packed", rec.get("failure_reason")
@@ -1179,7 +1207,7 @@ async def test_shape_repair_runs_inside_the_production_pack_path(monkeypatch):
     assert (
         rec["pack_quality"]["shape_repairs"][0]["key"] == "raman_peak_wavenumber_cm-1"
     )
-    _clear_state()
+    clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -1187,10 +1215,10 @@ async def test_a_failed_pack_still_books_its_window_diagnostics(monkeypatch):
     """A pack that fails every window must leave windows/windows_passed and the
     per-window feedback on the record, or the size-binned acceptance check
     for windowed packing can only ever see the successes."""
-    _clear_state()
+    clear_curate_state()
     monkeypatch.delenv("OUROBOROS_PACK_WINDOW_TOKENS", raising=False)
     fx = MockEffects(
-        files=_bank_files([_rec("p1")], {"p1": _three_section_doc()}),
+        files=curate_bank_files([curate_paper("p1")], {"p1": _three_section_doc()}),
         pool_health={"kvPoolTokens": 65536},
         inference_responses=[
             json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
@@ -1198,7 +1226,7 @@ async def test_a_failed_pack_still_books_its_window_diagnostics(monkeypatch):
             json.dumps({"laser_nm": 785}),  # still not
         ],
     )
-    out = await action_curate_drain_batch(_si(fx))
+    out = await action_curate_drain_batch(curate_step(fx))
     assert out.result["attempted"] == 1
     rec = (await read_databank(fx))["p1"]
     assert rec["pack_status"] == "pack_failed"
@@ -1206,7 +1234,7 @@ async def test_a_failed_pack_still_books_its_window_diagnostics(monkeypatch):
     q = rec["pack_quality"]
     assert q["windows"] == 1 and q["windows_passed"] == 0 and q["parse_attempts"] == 2
     assert "UNGROUNDED" in q["window_outcomes"][0]["feedback"]
-    _clear_state()
+    clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -1215,11 +1243,15 @@ async def test_an_operator_priority_list_goes_first_for_its_domain_only(monkeypa
     tier held 26 docs smallest-first, the theses last; the operator's list
     puts them first -- for the curate_remote lanes only."""
 
-    _clear_state()
+    clear_curate_state()
     fx = MockEffects(
         files={
-            **_bank_files(
-                [_rec("small"), _rec("thesis_a"), _rec("thesis_b")],
+            **curate_bank_files(
+                [
+                    curate_paper("small"),
+                    curate_paper("thesis_a"),
+                    curate_paper("thesis_b"),
+                ],
                 {"small": "s" * 100, "thesis_a": "a" * 300, "thesis_b": "b" * 200},
             ),
             ".agent/curate_priority.json": json.dumps(
@@ -1239,7 +1271,7 @@ async def test_an_operator_priority_list_goes_first_for_its_domain_only(monkeypa
         key2, _ = await select_curate_paper(fx, bank, 1_000_000)
         assert key2 == "thesis_b"
     finally:
-        _clear_state()
+        clear_curate_state()
 
 
 @pytest.mark.asyncio
@@ -1258,7 +1290,7 @@ async def test_the_claim_budget_never_exceeds_the_lane_seat(monkeypatch):
     left its verdict 2,076 tokens -- truncated, re-asked into a full session,
     windowed by the server."""
 
-    _clear_state()
+    clear_curate_state()
     monkeypatch.setenv("OUROBOROS_CURATE_SEAT_TOKENS", "131072")
     fx = MockEffects(pool_health={})
     capped = await curate_doc_budget_chars(fx, claim_tokens=300_000)

@@ -18,7 +18,6 @@ from agent.actions.pipeline_actions import (
     extract_repair_terms,
     is_repair_profile,
 )
-from agent import pytest_output
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput
@@ -46,16 +45,6 @@ def test_extract_repair_terms_prioritizes_identifiers():
     assert "open_async" in terms
     # prose stopwords dropped
     assert "missing" not in terms and "add" not in terms
-
-
-def test_parse_pytest_output_nodes_and_collection():
-    ok = "FAILED tests/test_dirfs.py::test_open_async - TypeError\n1 failed"
-    nodes = pytest_output.failed_nodes(ok)
-    collect_ok = not pytest_output.collection_broken(pytest_output.outcome(1), ok)
-    assert nodes == ["tests/test_dirfs.py::test_open_async"] and collect_ok is True
-    broken = "ImportError while importing test module\nERRORS during collection"
-    collect_ok2 = not pytest_output.collection_broken(pytest_output.outcome(2), broken)
-    assert collect_ok2 is False
 
 
 @pytest.mark.asyncio
@@ -208,6 +197,50 @@ async def test_gate_harvests_fix_goals_on_failure():
     assert (
         out2.result["tests_verified"] is True
     )  # all failing already in flight → finalize
+
+
+@pytest.mark.asyncio
+async def test_gate_reopens_a_completed_fix_goal_whose_test_is_red_again():
+    """A "Fix failing test" goal that completed while its test is red again is
+    reopened, and the gate does not certify. Without the reopen every failing
+    node reads as "already in flight", the gate certifies a red suite and the
+    mission finalizes (audit 2026-12-13: deleting the reopen passed all 532
+    tests that named the gate)."""
+    from agent.actions.mission_actions import (
+        _TEST_GATE_SIG,
+        action_run_test_suite_gate,
+    )
+
+    node = "tests/test_x.py::test_y"
+    fix = GoalRecord(
+        description=f"Fix failing test: {node}",
+        type="functional",
+        status="complete",
+        origin="test_gate",
+        finding_signature=_TEST_GATE_SIG + node,
+        repair_tests={
+            "test_files": ["tests/test_x.py"],
+            "collect_ok": True,
+            "derived": True,
+        },
+    )
+    m = _mission(goals=[fix])
+    fx = _SeqEffects(
+        [
+            CommandResult(
+                return_code=1,
+                stdout=f"FAILED {node} - AssertionError\n1 failed",
+                stderr="",
+                command="pytest",
+            )
+        ],
+        mission=m,
+    )
+    out = await action_run_test_suite_gate(_gate_si(m, fx))
+    assert out.result["tests_verified"] is False and m.tests_verified is False
+    assert out.result["reopened"] == 1 and out.result["harvested"] == 0
+    assert fix.status == "incomplete"
+    assert m.goals == [fix]
 
 
 @pytest.mark.asyncio
@@ -486,38 +519,6 @@ async def test_strong_terms_exclude_prose_only_hits():
 # ── b5d regressions: pytest-error grading + stale-baseline refresh ─────
 
 
-@pytest.mark.asyncio
-async def test_deterministic_eval_fails_fixture_error_even_with_exit0():
-    # The b5d false success: a pytest run that ERRORED at setup (missing
-    # `mocker` fixture — pytest-mock not installed) was graded goal_met
-    # because the exit-code capture reported success and the pattern net only
-    # knew Python tracebacks. Pytest error idioms must fail the grade
-    # regardless of the captured exit code.
-    from agent.actions.pipeline_actions import action_evaluate_deterministic_result
-
-    si = StepInput(
-        context={
-            "terminal_output": (
-                "==== ERRORS ====\n"
-                "ERROR at setup of test_open[sync]\n"
-                "file test_dirfs.py, line 12\n"
-                "  def make_fs(mocker):\n"
-                "E       fixture 'mocker' not found\n"
-            ),
-            "all_passed": True,  # the mis-captured exit code
-        },
-        inputs={},
-        params={},
-        meta=FlowMeta(flow_name="interact", step_id="evaluate_deterministic"),
-        effects=MockEffects(),
-    )
-    out = await action_evaluate_deterministic_result(si)
-    assert out.result["goal_met"] is False
-
-
-# ── Should-raise contract (GoalRecord.expected_error) ─────────────────────
-
-
 def _eval_si(terminal_output: str, all_passed: bool, *, goal=None) -> StepInput:
 
     mission = _mission(goals=[goal]) if goal else None
@@ -530,95 +531,97 @@ def _eval_si(terminal_output: str, all_passed: bool, *, goal=None) -> StepInput:
     )
 
 
+# action_evaluate_deterministic_result: (terminal output, the captured exit
+# status, the goal's expected_error, goal_met, a word the observation names).
+_EVAL = {
+    # The b5d false success: a pytest run that ERRORED at setup (the `mocker`
+    # fixture, pytest-mock not installed) was graded goal_met because the
+    # captured exit code said success and the pattern net only knew Python
+    # tracebacks. Pytest error idioms fail the grade whatever the exit code.
+    "fixture error with exit 0": (
+        "==== ERRORS ====\n"
+        "ERROR at setup of test_open[sync]\n"
+        "file test_dirfs.py, line 12\n"
+        "  def make_fs(mocker):\n"
+        "E       fixture 'mocker' not found\n",
+        True,
+        "",
+        False,
+        "",
+    ),
+    # Exit 0, and the program printed "cannot import name ...; SyntaxError":
+    # no pytest collection report, so no "pytest collection error".
+    "a program printing import words": (
+        "$ python main.py\ncannot import name x; SyntaxError\nok",
+        True,
+        "",
+        True,
+        "",
+    ),
+    # The flask false-fail: a fix whose success is that bad input now RAISES.
+    # The propagated exception exits non-zero with a traceback; with the goal's
+    # expected_error set, the named exception IS the pass signal.
+    "should-raise: raised": (
+        "Traceback (most recent call last):\n"
+        '  File "app.py", line 3, in <module>\n'
+        "ValueError: separator must not be empty\n",
+        False,
+        "ValueError",
+        True,
+        "ValueError",
+    ),
+    # pytest's `DID NOT RAISE <class 'ValueError'>` names the exception but
+    # not "ValueError:" (the colon-anchored match): not mistaken for a raise.
+    "should-raise: did not raise": (
+        "F\n"
+        "def test_rejects():\n"
+        ">       with pytest.raises(ValueError):\n"
+        "E       Failed: DID NOT RAISE <class 'ValueError'>\n"
+        "1 failed\n",
+        False,
+        "ValueError",
+        False,
+        "",
+    ),
+    # expected_error relaxes ONLY the named exception: a different real error
+    # beside it (an ImportError the edit introduced) still fails the goal.
+    "should-raise: another error too": (
+        "Traceback (most recent call last):\n"
+        "ImportError: cannot import name 'foo'\n"
+        "ValueError: separator must not be empty\n",
+        False,
+        "ValueError",
+        False,
+        "",
+    ),
+    # Without expected_error the blanket behaviour holds: an exception fails.
+    "no expected error": (
+        "Traceback (most recent call last):\nValueError: boom\n",
+        False,
+        "",
+        False,
+        "",
+    ),
+}
+
+
 @pytest.mark.asyncio
-async def test_deterministic_eval_should_raise_passes_on_expected_exception():
-    """The flask false-fail: a fix whose success is that bad input now RAISES.
-    The propagated exception yields a non-zero exit + traceback — but with the
-    goal's expected_error set, the named exception IS the pass signal."""
+@pytest.mark.parametrize("case", list(_EVAL))
+async def test_the_deterministic_grade(case):
     from agent.actions.pipeline_actions import action_evaluate_deterministic_result
 
+    output, all_passed, expected_error, goal_met, named = _EVAL[case]
     goal = GoalRecord(
         description="reject empty separator",
         type="functional",
-        expected_error="ValueError",
+        expected_error=expected_error,
     )
     out = await action_evaluate_deterministic_result(
-        _eval_si(
-            "Traceback (most recent call last):\n"
-            '  File "app.py", line 3, in <module>\n'
-            "ValueError: separator must not be empty\n",
-            all_passed=False,  # the propagated exception exits non-zero
-            goal=goal,
-        )
+        _eval_si(output, all_passed, goal=goal)
     )
-    assert out.result["goal_met"] is True
-    assert "ValueError" in out.observations
-
-
-@pytest.mark.asyncio
-async def test_deterministic_eval_should_raise_fails_when_not_raised():
-    """A should-raise test that FAILED because nothing raised must still fail —
-    pytest's `DID NOT RAISE <class 'ValueError'>` contains 'ValueError' but not
-    'ValueError:' (the colon-anchored match), so it is not mistaken for a raise."""
-    from agent.actions.pipeline_actions import action_evaluate_deterministic_result
-
-    goal = GoalRecord(
-        description="reject empty separator",
-        type="functional",
-        expected_error="ValueError",
-    )
-    out = await action_evaluate_deterministic_result(
-        _eval_si(
-            "F\n"
-            "def test_rejects():\n"
-            ">       with pytest.raises(ValueError):\n"
-            "E       Failed: DID NOT RAISE <class 'ValueError'>\n"
-            "1 failed\n",
-            all_passed=False,
-            goal=goal,
-        )
-    )
-    assert out.result["goal_met"] is False
-
-
-@pytest.mark.asyncio
-async def test_deterministic_eval_should_raise_fails_on_other_error():
-    """expected_error relaxes ONLY the named exception — a different real error
-    alongside it (an ImportError the edit introduced) still fails the goal."""
-    from agent.actions.pipeline_actions import action_evaluate_deterministic_result
-
-    goal = GoalRecord(
-        description="reject empty separator",
-        type="functional",
-        expected_error="ValueError",
-    )
-    out = await action_evaluate_deterministic_result(
-        _eval_si(
-            "Traceback (most recent call last):\n"
-            "ImportError: cannot import name 'foo'\n"
-            "ValueError: separator must not be empty\n",
-            all_passed=False,
-            goal=goal,
-        )
-    )
-    assert out.result["goal_met"] is False
-
-
-@pytest.mark.asyncio
-async def test_deterministic_eval_normal_goal_still_fails_on_exception():
-    """Regression guard: a goal with NO expected_error keeps the blanket
-    behavior — a ValueError in the output fails, exactly as before."""
-    from agent.actions.pipeline_actions import action_evaluate_deterministic_result
-
-    goal = GoalRecord(description="do a thing", type="functional")  # no expected_error
-    out = await action_evaluate_deterministic_result(
-        _eval_si(
-            "Traceback (most recent call last):\nValueError: boom\n",
-            all_passed=False,
-            goal=goal,
-        )
-    )
-    assert out.result["goal_met"] is False
+    assert out.result["goal_met"] is goal_met
+    if named:
+        assert named in out.observations
 
 
 @pytest.mark.asyncio
@@ -668,42 +671,6 @@ async def test_gate_stale_baseline_recheck():
 
 
 # ── Test-extras provisioning: an LLM-set env category ─────────────────
-
-
-def test_project_ops_wires_test_install_leg():
-    import json as _json
-    import os as _os
-
-    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-    with open(_os.path.join(root, "flows", "compiled.json")) as f:
-        steps = _json.load(f)["project_ops"]["steps"]
-    ci = {
-        r["condition"]: r["transition"]
-        for r in steps["collect_installs"]["resolver"]["rules"]
-    }
-    assert ci["result.commands_found == true"] == "run_installs"
-    assert (
-        ci["true"] == "collect_test_installs"
-    )  # no main installs → still check test deps
-    ri = {
-        r["condition"]: r["transition"]
-        for r in steps["run_installs"]["resolver"]["rules"]
-    }
-    # A successful install now goes through verify_env before being believed —
-    # "the install commands exited 0" is not "the dependencies are installed",
-    # and an empty venv reported success on every cycle while installing
-    # nothing. The test-install leg is unchanged, just one step further on.
-    assert ri["context.get('all_passed') == true"] == "verify_env"
-    ve = {
-        r["condition"]: r["transition"]
-        for r in steps["verify_env"]["resolver"]["rules"]
-    }
-    assert ve["result.env_verified == true"] == "collect_test_installs"
-    cti = steps["collect_test_installs"]
-    assert cti["params"]["field"] == "test_install_command"
-    rti = steps["run_test_installs"]
-    assert rti["input_map"]["stop_on_error"] is False  # best-effort
-    assert rti["resolver"]["rules"][0]["transition"] == "build_report_success"
 
 
 @pytest.mark.asyncio

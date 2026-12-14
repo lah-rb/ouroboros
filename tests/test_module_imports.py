@@ -22,8 +22,17 @@ _OPTIONAL_DEP_PREFIXES = {
     "adapters.tau.env": "tau_bench",
     "adapters.tau.episode": "tau_bench",
     "adapters.tau.runner": "tau_bench",
+    "adapters.tau.user_sim": "tau_bench",
     "adapters.swe.evaluate": "swebench",
 }
+
+
+@pytest.fixture(autouse=True)
+def _litellm_reads_its_own_cost_map(monkeypatch):
+    """litellm fetches its model cost map from GitHub when first imported
+    (adapters.tau pulls it in through tau_bench); the suite refuses the
+    network, so it reads the copy it ships instead."""
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 
 def _walk(package_name: str):
@@ -32,9 +41,19 @@ def _walk(package_name: str):
         yield m.name
 
 
+def _missing(dep: str) -> bool:
+    """Is the optional dependency ``dep`` absent? For a dotted name whose
+    top-level package is absent, find_spec RAISES instead of returning None
+    (the harbor entry failed instead of skipping, the 2026-12-13 audit)."""
+    try:
+        return importlib.util.find_spec(dep) is None
+    except ModuleNotFoundError:
+        return True
+
+
 def _importable(name: str):
     dep = _OPTIONAL_DEP_PREFIXES.get(name)
-    if dep is not None and importlib.util.find_spec(dep) is None:
+    if dep is not None and _missing(dep):
         pytest.skip(f"{name} needs optional harness dep {dep!r}")
     importlib.import_module(name)
 

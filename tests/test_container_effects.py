@@ -89,7 +89,7 @@ async def test_write_preserves_exec_bit_on_overwrite(fx):
 
 @pytest.mark.asyncio
 async def test_file_exists_and_makedirs(fx):
-    assert await fx.file_exists("foo.txt") is False or True  # foo may not exist yet
+    assert await fx.file_exists("never-written.txt") is False
     await fx.makedirs("sub/dir")
     assert await fx.file_exists("sub/dir") is True
     await fx.write_file("sub/dir/x.txt", "x")

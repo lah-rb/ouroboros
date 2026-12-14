@@ -313,11 +313,11 @@ def test_prompt_context_keys_must_be_delivered(step, flagged):
 
 
 def test_no_compiled_prompt_names_an_undelivered_context_key():
-    """CTX-004 is an ERROR, so the tree must be clean: design_initial's prompt
-    no longer names existing_architecture, which only design_reconcile's
-    pre_compute produces (the two share _design_step)."""
+    """design_initial's prompt no longer names existing_architecture, which
+    only design_reconcile's pre_compute produces (the two share _design_step).
+    That the whole tree is clean of CTX-004 (an ERROR) is
+    test_flow_lint_dead_channels.py::test_the_repository_lints_with_no_error."""
     flows = json.loads((REPO_ROOT / "flows" / "compiled.json").read_text())
-    assert check_prompt_context_keys_declared(flows) == []
     steps = flows["design_and_plan"]["steps"]
     initial = steps["design_initial"]["prompt_template"]["context_keys"]
     reconcile = steps["design_reconcile"]["prompt_template"]["context_keys"]
@@ -468,12 +468,6 @@ def _compiled_dict() -> dict:
     return json.loads((REPO_ROOT / "flows" / "compiled.json").read_text())
 
 
-def test_every_controller_routes_only_on_its_sets_declared_phases():
-    from agent.flow_lint import check_flow_set_phases
-
-    assert check_flow_set_phases(_compiled_dict()) == []
-
-
 def test_lint_flags_a_routed_phase_the_set_no_longer_returns():
     from agent.flow_lint import check_flow_set_phases
 
@@ -486,10 +480,27 @@ def test_lint_flags_a_routed_phase_the_set_no_longer_returns():
     assert "'task_exec'" in results[0].message
 
 
-def test_every_subflow_step_routes_only_on_statuses_its_child_returns():
-    from agent.flow_lint import check_subflow_status_routes
+def test_lint_flags_a_phase_the_set_returns_that_the_controller_does_not_route():
+    """The reverse direction: a phase the set's rules return with no route
+    in the controller's check-phase step falls to the catch-all (planning),
+    and the mission loops there. Removing the `test_suite` route from all four
+    code_core controllers once failed no test."""
+    from agent.flow_lint import check_flow_set_phases_routed
 
-    assert check_subflow_status_routes(_compiled_dict()) == []
+    data = _compiled_dict()
+    assert check_flow_set_phases_routed(data) == []
+    resolver = data["mission_control"]["steps"]["check_phase"]["resolver"]
+    resolver["rules"] = [
+        rule
+        for rule in resolver["rules"]
+        if rule["condition"] != "result.phase == 'test_suite'"
+    ]
+    results = check_flow_set_phases_routed(data)
+    assert [(r.level, r.flow, r.step, r.check) for r in results] == [
+        ("ERROR", "mission_control", "check_phase", "flow_set_phase_unrouted")
+    ]
+    assert "'code_core'" in results[0].message
+    assert "'test_suite'" in results[0].message
 
 
 def test_lint_flags_a_route_on_a_status_the_child_never_returns():

@@ -145,23 +145,44 @@ async def test_a_refusal_llmvp_calls_retriable_is_retried(message):
     assert fx.attempts == 2
 
 
+# ── what must NOT retry ───────────────────────────────────────────────────
+
+
+#: A TRANSPORT failure that is not a connect failure: the request may have
+#: reached the server, so re-sending it is the harm. The error text is never
+#: read (_is_transient reads the failure kind and connect_failed); each row's
+#: text is what that case looks like in the log.
+NOT_RETRIED = [
+    # an OOM-killed LLMVP under a pack turn (2026-10-01): re-sending the
+    # request could kill the server again
+    ("connection_lost_mid_request", "Transport error (RemoteProtocolError): Server disconnected"),
+    # a watchdog cancel is a considered decision (stall or runaway): a retry
+    # would re-run the exact generation it just judged pathological
+    ("watchdog_abort", "Generation aborted by watchdog (stall or runaway)"),
+    # on a timeout the server may STILL be working, and a retry stacks load
+    # onto a busy box: that is how the orphaned prefill of the incident came
+    # to exist
+    ("timeout", "Timeout: read timed out"),
+]  # fmt: skip
+
+
 @pytest.mark.asyncio
-async def test_a_connection_lost_mid_request_is_not_retried():
-    """The request reached the server (an OOM-killed LLMVP under a pack turn,
-    2026-10-01): re-sending it could kill the server again."""
-    lost = InferenceResult(
+@pytest.mark.parametrize(
+    "error", [r[1] for r in NOT_RETRIED], ids=[r[0] for r in NOT_RETRIED]
+)
+async def test_a_transport_failure_that_may_have_reached_the_server_is_not_retried(
+    error,
+):
+    failed = InferenceResult(
         text="",
         tokens_generated=0,
         finished=False,
-        error="Transport error (RemoteProtocolError): Server disconnected",
+        error=error,
         failure=FailureKind.TRANSPORT,
     )
-    fx = _effects([lost])
+    fx = _effects([failed])
     await _run(fx)
     assert fx.attempts == 1
-
-
-# ── what must NOT retry ───────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -174,39 +195,6 @@ async def test_a_genuinely_empty_generation_is_not_retried():
     result = await _run(fx)
     assert fx.attempts == 1
     assert result.tokens_generated == 0
-
-
-@pytest.mark.asyncio
-async def test_watchdog_aborts_are_not_retried():
-    """A watchdog cancel is a considered decision (stall or runaway). Retrying
-    it would re-run the exact generation the watchdog just judged pathological."""
-    aborted = InferenceResult(
-        text="",
-        tokens_generated=0,
-        finished=False,
-        error="Generation aborted by watchdog (stall or runaway)",
-        failure=FailureKind.TRANSPORT,
-    )
-    fx = _effects([aborted])
-    await _run(fx)
-    assert fx.attempts == 1
-
-
-@pytest.mark.asyncio
-async def test_timeouts_are_not_retried():
-    """Deliberate: on a timeout the server may STILL be working, and retrying
-    stacks load onto a busy box — that is exactly how the orphaned prefill
-    which caused the incident came to exist."""
-    timed_out = InferenceResult(
-        text="",
-        tokens_generated=0,
-        finished=False,
-        error="Timeout: read timed out",
-        failure=FailureKind.TRANSPORT,
-    )
-    fx = _effects([timed_out])
-    await _run(fx)
-    assert fx.attempts == 1
 
 
 @pytest.mark.asyncio

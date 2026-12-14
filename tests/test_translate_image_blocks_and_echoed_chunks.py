@@ -24,13 +24,14 @@ from agent.actions.translation_actions import (
     reinsert_missing_imgs,
     translation_gate,
 )
-from tests.test_translation_bank_and_repair import (
-    _Scripted,
-    _clear,
-    _para,
-    _rec,
-    _si,
-    _side,
+from tests.conftest import (
+    TranslatorEffects,
+    clear_translation_sets,
+    cyr_para,
+    last_extraction_row,
+    lingual_paper,
+    translate_step,
+    translation_para,
 )
 
 IMG1 = '<img src="../figures/p1/fig_01.png" alt="Image" width="60%" />'
@@ -39,15 +40,6 @@ FIG_BLOCK = (
     '<div style="text-align: center;">{img}</div>\n\n\n'
     '<div style="text-align: center;">Fig. {n} {cap}</div>'
 )
-CYR_WORDS = "спектры комбинационного рассеяния кристалла образца серии дают отсчётов при температуре".split()
-
-
-def _cyr_para(i: int, n: int = 150) -> str:
-    return " ".join(
-        f"{CYR_WORDS[j % len(CYR_WORDS)]} {CYR_WORDS[(j + 3) % len(CYR_WORDS)]} {i * 1000 + j} "
-        f"{CYR_WORDS[(j + 5) % len(CYR_WORDS)]}"
-        for j in range(n)
-    )
 
 
 def _english_with_numbers(span: str) -> str:
@@ -106,29 +98,39 @@ def test_reinsertion_never_removes_or_duplicates():
 # ── language checks on prose, not tag paths ───────────────────────────
 
 
-def test_gate_ignores_cyrillic_in_image_paths():
-    src = _cyr_para(1, 40)
-    english = _english_with_numbers(src)
-    cyr_path_tag = '<img src="../figures/title_спектры_комбинационного_рассеяния_кристалла_ndf3/fig_08.png" alt="Image" />'
-    out = english + "\n\n" + "\n\n".join([cyr_path_tag] * 6)
-    src_with_tags = src + "\n\n" + "\n\n".join([cyr_path_tag] * 6)
-    assert _strip_img_tags(out).count("спектры") == 0
-    gate = translation_gate(src_with_tags, out)
-    assert not any("not English" in p for p in gate["problems"]), gate
+CYR_PATH_TAG = '<img src="../figures/title_спектры_комбинационного_рассеяния_кристалла_ndf3/fig_08.png" alt="Image" />'
+
+
+@pytest.mark.parametrize("judge", ["paper_gate", "span_check"])
+def test_cyrillic_in_image_paths_is_not_read_as_the_language(judge):
+    """Both language checks judge prose with the tag paths stripped. Twenty
+    tags with a Cyrillic path make the answer 21 % Cyrillic as written, over
+    the 15 % bar, so the fixture reaches the strip: with six (the test this
+    replaces) it passed with the strip removed (2026-12-13 audit)."""
+    from agent.actions.translation_actions import _output_language_problem
+
+    src = cyr_para(1, 40)
+    tags = "\n\n".join([CYR_PATH_TAG] * 20)
+    out = _english_with_numbers(src) + "\n\n" + tags
+    assert _output_language_problem(out), "unstripped, the answer reads as Cyrillic"
+    if judge == "paper_gate":
+        gate = translation_gate(src + "\n\n" + tags, out)
+        assert gate["passed"], gate["problems"]
+    else:
+        assert _span_problem(src + "\n\n" + tags, out) == ""
 
 
 def test_span_check_flags_an_echoed_chunk_and_passes_english():
-    src = _cyr_para(2, 60)
-    assert "not English" in _span_problem(
-        src, src
-    )  # echo: numbers and tags all preserved
+    src = cyr_para(2, 60)
+    # echo: numbers and tags all preserved, the script is the source's
+    assert _span_problem(src, src).kind == "language"
     assert _span_problem(src, _english_with_numbers(src)) == ""
 
 
 # ── the drain ─────────────────────────────────────────────────────────
 
 
-class _DropsImages(_Scripted):
+class _DropsImages(TranslatorEffects):
     """Identity translation that loses every image-only div (what both models do)."""
 
     async def run_inference(self, prompt, config=None, **k):  # noqa: D102
@@ -142,33 +144,33 @@ class _DropsImages(_Scripted):
 
 @pytest.mark.asyncio
 async def test_dropped_image_blocks_are_reinserted_and_the_paper_passes(monkeypatch):
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
     src = (
-        _para(1, n=120)
+        translation_para(1, n=120)
         + "\n\n"
         + FIG_BLOCK.format(img=IMG1, n=1, cap="Espectro")
         + "\n\n"
-        + _para(2, n=120)
+        + translation_para(2, n=120)
         + "\n\n"
         + FIG_BLOCK.format(img=IMG2, n=2, cap="Difractograma")
     )
     fx = _DropsImages(
         files={
-            "databank/papers.jsonl": json.dumps(_rec()) + "\n",
+            "databank/papers.jsonl": json.dumps(lingual_paper()) + "\n",
             "databank/markdown/p1.md": src,
         }
     )
-    out = await action_translate_drain_batch(_si(fx))
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "translated", out.result
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert side["translation_quality"]["img_tags"] == [2, 2]
     en = fx._files["databank/markdown/p1.en.md"]
     assert en.count(IMG1) == 1 and en.count(IMG2) == 1
     assert en.index(IMG1) < en.index("Fig. 1") and en.index(IMG2) < en.index("Fig. 2")
 
 
-class _EchoesOnce(_Scripted):
+class _EchoesOnce(TranslatorEffects):
     """Returns the Cyrillic source the first time a span is asked, English after."""
 
     def __init__(self, *a, **k):
@@ -192,17 +194,17 @@ class _EchoesOnce(_Scripted):
 
 @pytest.mark.asyncio
 async def test_an_echoed_chunk_is_retried_at_span_level(monkeypatch):
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    src = _para(1, n=220) + "\n\n" + _cyr_para(2, n=220)
+    src = translation_para(1, n=220) + "\n\n" + cyr_para(2, n=220)
     assert len(chunk_markdown(src)) >= 2
     fx = _EchoesOnce(
         files={
-            "databank/papers.jsonl": json.dumps(_rec()) + "\n",
+            "databank/papers.jsonl": json.dumps(lingual_paper()) + "\n",
             "databank/markdown/p1.md": src,
         }
     )
-    out = await action_translate_drain_batch(_si(fx))
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "translated", out.result
     cyr_key = next(k for k in fx.asked if "спектры" in k)
     assert fx.asked[cyr_key] == 2  # asked twice: the echo was caught at the span
@@ -210,11 +212,15 @@ async def test_an_echoed_chunk_is_retried_at_span_level(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_best_of_bank_rescues_a_paper_at_its_last_attempt(monkeypatch):
-    """This pass echoes chunk 1 every time; an earlier epoch banked a good one."""
-    _clear()
+@pytest.mark.parametrize("attempts", [0, 2])
+async def test_an_echoed_chunk_is_rescued_from_an_earlier_epoch(monkeypatch, attempts):
+    """This pass echoes the Cyrillic chunk every time; an earlier epoch banked
+    a good one, and the chunk takes it (_rescue_from_bank) whatever the
+    attempt. Named for the last-attempt pass until 2026-12-13, which it never
+    reached: that pass is tested in test_translation_bank_and_repair.py."""
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    src = _para(1, n=220) + "\n\n" + _cyr_para(2, n=220)
+    src = translation_para(1, n=220) + "\n\n" + cyr_para(2, n=220)
     chunks = chunk_markdown(src)
     assert len(chunks) >= 2
     # an earlier epoch banked a good version of EVERY chunk: identity for the
@@ -231,27 +237,31 @@ async def test_best_of_bank_rescues_a_paper_at_its_last_attempt(monkeypatch):
         + "\n"
         for i, t in good.items()
     )
-    fx = _Scripted(  # identity: the Cyrillic chunk comes back as an echo, always
-        files={
-            "databank/papers.jsonl": json.dumps(_rec()) + "\n",
-            "databank/extraction.jsonl": json.dumps(
-                {
-                    "paper_key": "p1",
-                    "extraction_status": "extract_lingual",
-                    "md_path": "databank/markdown/p1.md",
-                    "translate_attempts": 2,
-                    "translate_epoch": 2,
-                }
-            )
-            + "\n",
-            "databank/markdown/p1.md": src,
-            "databank/translations/p1.parts.jsonl": bank,
-        }
+    fx = (
+        TranslatorEffects(  # identity: the Cyrillic chunk comes back as an echo, always
+            files={
+                "databank/papers.jsonl": json.dumps(lingual_paper()) + "\n",
+                "databank/extraction.jsonl": json.dumps(
+                    {
+                        "paper_key": "p1",
+                        "extraction_status": "extract_lingual",
+                        "md_path": "databank/markdown/p1.md",
+                        "translate_attempts": attempts,
+                        "translate_epoch": 2,
+                    }
+                )
+                + "\n",
+                "databank/markdown/p1.md": src,
+                "databank/translations/p1.parts.jsonl": bank,
+            }
+        )
     )
-    out = await action_translate_drain_batch(_si(fx))
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "translated", out.result
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert side["translated"] is True
     assert side["translation_quality"]["assembled_from"] == "best_of_bank"
+    cyr = [i for i, c in enumerate(chunks) if "спектры" in c]
+    assert side["translation_quality"]["bank_rescued"] == cyr
     en = fx._files["databank/markdown/p1.en.md"]
     assert "спектры" not in en and "the sample gave" in en

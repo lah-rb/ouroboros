@@ -164,6 +164,51 @@ async def test_a_correction_is_counted_but_spends_no_investigation():
     )  # corrections don't cost budget
 
 
+@pytest.mark.asyncio
+async def test_a_file_the_project_does_not_hold_is_a_counted_correction():
+    """The correction names the file and the project's files to pick from,
+    and counts toward the crash guard without spending an investigation."""
+    effects = MockEffects(files={"engine.py": _ENGINE_SRC})
+    out = await action_execute_symbol_trace(
+        _step_input(
+            effects,
+            diagnosis_session_id="s1",
+            investigation_choice_arg="engin.py:GameEngine.process_command",
+            trace_corrections=1,
+            file_context={
+                "import_deps": [{"file": "engine.py"}, {"file": "parser.py"}]
+            },
+        )
+    )
+    assert out.result == {"trace_ok": False}
+    assert out.context_updates["trace_corrections"] == 2
+    assert "investigation_turn" not in out.context_updates
+    (correction,) = out.context_updates[INJECTION_KEY]
+    assert "`engin.py`" in correction
+    assert "engine.py, parser.py" in correction
+
+
+@pytest.mark.asyncio
+async def test_a_symbol_the_file_does_not_define_shows_the_file_itself():
+    """Not a correction since the processing-pipeline trace-spin: a name the
+    file does not define is answered with the file whole (when it fits), so
+    the model reads the real code instead of inventing more names. It is a
+    lap that resolved nothing (``resolved`` False), not a counted correction."""
+    effects = MockEffects(files={"engine.py": _ENGINE_SRC})
+    out = await action_execute_symbol_trace(
+        _step_input(
+            effects,
+            diagnosis_session_id="s1",
+            investigation_choice_arg="engine.py:GameEngine.handle_quit",
+            trace_corrections=1,
+        )
+    )
+    assert out.result["trace_ok"] is True and out.result["resolved"] is False
+    assert "trace_corrections" not in out.context_updates
+    (view,) = out.context_updates[INJECTION_KEY]
+    assert _ENGINE_SRC in view
+
+
 def test_every_trace_lap_passes_the_crash_guard():
     """A correction routes through check_budget like a trace does, and the
     guard counts both — so a runaway invalid-trace loop parks with a report

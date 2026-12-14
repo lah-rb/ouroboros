@@ -296,7 +296,12 @@ class PersistenceManager:
                 logger.warning(
                     "mission.loro unreadable (%s) — re-bootstrapping from view", e
                 )
-        self._mission_doc = LoroMissionDoc.bootstrap(state)
+        try:
+            doc = LoroMissionDoc.bootstrap(state)
+        except ImportError as e:  # the engine is imported lazily, by the doc
+            logger.warning("mission doc engine unavailable: %s", e)
+            return None
+        self._mission_doc = doc
         self._doc_synced_stat = view_stat
         return self._mission_doc
 
@@ -368,7 +373,11 @@ class PersistenceManager:
     @staticmethod
     def _apply_ops_direct(state: MissionState, ops: list) -> None:
         """Pure-pydantic op interpretation — the engine-down fallback.
-        Must agree with LoroMissionDoc.apply semantics."""
+        Must agree with LoroMissionDoc.apply semantics: the same ops are
+        skipped (mission_doc.op_skip_reason), and a value is validated into
+        its field as the document's view validates it (a value the field
+        refuses raises, as the view does)."""
+        from agent.persistence.mission_doc import op_skip_reason
         from agent.persistence.models import (
             DispatchRecord,
             NoteRecord,
@@ -382,8 +391,16 @@ class PersistenceManager:
             "ledger_append": ("workspace_ledger", WorkspaceLedgerEntry),
             "warning_append": ("pending_warnings", WarningRecord),
         }
+
+        def assign(obj, name: str, value) -> None:
+            type(obj).__pydantic_validator__.validate_assignment(obj, name, value)
+
         for op in ops:
             kind = op.op
+            why = op_skip_reason(op)
+            if why:
+                logger.warning("%s skipped", why)
+                continue
             if kind in _entry_types:
                 field, model = _entry_types[kind]
                 getattr(state, field).append(model.model_validate(op.entry))
@@ -392,16 +409,16 @@ class PersistenceManager:
             elif kind == "goal_status":
                 for g in state.goals:
                     if g.id == op.goal_id:
-                        g.status = op.status
+                        assign(g, "status", op.status)
                         break
                 else:
-                    logger.warning("goal_status: unknown goal %r", op.goal_id)
+                    logger.warning("goal_status: unknown goal %r skipped", op.goal_id)
             elif kind == "mission_status":
-                state.status = op.status
+                assign(state, "status", op.status)
             elif kind == "field_set":
-                setattr(state, op.key, op.value)
+                assign(state, op.key, op.value)
             elif kind == "plan_replace":
-                setattr(state, op.section, op.value)
+                assign(state, op.section, op.value)
 
     def mission_exists(self) -> bool:
         """Check if a mission.json file exists."""

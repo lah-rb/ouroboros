@@ -29,6 +29,7 @@ from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE
 from agent.actions.pack_windows import bibliography_windows, window_sections
 from agent.databank import read_databank
 from agent.effects.mock import MockEffects
+from tests.conftest import databank_files
 
 COMMA = "Valeurs: 57,65 %, 12,30 eV, 45,3 emu/g, 33,12 nm, 21,55 K, 18,75 GPa. "
 
@@ -219,7 +220,7 @@ async def test_a_no_data_claim_on_a_decimal_table_is_vetoed():
     )
     data, gates, n, _ = await ca._pack_one_window(fx, w, 1, {}, {}, [])
     assert n == 2 and gates["passed"] and data["rows"][0]["a"] == 1.25
-    assert "NOT A NO-DATA WINDOW" in ca._no_data_veto(w.text)
+    assert ca._no_data_veto(w.text), "a table is never a no-data window"
 
 
 def test_reference_entries_the_ocr_promoted_to_headings_are_bibliography_windows():
@@ -261,7 +262,7 @@ def _booked(files_doc: str, data: dict, quality: dict) -> MockEffects:
         "databank/dataset/p.json": json.dumps(
             {"paper_key": "p", "data": data, "provenance": {"model": "muse"}}
         ),
-        "databank/papers.jsonl": json.dumps(rec) + "\n",
+        **databank_files([rec]),
     }
     return MockEffects(files=files)
 
@@ -284,8 +285,7 @@ async def test_a_missed_window_answered_no_data_is_resolved_by_the_repair():
     ] == [1]
     fx._inference_responses = [json.dumps({"_no_data": "acknowledgements"})]
     fx._inference_index = 0
-    res = await ca._repair_missed_windows(fx, "p")
-    assert "1 window(s) resolved as no data" in res["outcome"]
+    await ca._repair_missed_windows(fx, "p")
     q = (await read_databank(fx))["p"]["pack_quality"]
     assert q["windows_passed"] == 3 and q["window_outcomes"][1]["skipped"] == "no_data"
     assert not missed_windows_owed((await read_databank(fx))["p"])

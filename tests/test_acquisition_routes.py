@@ -24,6 +24,7 @@ from agent.acquisition_routes import (
     read_browser_log,
 )
 from agent.actions import scholarly_actions as SA
+from tests.conftest import REPO_ROOT
 
 
 def test_the_crawler_walls_exactly_the_measured_hosts():
@@ -123,7 +124,9 @@ def test_browser_fetch_cites_its_list_corpus_relative(tmp_path, monkeypatch):
     """As the intake ledger's export rows do; a list outside the corpus is refused."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("bf", "tools/browser_fetch.py")
+    spec = importlib.util.spec_from_file_location(
+        "bf", REPO_ROOT / "tools" / "browser_fetch.py"
+    )
     bf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bf)
     corpus = tmp_path / "corpus"
@@ -141,7 +144,9 @@ def test_browser_fetch_cites_its_list_corpus_relative(tmp_path, monkeypatch):
 def test_browser_fetch_finds_the_hal_landing_page_and_document():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("bf", "tools/browser_fetch.py")
+    spec = importlib.util.spec_from_file_location(
+        "bf", REPO_ROOT / "tools" / "browser_fetch.py"
+    )
     bf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bf)
     assert bf.landing_url(

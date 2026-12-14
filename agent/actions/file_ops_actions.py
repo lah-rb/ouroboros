@@ -396,9 +396,17 @@ ELISION_MARKERS = (
 _MIN_SYMBOL_RETENTION = 0.50
 
 
-def elision_marker(content: str) -> str:
-    """The first abbreviation marker in a text, or "" if it reads complete."""
-    low = content.lower()
+def elision_marker(content: str, replaced: str) -> str:
+    """The first abbreviation marker in a text, or "" if it reads complete.
+
+    ``replaced`` is the file the content is written over ("" for a new file).
+    A marker on a line that file already holds (the same line, indentation
+    aside) is the file's own code, not an elision: a file whose code says
+    "(unchanged)" can still be rewritten whole, while a file holding no marker
+    is held exactly as strictly as before (owner's ruling, 2026-12-13).
+    """
+    own = {ln.strip() for ln in replaced.splitlines()}
+    low = "\n".join(ln for ln in content.splitlines() if ln.strip() not in own).lower()
     for m in ELISION_MARKERS:
         if m in low:
             return m
@@ -499,7 +507,8 @@ def frame_parse_error(
 #   repair     path policy on a repair mission (repair_write_reason)
 #   elision    the AUTHORED text carries no abbreviation marker: the whole
 #              body of a whole-file write, only the fragment of a splice, so a
-#              marker already in the code around a splice never blocks it
+#              marker already in the code around a splice never blocks it;
+#              a marker on a line the file on disk already holds is its code
 #   retention  symbol surface, then the byte ratio: whole-file writes only
 #              (a splice keeps everything outside its fragment)
 #   syntax     the kind's own check (_SYNTAX)
@@ -601,13 +610,18 @@ async def _repair_refusal(
     return None
 
 
-def _elision_refusal(kind: str, path: str, authored: str) -> str | None:
+async def _elision_refusal(
+    kind: str, path: str, authored: str, existing: _Existing
+) -> str | None:
     # Before any ratio, because an abbreviated body can be ANY size. The one
     # that destroyed engine.py kept 24.2% of the bytes and would pass every
     # threshold; what made it fatal was standing in for the 15 methods it
     # dropped. The code_author persona forbids placeholders; this is where
-    # that becomes enforcement.
-    marker = elision_marker(authored)
+    # that becomes enforcement. The file on disk is read only when the
+    # authored text holds a marker: a marker line it already holds is its code.
+    marker = elision_marker(authored, "") and elision_marker(
+        authored, await existing.text() or ""
+    )
     if not marker:
         return None
     logger.warning(
@@ -706,7 +720,7 @@ async def write_edit(
         if guard == "repair":
             error = await _repair_refusal(effects, path, existing, repair_mode)
         elif guard == "elision":
-            error = _elision_refusal(kind, path, authored)
+            error = await _elision_refusal(kind, path, authored, existing)
         elif guard == "retention":
             if min_retention_ratio > 0 and (old := await existing.text()) is not None:
                 error = _retention_refusal(path, content, old, min_retention_ratio)

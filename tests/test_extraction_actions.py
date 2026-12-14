@@ -406,7 +406,6 @@ async def test_batch_zero_verified_pages_never_passes():
     # for inspection instead (tools/extract_triage.py).
     rec = bank["jpeg_asset"]
     assert rec["extraction_status"] == "extract_unverified"
-    assert rec["extraction_status"] != "extracted", "must never pass the gate"
     # And the reason must name the real cause, not the two rates it passed.
     assert "no verifiable text layer" in (rec.get("failure_reason") or "")
     assert rec["failure_gate"] == "no_text_layer"
@@ -415,21 +414,37 @@ async def test_batch_zero_verified_pages_never_passes():
 # ── truncated acquisition ─────────────────────────────────────────────
 
 
-def test_expected_page_extent_declines_what_it_cannot_parse():
+@pytest.mark.parametrize(
+    "first,last,extent",
+    [
+        ("37", "41", 5),
+        ("37", "37", 1),
+        (None, None, 0),
+        ("e01505", "", 0),
+        ("xvii", "xxi", 0),
+        ("S17", "S20", 0),
+        ("37", "x41", 0),
+        ("37", "", 0),
+        # Reversed or absurd deposits are the metadata's fault, not the PDF's.
+        ("41", "37", 0),
+        ("1", "9999", 0),
+        ("1", "250", 0),
+        ("1", "200", 200),
+    ],
+    ids=["span", "one_page", "none", "article_number", "roman", "supplement",
+         "last_not_digits", "last_missing", "reversed", "absurd", "over_cap",
+         "at_cap"],  # fmt: skip
+)
+def test_expected_page_extent_declines_what_it_cannot_parse(first, last, extent):
     """OpenAlex biblio is free-form. Roman numerals, supplement pages and
     article numbers are all real, and none of them is an extent — a check
     that guessed here would reject correct papers on invented arithmetic."""
     from agent.actions.extraction_actions import expected_page_extent as ext
 
-    assert ext({"first_page": "37", "last_page": "41"}) == 5
-    assert ext({"first_page": "37", "last_page": "37"}) == 1
-    assert ext({}) == 0
-    assert ext({"first_page": "e01505", "last_page": ""}) == 0
-    assert ext({"first_page": "xvii", "last_page": "xxi"}) == 0
-    assert ext({"first_page": "S17", "last_page": "S20"}) == 0
-    # Reversed or absurd deposits are the metadata's fault, not the PDF's.
-    assert ext({"first_page": "41", "last_page": "37"}) == 0
-    assert ext({"first_page": "1", "last_page": "9999"}) == 0
+    rec = {
+        k: v for k, v in (("first_page", first), ("last_page", last)) if v is not None
+    }
+    assert ext(rec) == extent
 
 
 def test_acquisition_truncation_needs_a_real_shortfall():
@@ -628,6 +643,7 @@ async def test_a_server_fault_never_condemns_the_paper():
 
     bank = await read_databank(fx)
     assert not bank["a"]["extraction_status"]  # pending, not terminal
+    assert bank["a"]["failure_gate"] == "error"
     assert "toolchain fault" in bank["a"]["failure_reason"]
 
 
@@ -719,13 +735,11 @@ async def test_a_crash_midway_keeps_the_papers_already_finished():
     Pins the CLASS, not that one incident: papers before the fault are
     booked, papers after it are untouched and still selectable.
     """
-    import os
 
     from agent.actions import extraction_actions as ea
     from agent.databank import read_databank
 
     fx = _fx([_bank_line(k) for k in ("a", "b", "c", "d")])
-    tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
     calls = {"n": 0}
     real_run = fx.run_command
 
@@ -757,13 +771,10 @@ async def test_one_bad_paper_no_longer_leaves_its_siblings_unjudged():
     """The batch form's zero-report guard was all-or-nothing: one fault
     held the whole batch. Per item, a paper that reports nothing is booked
     on the retry ladder while its siblings are judged normally."""
-    import os
 
-    from agent.actions import extraction_actions as ea
     from agent.databank import read_databank
 
     fx = _fx([_bank_line(k) for k in ("good", "silent")])
-    tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
 
     async def per_key(command, working_dir=None, timeout=30):
         key = command[command.index("--keys") + 1]
@@ -830,13 +841,10 @@ async def test_a_pause_stops_at_a_page_boundary_with_progress_banked():
     waiting ~18 minutes or throwing the pages away. Now the check happens
     between segments, at a boundary where everything before it is on disk.
     """
-    import os
 
-    from agent.actions import extraction_actions as ea
     from agent.databank import read_databank
 
     fx = _fx([_bank_line("thesis")])
-    tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
     calls = {"n": 0}
 
     async def segment(command, working_dir=None, timeout=30):
@@ -881,9 +889,7 @@ async def test_a_pause_stops_at_a_page_boundary_with_progress_banked():
 async def test_a_resumed_paper_starts_at_its_cursor_not_at_page_zero():
     """The banked pages must not be read again — that was the whole cost
     being avoided."""
-    import os
 
-    from agent.actions import extraction_actions as ea
     from agent.databank import read_databank
 
     rec = json.loads(_bank_line("thesis"))
@@ -966,13 +972,10 @@ async def test_a_report_without_a_page_count_cannot_loop_forever():
     """Every exit condition depends on the tool reporting a total. A loop
     whose termination depends on subprocess output must be unable to run
     forever if that output is ever shaped differently."""
-    import os
 
-    from agent.actions import extraction_actions as ea
     from agent.databank import read_databank
 
     fx = _fx([_bank_line("odd")])
-    tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
     calls = {"n": 0}
 
     async def no_total(command, working_dir=None, timeout=30):
@@ -1381,3 +1384,89 @@ async def test_an_unmounted_pdf_directory_never_resets_the_paper(tmp_path):
     rec = (await _run_missing_pdf(tmp_path, make_pdf_dir=False))["gone"]
     assert rec["pdf_path"] == "pdfs/gone.pdf"
     assert rec.get("access_status") == "oa_pdf"
+
+
+# ── page segments ─────────────────────────────────────────────────────
+
+
+def test_segment_parts_aggregate_weighted_by_verified_pages():
+    from agent.actions.extraction_actions import aggregate_book_parts
+
+    agg = aggregate_book_parts(
+        [
+            {
+                "verified_pages": 30,
+                "unverified_pages": 10,
+                "numeric_match_rate": 0.9,
+                "span_pass_rate": 0.8,
+                "max_repeat_words": 20,
+            },
+            {
+                "verified_pages": 10,
+                "unverified_pages": 0,
+                "numeric_match_rate": 0.5,
+                "span_pass_rate": 0.4,
+                "max_repeat_words": 300,
+            },
+        ]
+    )
+    assert agg["verified_pages"] == 40 and agg["pages"] == 50
+    assert agg["numeric_match_rate"] == 0.8  # (0.9*30 + 0.5*10) / 40
+    assert agg["span_pass_rate"] == 0.7
+    assert agg["max_repeat_words"] == 300
+
+
+@pytest.mark.asyncio
+async def test_an_ocr_round_books_the_pages_it_cleared(tmp_path):
+    """The balancer's OCR unit is PAGES (operator, 2026-10-11): a booked paper
+    clears all it owed, a part-OCR'd one what its cursor moved, a failed
+    transport nothing."""
+    import json as _json
+
+    from agent.actions.extraction_actions import _pages_cleared
+    from agent.effects.mock import MockEffects
+
+    def rec(key, **kw):
+        return _json.dumps({"paper_key": key, "access_status": "oa_pdf",
+                            "pdf_path": f"pdfs/{key}.pdf", **kw})  # fmt: skip
+
+    papers = "\n".join(rec(k) for k in ("done", "part", "stuck"))
+    sidecar = "\n".join([
+        _json.dumps({"paper_key": "done", "extraction_status": "extracted"}),
+        _json.dumps({"paper_key": "part", "extract_progress": {
+            "total_pages": 200, "parts": [{"pages": 120}]}}),
+        _json.dumps({"paper_key": "stuck", "extract_progress": {
+            "total_pages": 50, "parts": []}}),
+    ])  # fmt: skip
+    fx = MockEffects(files={"databank/papers.jsonl": papers,
+                            "databank/extraction.jsonl": sidecar})  # fmt: skip
+    before = {"done": 30, "part": 200, "stuck": 50}
+    assert await _pages_cleared(fx, before, str(tmp_path)) == 30 + 120 + 0
+    assert await _pages_cleared(fx, {}, str(tmp_path)) == 0
+
+
+# ── degenerate-run collapse ───────────────────────────────────────────
+
+
+def test_collapse_preserves_structure_and_marks():
+    from agent.actions.extraction_actions import collapse_degenerate_runs
+
+    loop = " 褈糝別" * 300
+    md = "# Heading\n\nGood prose with 532 nm.\n\nStart" + loop + " end.\n\n| a | b |"
+    fixed, n = collapse_degenerate_runs(md)
+    assert n >= 299
+    assert "degenerate OCR run collapsed" in fixed
+    assert "# Heading" in fixed and "| a | b |" in fixed  # structure intact
+    assert fixed.count("褈糝別") <= 2  # unit survives once (+ marker quote)
+    # Clean text is untouched.
+    clean = "word " * 150 + "\n\nmore text"
+    same, zero = collapse_degenerate_runs(clean)
+    assert zero == 0 and same == clean
+
+
+def test_collapse_multiword_period():
+    from agent.actions.extraction_actions import collapse_degenerate_runs
+
+    md = "intro " + "alpha beta gamma " * 120 + "outro"
+    fixed, n = collapse_degenerate_runs(md)
+    assert n > 200 and "intro" in fixed and "outro" in fixed

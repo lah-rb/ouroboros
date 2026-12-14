@@ -211,6 +211,32 @@ async def test_backoff_grows_and_is_bounded():
     assert slept == [1.0, 2.0, 4.0, 4.0, 4.0], slept
 
 
+@pytest.mark.asyncio
+async def test_a_clean_disconnect_resets_the_backoff():
+    """A subscription that ends cleanly (the server closed it) starts the next
+    failure's wait from the first rung, not from where the last outage left
+    it; the round that finds the feed stopping waits for nothing."""
+    slept: list[float] = []
+
+    feed = CapacityFeed("http://x/graphql")
+    feed._backoff_initial_s = 1.0
+    feed._backoff_max_s = 8.0
+    feed._sleep = lambda s: _record(slept, s)
+    script = iter(["fail", "fail", "fail", "clean", "fail", "stop"])
+
+    async def subscribe_once():
+        step = next(script)
+        if step == "clean":
+            return
+        if step == "stop":
+            feed._stopping = True
+        raise ConnectionError(step)
+
+    feed._subscribe_once = subscribe_once
+    await feed._run()
+    assert slept == [1.0, 2.0, 4.0, 1.0], slept
+
+
 async def _record(bucket, seconds):
     bucket.append(seconds)
 
@@ -222,14 +248,13 @@ async def _record(bucket, seconds):
 async def test_a_stale_snapshot_reads_as_no_snapshot():
     """Acting on a stale capacity picture is worse than admitting we have
     none: one dispatches confidently into the past, the other degrades."""
-    feed = _feed()
-    feed._snapshot_stale_s = 5.0
-    feed._publish(Snapshot(free_cells=1000, source="ws", received_at=0.0))
     import time as _t
 
+    feed = _feed()
+    feed._snapshot_stale_s = 5.0
+    received = _t.monotonic() - 10.0  # twice the stale limit ago
+    feed._publish(Snapshot(free_cells=1000, source="ws", received_at=received))
     assert feed._snapshot is not None
-    # received_at 0.0 against a monotonic clock well past 5s
-    assert _t.monotonic() > 5.0
     assert feed.snapshot() is None
 
 

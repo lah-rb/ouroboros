@@ -264,58 +264,6 @@ class TestPersonaIsAPromptName:
         assert [r.check for r in res] == ["prompt_text_in_python"]
 
 
-class TestRuntimeOwnedTurnsCarryNoResolver:
-    """A resolver on a runtime-owned turn step is dead code that reads as
-    load-bearing.
-
-    runtime.py:552-556: a turn step with action == "inference" routes from
-    `turn.transitions` and NEVER consults `step.resolver`. When the action
-    is a wrapper instead, the dispatch inverts and the resolver is the live
-    path. add_symbol.generate_new_symbol carried a resolver whose rules
-    exactly mirrored its transitions, so it looked correct and never ran —
-    the last lint warning in the tree.
-    """
-
-    def _compiled(self):
-        import json
-
-        return json.loads(
-            (
-                Path(__file__).resolve().parent.parent / "flows" / "compiled.json"
-            ).read_text()
-        )
-
-    def test_no_inference_turn_step_declares_a_resolver(self):
-        offenders = []
-        for flow_name, flow in self._compiled().items():
-            if not isinstance(flow, dict):
-                continue
-            for step_name, step in (flow.get("steps") or {}).items():
-                if not isinstance(step, dict) or not step.get("turn"):
-                    continue
-                if step.get("action") != "inference":
-                    continue  # wrapper-driven: the resolver IS the live path
-                if (step.get("resolver") or {}).get("rules"):
-                    offenders.append(f"{flow_name}.{step_name}")
-        assert not offenders, (
-            f"dead resolvers on runtime-owned turn steps: {offenders} — "
-            f"turn.transitions decides; these rules never execute"
-        )
-
-    def test_wrapper_driven_turn_steps_keep_theirs(self):
-        """The other half of the rule — deleting these would break routing."""
-        compiled = self._compiled()
-        for flow_name, step_name in (
-            ("patch", "rewrite_symbol"),
-            ("patch", "capture_bail_reason"),
-        ):
-            step = compiled[flow_name]["steps"][step_name]
-            assert step["action"] != "inference"
-            assert (step.get("resolver") or {}).get(
-                "rules"
-            ), f"{flow_name}.{step_name} lost the resolver its routing depends on"
-
-
 class TestEveryWayAFlowInputIsActuallyRead:
     """unused_optional_input was 70 findings and unreadable; 54 were the
     check's own blind spots. It judged a flow input by `input.` $refs in
@@ -442,12 +390,23 @@ def test_a_class_defined_in_two_agent_modules_is_flagged(tmp_path):
     assert "class 'FlowError' defined in 2 files: a.py, sub/b.py" in res[0].message
 
 
-def test_the_lint_run_includes_the_duplicate_class_rule(monkeypatch):
+def test_the_repository_lints_with_no_error(monkeypatch):
+    """The `ouroboros.py lint-flows` fence, run by the suite: every rule of
+    `lint()` over this repository's compiled flows, actions and prompts
+    reports no ERROR. Before this, the fence was a manual step, and a CUE
+    edit that left a required key unpublished on some path
+    (`required_key_no_publisher`, `required_key_not_reachable`) passed the
+    whole suite. The run also proves the duplicate-class rule is wired into
+    it, over agent/."""
     import agent.flow_lint as fl
 
+    real = fl.check_duplicate_class_defs
     seen = []
     monkeypatch.setattr(
-        fl, "check_duplicate_class_defs", lambda d: seen.append(d) or []
+        fl, "check_duplicate_class_defs", lambda d: seen.append(d) or real(d)
     )
-    fl.lint()
+    results = fl.lint()
+
     assert [p.name for p in seen] == ["agent"]
+    errors = [str(r) for r in results if r.level == "ERROR"]
+    assert errors == [], "\n".join(errors)

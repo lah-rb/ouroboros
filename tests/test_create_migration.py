@@ -593,17 +593,8 @@ def _section(prompt: str, title: str) -> str:
     return body.split("\n## ", 1)[0]
 
 
-@pytest.fixture
-def default_window(monkeypatch):
-    """Pin the window share_chars() reads to the assumed default (32k), so
-    no earlier test's reported window leaks into the sizing."""
-    import agent.context_fit as cf
-
-    monkeypatch.setattr(cf, "_last_window", None)
-
-
 def test_parser_prompt_carries_the_objectives_command_list(
-    compiled_create_flow, real_turn_renderer, tmp_path, default_window
+    compiled_create_flow, real_turn_renderer, tmp_path
 ) -> None:
     (tmp_path / "world.py").write_text(_world_py())
     prompt = _render_create(
@@ -621,7 +612,7 @@ def test_parser_prompt_carries_the_objectives_command_list(
 
 
 def test_combat_prompt_carries_the_world_it_fights_in(
-    compiled_create_flow, real_turn_renderer, tmp_path, default_window
+    compiled_create_flow, real_turn_renderer, tmp_path
 ) -> None:
     world = _world_py()
     assert world.count("\n") + 1 > 200  # the run's world.py was 290 lines
@@ -652,7 +643,7 @@ def test_combat_prompt_carries_the_world_it_fights_in(
 
 
 def test_game_state_prompt_carries_the_architecture_notes(
-    compiled_create_flow, real_turn_renderer, tmp_path, default_window
+    compiled_create_flow, real_turn_renderer, tmp_path
 ) -> None:
     (tmp_path / "world.py").write_text(_world_py())
     prompt = _render_create(
@@ -666,7 +657,7 @@ def test_game_state_prompt_carries_the_architecture_notes(
 
 
 def test_content_canon_reaches_authors_beyond_the_consumer(
-    compiled_create_flow, real_turn_renderer, tmp_path, default_window
+    compiled_create_flow, real_turn_renderer, tmp_path
 ) -> None:
     """A world kept in a data file: its content brief (the design's canon)
     reaches combat.py, which never reads the file, while the file's
@@ -697,7 +688,7 @@ def test_content_canon_reaches_authors_beyond_the_consumer(
 
 
 def test_the_new_sections_disappear_when_there_is_nothing_to_carry(
-    compiled_create_flow, real_turn_renderer, tmp_path, default_window
+    compiled_create_flow, real_turn_renderer, tmp_path
 ) -> None:
     mission = _run_mission(tmp_path, notes="")
     mission.objective = ""

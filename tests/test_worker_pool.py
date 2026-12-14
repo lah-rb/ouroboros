@@ -240,6 +240,36 @@ async def test_stop_lets_an_inflight_unit_finish_booking():
 
 
 @pytest.mark.asyncio
+async def test_stop_cancels_a_unit_hung_past_its_grace_and_releases_its_claim():
+    """Past the grace period a hung unit is cancelled, and its reservation is
+    released on the same path a crash takes, so the capacity model does not
+    keep cells spent for a unit that will never book. Only the in-grace case
+    was tested (2026-12-13 audit)."""
+    started, cancelled = asyncio.Event(), {"yes": False}
+
+    async def hangs(lane):
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled["yes"] = True
+            raise
+        return True
+
+    lanes = [Lane(name="curate", flow="f", resource="text_seat", est_kv=18_000,
+                  seats=1, dynamic_kv=True, idle_backoff_s=0.01)]  # fmt: skip
+    pool = _pool(lanes, hangs)
+    pool._stop_grace_s = 0.05
+    pool.start()
+    await asyncio.wait_for(started.wait(), timeout=1)
+    assert pool.model.effective()[0] == 0, "the unit holds the pool"
+    await asyncio.wait_for(pool.stop(), timeout=2)
+    assert cancelled["yes"]
+    assert pool.model.effective()[0] == 60_000, "the claim was released"
+    assert pool.state["curate"].inflight == 0
+
+
+@pytest.mark.asyncio
 async def test_deadline_stops_dispatching():
     """The run's wall clock binds the pool too — otherwise a lane would
     keep working past the budget park the loop honours."""
@@ -460,24 +490,35 @@ def test_network_lane_work_verbs_count_as_work():
 # ── dynamic lanes claim what they were admitted against (2026-08-25) ──
 
 
-def test_a_dynamic_lane_claims_the_pool_not_its_estimate():
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "dynamic, claimed", [(True, 60_000), (False, 18_000)], ids=["dynamic", "static"]
+)
+async def test_a_dynamic_lane_claims_the_pool_it_was_admitted_against(dynamic, claimed):
     """est_kv is the ADMISSION GATE for a dynamic lane, not the draw. If the
     reservation stayed at est_kv while the doc budget authorised the whole
     pool, sibling lanes would admit against cells already spent — which is
-    exactly the ~4x oversubscription behind the 2026-08-24/25 wedge."""
-    from agent.scheduler.worker_pool import Lane
+    exactly the ~4x oversubscription behind the 2026-08-24/25 wedge. The test
+    this replaces checked the Lane's constructor field, and reverting the
+    claim to est_kv left the whole suite green (2026-12-13 audit)."""
+    from agent.scheduler.capacity_claim import current_claim
 
-    lane = Lane(
-        name="curate",
-        flow="curate_drain",
-        resource="text_seat",
-        est_kv=18_000,
-        seats=1,
-        dynamic_kv=True,
-    )
-    assert lane.dynamic_kv is True
-    static = Lane(name="ocr", flow="ocr_drain", resource="paddle")
-    assert static.dynamic_kv is False
+    seen = {}
+
+    async def runner(lane):
+        seen["claim"] = current_claim().tokens
+        seen["free"] = pool.model.effective()[0]  # what a sibling is admitted against
+        seen["sibling"] = pool.model.admit("sibling", 18_000, 1).admitted
+        return True
+
+    lane = Lane(name="curate", flow="curate_drain", resource="text_seat",
+                est_kv=18_000, seats=1, dynamic_kv=dynamic)  # fmt: skip
+    pool = _pool([lane], runner)  # the server reports 60,000 free cells
+    await pool._one_unit(lane, pool.state["curate"])
+    assert seen["claim"] == claimed
+    assert seen["free"] == 60_000 - claimed
+    assert seen["sibling"] is (not dynamic), "a sibling must see the pool spent"
+    assert pool.model.effective()[0] == 60_000, "released after the unit"
 
 
 def test_the_claim_is_visible_inside_the_unit_and_cleared_after():

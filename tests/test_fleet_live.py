@@ -18,13 +18,13 @@ from agent.effects.inference import InferenceEffect
 from agent.scheduler import fleet as F
 from agent.scheduler.fleet_supervisor import FleetSupervisor
 from agent.scheduler.worker_pool import WorkerPool
-from tests.test_fleet import _domains
+from tests.conftest import fleet_domains
 
 MUSE, QWEN = "muse-glimmer-30b-mac", "qwen3-next-80b-a3"
 
 
 def _fleet(mac=MUSE):
-    f = F.derive_fleet({}, _domains(mac, "repack"))
+    f = F.derive_fleet({}, fleet_domains(mac, "repack"))
     f["lanes"]["figtext"] = {"local": 3}
     f["lanes"]["translate"] = {"mac": 1}
     f["lanes"]["curate"] = {"local": 5, "mac": 1}
@@ -297,6 +297,52 @@ async def test_a_model_changed_outside_the_pool_is_adopted_or_idles_its_host():
     eff.host.model = QWEN
     await sup.check_live_models()
     assert "curate_r1" in _names(pool), "back on a catalogued model: lanes return"
+    await pool.stop()
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_host_is_not_a_model_change():
+    """A Mac that does not answer the models check is UNKNOWN, not changed:
+    were it read as a change, its lanes would idle on every network blip."""
+    eff = _FleetEff(_fleet(MUSE), MUSE)
+    pool, sup = await _pool(eff)
+    fleet, lanes = copy.deepcopy(eff._fleet), _names(pool)
+
+    async def unreachable(query, timeout=10.0, variables=None):
+        raise ConnectionError("the Mac is asleep")
+
+    eff.client.raw_graphql = unreachable
+    await sup.check_live_models()
+    assert eff._fleet == fleet and _names(pool) == lanes and eff.events == []
+    await pool.stop()
+
+
+@pytest.mark.asyncio
+async def test_the_supervisor_outlives_a_failing_tick_and_stops_with_the_pool():
+    """One bad tick must not end the loop: without it the mission runs on with
+    no reconcile, no swaps and no balancer. A stopping pool ends it."""
+    eff = _FleetEff(_fleet(), MUSE)
+    pool, sup = await _pool(eff)
+    sup.poll_s = 0
+    ticks: list[int] = []
+
+    async def tick():
+        ticks.append(len(ticks))
+        if len(ticks) == 1:
+            raise RuntimeError("one bad tick")
+        pool._stopping.set()
+
+    sup.tick = tick
+    await asyncio.wait_for(sup.run(), timeout=5)
+    assert ticks == [0, 1]
+    # a pool that stops while the loop waits ends it at once, with no last tick
+    pool._stopping.clear()
+    sup.poll_s = 60
+    running = asyncio.create_task(sup.run())
+    await asyncio.sleep(0)
+    pool._stopping.set()
+    await asyncio.wait_for(running, timeout=5)
+    assert ticks == [0, 1]
     await pool.stop()
 
 

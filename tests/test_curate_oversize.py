@@ -35,6 +35,7 @@ from agent.databank import read_databank
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.actions import curate_doc as cd
+from tests.conftest import databank_files
 
 CJK_MONSTER = "試料の分析結果を以下に示す。" * 6000  # ~84k chars, all CJK
 LATIN_SMALL = "quartz raman shift measured at 464 wavenumbers. " * 40
@@ -51,7 +52,7 @@ def _si(effects) -> StepInput:
 
 
 def _bank_files(records: list[dict], markdown: dict[str, str]) -> dict[str, str]:
-    files = {"databank/papers.jsonl": "\n".join(json.dumps(r) for r in records) + "\n"}
+    files = databank_files(records)
     for key, md in markdown.items():
         files[f"databank/markdown/{key}.md"] = md
     return files

@@ -46,7 +46,7 @@ file touched in the last 10 minutes is skipped: the drain may be on it.
 
   FILL GAPS (fill-gaps, 2026-10-16; record: dev/translation_gaps): a patch
   books with at most 2 chunks left in the source language; beyond that it is
-  RETIRED (`retranslate_failed: "N of M chunks would be gaps"`) and nothing
+  RETIRED (`retranslate_info.retired_on: "gaps"`) and nothing
   clears it -- the old English and the old pack stand, and an OCR-loop
   repair's `repack_after_patch` never fires. The reader (boss-sonnet-reader,
   read-only `claude -p`) translates each missing chunk under the drain's own
@@ -584,6 +584,8 @@ async def fill_gaps(
         )
         await T._append_parts(fx, key, ride, n, len(src), epoch, {"filled_by": "reference ride", "at": now})  # fmt: skip
         info = dict(rec.get("retranslate_info") or {})
+        # re-armed: no longer retired
+        info.pop("retired_on", None)
         info["gap_fill"] = {"by": by, "at": now, "banked": sorted(banked), "reference_ride": sorted(ride),
                             "refused": sorted(refused), "retired_as": rec.get("retranslate_failed", "")}  # fmt: skip
         await append_extraction_records(
@@ -606,11 +608,13 @@ async def fill_gaps(
 
 
 def _retired_gap_patches(db: dict) -> list[str]:
+    """The OCR-loop repairs' patches the drain retired on gaps (the typed
+    `retranslate_info.retired_on` the drain books), still translated."""
     return [
         k
         for k, r in db.items()
         if not r.get("retranslate")
-        and "would be gaps" in str(r.get("retranslate_failed") or "")
+        and (r.get("retranslate_info") or {}).get("retired_on") == "gaps"
         and (r.get("retranslate_info") or {})
         .get("mode", "")
         .startswith("ocr_loop_repair")

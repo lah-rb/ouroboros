@@ -295,6 +295,8 @@ def assemble(
     n = int(s.get("pages") or 0)
     data_pages = from_ranges(s.get("dataset")) if staging_dir else set()
     pages_out: list[tuple[int, str]] = []  # (1-based PDF page, text)
+    # every markdown page is its own PDF page (md_pages, which table triage reads)
+    mapped = True
     for p in sorted(parts, key=lambda q: int((q.get("range") or [0])[0])):
         a, b = (list(p.get("range") or [0, 0]) + [0, 0])[:2]
         b = (
@@ -312,6 +314,7 @@ def assemble(
             # the OCR did not keep one chunk per page in this part: keep its pages together, attributed to
             # its first page, so the order (not the per-page map) is what survives
             chunks = [text] + [""] * max(0, want - 1) if want > 0 else [text]
+            mapped = False
         for i, c in enumerate(chunks):
             pages_out.append((int(a) + i + 1, c))
     staged: list[tuple[int, str]] = []
@@ -340,6 +343,9 @@ def assemble(
         fh.write(md)
     if staged:
         _stage(staging_dir, key, title, staged, s)
+    if not mapped:
+        # no page map is claimed: table triage skips the paper rather than read a wrong page
+        md_pages = []
     prov = {**s, "paper_key": key, "md_pages": to_ranges(md_pages), "dataset_pages_staged": len(staged),
             "assembled_at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
     os.makedirs(os.path.join(working_dir, PROVENANCE_DIR), exist_ok=True)

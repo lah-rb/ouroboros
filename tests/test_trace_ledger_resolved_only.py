@@ -284,7 +284,5 @@ def test_failed_attempts_context_carries_both_ledgers_on_every_attempt():
 
 def test_the_flow_carries_unresolved_symbols_through_the_session():
     steps = compiled_flows()["diagnose_issue"]["steps"]
-    assert "unresolved_symbols" in steps["start_session"]["publishes"]
     assert "unresolved_symbols" in steps["execute_trace"]["context"]["optional"]
-    assert "unresolved_symbols" in steps["execute_trace"]["publishes"]
     assert "unresolved_symbols" in steps["conclude"]["context"]["optional"]

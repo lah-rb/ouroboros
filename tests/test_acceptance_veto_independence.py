@@ -33,6 +33,9 @@ from pathlib import Path
 
 import pytest
 
+from agent.resolvers.rule import resolve_rule
+from tests.conftest import StubStepOutput
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -65,30 +68,41 @@ class TestTheEvaluatorIsIndependent:
         assert "acceptance_ok" in pubs, "the deterministic veto signal must survive"
 
 
-class TestTheDeterministicVetoStillGates:
+# The interact verdict, resolved by the real rule resolver over the compiled
+# rules: (the evaluator's result, the deterministic check's context) -> where
+# the flow goes. "Checks pass AND judge confirms" is success; reconcile (the
+# disarm counter) is reached only when the behaviour passed and a check
+# failed; a behavioural failure never reaches it, which is what makes
+# disarming safe.
+_VERDICTS = {
+    "both pass": (
+        {"goal_met": True},
+        {"acceptance_ok": True},
+        "end_eval_session_success",
+    ),
+    "no checks stored": ({"goal_met": True}, {}, "end_eval_session_success"),
+    "behaviour passed, a check failed": (
+        {"goal_met": True},
+        {"acceptance_ok": False},
+        "reconcile_acceptance",
+    ),
+    "behaviour failed, the checks pass": (
+        {"goal_met": False},
+        {"acceptance_ok": True},
+        "end_eval_session_failure",
+    ),
+    "both failed": (
+        {"goal_met": False},
+        {"acceptance_ok": False},
+        "end_eval_session_failure",
+    ),
+    "no verdict parsed": ({}, {"acceptance_ok": True}, "end_eval_session_failure"),
+}
+
+
+@pytest.mark.parametrize("case", list(_VERDICTS))
+def test_the_deterministic_veto_still_gates(case, interact):
     """Removing the prompt coupling must NOT weaken the gate itself."""
-
-    def test_success_requires_both_signals(self, interact):
-        rules = interact["steps"]["parse_evaluation"]["resolver"]["rules"]
-        success = [r for r in rules if r["transition"] == "end_eval_session_success"]
-        assert success, "a success route must exist"
-        cond = success[0]["condition"]
-        assert (
-            "goal_met" in cond and "acceptance_ok" in cond
-        ), "ops rule: checks pass AND judge confirms"
-
-    def test_disagreement_routes_to_reconcile(self, interact):
-        """Behaviour passed, check failed -> the counter's ONLY entry point.
-        This is the route the double-veto made unreachable."""
-        rules = interact["steps"]["parse_evaluation"]["resolver"]["rules"]
-        reconcile = [r for r in rules if r["transition"] == "reconcile_acceptance"]
-        assert reconcile, "the wear-out path must exist"
-        cond = reconcile[0]["condition"]
-        assert "goal_met" in cond and "acceptance_ok" in cond
-
-    def test_behavioural_failure_stays_terminal(self, interact):
-        """A real regression (goal_met false) must never reach the disarm
-        counter — that asymmetry is what makes disarming safe."""
-        rules = interact["steps"]["parse_evaluation"]["resolver"]["rules"]
-        assert rules[-1]["transition"] == "end_eval_session_failure"
-        assert rules[-1]["condition"].strip() in ("true", "True")
+    result, context, expected = _VERDICTS[case]
+    resolver = interact["steps"]["parse_evaluation"]["resolver"]
+    assert resolve_rule(resolver, StubStepOutput(result), context, {}) == expected

@@ -13,7 +13,7 @@ import pytest
 
 from agent.actions import curation_actions as ca
 from agent.effects.mock import MockEffects
-from tests.test_pack_resume import DOC  # 4 windows at 20-token targets
+from tests.conftest import PACK_DOC as DOC  # 4 windows at 20-token targets
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +77,35 @@ async def test_a_run_of_faults_or_nothing_passed_raises_unbooked(monkeypatch):
         await ca._pack_windowed(MockEffects(), DOC, {})
 
 
+#: A fifth section: five windows, so a run of three can be told from two in
+#: a row and from three apart.
+DOC5 = DOC + "## Outlook\n\nA second sample of 7 grains is planned.\n\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "faulty", [{1, 2}, {0, 2, 4}], ids=["two_in_a_row", "three_apart"]
+)
+async def test_faults_short_of_a_run_of_three_cost_only_their_windows(
+    monkeypatch, faulty
+):
+    """THREE faults IN A ROW are an outage (_PACK_FAULT_RUN); fewer, or more
+    that are not consecutive, cost their windows and the pack completes with
+    them owed. A drift to two would bring back unbooked rounds on papers with
+    two adjacent bad windows (the 2026-10-07 lane sink); neither the number
+    nor "in a row" was pinned (2026-12-13 audit)."""
+    monkeypatch.setattr(ca, "_pack_one_window", _one_window(faulty))
+    monkeypatch.setattr(ca, "_run_pack_gates", lambda merged, doc, reg: {
+        "passed": True, "grounding": {"grounding_rate": 1.0, "numeric_leaves": 0, "ungrounded": []},
+        "registry": {"new_keys": [], "reused_keys": []}, "near_dups": [], "feedback": ""})  # fmt: skip
+    out = await ca._pack_windowed(MockEffects(), DOC5, {})
+    assert out["status"] == "packed"
+    assert out["quality"]["windows"] == 5
+    rec = {"review_status": "accepted", "pack_status": "packed",
+           "pack_quality": out["quality"]}  # fmt: skip
+    assert {o["window"] for o in ca.missed_windows_owed(rec)} == faulty
+
+
 @pytest.mark.asyncio
 async def test_a_seat_refusal_still_propagates(monkeypatch):
     from agent.effects.protocol import FailureKind, InferenceResult, Oversize
@@ -116,13 +145,13 @@ def test_fault_backoff_doubles_and_caps(monkeypatch):
 @pytest.mark.asyncio
 async def test_the_selectors_pass_over_a_paper_in_fault_backoff():
     from agent.databank import read_databank
-    from tests.test_curate_drain import _bank_files, _clear_state, _rec
+    from tests.conftest import clear_curate_state, curate_bank_files, curate_paper
 
-    _clear_state()
-    rec = _rec("op", review_status="accepted", figtext_status="figtext_done",
+    clear_curate_state()
+    rec = curate_paper("op", review_status="accepted", figtext_status="figtext_done",
                curation_method="operator_accept")  # fmt: skip
     fx = MockEffects(
-        files=_bank_files([rec], {"op": "text " * 50}),
+        files=curate_bank_files([rec], {"op": "text " * 50}),
         pool_health={"kvPoolTokens": 65536},
     )
     db = await read_databank(fx)

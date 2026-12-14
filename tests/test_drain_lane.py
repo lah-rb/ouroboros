@@ -1,16 +1,16 @@
 """drain_lane: the shared pieces every drain lane repeats.
 
-Pins the contracts the three inline copies had drifted on — the call-time
-budget read, the `reason` key WorkerPool._did_work classifies a stand-down
-by, cost-bounded selection with its never-starve escape, claim release on
-every exit path, and a park that cannot take its lane down.
+Pins the contracts the three inline copies had drifted on — the `reason`
+key WorkerPool._did_work classifies a stand-down by, cost-bounded selection
+with its never-starve escape, claim release on every exit path, and a park
+that cannot take its lane down. (The lanes' budgets are knobs:
+tests/test_env_budgets.py reads them at call time, floors and fallbacks.)
 """
 
 from __future__ import annotations
 
 import pytest
 
-from agent.knobs import knob
 from agent.actions.drain_lane import (
     ClaimSet,
     decline,
@@ -18,30 +18,6 @@ from agent.actions.drain_lane import (
     select_cost_bounded,
     server_alive,
 )
-
-# ── budget ───────────────────────────────────────────────────────────
-
-
-def test_budget_is_read_at_call_time_not_import_time(monkeypatch):
-    # A lane's budget is a knob (agent/knobs.py): read at call time, so a
-    # station's env or a test's monkeypatch reaches an imported module.
-    monkeypatch.delenv("OUROBOROS_TRANSLATE_CHUNKS", raising=False)
-    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 8
-    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "11")
-    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 11
-
-
-def test_budget_zero_disables_and_negative_floors(monkeypatch):
-    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "0")
-    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 0
-    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "-3")
-    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 0
-
-
-def test_a_malformed_budget_falls_back_to_the_default(monkeypatch):
-    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "six")
-    assert knob("OUROBOROS_TRANSLATE_CHUNKS") == 8
-
 
 # ── decline ──────────────────────────────────────────────────────────
 

@@ -32,117 +32,161 @@ and byte offsets are derived from the same value — see
 from __future__ import annotations
 
 import asyncio
-import json
-from pathlib import Path
+import re
 
 import pytest
 
 from agent.actions.ast_actions import _build_symbol_table
+from agent.effects.mock import MockEffects
+from agent.models import FlowDefinition
+from agent.resolvers.rule import resolve_rule
+from tests.conftest import StubStepOutput, compiled_flow, load_compiled_flow
 
-COMPILED = Path(__file__).resolve().parents[1] / "flows" / "compiled.json"
+# ── The dispatch, run ────────────────────────────────────────────────
+#
+# file_ops' real module-fix region (check_exists through run_patch) over the
+# real patch_module and patch flows, with the model's two turns scripted: the
+# frame editor adds `import random`, the symbol rewrite uses it. Every exit of
+# the region is a terminal stub whose status names the step.
+
+_KEEP = (
+    "check_exists",
+    "read_target",
+    "check_module_fix",
+    "run_module_frame_edit",
+    "reread_after_module_fix",
+    "extract_symbols",
+    "run_patch",
+)
+_EXITS = (
+    "lookup_env",
+    "compile_report_failure",
+    "compile_report_bail",
+    "run_rewrite",
+    "run_add_symbol",
+    "run_data_patch",
+    "run_create",
+    "run_localize",
+    "next_import_fix",
+)
+
+_NEW_FLEE = (
+    "def _do_combat_flee(self, room):\n"
+    "    exits = sorted(room.connections)\n"
+    "    if not exits:\n"
+    "        return None\n"
+    "    return random.choice(exits)\n"
+)
 
 
-@pytest.fixture(scope="module")
-def steps():
-    return json.loads(COMPILED.read_text())["file_ops"]["steps"]
+class _Model(MockEffects):
+    """The frame editor adds `import random` to the frame it is shown; the
+    symbol rewrite answers with the new `_do_combat_flee`."""
+
+    def __init__(self, files):
+        super().__init__(files=files)
+        self.turns: list[str] = []
+
+    async def run_inference(self, prompt, config_overrides=None, **kw):
+        self.turns.append("frame")
+        frame = re.search(r"Frame:\n```[a-z]*\n(.*)```", prompt, re.S).group(1)
+        frame = frame.replace("import os\n", "import os\nimport random\n", 1)
+        self._inference_responses = [f"```python\n{frame}```"]
+        self._inference_index = 0
+        return await super().run_inference(prompt, config_overrides, **kw)
+
+    async def session_inference(self, session_id, prompt, config_overrides=None):
+        self.turns.append("rewrite")
+        self._inference_responses = [f"```python\n{_NEW_FLEE}```"]
+        self._inference_index = 0
+        return await super().session_inference(session_id, prompt, config_overrides)
 
 
-def _rules(step):
-    """(condition, transition) pairs; terminal steps have no resolver."""
-    return [
-        (r.get("condition", ""), r["transition"])
-        for r in step.get("resolver", {}).get("rules", [])
-    ]
+def _dispatch(fx, **inputs):
+    from agent.actions.registry import build_action_registry
+    from agent.runtime import execute_flow
 
-
-# ── The arc ──────────────────────────────────────────────────────────
-
-
-class TestTheRefreshIsOnTheArc:
-    def test_a_paired_fix_refreshes_before_symbol_routing(self, steps):
-        """The multi-part rule must go through the re-read, not straight to
-        extract_symbols — that direct edge IS the bug."""
-        paired = [
-            t
-            for c, t in _rules(steps["run_module_frame_edit"])
-            if "module_fix_symbol_continue" in c
-        ]
-        assert paired == ["reread_after_module_fix"], (
-            "a frame edit that continues into symbol routing must re-read "
-            f"first — got {paired}"
+    fo = compiled_flow("file_ops")
+    end = {"action": "noop", "description": "end", "terminal": True}
+    steps = {name: fo["steps"][name] for name in _KEEP}
+    steps.update({name: {**end, "status": name} for name in _EXITS})
+    region = FlowDefinition.model_validate(
+        {**fo, "steps": steps, "entry": "check_exists", "returns": {}}
+    )
+    return asyncio.run(
+        execute_flow(
+            flow_def=region,
+            inputs={
+                "mission_id": "m",
+                "goal_id": "g",
+                "target_file_path": "engine.py",
+                "flow_directive": "Fix F821 Undefined name `random` in engine.py",
+                "diagnosis_kind": "module_fix",
+                "module_statement": "import random",
+                **inputs,
+            },
+            action_registry=build_action_registry(),
+            effects=fx,
+            flow_registry={n: load_compiled_flow(n) for n in ("patch_module", "patch")},
+            max_steps=60,
         )
-
-    def test_the_refresh_then_hands_off_to_symbol_routing(self, steps):
-        assert _rules(steps["reread_after_module_fix"])[0] == (
-            "result.file_found == true",
-            "extract_symbols",
-        )
-
-    def test_it_re_reads_from_disk_and_republishes_the_snapshot(self, steps):
-        """Disk is the source of truth — the frame edit's write is the most
-        recent thing to touch the file, and effects.read_file has no cache."""
-        step = steps["reread_after_module_fix"]
-        assert step["action"] == "read_files"
-        assert (
-            "target_file" in step["publishes"]
-        ), "it must republish the key extract_symbols and run_patch read"
-
-    def test_a_vanished_file_still_reports_the_module_half(self, steps):
-        """The module edit DID land and files_changed is already published, so
-        the fallback validates rather than discarding a successful edit."""
-        assert _rules(steps["reread_after_module_fix"])[-1] == ("true", "lookup_env")
-
-    def test_covers_both_entries_into_the_frame_editor(self, steps):
-        """The fix is on the ARC, so run_localize's route in is covered too."""
-        localize = [t for _, t in _rules(steps["run_localize"])]
-        assert "run_module_frame_edit" in localize
-
-    def test_no_dangling_transitions(self, steps):
-        targets = {t for s in steps.values() for _, t in _rules(s)}
-        assert not (targets - set(steps))
+    )
 
 
-class TestScope:
-    def test_a_module_fix_with_no_body_change_is_untouched(self, steps):
-        """Only the PAIRED form ever self-reverted — the plain form went
-        straight to validation and persisted correctly. It still does."""
-        plain = [
-            t
-            for c, t in _rules(steps["run_module_frame_edit"])
-            if c == "result.status == 'success'"
-        ]
-        assert plain == ["lookup_env"]
+def test_the_paired_fix_lands_both_halves():
+    """The incident's dispatch: a module line AND a symbol change. The frame
+    edit writes the import, the re-read hands the symbol routing the file as
+    it now is, and the patch is spliced into that: both survive."""
+    fx = _Model({"engine.py": _V0})
+    result = _dispatch(
+        fx,
+        target_symbol="GameEngine._do_combat_flee",
+        change_spec="import random and flee through a sorted exit",
+    )
+    assert result.status == "next_import_fix", result.steps_executed
+    assert fx.turns == ["frame", "rewrite"]
+    final = fx._files["engine.py"]
+    assert final.count("import random\n") == 1, final
+    assert "        exits = sorted(room.connections)\n" in final, final
 
-    def test_the_other_edit_paths_still_terminate_at_validation(self, steps):
-        """Two arcs in file_ops follow one edit sub-flow with another in the
-        same pass: run_module_frame_edit -> symbol routing (above), and a
-        symbol edit -> the import it asked for (next below). Every other edit
-        path goes straight to validation. A new arc needs the same refresh."""
-        for name in ("run_data_patch",):
-            success = [
-                t for c, t in _rules(steps[name]) if c == "result.status == 'success'"
-            ]
-            assert success == ["lookup_env"], f"{name} now chains — audit it"
-        for name in ("run_patch", "run_add_symbol"):
-            success = [
-                t for c, t in _rules(steps[name]) if c == "result.status == 'success'"
-            ]
-            assert success == ["next_import_fix"], f"{name} chains — audit it"
 
-    def test_the_import_after_a_symbol_edit_edits_the_file_as_it_is_now(self, steps):
-        """The symbol edit has just written the file, so the frame edit for
-        its import must not start from read_target's snapshot (that would
-        revert the symbol, the bug above in the other order): next_import_fix
-        re-reads the file and the frame edit takes that content."""
-        im = steps["run_import_frame_edit"]["input_map"]
-        assert im["file_content"] == {"$ref": "context.import_fix_content"}
-        assert im["target_file_path"] == {"$ref": "context.import_fix_file"}
-        assert "import_fix_content" in steps["next_import_fix"]["publishes"]
-        assert _rules(steps["next_import_fix"])[-1] == ("true", "lookup_env")
-        assert _rules(steps["run_import_frame_edit"])[0] == (
-            "result.status == 'success'",
-            "next_import_fix",
-        )
+def test_a_module_fix_with_no_body_change_goes_to_validation():
+    """Only the PAIRED form ever self-reverted; the plain form goes straight
+    to validation with the frame edit on disk, and no symbol turn."""
+    fx = _Model({"engine.py": _V0})
+    result = _dispatch(fx)
+    assert result.status == "lookup_env", result.steps_executed
+    assert fx.turns == ["frame"]
+    assert fx._files["engine.py"] == _V1
+
+
+def test_a_vanished_file_still_reports_the_module_half():
+    """The module edit DID land and files_changed is already published, so a
+    re-read that finds no file validates rather than discarding the edit."""
+    resolver = compiled_flow("file_ops")["steps"]["reread_after_module_fix"]["resolver"]
+    out = resolve_rule(resolver, StubStepOutput({"file_found": False}), {}, {})
+    assert out == "lookup_env"
+
+
+# Two arcs in file_ops follow one edit sub-flow with another in the same pass:
+# run_module_frame_edit -> symbol routing (above), and a symbol edit -> the
+# import it asked for (tests/test_frame_editor.py runs that one). Every other
+# edit goes straight to validation. A NEW arc needs the same refresh, so a
+# successful edit's next step is pinned here, resolved by the real resolver:
+# when one of these changes, audit the arc.
+_AFTER_A_SUCCESSFUL_EDIT = {
+    "run_data_patch": "lookup_env",
+    "run_patch": "next_import_fix",
+    "run_add_symbol": "next_import_fix",
+    "run_import_frame_edit": "next_import_fix",
+}
+
+
+@pytest.mark.parametrize("step", list(_AFTER_A_SUCCESSFUL_EDIT))
+def test_a_successful_edit_chains_only_where_the_file_is_reread(step):
+    resolver = compiled_flow("file_ops")["steps"][step]["resolver"]
+    out = resolve_rule(resolver, StubStepOutput({"status": "success"}), {}, {})
+    assert out == _AFTER_A_SUCCESSFUL_EDIT[step]
 
 
 # ── Why the snapshot, and not merely run_patch's file_content ────────
@@ -217,41 +261,3 @@ class TestWhyTheSnapshotAndNotJustTheContent:
         ]
         v1_lines = _V1.splitlines(keepends=True)
         assert "".join(v1_lines[s1["line"] - 1 : s1["end_line"]]) == s1["body"]
-
-
-# ── End to end through the real effects seam ─────────────────────────
-
-
-class TestFrameEditThenRereadOverRealFiles:
-    def test_the_written_import_survives_into_the_refreshed_snapshot(self, tmp_path):
-        """action_splice_frame writes -> action_read_files sees it -> the
-        symbol table built from that matches what is on disk. This is the
-        sequence the new step performs."""
-        from agent.actions.registry import action_read_files
-        from agent.effects.local import LocalEffects
-        from agent.models import StepInput
-
-        (tmp_path / "engine.py").write_text(_V0)
-        effects = LocalEffects(working_directory=str(tmp_path))
-
-        # Stand in for the frame editor's write (action_splice_frame's own
-        # splice mechanics are covered by tests/test_frame_editor.py).
-        asyncio.run(effects.write_file("engine.py", _V1))
-
-        out = asyncio.run(
-            action_read_files(
-                StepInput(
-                    params={"target": "engine.py"},
-                    context={},
-                    effects=effects,
-                )
-            )
-        )
-        assert out.result["file_found"] is True
-        content = out.context_updates["target_file"]["content"]
-        assert "import random" in content, "the refresh must see the frame edit"
-
-        table = {s["name"]: s for s in _build_symbol_table("engine.py", content)}
-        sym = table["GameEngine._do_combat_flee"]
-        lines = content.splitlines(keepends=True)
-        assert "".join(lines[sym["line"] - 1 : sym["end_line"]]) == sym["body"]

@@ -17,7 +17,7 @@ from agent.effects.capacity import CapacityFeed, Snapshot
 from agent.scheduler import fleet as F
 from agent.scheduler.capacity_model import CapacityModel
 from agent.scheduler.worker_pool import Lane, WorkerPool
-from tests.test_fleet import _domains
+from tests.conftest import fleet_domains
 
 
 def _snap(**kw) -> Snapshot:
@@ -115,7 +115,7 @@ async def test_a_down_host_holds_its_lanes_and_the_report_names_it():
 
 
 def test_host_models_follow_the_fleet_admission():
-    fleet = F.derive_fleet({}, _domains("muse-glimmer-30b-mac", "repack"))
+    fleet = F.derive_fleet({}, fleet_domains("muse-glimmer-30b-mac", "repack"))
     fleet["lanes"]["figtext"] = {"local": 3, "mac": 1}
     fleet["hosts"]["mac"]["admission"] = "liveness"
     started = []

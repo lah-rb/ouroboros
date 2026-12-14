@@ -366,3 +366,71 @@ def test_failure_signature_reads_the_site_and_the_first_e_line():
     assert site == f"{TEST_PATH}:56: AssertionError"
     assert e_line == "assert 'ruined bell tower' in 'Ruined Bell Tower'"
     assert _failure_signature(GREEN) == ("", "", "")
+
+
+# ── a repair goal: the collection floor, then the repo's own suite ──────
+#
+# A repair goal (a checkout with its own tests) re-tests a landed fix on the
+# repo's suite, after a cheap `--collect-only` floor: an edit that breaks
+# imports (the astropy `str | None` on py3.9) fails the whole suite at
+# collection, which reads as an unparseable grade. A broken collection goes
+# straight back to diagnosis with the import error; a clean one re-tests
+# deterministically on the suite's command.
+
+REPAIR_CMD = "python -m pytest -q tests/test_dirfs.py"
+COLLECT_SH = "/bin/sh -c python -m pytest --collect-only -q tests/test_dirfs.py"
+BROKEN_COLLECTION = (
+    "ImportError while importing test module 'tests/test_dirfs.py'.\n"
+    "E   TypeError: unsupported operand type(s) for |: 'type' and 'NoneType'\n"
+    "!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n"
+    "1 error in 0.21s\n"
+)
+_COLLECTIONS = {
+    "the fix broke collection": (2, BROKEN_COLLECTION, "diagnose_issue"),
+    "collection is clean": (0, "3 tests collected in 0.05s\n", "interact"),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_COLLECTIONS))
+async def test_a_repair_fix_is_floored_on_collection_then_retested_on_the_suite(case):
+    rc, collect_out, flow = _COLLECTIONS[case]
+    g = GoalRecord(
+        id="g1",
+        description="open_async returns a file",
+        type="functional",
+        status="incomplete",
+        repair_tests={
+            "command": REPAIR_CMD,
+            "test_files": ["tests/test_dirfs.py"],
+            "collect_ok": True,
+        },
+        reports=[
+            DirectiveReport(flow="interact", status="failed", summary="1 failed"),
+            DirectiveReport(
+                flow="file_ops",
+                status="success",
+                summary="patched fsspec/dirfs.py",
+                files_affected=["fsspec/dirfs.py"],
+            ),
+        ],
+    )
+    m = _mission(g)
+    fx = MockEffects(
+        mission=m,
+        commands={
+            COLLECT_SH: CommandResult(
+                return_code=rc, stdout=collect_out, stderr="", command=COLLECT_SH
+            )
+        },
+    )
+    out = await action_functional_sweep_next(_sweep(fx, m))
+    dc = out.context_updates["dispatch_config"]
+    assert dc["flow"] == flow
+    if flow == "diagnose_issue":
+        assert out.result.get("needs_fix") is True
+        assert BROKEN_COLLECTION in dc["error_output"]
+    else:
+        assert out.result.get("needs_test") is True
+        assert dc["interaction_mode"] == "deterministic"
+        assert dc["run_command"] == REPAIR_CMD

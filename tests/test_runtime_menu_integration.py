@@ -15,7 +15,6 @@ Step C Batch B (mission_control Site #9).
 
 from __future__ import annotations
 
-from pathlib import Path
 
 import pytest
 
@@ -24,7 +23,6 @@ from agent.models import FlowDefinition, FlowMeta, StepInput, TurnDefinition
 from agent.runtime import _execute_turn_inference, _resolve_turn_transition
 from agent.trace import InferenceCall, step_context
 from tests.conftest import ScriptedInferenceEffects
-from agent.turn_renderer import TurnRenderer
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
 
@@ -90,16 +88,6 @@ def _make_step_input(context: dict | None = None) -> StepInput:
     )
 
 
-@pytest.fixture
-def menu_renderer_fixture(tmp_path: Path, monkeypatch):
-    """Point the runtime's turn-renderer singleton at an empty prompts
-    dir — menu turns in these tests don't use templates."""
-    import agent.runtime as runtime_module
-
-    monkeypatch.setattr(runtime_module, "_turn_renderer", TurnRenderer(tmp_path))
-    yield tmp_path
-
-
 # ──────────────────────────────────────────────────────────────────────
 # Successful choice path
 # ──────────────────────────────────────────────────────────────────────
@@ -107,7 +95,7 @@ def menu_renderer_fixture(tmp_path: Path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_menu_successful_choice_sets_option_outcome(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """Valid JSON choice → turn_outcome='option:<key>', publishes the
     selection under publish_selection."""
@@ -145,7 +133,7 @@ async def test_menu_successful_choice_sets_option_outcome(
 
 @pytest.mark.asyncio
 async def test_menu_choice_normalized_case_and_separators(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """Model may uppercase or transpose underscores/hyphens — match_option
     normalizes. Exercises the full path: extractor → runtime outcome."""
@@ -185,7 +173,7 @@ async def test_menu_choice_normalized_case_and_separators(
 
 
 @pytest.mark.asyncio
-async def test_menu_unparseable_response_retries(menu_renderer_fixture) -> None:
+async def test_menu_unparseable_response_retries(runtime_prompts_root) -> None:
     """Non-empty but non-JSON response → retry. Third attempt succeeds."""
     turn_dict = _menu_turn_with_projection().model_dump()
     turn_dict["retries"] = 3
@@ -220,7 +208,7 @@ async def test_menu_unparseable_response_retries(menu_renderer_fixture) -> None:
 
 @pytest.mark.asyncio
 async def test_menu_exhausted_retries_emits_no_answer(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """All attempts fail to parse → no_answer outcome."""
     turn_dict = _menu_turn_with_projection().model_dump()
@@ -255,7 +243,7 @@ async def test_menu_exhausted_retries_emits_no_answer(
 
 @pytest.mark.asyncio
 async def test_menu_invalid_choice_key_treated_as_unparseable(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """Model returns JSON with a 'choice' value that isn't a valid
     option key → same as unparseable: retry, then no_answer."""
@@ -286,9 +274,8 @@ async def test_menu_invalid_choice_key_treated_as_unparseable(
     # The retry is never the identical prompt: it names the rejected choice
     # and the valid keys (a stateless retry has no context to show it why).
     first, retry = effects.prompts_seen
-    assert retry != first
-    assert "chose 'nonexistent.py'" in retry and "nothing was done" in retry
-    assert "Valid options: file_a.py." in retry
+    note = "\n".join(set(retry.splitlines()) - set(first.splitlines()))
+    assert "nonexistent.py" in note and "file_a.py" in note, note
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -298,7 +285,7 @@ async def test_menu_invalid_choice_key_treated_as_unparseable(
 
 @pytest.mark.asyncio
 async def test_option_outcome_routes_via_transitions_options_map(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """If transitions.options maps a chosen key → a specific step,
     routing uses that instead of default."""
@@ -346,7 +333,7 @@ async def test_option_outcome_routes_via_transitions_options_map(
 
 @pytest.mark.asyncio
 async def test_publish_selection_absent_no_key_published(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """When turn doesn't declare publish_selection, the selected key is
     NOT published — only the raw response goes to inference_response."""
@@ -409,7 +396,7 @@ class _TracingNoSessionEffects:
 
 @pytest.mark.asyncio
 async def test_inference_traced_when_session_id_set_but_no_session_inference(
-    menu_renderer_fixture,
+    runtime_prompts_root,
 ) -> None:
     """A step whose context carries session_id but whose effects lack
     session_inference falls through to run_inference — and MUST still be

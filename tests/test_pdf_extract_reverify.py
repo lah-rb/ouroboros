@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -32,17 +33,39 @@ def _load_tool():
     return mod
 
 
-def _workspace(tmp_path, key: str) -> str:
+#: One page of prose with numbers, well over the 200 characters a page needs
+#: before the rescore verifies it.
+_PROSE = [
+    "Raman spectra were collected at 532 nm with a 50x objective.",
+    "The band at 1085 cm-1 is assigned to the symmetric stretch.",
+    "Samples were annealed at 873 K for 30 min before measurement.",
+    "Peak areas were integrated between 1050 and 1120 wavenumbers.",
+    "Reported uncertainties are one standard deviation of 12 replicates.",
+]
+
+
+def _workspace(
+    tmp_path,
+    key: str,
+    *,
+    lines: list[str] | None = None,
+    md: str | None = None,
+    ext: dict | None = None,
+) -> str:
+    """A workspace whose one record has a one-page PDF of `lines` (the prose
+    by default) and the markdown `md` (the same prose by default)."""
+    lines = _PROSE if lines is None else lines
     ws = tmp_path / "ws"
     (ws / "databank" / "markdown").mkdir(parents=True)
     (ws / "pdfs").mkdir()
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
-    page.insert_text((72, 100), "Raman spectra were collected at 532 nm.", fontsize=10)
+    for i, line in enumerate(lines):
+        page.insert_text((72, 100 + 24 * i), line, fontsize=10)
     doc.save(str(ws / "pdfs" / f"{key}.pdf"))
     doc.close()
     (ws / "databank" / "markdown" / f"{key}.md").write_text(
-        "Raman spectra were collected at 532 nm.\n"
+        "\n".join(lines) + "\n" if md is None else md
     )
     paper = {
         "paper_key": key,
@@ -52,31 +75,88 @@ def _workspace(tmp_path, key: str) -> str:
         "tags": ["raman"],
         "oa_pdf_urls": ["https://example.org/a.pdf"],
     }
-    ext = {
+    row = {
         "paper_key": key,
         "extraction_status": "extract_failed",
         "md_path": f"databank/markdown/{key}.md",
         "figure_count": 0,
+        **(ext or {}),
     }
     (ws / "databank" / "papers.jsonl").write_text(json.dumps(paper) + "\n")
-    (ws / "databank" / "extraction.jsonl").write_text(json.dumps(ext) + "\n")
+    (ws / "databank" / "extraction.jsonl").write_text(json.dumps(row) + "\n")
     return str(ws)
+
+
+def _rescore(ws: str, monkeypatch, *flags: str) -> list[dict]:
+    tool = _load_tool()
+    monkeypatch.setattr(tool, "_mission_is_running", lambda wd: False)
+    monkeypatch.setattr(sys, "argv", ["reverify.py", ws, *flags])
+    tool.main()
+    return [
+        json.loads(line)
+        for line in open(os.path.join(ws, "databank", "extraction.jsonl"))
+    ]
+
+
+_LOOP = " ".join(["the band is"] * 100)  # a 300-word decode loop
+_ELSEWHERE = "\n".join(
+    "Thin sections of the granite were examined under crossed polars." for _ in range(5)
+)
+
+
+@pytest.mark.parametrize(
+    "kw, status, gate",
+    [
+        ({}, "extracted", ""),
+        ({"md": "\n".join(_PROSE) + "\n" + _LOOP}, "extract_failed", "degenerate"),
+        ({"ext": {"first_page": "1", "last_page": "20"}}, "extract_failed", "truncated"),
+        ({"md": re.sub(r"\d", "9", "\n".join(_PROSE))}, "extract_failed", "rates"),
+        ({"md": " ".join(re.findall(r"\d+", " ".join(_PROSE)))}, "extract_failed", "rates"),
+        ({"md": _ELSEWHERE, "ext": {"extraction_status": "extracted",
+                                    "promoted_by": "operator"}}, "extracted", ""),
+        ({"lines": ["Raman spectra were collected at 532 nm."]}, "extract_unverified",
+         "no_text_layer"),
+    ],
+    ids=["faithful", "looped", "truncated", "numbers_lost", "prose_lost", "promotion_kept",
+         "no_text_layer"],
+)  # fmt: skip
+def test_the_rescore_books_the_gates_verdict(tmp_path, monkeypatch, kw, status, gate):
+    """A rescoring run over the corpus can promote papers to `extracted`: a
+    faithful page passes, a looped or unfaithful markdown or a fragment of the
+    article fails at its own rung, a person's promotion is kept, and a page
+    too short to check is unverified, not passed."""
+    rows = _rescore(_workspace(tmp_path, "k", **kw), monkeypatch)
+    booked = rows[-1]
+    assert (booked["extraction_status"], booked["failure_gate"]) == (status, gate)
+    assert (booked["extraction_quality"]["verified_pages"] > 0) is (
+        gate != "no_text_layer"
+    )
+
+
+def test_a_dry_run_writes_nothing(tmp_path, monkeypatch):
+    ws = _workspace(tmp_path, "k")
+    before = open(os.path.join(ws, "databank", "extraction.jsonl")).read()
+    _rescore(ws, monkeypatch, "--dry-run")
+    assert open(os.path.join(ws, "databank", "extraction.jsonl")).read() == before
+
+
+def test_a_mission_check_that_cannot_run_ps_refuses(monkeypatch):
+    """Fails closed: without ps the tool cannot tell a running mission, whose
+    bookings its full-row appends would overwrite."""
+    tool = _load_tool()
+
+    def no_ps(*a, **kw):
+        raise OSError("ps: not found")
+
+    monkeypatch.setattr(tool.subprocess, "run", no_ps)
+    assert tool._mission_is_running("/tmp/ws") is True
 
 
 def test_reverify_appends_only_extraction_owned_fields(tmp_path, monkeypatch):
     from agent.databank import EXTRACTION_OWNED_FIELDS
 
     key = "doi_10.1_x"
-    ws = _workspace(tmp_path, key)
-    tool = _load_tool()
-    monkeypatch.setattr(tool, "_mission_is_running", lambda wd: False)
-    monkeypatch.setattr(sys, "argv", ["reverify.py", ws])
-    tool.main()
-
-    rows = [
-        json.loads(line)
-        for line in open(os.path.join(ws, "databank", "extraction.jsonl"))
-    ]
+    rows = _rescore(_workspace(tmp_path, key), monkeypatch)
     assert len(rows) == 2
     booked = rows[-1]
     assert booked["paper_key"] == key
@@ -84,9 +164,6 @@ def test_reverify_appends_only_extraction_owned_fields(tmp_path, monkeypatch):
     assert set(booked) <= EXTRACTION_OWNED_FIELDS, sorted(
         set(booked) - EXTRACTION_OWNED_FIELDS
     )
-    # the verdict's rung is booked typed beside the prose ("" when it passed)
-    passed = booked["extraction_status"] == "extracted"
-    assert (booked["failure_gate"] == "") is passed
 
 
 def test_reverify_keeps_an_operator_rejection(tmp_path, monkeypatch):

@@ -5,8 +5,10 @@ build_structure, so serial-mode missions (game_challenge_boss pins
 serial) never executed them — the 2026-07-23 dense-mistral artifact
 reached the functional phase with three cross-module shape bugs the
 gates catch statically. The gate runs the same analyses once at the
-sweep's all-complete exit, dispatching a fix WITHOUT reopening goals
-(reopening would ping-pong with the verify-only re-cert rung).
+sweep's all-complete exit and dispatches a fix for one failing file; that
+file's goal stays complete (reopening it would ping-pong with the verify-only
+re-cert rung), and the other failing files' goals are reopened so the gate
+runs again for each.
 """
 
 from __future__ import annotations

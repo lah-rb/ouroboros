@@ -194,21 +194,18 @@ class TestTheFlowGraphRoutesTheHop:
     def test_data_patch_publishes_the_hop_keys_itself(self):
         """They were ALIASES of files_changed / edit_summary, and an alias
         exists only under the sub-flow's `_returns` — a parent step receives
-        keys found in the sub-flow's context. So the hop's steps publish them
-        under their own names, and the returns read from those."""
+        keys found in the sub-flow's context. So the hop's actions put them in
+        its context under their own names, and the returns read from those
+        (the real flow: TestTheWalkLearnsWhatTheHopDid)."""
         compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
         flow = compiled["data_patch"]
         rets = flow["returns"]
         assert rets["data_files_changed"]["from"] == "context.data_files_changed"
         assert rets["data_edit_summary"]["from"] == "context.data_edit_summary"
-        steps = flow["steps"]
-        assert "data_edit_summary" in steps["translate_ops"]["publishes"]
-        for key in ("data_files_changed", "data_edit_summary"):
-            assert key in steps["apply_ops"]["publishes"], key
 
     def test_the_walk_keeps_every_hop(self, patch_flow):
-        """Each hop replaces data_files_changed / data_edit_summary on
-        publish, so advance_file folds them and finalize reads the fold."""
+        """Each hop replaces data_files_changed / data_edit_summary, so
+        advance_file folds them and finalize reads the fold."""
         advance = patch_flow["steps"]["advance_file"]
         for key in (
             "data_files_changed",
@@ -217,7 +214,6 @@ class TestTheFlowGraphRoutesTheHop:
             "data_hop_notes",
         ):
             assert key in advance["context"]["optional"], key
-            assert key in advance["publishes"], key
         opt = patch_flow["steps"]["finalize"]["context"]["optional"]
         assert "data_hop_files" in opt and "data_hop_notes" in opt
 
@@ -312,12 +308,14 @@ class BusyEffects(MockEffects):
 
     async def run_inference(self, *a, **kw):
         from agent.effects.inference import InferenceResult
+        from agent.effects.protocol import FailureKind
 
         return InferenceResult(
             text="",
             tokens_generated=0,
             finished=False,
             error="All inference instances are busy (active=1, limit=1)",
+            failure=FailureKind.BUSY,
         )
 
 
@@ -579,12 +577,10 @@ class TestDroppedRewritesAreAlsoRaised:
         assert kinds == ["dropped_edit_target", "unresolved_edit_target"]
 
     def test_the_flow_wires_dropped_rewrites_end_to_end(self):
-        """LOAD-BEARING both ways: rewrite_symbol must publish it AND read it
-        back to accumulate, and finalize must declare it or the list is
-        filtered out before the warning."""
+        """rewrite_symbol must read it back to accumulate, and finalize must
+        declare it, or the list is filtered out before the warning."""
         compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
         rewrite = compiled["patch"]["steps"]["rewrite_symbol"]
-        assert "dropped_rewrites" in rewrite["publishes"]
         assert "dropped_rewrites" in rewrite["context"]["optional"]
         finalize = compiled["patch"]["steps"]["finalize"]["context"]["optional"]
         assert "dropped_rewrites" in finalize

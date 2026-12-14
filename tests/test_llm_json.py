@@ -8,24 +8,83 @@ Coverage focus:
     dict's trailing-whitespace string content is preserved (the
     071-cycle-14 cascade trigger). json_repair alone strips that
     content; ``_isolate_first_json`` restores it.
+  - ``decode_braced``: strict decoding of a reply's {...} span.
 """
 
 from __future__ import annotations
 
-from agent.llm_json import parse_llm_json, _isolate_first_json
+import pytest
 
-# ── Sanity / preprocessing ─────────────────────────────────────────────
+from agent.llm_json import _isolate_first_json, decode_braced, parse_llm_json
+
+# ── parse_llm_json: one reply, one dict ───────────────────────────────
+
+_PARSES = [
+    pytest.param(
+        '{"choice": "send_input", "text": "go north\\n"}',
+        {"choice": "send_input", "text": "go north\n"},
+        id="plain",
+    ),
+    pytest.param(
+        '```json\n{"goal_met": true, "summary": "done"}\n```',
+        {"goal_met": True, "summary": "done"},
+        id="fenced",
+    ),
+    # A fenced object followed by explanation prose: the same recovery as
+    # test_fenced_json_preserves_trailing_newline_in_value.
+    pytest.param(
+        '```json\n{"text": "use key\\n"}\n```\nThat opens the door.',
+        {"text": "use key\n"},
+        id="fenced_then_prose",
+    ),
+    # Small models leak chat-template stop tokens; json_repair handles these
+    # directly, with no preprocessing pass of ours.
+    pytest.param(
+        '{"choice": "trace", "symbol_ref": "engine.py:foo"}<|im_end|>',
+        {"choice": "trace", "symbol_ref": "engine.py:foo"},
+        id="stop_token",
+    ),
+    # When the model emits several JSONs, the first dict wins ...
+    pytest.param(
+        '{"choice": "trace", "symbol_ref": "first.py:foo"}'
+        '{"choice": "trace", "symbol_ref": "second.py:bar"}',
+        {"choice": "trace", "symbol_ref": "first.py:foo"},
+        id="multi_json_first_dict",
+    ),
+    # ... and keeps the trailing whitespace of its last string value
+    # (generalizes test_multi_json_preserves_first_dict_trailing_newline).
+    pytest.param(
+        '{"choice": "send_input", "text": "look\\n"}'
+        '{"choice": "close", "reason": "wrap"}',
+        {"choice": "send_input", "text": "look\n"},
+        id="multi_json_trailing_newline",
+    ),
+    # Prose BEFORE the object. json_repair strips trailing whitespace from
+    # string values whenever the object does not stand alone, prose before it
+    # included. A planned bare Enter ({"text": "\n"}) after a sentence became
+    # "" and the play-test session closed as a failure on the "press Enter"
+    # goal itself (GLM placement cycle 6).
+    pytest.param(
+        'I will press Enter now.\n{"choice": "send_input", "text": "\\n"}',
+        {"choice": "send_input", "text": "\n"},
+        id="prose_before_bare_newline",
+    ),
+    pytest.param(
+        'Going north.\n{"choice": "send_input", "text": "go north\\n"}',
+        {"choice": "send_input", "text": "go north\n"},
+        id="prose_before_trailing_newline",
+    ),
+    pytest.param(
+        'The prompt shows {room} first. {"choice": "send_input", "text": "\\n"}',
+        {"choice": "send_input", "text": "\n"},
+        id="braces_in_the_prose",
+    ),
+]
 
 
-def test_plain_json_object() -> None:
-    raw = '{"choice": "send_input", "text": "go north\\n"}'
-    assert parse_llm_json(raw) == {"choice": "send_input", "text": "go north\n"}
-
-
-def test_fenced_json_object() -> None:
-    raw = '```json\n{"goal_met": true, "summary": "done"}\n```'
-    result = parse_llm_json(raw)
-    assert result == {"goal_met": True, "summary": "done"}
+@pytest.mark.parametrize("raw, expected", _PARSES)
+def test_parse_llm_json(raw, expected) -> None:
+    assert parse_llm_json(raw) == expected
 
 
 def test_fenced_json_preserves_trailing_newline_in_value() -> None:
@@ -41,33 +100,6 @@ def test_fenced_json_preserves_trailing_newline_in_value() -> None:
     """
     raw = '```json\n{"choice": "send_input", "text": "look\\n"}\n```'
     assert parse_llm_json(raw) == {"choice": "send_input", "text": "look\n"}
-
-
-def test_fenced_json_with_trailing_prose_preserves_newline() -> None:
-    """Same recovery for a fenced object followed by explanation prose."""
-    raw = '```json\n{"text": "use key\\n"}\n```\nThat opens the door.'
-    assert parse_llm_json(raw) == {"text": "use key\n"}
-
-
-def test_stop_token_leakage_handled() -> None:
-    """Small models leak chat-template stop tokens; json_repair
-    handles these directly without our former preprocessing pass."""
-    raw = '{"choice": "trace", "symbol_ref": "engine.py:foo"}<|im_end|>'
-    result = parse_llm_json(raw)
-    assert result == {"choice": "trace", "symbol_ref": "engine.py:foo"}
-
-
-# ── Multi-JSON / harmony multi-final-block recovery ────────────────────
-
-
-def test_multi_json_first_dict_unwrapped() -> None:
-    """When the model emits multiple JSONs, the first dict wins."""
-    raw = (
-        '{"choice": "trace", "symbol_ref": "first.py:foo"}'
-        '{"choice": "trace", "symbol_ref": "second.py:bar"}'
-    )
-    result = parse_llm_json(raw)
-    assert result == {"choice": "trace", "symbol_ref": "first.py:foo"}
 
 
 def test_multi_json_preserves_first_dict_trailing_newline() -> None:
@@ -106,50 +138,31 @@ def test_multi_json_preserves_first_dict_trailing_newline() -> None:
     }, f"trailing newline must survive multi-JSON parsing; got {result!r}"
 
 
-def test_multi_json_with_trailing_text_in_string_preserved() -> None:
-    """Generalization of the cycle-14 case: any trailing whitespace
-    inside the first JSON's last string value should survive when
-    a second JSON follows."""
-    # "look\n" followed by a close
-    raw = (
-        '{"choice": "send_input", "text": "look\\n"}'
-        '{"choice": "close", "reason": "wrap"}'
-    )
-    result = parse_llm_json(raw)
-    assert result == {
-        "choice": "send_input",
-        "text": "look\n",
-    }, f"non-trailing-only whitespace must also survive; got {result!r}"
-
-
 # ── Brace scanner unit ────────────────────────────────────────────────
 
-
-def test_isolate_first_json_returns_first_balanced_span() -> None:
-    text = '{"a": 1}{"b": 2}'
-    assert _isolate_first_json(text) == '{"a": 1}'
-
-
-def test_isolate_first_json_handles_string_braces() -> None:
-    """Braces inside a quoted string don't fool the balance counter."""
-    text = '{"key": "val with } inside"}{"second": 2}'
-    assert _isolate_first_json(text) == '{"key": "val with } inside"}'
-
-
-def test_isolate_first_json_handles_escaped_quote() -> None:
-    """Escaped quotes inside a string don't end the string."""
-    text = '{"key": "she said \\"hi\\""}{"second": 2}'
-    span = _isolate_first_json(text)
-    assert span == '{"key": "she said \\"hi\\""}'
-
-
-def test_isolate_first_json_no_brace_returns_none() -> None:
-    assert _isolate_first_json("no brace here") is None
+_SPANS = [
+    pytest.param('{"a": 1}{"b": 2}', '{"a": 1}', id="first_balanced_span"),
+    # Braces inside a quoted string don't fool the balance counter.
+    pytest.param(
+        '{"key": "val with } inside"}{"second": 2}',
+        '{"key": "val with } inside"}',
+        id="string_braces",
+    ),
+    # Escaped quotes inside a string don't end the string.
+    pytest.param(
+        '{"key": "she said \\"hi\\""}{"second": 2}',
+        '{"key": "she said \\"hi\\""}',
+        id="escaped_quote",
+    ),
+    pytest.param("no brace here", None, id="no_brace"),
+    # A half-open object never reaches depth 0.
+    pytest.param('{"unclosed":', None, id="unbalanced"),
+]
 
 
-def test_isolate_first_json_unbalanced_returns_none() -> None:
-    """Half-open object means we never reach depth 0 — correctly None."""
-    assert _isolate_first_json('{"unclosed":') is None
+@pytest.mark.parametrize("text, span", _SPANS)
+def test_isolate_first_json(text, span) -> None:
+    assert _isolate_first_json(text) == span
 
 
 # ── Pydantic validation path still works ──────────────────────────────
@@ -171,24 +184,24 @@ def test_pydantic_validation_passes_with_isolated_recovery() -> None:
     assert result.text == "\n"
 
 
-# ── Prose BEFORE the object ──────────────────────────────────────────
-#
-# json_repair strips trailing whitespace from string values whenever the
-# object does not stand alone, prose before it included. A planned bare Enter
-# ({"text": "\n"}) after a sentence became "" and the play-test session closed
-# as a failure on the "press Enter" goal itself (GLM placement cycle 6).
+# ── decode_braced: strict decoding of a reply's {...} span ────────────
 
 
-def test_prose_before_the_object_keeps_a_bare_newline() -> None:
-    raw = 'I will press Enter now.\n{"choice": "send_input", "text": "\\n"}'
-    assert parse_llm_json(raw) == {"choice": "send_input", "text": "\n"}
+def test_the_span_decodes_or_none():
+    assert decode_braced('verdict: {"a": [1, 2]} done') == {"a": [1, 2]}
+    assert decode_braced("no braces") is None
+    assert decode_braced("{not json}") is None
+    assert decode_braced(None) is None  # type: ignore[arg-type]
 
 
-def test_prose_before_the_object_keeps_a_trailing_newline() -> None:
-    raw = 'Going north.\n{"choice": "send_input", "text": "go north\\n"}'
-    assert parse_llm_json(raw)["text"] == "go north\n"
+def test_strict_false_admits_raw_control_characters():
+    text = '{"old": "a\tb"}'
+    assert decode_braced(text) is None
+    assert decode_braced(text, strict=False) == {"old": "a\tb"}
 
 
-def test_braces_in_the_prose_do_not_replace_the_object() -> None:
-    raw = 'The prompt shows {room} first. {"choice": "send_input", "text": "\\n"}'
-    assert parse_llm_json(raw) == {"choice": "send_input", "text": "\n"}
+def test_a_named_repair_is_tried_after_the_raw_span():
+    broken = '{"places": [{"edits": [1]}], "fixable": true}'.replace("[1]}]", "[1]}]}]")
+    repair = (r'\]\s*\}\s*\]\s*,\s*"fixable"', '], "fixable"')
+    assert decode_braced(broken) is None
+    assert decode_braced(broken, repairs=(repair,)) is not None

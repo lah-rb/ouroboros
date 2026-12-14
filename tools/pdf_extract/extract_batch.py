@@ -1812,7 +1812,9 @@ def extract_paper(
     return report
 
 
-def main() -> int:
+def _parser() -> argparse.ArgumentParser:
+    """The command line; its defaults are what a production run gets (no
+    caller passes --vl-temperature)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdfs", nargs="+", required=True)
     ap.add_argument("--keys", nargs="*", default=None)
@@ -1920,7 +1922,11 @@ def main() -> int:
         help="paddle device for the in-process layout model, e.g. gpu:0 "
         "(needs paddlepaddle-gpu in this venv)",
     )
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    args = _parser().parse_args()
 
     # Resolve weights together, so a half-specified pair cannot silently mix
     # an explicit model with a default projector from the other quant.

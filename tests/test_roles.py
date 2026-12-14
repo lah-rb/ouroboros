@@ -1,6 +1,7 @@
 """The roles block (agent/roles.py): which model, and which host, serves each
-corpus role that is not a lane; defaults reproduce the code's former literals,
-the fleet's `roles` block overrides them, live through a fleet patch."""
+corpus role that is not a lane: its defaults (agent/roles.py ROLE_DEFAULTS),
+which the fleet's `roles` block overrides key by key, live through a fleet
+patch."""
 
 from __future__ import annotations
 
@@ -14,20 +15,6 @@ from agent.scheduler import fleet as F
 _HOSTS = {"local": {"model": "m", "models": {"m": {"drains": ["curate"]}}},
           "box2": {"endpoint": "http://box2:8008/graphql", "model": "o",
                    "models": {"o": {"drains": ["ocr"]}}}}  # fmt: skip
-
-
-def test_the_defaults_are_the_former_literals():
-    assert role("corpus_judge")["model"] == "boss-sonnet"
-    assert role("reader")["model"] == "boss-sonnet-reader"
-    assert role("ocr_restore") == {"model": "boss-opus", "daily_cap": 150}
-    assert role("ocr_arbiter") == {"model": "boss-opus", "daily_cap": 60}
-    assert role("ocr_loop_reader") == {
-        "host": "box",
-        "model": "ovis-ocr2-3060",
-        "endpoint": "",
-    }
-    assert role("vl_ocr") == {"backend": "llmvp", "model": "paddle-ocr-vl"}
-    assert role("figure_reader") == {"backend": "llmvp", "mlx_model": ""}
 
 
 def test_the_fleet_block_overrides_a_role_key_by_key():

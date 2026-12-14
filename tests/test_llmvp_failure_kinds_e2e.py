@@ -235,3 +235,31 @@ async def test_a_refused_image_reaches_a_vision_call_as_its_kind(
     result = await _agent(llmvp.gql).run_vision("read", str(image))
     assert result.failure is FailureKind.IMAGE_REFUSED
     assert "image rejected" in result.error
+
+
+@pytest.mark.asyncio
+async def test_a_rewind_reaches_llmvps_session_manager_and_its_answer_comes_back(
+    llmvp, monkeypatch
+):
+    """The agent's rewindSessionTurn against LLMVP's own schema: the mutation,
+    its variables and the fields read back. Every other test of the rewind
+    uses a double of the agent's side, so a field name LLMVP does not declare
+    would fail every rewind "best effort" with nothing noticing. And a session
+    LLMVP does not hold is a not-ok answer, not an exception."""
+    gql = llmvp.gql
+    asked = []
+
+    class _Manager:
+        async def rewind_turn(self, session_id, turn_id):
+            asked.append((session_id, turn_id))
+            return {"ok": True, "reason": "rolled_back", "turn_count": 3, "tokens": 77}
+
+    monkeypatch.setattr(gql, "_session_manager", _Manager())
+    out = await _agent(gql).rewind_session_turn("sess-1", 4)
+    assert asked == [("sess-1", 4)]
+    assert out == {"ok": True, "reason": "rolled_back", "turn_count": 3, "tokens": 77}
+
+    backend = SimpleNamespace(config=llmvp.make_config())
+    monkeypatch.setattr(gql, "_session_manager", llmvp.SessionManager(backend))
+    gone = await _agent(gql).rewind_session_turn("gone", 4)
+    assert gone["ok"] is False and gone["reason"]

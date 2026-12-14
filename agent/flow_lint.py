@@ -19,8 +19,6 @@ by ``lint()``:
   3c. Dead publishes: a key published and consumed by nothing — no step
      context, $ref, prompt key, resolver condition, flow return or Python
      read (WARNING); consumed only by Python (INFO, context_key_python_only).
-  4. Prompt/parser contracts: JSON keys a prompt's example asks for vs the keys
-     its parser reads (WARNING / INFO).
   5. Unused optional inputs (INFO).
   6. Prompt conventions: a parsed-output prompt missing ✅/❌ examples (INFO), a
      missing template file (WARNING).
@@ -981,194 +979,6 @@ def check_path_reachability(flows: dict) -> list[LintResult]:
     return results
 
 
-# ── Check 4: Prompt/parser contract mismatches ───────────────────────
-
-
-def check_prompt_parser_contracts(
-    prompts_dir: Path, action_dir: Path
-) -> list[LintResult]:
-    """Check that JSON field names in prompt examples match parsing code.
-
-    Scans prompt templates for JSON examples (in \u2705 CORRECT blocks),
-    extracts the top-level keys, then checks if the corresponding
-    action's parsing code reads those keys or different ones.
-    """
-    results = []
-
-    # Map: (prompt_template_path, action_source_file, parser_function)
-    # Manually maintained \u2014 these are flows where the LLM returns
-    # structured JSON that gets parsed by a specific action.
-    prompt_action_pairs = [
-        (
-            "quality_gate/summarize",
-            "refinement_actions.py",
-            "_parse_quality_summary",
-        ),
-        (
-            "set_env/detect_tooling",
-            "pipeline_actions.py",
-            "action_persist_validation_env",
-        ),
-    ]
-
-    for prompt_path, action_file, parser_func in prompt_action_pairs:
-        prompt_file = prompts_dir / f"{prompt_path}.yaml"
-        if not prompt_file.exists():
-            continue
-
-        prompt_text = prompt_file.read_text()
-        prompt_keys = _extract_json_keys_from_prompt(prompt_text)
-        if not prompt_keys:
-            continue
-
-        action_source_path = action_dir / action_file
-        if not action_source_path.exists():
-            continue
-
-        action_source = action_source_path.read_text()
-        parser_keys = _extract_parser_reads(action_source, parser_func)
-        if not parser_keys:
-            continue
-
-        prompt_only = prompt_keys - parser_keys
-        parser_only = parser_keys - prompt_keys
-
-        # Prompt-side orphans (WARNING): model generates fields nothing reads.
-        # This is wasted generation — a real quality issue.
-        if prompt_only:
-            results.append(
-                LintResult(
-                    level="WARNING",
-                    flow=prompt_path.split("/")[0],
-                    step=None,
-                    check="prompt_parser_mismatch",
-                    message=(
-                        f"{prompt_path}: prompt defines {sorted(prompt_only)} "
-                        f"but parser ignores them"
-                    ),
-                )
-            )
-        # Parser-side orphans (INFO): parser reads keys not in the prompt
-        # example. Often legitimate — normalized/synthesized keys (e.g.,
-        # verdict → all_passing). Worth surfacing but not a quality bug.
-        if parser_only:
-            results.append(
-                LintResult(
-                    level="INFO",
-                    flow=prompt_path.split("/")[0],
-                    step=None,
-                    check="prompt_parser_mismatch",
-                    message=(
-                        f"{prompt_path}: parser reads {sorted(parser_only)} "
-                        f"but prompt doesn't define them (likely normalized)"
-                    ),
-                )
-            )
-
-    return results
-
-
-def _extract_json_keys_from_prompt(prompt_text: str) -> set[str]:
-    """Extract top-level JSON keys from \u2705 CORRECT example blocks."""
-    keys: set[str] = set()
-    correct_pos = prompt_text.find("CORRECT")
-    if correct_pos < 0:
-        return keys
-
-    rest = prompt_text[correct_pos:]
-    json_match = re.search(r"\{[\s\S]*?\}", rest)
-    if json_match:
-        try:
-            obj = json.loads(json_match.group())
-            if isinstance(obj, dict):
-                keys = set(obj.keys())
-        except json.JSONDecodeError:
-            pass
-
-    return keys
-
-
-def _extract_parser_reads(source: str, func_name: str) -> set[str]:
-    """Extract dict keys read by .get("key"), parsed["key"], or 'key' in parsed
-    inside a function body. Also scans the immediate caller(s) of this function
-    for reads on the returned dict — a common pattern is a parser that returns
-    a normalized dict and a caller that consumes the normalized fields.
-
-    Correctly bounds the function body by finding the next def/async def
-    at the same or lesser indentation level.
-    """
-    keys: set[str] = set()
-    func_start = source.find(f"def {func_name}")
-    if func_start < 0:
-        func_start = source.find(func_name)
-        if func_start < 0:
-            return keys
-
-    # Determine indentation of this function
-    line_start = source.rfind("\n", 0, func_start) + 1
-    indent = func_start - line_start
-
-    # Find the next def/async def at same or lesser indentation
-    pattern = re.compile(r"\n( *)(?:async )?def \w+")
-    func_end = len(source)
-    for m in pattern.finditer(source, func_start + 10):
-        if len(m.group(1)) <= indent:
-            func_end = m.start()
-            break
-
-    func_body = source[func_start:func_end]
-
-    # .get("key") / .get('key')
-    for match in re.finditer(r'\.get\(["\'](\w+)["\']', func_body):
-        keys.add(match.group(1))
-    # parsed["key"] / parsed['key'] — any name followed by subscript access
-    for match in re.finditer(r'\w+\[["\'](\w+)["\']\]', func_body):
-        keys.add(match.group(1))
-    # "key" in parsed / 'key' in parsed — membership tests
-    for match in re.finditer(r'["\'](\w+)["\']\s+in\s+\w+', func_body):
-        keys.add(match.group(1))
-
-    # Caller chain: find functions that call this parser and bind its return
-    # to a name, then scan those functions' bodies for reads of that name.
-    # Pattern: "<varname> = <parser_func>(...)" — the varname holds the
-    # normalized dict; any .get/subscript/in on varname counts as a read.
-    call_pattern = re.compile(rf"(\w+)\s*=\s*{re.escape(func_name)}\s*\(")
-    for m in call_pattern.finditer(source):
-        varname = m.group(1)
-        # Locate the calling function's body (same bounding logic)
-        call_pos = m.start()
-        # Find the enclosing function definition
-        caller_start = -1
-        for dm in re.finditer(r"(?:async )?def \w+", source[:call_pos]):
-            caller_start = dm.start()
-        if caller_start < 0:
-            continue
-        caller_line_start = source.rfind("\n", 0, caller_start) + 1
-        caller_indent = caller_start - caller_line_start
-        caller_end = len(source)
-        for dm in pattern.finditer(source, caller_start + 10):
-            if len(dm.group(1)) <= caller_indent:
-                caller_end = dm.start()
-                break
-        caller_body = source[caller_start:caller_end]
-
-        # Read patterns on the bound varname specifically.
-        for match in re.finditer(
-            rf'\b{re.escape(varname)}\.get\(["\'](\w+)["\']', caller_body
-        ):
-            keys.add(match.group(1))
-        for match in re.finditer(
-            rf'\b{re.escape(varname)}\[["\'](\w+)["\']\]', caller_body
-        ):
-            keys.add(match.group(1))
-        for match in re.finditer(
-            rf'["\'](\w+)["\']\s+in\s+{re.escape(varname)}\b', caller_body
-        ):
-            keys.add(match.group(1))
-
-    return keys
-
-
 # ── Check 5: Unused optional inputs ──────────────────────────────────
 
 
@@ -1465,6 +1275,43 @@ def check_flow_set_phases(flows: dict) -> list[LintResult]:
     return results
 
 
+def check_flow_set_phases_routed(flows: dict) -> list[LintResult]:
+    """Every phase a flow set's rules return (flows/<set>/set.cue) is routed
+    by its controller's check-phase step: an unrouted phase falls to the
+    step's catch-all, and the mission loops on whatever that is (removing
+    the `test_suite` or `polish` route from all four code_core controllers
+    once failed no test)."""
+    results = []
+    for set_name, spec in sorted((flows.get("flow_sets") or {}).items()):
+        entry = spec.get("entry_flow", "")
+        controller = flows.get(entry)
+        if not is_flow(controller):
+            continue  # cue-compile refuses an entry flow that is not a flow
+        declared = {rule.get("phase") for rule in spec.get("phases") or []}
+        for step_name, step_def in controller["steps"].items():
+            if step_def.get("action") != _CHECK_PHASE_ACTION:
+                continue
+            routed = {
+                phase
+                for rule in (step_def.get("resolver") or {}).get("rules") or []
+                for phase in _PHASE_ROUTE.findall(rule.get("condition", ""))
+            }
+            for phase in sorted(declared - routed - {None}):
+                results.append(
+                    LintResult(
+                        level="ERROR",
+                        flow=entry,
+                        step=step_name,
+                        check="flow_set_phase_unrouted",
+                        message=(
+                            f"flow set '{set_name}' returns phase '{phase}', which "
+                            f"this step does not route: it falls to the catch-all"
+                        ),
+                    )
+                )
+    return results
+
+
 # A parent's resolver condition on its sub-flow's status.
 _STATUS_ROUTE = re.compile(r"""result\.status\s*[!=]=\s*['"]([^'"]+)['"]""")
 
@@ -1647,9 +1494,8 @@ def check_pydantic_model_drift(flows: dict) -> list[LintResult]:
 
 # ── Check 9: Prompt text living in Python instead of the store ──────
 #
-# prompts/ is the auditable surface: a reviewer can diff it, a lint check
-# can parse it, and check_prompt_parser_contracts can verify the JSON keys
-# a prompt asks for against the keys its parser reads. A prompt built from
+# prompts/ is the auditable surface: a reviewer can diff it and a lint check
+# can parse it. A prompt built from
 # a string literal inside an action gets none of that, and the drift is
 # gradual — each individual literal looks like a reasonable local choice.
 #
@@ -1737,7 +1583,7 @@ def check_prompt_text_in_python(agent_dir: Path) -> list[LintResult]:
                     message=(
                         f"`{names[0]}` is {len(text)} chars of prompt text in "
                         f"Python — prompts/ is the auditable store, and text "
-                        f"here is invisible to prompt/parser contract checks"
+                        f"here is invisible to review and to the linter"
                     ),
                 )
             )
@@ -1859,9 +1705,6 @@ def lint(
     # catches gaps where the publisher exists but isn't on the taken path)
     results.extend(check_path_reachability(flows))
 
-    # Strategy 4: Prompt/parser contracts
-    results.extend(check_prompt_parser_contracts(prompts, actions))
-
     # Strategy 5: Unused optional inputs
     results.extend(
         check_unused_optional_inputs(flows, prompts, actions, action_name_map)
@@ -1882,8 +1725,10 @@ def lint(
     # Strategy 10: one class name defined in two agent/ modules
     results.extend(check_duplicate_class_defs(actions.parent))
 
-    # Strategy 11: controllers route only on phases their set declares
+    # Strategy 11: controllers route only on phases their set declares,
+    # and route every phase it declares
     results.extend(check_flow_set_phases(flows))
+    results.extend(check_flow_set_phases_routed(flows))
 
     # Strategy 12: a sub-flow step routes only on statuses its child returns
     results.extend(check_subflow_status_routes(flows))

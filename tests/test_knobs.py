@@ -137,18 +137,17 @@ def test_the_mission_yaml_and_the_stored_config_validate_the_block():
         MissionConfig(working_directory="/w", knobs={"OURO_HISTORY": "off"})
 
 
-def test_the_spectra_mission_carries_the_operators_run_values():
+def test_a_mission_files_knobs_block_is_read_and_typed(tmp_path):
+    """A mission YAML's `knobs:` block reaches the loaded config, each value
+    typed as the registry declares it; an unknown name refuses the file."""
     from agent.mission_config import load_mission_config
 
-    assert load_mission_config(
-        str(ROOT / "missions" / "spectra_scrape.yaml")
-    ).knobs == {
-        "OUROBOROS_FIGTEXT_FIGS": 12,
-        "OUROBOROS_CURATE_PAPERS": 1,
-        "OUROBOROS_SCRAPER_OVERLAP_PDFS": 4,
-        "OUROBOROS_CURATE_SEAT_TOKENS": 131072,
-        "OUROBOROS_OA_NEW_LOCATIONS": 12,
-    }
+    path = tmp_path / "m.yaml"
+    path.write_text('objective: x\nknobs:\n  OUROBOROS_FIGTEXT_FIGS: "12"\n')
+    assert load_mission_config(str(path)).knobs == {"OUROBOROS_FIGTEXT_FIGS": 12}
+    path.write_text("objective: x\nknobs:\n  OUROBOROS_FIGTEXT_FIGZ: 12\n")
+    with pytest.raises(ValueError, match="unknown knob"):
+        load_mission_config(str(path))
 
 
 def test_the_bound_knobs_reach_the_tools_a_mission_spawns(tmp_path):

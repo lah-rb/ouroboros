@@ -2,14 +2,19 @@
 
 THE RISK THIS FILE GUARDS. Adding polish moves the terminal rule from rank 50
 to rank 60 and turns the quality gate from TERMINAL into a flag_unset rule.
-Every mission in the fleet completes through that path, so the first four tests
-are about the DEFAULT (top_phase: quality) still behaving exactly as before —
-the polish tests come after.
+Every mission in the fleet completes through that path. The ladder's answers
+under the default (top_phase: quality) and the polish ceiling are rows of
+tests/test_top_phase_ceiling.py::test_the_ladder_under_each_ceiling; this file
+holds the gate-pass step, the terminal rule, the consumer's session and its
+findings' triage.
 """
 
 from __future__ import annotations
 
+import pytest
+
 from agent.flow_sets import FLOW_SETS, PHASE_RANKS, evaluate_phases
+from agent.models import FlowMeta, StepInput
 from agent.persistence.models import GoalRecord, MissionConfig, MissionState
 
 CODE_CORE_PHASES = FLOW_SETS["code_core"].phases
@@ -29,109 +34,30 @@ def _done_goal(t: str = "functional") -> GoalRecord:
     return GoalRecord(description="d", type=t, status="complete")
 
 
-# ── the default path, which must not move ────────────────────────────
+def _step(context: dict) -> StepInput:
+    return StepInput(context=context, meta=FlowMeta(flow_name="polish", step_id="x"))
 
 
-def test_default_ceiling_reaches_the_quality_gate():
+# ── the gate pass the default path completes through ────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_gate_pass_step_sets_the_flag_the_ladder_completes_on():
+    """mark_quality_verified is the step every quality-ceiling mission
+    completes through (dispatch_quality_gate's success route). Without the
+    flag the ladder answers 'quality' again and the gate is re-dispatched
+    every cycle until the budget runs out."""
+    from agent.actions.polish_actions import action_mark_quality_verified
+
     m = _mission()
     m.goals = [_done_goal()]
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "quality"
-
-
-def test_default_ceiling_completes_once_quality_is_verified():
-    """The whole point: at top_phase=quality a verified gate still completes.
-
-    The rank-60 rules are skipped by the ceiling and exhaustion returns
-    'complete' — one extra cycle versus the old terminal, same end state.
-    """
-    m = _mission()
-    m.goals = [_done_goal()]
-    m.quality_verified = True
-    phase, obs = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "complete", obs
-
-
-def test_default_ceiling_never_enters_polish_even_with_entries_left():
-    m = _mission(polish_max_entries=5)
-    m.goals = [_done_goal()]
-    m.quality_verified = True
-    assert m.polish_entries == 0
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "complete", "polish must be unreachable below its ceiling"
-
-
-def test_incomplete_functional_work_still_outranks_the_gate():
-    m = _mission()
-    m.goals = [GoalRecord(description="d", type="functional", status="incomplete")]
-    m.quality_verified = True
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "functional"
-
-
-# ── polish ───────────────────────────────────────────────────────────
-
-
-def test_polish_ceiling_enters_polish_after_quality_verifies():
-    m = _mission(top_phase="polish")
-    m.goals = [_done_goal()]
-    m.quality_verified = True
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "polish"
-
-
-def test_polish_does_not_preempt_the_quality_gate():
-    """Ordering matters: an unverified gate is worked before any consumer run."""
-    m = _mission(top_phase="polish")
-    m.goals = [_done_goal()]
-    m.quality_verified = False
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "quality"
-
-
-def test_spent_entries_fall_through_to_complete():
-    m = _mission(top_phase="polish", polish_max_entries=1)
-    m.goals = [_done_goal()]
-    m.quality_verified = True
-    m.polish_entries = 1
-    phase, obs = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "complete", obs
-
-
-def test_a_second_entry_is_allowed_when_configured():
-    m = _mission(top_phase="polish", polish_max_entries=2)
-    m.goals = [_done_goal()]
-    m.quality_verified = True
-    m.polish_entries = 1
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "polish"
-
-
-def test_polish_findings_reopen_work_below_it():
-    """A consumer finding lands as a functional goal and CLEARS quality_verified,
-    so the ladder drops back to functional and must re-pass the gate on the way
-    up. This is the loop the entry counter exists to bound."""
-    m = _mission(top_phase="polish", polish_max_entries=2)
-    m.goals = [
-        _done_goal(),
-        GoalRecord(
-            description="the help text never mentions save",
-            type="functional",
-            status="incomplete",
-            origin="polish_gate",
-        ),
-    ]
-    m.quality_verified = False
-    m.polish_entries = 1
-    phase, _ = evaluate_phases(m, CODE_CORE_PHASES)
-    assert phase == "functional"
+    assert evaluate_phases(m, CODE_CORE_PHASES)[0] == "quality"
+    out = await action_mark_quality_verified(_step({"mission": m}))
+    assert out.context_updates["mission"] is m
+    assert evaluate_phases(m, CODE_CORE_PHASES)[0] == "complete"
 
 
 # ── the ladder itself ────────────────────────────────────────────────
-
-
-def test_polish_outranks_quality():
-    assert PHASE_RANKS["polish"] > PHASE_RANKS["quality"]
 
 
 def test_the_terminal_rule_sits_at_the_top_of_the_ladder():
@@ -546,3 +472,64 @@ def test_the_brief_writer_is_told_how_the_product_starts():
         },
     )
     assert "How it starts: python main.py --play" in text
+
+
+# ── the consumer brief and the questionnaire ─────────────────────────
+
+_AUTHORED = (
+    "notes the authoring step kept for itself\n"
+    "---ORIENTATION---\nYou bought a lighthouse game. Type `help`.\n"
+    "---END ORIENTATION---\n"
+    "---QUESTIONNAIRE---\n1. What confused you first?\n2. Did you finish?\n"
+    "---END QUESTIONNAIRE---\n"
+)
+
+
+@pytest.mark.asyncio
+async def test_the_brief_and_the_questions_go_to_different_places():
+    """Written in one call, split here: the orientation is all the consumer
+    sees, and the questions must not reach the session they would influence."""
+    from agent.actions.polish_actions import action_split_consumer_brief
+
+    out = await action_split_consumer_brief(_step({"inference_response": _AUTHORED}))
+    assert out.result == {"ok": True, "has_questions": True}
+    brief = out.context_updates["consumer_brief"]
+    questions = out.context_updates["questionnaire"]
+    assert brief == "You bought a lighthouse game. Type `help`."
+    assert "confused" in questions and "confused" not in brief
+    assert "notes the authoring step" not in brief + questions
+
+
+@pytest.mark.asyncio
+async def test_a_brief_without_an_orientation_spends_the_entry():
+    from agent.actions.polish_actions import action_split_consumer_brief
+
+    raw = "---QUESTIONNAIRE---\n1. Anything?\n---END QUESTIONNAIRE---\n"
+    out = await action_split_consumer_brief(_step({"inference_response": raw}))
+    assert out.result == {"ok": False}
+    assert out.context_updates == {"consumer_brief": "", "questionnaire": ""}
+
+
+@pytest.mark.asyncio
+async def test_each_answer_is_paired_with_the_question_it_answers():
+    """One question per turn: prepare exposes the head, each recorded answer
+    pops it and exposes the next."""
+    from agent.actions.polish_actions import (
+        action_prepare_questionnaire,
+        action_record_answer,
+    )
+
+    questions = "1. What confused you first?\n2. Did you finish?\n3. Would you pay?"
+    out = await action_prepare_questionnaire(_step({"questionnaire": questions}))
+    ctx = dict(out.context_updates)
+    assert out.result == {"has_next": True, "count": 3}
+    for answer in ("the map", "yes", "maybe"):
+        assert ctx["question_current"] == ctx["question_queue"][0]
+        out = await action_record_answer(_step({**ctx, "inference_response": answer}))
+        ctx.update(out.context_updates)
+    assert out.result == {"has_next": False, "answered": 3}
+    assert ctx["questionnaire_answers"] == [
+        {"question": "What confused you first?", "answer": "the map"},
+        {"question": "Did you finish?", "answer": "yes"},
+        {"question": "Would you pay?", "answer": "maybe"},
+    ]

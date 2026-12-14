@@ -1482,6 +1482,10 @@ async def _declare_dependencies(effects, paths: list, missing: list) -> list:
     return dists
 
 
+#: The tag on the dependency claim's note: how a later run knows it was written.
+_DEP_CLAIM_TAG = "dependency_claim"
+
+
 async def action_check_declared_dependencies(step_input: StepInput) -> StepOutput:
     """Advisory: report imports the dependency manifest does not account for.
 
@@ -1590,9 +1594,11 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
     if mission is not None:
         from agent.persistence.models import NoteRecord
 
-        marker = "dependency claim unverified"
+        # The note this action wrote is known by its TAG (not its words: the
+        # REPAIRED wording never matched "unverified", so a later run noted
+        # again, 2026-12-13).
         already = any(
-            marker in (getattr(n, "content", "") or "")
+            _DEP_CLAIM_TAG in (getattr(n, "tags", None) or [])
             for n in (getattr(mission, "notes", []) or [])
         )
         if not already:
@@ -1600,7 +1606,7 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
                 NoteRecord(
                     content=summary,
                     category="failure_analysis",
-                    tags=["dependency_claim"],
+                    tags=[_DEP_CLAIM_TAG],
                     source_flow="project_ops",
                 )
             )

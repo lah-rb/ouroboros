@@ -152,7 +152,11 @@ def test_decode_error_is_logged_as_error_not_as_a_dedup_drop(tmp_path, capsys):
     assert "reason=error:" in err
 
 
-def test_threshold_is_configurable_for_calibration():
-    mod = _load_tool()
-    assert mod._DHASH_MAX_DIST == 2, "default radius should be the tightened one"
-    assert mod._DHASH_CONFIRM_SIZE == 16
+def test_the_default_radius_is_the_tightened_one_and_the_operator_can_set_it(
+    monkeypatch,
+):
+    from agent.knobs import KNOBS
+
+    assert KNOBS["OUROBOROS_DHASH_MAX_DIST"].default == 2
+    monkeypatch.setenv("OUROBOROS_DHASH_MAX_DIST", "3")
+    assert _load_tool()._DHASH_MAX_DIST == 3, "read from the knob, for calibration"

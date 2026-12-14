@@ -21,10 +21,11 @@ from agent.actions.curation_actions import (
     action_repack_drain_batch,
 )
 from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE
-from agent.databank import read_databank
+from agent.databank import append_records, read_databank
 from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from tests.conftest import databank_files
 
 MD = "# Results\nThe quartz Raman band sits at 465 cm-1 and calcite at 1086 cm-1.\n"
 
@@ -62,7 +63,7 @@ def _accepted(key: str, **extra) -> dict:
 
 
 def _lane(records, markdown, responses=(), seat=49152):
-    files = {"databank/papers.jsonl": "\n".join(json.dumps(r) for r in records) + "\n"}
+    files = databank_files(records)
     for key, md in markdown.items():
         files[f"databank/markdown/{key}.md"] = md
     base = MockEffects(
@@ -237,7 +238,7 @@ async def test_a_non_english_raw_doc_is_declined_without_a_turn():
 
 @pytest.mark.asyncio
 async def test_foreign_table_labels_send_a_repack_to_translation():
-    from tests.test_foreign_labels import ENGLISH_PROSE, GERMAN_TABLE
+    from tests.conftest import ENGLISH_PROSE, GERMAN_TABLE
 
     base, fx = _lane([_accepted("p")], {"p": ENGLISH_PROSE + "\n\n" + GERMAN_TABLE})
     out = await action_repack_drain_batch(_si(fx))
@@ -282,5 +283,24 @@ async def test_a_decline_outlives_the_process_until_the_doc_changes():
     assert await _select_repack_paper(fx, bank) == "", "skipped across the restart"
 
     rec = {**bank["p"], "figtext_status": "figtext_done"}  # the doc changed
-    await base.write_file("databank/papers.jsonl", json.dumps(rec) + "\n")
+    await append_records(base, [rec])
     assert await _select_repack_paper(fx, await read_databank(fx)) == "p"
+
+
+@pytest.mark.asyncio
+async def test_a_translation_that_still_reads_foreign_is_declined_without_a_turn():
+    """A pack must be English: a paper marked translated whose English file
+    is still Russian (a failed or partial translation) is not packed. The
+    untranslated branch beside it was guarded; this one could be removed with
+    the suite green (2026-12-13 audit)."""
+    russian = "Гидрометаллургическая переработка техногенных отходов германия. " * 20
+    en = "databank/markdown/p.en.md"
+    base, fx = _lane(
+        [_accepted("p", extraction_status="extracted", translated=True, md_en_path=en)],
+        {"p": russian},
+    )
+    await base.write_file(en, russian)
+    out = await action_repack_drain_batch(_si(fx))
+    assert "non-English" in out.result["outcomes"][0]["outcome"]
+    assert not [c for c in base.calls if c.method == "run_inference"]
+    assert (await read_databank(fx))["p"].get("pack_status", "") == ""

@@ -26,7 +26,6 @@ takes without a person is the jam bound (``observe``, JAM_INSPECTIONS).
 
 from __future__ import annotations
 
-import glob
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -248,15 +247,7 @@ def mission_evidence(work: Path, doc: dict) -> dict:
             return out
         run_id = reader.latest_run_id(agent_dir)
         if run_id is None:
-            out["history_error"] = (
-                "the history store holds no run the reader can list"
-                + (
-                    " (the workspace path has glob characters, which "
-                    "agent/history/reader.py does not escape)"
-                    if glob.has_magic(agent_dir)
-                    else ""
-                )
-            )
+            out["history_error"] = "the history store holds no run the reader can list"
             return out
         events = reader.load_events(agent_dir, run_id, include_turns=False)
         cycles = [e for e in events if e.get("event_type") == "cycle_start"]

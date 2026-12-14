@@ -145,28 +145,46 @@ class TestObservedFlush:
         assert "save.json" in out.observations
         assert "observation" in out.observations
 
+    # Session end deletes nothing (deferred deletion, 2026-08-07): what it
+    # decides is what it RECORDS for the next pre-session flush and what it
+    # warns about. The three tests below asserted "not deleted" at session
+    # end, where nothing is ever deleted, so none could fail (2026-12-13).
+
+    @staticmethod
+    def _recorded(m) -> tuple[list[str], list[str]]:
+        """(the observed list, the subjects of the warnings raised)."""
+        return list(m.observed_transient_files), [w.subject for w in m.pending_warnings]
+
     @pytest.mark.asyncio
     async def test_a_pre_existing_state_file_is_NOT_observation_flushed(self):
         """shipped_state.json was there before the session — we did not watch
-        it appear, so we do not delete it. It still gets the tripwire note."""
-        _, fx, _ = await _session_wrote(_mission(transient=[]), {"save.json": "{}"})
-        assert "shipped_state.json" not in _rm_targets(fx)
+        it appear, so it is not recorded for deletion (nor warned about by
+        observation); the save the session wrote is."""
+        _, _, m = await _session_wrote(_mission(transient=[]), {"save.json": "{}"})
+        assert self._recorded(m) == (["save.json"], ["save.json"])
 
     @pytest.mark.asyncio
     async def test_an_appeared_non_state_file_is_left_alone(self):
         """The heuristic still gates: a .txt the session wrote is not runtime
         state and is not ours to delete."""
-        _, fx, _ = await _session_wrote(_mission(transient=[]), {"notes.txt": "n"})
-        assert _rm_targets(fx) == set()
+        _, _, m = await _session_wrote(_mission(transient=[]), {"notes.txt": "n"})
+        assert self._recorded(m) == ([], [])
 
     @pytest.mark.asyncio
     async def test_protected_files_survive_even_when_they_appear(self):
-        """A module the session (re)wrote matches `appeared` but is canonical."""
+        """A module, or a data file with a state suffix, that the session
+        (re)wrote matches `appeared` but is canonical."""
         m = _mission(transient=[])
-        _, fx, _ = await _session_wrote(
-            m, {"engine.py": "rewritten", "save.json": "{}"}
+        m.architecture.data_shapes.append(
+            DataShapeContract(
+                file="levels.json", consumed_by="engine.py", structure="levels"
+            )
         )
-        assert "engine.py" not in _rm_targets(fx)
+        _, _, m = await _session_wrote(
+            m,
+            {"engine.py": "rewritten", "levels.json": "{}", "save.json": "{}"},
+        )
+        assert self._recorded(m) == (["save.json"], ["save.json"])
 
     @pytest.mark.asyncio
     async def test_a_declared_file_is_recorded_by_declaration_not_double_counted(self):

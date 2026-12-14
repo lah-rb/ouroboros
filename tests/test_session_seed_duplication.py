@@ -10,38 +10,62 @@ persona is in the token stream exactly once.
 from __future__ import annotations
 
 import ast
-import re
+import importlib
 from pathlib import Path
 
 import pytest
 
-ACTIONS = Path(__file__).resolve().parent.parent / "agent" / "actions"
+from agent.effects.mock import MockEffects
+from agent.models import StepInput
 
-# (module, the NAME of the persona text it seeds)
-#
-# interactive_actions' persona is the local `_persona_text`: a per-call
-# parameter (the consumer voice for the polish phase; every caller that passes
-# nothing still resolves to the operator).
-SEED_SITES = [
-    ("diagnosis_session_actions", "SYSTEM_PROMPT"),
-    ("router_actions", "SYSTEM_PROMPT"),
-    ("escalation_actions", "SYSTEM_PROMPT"),
-    ("interactive_actions", "_persona_text"),
-]
+# (module, its session-opening action, the persona it seeds, the step's
+# params). interactive_actions' persona is a per-call parameter (the consumer
+# voice for the polish phase); a call that names none seeds the operator.
+SEED_SITES = {
+    "diagnosis": (
+        "diagnosis_session_actions",
+        "action_start_diagnosis_session",
+        "SYSTEM_PROMPT",
+        {},
+    ),
+    "router": ("router_actions", "action_open_router_session", "SYSTEM_PROMPT", {}),
+    "escalation": (
+        "escalation_actions",
+        "action_open_escalation_session",
+        "SYSTEM_PROMPT",
+        {},
+    ),
+    "interactive": (
+        "interactive_actions",
+        "action_start_interactive_session",
+        "OPERATOR_PERSONA",
+        {"session_goal": "Build a warrior at my_warrior.red and verify it wins."},
+    ),
+}
 
 
-@pytest.mark.parametrize("module,const", SEED_SITES, ids=[m for m, _ in SEED_SITES])
-def test_the_persona_heads_the_seed(module, const):
-    src = (ACTIONS / f"{module}.py").read_text()
-    # Two seeding shapes in the tree: a list whose head is the constant
-    # (diagnose/router/escalate) and an f-string that opens with it
-    # (interact). Both put the persona first in the queued injection.
-    seeded = (
-        re.search(rf"\[\s*{const}\s*,", src)
-        or re.search(rf"parts\s*(?::[^=]*)?=\s*\[\s*{const}\b", src)
-        or re.search(rf'f"\{{{const}\}}', src)
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", list(SEED_SITES))
+async def test_the_persona_heads_the_seed_once(site):
+    """Runs the action that opens the session. (This used to search each
+    module's source with regular expressions, which a list built another way
+    would fail and a `[SYSTEM_PROMPT, ...]` that is not the seed would pass,
+    the 2026-12-13 audit.)"""
+    module_name, action_name, persona_name, params = SEED_SITES[site]
+    module = importlib.import_module(f"agent.actions.{module_name}")
+    persona = getattr(module, persona_name)
+    assert persona.strip(), f"{module_name}.{persona_name} is empty"
+    effects = MockEffects()
+    effects._state["mcp_tool_responses"] = {"create_session": {"session_id": "pty"}}
+
+    out = await getattr(module, action_name)(
+        StepInput(params=params, context={}, effects=effects)
     )
-    assert seeded, f"{module} no longer seeds {const} at the head of the session"
+
+    queued = out.context_updates.get("session_injections") or []
+    assert queued, f"{action_name} queued no seed"
+    assert queued[0].startswith(persona), f"{action_name}: the persona is not first"
+    assert sum(q.count(persona) for q in queued) == 1
 
 
 def test_no_session_path_renders_the_static_prefix():

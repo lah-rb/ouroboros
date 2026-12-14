@@ -113,7 +113,33 @@ def test_grounding_walks_nested_lists_and_strings():
 
 
 def test_grounding_empty_data_passes():
+    # Owner's ruling 2026-12-13: a pack with no numbers PASSES (some pages state
+    # none, or only numbers that mark things the corpus does not want).
     assert grounding_check({}, _FIXTURE_MD)["passed"] is True
+
+
+#: Twenty samples, each with its strength stated once in the document.
+_TWENTY = "".join(f"Sample {chr(65 + i)} reached {101 + i} MPa.\n" for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "grounded, passed",
+    [(20, True), (19, True), (18, False)],
+    ids=["all_grounded", "one_ungrounded_at_the_floor", "two_ungrounded_below"],
+)
+def test_the_grounding_floor_tolerates_one_value_in_twenty(grounded, passed):
+    """MIN_GROUNDING_RATE is 0.95, inclusive: a pack may carry one ungrounded
+    value in twenty (about half of them are right in another notation) and not
+    two. Raising the floor to 1.0, or making it strict, used to leave the whole
+    suite green (2026-12-13 audit): no fixture sat between 0.95 and 1.0."""
+    data = {
+        f"sample_{chr(65 + i)}_mpa": 101 + i if i < grounded else 901 + i
+        for i in range(20)
+    }
+    result = grounding_check(data, _TWENTY)
+    assert result["numeric_leaves"] == 20
+    assert len(result["ungrounded"]) == 20 - grounded
+    assert result["passed"] is passed
 
 
 # ── envelope ──────────────────────────────────────────────────────────
@@ -240,6 +266,41 @@ def test_registry_update_counts_and_format_block():
     assert "e.g. xxx" in block, "the exemplar's shape, its value masked (2026-10-02)"
     assert "759" not in block
     assert "coin clear" in format_key_registry({})  # empty-registry guidance
+
+
+# ── canonical key vocabulary ──────────────────────────────────────────
+
+
+def test_key_family_and_canonicalization():
+    """Operator reform 2026-08-22: unit-safe aliases collapse spelling
+    variants; families annotate; digits (conditions) never merge."""
+    from agent.actions.curation_actions import canonicalize_pack_keys, key_family
+
+    assert key_family("laser_wavelength_nm") == "instrument"
+    assert key_family("raman_band_assignments") == "peaks"
+    assert key_family("bath_ammonia_volume_ul") == ""  # bespoke
+    aliases = {"laser_fluence_j_per_cm2": "laser_fluence_j_cm2"}
+    data = {
+        "laser_fluence_j_per_cm2": 1.2,
+        "laser_fluence_j_cm2": 3.4,
+        "other": [1],
+    }
+    out = canonicalize_pack_keys(data, aliases)
+    assert "laser_fluence_j_per_cm2" not in out
+    # First-value-wins on a scalar clash (document order), matching the
+    # one-time backfill's semantics — determinism over spelling priority.
+    assert out["laser_fluence_j_cm2"] == 1.2
+    assert out["other"] == [1]
+
+
+def test_new_registry_entries_carry_tier_and_family():
+    from agent.actions.curation_actions import update_key_registry
+
+    reg = {}
+    update_key_registry(reg, {"xrd_peak_intensity": [1], "weird_bespoke_thing": 2}, "p")
+    assert reg["xrd_peak_intensity"]["tier"] == "family"
+    assert reg["xrd_peak_intensity"]["family"] == "peaks"
+    assert reg["weird_bespoke_thing"]["tier"] == "bespoke-pool"
 
 
 # ── fig_review pure helpers (tool file, stdlib-only contract) ─────────

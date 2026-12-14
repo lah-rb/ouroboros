@@ -295,6 +295,31 @@ async def test_a_sliced_paper_reads_each_table_on_its_own_pdf_page(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_cut_documents_tables_are_read_on_their_pages_in_the_original(tmp_path):
+    """A chapter cut drops the pages of what it removed, so the cut text's
+    page numbers are not the PDF's: each kept table is shown the page it holds
+    in the pre-cut original. A table the original does not hold is shown no
+    page at all (a guessed page would let the model "fix" its numbers from
+    another table)."""
+    other = TABLE.replace("SSL", "LSS")
+    cut = "# Paper\n\nIntro." + tl.PAGE_SEP + "Table 1.\n\n" + TABLE + "\n\n" + other
+    original = tl.PAGE_SEP.join(
+        ["# Paper\n\nIntro.", "A chapter the cut removed.", "Table 1.\n\n" + TABLE]
+    )
+    rec = _rec(chapter_cut={"provenance": "databank/chapter_cuts/p.json"})
+    fx = _fx(tmp_path, ["VERDICT: ok"], md=cut, pages=3, rec=rec)
+    fx._files["databank/markdown/_chapter_cut/p.md"] = original
+    out = await tl.action_table_triage_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["outcome"] == "done"
+    assert [image for image, _ in fx.vision_calls] == [
+        str(tmp_path / "databank" / "_table_triage" / "p_p3.png")
+    ]
+    side = json.loads((await fx.read_file("databank/table_triage/p.json")).content)
+    unplaced = next(e for e in side["tables"] if e["index"] == 1)
+    assert (unplaced["verdict"], unplaced["page"]) == ("unparsed", 0)
+
+
+@pytest.mark.asyncio
 async def test_the_lanes_idle_when_the_gate_is_off(tmp_path, monkeypatch):
     monkeypatch.setenv("OUROBOROS_TABLE_TRIAGE", "0")
     fx = _fx(tmp_path, ["VERDICT: ok"])
@@ -334,6 +359,39 @@ async def test_booking_a_deferred_pack_keeps_the_review_and_an_owed_repack():
         StepInput(effects=fx, context={"curate_state": state})
     )
     assert (await read_databank(fx))["p"]["table_triage_status"] == "no_tables"
+
+
+@pytest.mark.parametrize(
+    "md,pack_status,triage_status,turns",
+    [
+        (MD, "awaiting_table_triage", None, 1),
+        ("# Paper\n\nThe Raman band sits at 465 cm-1.", "packed", "no_tables", 2),
+    ],
+    ids=["tables_wait", "no_tables_pack"],
+)
+@pytest.mark.asyncio
+async def test_a_paper_accepted_this_round_waits_for_its_tables(
+    md, pack_status, triage_status, turns
+):
+    """Selection cannot see a verdict reached inside the round, so the round
+    itself holds the pack of a paper it just accepted while its doc has
+    tables (one turn: the review); a doc with none is marked `no_tables`
+    and packs at once. (Disabling the wait left the suite green, 2026-12-13
+    audit.)"""
+    rec = _rec(review_status="")
+    fx = MockEffects(
+        files={**_files(rec), "databank/markdown/p.md": md},
+        pool_health={"kvPoolTokens": 65536},
+        inference_responses=[
+            json.dumps({"verdict": "accept", "summary": "ok", "issues": []}),
+            json.dumps({"raman_band_cm1": 465}),
+        ],
+    )
+    state = await ca._curate_stateless(fx, "p", md, rec=rec)
+    assert state["review"]["status"] == "accepted"
+    assert state["pack"]["status"] == pack_status
+    assert state.get("table_triage_status") == triage_status
+    assert len([c for c in fx.calls if c.method == "run_inference"]) == turns
 
 
 @pytest.mark.asyncio

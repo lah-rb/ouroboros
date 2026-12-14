@@ -1,215 +1,145 @@
-"""Curator prompt contracts: templates render with placeholders resolved,
-retry sections skip when empty. (Salvaged from the retired bake-off harness
-tests when the concluded bake-off apparatus was deleted, 2026-07-16.)
+"""Curator prompt contracts, checked by structure: every template renders with
+each reference filled, its sections in the yaml's order, and each `when:`
+section present exactly when its key is set; the verdict objects it shows the
+model are the ones the code parses; and the values the code compares (the deny
+categories, the non-paper document forms) are offered to the model. (Salvaged
+from the retired bake-off harness tests, 2026-07-16. The phrase checks went in
+the 2026-12-13 audit: a reword broke them and a changed behaviour did not.)
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import json
+import re
 
-from agent.actions.curation_actions import format_key_registry, update_key_registry
-from agent.loader import PromptRenderer
+import pytest
+import yaml
 
-_ROOT = Path(__file__).parent.parent
+from agent.actions import charters as ch
+from agent.loader import REF_PATTERN, PromptRenderer
+from tests.conftest import REPO_ROOT
+
+PROMPTS = REPO_ROOT / "prompts"
+TEMPLATES = ("curator/review_paper", "curator/review_data", "curator/pack_data")
 
 
-def _renderer() -> PromptRenderer:
-    return PromptRenderer(_ROOT / "prompts")
+def _sections(template: str) -> list[dict]:
+    return yaml.safe_load((PROMPTS / f"{template}.yaml").read_text())["sections"]
 
 
-def test_review_template_renders_clean():
-    out = _renderer().render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
+def _render(template: str, context: dict) -> str:
+    ns = {"input": {}, "context": context, "meta": {}}
+    return PromptRenderer(PROMPTS).render(template, ns)
+
+
+def _anchor(section: dict) -> str:
+    """The section's first line that holds no reference: where it sits in a render."""
+    return next(
+        line.strip()
+        for line in section["content"].splitlines()
+        if line.strip() and not REF_PATTERN.search(line)
     )
-    # Domain-neutral since 2026-08-14: the role used to say
-    # "materials-science", which silently became the corpus-fit criterion for
-    # every corpus. The subject now arrives from the mission objective.
-    assert "sceptical research-data curator" in out
-    assert '"verdict": "accept"' in out  # JSON exemplar braces intact
-    assert "{context." not in out  # no unresolved placeholders
 
 
-def test_pack_template_renders_registry_and_skips_empty_feedback():
-    registry = {}
-    update_key_registry(registry, {"yield_strength_mpa": 759}, "p1")
-    ns = {
-        "input": {},
-        "context": {
-            "key_registry_block": format_key_registry(registry),
-            "gate_feedback": "",
-        },
-        "meta": {},
+def _refs(section: dict) -> list[str]:
+    return [m.removeprefix("context.") for m in REF_PATTERN.findall(section["content"])]
+
+
+@pytest.mark.parametrize("when_set", [True, False], ids=["when_set", "when_unset"])
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_template_renders_its_sections_in_order(template, when_set):
+    sections = _sections(template)
+    when_keys = {s["when"].removeprefix("context.") for s in sections if "when" in s}
+    assert when_keys, f"{template}: no `when:` section to check"
+    refs = {r for s in sections for r in _refs(s)}
+    context = {
+        r: f"<<{r}>>" for r in refs | when_keys if when_set or r not in when_keys
     }
-    out = _renderer().render("curator/pack_data", ns)
-    assert "yield_strength_mpa" in out
-    assert "previous pack attempt FAILED" not in out  # when: skipped
-
-    ns["context"]["gate_feedback"] = "ungrounded: data.creep_rate token 3.1e-7"
-    out2 = _renderer().render("curator/pack_data", ns)
-    assert "previous pack attempt FAILED" in out2
-    assert "3.1e-7" in out2
-
-
-# ── the corpus has to name itself ─────────────────────────────────────
+    out = _render(template, context)
+    shown = [s for s in sections if when_set or "when" not in s]
+    positions = [out.index(_anchor(s)) for s in shown]
+    assert positions == sorted(positions), "the sections render in the yaml's order"
+    for s in sections:
+        assert (_anchor(s) in out) is (s in shown), s["id"]
+    for r in {r for s in shown for r in _refs(s)}:
+        assert f"<<{r}>>" in out, f"{template}: {{context.{r}}} was not filled"
+    assert not REF_PATTERN.search(out)
 
 
-def test_review_prompt_states_the_corpus_subject():
-    """The prompt asks "is this paper about the corpus's subject matter?" — a
-    question the model cannot answer unless told what the corpus collects.
-
-    Left blank it substitutes a domain from the system role, and the pilot
-    measured exactly that: on a SPECTROSCOPY corpus, three of four denials were
-    "not materials science" — a planetary Raman database, a powder-diffraction
-    methods review and an IR study of gallstones, each rejected by a word in
-    the prompt rather than by the paper.
-    """
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    r = PromptRenderer(_prompts_dir())
-    subject = "Curate extracted spectroscopy papers into the open-key dataset"
-    rendered = r.render(
-        "curator/review_paper",
-        {"input": {}, "context": {"corpus_subject": subject}, "meta": {}},
-    )
-    assert subject in rendered
-    assert "THE CORPUS YOU ARE CURATING FOR" in rendered
+#: The context each template gets from the code (curation_actions: the review's
+#: corpus_subject, the pack's key_registry_block, prior_keys and gate_feedback;
+#: charters.record_context for the data review), the section the value fills,
+#: and whether that section is left out when the value is empty.
+_S = "<<from the code>>"
+CODE_CONTEXT = [
+    ("curator/review_paper", {"corpus_subject": _S}, "corpus", True),
+    ("curator/review_data", ch.record_context({"title": _S}), "record", True),
+    ("curator/pack_data", {"key_registry_block": _S}, "key_registry", False),
+    ("curator/pack_data", {"prior_keys": _S}, "prior_keys", True),
+    ("curator/pack_data", {"gate_feedback": _S}, "gate_feedback", True),
+]
 
 
-def test_review_prompt_names_no_domain_of_its_own():
-    """A hardcoded field in the system role IS the bug — it silently becomes
-    the fit criterion for every corpus."""
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    r = PromptRenderer(_prompts_dir())
-    for template in ("curator/review_paper", "curator/pack_data"):
-        rendered = r.render(
-            template,
-            {
-                "input": {},
-                "context": {"key_registry_block": "", "gate_feedback": ""},
-                "meta": {},
-            },
-        ).lower()
-        assert "materials-science" not in rendered, template
-        assert "materials science" not in rendered, template
+@pytest.mark.parametrize(
+    "template, context, section_id, conditional",
+    CODE_CONTEXT,
+    ids=[f"{t.split('/')[1]}.{sid}" for t, _, sid, _ in CODE_CONTEXT],
+)
+def test_the_codes_context_fills_its_section(
+    template, context, section_id, conditional
+):
+    """A subject left out of the review made the model guess a field (the
+    "not materials science" denials below); a retry notice on a first pack
+    attempt would tell the model it failed when it did not."""
+    section = next(s for s in _sections(template) if s["id"] == section_id)
+    filled = _render(template, context)
+    assert _S in filled[filled.index(_anchor(section)) :]
+    empty = _render(template, {k: "" for k in context})
+    assert (_anchor(section) in empty) is not conditional
 
 
-def test_without_a_subject_fit_is_not_guessed():
-    """Degrade to judging content, never to asserting a domain nobody chose."""
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    r = PromptRenderer(_prompts_dir())
-    rendered = r.render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
-    )
-    assert "THE CORPUS YOU ARE CURATING FOR" not in rendered
-    assert "do NOT guess one" in rendered
+def _exemplars(template: str) -> list[tuple[bool, object]]:
+    """(shown as correct, parsed object) for each fenced JSON exemplar."""
+    out = _render(template, {})
+    blocks = re.findall(r"(✅|❌)[^\n]*\n```json\n(.*?)\n```", out, re.DOTALL)
+    assert blocks, f"{template}: no exemplar found"
+    return [(mark == "✅", json.loads(body)) for mark, body in blocks]
 
 
-# ── a denial has to say what could be done about it ───────────────────
+def test_the_review_exemplars_are_verdicts_the_code_reads():
+    for correct, obj in _exemplars("curator/review_paper"):
+        # action_curate_ingest_review takes a verdict of accept or deny
+        assert (obj.get("verdict") in ("accept", "deny")) is correct, obj
+    for correct, obj in _exemplars("curator/review_data"):
+        assert (ch.parse_data_review(obj) is not None) is correct, obj
 
 
-def test_review_prompt_asks_for_a_deny_category():
-    """A denial keeps the paper, so the only question that matters afterwards
-    is whether anything can recover it."""
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    out = PromptRenderer(_prompts_dir()).render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
-    )
-    for category in (
-        "corpus_fit",
-        "extraction_damage",
-        "data_not_in_text",
-        "no_usable_data",
-        "implausible",
-    ):
-        assert category in out, category
-
-
-def test_review_prompt_separates_our_damage_from_graphical_data():
-    """Measured on the PTAL paper: its mineral matrix looked like empty table
-    cells in BOTH the PDF text layer and our markdown — because the presence
-    marks are hatch fills, not text. The extraction was faithful. Calling that
-    'extraction_damage' sends a sound paper to be re-OCR'd forever, to exactly
-    the same result."""
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    out = PromptRenderer(_prompts_dir()).render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
-    )
-    assert "Empty-looking table cells with a pattern legend" in out
-    assert "a different modality is needed" in out
-
-
-def test_pack_prompt_forbids_entity_names_in_keys():
-    """One pilot paper contributed 71 keys by flattening object names into
-    them — six keys for one quantity. The registry is a SHARED vocabulary; a
-    key only earns its place if the next paper can reuse it."""
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    out = PromptRenderer(_prompts_dir()).render(
-        "curator/pack_data",
-        {
-            "input": {},
-            "context": {"key_registry_block": "", "gate_feedback": ""},
-            "meta": {},
-        },
-    )
-    assert "AN ENTITY NAME NEVER APPEARS IN A KEY" in out
-    assert "fitted_mwc480_stellar_mass_msun" in out  # the ❌ exemplar
-    assert '"disk_models"' in out  # the ✅ shape
-
-
-def test_partial_text_data_is_an_accept_not_a_denial():
-    """Measured: muse denied a gallstones paper as data_not_in_text while its
-    OWN summary quoted text-resident values — "pigment 550+/-53 ug/mg, calcium
-    41.7+/-1.8 ug/mg are reported in text". The verdict contradicted its
-    evidence, and denying threw those values away permanently. The bar is
-    NOTHING usable, not "not the best part"."""
-    from agent.loader import PromptRenderer
-    from agent.paths import prompts_dir as _prompts_dir
-
-    out = PromptRenderer(_prompts_dir()).render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
-    )
-    assert 'THE BAR IS "NOTHING", NOT "NOT THE BEST PART"' in out
-    assert "SOME is enough" in out
-
-
-def test_review_prompt_judges_document_composition_not_its_best_figure():
-    """Operator ruling 2026-09-04: a faculty newsletter was accepted on one
-    LIBS figure. The prompt now asks for the document's form and says a
-    single relevant figure does not carry a non-scientific document."""
-    out = _renderer().render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
-    )
-    assert "DOCUMENT COMPOSITION" in out
-    # The yaml wraps mid-phrase; assert pieces that sit on one line.
-    assert "does not make up for" in out and "composition of the document" in out
-    assert '"document_form": "article"' in out  # the exemplar carries the field
+def test_the_review_offers_the_categories_and_forms_the_code_compares():
+    """A denial is kept with its deny_category (the code acts on corpus_fit and
+    extraction_damage); a non-paper form is denied whatever the verdict
+    (NON_PAPER_FORMS)."""
+    out = _render("curator/review_paper", {})
+    for category in ("corpus_fit", "extraction_damage", "data_not_in_text",
+                     "no_usable_data", "implausible"):  # fmt: skip
+        assert f'"{category}"' in out, category
     assert "newsletter" in out and "magazine" in out
 
 
-def test_review_prompt_counts_derived_values_as_data():
-    """Measured 2026-09-05: 120 of the qwen curator's 139 corpus_fit denials
-    named an in-scope technique in their OWN summary — it was denying papers
-    that measured the right things on the right materials but reported a peak
-    table or a composition table instead of the raw trace, and filing that as
-    a fit problem. Peak lists and compositions are what the corpus is for."""
-    out = _renderer().render(
-        "curator/review_paper", {"input": {}, "context": {}, "meta": {}}
-    )
-    assert "WHAT COUNTS AS DATA" in out
-    assert "single most" in out and "valuable content" in out  # peak positions
-    assert "A DERIVED value is still a value." in out
-    assert "composition tables in wt%" in out
-    assert "FIT IS ABOUT THE SUBJECT, NEVER ABOUT THE FORM OF THE DATA" in out
-    # corpus_fit may not be used for a data-shape complaint
-    assert "Never" in out and "a peak table or a" in out
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_curator_prompt_names_no_domain_of_its_own(template):
+    """A hardcoded field in the system role IS the bug: it silently becomes the
+    fit criterion for every corpus. On a spectroscopy corpus three of four
+    denials were "not materials science" (a planetary Raman database, a
+    powder-diffraction methods review, an IR study of gallstones)."""
+    out = _render(template, {}).lower()
+    assert "materials-science" not in out and "materials science" not in out
+
+
+@pytest.mark.parametrize("template", ("curator/review_paper", "curator/review_data"))
+def test_both_reviews_count_a_derived_value_as_data(template):
+    """The owner's rule (2026-09-05: 120 of the qwen curator's 139 corpus_fit
+    denials named an in-scope technique in their own summary; it denied peak
+    and composition tables for not printing the raw trace). No gate can see
+    whether a reviewer counted a derived value as data, so the rule lives only
+    in the review prompts, and this checks it is in both."""
+    assert "A DERIVED value is still a value" in _render(template, {})

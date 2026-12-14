@@ -76,11 +76,11 @@ def test_the_marker_that_actually_did_it_is_detected():
         "    def _handle_move(self, direction):\n"
         '        """\n        ...\n\n        (rest of file unchanged)\n'
     )
-    assert elision_marker(body) == "rest of file unchanged"
+    assert elision_marker(body, "") == "rest of file unchanged"
 
 
 def test_a_complete_file_carries_no_marker():
-    assert elision_marker(_REAL) == ""
+    assert elision_marker(_REAL, "") == ""
 
 
 @pytest.mark.asyncio
@@ -105,11 +105,17 @@ def test_symbol_surface_reads_defs_and_classes():
     assert len(s) == 9  # class + 8 methods
 
 
-def test_unparseable_source_yields_no_surface_so_the_check_disables():
-    """An empty BEFORE set must disable the check rather than fail open on a
-    guess — a guard that rejects on a parse failure would block every fix to
-    a broken file, which is exactly when fixes are needed."""
-    assert _symbol_surface("def broken(:\n") == set()
+@pytest.mark.asyncio
+async def test_a_broken_file_can_be_replaced_by_a_fixed_one_with_fewer_definitions():
+    """An unparseable file has no surface to keep, so the check stands down
+    rather than guess: a guard that rejected on a parse failure would block
+    every fix to a broken file, which is exactly when fixes are needed."""
+    broken = "def a(:\n    pass\n\n\ndef b():\n    pass\n\n\ndef c():\n    pass\n"
+    fixed = "def a():\n    pass\n"
+    fx = MockEffects(files={"m.py": broken})
+    ok, err = await guarded_write_file(fx, "m.py", fixed)
+    assert ok is True, err
+    assert fx._files["m.py"] == fixed
 
 
 @pytest.mark.asyncio
@@ -166,8 +172,28 @@ async def test_a_new_file_is_unaffected_by_either_guard():
     assert ok is True, err
 
 
+_NOTES = "# Notes\n" + "body\n" * 200  # 1,008 chars
+
+
 @pytest.mark.asyncio
-async def test_non_python_files_skip_the_symbol_check_but_keep_the_others():
-    fx = MockEffects(files={"notes.md": "# Notes\n" + "body\n" * 200})
-    ok, err = await guarded_write_file(fx, "notes.md", "# Notes\nrewritten\n" * 40)
-    assert ok is True, err
+@pytest.mark.parametrize(
+    "body, refusal",
+    [
+        ("# Notes\nshort\n" * 7, "Anti-gut guard"),  # 10 % of the bytes
+        ("# Notes\nrewritten\n" * 40 + "... rest of the notes\n", "Elision guard"),
+        ("# Notes\nrewritten\n" * 40, None),  # 71 %
+    ],
+    ids=["shrunk to a tenth", "elided", "rewritten"],
+)
+async def test_a_non_python_file_keeps_the_elision_and_byte_guards(body, refusal):
+    """No symbol surface for a non-Python file: the byte floor is its only
+    memory of what the file was, and elision holds for every file."""
+    fx = MockEffects(files={"notes.md": _NOTES})
+    ok, err = await guarded_write_file(fx, "notes.md", body)
+    if refusal is None:
+        assert ok is True, err
+        assert fx._files["notes.md"] == body
+    else:
+        assert ok is False
+        assert err.startswith(refusal)
+        assert fx._files["notes.md"] == _NOTES

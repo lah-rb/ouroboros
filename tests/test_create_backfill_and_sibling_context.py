@@ -129,8 +129,10 @@ def test_backfill_is_idempotent_across_spellings(tmp_path):
 
 
 def test_symbol_suffixed_paths_still_backfill(tmp_path):
-    """Normalization must not swallow the corrupted-symbol case: `x.py` being
-    covered says nothing about `x.py:sym`, which is a different artifact."""
+    """The exact artifact from the incident: a `file:symbol` path written by a
+    stub must get a goal so gates force cleanup. Normalization must not
+    swallow it: `x.py` being covered says nothing about `x.py:sym`, which is a
+    different artifact."""
     mission = _mission(
         tmp_path,
         [
@@ -178,24 +180,6 @@ def test_backfill_is_idempotent_and_skips_covered(tmp_path):
     assert len(mission.goals) == 2
 
 
-def test_backfill_covers_corrupted_symbol_paths(tmp_path):
-    """The exact artifact from the incident: a `file:symbol` path written
-    by a stub — it must get a goal so gates force cleanup."""
-    mission = _mission(
-        tmp_path,
-        [
-            GoalRecord(
-                description="g", type="structural", associated_files=["inventory.py"]
-            )
-        ],
-    )
-    assert (
-        _backfill_untracked_file_goals(mission, _report(["inventory.py:equip_item"]))
-        == 1
-    )
-    assert mission.goals[-1].associated_files == ["inventory.py:equip_item"]
-
-
 def test_backfill_skips_infrastructure_files(tmp_path):
     """A package `__init__.py` (and other infra) is not smuggled code and
     is not in the architecture — a backfill goal for it can never be
@@ -237,6 +221,12 @@ def _failed_report():
     )
 
 
+# The sibling block's two anchors, shared by the test that finds it and the
+# test that does not, so a reword cannot leave the absence check vacuous.
+_ONE_SET = "one constraint set"
+_NO_REGRESS = "do NOT regress"
+
+
 @pytest.mark.asyncio
 async def test_fix_dispatch_carries_sibling_goals(tmp_path):
     (tmp_path / "world.yaml").write_text("rooms: []\n")
@@ -266,9 +256,9 @@ async def test_fix_dispatch_carries_sibling_goals(tmp_path):
     cfg = out.context_updates["dispatch_config"]
     directive = cfg["flow_directive"]
     assert "rooms[2].exits" in directive  # open sibling present
-    assert "one constraint set" in directive
+    assert _ONE_SET in directive
     assert "Forgotten Keep" in directive  # completed sibling present
-    assert "do NOT regress" in directive
+    assert _NO_REGRESS in directive
     assert "entry point" not in directive  # unrelated file excluded
 
 
@@ -285,8 +275,8 @@ async def test_fix_dispatch_without_siblings_has_no_block(tmp_path):
 
     out = await action_structural_sweep_next(_si(mission))
     directive = out.context_updates["dispatch_config"]["flow_directive"]
-    assert "one constraint set" not in directive
-    assert "do NOT regress" not in directive
+    assert _ONE_SET not in directive
+    assert _NO_REGRESS not in directive
 
 
 # ── Orphan create_backfill goal handling in the structural sweep ─────

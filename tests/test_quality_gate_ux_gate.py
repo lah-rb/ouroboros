@@ -36,7 +36,9 @@ def _startup_resolver() -> dict:
 def test_successful_startup_routes_through_boot_liveness_floor():
     """The startup sub-flow completing (status success) hits the deterministic
     boot-liveness floor before the explorer — an exit-0 boot that printed a
-    traceback must not reach the UX session (ops sanity-rung port)."""
+    traceback must not reach the UX session (ops sanity-rung port). The gate
+    keys off result.status: result.all_passed sits under `_returns`, which
+    _DotDict will not dot-access, and that is what kept the UX phase dead."""
     target = resolve_rule(
         _startup_resolver(),
         step_output=_Out({"status": "success"}),
@@ -77,35 +79,10 @@ def test_failed_terminal_skips_ux_phase():
     assert target == "summarize"
 
 
-def test_gate_uses_status_not_the_unreadable_returns_path():
-    """Guard against regressing to result.all_passed / result._returns.* — those
-    are unreachable (buried under _returns; _DotDict won't dot-access underscore
-    keys), which is exactly what kept the whole UX phase dead. The gate must key
-    off result.status, the proven action:flow propagation path."""
-    compiled = json.loads(
-        (Path(__file__).resolve().parent.parent / "flows" / "compiled.json").read_text()
-    )
-    cond = compiled["quality_gate"]["steps"]["run_startup_check"]["resolver"]["rules"][
-        0
-    ]["condition"]
-    assert "result.status == 'success'" in cond
-    assert "all_passed" not in cond
-    assert "_returns" not in cond
-
-
-# ── Quality-fix re-entry routing (mission_control.check_phase) ───────────
+# ── Quality-fix routing (mission_control.check_phase) ─────────────────
 #
-# The old convergence guard (phase=='quality' + last_status=='quality_failed'
-# -> completed) was a stopgap that finalized findings unaddressed. It is
-# REPLACED by the quality-fix loop: gate failure routes to quality_fix_next,
-# and check_phase routes mid-loop re-entries (mission.quality_fixing True) back
-# to the orchestrator. These tests lock in the new routing and assert the old
-# guard is gone.
-
-
-class _Mission:
-    def __init__(self, quality_fixing: bool = False) -> None:
-        self.quality_fixing = quality_fixing
+# Every check_phase rule is `result.phase == '<name>'`; a gate failure routes
+# to harvest_quality_findings (tests/test_quality_fix_loop.py).
 
 
 def _check_phase_resolver() -> dict:
@@ -120,7 +97,7 @@ def test_quality_fix_phase_routes_to_sweep():
     target = resolve_rule(
         _check_phase_resolver(),
         step_output=_Out({"phase": "quality_fix"}),
-        context={"mission": _Mission()},
+        context={},
         meta={},
     )
     assert target == "quality_sweep_next"
@@ -131,40 +108,19 @@ def test_all_complete_dispatches_gate():
     target = resolve_rule(
         _check_phase_resolver(),
         step_output=_Out({"phase": "quality"}),
-        context={"mission": _Mission()},
-        meta={},
-    )
-    assert target == "dispatch_quality_gate"
-
-
-def test_check_phase_quality_rule_is_null_safe():
-    """The re-entry condition must not throw when mission is absent."""
-    target = resolve_rule(
-        _check_phase_resolver(),
-        step_output=_Out({"phase": "quality"}),
         context={},
         meta={},
     )
     assert target == "dispatch_quality_gate"
 
 
-def test_old_convergence_guard_is_gone():
-    """No check_phase rule may finalize on last_status=='quality_failed' — that
-    stopgap is superseded by the diagnose-driven fix loop."""
-    rules = _check_phase_resolver()["rules"]
-    assert not any(
-        "quality_failed" in r["condition"] and r["transition"] == "completed"
-        for r in rules
-    )
-
-
 def test_regression_routes_to_functional_sweep():
     """A real regression flips a goal incomplete -> phase 'functional' -> the
-    functional sweep, regardless of any quality-fix flag (phase-gated)."""
+    functional sweep."""
     target = resolve_rule(
         _check_phase_resolver(),
         step_output=_Out({"phase": "functional"}),
-        context={"mission": _Mission(quality_fixing=True)},
+        context={},
         meta={},
     )
     assert target == "functional_sweep_next"
@@ -202,7 +158,7 @@ def _vsi(effects, **ctx) -> StepInput:
     return StepInput(
         context=dict(ctx),
         params={},
-        meta=FlowMeta(flow="quality_gate", step="execute_checks", attempt=1),
+        meta=FlowMeta(flow_name="quality_gate", step_id="execute_checks"),
         effects=effects,
     )
 
@@ -229,7 +185,7 @@ async def test_no_effects_still_refuses_to_assume_a_pass():
         StepInput(
             context={"validation_strategy": "[]"},
             params={},
-            meta=FlowMeta(flow="quality_gate", step="execute_checks", attempt=1),
+            meta=FlowMeta(flow_name="quality_gate", step_id="execute_checks"),
             effects=None,
         )
     )

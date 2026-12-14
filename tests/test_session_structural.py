@@ -22,9 +22,9 @@ import pytest
 
 from agent.actions.roundtrip_contract import (
     PayloadFlow,
+    check_roundtrip_contracts,
     declared_persisted_contracts,
     parse_declared_shape,
-    roundtrip_contract_findings,
 )
 from agent.actions.session_structural_actions import (
     _implicated_file,
@@ -140,13 +140,17 @@ _SHIPPED = _shape(
 )
 
 
-def _rt(sources: dict[str, str], *shapes: StateShapeContract, transient=()):
+def _rt_check(sources: dict[str, str], *shapes: StateShapeContract, transient=()):
     m = _mission(
         [p for p in sources if p.endswith(".py")],
         state_shapes=list(shapes),
         transient_files=list(transient),
     )
-    return roundtrip_contract_findings(sources, declared_persisted_contracts(m))
+    return check_roundtrip_contracts(sources, declared_persisted_contracts(m))
+
+
+def _rt(sources: dict[str, str], *shapes: StateShapeContract, transient=()):
+    return _rt_check(sources, *shapes, transient=transient).findings
 
 
 def test_the_shipped_seam_is_flagged_on_the_loader():
@@ -568,6 +572,46 @@ async def test_a_block_for_another_file_is_dropped():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("label", ["sneaky.py", "src/ledger.py"])
+async def test_a_lone_block_for_another_file_is_refused_not_relabelled(label):
+    """A reply whose only block names another file was written under the
+    current file's name (audit 2026-12-13): one file's code saved as
+    another's. The walk owns the path, so the turn is refused and says what
+    it saw."""
+    fx = MockEffects()
+    out = await action_write_session_file(
+        _si(fx, current_file="ledger.py", inference_response=_block(label, "Y = 2\n"))
+    )
+    assert out.result["write_success"] is False
+    assert f"no block for ledger.py (saw {label})" in out.observations
+    assert "ledger.py" not in fx._files and label not in fx._files
+
+
+@pytest.mark.asyncio
+async def test_a_turn_the_guard_refuses_leaves_its_file_missing():
+    """The shared guard refuses the block (an elided body): nothing is written,
+    and the finished walk lists the file in ``missing`` so the sweep serials
+    it, never in ``written``."""
+    m = _mission(["entities.py", "ledger.py"])
+    fx = MockEffects()
+    ctx: dict = {"mission": m, "session_files_written": ["entities.py"]}
+    elided = _block("ledger.py", "X = 1\n# ... rest of the ledger as before\n")
+    out = await action_write_session_file(
+        _si(fx, **ctx, current_file="ledger.py", inference_response=elided)
+    )
+    assert out.result["write_success"] is False
+    assert "refused — Elision guard" in out.observations
+    assert "ledger.py" not in fx._files
+    ctx.update(out.context_updates)
+    out = await action_session_next_file(_si(fx, **ctx, pending_files=[]))
+    manifest = out.context_updates["batch_manifest"]
+    assert (manifest["written"], manifest["missing"]) == (
+        ["entities.py"],
+        ["ledger.py"],
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_turn_with_no_usable_block_fails_cleanly():
     out = await action_write_session_file(
         _si(MockEffects(), current_file="ledger.py", inference_response="sorry, no.")
@@ -734,14 +778,6 @@ def test_every_terminal_path_releases_the_session():
     assert inbound["close_success"] == {"apply_results"}
 
 
-def test_the_repair_cycle_carries_a_hard_stop():
-    conds = " ".join(
-        str(r.get("condition", ""))
-        for r in (_steps()["check_file"]["resolver"]["rules"])
-    )
-    assert "meta.attempt" in conds, "the Python cap must be doubled in the graph"
-
-
 def test_the_session_flow_reuses_the_batch_bookkeeping():
     """Same goal accounting and the same one-shot note, so the A/B measures the
     generation strategy and not a second difference."""
@@ -764,18 +800,12 @@ def test_session_mode_dispatches_its_own_flow():
     )
 
 
-def test_session_mode_is_code_core_only_and_degrades_safely():
+def test_session_mode_is_code_core_only():
     """build_structure_session lives in flows/code_core/, so a swarm controller
     cannot reach it — and the swarm controllers are byte-identical to
-    mission_control by design. Without the flow_set guard a swarm mission set
-    to session mode would raise a flag that matches no rule and the sweep would
-    spin with nothing dispatched."""
-    import inspect
-
-    from agent.actions import mission_actions
-
-    src = inspect.getsource(mission_actions.action_structural_sweep_next)
-    assert 'flow_set == "code_core"' in src
+    mission_control by design. The sweep's fallback for them is run in
+    test_structural_mode_routing.py::
+    test_session_mode_reaches_a_flow_its_controller_dispatches."""
     compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
     for controller in (
         "mission_control_swarm",
@@ -873,13 +903,11 @@ async def test_a_file_the_walk_never_wrote_is_reported_missing_not_written():
     assert manifest["missing"] == ["world.py"]
 
 
-def test_the_manifest_key_is_declared_publishable():
+def test_apply_results_declares_the_manifest():
     """_build_step_input filters context to declared keys, so a manifest
-    the action returns but the step does not publish never reaches
-    apply_results — the same silent degradation, one layer up."""
-    steps = _steps()
-    assert "batch_manifest" in steps["next_file"]["publishes"]
-    assert "batch_manifest" in steps["apply_results"]["context"]["optional"]
+    apply_results does not declare never reaches it — the same silent
+    degradation, one layer up."""
+    assert "batch_manifest" in _steps()["apply_results"]["context"]["optional"]
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1000,12 +1028,11 @@ def _module_rt(save_src: str):
     return _rt({"save.py": save_src, "game.py": _MODULE_GAME}, _MODULE_SHAPE)
 
 
-def test_module_level_helpers_are_followed_under_any_name(caplog):
-    caplog.set_level("INFO", logger="agent.actions.roundtrip_contract")
-    assert _module_rt(_MODULE_FNS) == []
+def test_module_level_helpers_are_followed_under_any_name():
+    check = _rt_check({"save.py": _MODULE_FNS, "game.py": _MODULE_GAME}, _MODULE_SHAPE)
+    assert check.findings == []
     # A pass and a blind pass must not read the same.
-    compared = [r.getMessage() for r in caplog.records if "compared" in r.getMessage()]
-    assert compared and "10 declared key(s) compared" in compared[0], compared
+    assert list(check.compared.values()) == [10]
 
 
 def test_renaming_every_function_changes_nothing():
@@ -1145,15 +1172,15 @@ _REAL_STATE_KEYS = (
 )
 
 
-def test_the_dataclass_round_trip_is_actually_parsed(caplog):
+def test_the_dataclass_round_trip_is_actually_parsed():
     """tier_20260810-140320 src/state.py. asdict(self) resolves to the
     dataclass's annotated fields; from_dict is reached through the class."""
-    caplog.set_level("INFO", logger="agent.actions.roundtrip_contract")
     shape = _shape(
         "{" + _REAL_STATE_KEYS + "}", owner="state.py", consumed_by="game.py"
     )
-    assert _rt({"state.py": _REAL_STATE, "game.py": _OTHER}, shape) == []
-    assert any("6 declared key(s) compared" in r.getMessage() for r in caplog.records)
+    check = _rt_check({"state.py": _REAL_STATE, "game.py": _OTHER}, shape)
+    assert check.findings == []
+    assert list(check.compared.values()) == [6]
 
 
 def test_a_declared_field_the_loader_forgot_is_flagged():

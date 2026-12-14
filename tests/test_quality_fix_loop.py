@@ -62,18 +62,6 @@ def test_harvest_routing():
     assert resolve_rule(r, _Out({"harvested": True}), {}, {}) == "check_phase"
 
 
-def test_quality_fix_phase_routes_to_sweep():
-    r = _steps()["check_phase"]["resolver"]
-    assert (
-        resolve_rule(r, _Out({"phase": "quality_fix"}), {"mission": None}, {})
-        == "quality_sweep_next"
-    )
-    assert (
-        resolve_rule(r, _Out({"phase": "quality"}), {"mission": None}, {})
-        == "dispatch_quality_gate"
-    )
-
-
 def test_quality_sweep_routing():
     r = _steps()["quality_sweep_next"]["resolver"]
     assert resolve_rule(r, _Out({"needs_fix": True}), {}, {}) == "dispatch_quality_fix"
@@ -88,9 +76,8 @@ def test_dispatch_quality_fix_tailcalls_with_goal_id():
         assert key in im
 
 
-def test_steps_present_and_old_loop_retired():
+def test_the_quality_fix_steps_are_present():
     steps = _steps()
     assert "harvest_quality_findings" in steps
     assert "quality_sweep_next" in steps
     assert "dispatch_quality_fix" in steps
-    assert "quality_fix_next" not in steps  # transient loop retired

@@ -22,6 +22,7 @@ from agent.persistence.models import (
     MissionState,
     ModuleSpec,
 )
+from tests.conftest import REPO_ROOT
 from tests.conftest import compiled_flows as _compiled
 
 
@@ -175,77 +176,209 @@ async def test_no_architecture_passes():
     assert out.result["coherent"] is True
 
 
-# ── compiled wiring ───────────────────────────────────────────────────
+# ── where the flow goes ───────────────────────────────────────────────
+#
+# Each step's compiled rules, resolved by the real rule resolver: (step, its
+# result, the context, the step's attempt) -> the next step. Pins the gate's
+# shape: research BEFORE a first design, every parse funnelled through the
+# gate, the critic failing OPEN, and the BLOCK on budget exhaustion (-> failed,
+# the user's decision that no incoherent build ever proceeds).
 
 
-def _rules(steps, step):
-    return {r["condition"]: r["transition"] for r in steps[step]["resolver"]["rules"]}
+def _ctx(web_research=False, deep_research=False) -> dict:
+    m = _mission(None)
+    m.config.web_research = web_research
+    m.config.deep_research = deep_research
+    return {"mission": m}
 
 
-def test_compiled_design_gate_wiring():
-    steps = _compiled()["design_and_plan"]["steps"]
-    assert "check_drift" not in steps  # renamed to design_gate_route
-    assert _rules(steps, "build_repomap")["true"] == "design_gate_route"
-    # route step keeps the pre-design routing (design / reconcile / derive)
-    route = _rules(steps, "design_gate_route")
-    assert (
-        route[
-            "result.has_architecture == false and context.mission.config.web_research == true"
-        ]
-        == "domain_research"
-    ), "a first design researches the domain BEFORE designing"
-    assert route["result.has_architecture == false"] == "design_initial"
-    assert route["result.drift_detected == true"] == "design_reconcile"
-    assert route["result.has_tasks == true"] == "derive_goals"
-    # both parse paths funnel through the gate
-    assert (
-        _rules(steps, "parse_architecture")["result.architecture_parsed == true"]
-        == "design_gate_facts"
-    )
-    assert (
-        _rules(steps, "parse_architecture_reconcile")[
-            "result.architecture_parsed == true"
-        ]
-        == "design_gate_facts"
-    )
-    assert _rules(steps, "design_gate_facts")["true"] == "design_gate_critique"
-    crit = _rules(steps, "design_gate_critique")
-    assert crit["result.tokens_generated > 0"] == "design_gate_ground"
-    assert crit["true"] == "derive_goals"  # fail-open on inference error
-    # ground: pass / loop / BLOCK
-    ground = _rules(steps, "design_gate_ground")
-    assert ground["result.coherent == true"] == "design_gate_pass"
-    assert (
-        ground["result.coherent == false and meta.attempt <= 2"] == "design_reconcile"
-    )
-    assert ground["true"] == "failed"  # BLOCK on budget exhaustion (user decision)
-    # the pass goes straight to goals: research already ran, before design
-    assert _rules(steps, "design_gate_pass") == {"true": "derive_goals"}
+_DESIGN_FLOW = {
+    "the repomap goes to the route": ("build_repomap", {}, {}, 1, "design_gate_route"),
+    # A first design researches the domain BEFORE designing.
+    "route: first design, research on": (
+        "design_gate_route",
+        {"has_architecture": False},
+        _ctx(web_research=True),
+        1,
+        "domain_research",
+    ),
+    "route: first design": (
+        "design_gate_route",
+        {"has_architecture": False},
+        _ctx(),
+        1,
+        "design_initial",
+    ),
+    "route: drift": (
+        "design_gate_route",
+        {"has_architecture": True, "drift_detected": True, "has_tasks": True},
+        _ctx(),
+        1,
+        "design_reconcile",
+    ),
+    "route: no drift": (
+        "design_gate_route",
+        {"has_architecture": True, "drift_detected": False, "has_tasks": True},
+        _ctx(),
+        1,
+        "derive_goals",
+    ),
+    # Research ran AFTER the design gate until 2026-09-24 (a porting leftover
+    # from promoting design to a full phase): the blueprint was fixed before a
+    # single search and the summary reached no prompt. Every research exit now
+    # leads into design_initial, never to derive_goals.
+    "research: deep": (
+        "domain_research",
+        {},
+        _ctx(deep_research=True),
+        1,
+        "deep_domain_research",
+    ),
+    "research: quick": ("domain_research", {}, _ctx(), 1, "quick_domain_research"),
+    "quick research found": (
+        "quick_domain_research",
+        {"status": "success"},
+        {},
+        1,
+        "save_research",
+    ),
+    "quick research failed": (
+        "quick_domain_research",
+        {"status": "failed"},
+        {},
+        1,
+        "design_initial",
+    ),
+    "deep research found": (
+        "deep_domain_research",
+        {"status": "success"},
+        {},
+        1,
+        "save_research",
+    ),
+    "deep research failed": (
+        "deep_domain_research",
+        {"status": "failed"},
+        {},
+        1,
+        "design_initial",
+    ),
+    "research saved": ("save_research", {}, {}, 1, "design_initial"),
+    # Both parse paths funnel through the gate.
+    "design parsed": (
+        "parse_architecture",
+        {"architecture_parsed": True},
+        {},
+        1,
+        "design_gate_facts",
+    ),
+    "reconcile parsed": (
+        "parse_architecture_reconcile",
+        {"architecture_parsed": True},
+        {},
+        1,
+        "design_gate_facts",
+    ),
+    "facts go to the critic": ("design_gate_facts", {}, {}, 1, "design_gate_critique"),
+    "the critic answered": (
+        "design_gate_critique",
+        {"tokens_generated": 900},
+        {},
+        1,
+        "design_gate_ground",
+    ),
+    # An unreachable critic must not block missions: it fails OPEN.
+    "the critic could not run": (
+        "design_gate_critique",
+        {"tokens_generated": 0},
+        {},
+        1,
+        "derive_goals",
+    ),
+    "coherent": ("design_gate_ground", {"coherent": True}, {}, 1, "design_gate_pass"),
+    "incoherent, attempt 2": (
+        "design_gate_ground",
+        {"coherent": False},
+        {},
+        2,
+        "design_reconcile",
+    ),
+    "incoherent, budget spent: BLOCK": (
+        "design_gate_ground",
+        {"coherent": False},
+        {},
+        3,
+        "failed",
+    ),
+    # The pass goes straight to goals: research already ran, before design.
+    "the pass": ("design_gate_pass", {}, {}, 1, "derive_goals"),
+}
 
 
-def test_domain_research_feeds_the_first_design_pass():
-    """Research ran AFTER the design gate until 2026-09-24 (a porting leftover
-    from promoting design to a full phase): the blueprint was fixed before a
-    single search and the summary reached no prompt. It now runs first and
-    every exit leads into design_initial, whose prompt renders the summary."""
-    steps = _compiled()["design_and_plan"]["steps"]
-    for st in ("quick_domain_research", "deep_domain_research"):
-        rules = _rules(steps, st)
-        assert rules["result.status == 'success'"] == "save_research"
-        assert rules["true"] == "design_initial", f"{st} must not skip design"
-    assert _rules(steps, "save_research") == {"true": "design_initial"}
-    # no research path leads to derive_goals any more
-    for st in ("domain_research", "quick_domain_research", "deep_domain_research"):
-        assert "derive_goals" not in _rules(steps, st).values()
-    design = steps["design_initial"]
-    assert "research_summary" in design["context"]["optional"]
-    assert "research_summary" in design["prompt_template"]["context_keys"]
+@pytest.mark.parametrize("case", list(_DESIGN_FLOW))
+def test_the_design_flow_routes(case):
+    from agent.resolvers.rule import resolve_rule
+    from tests.conftest import StubStepOutput
+
+    step, result, context, attempt, expected = _DESIGN_FLOW[case]
+    resolver = _compiled()["design_and_plan"]["steps"][step]["resolver"]
+    out = resolve_rule(resolver, StubStepOutput(result), context, {"attempt": attempt})
+    assert out == expected
+
+
+# The route's facts come from the real drift check: the files on disk that the
+# design does not name, infrastructure (manifests, READMEs, __init__) aside.
+_DRIFT = {
+    "a file the design does not name": (
+        {"main.py": "", "extra.py": "", "pyproject.toml": ""},
+        ["extra.py"],
+        "design_reconcile",
+    ),
+    "infrastructure only": (
+        {"main.py": "", "pyproject.toml": "", "README.md": ""},
+        [],
+        "derive_goals",
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_DRIFT))
+async def test_the_drift_check_finds_files_the_design_does_not_name(case):
+    from agent.actions.mission_actions import action_design_gate
+    from agent.persistence.models import GoalRecord
+    from agent.resolvers.rule import resolve_rule
+
+    manifest, new_files, route = _DRIFT[case]
+    m = _mission(_coherent_arch())  # names main.py
+    m.goals = [GoalRecord(description="g", type="structural")]
+    outs = {}
+    for mode in ("route", "facts"):
+        outs[mode] = await action_design_gate(
+            StepInput(
+                context={"mission": m, "project_manifest": manifest},
+                params={"mode": mode},
+                meta=FlowMeta(
+                    flow_name="design_and_plan", step_id=f"design_gate_{mode}"
+                ),
+                effects=MockEffects(mission=m),
+            )
+        )
+    out = outs["route"]
+    assert out.result["new_files"] == new_files
+    assert out.result["drift_detected"] is bool(new_files)
+    # The facts pass publishes the same facts for the critic's bundle.
+    assert outs["facts"].context_updates["drift_facts"] == out.result
+    resolver = _compiled()["design_and_plan"]["steps"]["design_gate_route"]["resolver"]
+    assert resolve_rule(resolver, out, {"mission": m}, {"attempt": 1}) == route
 
 
 def test_the_design_template_renders_research_only_when_present():
     import yaml
 
-    tpl = yaml.safe_load(open("prompts/design_and_plan/design_architecture.yaml"))
+    tpl = yaml.safe_load(
+        (REPO_ROOT / "prompts/design_and_plan/design_architecture.yaml").read_text()
+    )
     secs = [s for s in tpl["sections"] if "research_summary" in str(s)]
     assert len(secs) == 1 and secs[0].get("when") == "context.research_summary"
 
@@ -289,37 +422,25 @@ class TestBarrenGenerationRetries:
     lethality was positional, not intrinsic.
     """
 
-    def test_zero_token_generation_retries_before_failing(self):
-        rules = _rules(_compiled()["design_and_plan"]["steps"], "design_initial")
-        assert rules["result.tokens_generated > 0"] == "parse_architecture"
-        assert (
-            rules["meta.attempt <= 2"] == "design_initial"
-        ), "a barren generation must retry the step, not end the mission"
+    _ROWS = {
+        "a design was written": ({"tokens_generated": 4000}, 1, "parse_architecture"),
+        # A barren generation retries the step, not ends the mission...
+        "barren, attempt 1": ({"tokens_generated": 0}, 1, "design_initial"),
+        "barren, attempt 2": ({"tokens_generated": 0}, 2, "design_initial"),
+        # ...bounded: an unbounded self-loop would trade a dead arm for a
+        # spinning one, so `failed` stays reachable.
+        "barren, budget spent": ({"tokens_generated": 0}, 3, "failed"),
+    }
 
-    def test_the_retry_is_bounded_and_still_ends_in_failure(self):
-        """Bounded: the budget must remain, and `failed` must remain reachable.
-        An unbounded self-loop would trade a dead arm for a spinning one."""
-        rules = _rules(_compiled()["design_and_plan"]["steps"], "design_initial")
-        assert rules["true"] == "failed"
-        retry = [c for c, t in rules.items() if t == "design_initial"]
-        assert retry == ["meta.attempt <= 2"], f"retry must stay budgeted: {retry}"
+    @pytest.mark.parametrize("case", list(_ROWS))
+    def test_zero_token_generation_retries_before_failing(self, case):
+        from agent.resolvers.rule import resolve_rule
+        from tests.conftest import StubStepOutput
 
-    def test_retry_is_ordered_before_the_failure_fallback(self):
-        """`true` matches everything, so a retry rule placed after it is dead."""
-        order = [
-            r["condition"]
-            for r in _compiled()["design_and_plan"]["steps"]["design_initial"][
-                "resolver"
-            ]["rules"]
-        ]
-        assert order.index("meta.attempt <= 2") < order.index("true")
-
-    def test_the_critic_still_fails_OPEN_not_closed(self):
-        """The counterpart this fix was reasoned from. If someone ever
-        'harmonises' these two steps by making the critic fail closed, an
-        unreachable critic would start blocking missions."""
-        rules = _rules(_compiled()["design_and_plan"]["steps"], "design_gate_critique")
-        assert rules["true"] == "derive_goals"
+        result, attempt, expected = self._ROWS[case]
+        resolver = _compiled()["design_and_plan"]["steps"]["design_initial"]["resolver"]
+        out = resolve_rule(resolver, StubStepOutput(result), {}, {"attempt": attempt})
+        assert out == expected
 
 
 class TestTheGateVerdictReachesTheReconcile:
@@ -334,32 +455,17 @@ class TestTheGateVerdictReachesTheReconcile:
     same run_command-vs-import-path complaint each time, zero cycles.
     """
 
-    def test_reconcile_declares_the_feedback_key(self):
-        step = _compiled()["design_and_plan"]["steps"]["design_reconcile"]
-        ctx = step["context"]
-        declared = (ctx.get("required") or []) + (ctx.get("optional") or [])
-        assert "design_gate_feedback" in declared, (
-            "design_reconcile must declare the gate's verdict or it cannot "
-            "see why the previous blueprint was rejected"
-        )
-
     def test_reconcile_renders_the_feedback_in_its_prompt(self):
-        """Declaring it is not enough — it has to reach the model."""
-        keys = _compiled()["design_and_plan"]["steps"]["design_reconcile"][
-            "prompt_template"
-        ]["context_keys"]
+        """Declaring it is not enough — it has to reach the model. Pins both
+        ends (the gate publishes it, the reconcile renders it), so renaming
+        one side fails loudly here. That a rendered key is also declared is
+        test_flow_contract's tree-wide rule."""
+        steps = _compiled()["design_and_plan"]["steps"]
+        assert "design_gate_feedback" in steps["design_gate_ground"]["publishes"]
+        keys = steps["design_reconcile"]["prompt_template"]["context_keys"]
         assert (
             "design_gate_feedback" in keys
         ), "a declared-but-unrendered key is exactly the bug this guards"
-
-    def test_the_publisher_and_the_consumer_agree(self):
-        """Pins both ends, so renaming one side fails loudly here."""
-        steps = _compiled()["design_and_plan"]["steps"]
-        assert "design_gate_feedback" in steps["design_gate_ground"]["publishes"]
-        assert (
-            "design_gate_feedback"
-            in steps["design_reconcile"]["prompt_template"]["context_keys"]
-        )
 
     def test_the_prompt_template_has_a_section_for_it(self):
         """The context key is inert unless the template renders it, and the
@@ -367,7 +473,9 @@ class TestTheGateVerdictReachesTheReconcile:
         not emit an empty feedback heading on a first attempt."""
         import yaml
 
-        tpl = yaml.safe_load(open("prompts/design_and_plan/design_architecture.yaml"))
+        tpl = yaml.safe_load(
+            (REPO_ROOT / "prompts/design_and_plan/design_architecture.yaml").read_text()
+        )
         secs = [s for s in tpl["sections"] if "design_gate_feedback" in str(s)]
         assert secs, "no section renders design_gate_feedback"
         assert any(

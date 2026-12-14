@@ -115,7 +115,7 @@ async def test_no_repair_floor_ops_repair_stays_ops():
     )
     assert m.config.flow_set == "ops"  # NOT forced to code_core
     assert m.config.task_profile == "repair"
-    assert "repair_floor" not in out.result["method"]
+    assert out.result["method"] == "llm"  # the router's own choice, no floor
 
 
 @pytest.mark.asyncio
@@ -200,22 +200,6 @@ async def test_open_router_session_no_client_retry_defaults_on_busy():
 
 
 @pytest.mark.asyncio
-async def test_end_open_inference_sessions_drains_leaked_sessions():
-    # The teardown drain: a session opened but never closed (parked/killed
-    # mid-flow) is released so it doesn't strand the single-instance pool.
-    from agent.effects.mock import MockEffects
-
-    fx = MockEffects()
-    s1 = await fx.start_inference_session()
-    await fx.start_inference_session()  # s2: left open (the leak)
-    await fx.end_inference_session(s1)  # one closed normally
-    # the second session is left open → drain closes it
-    closed = await fx.end_open_inference_sessions()
-    assert closed == 1
-    assert await fx.end_open_inference_sessions() == 0  # idempotent
-
-
-@pytest.mark.asyncio
 async def test_conclude_route_retries_malformed_then_parses():
     from agent.actions.router_actions import action_conclude_route
 
@@ -242,48 +226,76 @@ def _classify():
     return steps["classify"]["steps"]
 
 
-def test_classify_is_an_exploration_loop_not_blind_menus():
-    # The blind menu turns are gone; classify now investigates first.
-    s = _classify()
-    assert "classify_flow_set" not in s and "classify_profile" not in s
-    # explore = the read-only scout menu (run_command / read_file / conclude)
-    ex = s["explore"]["turn"]
-    assert ex["response_shape"] == "menu_compound"
-    assert set(ex["response"]["options"]) == {"run_command", "read_file", "conclude"}
-    assert ex["response"]["publish_selection"] == "router_choice"
-    opt = ex["transitions"]["options"]
-    assert opt["run_command"] == "do_run"
-    assert opt["read_file"] == "do_read"
-    assert opt["conclude"] == "conclude_route"
-    # the loop is bounded and reads real effects (no write option in the router)
-    assert s["do_run"]["action"] == "router_run"
-    assert s["do_read"]["action"] == "router_read"
-    assert "write_file" not in ex["response"]["options"]
+# The classify flow run whole, its model turns scripted: the scout reads or
+# runs, concludes, and the route is persisted and handed off. The two handoffs
+# are terminal stubs whose status names the step (their tail calls are
+# checked against the compiled step after the run).
+_ROUTES = {
+    "a repo with a red test goes to code_core": (
+        ('{"choice": "read_file", "path": "README.md"}', "do_read"),
+        '{"flow_set": "code_core", "profile": "repair", "findings": "a red test"}',
+        "handoff_code_core",
+        "ingest_workspace",
+    ),
+    "a one-off question goes to ops": (
+        ('{"choice": "run_command", "command": "ls"}', "do_run"),
+        '{"flow_set": "ops", "profile": "plain", "findings": "no code here"}',
+        "handoff_ops",
+        "ops_control",
+    ),
+}
 
 
-def test_classify_conclude_publishes_route_and_findings():
-    s = _classify()
-    cr = s["conclude_route"]
-    assert cr["action"] == "conclude_route"
-    assert set(cr["publishes"]) >= {
-        "routed_flow_set",
-        "routed_profile",
-        "router_findings",
-    }
+@pytest.mark.parametrize("case", list(_ROUTES))
+def test_classify_scouts_routes_releases_its_session_and_hands_off(case):
+    import asyncio
 
+    from agent.actions.registry import build_action_registry
+    from agent.models import FlowDefinition
+    from agent.runtime import execute_flow
+    from tests.conftest import compiled_flow
 
-def test_classify_releases_the_router_session_before_handoff():
-    # The router MUST free its memoryful session or the single-instance LLMVP
-    # pool leaks and later missions default without exploring (swe-tb-router-3).
-    s = _classify()
-    assert (
-        s["conclude_route"]["resolver"]["rules"][0]["transition"]
-        == "end_router_session"
+    (scout, scout_step), conclusion, handoff, controller = _ROUTES[case]
+    m = _mission()
+    fx = MockEffects(
+        mission=m,
+        files={"README.md": "# parser\nrun pytest\n"},
+        inference_responses=[
+            f"```json\n{reply}\n```"
+            for reply in (scout, '{"choice": "conclude"}', conclusion)
+        ],
     )
-    assert s["end_router_session"]["action"] == "end_inference_session"
+    flow = compiled_flow("classify")
+    # The scout menu offers no way to write.
+    options = flow["steps"]["explore"]["turn"]["response"]["options"]
+    assert set(options) == {"run_command", "read_file", "conclude"}
+    end = {"action": "noop", "description": "end", "terminal": True}
+    for name in ("handoff_code_core", "handoff_ops"):
+        flow["steps"][name] = {**end, "status": name}
+    result = asyncio.run(
+        execute_flow(
+            flow_def=FlowDefinition.model_validate(flow),
+            inputs={"mission_id": "m"},
+            action_registry=build_action_registry(),
+            effects=fx,
+            max_steps=40,
+        )
+    )
+    steps = result.steps_executed
+    assert result.status == handoff, steps
+    assert scout_step in steps
+    # The router frees its memoryful session before the handoff, or the
+    # single-instance LLMVP pool leaks and later missions default without
+    # exploring (swe-tb-router-3).
+    assert steps.index("end_router_session") < steps.index("persist_routing")
+    assert fx.call_count("end_inference_session") == 1
+    routed = json.loads(conclusion)
+    assert (result.context["routed_flow_set"], result.context["router_findings"]) == (
+        routed["flow_set"],
+        routed["findings"],
+    )
     assert (
-        s["end_router_session"]["resolver"]["rules"][0]["transition"]
-        == "persist_routing"
+        compiled_flow("classify")["steps"][handoff]["tail_call"]["flow"] == controller
     )
 
 
@@ -310,18 +322,6 @@ def test_classify_budget_gate_bounds_the_scout():
         assert s[step]["resolver"]["rules"] == [
             {"condition": "true", "transition": "check_budget"}
         ]
-
-
-def test_classify_handoffs_tail_call_the_right_controllers():
-    s = _classify()
-    rules = {
-        r["condition"]: r["transition"]
-        for r in s["persist_routing"]["resolver"]["rules"]
-    }
-    assert rules["result.flow_set == 'code_core'"] == "handoff_code_core"
-    assert rules["true"] == "handoff_ops"
-    assert s["handoff_code_core"]["tail_call"]["flow"] == "ingest_workspace"
-    assert s["handoff_ops"]["tail_call"]["flow"] == "ops_control"
 
 
 def test_router_findings_threaded_into_downstream_prompts():

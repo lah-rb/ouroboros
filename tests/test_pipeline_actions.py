@@ -1,104 +1,90 @@
-"""project_ops' dependency claim: it repairs the manifest, it does not merely
-note it.
-
-The check that finds an undeclared import was ADVISORY for good reason —
-import-name to distribution-name is genuinely ambiguous. That reasoning was
-sound about the mapping and wrong about the cost: measured 2026-08-14, the note
-it wrote had no consumer anywhere in agent/ or flows/, while the install step
-downstream derives its command from the very manifest the note says is wrong.
+"""agent/actions/pipeline_actions.py: the evaluator's verdict and the
+declared-dependencies action. (The dependency claim's manifest repair,
+`_declare_dependencies`, is tested in tests/test_dependency_claim.py.)
 """
 
 from __future__ import annotations
 
 import pytest
 
-# ── the dependency claim repairs itself ───────────────────────────────
+# ── the evaluator's verdict (interact's parse_evaluation step) ────────
+
+#: (case, the evaluator's reply, the result the action publishes). The
+#: resolver after this step reads `goal_met` from it for every interact goal;
+#: a reply missing a required field or carrying no JSON must not parse.
+VERDICTS = [
+    ("fenced", '```json\n{"goal_met": true, "headline": "it saves"}\n```',
+     {"parsed": True, "goal_met": True, "headline": "it saves"}),
+    ("missing_headline", '{"goal_met": false}',
+     {"parsed": False, "missing_fields": ["headline"]}),
+    ("prose", "The goal looks met to me.", {"parsed": False}),
+    ("not_an_object", "[1, 2]", {"parsed": False}),
+    ("empty", "", {"parsed": False}),
+]  # fmt: skip
 
 
 @pytest.mark.asyncio
-async def test_undeclared_dependency_is_declared_not_just_noted():
-    """Measured 2026-08-14: an arm imported `yaml` with no dependencies block.
-    This check fired correctly and said exactly what was wrong — and nothing
-    read it. `undeclared_dependencies` had no consumer anywhere, and the
-    install step derives its command FROM the manifest, so it installed
-    nothing. The model then diagnosed the true cause twice ("Declare PyYAML as
-    a project dependency"), was unheard, and spent nine cycles moving the
-    import between files until the wall."""
-    from agent.actions.pipeline_actions import _declare_dependencies
+@pytest.mark.parametrize(
+    "reply, result", [v[1:] for v in VERDICTS], ids=[v[0] for v in VERDICTS]
+)
+async def test_the_evaluators_verdict_is_published_only_when_whole(reply, result):
+    """It ran in no test (2026-12-13 audit)."""
+    from agent.actions.pipeline_actions import action_parse_inference_json
+    from agent.models import FlowMeta, StepInput
 
-    toml = '[project]\nname = "g"\nversion = "0.1.0"\n'
-    written = {}
+    out = await action_parse_inference_json(
+        StepInput(
+            context={"inference_response": reply},
+            params={"required_fields": ["goal_met", "headline"]},
+            meta=FlowMeta(flow_name="interact", step_id="parse_evaluation"),
+        )
+    )
+    assert out.result == result
+    published = {k: v for k, v in result.items() if k != "parsed"}
+    assert out.context_updates == (published if result["parsed"] else {})
 
-    class FX:
-        async def read_file(self, p):
-            class R:
-                exists = True
-                content = toml
 
-            return R()
-
-        async def write_file(self, p, c):
-            written[p] = c
-
-    got = await _declare_dependencies(FX(), ["pyproject.toml", "main.py"], ["yaml"])
-    assert got == ["PyYAML"], "import name must map to the distribution name"
-    assert 'dependencies = [\n    "PyYAML",\n]' in written["pyproject.toml"]
-    assert 'name = "g"' in written["pyproject.toml"], "must not clobber the manifest"
+# ── the declared-dependencies action: one note per mission ────────────
 
 
 @pytest.mark.asyncio
-async def test_existing_dependencies_key_is_never_overwritten():
-    """A populated dependencies list is a STATEMENT. Rewriting it needs a TOML
-    parse this action deliberately does not do, and silently replacing one is
-    how a correct manifest gets clobbered."""
-    from agent.actions.pipeline_actions import _declare_dependencies
+async def test_the_dependency_claim_declares_and_notes_once_per_mission():
+    """The action repairs the manifest and pushes at most ONE note per
+    mission, so a re-run of project_ops cannot spam the record. The note it
+    wrote is recognised by its tag: the check read the note's words ("dependency
+    claim unverified"), so a REPAIRED note never counted and a later run wrote
+    a second note (2026-12-13 audit). The action ran in no test."""
+    from agent.actions.pipeline_actions import action_check_declared_dependencies
+    from agent.effects.mock import MockEffects
+    from agent.models import FlowMeta, StepInput
+    from agent.persistence.models import MissionConfig, MissionState
 
-    class FX:
-        async def read_file(self, p):
-            class R:
-                exists = True
-                content = '[project]\nname = "g"\ndependencies = ["rich"]\n'
+    mission = MissionState(objective="t", config=MissionConfig(working_directory="/w"))
+    fx = MockEffects(
+        files={
+            "pyproject.toml": '[project]\nname = "g"\nversion = "0.1.0"\n',
+            "main.py": "import yaml\n",
+        },
+        mission=mission,
+    )
 
-            return R()
+    async def check():
+        manifest = {p: "" for p in ("pyproject.toml", "main.py")}
+        return await action_check_declared_dependencies(
+            StepInput(
+                context={"project_manifest": manifest, "mission": mission},
+                meta=FlowMeta(flow_name="project_ops", step_id="dep_claim"),
+                effects=fx,
+            )
+        )
 
-        async def write_file(self, p, c):  # pragma: no cover - must not run
-            raise AssertionError("must not write over an existing dependencies key")
+    out = await check()
+    assert out.context_updates["undeclared_dependencies"] == ["yaml"]
+    assert '"PyYAML",' in (await fx.read_file("pyproject.toml")).content
+    assert [n.tags for n in mission.notes] == [["dependency_claim"]]
 
-    assert await _declare_dependencies(FX(), ["pyproject.toml"], ["yaml"]) == []
-
-
-@pytest.mark.asyncio
-async def test_unknown_import_falls_back_to_its_own_name():
-    """The import->distribution map is genuinely ambiguous, which is why this
-    was advisory for so long. The fallback is right more often than not, and a
-    wrong guess fails LOUDLY at `uv pip install` in the very next step — where
-    silence failed quietly and forever."""
-    from agent.actions.pipeline_actions import _declare_dependencies
-
-    written = {}
-
-    class FX:
-        async def read_file(self, p):
-            class R:
-                exists = True
-                content = '[project]\nname = "g"\n'
-
-            return R()
-
-        async def write_file(self, p, c):
-            written[p] = c
-
-    got = await _declare_dependencies(FX(), ["pyproject.toml"], ["httpx"])
-    assert got == ["httpx"]
-    assert '"httpx"' in written["pyproject.toml"]
-
-
-@pytest.mark.asyncio
-async def test_no_pyproject_stays_advisory():
-    from agent.actions.pipeline_actions import _declare_dependencies
-
-    class FX:
-        async def read_file(self, p):  # pragma: no cover
-            raise AssertionError("nothing to read")
-
-    assert await _declare_dependencies(FX(), ["main.py"], ["yaml"]) == []
+    # a later import the manifest (now holding a dependencies key) cannot take
+    await fx.write_file("main.py", "import yaml\nimport requests\n")
+    out = await check()
+    assert out.context_updates["undeclared_dependencies"] == ["requests"]
+    assert len(mission.notes) == 1, "one note per mission"

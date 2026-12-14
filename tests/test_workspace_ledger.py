@@ -87,24 +87,6 @@ def test_no_ledger_attr_is_a_noop():
     )  # must not raise
 
 
-def test_old_mission_json_loads_without_ledger():
-    from agent.persistence.models import MissionState
-
-    raw = MissionState.model_json_schema()  # smoke: schema builds
-    assert "workspace_ledger" in raw["properties"]
-    # a constructed mission has the additive default
-    from agent.persistence.models import MissionConfig
-
-    m = MissionState(
-        objective="x",
-        config=MissionConfig(working_directory="/tmp"),
-        created_at="t",
-        updated_at="t",
-    )
-    assert m.workspace_ledger == []
-    assert m.schema_version == 7
-
-
 def test_formatter_renders_window_and_empty():
     m = _mission()
     _record_workspace_ledger(

@@ -74,20 +74,6 @@ def test_read_toml_slices_subtree():
     assert doc.slice("/server/port").value == 80
 
 
-def test_read_is_readonly_dumps_rejected():
-    with pytest.raises(DataOpsError):
-        Document.read('{"a": 1}', Fmt.JSON).dumps()
-
-
-def test_read_yaml_still_readonly():
-    """A read() Document is read-only for every format — the FLAG gates the
-    write path, not the format. It used to be load() that refused non-YAML,
-    which made the restriction structural; now that all three are editable,
-    read() is the only thing standing between the trace and a write."""
-    with pytest.raises(DataOpsError):
-        Document.read("a: 1\n", Fmt.YAML).dumps()
-
-
 @pytest.mark.parametrize(
     "content,fmt",
     [
@@ -97,6 +83,10 @@ def test_read_yaml_still_readonly():
     ],
 )
 def test_read_never_yields_a_writable_document(content, fmt):
+    """A read() Document is read-only for every format — the FLAG gates the
+    write path, not the format. It used to be load() that refused non-YAML,
+    which made the restriction structural; now that all three are editable,
+    read() is the only thing standing between the trace and a write."""
     with pytest.raises(DataOpsError):
         Document.read(content, fmt).dumps()
 

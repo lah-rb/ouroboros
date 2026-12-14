@@ -203,3 +203,74 @@ async def test_the_pass_rescreens_the_old_lanes_off_topic_removals(monkeypatch):
     assert (await pt.run_triage_pass(fx2, model="m", rescreen_off_topic=False))[
         "rescreen"
     ] == 0
+
+
+# ── the page itself, and a paper OCR'd while the pass ran ──────────────
+
+
+def _judging_effects(tmp_path, answer: str):
+    """A real workspace whose vision call answers `answer` and records the
+    image it was shown."""
+    from agent.effects.local import LocalEffects
+
+    class Judging(LocalEffects):
+        shown: list[bytes] = []
+
+        async def run_vision(self, prompt, image_path, **kw):
+            self.shown.append(open(image_path, "rb").read()[:8])
+            return types.SimpleNamespace(text=answer, error="")
+
+    return Judging(str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_the_judge_reads_page_one_and_an_unreadable_file_is_corrupt(tmp_path):
+    """A path bug in the render would book every paper extract_failed: page
+    one of a real PDF reaches the judge as a PNG, and only a file that does
+    not render is `corrupt`, booked extract_failed with the render's reason."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Raman spectra of calcite", fontsize=11)
+    doc.save(tmp_path / "p.pdf")
+    (tmp_path / "bad.pdf").write_bytes(b"\xff\xd8\xff\xe0 a jpeg")
+    fx = _judging_effects(
+        tmp_path, "FIT: yes\nTYPE: research\nTECHNIQUE: raman\nREASON: r"
+    )
+
+    v = await pt.triage_page_vl(fx, "k", "p.pdf", model="m", charter="minerals")
+    assert (v["verdict"], v["bin"]) == ("ok", "raman")
+    assert fx.shown == [b"\x89PNG\r\n\x1a\n"]
+
+    v = await pt.triage_page_vl(fx, "k", "bad.pdf", model="m", charter="minerals")
+    assert v["verdict"] == "corrupt" and v["reason"].startswith("render failed")
+    assert len(fx.shown) == 1, "the judge is not asked about a page that did not render"
+    row = pt.verdict_row({"paper_key": "k"}, "k", v)
+    assert row["extraction_status"] == "extract_failed"
+    assert row["failure_reason"] == v["reason"]
+
+
+@pytest.mark.asyncio
+async def test_a_paper_ocrd_while_the_pass_ran_keeps_its_extraction(monkeypatch):
+    """The pass books against a FRESH read: an off-topic verdict reached for a
+    paper the OCR drain finished meanwhile is moot, never written over it."""
+    from agent.databank import append_extraction_records
+
+    fx = MockEffects(
+        files=_bank(
+            [{"paper_key": "a", "access_status": "oa_pdf", "pdf_path": "p.pdf"}]
+        ),
+        mission=types.SimpleNamespace(objective="minerals"),
+    )
+
+    async def judged_while_ocr_finished(
+        effects, key, pdf, *, model, charter, thin_bins=frozenset()
+    ):
+        await append_extraction_records(effects, [{"paper_key": key, "extraction_status": "extracted",
+                                                   "md_path": f"databank/markdown/{key}.md"}])  # fmt: skip
+        return {"verdict": "off_topic", "bin": "off_topic", "priority": 2, "reason": "no", "judge": model}  # fmt: skip
+
+    monkeypatch.setattr(pt, "triage_page_vl", judged_while_ocr_finished)
+    counts = await pt.run_triage_pass(fx, model="m", book_every=1)
+    assert counts["off_topic"] == 1 and counts["booked"] == 0
+    assert (await read_databank(fx))["a"]["extraction_status"] == "extracted"

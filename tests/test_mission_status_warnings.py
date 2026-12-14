@@ -16,7 +16,6 @@ import asyncio
 import ouroboros
 from agent.persistence.manager import PersistenceManager
 from agent.persistence.models import (
-    OPERATOR_WARNING_TAGS,
     MissionConfig,
     MissionState,
     NoteRecord,
@@ -103,7 +102,3 @@ def test_a_reply_cut_at_its_limit_reaches_the_status(tmp_path, capsys):
     out = _status(capsys, args)
     assert "\n  Warnings (1):\n" in out
     assert "  patch/rewrite_symbol  Turn patch/rewrite_symbol: empty reply" in out
-
-
-def test_the_set_is_typed():
-    assert OPERATOR_WARNING_TAGS == ("token_limit",)

@@ -62,6 +62,29 @@ _APPEND_OPS = {
 _ORD_KEY = "_ord"
 
 
+def op_skip_reason(op: Any) -> str:
+    """Why BOTH op interpreters skip ``op`` (LoroMissionDoc.apply and the
+    engine-down fallback PersistenceManager._apply_ops_direct), "" when it
+    applies. Stated once so the two cannot disagree on the routing: a
+    counter moves only by counter_inc, a plan section only by plan_replace,
+    the logs and the goals only through their own containers, and field_set
+    is for the mission's other fields. (An unknown goal id is the one skip
+    that depends on the state; each interpreter checks it.)"""
+    kind = op.op
+    if kind == "counter_inc" and op.field not in COUNTER_FIELDS:
+        return f"counter_inc on non-counter {op.field!r}"
+    if kind == "plan_replace" and op.section not in PLAN_FIELDS:
+        return f"plan_replace on {op.section!r}, not a plan section"
+    if kind == "field_set":
+        from agent.persistence.models import MissionState
+
+        if op.key in (*COUNTER_FIELDS, *LOG_FIELDS, *PLAN_FIELDS, "goals"):
+            return f"field_set on {op.key!r}, which field_set does not change"
+        if op.key not in MissionState.model_fields:
+            return f"field_set on {op.key!r}, not a mission field"
+    return ""
+
+
 class LoroMissionDoc:
     """One mission's state as a LoroDoc, with typed apply/replace/view."""
 
@@ -156,12 +179,13 @@ class LoroMissionDoc:
         and skipped — an op must never corrupt the document."""
         for op in ops:
             kind = op.op
+            why = op_skip_reason(op)
+            if why:
+                logger.warning("%s skipped", why)
+                continue
             if kind in _APPEND_OPS:
                 self._doc.get_list(_APPEND_OPS[kind]).push(op.entry)
             elif kind == "counter_inc":
-                if op.field not in COUNTER_FIELDS:
-                    logger.warning("counter_inc on non-counter %r skipped", op.field)
-                    continue
                 self._doc.get_counter(op.field).increment(int(op.n))
             elif kind == "goal_status":
                 goals = self._doc.get_map("goals")
@@ -177,9 +201,6 @@ class LoroMissionDoc:
             elif kind == "field_set":
                 self._doc.get_map("meta").insert(op.key, op.value)
             elif kind == "plan_replace":
-                if op.section not in PLAN_FIELDS:
-                    logger.warning("plan_replace on %r skipped", op.section)
-                    continue
                 self._doc.get_map("plan").insert(op.section, op.value)
             else:
                 logger.warning("unknown mission op %r skipped", kind)

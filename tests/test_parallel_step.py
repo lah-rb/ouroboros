@@ -296,3 +296,58 @@ async def test_a_branch_runs_under_its_own_flows_step_ceiling():
     )
     assert out.context["spin_flow_result"]["_status"] == "failed"
     assert calls["n"] == 7
+
+
+# ── The linter's parallel-branch rule (flow_lint.check_parallel_branches) ──
+#
+# No compiled flow runs `action: parallel` today, so the rule's body runs on
+# nothing in the repository; these rows are its only exercise.
+
+
+def _branching(branch: dict) -> dict:
+    """A compiled-flow dict: `parent` fans out to `child`, whose steps are
+    `branch` (no `child` flow at all when `branch` is empty)."""
+    flows = {
+        "parent": {
+            "flow": "parent",
+            "steps": {
+                "fan": {"action": "parallel", "branches": [{"flow": "child"}]},
+                "done": {"action": "noop", "terminal": True, "status": "done"},
+            },
+        }
+    }
+    if branch:
+        flows["child"] = {"flow": "child", "steps": branch}
+    return flows
+
+
+@pytest.mark.parametrize(
+    "branch, expected",
+    [
+        pytest.param(
+            {"a": {"action": "noop", "terminal": True, "status": "done"}},
+            [],
+            id="terminal_branch",
+        ),
+        pytest.param({}, [("ERROR", "not found")], id="branch_flow_missing"),
+        pytest.param(
+            {"a": {"action": "noop", "tail_call": {"flow": "x"}}},
+            [("ERROR", "tail-calls")],
+            id="branch_tail_calls",
+        ),
+        pytest.param(
+            {"a": {"action": "harvest_research_findings", "terminal": True}},
+            [("WARNING", "mission-mutating")],
+            id="branch_mutates_the_mission",
+        ),
+    ],
+)
+def test_the_linter_checks_each_parallel_branch(branch, expected):
+    from agent.flow_lint import check_parallel_branches
+
+    results = check_parallel_branches(_branching(branch))
+    assert [(r.flow, r.step, r.check) for r in results] == [
+        ("parent", "fan", "parallel_branches")
+    ] * len(expected)
+    for r, (level, words) in zip(results, expected):
+        assert r.level == level and words in r.message, r.message

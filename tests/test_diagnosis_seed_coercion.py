@@ -38,136 +38,69 @@ def _build_step_input(effects: MockEffects, **context_overrides) -> StepInput:
     )
 
 
+# (flow_directive, error_output, text the queued seed must carry)
+_SEEDS = {
+    # The exact shape that crashed the flow in production: a list of check
+    # dicts from run_validation_checks_from_env.
+    "a list of check dicts": (
+        "Diagnose why validation keeps failing",
+        [
+            {
+                "name": "syntax: parser.py",
+                "passed": False,
+                "stdout": "",
+                "stderr": "SyntaxError: invalid syntax on line 42",
+            },
+            {
+                "name": "lint: parser.py",
+                "passed": False,
+                "stdout": "",
+                "stderr": "E501 line too long",
+            },
+        ],
+        ["SyntaxError", "E501"],
+    ),
+    # A publish that returned without setting the field: empty, not a crash.
+    "None": (None, None, []),
+    # Unexpected, but defensive: str()'d into a readable form.
+    "a dict": (
+        "test",
+        {"error": "something went wrong", "code": 42},
+        ["something went wrong"],
+    ),
+    # Baseline: the normal case.
+    "a string": (
+        "Investigate failing test",
+        "Traceback: ImportError on line 3",
+        ["Investigate failing test", "ImportError"],
+    ),
+}
+
+
 @pytest.mark.asyncio
-async def test_start_diagnosis_session_coerces_list_error_output():
-    """error_output arriving as a list of dicts (the file_ops
-    validation_results shape that caused the original crash) must not
-    crash the seed builder. It should be normalized to text and the
-    session started successfully.
+@pytest.mark.parametrize("case", list(_SEEDS))
+async def test_start_diagnosis_session_coerces_every_error_output_shape(case):
+    """Whatever shape error_output arrives in, the seed builder normalizes it
+    to text and the session starts.
 
-    Also locks in the deferred-injection contract: the action must
-    NOT call session_inference anymore (the old "Acknowledge with
-    'ready'" ceremony was removed) — the seed is queued for the
-    next real inference to consume via session_injections.consume().
-    """
+    Also locks in the deferred-injection contract: the action makes NO
+    session_inference call (the old "Acknowledge with 'ready'" turn with
+    max_tokens=20 was removed because it was catastrophic for reasoning-model
+    families: Nemotron-3-super got cut mid-reasoning). The seed is queued in
+    session_injections for the next real inference to consume (see
+    agent/session_injections.py)."""
+    directive, error_output, carried = _SEEDS[case]
     effects = MockEffects()
-    # This is the exact shape that crashed the flow in production:
-    # a list of check dicts from run_validation_checks_from_env.
-    list_shaped_error = [
-        {
-            "name": "syntax: parser.py",
-            "passed": False,
-            "stdout": "",
-            "stderr": "SyntaxError: invalid syntax on line 42",
-        },
-        {
-            "name": "lint: parser.py",
-            "passed": False,
-            "stdout": "",
-            "stderr": "E501 line too long",
-        },
-    ]
-
-    step_input = _build_step_input(
-        effects,
-        flow_directive="Diagnose why validation keeps failing",
-        error_output=list_shaped_error,
+    output = await action_start_diagnosis_session(
+        _build_step_input(effects, flow_directive=directive, error_output=error_output)
     )
-
-    # The key assertion: this call must not raise.
-    output = await action_start_diagnosis_session(step_input)
-
     assert output.result.get("session_started") is True
-    # Session was created…
-    assert effects.call_count("start_inference_session") == 1
-    # …but NO session_inference call is made here. The old pattern
-    # sent a dummy ack turn with max_tokens=20; that was removed
-    # because it was catastrophic for reasoning-model families
-    # (Nemotron-3-super got cut mid-reasoning). See
-    # agent/session_injections.py for the replacement pattern.
-    assert effects.call_count("session_inference") == 0
-    # Seed is queued for the next real inference to consume.
-    injections = output.context_updates.get("session_injections", [])
-    assert (
-        isinstance(injections, list) and len(injections) == 1
-    ), f"expected one queued session injection, got {injections!r}"
-    # The queued seed must have absorbed the list-shaped error_output
-    # without crashing — the stderr content should appear in the text.
-    seed_text = injections[0]
-    assert "SyntaxError" in seed_text
-    assert "E501" in seed_text
-
-
-@pytest.mark.asyncio
-async def test_start_diagnosis_session_coerces_none_values():
-    """None values (e.g. a publish that returned without setting the
-    field) must pass through as empty strings, not crash join().
-    """
-    effects = MockEffects()
-    step_input = _build_step_input(
-        effects,
-        flow_directive=None,
-        error_output=None,
-    )
-
-    output = await action_start_diagnosis_session(step_input)
-    assert output.result.get("session_started") is True
-
-
-@pytest.mark.asyncio
-async def test_start_diagnosis_session_coerces_dict_error_output():
-    """A dict-shaped error_output (unexpected, but defensive) must
-    also not crash — it gets str()'d into a readable form."""
-    effects = MockEffects()
-    step_input = _build_step_input(
-        effects,
-        flow_directive="test",
-        error_output={"error": "something went wrong", "code": 42},
-    )
-
-    output = await action_start_diagnosis_session(step_input)
-    assert output.result.get("session_started") is True
-
-
-@pytest.mark.asyncio
-async def test_start_diagnosis_session_happy_path_strings():
-    """Baseline: the normal case (both fields as strings) still works."""
-    effects = MockEffects()
-    step_input = _build_step_input(
-        effects,
-        flow_directive="Investigate failing test",
-        error_output="Traceback: ImportError on line 3",
-    )
-
-    output = await action_start_diagnosis_session(step_input)
-    assert output.result.get("session_started") is True
-    assert "diagnosis_session_id" in output.context_updates
-    assert "inference_session_id" in output.context_updates
-
-
-@pytest.mark.asyncio
-async def test_start_diagnosis_session_does_not_call_inference():
-    """Explicit regression guard: the 'Acknowledge with ready' call
-    is gone and must stay gone. The seed is queued in
-    session_injections for the next real inference to consume.
-    """
-    effects = MockEffects()
-    step_input = _build_step_input(
-        effects,
-        flow_directive="test",
-        error_output="test",
-    )
-
-    output = await action_start_diagnosis_session(step_input)
-
-    # Session is created, not pumped
     assert effects.call_count("start_inference_session") == 1
     assert effects.call_count("session_inference") == 0
-
-    # Seed is deferred, not sent
-    queued = output.context_updates.get("session_injections", [])
-    assert len(queued) == 1
-    assert "test" in queued[0]
+    (seed,) = output.context_updates["session_injections"]
+    assert [c for c in carried if c not in seed] == []
+    assert output.context_updates["diagnosis_session_id"]
+    assert output.context_updates["inference_session_id"]
 
 
 @pytest.mark.asyncio
@@ -201,6 +134,11 @@ async def test_start_diagnosis_session_preserves_existing_injections():
 # each failed-attempt dict) makes round N+1 start from what rounds 1..N saw.
 
 
+# The traced-symbols heading, shared by the test that finds it and the test
+# that does not, so a reword cannot leave the absence check vacuous.
+_TRACED_HEADING = "Symbols already traced in earlier rounds"
+
+
 @pytest.mark.asyncio
 async def test_seed_renders_the_cross_round_trace_ledger():
     effects = MockEffects()
@@ -227,7 +165,7 @@ async def test_seed_renders_the_cross_round_trace_ledger():
     )
     queued = output.context_updates.get("session_injections", [])
     seed_text = "".join(str(q) for q in queued)
-    assert "Symbols already traced in earlier rounds" in seed_text
+    assert _TRACED_HEADING in seed_text
     assert "combat.py:CombatEngine" in seed_text
     assert "Spend your traces on what earlier rounds have NOT seen" in seed_text
 
@@ -254,4 +192,4 @@ async def test_seed_omits_ledger_section_when_no_prior_traces():
     )
     queued = output.context_updates.get("session_injections", [])
     seed_text = "".join(str(q) for q in queued)
-    assert "Symbols already traced" not in seed_text
+    assert _TRACED_HEADING not in seed_text

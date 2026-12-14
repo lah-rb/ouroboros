@@ -18,8 +18,11 @@ cleanly and exits without errors" then failed NINE times with the answer in its
 own record, and a blind judge scored the artifact TIER 3 — dead on the first
 keystroke.
 
-These tests pin the de-fork: one precedence function, both paths consuming it,
-and a serial edge that routes a blocking finding to repair.
+These tests pin the de-fork: one precedence function for every caller. That
+the serial edge routes a blocking finding to repair is run, not read, in
+tests/test_file_ops_check_failure.py (a failed check reaches the diagnosis);
+that the write flow publishes the shared verdict is
+tests/test_check_policy.py::test_the_three_sites_agree.
 """
 
 from __future__ import annotations
@@ -28,7 +31,6 @@ import pytest
 
 from agent import check_policy
 from agent.persistence.models import CheckFinding
-from tests.conftest import compiled_flows as _compiled
 
 
 def _failed(*names: str) -> list[CheckFinding]:
@@ -37,16 +39,28 @@ def _failed(*names: str) -> list[CheckFinding]:
 
 class TestOnePrecedenceForEveryCaller:
     @pytest.mark.parametrize(
-        "failed,expected",
+        "failed,reviewed,expected",
         [
-            (["syntax: a.py", "import: a.py", "lint: a.py"], "syntax"),
-            (["import: a.py", "lint: a.py"], "import"),
-            (["lint: a.py"], "lint"),
-            ([], None),
+            (["syntax: a.py", "import: a.py", "lint: a.py"], (), "syntax"),
+            (["import: a.py", "lint: a.py"], (), "import"),
+            # Two questions, import first (it stops the program running);
+            # each still costs one pass.
+            (["import: a.py", "lint: a.py"], ("import",), "lint"),
+            (["import: a.py", "lint: a.py"], ("import", "lint"), None),
+            (["lint: a.py"], (), "lint"),
+            ([], (), None),
+        ],
+        ids=[
+            "syntax first",
+            "import before lint",
+            "lint once import is asked",
+            "both asked",
+            "lint",
+            "clean",
         ],
     )
-    def test_tier_precedence(self, failed, expected):
-        assert check_policy.verdict(_failed(*failed)).block == expected
+    def test_tier_precedence(self, failed, reviewed, expected):
+        assert check_policy.verdict(_failed(*failed), reviewed).block == expected
 
     def test_syntax_always_blocks_regardless_of_review_flags(self):
         """Only syntax is unconditional — review flags cannot wave it through."""
@@ -74,54 +88,3 @@ class TestOnePrecedenceForEveryCaller:
             for kind in ("syntax", "import", "lint", "smoke"):
                 assert f'startswith("{kind}:")' not in src, (path, kind)
                 assert 'startswith(f"{prefix}:")' not in src, path
-
-
-class TestSerialRoutesABlockingFindingToRepair:
-    """The edge that did not exist, and whose absence cost the artifact."""
-
-    @staticmethod
-    def _rules(step):
-        steps = _compiled()["file_ops"]["steps"]
-        return [
-            (r["condition"], r["transition"]) for r in steps[step]["resolver"]["rules"]
-        ]
-
-    def test_a_blocking_non_syntax_finding_reaches_the_diagnosis(self):
-        rules = self._rules("run_checks")
-        hit = [t for c, t in rules if "block_reason" in c]
-        assert hit == [
-            "check_diagnose_budget"
-        ], f"lint/import must route to repair: {rules}"
-
-    def test_it_is_ordered_BEFORE_the_has_issues_success_edge(self):
-        """`has_issues` is true for every non-required finding, so a rule after
-        it is dead — which is exactly how lint used to reach success."""
-        conds = [c for c, _ in self._rules("run_checks")]
-        block = next(i for i, c in enumerate(conds) if "block_reason" in c)
-        issues = next(i for i, c in enumerate(conds) if "has_issues" in c)
-        assert block < issues
-
-    def test_syntax_keeps_its_own_earlier_edges(self):
-        """Syntax must not be swallowed by the new rule — its own edge comes
-        first."""
-        conds = [c for c, _ in self._rules("run_checks")]
-        first_syntax = next(i for i, c in enumerate(conds) if "syntax_failed" in c)
-        block = next(i for i, c in enumerate(conds) if "block_reason" in c)
-        assert first_syntax < block
-
-    def test_the_new_rule_excludes_syntax_explicitly(self):
-        cond = next(c for c, _ in self._rules("run_checks") if "block_reason" in c)
-        assert "syntax" in cond, "must not double-handle syntax"
-
-
-class TestTheValidationActionPublishesTheReason:
-    def test_action_computes_block_reason_from_the_shared_function(self):
-        import inspect
-
-        from agent.actions.pipeline_actions import (
-            action_run_validation_checks_from_env,
-        )
-
-        src = inspect.getsource(action_run_validation_checks_from_env)
-        assert "check_policy.goal_verdict" in src
-        assert '"block_reason"' in src

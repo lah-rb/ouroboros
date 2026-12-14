@@ -15,17 +15,11 @@ import json
 import pytest
 
 from agent.actions.translation_actions import (
-    _TRANSLATE_CLAIMS,
-    _TRANSLATE_DEFERRED,
     _load_plan,
-    _parts_path,
     _retranslation_pending,
     action_translate_drain_batch,
     chunk_markdown,
-    select_translation_paper,
 )
-from agent.effects.mock import MockEffects
-from agent.models import FlowMeta, StepInput
 from agent.translation_rebank import (
     PAGE_SEP,
     align_pages,
@@ -35,13 +29,14 @@ from agent.translation_rebank import (
     units_from_bank,
     units_from_translation,
 )
-
-
-def _page(i: int, n: int = 40) -> str:
-    """A page with its own numbers: every page is ANCHORED."""
-    return " ".join(
-        f"sample{j} of series {i} yields {i * 1000 + j} counts" for j in range(n)
-    )
+from tests.conftest import (
+    clear_translation_sets,
+    last_extraction_row,
+    patched_paper,
+    rebank_english,
+    rebank_page,
+    translate_step,
+)
 
 
 def _prose(i: int) -> str:
@@ -49,10 +44,6 @@ def _prose(i: int) -> str:
     return " ".join(
         ["the method of analysis was applied to the samples"] * (20 + 7 * i)
     )
-
-
-def _english(text: str) -> str:
-    return text.replace("sample", "Sample").replace("method", "Method")
 
 
 # ── plan ──────────────────────────────────────────────────────────────────
@@ -73,18 +64,18 @@ def test_a_plan_tiles_its_source_exactly():
 
 
 def test_alignment_survives_a_dropped_page_separator():
-    pages = [_page(i) for i in range(6)]
+    pages = [rebank_page(i) for i in range(6)]
     segs = pages[:2] + [pages[2] + "\n\n" + pages[3]] + pages[4:]
-    runs = align_pages(pages, [_english(s) for s in segs])
+    runs = align_pages(pages, [rebank_english(s) for s in segs])
     assert [r["pages"] for r in runs] == [(0, 1), (1, 2), (2, 4), (4, 5), (5, 6)]
 
 
 def test_a_patch_carries_unchanged_pages_and_leaves_the_changed_one():
-    pages = [_page(i) for i in range(6)]
+    pages = [rebank_page(i) for i in range(6)]
     old = PAGE_SEP.join(pages)
-    en = _english(old)
+    en = rebank_english(old)
     new_pages = list(pages)
-    new_pages[3] = _page(3) + " repaired"
+    new_pages[3] = rebank_page(3) + " repaired"
     new = PAGE_SEP.join(new_pages)
 
     units, stats = units_from_translation(old, en)
@@ -96,7 +87,7 @@ def test_a_patch_carries_unchanged_pages_and_leaves_the_changed_one():
     assert len(missing) == 1 and "repaired" in chunks[missing[0]]
     # Each carried English unit is the translation of exactly its chunk.
     for i, t in res["parts"].items():
-        assert t == _english(chunks[i])
+        assert t == rebank_english(chunks[i])
     assert res["changed_pages"] == [3]
 
 
@@ -104,10 +95,10 @@ def test_unanchored_prose_with_a_dropped_separator_is_carried_as_one_unit():
     """Pages 1-4 have no numbers; one separator inside them was dropped, so
     which two merged is unknowable page by page — but the stretch between the
     two anchored pages maps as a whole."""
-    pages = [_page(0)] + [_prose(i) for i in range(1, 5)] + [_page(5)]
+    pages = [rebank_page(0)] + [_prose(i) for i in range(1, 5)] + [rebank_page(5)]
     old = PAGE_SEP.join(pages)
     segs = [pages[0], pages[1], pages[2] + "\n\n" + pages[3], pages[4], pages[5]]
-    en = PAGE_SEP.join(_english(s) for s in segs)
+    en = PAGE_SEP.join(rebank_english(s) for s in segs)
 
     units, stats = units_from_translation(old, en)
     assert stats["merged_stretches"] == 1
@@ -124,9 +115,9 @@ def test_unanchored_prose_with_a_dropped_separator_is_carried_as_one_unit():
 
 
 def test_a_misaligned_or_untranslated_unit_is_never_carried():
-    pages = [_page(i) for i in range(4)]
+    pages = [rebank_page(i) for i in range(4)]
     old = PAGE_SEP.join(pages)
-    segs = [_english(p) for p in pages]
+    segs = [rebank_english(p) for p in pages]
     segs[2] = "Nur ein deutscher Satz ohne Zahlen, der nichts übersetzt hat. " * 40
     units, stats = units_from_translation(old, PAGE_SEP.join(segs))
     carried = [u for u in units if u[2] is not None]
@@ -135,16 +126,16 @@ def test_a_misaligned_or_untranslated_unit_is_never_carried():
     assert len(carried) >= 2
     assert all("deutscher" not in u[2] for u in carried)
     for s, e, en in carried:
-        assert en == _english(old[s:e])
+        assert en == rebank_english(old[s:e])
 
 
 def test_a_stale_bank_is_carried_wherever_its_pages_did_not_change():
-    pages = [_page(i, 110) for i in range(8)]  # ~6 kB a page: chunks span pages
+    pages = [rebank_page(i, 110) for i in range(8)]  # ~6 kB a page: chunks span pages
     old = PAGE_SEP.join(pages)
     old_chunks = chunk_markdown(old)
-    parts = {i: _english(c) for i, c in enumerate(old_chunks)}
+    parts = {i: rebank_english(c) for i, c in enumerate(old_chunks)}
     new_pages = list(pages)
-    new_pages[4] = _page(4, 60) + " repaired"
+    new_pages[4] = rebank_page(4, 60) + " repaired"
     new = PAGE_SEP.join(new_pages)
 
     res = plan_rebank(old, new, units_from_bank(old, parts))
@@ -152,116 +143,33 @@ def test_a_stale_bank_is_carried_wherever_its_pages_did_not_change():
     assert "\n\n".join(chunks) == new
     assert res["carried"] >= len(old_chunks) - 2
     for i, t in res["parts"].items():
-        assert t == _english(chunks[i])
+        assert t == rebank_english(chunks[i])
     assert all("repaired" not in chunks[i] for i in res["parts"])
 
 
 def test_a_page_count_change_is_refused():
-    old = PAGE_SEP.join(_page(i) for i in range(3))
-    new = PAGE_SEP.join(_page(i) for i in range(4))
+    old = PAGE_SEP.join(rebank_page(i) for i in range(3))
+    new = PAGE_SEP.join(rebank_page(i) for i in range(4))
     assert "error" in plan_rebank(old, new, units_from_bank(old, {}))
 
 
 # ── the drain ─────────────────────────────────────────────────────────────
 
 
-class _Identity(MockEffects):
-    """'Translates' by capitalising, and counts what it was asked."""
-
-    asked: list[str]
-
-    async def run_inference(self, prompt, config=None, **k):  # noqa: D102
-        span = prompt.rsplit("):\n\n", 1)[-1].strip()
-        self.asked.append(span)
-
-        class _R:
-            error = None
-            text = _english(span)
-
-        if "BAD" in span:
-            _R.error, _R.text = "cycle period 3 x 12", ""
-        return _R()
-
-
-def _patched_paper(new_page_3: str):
-    pages = [_page(i, 110) for i in range(6)]
-    old = PAGE_SEP.join(pages)
-    en = _english(old)
-    new_pages = list(pages)
-    new_pages[3] = new_page_3
-    new = PAGE_SEP.join(new_pages)
-    units, _ = units_from_translation(old, en)
-    res = plan_rebank(old, new, units)
-    bank = [json.dumps({"plan": res["plan"], "src_len": len(new)})] + [
-        json.dumps(
-            {
-                "idx": i,
-                "n": len(res["plan"]),
-                "src_len": len(new),
-                "attempt": 1,
-                "text": t,
-            }
-        )
-        for i, t in res["parts"].items()
-    ]
-    rec = {
-        "paper_key": "p1",
-        "extraction_status": "extracted",
-        "md_path": "databank/markdown/p1.md",
-        "md_en_path": "databank/markdown/p1.en.md",
-        "translated": True,
-        "retranslate": True,
-        "translate_epoch": 1,
-        "translate_attempts": 0,
-        "review_status": "accepted",
-        "pack_status": "packed",
-        "language": "es",
-    }
-    fx = _Identity(
-        files={
-            "databank/papers.jsonl": json.dumps(rec) + "\n",
-            "databank/markdown/p1.md": new,
-            "databank/markdown/p1.en.md": en,
-            _parts_path("p1"): "\n".join(bank) + "\n",
-        }
-    )
-    fx.asked = []
-    return fx, new, res
-
-
-def _si(fx) -> StepInput:
-    return StepInput(
-        context={},
-        params={},
-        inputs={},
-        meta=FlowMeta(flow_name="translate_drain", step_id="drain"),
-        effects=fx,
-    )
-
-
-def _side(fx) -> dict:
-    return json.loads(fx._files["databank/extraction.jsonl"].strip().splitlines()[-1])
-
-
-def _clear():
-    _TRANSLATE_CLAIMS.clear()
-    _TRANSLATE_DEFERRED.clear()
-
-
 @pytest.mark.asyncio
 async def test_the_drain_patches_only_the_changed_span_and_leaves_the_pack(monkeypatch):
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    fx, new, res = _patched_paper(_page(3, 110) + " repaired")
+    fx, new, res = patched_paper(rebank_page(3, 110) + " repaired")
     assert await _load_plan(fx, "p1", new) == res["plan"]
 
-    out = await action_translate_drain_batch(_si(fx))
+    out = await action_translate_drain_batch(translate_step(fx))
     assert out.result["status"] == "patched"
     # Only the span carrying the changed page was sent to the model.
     assert len(fx.asked) == len(res["plan"]) - len(res["parts"])
     assert all("repaired" in c or "series 3" in c for c in fx.asked)
-    assert fx._files["databank/markdown/p1.en.md"] == _english(new)
-    side = _side(fx)
+    assert fx._files["databank/markdown/p1.en.md"] == rebank_english(new)
+    side = last_extraction_row(fx)
     assert side["translated"] is True and side["retranslate"] is False
     assert side["translation_quality"]["patched_at"]
     # No repack queued: the papers side was never appended to.
@@ -271,8 +179,8 @@ async def test_the_drain_patches_only_the_changed_span_and_leaves_the_pack(monke
 async def _run_until_settled(fx) -> str:
     status = ""
     for _ in range(8):  # rounds until the chunk exhausts retries and salvage
-        _clear()
-        out = await action_translate_drain_batch(_si(fx))
+        clear_translation_sets()
+        out = await action_translate_drain_batch(translate_step(fx))
         status = out.result.get("status", "")
         if status in ("patch_failed", "patched", "patched_with_gaps"):
             break
@@ -284,13 +192,13 @@ async def test_a_patch_keeps_its_good_chunks_and_flags_the_bad_one(monkeypatch):
     """Operator, 2026-10-05: keep the good chunks, flag the bad for inspection
     -- a patch books with up to _PATCH_MAX_GAPS gaps, each kept in the source
     language behind gap markers and listed in translation_quality.gaps."""
-    _clear()
+    clear_translation_sets()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    fx, new, _ = _patched_paper("BAD " + _page(3, 110))
+    fx, new, _ = patched_paper("BAD " + rebank_page(3, 110))
     assert await _run_until_settled(fx) == "patched_with_gaps"
     en = fx._files["databank/markdown/p1.en.md"]
     assert "translation gap: chunk" in en and "BAD" in en
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert side["retranslate"] is False and not side["retranslate_failed"]
     assert side["translation_quality"]["gap_chunks"] == 1
     assert side["translation_quality"]["gaps"][0]["reason"]
@@ -298,61 +206,209 @@ async def test_a_patch_keeps_its_good_chunks_and_flags_the_bad_one(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_patch_over_its_gap_limit_keeps_the_english_it_would_replace(
+async def test_a_patch_over_its_gap_limit_keeps_its_english_and_waits_for_fill_gaps(
     monkeypatch,
 ):
-    import agent.actions.translation_actions as ta
+    """Three of six chunks stay gaps, over the patch limit of two: the patch
+    retires and the English it would replace stays. The drain books WHY as a
+    typed value (retranslate_info.retired_on), and fill-gaps selects on it:
+    it used to select on the words of the drain's message ("would be gaps"),
+    so a reworded message would have left it finding nothing (2026-12-13)."""
+    import tools.translation_rebank as TR
+    from agent.databank import read_databank
 
-    monkeypatch.setattr(ta, "_PATCH_MAX_GAPS", 0)
-    _clear()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
-    fx, new, _ = _patched_paper("BAD " + _page(3, 110))
+    bad = {i: "BAD " + rebank_page(i, 110) for i in (1, 5)}
+    fx, new, _ = patched_paper(
+        "BAD " + rebank_page(3, 110), more=bad, info={"mode": "ocr_loop_repair"}
+    )
     before = fx._files["databank/markdown/p1.en.md"]
-    status = ""
-    for _ in range(8):  # rounds until the chunk exhausts retries and salvage
-        _clear()
-        out = await action_translate_drain_batch(_si(fx))
-        status = out.result.get("status", "")
-        if status in ("patch_failed", "patched"):
-            break
-    assert status == "patch_failed"
+    assert await _run_until_settled(fx) == "patch_failed"
     assert fx._files["databank/markdown/p1.en.md"] == before
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert side["translated"] is True and side["extraction_status"] == "extracted"
     assert side["retranslate"] is False and side["retranslate_failed"]
+    assert side["retranslate_info"] == {"mode": "ocr_loop_repair", "retired_on": "gaps"}
     assert fx._files["databank/papers.jsonl"].count("\n") == 1
+    assert TR._retired_gap_patches(await read_databank(fx)) == ["p1"]
 
 
 @pytest.mark.asyncio
 async def test_a_patch_without_a_plan_for_its_source_stands_down():
-    _clear()
-    fx, new, _ = _patched_paper(_page(3, 110) + " repaired")
+    import tools.translation_rebank as TR
+    from agent.databank import read_databank
+
+    fx, new, _ = patched_paper(
+        rebank_page(3, 110) + " repaired", info={"mode": "ocr_loop_repair"}
+    )
     fx._files["databank/markdown/p1.md"] = new + " moved again"
-    await action_translate_drain_batch(_si(fx))
+    await action_translate_drain_batch(translate_step(fx))
     assert fx.asked == []
-    side = _side(fx)
+    side = last_extraction_row(fx)
     assert side["retranslate"] is False and "re-bank" in side["retranslate_failed"]
     assert side["translated"] is True
+    assert (
+        TR._retired_gap_patches(await read_databank(fx)) == []
+    ), "a re-bank's, not fill-gaps'"
 
 
-def test_patches_go_ahead_of_papers_with_no_english_at_all():
-    """Operator ruling 2026-10-05: the repair's patches leave the pipeline
-    before new full translations (seven theses had queued ahead of them)."""
-    db = {
-        "patch": {
-            "retranslate": True,
-            "translated": True,
-            "md_path": "x",
-            "review_status": "accepted",
-        },
-        "first": {
-            "extraction_status": "extract_lingual",
-            "md_path": "y",
-            "review_status": "accepted",
-        },
+# ── the re-bank driver (tools/translation_rebank.py) ──────────────────────
+#
+# The tool that rewrote about 200 translations after the OCR repair: per
+# paper it picks a mode, skips a bank touched in the last ten minutes (the
+# drain may be appending to it), and writes the bank BEFORE the record that
+# arms it. It ran in no test (2026-12-13 audit).
+
+
+def _rebank_workspace(tmp_path):
+    """Three accepted papers whose sources an OCR repair changed (page 3), the
+    old sources under the repair's backup: `fin` and `busy` finished their
+    translations (busy's bank was touched just now), `stale` is mid-way with a
+    bank bound to the old source."""
+    import os
+    import time
+
+    from tests.conftest import databank_files
+
+    pages = [rebank_page(i, 110) for i in range(6)]
+    old = PAGE_SEP.join(pages)
+    new = PAGE_SEP.join(pages[:3] + [rebank_page(3, 110) + " repaired"] + pages[4:])
+    db = tmp_path / "databank"
+    for d in ("markdown", "translations", "_injection_repair/backup"):
+        (db / d).mkdir(parents=True)
+    recs = []
+    for key in ("fin", "busy", "stale"):
+        (db / "markdown" / f"{key}.md").write_text(new)
+        (db / "_injection_repair" / "backup" / f"{key}.md").write_text(old)
+        rec = {"paper_key": key, "review_status": "accepted", "md_path": f"databank/markdown/{key}.md",
+               "language": "es", "translate_epoch": 1}  # fmt: skip
+        if key == "stale":
+            rec.update(extraction_status="extract_lingual")
+        else:
+            (db / "markdown" / f"{key}.en.md").write_text(rebank_english(old))
+            rec.update(extraction_status="extracted", translated=True,
+                       md_en_path=f"databank/markdown/{key}.en.md")  # fmt: skip
+        recs.append(rec)
+    chunks = chunk_markdown(old)
+    stale_bank = "".join(
+        json.dumps({"idx": i, "n": len(chunks), "src_len": len(old), "attempt": 1,
+                    "text": rebank_english(c)}) + "\n"
+        for i, c in enumerate(chunks)
+    )  # fmt: skip
+    (db / "translations" / "stale.parts.jsonl").write_text(stale_bank)
+    (db / "translations" / "busy.parts.jsonl").write_text("")
+    hour_ago = time.time() - 3600
+    os.utime(db / "translations" / "stale.parts.jsonl", (hour_ago, hour_ago))
+    for rel, body in databank_files(recs).items():
+        (tmp_path / rel).write_text(body)
+    return tmp_path
+
+
+def _rebank_args(ws, **flags):
+    import argparse
+
+    import tools.translation_rebank as TR
+
+    a = dict(workspace=str(ws), keys=None, finished=False, stale_banks=False,
+             audit_tables=False, audit_labels=False, audit_language=False,
+             backup_dir=TR.BACKUP_DIRS[0], dry_run=False)  # fmt: skip
+    return argparse.Namespace(**{**a, **flags})
+
+
+def _rebank_state(ws) -> dict:
+    """Each paper's bank text and extraction rows, as the files hold them."""
+    tr = ws / "databank" / "translations"
+    side = (ws / "databank" / "extraction.jsonl").read_text().splitlines()
+    return {
+        key: (
+            (
+                (tr / f"{key}.parts.jsonl").read_text()
+                if (tr / f"{key}.parts.jsonl").is_file()
+                else None
+            ),
+            [ln for ln in side if json.loads(ln)["paper_key"] == key],
+        )
+        for key in ("fin", "busy", "stale")
     }
-    _clear()
-    assert _retranslation_pending(db["patch"])
-    assert select_translation_paper(db) == "patch"
-    del db["patch"]
-    assert select_translation_paper(db) == "first"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["finished", "stale_banks"])
+async def test_the_re_bank_driver_writes_each_bank_before_its_record(
+    tmp_path, monkeypatch, mode
+):
+    import tools.translation_rebank as TR
+    from agent.databank import _JSONL_INDEX, read_databank
+    from agent.effects.local import LocalEffects
+
+    _JSONL_INDEX.clear()
+    ws = _rebank_workspace(tmp_path)
+    before = _rebank_state(ws)
+    assert await TR.main_async(_rebank_args(ws, dry_run=True, **{mode: True})) == 0
+    assert _rebank_state(ws) == before, "--dry-run writes nothing"
+
+    real = TR.append_extraction_records
+    bank_at_record: dict[str, list] = {}
+
+    async def booking(fx, recs):
+        for r in recs:  # what the bank already holds when the record lands
+            bank_at_record[r["paper_key"]] = _bank_lines(ws, r["paper_key"])
+        await real(fx, recs)
+
+    monkeypatch.setattr(TR, "append_extraction_records", booking)
+    _JSONL_INDEX.clear()
+    assert await TR.main_async(_rebank_args(ws, **{mode: True})) == 0
+
+    key = "fin" if mode == "finished" else "stale"
+    assert list(bank_at_record) == [key], "the busy bank and the other mode are skipped"
+    after = _rebank_state(ws)
+    assert after["busy"] == before["busy"]
+    assert (
+        after[[k for k in ("fin", "stale") if k != key][0]]
+        == before[[k for k in ("fin", "stale") if k != key][0]]
+    )
+    banked = bank_at_record[key]
+    assert banked == _bank_lines(ws, key) and any(r.get("rebanked") for r in banked)
+    _JSONL_INDEX.clear()
+    rec = (await read_databank(LocalEffects(str(ws))))[key]
+    if mode == "finished":  # the patch is armed at the next epoch
+        assert rec["retranslate"] is True and rec["translate_epoch"] == 2
+        assert {r["attempt"] for r in banked if "idx" in r} == {2}
+        assert _retranslation_pending(rec)
+    else:  # the bank is carried onto the new source at its own epoch
+        assert rec["rebank_info"]["mode"] == "stale_bank"
+        assert {r["attempt"] for r in banked if "idx" in r} == {1}
+        assert {r["src_len"] for r in banked if "idx" in r} == {
+            len((ws / "databank/markdown/stale.md").read_text())
+        }
+
+
+def _bank_lines(ws, key: str) -> list[dict]:
+    path = ws / "databank" / "translations" / f"{key}.parts.jsonl"
+    text = path.read_text() if path.is_file() else ""
+    return [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+
+
+@pytest.mark.asyncio
+async def test_a_patch_of_an_ocr_loop_repair_sends_its_english_pack_back_once(
+    monkeypatch,
+):
+    """An OCR-loop repair re-banked the translation of a damaged source, so
+    the ENGLISH pack cut from it must be repacked once the patch books (the
+    flag is spent, so it never queues twice). The drain's half ran in no test
+    (2026-12-13 audit; tests/test_ocr_loop_lane.py checks the booking helper
+    alone)."""
+    from agent.databank import read_databank
+
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
+    fx, new, _ = patched_paper(rebank_page(3, 110) + " repaired")
+    rec = json.loads(fx._files["databank/papers.jsonl"])
+    rec.update(
+        pack_language="en", ocr_loops={"status": "released", "repack_after_patch": True}
+    )
+    fx._files["databank/papers.jsonl"] = json.dumps(rec) + "\n"
+    assert await _run_until_settled(fx) == "patched"
+    booked = (await read_databank(fx))["p1"]
+    assert booked["pack_status"] == "needs_repack"
+    assert booked["ocr_loops"]["repack_after_patch"] is False
+    assert booked["ocr_loops"]["repack_queued_at"]

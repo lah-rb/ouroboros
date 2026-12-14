@@ -31,7 +31,6 @@ The numbers in these tests are the real ones from that run.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 import pytest
@@ -42,61 +41,10 @@ from agent.effects.inference import (
     _request_identity,
 )
 from agent.effects.protocol import FailureKind
+from tests.conftest import run_watchdog, watchdog_effects
 
 MINE = "ouro-mine"
 THEIRS = "ouro-someone-else"
-
-
-def _effects(payloads, eval_stuck=None):
-    """An InferenceEffect whose health polls return `payloads` in order.
-
-    Timing knobs shrink to ~0 so the loop runs at test speed; the last payload
-    repeats, so a loop that declines to cancel keeps polling and it is the
-    test's timeout — not a lucky exhaustion of the script — that ends it.
-    """
-    fx = InferenceEffect(endpoint="http://unused")
-    fx._watchdog_grace_s = 0
-    fx._watchdog_poll_s = 0
-    fx._watchdog_stall_s = 60
-    fx._watchdog_eval_stuck_s = eval_stuck
-    seq = list(payloads)
-    fx.polls = 0
-
-    async def _poll(query):
-        fx.polls += 1
-        return seq[min(fx.polls - 1, len(seq) - 1)]
-
-    fx._poll_health = _poll  # type: ignore[method-assign]
-    return fx
-
-
-class _FakeTask:
-    """The watchdog touches exactly `.done()` and `.cancel()`, so this observes
-    the DECISION rather than inferring it from a real Task's state."""
-
-    def __init__(self) -> None:
-        self.cancels = 0
-
-    def done(self) -> bool:
-        return False
-
-    def cancel(self) -> None:
-        self.cancels += 1
-
-
-async def _run_watchdog(fx, ceiling=None, request_id="", timeout=1.0):
-    """Drive the REAL decision loop. Returns True iff it cancelled."""
-    task = _FakeTask()
-    wd = asyncio.create_task(fx._health_watchdog(task, ceiling, request_id))
-    try:
-        await asyncio.wait_for(wd, timeout=timeout)
-    except asyncio.TimeoutError:
-        wd.cancel()
-        try:
-            await wd
-        except asyncio.CancelledError:
-            pass
-    return task.cancels > 0
 
 
 def _gen(**kw):
@@ -124,8 +72,8 @@ async def test_another_requests_runaway_does_not_cancel_mine():
     """THE bug. Health describes someone else's generation, 52,120 tokens deep
     — past the old ceiling — while my request has generated nothing. Six
     requests died this way in one run."""
-    fx = _effects([_gen(requestId=THEIRS, tokensGenerated=52_120)])
-    cancelled = await _run_watchdog(
+    fx = watchdog_effects([_gen(requestId=THEIRS, tokensGenerated=52_120)])
+    cancelled = await run_watchdog(
         fx, ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING, request_id=MINE
     )
     assert cancelled is False
@@ -135,8 +83,8 @@ async def test_another_requests_runaway_does_not_cancel_mine():
 async def test_another_requests_stall_does_not_cancel_mine():
     """A stalled neighbour is not evidence about my request either."""
     stalled = _gen(requestId=THEIRS, tokensGenerated=42, secondsSinceLastToken=600)
-    fx = _effects([stalled, stalled, stalled])
-    assert await _run_watchdog(fx, request_id=MINE) is False
+    fx = watchdog_effects([stalled, stalled, stalled])
+    assert await run_watchdog(fx, request_id=MINE) is False
 
 
 @pytest.mark.asyncio
@@ -146,8 +94,8 @@ async def test_queueing_behind_another_request_does_not_start_my_stall_clock():
     unidentified must not count toward MY stall."""
     theirs = _gen(requestId=THEIRS, tokensGenerated=9_000, secondsSinceLastToken=900)
     mine_live = _gen(requestId=MINE, tokensGenerated=5, secondsSinceLastToken=1)
-    fx = _effects([theirs, theirs, theirs, mine_live])
-    assert await _run_watchdog(fx, request_id=MINE) is False
+    fx = watchdog_effects([theirs, theirs, theirs, mine_live])
+    assert await run_watchdog(fx, request_id=MINE) is False
     assert fx.polls >= 4, "watchdog stopped polling while queued"
 
 
@@ -165,8 +113,8 @@ async def test_an_interleaved_foreign_poll_does_not_re_arm_my_stall_tracking():
     # forever). A reset would re-arm on every foreign poll, so the stall would
     # never be reached — whereas a single interleave only DELAYS the cancel by
     # one poll and would let the bug through.
-    fx = _effects([mine_stalled, theirs] * 3)
-    assert await _run_watchdog(fx, request_id=MINE) is True
+    fx = watchdog_effects([mine_stalled, theirs] * 3)
+    assert await run_watchdog(fx, request_id=MINE) is True
 
 
 # ── the one real cancel: a long generation is not a runaway ───────────────
@@ -178,10 +126,10 @@ async def test_my_long_generation_past_the_ceiling_is_not_cancelled(caplog):
     the degeneration verdict and has not called this degenerate — so it is a
     long generation, not a loop. Cancelling it discarded eleven complete
     files."""
-    fx = _effects([_gen(tokensGenerated=57_003, thinkingComplete=False)])
+    fx = watchdog_effects([_gen(tokensGenerated=57_003, thinkingComplete=False)])
     with caplog.at_level(logging.WARNING):
-        cancelled = await _run_watchdog(
-            fx, ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING, request_id=MINE, timeout=0.5
+        cancelled = await run_watchdog(
+            fx, ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING, request_id=MINE
         )
     assert cancelled is False
     assert "NOT " in caplog.text and "cancelling" in caplog.text, (
@@ -193,15 +141,15 @@ async def test_my_long_generation_past_the_ceiling_is_not_cancelled(caplog):
 @pytest.mark.asyncio
 async def test_the_advisory_is_logged_once_not_every_poll():
     """A 25-minute generation polls ~50 times. One line, not fifty."""
-    fx = _effects([_gen(tokensGenerated=57_000 + n) for n in range(6)])
+    fx = watchdog_effects([_gen(tokensGenerated=57_000 + n) for n in range(6)])
     records = []
     handler = logging.Handler()
     handler.emit = records.append  # type: ignore[method-assign]
     logger = logging.getLogger("agent.effects.inference")
     logger.addHandler(handler)
     try:
-        await _run_watchdog(
-            fx, ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING, request_id=MINE, timeout=0.4
+        await run_watchdog(
+            fx, ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING, request_id=MINE
         )
     finally:
         logger.removeHandler(handler)
@@ -217,28 +165,30 @@ async def test_my_stalled_generation_is_still_cancelled():
     """The watchdog's irreducible job: a wedged server cannot report its own
     death, so nothing server-side can replace this."""
     stalled = _gen(tokensGenerated=42, secondsSinceLastToken=120)
-    fx = _effects([stalled, stalled])
-    assert await _run_watchdog(fx, request_id=MINE) is True
+    fx = watchdog_effects([stalled, stalled])
+    assert await run_watchdog(fx, request_id=MINE) is True
 
 
 @pytest.mark.asyncio
 async def test_my_stuck_eval_is_still_cancelled():
-    fx = _effects(
-        [_gen(generationPhase="eval", tokensGenerated=0, elapsedSeconds=400)],
-        eval_stuck=300,
+    """Its limit (100 s) is not the knob's default, so the test sees whether
+    the watchdog reads the limit it was given (2026-12-13)."""
+    fx = watchdog_effects(
+        [_gen(generationPhase="eval", tokensGenerated=0, elapsedSeconds=150)],
+        eval_stuck=100,
     )
-    assert await _run_watchdog(fx, request_id=MINE) is True
+    assert await run_watchdog(fx, request_id=MINE) is True
 
 
 @pytest.mark.asyncio
 async def test_my_slow_but_advancing_generation_survives():
-    fx = _effects(
+    fx = watchdog_effects(
         [
             _gen(tokensGenerated=n, secondsSinceLastToken=1)
             for n in (10, 5_000, 20_000, 45_000)
         ]
     )
-    assert await _run_watchdog(fx, request_id=MINE) is False
+    assert await run_watchdog(fx, request_id=MINE) is False
 
 
 # ── batched mode: the numbers belong to no single request ────────────────
@@ -256,8 +206,8 @@ async def test_batched_blend_is_not_treated_as_mine():
         secondsSinceLastToken=600,
         engineActiveStreams=4,
     )
-    fx = _effects([blended, blended, blended])
-    assert await _run_watchdog(fx, request_id=MINE) is False
+    fx = watchdog_effects([blended, blended, blended])
+    assert await run_watchdog(fx, request_id=MINE) is False
 
 
 @pytest.mark.asyncio
@@ -269,8 +219,8 @@ async def test_batched_with_a_single_stream_is_still_mine():
         secondsSinceLastToken=600,
         engineActiveStreams=1,
     )
-    fx = _effects([stalled, stalled])
-    assert await _run_watchdog(fx, request_id=MINE) is True
+    fx = watchdog_effects([stalled, stalled])
+    assert await run_watchdog(fx, request_id=MINE) is True
 
 
 # ── fallback: no identity available means the old heuristic ──────────────
@@ -280,8 +230,8 @@ async def test_batched_with_a_single_stream_is_still_mine():
 async def test_no_request_id_of_our_own_keeps_the_token_ceiling():
     """Identity works only if BOTH sides have one. With nothing to match on we
     must not silently match everything."""
-    fx = _effects([_gen(requestId=THEIRS, tokensGenerated=60_000)])
-    assert await _run_watchdog(fx, ceiling=49_152, request_id="") is True
+    fx = watchdog_effects([_gen(requestId=THEIRS, tokensGenerated=60_000)])
+    assert await run_watchdog(fx, ceiling=49_152, request_id="") is True
 
 
 # ── identity: what we send, and what we match on ─────────────────────────
@@ -423,3 +373,20 @@ class TestVerdictReachesTheResult:
         )
         assert result.text == "hello"
         assert result.degenerate is False
+
+    @pytest.mark.asyncio
+    async def test_the_servers_truncated_flag_reaches_the_result(self):
+        """LLMVP marks a generation that used its whole token budget
+        (`truncated`): an empty `text` is then "cut off before the content
+        began", not "the model chose to say nothing". No test fed the flag
+        through the request path, so reading it as False passed the whole
+        suite (the 2026-12-13 audit)."""
+        for sent, read in ((True, True), (None, False)):
+            completion = {"text": "", "tokensGenerated": 2048, "finished": True}
+            if sent is not None:
+                completion["truncated"] = sent
+            fx, client = self._effect_returning({"data": {"completion": completion}})
+            result = await fx._request_once_with_watchdog(
+                client, {"query": "q", "variables": {"request": {"prompt": "p"}}}
+            )
+            assert result.truncated is read, completion

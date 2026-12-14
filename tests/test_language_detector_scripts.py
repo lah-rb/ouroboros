@@ -52,3 +52,19 @@ def test_other_uncounted_alphabets_are_caught():
 def test_a_short_greek_abstract_in_an_english_paper_is_english():
     abstract = "Περίληψη: η φασματοσκοπία Raman εφαρμόστηκε στις τοιχογραφίες. " * 2
     assert _output_language_problem(abstract + ENGLISH * 3) == ""
+
+
+def test_a_numeric_list_with_few_function_words_is_english():
+    """A chunk that is mostly numbers (an analysis list, a pipe table outside
+    <table>) has 200+ Latin unit and oxide words and almost no function
+    words; judged by the function-word ratio, a correct translation of it
+    would be rejected and retried forever."""
+    rows = "".join(
+        f"Spot {i}: 51.{i} 12.{i} 0.{i}5 3.2{i} 1.1{i} wt% SiO2 Al2O3 MgO FeO CaO\n"
+        for i in range(40)
+    )
+    assert _output_language_problem(rows) == ""
+    # the same words without the numbers are judged by the ratio
+    assert _output_language_problem(
+        "".join("Spot wt SiO Al O MgO FeO CaO\n" for _ in range(40))
+    )

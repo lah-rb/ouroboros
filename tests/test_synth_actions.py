@@ -206,18 +206,20 @@ async def test_generate_gates_and_banks_then_check_done_counts():
     s = gen.result
     assert s["templates"] == 3 and s["rejected"] == 2 and s["errors"] == 0
     assert s["cloud_units"] == 0 and s["cloud_latched"] is False
-    bank = [json.loads(l) for l in fx._files[BANK_PATH].splitlines()]
+    bank = [json.loads(ln) for ln in fx._files[BANK_PATH].splitlines()]
     assert len(bank) == 3
     assert {r["kind"] for r in bank} == {"raman_bands"}
     assert all(r["direction"] == "forward" and r["form"] == "statement" for r in bank)
     assert all(r["provenance"]["prompt_id"] == "synth/templates_round" for r in bank)
-    rejects = [json.loads(l) for l in fx._files[REJECTS_PATH].splitlines()]
+    rejects = [json.loads(ln) for ln in fx._files[REJECTS_PATH].splitlines()]
     assert len(rejects) == 2
     reasons = " | ".join(p for r in rejects for p in r["problems"])
     assert "digit in template" in reasons and "unknown slot laser_nm" in reasons
-    # muse-only configuration never passes a domain
+    # muse-only configuration never passes a domain; every unit is a glance
+    # (effort 10, SYNTH_DEFAULTS: creative work, not reasoning)
     for c in fx.calls_to("run_inference"):
-        assert "domain" not in json.dumps(c.args.get("config_overrides") or {})
+        sent = c.args.get("config_overrides") or {}
+        assert "domain" not in sent and sent["effort"] == 10
     # check_done: the report cell is now at target; identification is still short
     done = await action_synth_check_done(_si(fx, m, "check_done", synth_summary=s))
     assert done.result["done"] is False and done.result["paused"] is False
@@ -239,7 +241,7 @@ async def test_second_round_rejects_cross_round_duplicates():
                 fx, m, "generate_round", synth_units=plan.context_updates["synth_units"]
             )
         )
-    bank = [json.loads(l) for l in fx._files[BANK_PATH].splitlines()]
+    bank = [json.loads(ln) for ln in fx._files[BANK_PATH].splitlines()]
     assert len(bank) == 3, "the same three framings must not bank twice"
     assert len({r["template_id"] for r in bank}) == 3
 

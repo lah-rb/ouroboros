@@ -270,16 +270,13 @@ def resolve_run_policy(
 
     Under run_until="completed" the cycle budget defaults to None
     (unbounded): the run ends at a terminal mission status, an explicit
-    backstop, or the wall clock. Defensive getattr keeps mission.json
-    files persisted before these fields existed loading unchanged.
+    backstop, or the wall clock.
     """
-    run_until = getattr(mission_config, "run_until", "cycle_budget")
-
     if cli_max_cycles is not None:
         max_cycles = cli_max_cycles
-    elif getattr(mission_config, "max_cycles", None):
+    elif mission_config.max_cycles:
         max_cycles = mission_config.max_cycles
-    elif run_until == "completed":
+    elif mission_config.run_until == "completed":
         max_cycles = None
     else:
         max_cycles = DEFAULT_MAX_CYCLES
@@ -287,7 +284,7 @@ def resolve_run_policy(
     if cli_max_wall_clock is not None:
         max_wall_clock_s = parse_duration(cli_max_wall_clock)
     else:
-        max_wall_clock_s = getattr(mission_config, "max_wall_clock_s", None)
+        max_wall_clock_s = mission_config.max_wall_clock_s
 
     return max_cycles, max_wall_clock_s
 

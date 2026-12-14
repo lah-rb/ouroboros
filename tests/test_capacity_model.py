@@ -313,4 +313,7 @@ def test_resize_frees_cells_for_a_sibling_lane():
 
 def test_resize_on_an_unknown_token_is_a_no_op():
     m = _model(_snap(free_cells=60_000))
+    m.reserve("curate", 50_000, 1)
+    before = m.effective()
     m.resize("not-a-token", 1_000)  # must not raise
+    assert m.effective() == before
