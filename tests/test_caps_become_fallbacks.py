@@ -137,14 +137,14 @@ def test_every_rewritten_symbol_is_named_with_its_signature(monkeypatch):
     # The newest bodies are whole; the oldest is its outline — never cut away.
     assert "step_59 = 59" in out.split("### engine.py:Engine.third")[1]
     first = out.split("### engine.py:Engine.first")[1].split("###")[0]
-    assert "outline only" in first and "step_1 = 1" not in first
+    assert "step_1 = 1" not in first
 
 
 def test_small_batches_render_whole(monkeypatch):
     monkeypatch.setattr(cf, "_last_window", 262144)
     already = {"a.py:f": "def f(x):\n    return x + 1\n"}
     out = _format_already_rewritten({}, {"context": {"already_rewritten": already}})
-    assert "return x + 1" in out and "outline only" not in out
+    assert "return x + 1" in out
 
 
 # ── dropped validation checks are reported ──────────────────────────────

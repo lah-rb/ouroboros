@@ -66,18 +66,20 @@ async def test_bare_ref_fetches_body():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "arg,expect",
+    "arg,named",
     [
-        ("", "no symbol_ref"),
-        ("ui.py UI.prompt", "missing the colon"),
-        ("missing.py:X", "Could not read"),
-        ("ui.py:NotThere", "No symbol"),
+        ("", None),
+        ("ui.py UI.prompt", "ui.py UI.prompt"),
+        ("missing.py:X", "missing.py"),
+        ("ui.py:NotThere", "NotThere"),
     ],
 )
-async def test_corrections_burn_corrections_not_picks(arg, expect):
+async def test_corrections_burn_corrections_not_picks(arg, named):
     out = await action_fetch_symbol_body(_si({"context_request_arg": arg}))
     assert out.result["fetched"] is False
-    assert expect in out.context_updates["drilldown_feedback"]
+    assert out.context_updates["drilldown_feedback"]
+    if named:  # the correction names what it could not use
+        assert named in out.context_updates["drilldown_feedback"]
     assert out.context_updates["drilldown_picks"] == 0
     assert out.context_updates["drilldown_corrections"] == 1
 
@@ -247,4 +249,3 @@ def test_pulling_the_same_symbol_again_is_refused():
     result, _ = _run_drilldown([_pull("ui.py:helper")] * 30)
     assert result.status == "generate_rewrite", result.steps_executed
     assert [b["ref"] for b in result.context["drilldown_bodies"]] == ["ui.py:helper"]
-    assert "already pulled" in result.context["drilldown_feedback"]

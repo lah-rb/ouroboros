@@ -17,7 +17,9 @@ from __future__ import annotations
 import pytest
 
 from agent.effects.protocol import InferenceResult
+from agent.loader import load_prompt_text
 from agent.runtime import _execute_turn_inference, _resolve_turn_transition
+from agent.turn_renderer import _BANNERS
 from tests.conftest import ScriptedInferenceEffects
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
@@ -71,14 +73,14 @@ def test_set_env_prompt_renders_from_real_templates(
     )
 
     # Banner at top
-    assert prompt.startswith("=== JSON DOCUMENT ===")
+    assert prompt.startswith(_BANNERS[turn.response_shape])
 
     # Persona block from real personas/env_detector.yaml
     assert "---ACT AS---" in prompt
-    assert "project environment detection module" in prompt
+    assert load_prompt_text("personas/env_detector").strip() in prompt
 
     # Evidence from real set_env/project_scan.yaml
-    assert "Working directory: /home/dev/todo-app" in prompt
+    assert "/home/dev/todo-app" in prompt
     assert "- main.py" in prompt
     assert "pyproject.toml" in prompt
 
@@ -88,20 +90,8 @@ def test_set_env_prompt_renders_from_real_templates(
 
     # Instruction from real set_env/detect_tooling_rules.yaml
     assert "install_command" in prompt
-    assert "## Rules" in prompt
-    # Legacy negation NOISE should not appear — the new template drops it:
-    assert "❌" not in prompt
-    assert "✅" not in prompt
-    # "Return ONLY" is no longer legacy template noise: the json_document
-    # ENVELOPE now supplies a closing output-directive after the schema example.
-    # Ending on a 40-line JSON blob left the last instruction as "here is a
-    # shape" and never "emit only this", and a model inclined to preamble
-    # opened with "I'll examine the project files…" — which a JSON extractor
-    # reads as nothing. Measured on the exact prompt that failed in production
-    # (laguna-S-2.1, 6 reps/arm): 1/6 JSON as-shipped, 6/6 with the directive,
-    # identical at t=0.2 and t=1.0. The instruction TEMPLATE still carries none
-    # of this; it comes from the envelope.
-    assert "Return ONLY the fenced JSON object above" in prompt
+    # (The json_document envelope's closing "Return ONLY" directive, measured
+    # on laguna 2026-07-27, is watched in tests/test_earned_prompt_rules.py.)
 
     # Envelope renders the x-example from validation_env_config schema
     assert "```json" in prompt
@@ -129,9 +119,9 @@ def test_set_env_problem_section_omitted_when_no_target_file(
 
     assert "## Target file" not in prompt
     # But the rest still renders
-    assert prompt.startswith("=== JSON DOCUMENT ===")
+    assert prompt.startswith(_BANNERS[turn.response_shape])
     assert "---ACT AS---" in prompt
-    assert "Working directory: /home/dev/project" in prompt
+    assert "/home/dev/project" in prompt
 
 
 @pytest.mark.asyncio

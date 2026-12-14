@@ -266,7 +266,7 @@ async def test_finalize_closes_session_without_writing():
     summary = out.context_updates["edit_summary"]
     assert "engine.py: rewrote GameEngine.handle_take" in summary
     assert "parser.py: rewrote parse_command" in summary
-    assert "unresolved: models.py:Ghost.method" in summary
+    assert "models.py:Ghost.method" in summary
 
 
 @pytest.mark.asyncio

@@ -97,7 +97,6 @@ async def test_reopened_goal_with_failing_checks_dispatches_with_gate_output(
     assert goal.status == "incomplete"
     dc = (out.context_updates or {}).get("dispatch_config")
     assert dc is not None and dc["target_file_path"] == "world.yaml"
-    assert "re-certification" in dc["flow_directive"]
     assert dc.get("error_output")  # fresh parse detail, not empty
 
 

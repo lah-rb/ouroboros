@@ -253,17 +253,15 @@ class TestTheSweepActuallyAsks:
 
     def test_serial_mode_asks_via_the_per_file_decision(self, tmp_path):
         """The burst is batch-only, so serial gets the fallback ask — framed as
-        a decision, and marked reviewed just the same."""
+        a decision (an earned rule in tests/test_earned_prompt_rules.py), and
+        marked reviewed just the same."""
         import asyncio
 
         mission = self._mission(tmp_path, ["lint: engine.py"], mode="serial")
         out = asyncio.run(self._sweep(mission))
         cfg = out.context_updates.get("dispatch_config", {})
         assert cfg.get("flow") == "file_ops"
-        directive = cfg.get("flow_directive", "")
-        assert "FAILS LINT" in directive
-        assert "ONE pass" in directive, "the bound must be stated to the model"
-        assert "make NO change" in directive, "declining must be a live option"
+        assert cfg.get("flow_directive")
         assert mission.goals[0].lint_reviewed is True
 
     def test_a_clean_goal_just_completes(self, tmp_path):

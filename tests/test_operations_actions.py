@@ -198,7 +198,6 @@ async def test_judge_with_no_criteria_is_not_done():
     )
     assert out.result["task_done"] is False
     assert next(g for g in m.goals if g.type == "task_exec").status == "incomplete"
-    assert "definition-of-done" in m.task_definition.last_feedback
 
 
 @pytest.mark.asyncio

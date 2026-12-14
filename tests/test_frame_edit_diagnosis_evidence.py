@@ -32,8 +32,8 @@ class TestTheEvidenceBlock:
         assert "move the import inside the function" in out
 
     def test_either_field_alone_still_renders(self):
-        assert "Root cause: only this" in _frame_evidence("only this", "")
-        assert "Required change: only that" in _frame_evidence("", "only that")
+        assert "only this" in _frame_evidence("only this", "")
+        assert "only that" in _frame_evidence("", "only that")
 
     def test_no_diagnosis_renders_nothing(self):
         """A fix that carried no diagnosis must get a prompt byte-identical

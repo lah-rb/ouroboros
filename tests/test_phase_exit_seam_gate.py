@@ -308,5 +308,5 @@ async def test_the_directive_states_the_mismatch_and_leaves_the_side_open(tmp_pa
     assert dc["target_file_path"] == "game.py"
     directive = dc["flow_directive"]
     assert "nnpcs" in directive and "npcs" in directive
-    assert "Decide which side is wrong" in directive
-    assert "do not edit" not in directive and "correct" not in directive
+    # That it leaves the side open is said in words: the row in
+    # tests/test_earned_prompt_rules.py watches them.

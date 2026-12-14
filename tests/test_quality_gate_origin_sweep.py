@@ -164,7 +164,6 @@ async def test_capability_absent_first_dispatch_explores():
     assert dc["flow"] == "interact"
     assert dc["charter_mode"] == "explore"
     assert dc["interaction_mode"] == "exploratory"
-    assert "does not exist yet" in dc["flow_directive"]
 
 
 @pytest.mark.asyncio
@@ -187,20 +186,6 @@ async def test_capability_absent_explore_routes_to_build_not_complete():
 # ── Fix 3: post-fix re-test directive polarity ───────────────────────────
 
 
-def test_retest_polarity_quality_gate_is_defect_resolution():
-    g = _fgoal("quality_gate")
-    d = _functional_retest_directive(g, after="fix").lower()
-    assert "defect" in d and "no longer" in d
-    assert "works correctly" not in d  # the polarity that false-passed crashes
-
-
-def test_retest_polarity_design_is_capability_verification():
-    g = _fgoal("design")
-    d = _functional_retest_directive(g, after="fix").lower()
-    assert "works correctly" in d
-    assert "no longer" not in d
-
-
 @pytest.mark.asyncio
 async def test_quality_gate_goal_retests_with_defect_polarity_after_fix():
     """After a successful file_ops, a quality_gate functional goal re-tests with
@@ -215,7 +200,7 @@ async def test_quality_gate_goal_retests_with_defect_polarity_after_fix():
     assert out.result.get("needs_test") is True
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "interact"
-    assert "no longer" in dc["flow_directive"].lower()
+    # The defect polarity is worded: tests/test_earned_prompt_rules.py.
 
 
 # ── Verify-before-harvest: probe-verified repros ride along ───────────────
@@ -272,7 +257,6 @@ async def test_diagnose_directive_carries_verified_repro():
     g.verification_evidence = "nothing happened"
     out = await action_functional_sweep_next(_si(_mission([g])))
     directive = out.context_updates["dispatch_config"]["flow_directive"]
-    assert "Verified reproduction" in directive
     assert "1. take map" in directive and "2. use map" in directive
     assert "nothing happened" in directive
 
@@ -282,16 +266,8 @@ def test_retest_directive_replays_verified_repro():
     g.repro_commands = ["take map", "use map"]
     d = _functional_retest_directive(g, after="fix")
     assert "1. take map" in d
-    assert "Re-run this sequence" in d
-    # The sequence is a ROUTE, not a literal requirement: demanding the
-    # exact instance contradicted charter_function's closest-to-hand rule
-    # and failed sessions that had already proved the capability.
-    assert "not a literal" in d and "different instance" in d
-
-
-def test_directives_unchanged_without_repro():
-    g = _fgoal("quality_gate")
-    assert "Verified reproduction" not in _functional_retest_directive(g, after="fix")
+    # That the sequence is a ROUTE, not a literal requirement, is worded:
+    # tests/test_earned_prompt_rules.py.
 
 
 @pytest.mark.asyncio
@@ -416,7 +392,7 @@ async def test_reopened_built_goal_verifies_instead_of_re_exploring():
     out = await action_functional_sweep_next(_si(m))
     dc = out.context_updates["dispatch_config"]
     assert dc.get("charter_mode", "") != "explore"
-    assert "does not exist yet" not in dc.get("flow_directive", "")
+    # The false premise's wording: tests/test_earned_prompt_rules.py.
 
     # and a successful re-verification terminates, not diagnoses
     g.reports = [DirectiveReport(flow="interact", status="success", summary="ok")]

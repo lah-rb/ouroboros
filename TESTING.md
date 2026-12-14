@@ -41,15 +41,29 @@ highest-risk effect had none. Value density beats count.
 ## What a test must never be
 
 - **A prose pin.** `assert "sceptical materials-science data curator" in
-  prompt` breaks on every benign reword and catches no behavior change.
-  Assert STRUCTURE instead: keys present, sections ordered, placeholders
-  resolved, contracts parseable. (Counted 2026-12-13: about 5 remain in
-  the renderer file, 23 in the curator prompts, about 30 in the
-  authored-test and design files — see the roadmap.) If prose genuinely
+  prompt` breaks on every benign reword and catches no behavior change:
+  any assertion that fails when the wording of a prompt, a directive or a
+  message to the model changes while behaviour does not. Assert STRUCTURE
+  instead: keys present, sections ordered, placeholders resolved,
+  contracts parseable, a marker the code parses. If prose genuinely
   matters (an output format the model must reproduce), derive
   offsets/anchors from the text
-  (`.index()` style, as in `test_final_channel_stop.py`) rather than
-  duplicating literals.
+  (`.index()` style, as in `llmvp/tests/test_final_channel_stop.py`)
+  rather than duplicating literals; to tell which message was sent,
+  compare with that template's own text or a typed field.
+  The owner's ruling of 2026-12-14: **"Only evidenced prompt pins should
+  be kept and should be softened to warnings."** Evidenced means the rule
+  the wording carries is tied to something that happened (a run id, a
+  date, what the model did wrong without it) in the test's docstring, the
+  prompt's own text or comment, or the commit that added the wording;
+  "the prompt says X" is not evidence. Every kept pin is a row of
+  `tests/test_earned_prompt_rules.py` (source, anchors, evidence in one
+  sentence); a missing anchor issues an `EarnedPromptRuleWarning`
+  (`tests/conftest.py`), shown in the warnings summary, never a failure.
+  A pin that is not evidenced is deleted, not reworded into a cleverer
+  check. A new incident-tied wording rule gets a row there, never an
+  `assert` in its own file. (Applied 2026-12-14: 71 rows kept; about 230
+  pin assertions deleted or cut to their structural half.)
 - **`assert True`** or a constructor-sets-attribute tautology.
 - **Coupled to internal apparatus.** No imports of `dev/` scripts (a test
   died this way when the bake-off apparatus was deleted); no
@@ -190,7 +204,7 @@ mode, 11ec4c11).
 
 | Target | Now | Move |
 |---|---|---|
-| test_turn_renderer.py | 27 fns, about 5 prose asserts (2026-12-13) | Reached. Banners are read from `_BANNERS`, option lines found by their key and description; the prose left is what the model reads as its contract (the JSON-target code-envelope row, the incident-tied "one JSON object" directive) |
+| test_turn_renderer.py | 27 fns, about 5 prose asserts (2026-12-13) | Reached. Banners are read from `_BANNERS`, option lines found by their key and description; no prose pin is left (2026-12-14: the "one JSON object" directive is a row of `tests/test_earned_prompt_rules.py`, the code-envelope wording went) |
 | test_turn_models.py | 5 fns (2026-12-13) | Done: tables by shape, `loc`/`type` asserted |
 | test_oracle_rung.py / test_output_format_oracle.py | 9 / 19 fns (2026-12-13) | (rung, artifact, verdict) tables. `_apply_format_checks` block is the cleanest target in the suite — start there. Its gate/store pairs are cross-action SEQUENCES, not rows |
 | test_data_ops.py / test_schema_registry.py / test_frame_editor.py | 46 / 23 / 31 fns (2026-12-13) | format/loader/declaration tables. Deferred until the four above land — seven parametrization files in one pass is where quality drops. (The schema registry's per-schema checks became one table over `schemas/*.json`, 2026-12-13.) |

@@ -168,10 +168,15 @@ def test_the_rewrite_is_given_the_diagnosis_change():
         "context": {"target_file_content": STUB_WINS},
         "meta": {},
     }
+    title = next(
+        s.title
+        for s in turn.sections
+        if s.ref is not None and s.ref.ref == "input.change_spec"
+    )
     renderer = TurnRenderer(REPO_ROOT / "prompts")
-    assert f"## What must change\n{CHANGE}" in renderer.render(turn, namespaces)
+    assert f"## {title}\n{CHANGE}" in renderer.render(turn, namespaces)
     namespaces["input"]["change_spec"] = ""
-    assert "## What must change" not in renderer.render(turn, namespaces)
+    assert f"## {title}" not in renderer.render(turn, namespaces)
 
 
 def test_the_retention_guard_lets_a_rewrite_remove_the_copy():

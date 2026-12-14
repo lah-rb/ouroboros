@@ -13,10 +13,20 @@ from __future__ import annotations
 import pytest
 
 from agent.effects.protocol import InferenceResult
+from agent.loader import load_prompt_text
 from agent.runtime import _execute_turn_inference, _resolve_turn_transition
+from agent.turn_renderer import _BANNERS
 from tests.conftest import ScriptedInferenceEffects
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
+
+_CONTENT_INSTRUCTION = "create_file/generate_content_instruction"
+_TESTS_INSTRUCTION = "create_file/generate_tests_instruction"
+
+
+def _first_line(template_id: str) -> str:
+    """A template's first line: which instruction a prompt carries."""
+    return load_prompt_text(template_id).splitlines()[0]
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -106,15 +116,14 @@ def test_generate_content_renders_all_sections(
         },
     )
 
-    assert prompt.startswith("=== CODE EDITOR ===")
+    assert prompt.startswith(_BANNERS[turn.response_shape])
     assert "---ACT AS---" in prompt
-    assert "code authoring module" in prompt
     assert "## Task" in prompt
     assert "Build a TodoStore" in prompt
     assert "## Target file\nengine.py" in prompt
     assert "Todo: {id: int, title: str}" in prompt
     assert "Repo pattern" in prompt
-    assert "Generate the complete content" in prompt
+    assert _first_line(_CONTENT_INSTRUCTION) in prompt
     # Code envelope present with fence-with-path-comment
     assert "```python" in prompt
     assert "# === FILE:" in prompt
@@ -139,11 +148,10 @@ def test_generate_tests_uses_tests_instruction(
             "meta": {},
         },
     )
-    # Wording unique to the tests-variant instruction
-    assert "pytest conventions" in prompt
-    assert "Every assertion is concrete" in prompt
-    # Content-variant wording not present
-    assert "production-quality code" not in prompt
+    # The tests-variant instruction, not the content one (read from each
+    # template's own first line).
+    assert _first_line(_TESTS_INSTRUCTION) in prompt
+    assert _first_line(_CONTENT_INSTRUCTION) not in prompt
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -607,8 +615,8 @@ def test_parser_prompt_carries_the_objectives_command_list(
     # Before the per-file task: every create of the mission shares it as a
     # prompt prefix, and the task reads as one part of the whole.
     assert prompt.index("## Project objective") < prompt.index("## Task")
-    # The instruction asks for the objective's commands by their own names.
-    assert "under the name the objective gives it" in prompt
+    # That the instruction asks for the objective's commands by their own
+    # names is an earned rule: tests/test_earned_prompt_rules.py.
 
 
 def test_combat_prompt_carries_the_world_it_fights_in(
@@ -681,7 +689,7 @@ def test_content_canon_reaches_authors_beyond_the_consumer(
         compiled_create_flow, real_turn_renderer, mission, "combat.py"
     )
     decisions = _section(prompt, "Design decisions")
-    assert "Content canon for world.yaml (read by loader.py)" in decisions
+    assert "world.yaml" in decisions and "loader.py" in decisions
     assert brief in decisions
     # The exemplar is the loader's contract, not combat's (relevance filter).
     assert "first_strike" not in _section(prompt, "Data contracts")
@@ -723,17 +731,14 @@ def test_each_part_is_fitted_to_the_window_never_cut(
     )
 
     objective = _section(prompt, "Project objective")
-    assert "too long to show whole here" in objective
     assert "- Healing items can be used during combat" in objective
     assert "genuinely fun to play" not in objective
 
     decisions = _section(prompt, "Design decisions")
     assert "load_game validates version and types" in decisions
-    assert "Not shown" in decisions and "the content canon for lore.yaml" in decisions
+    assert "lore.yaml" in decisions  # named, not shown
     assert "x" * 1200 not in decisions
 
     existing = _section(prompt, "Existing files")
-    assert "──── world.py (imported symbols) ────" in existing
-    assert "(all other definitions in world.py:)" in existing
     assert "build_world" in existing  # named in the signature listing
     assert "name='Wolf'" not in existing

@@ -170,18 +170,6 @@ async def test_suppression_spares_other_findings():
     assert len(qg) == 1 and "export command" in qg[0].description
 
 
-# ── prompt levers present ─────────────────────────────────────────────
-
-
-def test_prompt_levers_in_place():
-    from tests.conftest import REPO_ROOT
-
-    ev = (REPO_ROOT / "prompts" / "interact" / "evaluate_rules.yaml").read_text()
-    assert "it is NOT okay" in ev
-    sm = (REPO_ROOT / "prompts" / "quality_gate" / "summarize.yaml").read_text()
-    assert "VERBATIM" not in sm
-
-
 def test_the_gate_runs_no_shape_check():
     """EVICTION PIN (operator, 2026-08-08). The exemplar diff judged an
     evolving artifact against a frozen day-one sketch — 15/27 hy3 gate goals

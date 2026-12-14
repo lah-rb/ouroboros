@@ -127,7 +127,7 @@ def test_a_target_that_is_not_a_name_never_reaches_add_symbol(target):
     assert status != "run_add_symbol"
     assert status == "run_rewrite", "the whole-file rewrite is the floor"
     # The named target is the localization's evidence: it ran on it alone.
-    assert f"The diagnosis named the target `{target}`" in fx.prompts[0]
+    assert f"`{target}`" in fx.prompts[0]
 
 
 def test_a_module_level_target_goes_to_the_module_frame_editor_first():

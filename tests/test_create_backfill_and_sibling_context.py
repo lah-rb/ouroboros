@@ -221,8 +221,9 @@ def _failed_report():
     )
 
 
-# The sibling block's two anchors, shared by the test that finds it and the
-# test that does not, so a reword cannot leave the absence check vacuous.
+# The sibling block's two anchors: the absence check below uses them. Their
+# presence is an earned rule (the 2026-07-16 bossgame oscillation), watched,
+# not pinned, in tests/test_earned_prompt_rules.py.
 _ONE_SET = "one constraint set"
 _NO_REGRESS = "do NOT regress"
 
@@ -256,9 +257,7 @@ async def test_fix_dispatch_carries_sibling_goals(tmp_path):
     cfg = out.context_updates["dispatch_config"]
     directive = cfg["flow_directive"]
     assert "rooms[2].exits" in directive  # open sibling present
-    assert _ONE_SET in directive
     assert "Forgotten Keep" in directive  # completed sibling present
-    assert _NO_REGRESS in directive
     assert "entry point" not in directive  # unrelated file excluded
 
 

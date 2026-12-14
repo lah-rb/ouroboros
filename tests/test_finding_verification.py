@@ -175,7 +175,6 @@ async def test_prepare_no_repro_strict_refutes():
     assert out.result["refuted_no_repro"] == 1
     refuted = out.context_updates["refuted_findings"][0]
     assert refuted["verification"] == "refuted"
-    assert "strict policy" in refuted["verification_evidence"]
 
 
 @pytest.mark.asyncio

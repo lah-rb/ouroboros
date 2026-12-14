@@ -117,7 +117,8 @@ def test_a_reply_without_its_argument_is_rejected_and_retried():
     assert result.status == "sent"
     assert result.context["planned_action_arg"] == "north\n"
     assert len(fx.prompts) == 2
-    assert "chose 'send_input' without its 'text' argument" in fx.prompts[1]
+    # the retry's note names the choice and the argument it left out
+    assert "'send_input'" in fx.prompts[1] and "'text'" in fx.prompts[1]
 
 
 def test_it_never_takes_the_previous_turns_argument():

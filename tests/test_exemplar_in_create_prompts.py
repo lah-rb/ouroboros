@@ -60,9 +60,7 @@ def test_render_data_contracts_includes_exemplar():
         },
         namespaces={},
     )
-    assert "Exemplar" in block
     assert '"front": "2+2"' in block  # pretty-printed nested detail
-    assert "code requires ONLY what it declares" in block
 
 
 def test_render_data_contracts_no_exemplar_degrades_quietly():
@@ -77,7 +75,7 @@ def test_render_data_contracts_no_exemplar_degrades_quietly():
         },
         namespaces={},
     )
-    assert "Required structure: x: list" in block
+    assert "x: list" in block
     assert "Exemplar" not in block
 
 
@@ -130,28 +128,6 @@ def test_contract_reaches_modules_the_consumer_imports_from():
     # A module outside the consumer's import set stays unburdened.
     ctx_cli = project_file_context(mission, {"target_file": "cli.py"})
     assert not ctx_cli.get("data_shapes")
-
-
-def test_design_prompt_warns_against_enumerating_open_map_keys():
-    """Fix 3a guardrail: the data-shape convention must tell the model to show
-    ONE representative entry for an arbitrary-key map and NOT enumerate real
-    keys — an enumerated map reads as a fixed object, and unlisted keys then
-    look like violations (the `exits` west false-positive)."""
-    import pathlib
-    import re
-
-    text = (
-        pathlib.Path(__file__).parent.parent
-        / "prompts"
-        / "design_and_plan"
-        / "design_architecture.yaml"
-    ).read_text()
-    norm = re.sub(r"\s+", " ", text)  # the block scalar wraps mid-phrase
-    assert "do NOT enumerate the actual keys" in norm
-    # A GENERIC open-map example (sanitation doctrine: never the benchmark
-    # domain — no rooms/exits example that would lead the question).
-    assert "currencies: {USD: US Dollar}" in norm
-    assert "exits: {north" not in norm
 
 
 # ── The mission brief: objective, notes and canon for every author ─────
@@ -233,14 +209,13 @@ def test_render_objective_brief_over_the_share_falls_back_never_cuts(monkeypatch
     long_objective = "Build a study CLI. " + "It must be pleasant. " * 20
     with_caps = {"objective": long_objective, "capabilities": ["User can add a card"]}
     out = render_objective_brief({"source": with_caps}, {})
-    assert "too long to show whole here" in out
     assert out.endswith("- User can add a card")
     assert "It must be pleasant" not in out
     # No capability list: the objective's line outline, still not a cut.
     out = render_objective_brief(
         {"source": {"objective": long_objective, "capabilities": []}}, {}
     )
-    assert "Its outline:" in out and "1 lines." in out
+    assert "1 lines." in out
 
 
 def test_render_design_canon_notes_and_canon_whole_or_named(monkeypatch):
@@ -258,9 +233,9 @@ def test_render_design_canon_notes_and_canon_whole_or_named(monkeypatch):
         ],
     }
     out = render_design_canon({"source": ctx}, {})
-    assert "Architecture notes" in out and "Saves write atomically." in out
-    assert "Content canon for decks.yaml (read by engine.py)" in out
-    assert "use them verbatim" in out.lower() and "Capital cities." in out
+    assert "Saves write atomically." in out
+    assert "decks.yaml" in out and "engine.py" in out
+    assert "Capital cities." in out
     assert render_design_canon({"source": {"design_notes": ""}}, {}) == ""
 
     monkeypatch.setattr(cf, "_last_window", 200)  # share: ~153 chars
@@ -268,14 +243,15 @@ def test_render_design_canon_notes_and_canon_whole_or_named(monkeypatch):
     out = render_design_canon({"source": ctx}, {})
     assert "Saves write atomically." in out
     assert "y" * 400 not in out
-    assert "Not shown" in out and "the content canon for decks.yaml" in out
+    assert "decks.yaml" in out
 
 
-def test_design_prompt_asks_for_the_objectives_commands_by_name():
+def test_design_prompt_names_none_of_the_benchmarks_words():
     """The designer of tier_20261204-233840 listed the full verb set in its
     reasoning and wrote "validating against the supported verb set" into
     the blueprint. The design prompt asks for the list itself, in generic
-    terms (sanitation doctrine: never the benchmark's domain)."""
+    terms (sanitation doctrine: never the benchmark's domain); its wording
+    is an earned rule in tests/test_earned_prompt_rules.py."""
     import pathlib
     import re
 
@@ -286,7 +262,5 @@ def test_design_prompt_asks_for_the_objectives_commands_by_name():
         / "design_architecture.yaml"
     ).read_text()
     norm = re.sub(r"\s+", " ", text)
-    assert "name every command, option or operation the objective lists" in norm
-    assert "spelled as the objective spells it" in norm
     for word in ("verb", "monster", "inventory"):
         assert word not in norm.lower(), word

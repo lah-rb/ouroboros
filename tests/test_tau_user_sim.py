@@ -115,7 +115,9 @@ def test_persona_session_heals_once_on_inference_error():
     out = asyncio.run(s.turn("hello"))
     assert out.startswith("reply-to::")
     assert s.heals == 1 and fake.started == 2 and fake.ended == 1
-    assert "interrupted by a technical" in fake.turn_calls[1][1]
+    # The healed session is sent the same prompt again, with a note before it.
+    healed = fake.turn_calls[1][1]
+    assert healed != "hello" and healed.endswith("hello")
 
 
 def test_persona_session_close_is_idempotent_and_never_raises():
@@ -156,7 +158,7 @@ def test_session_user_sim_reset_injects_scenario_and_stop_rule(monkeypatch):
         assert us.OPENER in prompts[0]
 
         reply = sim.step("Sure — what's your order number?")
-        assert "The service agent says:" in prompts[1]
+        assert "Sure — what's your order number?" in prompts[1]
         assert reply == "I'd like to exchange my keyboard."
         assert sim.get_total_cost() == 0.0
     finally:

@@ -430,12 +430,10 @@ class TestTheFlowGraphCarriesTheVerdict:
         text = (ROOT / "prompts" / "diagnose" / "conclude.yaml").read_text()
         assert "`retest`" in text
         assert "test_guidance" in text
-        assert "NEVER recommend changing the program to make it easier to test" in text
 
     def test_charter_prompt_honors_guidance(self):
         text = (ROOT / "prompts" / "interact" / "charter_function.yaml").read_text()
         assert "TEST GUIDANCE" in text
-        assert "OVERRIDES the step-count cap" in text
 
 
 def test_sweep_reopened_goals_recheck_without_guidance():

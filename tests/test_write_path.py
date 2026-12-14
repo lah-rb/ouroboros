@@ -105,7 +105,6 @@ async def test_retention_runs_on_whole_file_writes_only(kind):
     out = await write_edit(fx, kind, "m.py", "x = 1\n", "x = 1\n", repair_mode=False)
     if kind == EDIT_WHOLE_FILE:
         assert (out.written, out.guard) == (False, "retention")
-        assert out.error.startswith("Symbol-surface guard")
     else:
         assert out.written, out.error
 
@@ -201,8 +200,7 @@ async def test_a_marker_line_the_file_already_holds_is_its_code(kind):
 async def test_a_new_file_holding_a_marker_is_still_refused():
     fx = MockEffects(files={})
     ok, err = await guarded_write_file(fx, "cli.py", _CLI)
-    assert ok is False
-    assert err.startswith("Elision guard")
+    assert ok is False and err
     assert "cli.py" not in fx._files
 
 
@@ -269,7 +267,6 @@ async def test_a_repair_mission_refuses_a_data_ops_edit_of_ci_yaml():
     fx = MockEffects(mission=_repair_mission(), files={ci: "on: [push]\n"})
     out = await action_apply_data_ops(_data_si(fx, ci, "on: [pull_request]\n"))
     assert out.result["status"] == "full_rewrite_requested"
-    assert "Repair write guard" in out.observations
     assert fx._files[ci] == "on: [push]\n"
     assert fx.call_count("write_file") == 0
 

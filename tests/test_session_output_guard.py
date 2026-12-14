@@ -18,12 +18,11 @@ from agent.formatters import (
 )
 
 
-def test_bound_output_keeps_head_tail_and_teaches_requery():
+def test_bound_output_keeps_head_and_tail():
     big = "HEAD_START\n" + "x" * 100_000 + "\nTAIL_END"
     b = _bound_output(big, _last_turn_max())
     assert len(b) < _last_turn_max() + 300  # bounded near the limit
     assert "HEAD_START" in b and "TAIL_END" in b  # head + tail preserved
-    assert "grep PATTERN" in b  # re-query hint present
 
 
 def test_bound_output_leaves_small_output_untouched():
@@ -73,19 +72,13 @@ def test_last_turn_names_command_without_finality():
         {"turn": 4, "action": "shell_command", "command": "ls -R .", "output": "a.txt"}
     ]
     out = format_last_turn({"source": last}, {})
-    assert "your command `ls -R .`" in out  # acceptance signal retained
-    assert "(end of output)" in out  # light boundary
-    assert (
-        "Observation" not in out and "(End of observation.)" not in out
-    )  # finality removed
-    assert "ran" not in out.split("\n")[0]  # no completion verb in the header
-    # send_input and read_output get their own neutral phrasing
+    assert "`ls -R .`" in out  # the command is named
+    # (The framing's wording, earned by canary v2 and the e39 re-reads, is
+    # watched in tests/test_earned_prompt_rules.py.)
     si = format_last_turn(
         {"source": [{"turn": 5, "action": "send_input", "input": "north"}]}, {}
     )
-    assert "after sending `north`" in si and "Observation" not in si
-    ro = format_last_turn({"source": [{"turn": 6, "action": "read_output"}]}, {})
-    assert "Latest output read from the program" in ro and "Observation" not in ro
+    assert "`north`" in si
 
 
 def test_multiline_command_label_is_bounded_to_first_line():
@@ -118,7 +111,7 @@ def test_bound_output_points_at_saved_file():
     b = _bound_output(
         "A" + "x" * 100_000 + "Z", _last_turn_max(), saved_path="/tmp/.ouro_out/t3.log"
     )
-    assert "/tmp/.ouro_out/t3.log" in b and "grep PATTERN" in b
+    assert "/tmp/.ouro_out/t3.log" in b
 
 
 import pytest  # noqa: E402
@@ -231,7 +224,6 @@ def test_last_turn_populates_through_real_pre_compute_chain():
     ]
     ns = {"context": {"session_history": list(hist)}}
     out = run_pre_compute(pc, ns)
-    assert "your command `cat a`" in out["last_turn"] and "hello" in out["last_turn"]
-    assert "Observation" not in out["last_turn"]  # finality removed (canary v2)
+    assert "`cat a`" in out["last_turn"] and "hello" in out["last_turn"]
     # and the de-dup still collapses the last turn in the transcript
     assert "[Turn 1] $ cat a  →" in out["session_history"]

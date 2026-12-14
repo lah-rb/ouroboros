@@ -62,7 +62,7 @@ async def test_a_failed_gate_with_no_findings_does_not_finalize():
         "done=True routes straight to `completed` — a failed gate would finish "
         "the mission, which is the bug this file exists for"
     )
-    filed = [g for g in m.goals if g.description.startswith("Quality gate failed")]
+    filed = [g for g in m.goals if g.origin == "quality_gate"]
     assert len(filed) == 1
     assert "pyyaml" in filed[0].description, "the goal must name the actual defect"
     assert filed[0].status == "incomplete"
@@ -75,7 +75,7 @@ async def test_the_same_failure_reopens_one_goal_rather_than_multiplying():
     await action_harvest_quality_findings(_si(ctx))
     m.goals[0].status = "complete"
     await action_harvest_quality_findings(_si(ctx))
-    filed = [g for g in m.goals if g.description.startswith("Quality gate failed")]
+    filed = [g for g in m.goals if g.origin == "quality_gate"]
     assert len(filed) == 1, "a repeatedly-failing gate must not breed goals"
     assert filed[0].status == "incomplete", "it must reopen"
 
@@ -86,7 +86,7 @@ async def test_it_still_files_something_when_the_reason_is_unknown():
     m = _mission()
     out = await action_harvest_quality_findings(_si({"mission": m}))
     assert out.result["done"] is False
-    assert [g for g in m.goals if g.description.startswith("Quality gate failed")]
+    assert [g for g in m.goals if g.origin == "quality_gate"]
 
 
 @pytest.mark.asyncio
@@ -257,7 +257,7 @@ async def test_the_signature_ignores_the_drifting_remedy_text():
             }
         )
     )
-    filed = [g for g in m.goals if g.description.startswith("Quality gate failed")]
+    filed = [g for g in m.goals if g.origin == "quality_gate"]
     assert len(filed) == 1, f"same defect, drifting remedy — bred {len(filed)} goals"
     assert filed[0].status == "incomplete"
 
@@ -363,7 +363,8 @@ async def test_a_test_only_import_is_filed_as_a_dev_dependency():
     and the filed fix was `uv add pytest` — a text-adventure game shipped
     hard-requiring pytest at install time. The gate still fails (undeclared
     is undeclared), but the reason must say DEV GROUP so the repair lands in
-    the right place.
+    the right place (that wording is an earned rule in
+    tests/test_earned_prompt_rules.py; here, the dev remedy reaches it).
     """
     out = await action_parse_dep_check_result(
         StepInput(
@@ -391,7 +392,6 @@ async def test_a_test_only_import_is_filed_as_a_dev_dependency():
     assert out.result["deps_ok"] is False
     reason = out.context_updates["gate_failure_reason"]
     assert "pytest" in reason
-    assert "dev group" in reason
     assert "uv add --dev pytest" in reason
 
 

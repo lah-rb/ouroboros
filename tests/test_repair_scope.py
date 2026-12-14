@@ -140,7 +140,7 @@ async def test_guarded_write_blocks_new_test_on_repair_allows_source():
     ok, err = await guarded_write_file(
         fx, "pkg/tests/test_new.py", "def test_x(): pass\n", repair_mode=True
     )
-    assert ok is False and "do not author tests" in err
+    assert ok is False and "pkg/tests/test_new.py" in err
     assert "pkg/tests/test_new.py" not in fx._files
     # editing existing source → allowed
     ok2, err2 = await guarded_write_file(

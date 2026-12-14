@@ -4,7 +4,9 @@ section present exactly when its key is set; the verdict objects it shows the
 model are the ones the code parses; and the values the code compares (the deny
 categories, the non-paper document forms) are offered to the model. (Salvaged
 from the retired bake-off harness tests, 2026-07-16. The phrase checks went in
-the 2026-12-13 audit: a reword broke them and a changed behaviour did not.)
+the 2026-12-13 audit: a reword broke them and a changed behaviour did not. The
+one rule an incident earned, a derived value counts as data, is watched in
+tests/test_earned_prompt_rules.py.)
 """
 
 from __future__ import annotations
@@ -133,13 +135,3 @@ def test_a_curator_prompt_names_no_domain_of_its_own(template):
     powder-diffraction methods review, an IR study of gallstones)."""
     out = _render(template, {}).lower()
     assert "materials-science" not in out and "materials science" not in out
-
-
-@pytest.mark.parametrize("template", ("curator/review_paper", "curator/review_data"))
-def test_both_reviews_count_a_derived_value_as_data(template):
-    """The owner's rule (2026-09-05: 120 of the qwen curator's 139 corpus_fit
-    denials named an in-scope technique in their own summary; it denied peak
-    and composition tables for not printing the raw trace). No gate can see
-    whether a reviewer counted a derived value as data, so the rule lives only
-    in the review prompts, and this checks it is in both."""
-    assert "A DERIVED value is still a value" in _render(template, {})

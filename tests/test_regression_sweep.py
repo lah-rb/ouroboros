@@ -239,7 +239,7 @@ async def test_reconcile_disarms_within_k():
     assert out.result["now_ok"] is True  # disarmed → goal may complete
     assert not any(c["command"] == cmd for c in g.acceptance_checks)  # removed
     assert cmd not in g.acceptance_conflicts  # counter dropped on disarm
-    assert any("DISARMED" in n.content for n in m.notes)
+    assert any("disarm" in (n.tags or []) and cmd in n.content for n in m.notes)
 
 
 @pytest.mark.asyncio
@@ -721,7 +721,6 @@ async def test_three_identical_failures_flag_a_common_cause():
     assert out.result["common_cause"] is True
     ev = out.context_updates["env_failure_evidence"]
     assert "No module named pytest" in ev
-    assert "SHARED cause" in ev
     assert sorted(out.context_updates["env_affected_goal_ids"]) == ["g0", "g1", "g2"]
     # honesty preserved: the goals still reopen
     assert all(g.status == "incomplete" for g in goals)
@@ -811,24 +810,3 @@ async def test_collision_held_rows_do_not_count_toward_common_cause():
 
     assert out.result["common_cause"] is False
     assert all(g.status == "complete" for g in goals)
-
-
-@pytest.mark.asyncio
-async def test_common_cause_brief_presents_both_hypotheses():
-    """The plan's contract: NEUTRAL on env-vs-code. The brief must offer the
-    shared-edit hypothesis and the tests-outdated verdict alongside the
-    environment one — the discriminator is running a check and reading the
-    error, not the framing."""
-    goals = [_goal(f"g{i}", [_check(f"run_check_{i}")]) for i in range(3)]
-    m = _mission(goals)
-    fx = MockEffects(
-        commands={_wrap(f"run_check_{i}"): _failing(f"run_check_{i}") for i in range(3)}
-    )
-
-    out = await action_regression_sweep(_si(m, fx))
-
-    ev = out.context_updates["env_failure_evidence"]
-    assert "environment fix" in ev  # hypothesis 1: broken harness
-    assert "single recent edit" in ev  # hypothesis 2: one shared edit
-    assert "CHECKS are outdated" in ev  # ...with the tests-outdated verdict
-    assert "never dispatch" in ev.lower() or "per-goal fixes" in ev

@@ -218,7 +218,6 @@ class TestTheFirstProducer:
         assert w.kind == "unaccounted_runtime_file"
         assert w.subject == "save.json"
         assert w.status == "pending"
-        assert "pre-session snapshot" in w.evidence
         assert "transient_files" in w.prescribed_fix
 
     @pytest.mark.asyncio

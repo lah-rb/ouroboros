@@ -93,4 +93,3 @@ async def test_replan_handoff_phase_to_planner_to_sweep():
     out = await action_functional_sweep_next(_si(m))
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "interact" and dc["charter_mode"] == "explore"
-    assert "does not exist yet" in dc["flow_directive"]

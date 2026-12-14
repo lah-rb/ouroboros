@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from agent.actions import charters as ch
 from agent.actions import curation_actions as ca
@@ -226,15 +227,18 @@ async def test_prompts_render_the_charter_text():
     turn = await ca._render_prompt(
         "curator/charter_check", ch.charter_turn_context(gamma, 3, 3)
     )
-    assert (
-        "CHARTER 3 of 3: Gamma" in turn
-        and "gamma scope" in turn
-        and "FOUNDATIONS" in turn
-    )
+    assert "Gamma" in turn and "gamma scope" in turn and "{context." not in turn
+    # The foundations section (its text read from the template) shows only
+    # for a foundations charter.
+    sections = yaml.safe_load(
+        (ROOT / "prompts" / "curator" / "charter_check.yaml").read_text()
+    )["sections"]
+    foundations = next(s["content"] for s in sections if s["id"] == "foundations")
+    assert foundations.strip() in turn
     alpha = await ca._render_prompt(
         "curator/charter_check", ch.charter_turn_context(cs.by_id("alpha"), 1, 3)
     )
-    assert "FOUNDATIONS" not in alpha and "{context." not in alpha
+    assert foundations.strip() not in alpha and "{context." not in alpha
 
 
 # ── the session loop ─────────────────────────────────────────────────

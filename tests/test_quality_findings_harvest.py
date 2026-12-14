@@ -115,7 +115,7 @@ async def test_harvest_no_findings_files_the_failure_instead_of_finalizing():
         _si(m, quality_results={"fix_tasks": []})
     )
     assert out.result.get("done") is False
-    assert [g for g in m.goals if g.description.startswith("Quality gate failed")]
+    assert [g for g in m.goals if g.origin == "quality_gate"]
 
 
 # ── Quality sweep ────────────────────────────────────────────────────────

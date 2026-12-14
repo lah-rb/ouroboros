@@ -138,7 +138,7 @@ async def test_parse_architecture_stores_state_shapes_and_notes_them():
     assert m.architecture.state_shapes[0].name == "Room.items"
     assert "never Item objects" in m.architecture.state_shapes[0].structure
     # The architecture summary note carries the contracts forward.
-    assert any("State contracts" in n.content for n in m.notes)
+    assert any("Room.items" in n.content for n in m.notes)
 
 
 # ── projections ───────────────────────────────────────────────────────
@@ -190,10 +190,8 @@ def test_data_contracts_block_includes_state_contracts():
         namespaces={},
     )
     # Fires even with no data-file shapes — state contracts alone justify it.
-    assert "DATA CONTRACTS (MANDATORY)" in block
     assert "Room.items" in block
     assert "never Item objects" in block
-    assert "Canonical form" in block
 
 
 def test_data_contracts_block_empty_without_any_shapes():
@@ -208,7 +206,6 @@ def test_render_file_context_lists_state_contracts():
         {"source": {"target_file": "engine.py", "state_shapes": [_projected_shape()]}},
         namespaces={},
     )
-    assert "State contracts" in text
     assert "Room.items" in text
 
 
@@ -234,6 +231,4 @@ async def test_diagnosis_seed_includes_state_contracts():
     out = await action_start_diagnosis_session(si)
     assert out.result.get("session_started") is True
     seed = out.context_updates.get("session_injections", [""])[0]
-    assert "## State contracts" in seed
     assert "Room.items" in seed
-    assert "deviating" in seed  # the diagnose-against-the-contract framing

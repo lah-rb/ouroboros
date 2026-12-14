@@ -16,9 +16,17 @@ import pytest
 
 from agent.effects.protocol import InferenceResult
 from agent.runtime import _execute_turn_inference, _resolve_turn_transition
+from agent.turn_renderer import _BANNERS
 from tests.conftest import ScriptedInferenceEffects
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
+
+
+def _titles(turn) -> dict[str, str]:
+    """Each ref-sourced section's title, by the ref it renders: the headings
+    are read from the compiled turn, not retyped."""
+    return {s.ref.ref: s.title for s in turn.sections if s.ref is not None}
+
 
 # ──────────────────────────────────────────────────────────────────────
 # plan_queries — json_document shape
@@ -47,7 +55,7 @@ def test_plan_queries_sections_match_record(compiled_research_flow) -> None:
         "envelope",
     ]
     assert turn.sections[3].template == "research/plan_queries_guidance"
-    assert turn.sections[4].literal and "at most" in turn.sections[4].literal
+    assert turn.sections[4].literal
     # problem is ref-sourced from input.research_query
     assert turn.sections[1].ref.ref == "input.research_query"
     # evidence is ref-sourced from input.research_context (optional)
@@ -83,33 +91,20 @@ def test_plan_queries_renders_with_all_inputs(
     )
 
     # Structure
-    assert prompt.startswith("=== JSON DOCUMENT ===")
+    assert prompt.startswith(_BANNERS[turn.response_shape])
     assert "---ACT AS---" in prompt
-    assert "research planner" in prompt
 
-    # Problem and evidence both render with titles
-    assert "## Research question" in prompt
+    # Problem and evidence both render with their titles
+    titles = _titles(turn)
+    assert f"## {titles['input.research_query']}" in prompt
     assert "dialogue tree structures" in prompt
-    assert "## Background context" in prompt
+    assert f"## {titles['input.research_context']}" in prompt
     assert "Python 3.12, YAML content" in prompt
 
-    # Instruction
-    assert "Good query categories" in prompt
-    # Coaching content survived but legacy noise didn't
-    assert "User experience insights" in prompt
-    assert "Common pitfalls" in prompt
+    # The instruction template carries no ❌/✅ example noise (the envelope's
+    # closing directive is watched in tests/test_earned_prompt_rules.py)
     assert "❌" not in prompt
     assert "✅" not in prompt
-    # "Return ONLY" is no longer legacy template noise: the json_document
-    # ENVELOPE now supplies a closing output-directive after the schema example.
-    # Ending on a 40-line JSON blob left the last instruction as "here is a
-    # shape" and never "emit only this", and a model inclined to preamble
-    # opened with "I'll examine the project files…" — which a JSON extractor
-    # reads as nothing. Measured on the exact prompt that failed in production
-    # (laguna-S-2.1, 6 reps/arm): 1/6 JSON as-shipped, 6/6 with the directive,
-    # identical at t=0.2 and t=1.0. The instruction TEMPLATE still carries none
-    # of this; it comes from the envelope.
-    assert "Return ONLY the fenced JSON object above" in prompt
 
     # Envelope with example from research_queries schema
     assert "```json" in prompt
@@ -129,8 +124,9 @@ def test_plan_queries_research_context_omitted_when_absent(
             "meta": {},
         },
     )
-    assert "## Research question" in prompt
-    assert "## Background context" not in prompt
+    titles = _titles(turn)
+    assert f"## {titles['input.research_query']}" in prompt
+    assert f"## {titles['input.research_context']}" not in prompt
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -185,17 +181,15 @@ def test_summarize_renders_prose_without_envelope(
         },
     )
 
-    assert prompt.startswith("=== WRITING ===")
-    assert "research synthesis module" in prompt
-    assert "## Research question" in prompt
+    assert prompt.startswith(_BANNERS[turn.response_shape])
+    titles = _titles(turn)
+    assert f"## {titles['input.research_query']}" in prompt
     assert "structuring trees" in prompt
-    assert "## Search results" in prompt
+    assert f"## {titles['context.raw_search_results']}" in prompt
     assert "YAML works well" in prompt
-    assert "Synthesize the search results" in prompt
 
     # Crucial: no envelope fragment on prose
     assert "```" not in prompt
-    assert "Respond with" not in prompt
     # And no trailing whitespace from an omitted envelope section
     assert not prompt.endswith("\n\n")
 
@@ -214,8 +208,9 @@ def test_summarize_omits_background_when_absent(
             "meta": {},
         },
     )
-    assert "## Background context" not in prompt
-    assert "## Search results" in prompt
+    titles = _titles(turn)
+    assert f"## {titles['input.research_context']}" not in prompt
+    assert f"## {titles['context.raw_search_results']}" in prompt
 
 
 # ──────────────────────────────────────────────────────────────────────

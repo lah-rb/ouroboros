@@ -385,14 +385,14 @@ _CODE_ENVELOPE = [
     # JSON). Detected from the target extension even though response.language
     # is the coarse 'python' default the create flow sets. This row is not an
     # `expect_marker=False` variant of the others — it asserts a different
-    # envelope literal AND the absence of the marker REQUIREMENT text.
+    # envelope literal: the fenced example with no marker line in it.
     pytest.param(
         "python",
         "save_data.json",
         ["```json", "```json\n<complete file content>\n```"],
-        ["first line inside the fence must be"],
+        [],
         "",
-        ["no comments"],
+        [],
         id="json_target_marker_free_envelope",
     ),
     # The fence tag follows the ACTUAL target, not the coarse default — and
@@ -1077,101 +1077,50 @@ def test_menu_compound_envelope_prefers_first_arg_bearing_option(
     assert '"third_arg":' not in prompt
 
 
-def test_menu_envelopes_emit_one_block_directive(
-    renderer: TurnRenderer,
-) -> None:
-    """The cycle-13 cascade in the a4d run started when the model
-    emitted three concatenated JSON objects in a single
-    plan_interaction response — json_repair merged them with
-    last-key-wins, the empty third object's empty text routed the
-    session to close_failure, and the truncated 2-turn transcript
-    drove the eval to "insufficient evidence" → false → diagnose
-    cascade.
-
-    The SOUL.md JSON hedge is upstream context; this envelope
-    reminder is at the response cursor itself, where the model is
-    actively composing output. Both menu_single and menu_compound
-    envelopes must say "one JSON object" to set cardinality
-    expectations right before the model writes.
-    """
-    # menu_single — no arg, simple choice
-    single_turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "menu_single",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
-            "transitions": {"default": "a", "no_answer": "b"},
-            "response": {
-                "options": {
-                    "alpha": {"key": "alpha", "description": "First"},
-                    "beta": {"key": "beta", "description": "Second"},
-                },
-            },
-        }
-    )
-    single_prompt = renderer.render(
-        single_turn, namespaces={"input": {}, "context": {}, "meta": {}}
-    )
-    assert (
-        "Respond with one JSON object:" in single_prompt
-    ), "menu_single envelope must emit cardinality directive at cursor"
-
-    # menu_compound — option with an arg
-    compound_turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
-            "transitions": {"default": "a", "no_answer": "b"},
-            "response": {
-                "options": {
-                    "send_input": {
-                        "key": "send_input",
-                        "description": "Send text",
-                        "arg": {"name": "text", "description": "input text"},
-                    },
-                },
-            },
-        }
-    )
-    compound_prompt = renderer.render(
-        compound_turn, namespaces={"input": {}, "context": {}, "meta": {}}
-    )
-    assert (
-        "Respond with one JSON object:" in compound_prompt
-    ), "menu_compound envelope must emit cardinality directive at cursor"
-
-
 def test_an_optional_menu_argument_is_shown_as_optional(
     renderer: TurnRenderer,
 ) -> None:
     """The model is told which argument it may leave out (a session's close
-    reason), in the same line that names the argument."""
-    turn = TurnDefinition.model_validate(
-        {
-            "response_shape": "menu_compound",
-            "sections": [{"type": "options"}, {"type": "envelope"}],
-            "transitions": {"default": "a", "no_answer": "b"},
-            "response": {
-                "options": {
-                    "send_input": {
-                        "key": "send_input",
-                        "description": "Send input",
-                        "arg": {"name": "text", "description": "Input to send"},
-                    },
-                    "close": {
-                        "key": "close",
-                        "description": "End the session",
-                        "arg": {
-                            "name": "reason",
-                            "description": "Why",
-                            "optional": True,
+    reason), in the same line that names the argument: the flag changes the
+    close line, and only that line."""
+
+    def lines(close_optional: bool) -> tuple[str, str]:
+        turn = TurnDefinition.model_validate(
+            {
+                "response_shape": "menu_compound",
+                "sections": [{"type": "options"}, {"type": "envelope"}],
+                "transitions": {"default": "a", "no_answer": "b"},
+                "response": {
+                    "options": {
+                        "send_input": {
+                            "key": "send_input",
+                            "description": "Send input",
+                            "arg": {"name": "text", "description": "Input to send"},
+                        },
+                        "close": {
+                            "key": "close",
+                            "description": "End the session",
+                            "arg": {
+                                "name": "reason",
+                                "description": "Why",
+                                "optional": close_optional,
+                            },
                         },
                     },
                 },
-            },
-        }
-    )
-    prompt = renderer.render(turn, namespaces={"input": {}, "context": {}, "meta": {}})
-    send = _option_line(prompt, "send_input", "Send input")
-    close = _option_line(prompt, "close", "End the session")
-    assert "text" in send and "optional" not in send
-    assert "reason" in close and "optional" in close
+            }
+        )
+        prompt = renderer.render(
+            turn, namespaces={"input": {}, "context": {}, "meta": {}}
+        )
+        return (
+            _option_line(prompt, "send_input", "Send input"),
+            _option_line(prompt, "close", "End the session"),
+        )
+
+    send, close = lines(close_optional=True)
+    send_required, close_required = lines(close_optional=False)
+    assert "text" in send
+    assert "reason" in close
+    assert close != close_required
+    assert send == send_required

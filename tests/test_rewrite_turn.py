@@ -4,7 +4,6 @@ Exercises the real compiled rewrite flow and real templates. Covers:
 
   - the section plan
   - Dynamic title "Current File: {input.target_file_path}" substitutes
-  - Preservation rules survive into the rendered instruction
   - End-to-end execution routes by turn outcome
 """
 
@@ -17,6 +16,14 @@ from agent.runtime import _execute_turn_inference, _resolve_turn_transition
 from tests.conftest import ScriptedInferenceEffects
 
 pytestmark = pytest.mark.usefixtures("real_schema_registry")
+
+
+def _data_contract_block_head() -> str:
+    """The first line of the data-contract block, read from its renderer."""
+    from agent.renderers import render_data_contracts
+
+    block = render_data_contracts({"source": {"data_shapes": [{"file": "x"}]}}, {})
+    return block.splitlines()[0]
 
 
 def test_sections_match_record(compiled_rewrite_flow) -> None:
@@ -76,37 +83,6 @@ def test_dynamic_title_substitutes_in_rendered_prompt(
     assert "class User: pass" in prompt
     # Validation errors shown
     assert "MyPy: line 42 type mismatch" in prompt
-    # Preservation rules visible in the instruction
-    assert "Preserve all functionality" in prompt
-    assert "Scope discipline" in prompt
-    # Legacy noise stripped
-    assert "❌" not in prompt
-    assert "✅" not in prompt
-
-
-def test_preservation_rules_survive_in_instruction(
-    compiled_rewrite_flow, real_turn_renderer
-) -> None:
-    turn = compiled_rewrite_flow.steps["generate_rewrite"].turn
-    prompt = real_turn_renderer.render(
-        turn,
-        namespaces={
-            "input": {
-                "flow_directive": "x",
-                "target_file_path": "a.py",
-                "validation_errors": "",
-            },
-            "context": {
-                "target_file_content": "x\n",
-                "file_excerpts": "",
-                "architecture_spec": "",
-            },
-            "meta": {},
-        },
-    )
-    assert "comparable in size" in prompt
-    assert "Do not remove functions" in prompt
-    assert "Do not rename symbols" in prompt
 
 
 @pytest.mark.asyncio
@@ -235,8 +211,8 @@ async def test_rewrite_prompt_includes_data_contract_block(
     )
 
     prompt = effects.prompts_seen[0]
-    # MANDATORY banner appears — this is the renderer's signature.
-    assert "DATA CONTRACTS (MANDATORY)" in prompt, (
+    # The block's head line appears — the renderer's signature.
+    assert _data_contract_block_head() in prompt, (
         "rewrite prompts must surface data contracts. Pre-fix, the "
         "pre_compute render_data_contracts output landed in a context "
         "slot no template read, so the MANDATORY block never reached "
@@ -246,8 +222,6 @@ async def test_rewrite_prompt_includes_data_contract_block(
     assert "world.yaml" in prompt
     assert "loader.py" in prompt  # the consumer declaration
     assert "start_room" in prompt  # the declared key from the structure
-    # The drift-prevention guidance rides along.
-    assert "binding" in prompt.lower() or "exact" in prompt.lower()
 
 
 @pytest.mark.asyncio
@@ -299,7 +273,7 @@ async def test_rewrite_prompt_omits_data_contract_block_when_none(
     )
 
     prompt = effects.prompts_seen[0]
-    assert "DATA CONTRACTS (MANDATORY)" not in prompt, (
+    assert _data_contract_block_head() not in prompt, (
         "When there are no data contracts, the banner must not render — "
         "otherwise every file rewrite would carry irrelevant empty "
         "scaffolding."

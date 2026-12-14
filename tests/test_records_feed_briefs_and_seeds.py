@@ -117,13 +117,11 @@ async def test_a_streak_of_failed_play_tests_is_not_called_a_harness_fault():
         ]
     )
 
-    brief, expected = await _brief(goal)
+    brief, _expected = await _brief(goal)
 
-    assert f"- FAILED — {BLOCKED}" in brief
-    assert "THE DIAGNOSES AND THE PLAY-TESTS DISAGREE" in brief
-    assert "PASSED" not in brief
-    assert "HARNESS FAILURE" not in brief
-    assert "blocked step" in expected
+    # The play-tests reach the brief in the evaluator's words. The framing
+    # that follows them is watched in tests/test_earned_prompt_rules.py.
+    assert BLOCKED in brief
 
 
 @pytest.mark.asyncio
@@ -137,15 +135,9 @@ async def test_a_streak_of_vetoed_passes_keeps_the_harness_framing():
         ]
     )
 
-    brief, expected = await _brief(goal)
+    brief, _expected = await _brief(goal)
 
-    assert (
-        "- behaviour PASSED; the replay check vetoed the pass — Quit exits cleanly."
-        in brief
-    )
-    assert "SUSPECTED BROAD ENVIRONMENT / HARNESS FAILURE" in brief
-    assert "DISAGREE" not in brief
-    assert "acceptance check runs and passes" in expected
+    assert "Quit exits cleanly." in brief
 
 
 @pytest.mark.asyncio
@@ -167,8 +159,8 @@ async def test_only_play_tests_since_the_last_code_change_are_the_streak():
     brief, _expected = await _brief(goal)
 
     assert "an old failure" not in brief
-    assert f"- FAILED — {BLOCKED}" in brief
-    assert "- no verdict — The evaluator returned no verdict: busy." in brief
+    assert BLOCKED in brief
+    assert "The evaluator returned no verdict: busy." in brief
 
 
 # ── §14.2: recent issues ────────────────────────────────────────────────
@@ -210,14 +202,10 @@ def _goal_with(reports, status="incomplete") -> GoalRecord:
 
 
 @pytest.mark.parametrize(
-    "after_the_diagnosis, goal_status, became",
+    "after_the_diagnosis, goal_status",
     [
-        (
-            [_play(headline="still stuck", timestamp=T.format(4))],
-            "incomplete",
-            "NOT APPLIED — no edit followed it",
-        ),
-        ([], "incomplete", "NOT APPLIED — no edit followed it"),
+        ([_play(headline="still stuck", timestamp=T.format(4))], "incomplete"),
+        ([], "incomplete"),
         (
             [
                 DirectiveReport(
@@ -228,7 +216,6 @@ def _goal_with(reports, status="incomplete") -> GoalRecord:
                 )
             ],
             "incomplete",
-            "APPLIED — an edit followed it",
         ),
         (
             [
@@ -240,32 +227,22 @@ def _goal_with(reports, status="incomplete") -> GoalRecord:
                 )
             ],
             "incomplete",
-            "attempted — the edit did not land",
         ),
-        ([], "complete", "its goal has since been completed"),
+        ([], "complete"),
     ],
     ids=["retest-instead", "nothing-yet", "landed", "edit-failed", "goal-completed"],
 )
-def test_a_diagnosis_note_says_what_became_of_its_fix(
-    after_the_diagnosis, goal_status, became
+def test_a_diagnosis_note_is_shown_whole_under_its_goal(
+    after_the_diagnosis, goal_status
 ):
+    """What became of the fix (applied, attempted, not applied, goal done) is
+    said in words only: tests/test_earned_prompt_rules.py watches them."""
     goal = _goal_with([_diag(3), *after_the_diagnosis], status=goal_status)
     m = _mission(goal, notes=[_note(2)])
 
-    (entry,) = [e for e in _recent_issues(m) if "PROPOSED" in e]
+    (entry,) = [e for e in _recent_issues(m) if GHOST_FIX in e]
 
-    assert (
-        f"A diagnosis of 'Hollow Bishop final boss exists.' PROPOSED the following ({became})"
-        in entry
-    )
-    assert "It is a proposal, not a description of the program as it is" in entry
-    assert GHOST_FIX in entry  # the note itself, whole
-
-
-def test_a_note_with_no_goal_says_its_fate_was_not_recorded():
-    m = _mission(_goal_with([]), notes=[_note(2, tags=())])
-    (entry,) = _recent_issues(m)
-    assert "PROPOSED the following (what became of it was not recorded)" in entry
+    assert "'Hollow Bishop final boss exists.'" in entry
 
 
 def test_entries_say_what_they_are_and_run_in_the_order_they_happened():
@@ -291,15 +268,18 @@ def test_entries_say_what_they_are_and_run_in_the_order_they_happened():
 
     issues = _recent_issues(_mission(goal, notes=notes))
 
-    assert [i.split(" —")[0].split(" (")[0].split(":")[0] for i in issues] == [
-        "Play-test of 'Hollow Bishop final boss exists.'",
-        "A diagnosis of 'Hollow Bishop final boss exists.' PROPOSED the following",
-        "Fix attempt on 'Hollow Bishop final boss exists.' did not land",
-        "Note",
-        "Play-test of 'Hollow Bishop final boss exists.'",
+    # One entry per record, in the order they happened (each entry's label
+    # is watched in tests/test_earned_prompt_rules.py).
+    records = [
+        "Never reached Hidden Reliquary.",
+        GHOST_FIX,
+        "patch bailed",
+        "authored regression test DROPPED",
+        "Bone Gallery east exit locked.",
     ]
-    assert issues[0].endswith("observed: Never reached Hidden Reliquary.")
-    assert issues[3] == "Note (author_test): authored regression test DROPPED"
+    assert len(issues) == len(records)
+    for issue, record in zip(issues, records):
+        assert record in issue
 
 
 def test_an_observation_newer_than_five_notes_is_not_pushed_out_of_the_window():
@@ -317,7 +297,7 @@ def test_an_observation_newer_than_five_notes_is_not_pushed_out_of_the_window():
     window = project_interaction_context(m, {})["recent_issues"]
 
     assert len(window) == 5
-    assert window[-1].endswith("observed: Bone Gallery east exit locked.")
+    assert window[-1].endswith("Bone Gallery east exit locked.")
 
 
 @pytest.mark.asyncio
@@ -372,13 +352,10 @@ async def test_the_exhibit_is_the_path_the_command_the_source_and_the_run():
 
     exhibit = await authored_test_exhibit(fx, _tested_goal(), RED)
 
-    assert f"Test file: {TEST_PATH}" in exhibit
-    assert (
-        f"The framework runs it with: python -m pytest -q --no-header {TEST_PATH}"
-        in exhibit
-    )
-    assert f"Its source:\n{TEST_SRC.rstrip()}" in exhibit
-    assert f"Its last run printed:\n{RED}" in exhibit
+    assert TEST_PATH in exhibit
+    assert f"python -m pytest -q --no-header {TEST_PATH}" in exhibit
+    assert TEST_SRC.rstrip() in exhibit
+    assert RED in exhibit
 
 
 @pytest.mark.asyncio
@@ -390,23 +367,21 @@ async def test_a_quarantined_test_is_read_from_where_it_was_moved():
 
     exhibit = await authored_test_exhibit(fx, _tested_goal())
 
-    assert f"(moved to {moved})" in exhibit
+    assert moved in exhibit
     assert "assert command.verb == 'look'" in exhibit
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "record, status, run",
+    "record, run",
     [
-        ({}, "Status: not run since it was written. It was RED", RED),
+        ({}, RED),
         (
             {"last_result": "green", "last_run": "1 passed in 0.02s"},
-            "Status: GREEN when the framework last ran it",
             "1 passed in 0.02s",
         ),
         (
             {"last_result": "red", "last_run": "E   assert 3 == 4\n1 failed"},
-            "Status: RED when the framework last ran it",
             "E   assert 3 == 4",
         ),
         (
@@ -414,15 +389,12 @@ async def test_a_quarantined_test_is_read_from_where_it_was_moved():
                 "quarantined": "red at the same assertion before and after the fix",
                 "last_run": RED,
             },
-            "Status: dropped — red at the same assertion before and after the fix",
-            RED,
+            "red at the same assertion before and after the fix",
         ),
     ],
     ids=["never-run-since-armed", "green-at-landing", "red-at-landing", "dropped"],
 )
-async def test_a_diagnosis_seed_carries_the_goals_test_and_its_status(
-    record, status, run
-):
+async def test_a_diagnosis_seed_carries_the_goals_test_and_its_last_run(record, run):
     goal = _tested_goal(**record)
     m = _mission(goal)
     fx = MockEffects(mission=m, files={TEST_PATH: TEST_SRC})
@@ -438,27 +410,8 @@ async def test_a_diagnosis_seed_carries_the_goals_test_and_its_status(
     )
 
     seed = "\n".join(str(x) for x in out.context_updates["session_injections"])
-    block = seed.split("## This goal's regression test")[1]
-    assert status in block
-    assert "The framework runs it itself" in block
-    assert TEST_SRC.rstrip() in block
-    assert run in block
-
-
-@pytest.mark.asyncio
-async def test_a_goal_without_a_test_gets_no_test_section():
-    goal = GoalRecord(id="g1", description="x", type="functional", status="incomplete")
-    out = await action_start_diagnosis_session(
-        _step(
-            MockEffects(mission=_mission(goal)),
-            "diagnose_issue",
-            "start_session",
-            goal_description="x",
-        )
-    )
-    assert "regression test" not in "\n".join(
-        str(x) for x in out.context_updates["session_injections"]
-    )
+    assert TEST_SRC.rstrip() in seed
+    assert run in seed
 
 
 @pytest.mark.asyncio
@@ -485,8 +438,7 @@ async def test_each_prior_attempt_shows_what_its_diagnosis_concluded():
     )
 
     seed = "\n".join(str(x) for x in out.context_updates["session_injections"])
-    assert f"  That round's diagnosis concluded: {decided}" in seed
-    assert "either keeps what they decided or says why it overturns it" in seed
+    assert decided in seed
 
 
 # ── a common-cause escalation that never started is tried again ─────────
@@ -589,5 +541,4 @@ async def test_a_no_findings_marker_is_not_shown_as_an_escalations_conclusion(
         )
     )
     seed = "\n".join(str(x) for x in out.context_updates["session_injections"])
-    assert ("## Earlier escalation" in seed) is shown
     assert (findings in seed) is shown

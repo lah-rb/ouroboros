@@ -479,8 +479,7 @@ def test_the_lint_directive_states_the_rule_the_code_applies(
     after = check_policy.block_reason(goal, goal.reports[-1].check_findings)
     assert goal.lint_reviewed is True
     assert (after is None) == proceeds_after_the_pass
-    if "F841" in codes:
-        assert "F841 gets ONE pass" in directive
-        assert "the goal proceeds and it is recorded as a note" in directive
-    if "F821" in codes:
-        assert "F821 blocks the goal until fixed" in directive
+    # The directive carries the rule in the words the policy derives from
+    # its own table (check_policy.pass_terms), not a statement of its own.
+    before = check_policy.verdict(goal.reports[-1].check_findings)
+    assert check_policy.pass_terms(before, "lint") in directive

@@ -176,8 +176,8 @@ async def test_red_at_the_same_assertion_as_before_the_fix_drops_the_test():
     # The retest still runs — without the veto.
     assert out.result.get("needs_test") is True
     assert _authored_check(g)["required"] is False
-    assert "never reached what the fix changed" in g.authored_test["quarantined"]
-    assert any("DROPPED at fix landing" in n.content for n in m.notes)
+    assert g.authored_test.get("quarantined")
+    assert any("dropped" in n.tags for n in m.notes)
     # ...and no diagnosis was opened about the test.
     assert out.context_updates["dispatch_config"]["flow"] == "interact"
 
@@ -262,17 +262,16 @@ async def test_a_regressed_test_rejects_the_fix_and_restores_the_tree(monkeypatc
     assert dc["flow"] == "diagnose_issue"
     assert dc["error_output"].startswith(f"$ {CMD}")
     assert RED_LINE_71.strip() in dc["error_output"]
-    assert "regressed the authored test" in dc["what_happened"]
-    assert "restored to the tree before the edit (commit c0" in dc["what_happened"]
+    assert "c0" in dc["what_happened"]  # the commit the tree went back to
     assert fx.restored == [("c0", f"authored test {TEST_PATH} regressed")]
-    assert g.failed_attempts[-1].reason.startswith("regressed the authored test")
+    assert TEST_PATH in g.failed_attempts[-1].reason
     # Never quarantined for a regression: the test is right, the fix is wrong.
     assert "quarantined" not in g.authored_test
     assert _authored_check(g)["required"] is True
 
 
 @pytest.mark.asyncio
-async def test_without_a_history_store_the_edit_stays_and_the_diagnosis_is_told():
+async def test_without_a_history_store_the_regression_is_still_diagnosed():
     g = _goal(last_result="green")
     m = _mission(g)
     fx = _effects(m, RED_LINE_71, 1)
@@ -281,7 +280,6 @@ async def test_without_a_history_store_the_edit_stays_and_the_diagnosis_is_told(
 
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "diagnose_issue"
-    assert "The edit is still in place" in dc["what_happened"]
 
 
 def test_the_fix_round_parent_is_the_tree_before_the_trailing_fix_commits():

@@ -1101,3 +1101,47 @@ def dispatch_module_fix(fx, **inputs):
             max_steps=60,
         )
     )
+
+
+# ── earned prompt rules: softened to warnings ────────────────────────
+#
+# The owner's ruling of 2026-12-14: "Only evidenced prompt pins should be
+# kept and should be softened to warnings." The kept ones are rows of
+# tests/test_earned_prompt_rules.py; this helper is their whole check. It
+# never fails: a reword that drops the wording of a rule an incident paid
+# for is shown in the warnings summary, with the evidence, for a person to
+# judge.
+
+
+class EarnedPromptRuleWarning(UserWarning):
+    """A prompt no longer carries the wording of a rule an incident earned."""
+
+
+def warn_if_earned_rule_gone(
+    text: str | None,
+    *,
+    where: str,
+    rule: str,
+    evidence: str,
+    anchors: tuple[str, ...] = (),
+    absent: tuple[str, ...] = (),
+) -> list[str]:
+    """Warn, never fail, when `text` lost an anchor of `rule` (or a retired
+    wording in `absent` came back). `text` None means the source itself is
+    gone. Returns what was found wrong, for the caller's own use."""
+    import warnings
+
+    if text is None:
+        wrong = [f"the source {where} is gone"]
+    else:
+        wrong = [f"missing {a!r}" for a in anchors if a not in text]
+        wrong += [f"back again {a!r}" for a in absent if a in text]
+    if wrong:
+        warnings.warn(
+            EarnedPromptRuleWarning(
+                f"earned prompt rule {rule!r} ({where}): {'; '.join(wrong)}. "
+                f"Evidence: {evidence}"
+            ),
+            stacklevel=2,
+        )
+    return wrong

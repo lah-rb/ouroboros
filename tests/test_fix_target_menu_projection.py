@@ -106,7 +106,7 @@ def test_data_files_folded_in_after_modules() -> None:
     # Modules come first
     assert result[0]["id"] == "engine.py"
     assert result[1]["id"] == "world.yaml"
-    assert "data file consumed by engine.py" in result[1]["description"]
+    assert "engine.py" in result[1]["description"]
 
 
 def test_data_file_sharing_path_with_module_skipped() -> None:
@@ -131,7 +131,7 @@ def test_data_file_sharing_path_with_module_skipped() -> None:
     result = materialize("project_fix_target_menu", _mission(arch), {})
     assert len(result) == 1
     # The module version wins
-    assert "defines" in result[0]["description"]
+    assert "Thing" in result[0]["description"]
 
 
 def test_data_shape_without_file_path_skipped() -> None:

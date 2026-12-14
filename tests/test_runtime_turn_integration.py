@@ -36,6 +36,7 @@ from agent.runtime import (
     execute_flow,
 )
 from agent.schema_registry import SchemaRegistry, set_default_registry
+from agent.turn_renderer import _BANNERS
 
 # ──────────────────────────────────────────────────────────────────────
 # Fixtures
@@ -627,7 +628,7 @@ async def test_turn_inference_prompt_rendered_via_turn_renderer(
     )
 
     prompt = effects.prompts_seen[0]
-    assert prompt.startswith("=== JSON DOCUMENT ===")
+    assert prompt.startswith(_BANNERS["json_document"])
     assert "test subject" in prompt  # from persona template
     assert "Produce a demo result for verify" in prompt  # input substitution
     assert "```json" in prompt  # envelope

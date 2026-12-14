@@ -218,7 +218,7 @@ async def test_the_re_diagnosis_starts_from_the_play_test_not_the_failure():
 
     happened = out.context_updates["dispatch_config"]["what_happened"]
     assert happened.startswith(PLAY_TEST)
-    assert "named no file to fix" in happened
+    assert BUSY in happened  # the unresolved round, as context after it
 
 
 # ── compiled flow graph ─────────────────────────────────────────────────

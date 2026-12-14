@@ -265,7 +265,7 @@ def test_registry_update_counts_and_format_block():
     assert block.index("yield_strength_mpa") < block.index("hardness_hv")
     assert "e.g. xxx" in block, "the exemplar's shape, its value masked (2026-10-02)"
     assert "759" not in block
-    assert "coin clear" in format_key_registry({})  # empty-registry guidance
+    assert format_key_registry({})  # an empty registry still says something
 
 
 # ── canonical key vocabulary ──────────────────────────────────────────

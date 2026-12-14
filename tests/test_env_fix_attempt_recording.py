@@ -110,52 +110,27 @@ async def test_attempt_carries_the_diagnosis_and_pre_headline():
 # did not fix the goal". Only the second is true, and only the second hints the
 # defect may not be in that file at all. TRAP_BRIEF §7 records a run where 116
 # of 116 edits hit the wrong package while the runtime error named the right
-# file 117 times.
+# file 117 times. The sentence's wording is an earned rule, watched in
+# tests/test_earned_prompt_rules.py; here: what it interpolates.
 #
-# (target, count) -> fragments the sentence must hold, fragments it must not.
+# (target, count): the count is interpolated, not hard-coded; a file or symbol
+# is named; the environment marker is never shown as if it were a file
+# ("editing <environment>" is the drift that renders it).
 _WARNINGS = {
-    # The subject is the edit, and the ambiguous form survives nowhere. Two
-    # equally weighted next moves, not a prohibition: "DO NOT" framing makes
-    # models avoid even partial-match targets, or rebel outright.
-    "a file": (
-        "engine.py",
-        2,
-        [
-            "editing engine.py has failed to resolve the goal 2 times",
-            "sharpen the instruction",
-            "defect lies elsewhere",
-        ],
-        ["engine.py has failed 2 times", "DO NOT"],
-    ),
-    # It rules out the write having failed.
-    "a file, three times": ("engine.py", 3, ["not that the edits failed to apply"], []),
-    "a symbol": (
-        "engine.py:resolve_turn",
-        2,
-        ["editing engine.py:resolve_turn has failed"],
-        [],
-    ),
-    # "editing <environment>" would be nonsense, and the mechanical reading to
-    # rule out is different: those commands ran, and exited clean.
-    "the environment": (
-        ENV_ATTEMPT_TARGET,
-        2,
-        [
-            "2 environment fixes have been applied",
-            "not that they failed to run",
-            "is not environmental",
-        ],
-        ["editing"],
-    ),
-    # The count is interpolated, not hard-coded.
-    "a file, seven times": ("a.py", 7, ["7 times"], []),
-    "the environment, four times": ("<environment>", 4, ["4 environment fixes"], []),
+    "a file": ("engine.py", 2),
+    "a symbol": ("engine.py:resolve_turn", 2),
+    "the environment": (ENV_ATTEMPT_TARGET, 2),
+    "a file, seven times": ("a.py", 7),
+    "the environment, four times": ("<environment>", 4),
 }
 
 
 @pytest.mark.parametrize("case", list(_WARNINGS))
 def test_the_repeat_warning_names_the_edit_not_the_file(case):
-    target, count, present, absent = _WARNINGS[case]
+    target, count = _WARNINGS[case]
     w = repeat_target_warning(target, count)
-    assert [p for p in present if p not in w] == []
-    assert [a for a in absent if a in w] == []
+    assert str(count) in w
+    if target == ENV_ATTEMPT_TARGET:
+        assert ENV_ATTEMPT_TARGET not in w
+    else:
+        assert target in w

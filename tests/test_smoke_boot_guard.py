@@ -67,7 +67,8 @@ async def test_smoke_failure_flags_and_blocks_all_passing():
         r["tier"] == "smoke" and not r["passed"]
         for r in out.context_updates["validation_results"]
     )
-    assert "no longer starts" in out.context_updates["validation_output"]
+    # The boot error reaches the model in the validation output.
+    assert "AttributeError" in out.context_updates["validation_output"]
 
 
 @pytest.mark.asyncio

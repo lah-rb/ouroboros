@@ -134,8 +134,10 @@ async def test_start_diagnosis_session_preserves_existing_injections():
 # each failed-attempt dict) makes round N+1 start from what rounds 1..N saw.
 
 
-# The traced-symbols heading, shared by the test that finds it and the test
-# that does not, so a reword cannot leave the absence check vacuous.
+# The traced-symbols heading, for the test that must not find it. The
+# ledger's wording (this heading and its guidance) is an earned rule in
+# tests/test_earned_prompt_rules.py: a reword shows there as a warning, and
+# this constant follows it.
 _TRACED_HEADING = "Symbols already traced in earlier rounds"
 
 
@@ -165,9 +167,7 @@ async def test_seed_renders_the_cross_round_trace_ledger():
     )
     queued = output.context_updates.get("session_injections", [])
     seed_text = "".join(str(q) for q in queued)
-    assert _TRACED_HEADING in seed_text
     assert "combat.py:CombatEngine" in seed_text
-    assert "Spend your traces on what earlier rounds have NOT seen" in seed_text
 
 
 @pytest.mark.asyncio

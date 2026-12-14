@@ -335,9 +335,7 @@ def test_start_session_queues_persona_then_charter():
     from agent.effects.mock import MockEffects
     from agent.models import StepInput
 
-    assert (
-        "---ACT AS---" in OPERATOR_PERSONA and "BUILD / ACCOMPLISH" in OPERATOR_PERSONA
-    )
+    assert "---ACT AS---" in OPERATOR_PERSONA
 
     eff = MockEffects()
     eff._state["mcp_tool_responses"] = {"create_session": {"session_id": "pty_test"}}
@@ -353,7 +351,7 @@ def test_start_session_queues_persona_then_charter():
     # Persona FIRST, then the task charter — the model reads its role then its job.
     assert seed.startswith("---ACT AS---")
     assert seed.index("---ACT AS---") < seed.index("---TEST CHARTER---")
-    assert "BUILD / ACCOMPLISH" in seed  # the canonical persona text rode along
+    assert OPERATOR_PERSONA.strip() in seed  # the canonical persona rode along
     assert "my_warrior.red" in seed  # the task charter rode along
     del _json  # (imported for parity with sibling tests; unused here)
 

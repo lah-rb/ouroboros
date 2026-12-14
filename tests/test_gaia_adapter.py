@@ -98,9 +98,10 @@ def test_data_and_fileless_questions_get_no_tool_note(tmp_path):
         assert "pdf_extract_one" not in mission.objective
 
 
-def test_answer_contract_bans_prefix_and_units():
-    # The contract text itself must carry the graded formatting rules.
-    for needle in ("answer.txt", "no commas", "FINAL ANSWER"):
+def test_answer_contract_names_the_file_and_the_banned_prefix():
+    # The contract names the answer channel and the prefix extract_answer
+    # strips (its formatting rules' wording is not pinned).
+    for needle in ("answer.txt", "FINAL ANSWER"):
         assert needle in _ANSWER_CONTRACT
 
 

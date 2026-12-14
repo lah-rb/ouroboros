@@ -173,20 +173,19 @@ def test_a_well_shaped_group_of_non_requirements_is_rejected():
     listed = _PEP621 + '\npytest = ["^7.4"]\n'
     err = scaffold_parse_error("pyproject.toml", listed, _PEP621)
     assert err is not None, "shape-only checking accepted this and uv did not"
-    assert "PEP 508" in err and '"^7.4"' in err
+    assert '"^7.4"' in err
 
 
 def test_the_message_names_the_whole_rule_not_just_the_shape():
     """Regression on the BRIEF, not just the check: a model that complies
-    literally with this sentence must end up with a working manifest."""
+    literally with this sentence must end up with a working manifest. The
+    brief's wording (the whole rule, the deletion, the closed escape) is an
+    earned rule in tests/test_earned_prompt_rules.py; here, the example that
+    IS the repair."""
     from agent.actions.file_ops_actions import _pyproject_coherence_error
 
     err = _pyproject_coherence_error("pyproject.toml", _PEP621 + '\npytest = "^7.4"\n')
-    assert err and "PEP 508" in err  # not merely "must be a list"
-    assert '"pytest>=7.4"' in err  # an example that IS the repair
-    assert "DELETE the pytest group" in err  # what to do with the mangled one
-    # and the literal-compliance escape is closed off by name
-    assert "do not merely wrap the version in a list" in err
+    assert err and '"pytest>=7.4"' in err  # an example that IS the repair
 
 
 def test_the_suggested_requirement_is_itself_valid_pep508():
@@ -207,7 +206,7 @@ def test_bad_requirements_in_the_main_dependency_list_are_rejected():
         'dependencies = ["PyYAML>=6.0"]', 'dependencies = ["PyYAML ^6.0"]'
     )
     err = scaffold_parse_error("pyproject.toml", bad, None)
-    assert err is not None and "PEP 508" in err
+    assert err is not None
 
 
 def test_real_requirement_syntax_is_accepted():
@@ -281,7 +280,6 @@ def test_the_manifest_route_withholds_the_frame_editors_vocabulary(recommended):
     assert cfg["flow"] == "file_ops"
     assert "module_statement" not in cfg
     assert "diagnosis_kind" not in cfg
-    assert "schema" in cfg["flow_directive"] or "format" in cfg["flow_directive"]
 
 
 def test_a_fileless_environment_finding_still_goes_to_project_ops():

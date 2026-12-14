@@ -49,7 +49,6 @@ def test_quality_overview_projects_verified_functional_goals_only():
 def test_formatter_renders_block_and_empties_cleanly():
     overview = project_quality_overview(_mission(), {})
     block = format_quality_verified_behaviors({"source": overview}, namespaces={})
-    assert "VERIFIED passing play-test" in block
     assert "Player can move between rooms" in block
     assert "Save and load" not in block
 

@@ -207,8 +207,8 @@ def _note_input(**context):
             },
             "exceeds context window",
         ),
-        ({"ux_session_assessment": "  "}, "the assessment turn returned nothing"),
-        ({}, "the assessment turn returned nothing"),
+        ({"ux_session_assessment": "  "}, None),
+        ({}, None),
     ],
     ids=["refused-at-the-window", "blank", "absent"],
 )
@@ -219,9 +219,10 @@ async def test_a_lost_assessment_is_recorded_as_not_judged(context, said):
 
     assert out.result == {"assessment_lost": True}
     recorded = out.context_updates["ux_session_assessment"]
-    assert said in recorded
-    assert "NOT judged" in recorded
-    # ...and the summary's own section now has something to print.
+    if said:  # the server's own refusal is quoted
+        assert said in recorded
+    # ...and the summary's own section now has something to print (its
+    # "NOT judged" wording is an earned rule, tests/test_earned_prompt_rules.py).
     assert recorded.strip()
 
 

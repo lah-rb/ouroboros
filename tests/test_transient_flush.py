@@ -283,7 +283,6 @@ async def test_mismatch_pushes_a_note_the_diagnostician_will_see():
     assert pushes[0].args["category"] == "failure_analysis"
     note = effects._state["notes"][-1]["content"]
     assert "game_state.json" in note, "the note must name the actual candidate"
-    assert "DECLARATION" in note, "and say which side is wrong"
 
 
 @pytest.mark.asyncio

@@ -110,7 +110,6 @@ def test_the_batch_blueprint_renders_the_canon_verbatim():
     }
     text = render_batch_blueprint({"source": arch}, {})
     assert CANON in text
-    assert "canon" in text.lower()  # the verbatim-names instruction frames it
 
 
 def test_no_brief_renders_no_canon_section():

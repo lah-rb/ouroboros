@@ -47,15 +47,12 @@ async def test_the_index_lists_every_source_file_and_schemas_fit_whole():
     assert ctx["repo_file_index"].splitlines() == sorted(
         p for p in files if not p.endswith(".md")
     )
-    schemas = ctx["repo_map_formatted"].split("## Data Schemas\n", 1)[1]
+    formatted = ctx["repo_map_formatted"]
+    whole = dict(build_schema_sections(files))["data/world0.yaml"]
+    schemas = formatted[formatted.index(whole) :]
     # one 785-character section fits a 1,000 budget; the next two are named
     assert schemas.count(" schema:\n") == 1
-    assert schemas.rstrip().endswith(
-        "… schemas for 2 more files not shown (read the file): "
-        "data/world1.yaml, data/world2.yaml"
-    )
-    whole = dict(build_schema_sections(files))["data/world0.yaml"]
-    assert schemas.startswith(whole + "\n\n… schemas for 2 more")
+    assert schemas.rstrip().endswith("data/world1.yaml, data/world2.yaml")
 
 
 @pytest.mark.asyncio
@@ -66,5 +63,4 @@ async def test_a_repo_scale_index_is_cut_at_a_path_with_its_note():
     *paths, note = index.splitlines()
     assert len(index) - len(note) <= 60_000
     assert paths == sorted(files)[: len(paths)], "whole paths, in order"
-    assert note.startswith(f"… ({len(files) - len(paths)} more files not shown")
-    assert "strong prior" in note
+    assert str(len(files) - len(paths)) in note, "the note says how many were cut"

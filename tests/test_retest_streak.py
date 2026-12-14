@@ -96,10 +96,9 @@ async def test_streak_at_threshold_escalates_with_env_suspicion():
 
     assert out.result["should_search"] is True
     brief = out.context_updates["search_brief"]
-    assert "ENVIRONMENT" in brief
+    # The environment-suspicion framing: tests/test_earned_prompt_rules.py.
     assert "python -m pytest -q tests/test_drop.py" in brief  # the check
     assert "No module named pytest" in brief  # the sweep note's stderr
-    assert "environment fix, never a code edit" in brief
     assert goal.escalation_count == 1
     assert goal.retest_streak == 0, "the escalation consumes the signal"
 

@@ -91,13 +91,6 @@ def test_the_consumer_persona_is_a_different_voice():
 
     consumer = _session_persona("personas/consumer")
     assert consumer != OPERATOR_PERSONA
-    low = consumer.lower()
-    # The operator is told there is software UNDER TEST and that it must not
-    # modify it. A consumer knows neither of those things — they were handed a
-    # product. If this leaks back in, the flow is a reviewer in costume.
-    assert "under test" not in low
-    assert "consumer" in low
-    assert "confusion" in low, "confusion-as-data is the load-bearing instruction"
 
 
 def test_an_unknown_persona_falls_back_rather_than_failing_the_run():
@@ -471,7 +464,7 @@ def test_the_brief_writer_is_told_how_the_product_starts():
             "meta": {},
         },
     )
-    assert "How it starts: python main.py --play" in text
+    assert "python main.py --play" in text
 
 
 # ── the consumer brief and the questionnaire ─────────────────────────

@@ -165,7 +165,7 @@ def test_docs_beyond_the_share_are_named_with_their_size():
     out = format_project_docs({"source": manifest}, {})
     assert out.startswith("--- README.md ---")
     assert "Type north to go north." in out
-    assert "not shown here (read them directly): docs/manual.md (2,009 chars)" in out
+    assert "docs/manual.md (2,009 chars)" in out
     assert "m" * 100 not in out  # named, not cut
 
 

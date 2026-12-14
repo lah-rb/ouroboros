@@ -167,7 +167,7 @@ async def test_conclude_surfaces_traced_symbols_in_prompt():
     calls = effects.calls_to("session_inference")
     assert calls, "conclude must run a session inference"
     prompt = calls[0].args["prompt"]
-    assert "You inspected these symbols" in prompt
+    assert "loader.py:WorldLoader.load" in prompt
 
 
 # ── Should-raise contract (expected_error) ────────────────────────────────
@@ -379,7 +379,6 @@ async def test_a_conclusion_with_no_fields_ends_the_round_failed(effects):
     )
     assert out.result["conclusion_empty"] is True
     reason = out.context_updates["bail_reason"]
-    assert reason.startswith("the conclusion carried no target, root cause or change")
     if isinstance(effects, _SessionGone):
         assert "Session 6c958fd8 not found" in reason
 

@@ -44,7 +44,7 @@ async def test_the_seed_states_the_budget_the_gate_enforces():
     params = {"tool_budget": steps["start_session"]["params"]["tool_budget"]}
     out = await action_open_escalation_session(_si(params))
     seed = "\n".join(out.context_updates["session_injections"])
-    assert f"You have up to {params['tool_budget']} tool actions." in seed
+    assert str(params["tool_budget"]) in seed
 
     class _Out:
         result: dict = {}
@@ -61,9 +61,15 @@ async def test_the_seed_states_the_budget_the_gate_enforces():
 
 @pytest.mark.asyncio
 async def test_without_a_declared_budget_the_seed_states_no_number():
+    budget = _compiled("escalate")["start_session"]["params"]["tool_budget"]
+    stated = await action_open_escalation_session(_si({"tool_budget": budget}))
+    stated_lines = "\n".join(stated.context_updates["session_injections"]).splitlines()
+    (line,) = [ln for ln in stated_lines if str(budget) in ln]
     out = await action_open_escalation_session(_si())
-    seed = "\n".join(out.context_updates["session_injections"])
-    assert "tool actions" not in seed
+    seed_lines = "\n".join(out.context_updates["session_injections"]).splitlines()
+    # The same seed, less the line that states the number.
+    assert line not in seed_lines
+    assert set(seed_lines) <= set(stated_lines)
 
 
 def test_the_helpers_count_and_never_judge():

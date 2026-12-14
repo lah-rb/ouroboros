@@ -58,8 +58,6 @@ def test_the_rendered_prompt_carries_the_programs_name_and_save_path(
     )
     assert "Gullmourne Light" in prompt
     assert 'SAVE_PATH = "save.json"' in prompt
-    assert "Describe the program the listing above shows" in prompt
-    assert "the names its constants give" in prompt
 
 
 def test_markdown_files_get_the_four_backtick_fence(real_turn_renderer):
@@ -76,5 +74,4 @@ def test_markdown_files_get_the_four_backtick_fence(real_turn_renderer):
             "meta": {},
         },
     )
-    assert "wrap .md files in" in prompt and "FOUR backticks" in prompt
     assert "````markdown" in prompt

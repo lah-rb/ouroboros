@@ -171,9 +171,8 @@ def test_worker_retries_once_then_holding_reply(monkeypatch):
     import asyncio
 
     rep = asyncio.run(worker.execute("do a thing", [{"role": "user", "text": "hi"}]))
-    assert not rep.ok and "patience" in rep.reply
+    assert not rep.ok and rep.reply  # a holding reply, never silence
     assert worker.mission_runs == 2  # initial + one retry
-    assert "technical fault" in rep.notes
     worker.cleanup()
 
 

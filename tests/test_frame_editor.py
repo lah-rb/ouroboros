@@ -269,7 +269,6 @@ def test_check_guidance_comments_stripped_from_splice():
     assert out.result["is_module_fix"] is True
     assert out.context_updates["module_statement"] == "ITEMS = {}"
     directive = out.context_updates["module_directive"]
-    assert "Diagnosis guidance" in directive
     assert "global ITEMS" in directive
 
 
@@ -379,7 +378,7 @@ def test_check_an_import_below_a_class_is_routed_to_be_moved():
     out = _check(kind="module_fix", module_statement="import re", file_content=PARSER)
     assert out.result["is_module_fix"] is True
     directive = out.context_updates["module_directive"]
-    assert "Move it" in directive and "hold it once" in directive
+    assert "`import re`" in directive
 
 
 def test_check_an_import_bound_twice_is_routed_to_keep_one():
@@ -389,7 +388,7 @@ def test_check_an_import_bound_twice_is_routed_to_keep_one():
         file_content=PARSER_FIXED + "\nimport re\n",
     )
     assert out.result["is_module_fix"] is True
-    assert "Keep one copy" in out.context_updates["module_directive"]
+    assert "`import re`" in out.context_updates["module_directive"]
 
 
 def test_check_an_import_already_in_the_block_is_declined():

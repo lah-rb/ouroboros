@@ -109,7 +109,7 @@ async def test_structural_vs_functional_split():
     assert all(g.capability_absent is True for g in func)
     assert all(g.interaction_mode == "exploratory" for g in func)
     # Placement hint folded into the description.
-    assert any("Placement:" in g.description for g in func)
+    assert any("east exit on guard room" in g.description for g in func)
 
 
 @pytest.mark.asyncio

@@ -166,7 +166,7 @@ def test_the_shipped_seam_is_flagged_on_the_loader():
     assert flagged == {"rooms", "items", "monsters", "npcs"}
     assert not any("`player`" in m for _, m in out), "player IS read back"
     assert {f for f, _ in out} == {"game.py"}
-    assert all("File to fix: game.py" in m for _, m in out)
+    assert all("game.py" in m for _, m in out)
 
 
 def test_a_complete_round_trip_is_silent():
@@ -468,7 +468,6 @@ def test_a_large_contract_block_never_crowds_out_what_is_on_disk():
     out = _binding_vocabulary(m, {"save.py": save_src}, [])
     assert len(out) > 4000, "fixture must exceed the old cap to mean anything"
     assert "truncated" not in out
-    assert "Already written" in out
     for name in ("state_to_dict", "save_game", "load_game", "helper_59"):
         assert name in out, f"{name} dropped from the on-disk index"
 
@@ -515,7 +514,7 @@ async def test_the_seed_carries_the_objective_like_the_batch_prompt():
     (seed,) = peek(out.context_updates)
     assert "## Task\nWrite a CLI with the commands add, list and quit." in seed
     assert seed.index("## Task") < seed.index("---PROJECT BLUEPRINT---")
-    assert "Architecture notes: The parser owns the verbs." in seed
+    assert "The parser owns the verbs." in seed
 
 
 @pytest.mark.asyncio
@@ -583,7 +582,7 @@ async def test_a_lone_block_for_another_file_is_refused_not_relabelled(label):
         _si(fx, current_file="ledger.py", inference_response=_block(label, "Y = 2\n"))
     )
     assert out.result["write_success"] is False
-    assert f"no block for ledger.py (saw {label})" in out.observations
+    assert "ledger.py" in out.observations and label in out.observations
     assert "ledger.py" not in fx._files and label not in fx._files
 
 
@@ -600,7 +599,6 @@ async def test_a_turn_the_guard_refuses_leaves_its_file_missing():
         _si(fx, **ctx, current_file="ledger.py", inference_response=elided)
     )
     assert out.result["write_success"] is False
-    assert "refused — Elision guard" in out.observations
     assert "ledger.py" not in fx._files
     ctx.update(out.context_updates)
     out = await action_session_next_file(_si(fx, **ctx, pending_files=[]))
@@ -673,7 +671,7 @@ async def test_the_checkpoint_flags_a_cross_file_seam_and_offers_repairs():
     )
     assert out.result["file_ok"] is False
     assert out.result["repairs_left"] == _SESSION_REPAIR_ATTEMPTS
-    assert any("serialized round trip" in v for v in out.context_updates["violations"])
+    assert any(_SHIPPED.name in v for v in out.context_updates["violations"])
 
 
 @pytest.mark.asyncio
@@ -1069,7 +1067,7 @@ def test_a_key_read_but_never_written_is_booked_on_the_writer():
     broken = _MODULE_FNS.replace('        "flags": dict(state.flags),\n', "")
     out = _module_rt(broken)
     assert len(out) == 1
-    assert out[0][0] == "save.py" and "never puts it" in out[0][1]
+    assert out[0][0] == "save.py"
 
 
 def test_a_shared_helper_returns_to_its_own_call_site():
@@ -1499,8 +1497,7 @@ async def test_fileset_checks_do_not_run_mid_walk():
     )
     assert out.result["file_ok"] is True, "mid-walk must not fire fileset checks"
     assert not any(
-        "serialized round trip" in v
-        for v in (out.context_updates.get("violations") or [])
+        _SHIPPED.name in v for v in (out.context_updates.get("violations") or [])
     )
 
 
@@ -1517,7 +1514,7 @@ async def test_fileset_checks_run_on_the_last_file():
         )
     )
     assert out.result["file_ok"] is False
-    assert any("serialized round trip" in v for v in out.context_updates["violations"])
+    assert any(_SHIPPED.name in v for v in out.context_updates["violations"])
 
 
 @pytest.mark.asyncio

@@ -97,7 +97,7 @@ async def test_scan_appends_confirmed_siblings_and_generalizes_spec():
     cu = out.context_updates
     assert cu["related_symbols"] == SIBLINGS
     assert "must call the engine method" in cu["change_spec"]
-    assert "Primary target" in cu["change_spec"]  # original spec preserved
+    assert PATTERN_SPEC in cu["change_spec"]  # original spec preserved
     assert out.result["siblings_added"] == 2
 
 

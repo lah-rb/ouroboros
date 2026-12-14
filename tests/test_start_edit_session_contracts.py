@@ -20,6 +20,13 @@ import pytest
 from agent.actions.ast_actions import action_start_edit_session
 from agent.effects.protocol import InferenceResult
 from agent.models import FlowMeta, StepInput
+from agent.renderers import render_data_contracts
+
+
+def _data_contract_block_head() -> str:
+    """The first line of the data-contract block, read from its renderer."""
+    block = render_data_contracts({"source": {"data_shapes": [{"file": "x"}]}}, {})
+    return block.splitlines()[0]
 
 
 class _StubEditEffects:
@@ -110,7 +117,7 @@ async def test_start_edit_session_seed_includes_data_contract_block() -> None:
     )
     seed = injections[0]
 
-    assert "DATA CONTRACTS (MANDATORY)" in seed, (
+    assert _data_contract_block_head() in seed, (
         "The seed must surface data contracts when file_context "
         "carries them. Pre-fix, start_edit_session only included "
         "dependency signatures and imports — contracts were invisible "
@@ -138,7 +145,7 @@ async def test_start_edit_session_seed_omits_contract_block_when_absent() -> Non
     injections = out.context_updates.get("session_injections", [])
     assert injections
     seed = injections[0]
-    assert "DATA CONTRACTS (MANDATORY)" not in seed, (
+    assert _data_contract_block_head() not in seed, (
         "When file_context has no data_shapes, the contract block "
         "must not render — avoids empty scaffolding on every patch."
     )

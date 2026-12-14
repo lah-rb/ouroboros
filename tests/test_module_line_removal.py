@@ -145,9 +145,7 @@ def test_the_localization_rung_routes_a_line_to_remove_to_the_rewrite():
     )
     assert result.status == "run_rewrite", result.steps_executed
     assert fx.turns == ["localize"]
-    assert result.context["module_directive"] == (
-        f"Remove the module-level line `{STAR}`."
-    )
+    assert STAR in result.context["module_directive"]
 
 
 def test_the_rewrite_is_shown_the_line():
@@ -172,10 +170,15 @@ def test_the_rewrite_is_shown_the_line():
         "context": {"target_file_content": FEATURE},
         "meta": {},
     }
+    title = next(
+        s.title
+        for s in turn.sections
+        if s.ref is not None and s.ref.ref == "input.module_directive"
+    )
     renderer = TurnRenderer(REPO_ROOT / "prompts")
-    assert f"## Module-level line\n{directive}" in renderer.render(turn, namespaces)
+    assert f"## {title}\n{directive}" in renderer.render(turn, namespaces)
     namespaces["input"]["module_directive"] = ""
-    assert "## Module-level line" not in renderer.render(turn, namespaces)
+    assert f"## {title}" not in renderer.render(turn, namespaces)
 
 
 # ── The field from the diagnosis to file_ops ─────────────────────────

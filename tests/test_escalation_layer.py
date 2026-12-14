@@ -69,7 +69,7 @@ async def test_open_session_seeds_facts():
     assert out.context_updates["inference_session_id"]
     seed = _queued(out)
     assert "file_ops" in seed and "SyntaxError line 3" in seed
-    assert "Expected outcome" in seed and "x.py" in seed
+    assert "The validation checks pass." in seed and "x.py" in seed
 
 
 # ── tool executors: observations spend turns, corrections don't ───────
@@ -94,7 +94,7 @@ async def test_read_missing_file_is_correction_not_turn():
     assert out.result["action_ok"] is False
     assert out.context_updates["escalation_corrections"] == 1
     assert "escalation_turn" not in out.context_updates  # budget untouched
-    assert "does not exist" in _queued(out)
+    assert "nope.py" in _queued(out)
 
 
 @pytest.mark.asyncio
@@ -179,7 +179,7 @@ async def test_propose_refuses_an_abbreviated_body():
         _si(fx, inference_response=raw, escalation_choice_arg="engine.py")
     )
     q = _queued(out)
-    assert "ABBREVIATED" in q and "rest of file unchanged" in q
+    assert "rest of file unchanged" in q
     assert fx._files == {}
 
 
@@ -192,7 +192,8 @@ async def test_propose_without_fence_is_correction():
             escalation_choice_arg="",
         )
     )
-    assert "fenced code block" in _queued(out)
+    assert out.result["action_ok"] is False
+    assert out.context_updates["escalation_corrections"] == 1
 
 
 @pytest.mark.asyncio
@@ -215,7 +216,6 @@ async def test_conclude_unparseable_defers():
     fx = MockEffects(inference_responses=["I think it's probably fine now?"])
     out = await action_conclude_escalation(_si(fx, escalation_session_id="s1"))
     assert out.result["outcome"] == "deferred"
-    assert "fail-safe" in out.context_updates["escalation_summary"]
 
 
 # ── compiled wiring ───────────────────────────────────────────────────
@@ -278,7 +278,6 @@ async def test_fold_search_empty_summary_still_spends_a_turn():
     )
     assert out.result["action_ok"] is True
     assert out.context_updates["escalation_turn"] == 1
-    assert "no usable findings" in _queued(out)
 
 
 def test_a_finished_nested_diagnosis_reaches_the_goal_as_a_diagnosis():
@@ -412,21 +411,18 @@ def test_every_menu_prompt_shows_only_choices_its_menu_accepts():
 
 def test_no_escalate_prompt_offers_a_write():
     """Escalation is read-only. The persona pair, the work instruction and the
-    conclude prompt all said otherwise until 2026-12-05."""
+    conclude prompt all said otherwise until 2026-12-05: the retired
+    write_file key is named nowhere, and the work instruction offers
+    propose_fix. (Their read-only wording is an earned rule in
+    tests/test_earned_prompt_rules.py.)"""
     for tid in (
         "escalate/work_instruction",
         "escalate/conclude",
         "personas/escalation",
         "personas/escalation_seed",
     ):
-        text = load_prompt_text(tid)
-        assert "write_file" not in text, tid
-        assert "write a file" not in text.lower(), tid
-        assert "applied change" not in text.lower(), tid
-    work = load_prompt_text("escalate/work_instruction")
-    assert "read-only" in work and "propose_fix" in work
-    # the fix goes back to the flow that owns the file: conclude deferred
-    assert "deferred" in work
+        assert "write_file" not in load_prompt_text(tid), tid
+    assert "propose_fix" in load_prompt_text("escalate/work_instruction")
 
 
 # ── 2. a rejected menu choice: taken back, re-asked with a note ───────
@@ -513,8 +509,8 @@ async def test_a_rejected_choice_is_rewound_and_re_asked_with_feedback(
     first, retry = fx.prompts
     assert "write_file" not in first, "the instruction must not offer it"
     assert retry != first, "a rejected choice must never be re-sent identically"
-    assert "chose 'write_file'" in retry and "nothing was done" in retry
-    assert f"Valid options: {_VALID}." in retry
+    assert "'write_file'" in retry
+    assert _VALID in retry
     # the note sits just above the envelope's ready-for-input terminator
     assert retry.startswith(first.rstrip()[:-1].rstrip())
     assert retry.rstrip().endswith(">")
@@ -537,11 +533,10 @@ async def test_exhausted_rejections_never_repeat_a_prompt_and_tell_the_next_turn
     ]
     # ... and no prompt is sent twice (the run sent one prompt four times)
     assert len(set(fx.prompts)) == len(fx.prompts) == 4
-    assert "Your last 3 replies to this menu were rejected" in fx.prompts[-1]
     # the last rejected reply stays in the session, so the next turn
     # (conclude) is told it was rejected and nothing was done
     queued = out.context_updates["session_injections"]
-    assert any("chose 'write_file'" in q and "nothing was done" in q for q in queued)
+    assert any("'write_file'" in q for q in queued)
 
 
 @pytest.mark.asyncio
@@ -606,8 +601,7 @@ async def test_an_older_server_still_gets_the_note():
     )
     assert [c[0] for c in fx.calls] == ["turn", "turn"]
     assert fx.prompts[0] != fx.prompts[1]
-    assert 'no JSON object with a "choice" field' in fx.prompts[1]
-    assert "Valid options: go, stop." in fx.prompts[1]
+    assert "go, stop" in fx.prompts[1]
     assert out.result["turn_outcome"] == "option:go"
 
 
@@ -634,8 +628,7 @@ async def test_conclude_resolved_with_nothing_applied_is_deferred():
     assert out.result["guarded"] is True
     summary = out.context_updates["escalation_summary"]
     assert "I fixed them" in summary  # the model's words are kept ...
-    assert "deferred by the flow" in summary  # ... and corrected
-    assert "ui.py, not applied" in summary
+    assert "ui.py" in summary  # ... and the unapplied proposal named
 
 
 @pytest.mark.asyncio
@@ -735,5 +728,4 @@ async def test_propose_tells_the_session_nothing_was_written():
     assert out.result["action_ok"] is True and out.result["proposed"] == ["ui.py"]
     assert out.context_updates["escalation_turn"] == 3
     assert "escalation_corrections" not in out.context_updates
-    q = _queued(out)
-    assert "Nothing was written" in q and "unchanged" in q
+    assert "ui.py" in _queued(out)

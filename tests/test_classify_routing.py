@@ -359,7 +359,6 @@ async def test_conclude_route_answer_profile_downgrades_code_core_to_ops():
     assert out.context_updates["routed_flow_set"] == "ops"
     assert out.context_updates["routed_profile"] == "answer"
     assert out.result["method"] == "llm+answer-override"
-    assert "router override" in out.context_updates["router_findings"]
     assert "parse the board image" in out.context_updates["router_findings"]
 
 
@@ -377,7 +376,6 @@ async def test_conclude_route_answer_profile_ops_untouched():
     out = await action_conclude_route(_si(m, fx, router_session_id="s1"))
     assert out.context_updates["routed_flow_set"] == "ops"
     assert out.result["method"] == "llm"  # no override fired
-    assert "router override" not in out.context_updates["router_findings"]
 
 
 @pytest.mark.asyncio
