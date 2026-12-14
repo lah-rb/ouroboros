@@ -624,7 +624,7 @@ class LlamaCppBackend:
         ``speculative_n_max`` drafts in one batch, and the rows past the last
         accepted one are cut again; recurrent state accepts that cut only
         inside its ring, and only for rows of the last decode
-        (dev/rs_rollback_probe.py). One more than n_max, so that the whole
+        (dev/rs_rollback_probe.py [removed 2026-12-13, last in 758bf24f]). One more than n_max, so that the whole
         block can go back when the step's decode has to be undone."""
         m = self.config.model
         if not self.config.restricted_profile:

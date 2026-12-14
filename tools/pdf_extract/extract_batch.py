@@ -643,7 +643,7 @@ class _GraphQLVisionRecognizer:
         script into Latin prose and paraphrases the sentence around them
         (ocr_loop_lib.find_injections). Greedy decoding halves it but keeps a
         few deterministic cases ("Quantification starts by식"), and a warm
-        redraw read every one of those clean (3/3, dev/bench_ocr_sampling.py).
+        redraw read every one of those clean (3/3, dev/bench_ocr_sampling.py [removed 2026-12-13, last in 758bf24f]).
         So, per region like the loop guard: an injected answer is asked again,
         warmer, up to _INJECTION_RETRIES times; the first draw with neither an
         injection nor a loop replaces it. When none is clean the original
@@ -1875,7 +1875,7 @@ def main() -> int:
     # them: 47 % of accepted Latin-script papers carry at least one such
     # paragraph. The per-region loop guard (2026-09-19) retries a looping crop
     # warmer, which is what the 0.8 was buying. Pre-registered A/B on 687
-    # production crops through the 3060's LLMVP (dev/bench_ocr_sampling.py):
+    # production crops through the 3060's LLMVP (dev/bench_ocr_sampling.py [removed 2026-12-13, last in 758bf24f]):
     # greedy injected on 0.44 % of crops vs 0.87 %, word recall 0.962 vs
     # 0.946, numeric 0.963 vs 0.947, and 0 % still looping after the guard
     # on both. The few greedy injections are deterministic and get their own

@@ -38,7 +38,7 @@ model:
   # track the DEFAULT level's state. With true we prefill the OPEN
   # `<|channel>thought\n` opener; in the padded-off state the model just
   # closes it immediately (it self-emits the empty channel anyway —
-  # dev/gemma_pad_probe.py).
+  # dev/gemma_pad_probe.py [removed 2026-12-13, last in 758bf24f]).
   thinking: false
   path: /Users/lah-rb/.lmstudio/models/lmstudio-community/gemma-4-31B-it-QAT-GGUF/gemma-4-31B-it-QAT-Q4_0.gguf
   # Full native context (Luke 2026-07-24): the old 65536 cap guarded a

@@ -61,7 +61,7 @@ governor refuses with the arithmetic (see `qwen3.8-27b-vision.yaml`).
 
 ## Three things that are easy to get wrong
 
-**Use the GraphQL path, not the direct harness.** `dev/vl_set10_bench.py`
+**Use the GraphQL path, not the direct harness.** `dev/vl_set10_bench.py [removed 2026-12-13, last in 758bf24f]`
 drives llama-cpp-python directly and bypasses the family seal, channel
 cleaning, the instance pool and model routing. It also scores WORSE — the same
 question through the endpoint scored 155/192 against the direct harness's

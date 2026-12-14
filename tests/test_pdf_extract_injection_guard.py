@@ -4,7 +4,7 @@ paddle drops short runs of CJK/Thai/Tamil/Arabic/Cyrillic into Latin prose and
 paraphrases the sentence around them; 47 % of accepted Latin-script papers
 carried at least one. Greedy decoding halves it, and the few deterministic
 cases left are asked again, warmer — a warm redraw read every one of them
-clean in the A/B (dev/bench_ocr_sampling.py).
+clean in the A/B (dev/bench_ocr_sampling.py [removed 2026-12-13, last in 758bf24f]).
 """
 
 from __future__ import annotations

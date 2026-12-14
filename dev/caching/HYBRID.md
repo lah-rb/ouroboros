@@ -100,7 +100,7 @@ error was extending that refusal to concurrency.
 
 ## 3. The sequence-op semantics (op probe, 2026-10-11) [M]
 
-Harness: `dev/hybrid_seq_ops_probe.py` on the llama-cpp-python fork 0.4.2, one
+Harness: `dev/hybrid_seq_ops_probe.py [removed 2026-12-13, last in 758bf24f]` on the llama-cpp-python fork 0.4.2, one
 context, 8 sequences. The box and the Mac were borrowed for the GPU runs (lanes
 to 0, LLMVP stopped with SIGTERM, both restored afterwards).
 
@@ -398,7 +398,7 @@ sizes the pool from the allocation), which the Mac got in the 2026-10-15 sync.
 3. **The curate rate on `qwen3-next-80b-a3-batched`** is a 0.5 guess [C]. The
    balancer replaces it with a measurement once the Mac curates on it.
 4. **S4 on the other GDN models** (122B, the two 3.6s, the staged 3.8-27B) is
-   unprobed [C]. Run `dev/hybrid_seq_ops_probe.py` on the target before
+   unprobed [C]. Run `dev/hybrid_seq_ops_probe.py [removed 2026-12-13, last in 758bf24f]` on the target before
    flipping one; it takes minutes.
 5. **Exact mid-history purges.** A per-seat PARTIAL_ONLY checkpoint is exact
    (§3) and could make a mid-history `purge_to` exact instead of a scrub plus

@@ -30,7 +30,7 @@ model:
   # track the DEFAULT level's state. With true we prefill the OPEN
   # `<|channel>thought\n` opener; in the padded-off state the model just
   # closes it immediately (it self-emits the empty channel anyway —
-  # dev/gemma_pad_probe.py).
+  # dev/gemma_pad_probe.py [removed 2026-12-13, last in 758bf24f]).
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
   # per_request default (operator): unrouted -> padded head + pre-closed channel (resting off); medium/high -> <|think|> + model opens its channel. 31b's head-swap serves the per-level heads
   # (2026-12-04: an unrouted request now takes default_effort, so it rests ON at 100 — gemma cannot rest the head at <|think|> and keep unrouted requests off; see dev/effort_line/questions/engine.md 2)

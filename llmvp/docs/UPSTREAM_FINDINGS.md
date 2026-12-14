@@ -80,7 +80,7 @@ calls (`memory_seq_rm`, `decode`).
   ("Hybrid drafting: rows that may be cut decode on their own, ahead of the
   reads"), c7ee1a06 in Ouroboros.
 - **Evidence:**
-  - `dev/rs_mixed_step_probe.py`: mode `one` is the old step shape, mode
+  - `dev/rs_mixed_step_probe.py [removed 2026-12-13, last in 758bf24f]`: mode `one` is the old step shape, mode
     `split` the fixed one. Its docstring has the readings.
   - `dev/rs_rollback_results/mixed_step_qwen38_27b_q8_metal_*.json`: in the
     split order, no rollback refused and none wrong over blocks 1 to 4, with

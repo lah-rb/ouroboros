@@ -129,7 +129,7 @@ class ThinkingSpec(_StrictSpec):
     # already-CLOSED empty thought channel in the generation prompt
     # (`<|channel>thought\n<channel|>`), structurally foreclosing reasoning
     # rather than relying on post-hoc stripping. Without it the model emits
-    # that empty channel itself (verified live, dev/gemma_pad_probe.py), so
+    # that empty channel itself (verified live, dev/gemma_pad_probe.py [removed 2026-12-13, last in 758bf24f]), so
     # this only saves the decode tokens — but it matches the trained shape.
     # Inverse of the usual inline_tags behavior, which injects the OPEN tag
     # when thinking is ENABLED; hence its own flag.

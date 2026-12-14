@@ -5,7 +5,8 @@ RESULTS.md); the package itself stays installed until stage 5 drops it from
 pyproject.toml, so an import that slipped back in would still WORK -- and load
 a second libggml beside ouro_llama's. This scans the source for the statement
 (conftest.py's guard catches a test that imports it at run time). llmvp/dev/
-holds historical probes, some of which still need the fork, and is not LLMVP.
+is scanned too since 2026-12-13, when its last probes that needed the fork
+were removed.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import ast
 from pathlib import Path
 
 LLMVP = Path(__file__).resolve().parents[1]
-SKIP = {".venv", "dev", "__pycache__", "node_modules"}
+SKIP = {".venv", "__pycache__", "node_modules"}
 
 
 def _sources() -> list[Path]:
@@ -47,7 +48,8 @@ def test_the_scan_sees_llmvp():
     files = {str(p.relative_to(LLMVP)) for p in _sources()}
     assert "inference/llama_compat.py" in files and "core/config.py" in files
     assert "tests/test_no_fork_import.py" in files
-    assert not any(f.startswith(("dev/", ".venv/")) for f in files)
+    assert any(f.startswith("dev/") for f in files), "llmvp/dev is scanned too"
+    assert not any(f.startswith(".venv/") for f in files)
 
 
 def test_no_module_of_llmvp_imports_the_fork():

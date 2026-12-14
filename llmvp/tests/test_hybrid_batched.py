@@ -1,7 +1,7 @@
 """Hybrid batched -- the restricted memory profile (dev/caching/HYBRID.md §4, 2026-10-11).
 
 A hybrid / recurrent model runs decode_mode: batched only on the STATELESS SUBSET the
-op probe proved on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): whole-seq fork,
+op probe proved on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py [removed 2026-12-13, last in 758bf24f]): whole-seq fork,
 clear and append, N streams per step. Recurrent state REFUSES a tail seq_rm (False)
 and silently corrupts under a partial seq_cp or a front seq_rm, and seq_add aborts the
 process on the GDN qwens -- so the fake context below records every call and FAILS
@@ -266,7 +266,7 @@ def test_drafts_are_never_requested_on_a_hybrid_without_a_ring():
 # ── a drafter on the hybrid profile (the rollback ring, 2026-11-29) ───
 # llama.cpp keeps n_rs_seq snapshots of a sequence's recurrent state on the
 # qwen35 architectures, and takes a tail cut of the LAST decode's rows inside
-# that ring (dev/rs_rollback_probe.py on Qwen3.8-27B, Metal: exact; a cut past
+# that ring (dev/rs_rollback_probe.py [removed 2026-12-13, last in 758bf24f] on Qwen3.8-27B, Metal: exact; a cut past
 # the ring, or of rows an earlier decode wrote, is refused and changes
 # nothing). RingCtx is HybridCtx with that one concession.
 

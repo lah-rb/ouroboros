@@ -244,7 +244,7 @@ class ModelConfig(_StrictSection):
     # non-causal pass; the target verifies them in the same batch (lossless in
     # distribution). Muse on two 3090s, tensor split: 59 -> 92-111 tok/s per
     # stream, +21% aggregate at 8 streams, pack quality unchanged
-    # (dev/bench_spec_decode.py, dev/spec_dflash_smoke.py). Costs ~15% prefill
+    # (dev/bench_spec_decode.py, dev/spec_dflash_smoke.py [removed 2026-12-13, last in 758bf24f]). Costs ~15% prefill
     # (layer-input extraction on every target decode) and the drafter's
     # weights + a KV cache the size of the target's cell count — q8_0 halves
     # it. n_max 3 measured best (7 slower everywhere; 15 wins only translation
@@ -1173,7 +1173,7 @@ class Config(_StrictSection):
     #                     (qwen3-next DeltaNet, the qwen3.5/3.8 GDN line;
     #                     dev/caching/HYBRID.md §4): seats fork / append / clear
     #                     whole sequences only, N streams a step. Probed on CPU,
-    #                     CUDA and Metal (dev/hybrid_seq_ops_probe.py): those ops
+    #                     CUDA and Metal (dev/hybrid_seq_ops_probe.py [removed 2026-12-13, last in 758bf24f]): those ops
     #                     hold, while a partial seq_cp and a front seq_rm are
     #                     ACCEPTED and corrupt the recurrent state silently, and
     #                     seq_add aborts the process on GDN. So the engine refuses
@@ -1192,7 +1192,7 @@ class Config(_StrictSection):
     # only for the last decode's rows inside a ring of state snapshots a
     # sequence (llama.cpp n_rs_seq, the qwen35 architectures), so the context is
     # asked for speculative_n_max + 1 and the engine drafts only when it was
-    # granted (dev/rs_rollback_probe.py; 157 MB a seat at ring 4 on
+    # granted (dev/rs_rollback_probe.py [removed 2026-12-13, last in 758bf24f]; 157 MB a seat at ring 4 on
     # Qwen3.8-27B). A windowed model without recurrent state needs no ring: each
     # cut is checked against the window the cache still holds (seq_pos_min <=
     # pos - window + 1; dev/llama_bindings/window_draft_cut_probe.py).

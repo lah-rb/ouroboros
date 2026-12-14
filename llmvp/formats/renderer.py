@@ -431,7 +431,7 @@ class FormatRenderer:
             # continuation form, which 26B-A4B answered with an immediate
             # <channel|> close on every turn — silent thinking-OFF across two
             # full tier runs, 2026-08-03. The old "behaviorally equivalent"
-            # claim held only on short probe prompts, dev/gemma_pad_probe.py).
+            # claim held only on short probe prompts, dev/gemma_pad_probe.py [removed 2026-12-13, last in 758bf24f]).
             if (
                 self.s.thinking.style == "inline_tags"
                 and thinking_enabled

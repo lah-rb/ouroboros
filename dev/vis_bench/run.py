@@ -1,7 +1,7 @@
 """Run the 10-figure held-out set through LLMVP's GraphQL visionCompletion.
 
 THE CANONICAL PATH. Earlier attempts drove llama-cpp-python directly
-(dev/vl_set10_bench.py) and then the /v1 REST shim; both are scaffolding.
+(dev/vl_set10_bench.py [removed 2026-12-13, last in 758bf24f]) and then the /v1 REST shim; both are scaffolding.
 `visionCompletion` is what production uses, and going through it buys the
 framework's real machinery: the family seal (vision_stop_strings), channel
 cleaning (vision_text.clean — terminator cut, longest content pass, marker
@@ -39,7 +39,7 @@ OUT = Path(os.environ.get("VIS_BENCH_OUT", HERE / "results" / "answers.jsonl"))
 OUT.parent.mkdir(parents=True, exist_ok=True)
 GQL = "http://localhost:8008/graphql"
 
-# Byte-identical to dev/vl_set10_bench.py's QUESTION — a different question
+# Byte-identical to dev/vl_set10_bench.py [removed 2026-12-13, last in 758bf24f]'s QUESTION — a different question
 # would break comparability with the recorded bake-off methodology.
 QUESTION = (
     "This is a figure from a scientific paper. Extract its content as precisely "

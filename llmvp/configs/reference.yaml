@@ -98,10 +98,12 @@
 # models that reopen and re-answer are common, and an unclosed phase
 # concatenates the self-play onto the real answer.
 #
-# CAPTURE THE RAW STREAM BEFORE BELIEVING ANY DIAGNOSIS.
-#   .venv/bin/python ../dev/muse_raw_probe.py <arm>
-# drives the GGUF directly with NO stop strings and REPORTS EOG instead of
-# obeying it, so you see what the model intended. LLMVP logs only `first100`
+# CAPTURE THE RAW STREAM BEFORE BELIEVING ANY DIAGNOSIS: drive the GGUF
+# directly with NO stop strings and REPORT EOG instead of obeying it, so you
+# see what the model intended. (The probe that did this for muse,
+# dev/muse_raw_probe.py, needed the llama_cpp fork and was removed 2026-12-13;
+# it is last in 758bf24f. `ouroboros.py llmvp peek --follow` shows a running
+# turn's raw text on the live server.) LLMVP logs only `first100`
 # of the raw answer, which cannot distinguish "the model never answered" from
 # "extraction dropped the answer" — and those two lead to opposite fixes. A
 # day went into a suspect list (tools block, developer role, persona content,

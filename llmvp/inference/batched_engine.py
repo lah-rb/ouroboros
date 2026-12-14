@@ -35,7 +35,7 @@ for. The restricted profile (``CacheProfile.restricted``: cache_strategy
 hybrid_batched, or windowed_batched for a sliding-window model on windowed
 caches; health's memory_profile "hybrid")
 serves recurrent/hybrid models with the STATELESS SUBSET the op probe proved
-on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): whole-seq fork, clear
+on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py [removed 2026-12-13, last in 758bf24f]): whole-seq fork, clear
 and append, N streams per step, per-seat state moves. A tail seq_rm is
 refused by the recurrent half (it returns False) and a partial seq_cp / a
 front seq_rm are ACCEPTED and corrupt the state silently, so in this profile
@@ -44,11 +44,11 @@ scrub, and windowing, head splices and partial flow pins are refused before
 they reach llama.cpp. Speculative drafts are made only where the context
 keeps a ring of recurrent-state snapshots (llama.cpp n_rs_seq, the qwen35
 architectures; 2026-11-29): inside it a cut of the last decode's rows is
-accepted and exact (dev/rs_rollback_probe.py), and the engine still checks
+accepted and exact (dev/rs_rollback_probe.py [removed 2026-12-13, last in 758bf24f]), and the engine still checks
 each one. "The last decode" holds only for a decode that llama.cpp runs as ONE
 pass, every sequence bringing the same number of rows: beside reads or
 shorter blocks a cut was refused or, worse, taken from another cell's
-snapshot (dev/rs_mixed_step_probe.py, 2026-12-03), so rows that may be cut
+snapshot (dev/rs_mixed_step_probe.py [removed 2026-12-13, last in 758bf24f], 2026-12-03), so rows that may be cut
 decode on their own, ahead of the rest of the step (_cut_alone).
 """
 

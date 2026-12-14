@@ -59,7 +59,7 @@
 # because the wrong story cost most of a day.
 #
 # WHAT WAS ACTUALLY HAPPENING. Captured raw, with no stop strings and EOG
-# reported rather than obeyed (dev/muse_raw_probe.py):
+# reported rather than obeyed (dev/muse_raw_probe.py [removed 2026-12-13, last in 758bf24f]):
 #
 #   to=self<|message|>…347+596 = 943…<|eom|>
 #   <|start|>assistant to=user<|message|>943<|eot|>

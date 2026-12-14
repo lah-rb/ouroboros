@@ -4,7 +4,7 @@ WHY. Muse ships a DFlash drafter (a 2.6B block-diffusion head that reads the
 target's hidden states at a few layers and proposes a block of tokens in ONE
 non-causal pass). Benched on the two-3090 rig: tensor split decodes 59 tok/s
 per stream plain and 92-111 with the drafter (1.56-1.80x), pack quality
-unchanged (dev/bench_spec_decode.py, dev/spec_dflash_smoke.py). llama.cpp's
+unchanged (dev/bench_spec_decode.py, dev/spec_dflash_smoke.py [removed 2026-12-13, last in 758bf24f]). llama.cpp's
 own loop lives in common/speculative.cpp, which no binding reaches; everything
 it CALLS is bound by ouro_llama's shim (set/get_embeddings_layer_inp,
 get_embeddings_nextn, target_layer_ids, the context's other ...), so the loop

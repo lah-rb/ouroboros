@@ -59,7 +59,7 @@
 #      not cure it, they only hold the line — and it also means this config
 #      cannot host the batched swarm substrate.
 #
-# ── PROBE RESULTS (2026-08-17, dev/qwen38_dial_probe.py, n=2/arm) ────
+# ── PROBE RESULTS (2026-08-17, dev/qwen38_dial_probe.py [removed 2026-12-13, last in 758bf24f], n=2/arm) ────
 #   b) GRAPH SPLITS: 2 (clean; the DeepSeek pathology was 44-on-43-layers).
 #      b10355 genuinely supports qwen35 on Metal. PASSED.
 #   c) EXTRACTION: 12/12 completions well-formed (<think>...</think>\n\n
