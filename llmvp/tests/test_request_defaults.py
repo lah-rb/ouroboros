@@ -133,6 +133,7 @@ async def test_a_secondary_vision_request_takes_its_own_defaults(
 
     class _Backend:
         config = secondary
+        vision_paths_served: set = set()
 
         async def acquire_vision_instance(self):  # pragma: no cover - never reached
             raise AssertionError

@@ -305,6 +305,7 @@ async def test_flag_off_never_touches_the_batched_path(monkeypatch):
 
     class _Backend:
         config = type("C", (), {"model": _Cfg(), "generation": _gen})()
+        vision_paths_served: set = set()
 
     async def _gb(model=None):
         return _Backend()

@@ -12,7 +12,8 @@ with nothing failing anywhere.
 
 The shim is replaced by a recording library: each ``ouro_sampler_<kind>``
 returns a handle naming its kind and arguments, the chain records what is
-added to it, and applying the chain selects the best logit.
+added to it, and applying the chain adds its logit bias (as the shim's
+logit-bias sampler does) and selects the best logit.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ class _Lib:
     def __init__(self) -> None:
         self.chain: list = []  # what was added to the chain, in order
         self.applied: list = []  # handles applied by sample(), in order
+        self.chose_from: dict = {}  # token -> logit, as the chain selected
 
     def ouro_sampler_chain_new(self, no_perf):
         return "chain"
@@ -52,7 +54,13 @@ class _Lib:
         self.applied.append(handle[0] if isinstance(handle, tuple) else handle)
         arr = ref._obj
         if handle == "chain":
+            for added in self.chain:  # the chain's logit-bias sampler
+                if added[0] == "logit_bias":
+                    bias = dict(zip(added[2], added[3]))
+                    for i in range(arr.size):
+                        arr.data[i].logit += bias.get(arr.data[i].id, 0.0)
             logits = [arr.data[i].logit for i in range(arr.size)]
+            self.chose_from = {arr.data[i].id: logits[i] for i in range(arr.size)}
             arr.selected = int(np.argmax(logits))
         elif isinstance(handle, tuple) and handle[0] == "grammar":
             for i in range(arr.size):  # the grammar allows token 5 alone
@@ -162,7 +170,7 @@ def test_penalty_last_n_minus_one_is_the_trained_context(lib):
     assert lib.chain[0] == ("penalties", N_VOCAB, 4096, 1.0, 0.0, 0.0)
 
 
-# ── sample(): the bias, then the grammar, then the chain ──────────────
+# ── sample(): the grammar, then the chain (the bias leads it) ─────────
 
 
 class _Ctx:
@@ -182,6 +190,15 @@ def test_sample_applies_the_bias_and_the_chain(lib):
     # token 7 has the best logit and is banned: the chain picks the next best
     assert sc.sample(_Ctx([0, 1, 2, 3, 4, 5, 6, 9]), idx=0) == 6
     assert lib.applied == ["chain"]
+
+
+def test_a_finite_bias_counts_once(lib):
+    """A moderate bias is the bias once. Until 2026-12-14 sample() added it to
+    the candidates and the chain's own sampler added it again: +4 on token 3
+    read as +8 and overtook token 7, which +4 does not reach."""
+    sc = S.SamplingContext(S.SamplingParams(logit_bias=[S.LogitBias(3, 4.0)]), _model())
+    assert sc.sample(_Ctx([0, 1, 2, 3, 4, 5, 6, 9]), idx=0) == 7
+    assert lib.chose_from[3] == 3 + 4.0 and lib.chose_from[7] == 9
 
 
 def test_a_grammar_narrows_the_candidates_before_the_chain(lib):

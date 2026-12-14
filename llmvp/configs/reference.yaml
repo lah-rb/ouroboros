@@ -139,8 +139,9 @@
 # prior-turn reasoning strip (strip_prior_reasoning / resident_strip_reasoning)
 # and the turn rollback it ran on went with pool mode on 2026-12-11, so every
 # session keeps prior turns' reasoning, as every batched server already did.
-# (tests/test_strip_template_golden.py still checks the renderer's
-# stripped-history form against the template's no-reasoning branch.)
+# (tests/test_strip_template_golden.py checks that a session's stream is the
+# template's conversation with prior reasoning kept: qwen3.8 by default,
+# qwen3.6 with preserve_thinking. qwen3.5's template always drops it.)
 #
 # ── 3d. PLACE THE DIAL ON THE EFFORT LINE, THEN PROVE IT SWAPS ───────
 # Reasoning is requested as ONE integer, `effort`, 0–100 (2026-12-04,
@@ -496,8 +497,7 @@
 #       --bundle moe-stream-ds41 --only
 # Stateless, three efforts (0, 50, 100), a three-turn session, snapshot, flow,
 # a needle, rebuild; grammar and vision as the model warrants (a GBNF answer
-# degenerated on MiMo). (--only runs the one bundle; "--only ouro", the
-# spelling from before 2026-12-11, still does.)
+# degenerated on MiMo). (--only runs the one bundle.)
 # Then one long reasoning completion watched live with
 #   ouroboros.py llmvp peek --follow
 # Thinking and answer must both be non-empty (step 3b), and the speed should
@@ -1013,18 +1013,25 @@ model:
   # shim predates the option (cap mtmd_device: rebuild the bundle). Ignored
   # when vision_projector_gpu is false. Default: null
   vision_projector_device: null
-  # [O] Type: map[int, int]|null — device memory (bytes, by GPU index in
-  # main_gpu order) the model's FIRST vision request allocates and keeps: the
-  # projector, the image encoder's compute buffers, the private vision
-  # contexts. All lazy, so free memory does not show them until that request
-  # has run. MEASURE it: a device's free memory (nvidia-smi) before and after
-  # one vision request at the largest image the model reads, on every card.
-  # The memory governor (core/resident_models.py) holds it free for a loaded
-  # model until it has served a vision request, and adds it to what a model it
-  # admits needs. Unset: the governor prices the projector and vision contexts
-  # by formula and adds UNMEASURED_ENCODER_BYTES (1.5 GiB) for the encoder on
-  # the projector's device. Default: null
-  # vision_first_request_bytes: {0: 2883584000}
+  # [O] Type: map[path, map[int, int]]|null — device memory (bytes, by GPU
+  # index in main_gpu order) the FIRST request on each vision path allocates
+  # and keeps. The paths: batched (vision_batched: true) and private (every
+  # model with a projector; the batched path's fallback). The first path a
+  # model serves builds its encoder pool (the projector copies and the
+  # encoder's compute buffers); the private path's first request builds its
+  # vision contexts. All lazy, so free memory does not show them until that
+  # request has run. MEASURE each: a device's free memory (nvidia-smi) before
+  # and after the path's first request at the largest image the model reads,
+  # on every card, batched first. The memory governor (core/resident_models.py)
+  # holds free, for a loaded model, each path's figure until that path has
+  # served a request, and adds every path's to what a model it admits needs.
+  # A path the model cannot serve is refused; a path left out (or null) is
+  # priced by formula: the projector copies plus UNMEASURED_ENCODER_BYTES
+  # (1.5 GiB) each on the first path, the private contexts' KV on the private
+  # path. Default: null
+  # vision_first_request_bytes:
+  #   batched: {0: 23068672, 1: 2883584000}
+  #   private: {0: 1201668096, 1: 1199570944}
   # [O] Type: int — reject an image larger than this rather than letting mtmd
   # OOM. Default: 33554432 (32MB)
   vision_max_image_bytes: 33554432

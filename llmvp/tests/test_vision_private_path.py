@@ -131,6 +131,7 @@ async def test_a_request_the_private_path_cannot_serve_fails_with_a_clear_error(
                 ),
             },
         )()
+        vision_paths_served: set = set()
 
         def acquire_vision_instance(self):
             raise AssertionError("no vision context outside the private path")
@@ -328,25 +329,41 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_served_request_marks_its_model_vision_served(monkeypatch):
-    """The memory governor holds a loaded model's first-vision memory free
-    until its backend says it has served a vision request
-    (core/resident_models.py _owed_first_vision)."""
+@pytest.mark.parametrize(
+    "batched, batched_serves, model, served",
+    [
+        (False, False, "ovis-ocr2", {"private"}),
+        (True, True, None, {"batched"}),
+        (True, False, None, {"private"}),
+    ],
+    ids=["a-secondary", "the-batched-path", "the-batched-paths-fallback"],
+)
+async def test_a_served_request_marks_the_path_that_served_it(
+    monkeypatch, batched, batched_serves, model, served
+):
+    """The memory governor holds free, for each vision path of a loaded
+    model, what that path's first request allocates, until the backend says
+    the path has served (core/resident_models.py _owed_first_vision). Until
+    2026-12-14 one flag stood for both paths, and muse's first batched request
+    cleared what its private fallback's first still needed."""
     r = private_vision_rig(monkeypatch)
     ci = r.ci
     r.mcfg.name = "ovis-ocr2"
-    r.mcfg.vision_batched = False
+    r.mcfg.vision_batched = batched
     r.backend.config = schema_config(
         model=r.mcfg,
         generation=GenerationConfig.model_construct(
             max_tokens_default=321, temperature_default=0.0
         ),
     )
-    r.backend.vision_served = False
 
     async def _gb(model=None):
-        return r.backend if model == "ovis-ocr2" else object()
+        return r.backend
+
+    async def _batched(backend, *a, **k):
+        return ci.VisionOutcome(text="from the engine") if batched_serves else None
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
-    await ci.run_vision_completion(messages=r.msgs, model="ovis-ocr2")
-    assert r.backend.vision_served is True
+    monkeypatch.setattr(ci, "_run_vision_batched", _batched)
+    await ci.run_vision_completion(messages=r.msgs, model=model)
+    assert r.backend.vision_paths_served == served

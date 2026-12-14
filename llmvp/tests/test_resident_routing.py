@@ -52,6 +52,7 @@ def _make_hot(name, backend=None):
         backend=backend or object(),
         config=None,
         footprint_bytes=1,
+        footprint_by_device={0: 1},
     )
     resident_models._registry.entries[name] = entry
     return entry.backend

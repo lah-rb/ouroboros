@@ -597,6 +597,7 @@ class SeatEngine:
         self._persona_heads = {"default": head}
         self._streams = {}
         self._waiting = []  # queued admissions — their seats are LEASED
+        self._join_inbox = []  # submitted, not yet taken up by the decode thread
         self.prepared = []
         self.cleared = []
         self.cancelled = []
@@ -1216,6 +1217,7 @@ def private_vision_rig(
         _vision_private_stats = None  # the private path's counters, as declared
 
         def __init__(self):
+            self.vision_paths_served: set = set()  # as LlamaCppBackend's
             self._free = asyncio.Queue()
             for i in insts:
                 self._free.put_nowait(i)

@@ -170,6 +170,9 @@ model:
   thinking_available: true
   thinking: "on"
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
+  # THE STRIP BELOW WENT WITH POOL MODE ON 2026-12-11 (its key and the turn
+  # rollback it ran on are gone): this config's sessions keep every turn's
+  # reasoning now, the template's vendor default. The record of why it was on:
   # STRIP ON — an OPERATOR OVERRIDE of the template (step 3c), recorded as one.
   # The template's assistant-history branch keeps prior reasoning by default:
   #     {%- if preserve_thinking is undefined or preserve_thinking is true

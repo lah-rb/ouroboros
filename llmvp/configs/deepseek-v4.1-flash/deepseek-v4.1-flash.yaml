@@ -18,7 +18,7 @@
 #
 # BUNDLE moe-stream-ds41: the streaming patch ported to upstream e5cd6e34b (dev/moe_stream/ds41_port/,
 # the live MiMo tree untouched). Reproduces the tree's own llama-completion byte for byte through
-# ouro_llama (llmvp.py --stream-gate --tree ~/build/moe_stream_ds41/llama.cpp --bundle moe-stream-ds41).
+# ouro_llama (llmvp.py --stream-gate --bin-dir ~/build/moe_stream_ds41/llama.cpp/build/bin --bundle moe-stream-ds41).
 #
 # HOLDS BOTH CARDS: nothing else may run on the GPUs while it serves. One bundle per process.
 #

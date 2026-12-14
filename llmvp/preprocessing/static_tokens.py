@@ -184,7 +184,8 @@ class StaticTokensManager:
             # Named personas (and non-active configs) lazy-load; the active
             # "default" keeps its legacy lifecycle (loaded explicitly at
             # startup). Under --skip-knowledge nothing lazy-loads: the
-            # server runs on the bare head lifecycle built, or none.
+            # server runs on the bare head lifecycle built (a boot that
+            # cannot build it stops).
             try:
                 from core import lifecycle
 

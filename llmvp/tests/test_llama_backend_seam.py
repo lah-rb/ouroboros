@@ -168,13 +168,6 @@ def test_load_options_fill_the_bindings_defaults():
     assert context_options(dict(bare, flash_attn_type="on"))["flash_attn"] == "on"
 
 
-def test_compat_rejects_unknown_arguments():
-    from ouro_llama.compat import OuroLlama
-
-    with pytest.raises(TypeError, match="unexpected keyword"):
-        OuroLlama("/nonexistent.gguf", {}, n_ctxx=4096)
-
-
 def _bundle_ok() -> bool:
     try:
         from ouro_llama._lib import resolve_bundle

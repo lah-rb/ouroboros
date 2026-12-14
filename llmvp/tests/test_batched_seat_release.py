@@ -21,6 +21,8 @@ model, sync tests driving asyncio.run.
 
 import asyncio
 import concurrent.futures
+import contextlib
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -271,6 +273,152 @@ def test_seat_reaper_strike_resets_when_stream_appears():
         assert be._checked_out == 1  # back to strike one, not reclaimed
 
     asyncio.run(scenario())
+
+
+# ── counter drift: stream guards against live streams ─────────────────
+
+
+def _backend_warnings(caplog) -> list:
+    return [
+        r
+        for r in caplog.records
+        if r.name == "llm-mvp" and r.levelno >= logging.WARNING
+    ]
+
+
+def test_a_session_turn_is_one_stream_to_the_drift_check(caplog):
+    """A session turn holds its own guard around its stream's (nested), and a
+    private vision request holds one with no engine stream: three guards, one
+    stream, no drift. Until 2026-12-14 the sweep held every guard against the
+    streams and warned every minute while sessions ran."""
+    from inference.generate_options import GenerateOptions
+
+    be = seat_backend()
+    engine = SeatEngine()
+
+    async def scenario():
+        wire_seats(be, engine)
+        seat = await be.acquire_instance()
+        async with be.generation_guard():  # the session turn's own guard
+            task = asyncio.create_task(
+                be.generate_async(
+                    seat,
+                    [1, 2, 3],
+                    max_tokens=8,
+                    temperature=0.7,
+                    options=GenerateOptions(nested_guard=True),
+                )
+            )
+            for _ in range(50):
+                await asyncio.sleep(0)
+                if engine.submitted:
+                    break
+            assert engine.submitted, "stream never submitted"
+            engine._streams["stream-1"] = SimpleNamespace(
+                slot=seat, phase=StreamPhase.DECODING
+            )
+            async with be.generation_guard():  # a private vision request
+                assert (be._active_generations, be._stream_guards) == (3, 1)
+                drift = await be._seat_reaper_sweep({})
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        return drift
+
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(scenario()) == 0
+    assert _backend_warnings(caplog) == []
+    assert (be._active_generations, be._stream_guards) == (0, 0)
+
+
+def test_a_stream_guard_with_no_live_stream_is_drift(caplog):
+    """The real drift: a consumer abandoned its stream, the engine retired
+    it, and the stream's guard waits on garbage collection. It is still there
+    a sweep later, and that is when the warning comes: one sweep alone can
+    catch a request between entering its guard and submitting its stream,
+    which is no drift."""
+    be = seat_backend()
+    engine = SeatEngine()
+    seen = []
+
+    async def scenario():
+        wire_seats(be, engine)
+        async with be.generation_guard(stream=True):
+            for _ in range(2):
+                drift = await be._seat_reaper_sweep({})
+                seen.append((drift, len(_backend_warnings(caplog))))
+        # the guard is released: the count starts again
+        seen.append((await be._seat_reaper_sweep({}), be._drift_sweeps))
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(scenario())
+    assert seen == [(1, 0), (1, 1), (0, 0)]
+
+
+def test_a_request_that_starts_as_the_sweep_is_answered_is_not_drift(caplog):
+    """The guards and the streams are counted at one instant, in the sweep's
+    one control op. Until 2026-12-14 the streams were read there and the
+    guards afterwards, back on the event loop: a vision request whose install
+    the sweep's op had waited behind entered its stream guard in between,
+    and the sweep held that new guard against a list of streams taken before
+    it. The sweep's timing locked onto the vision cycle, so it happened sweep
+    after sweep (38 warnings in the first hour of a soak, no stream lost)."""
+    be = seat_backend()
+    requests = []
+
+    class ARequestStartsOnTheAnswer(SeatEngine):
+        sweeping = False
+
+        def control(self, fn):
+            answer = super().control(fn)
+            if self.sweeping:
+                # scheduled ahead of the sweep's own wake-up
+                requests.append(asyncio.ensure_future(request()))
+            return answer
+
+    async def request():
+        async with be.generation_guard(stream=True):
+            await finish.wait()
+
+    async def scenario():
+        nonlocal finish
+        finish = asyncio.Event()
+        engine = ARequestStartsOnTheAnswer()
+        wire_seats(be, engine)
+        engine.sweeping = True
+        drifts = []
+        for _ in range(3):
+            drifts.append(await be._seat_reaper_sweep({}))
+            # the request is inside its guard by the time the sweep returns
+            assert be._stream_guards == 1
+            finish.set()
+            await asyncio.gather(*requests)
+            requests.clear()
+            finish.clear()
+        return drifts
+
+    finish = None
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(scenario()) == [0, 0, 0]
+    assert _backend_warnings(caplog) == []
+    assert be._drift_sweeps == 0
+
+
+def test_a_submitted_stream_not_yet_taken_up_counts_as_a_stream(caplog):
+    """A request the engine has accepted and the decode thread has not yet
+    taken up sits in the join inbox: it has a guard, and it is a stream."""
+    be = seat_backend()
+    engine = SeatEngine()
+
+    async def scenario():
+        (seat,) = wire_seats(be, engine)
+        engine._join_inbox.append(SimpleNamespace(slot=seat))
+        async with be.generation_guard(stream=True):
+            return [await be._seat_reaper_sweep({}) for _ in range(2)]
+
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(scenario()) == [0, 0]
+    assert _backend_warnings(caplog) == []
 
 
 # ── health: KV budget + seat accounting surfaced ──────────────────────

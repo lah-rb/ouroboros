@@ -34,8 +34,6 @@ def test_parity_defaults_to_the_machines_bundle_against_itself():
     a = parity.build_parser().parse_args([])
     assert a.bundle is None and a.against_bundle is None and a.only is None
     assert parity.build_parser().parse_args(["--only"]).only == "bundle"
-    # the spelling of every record before 2026-12-11 still runs the one worker
-    assert parity.build_parser().parse_args(["--only", "ouro"]).only == "ouro"
     with pytest.raises(SystemExit):
         parity.build_parser().parse_args(["--only", "fork"])
 
@@ -366,8 +364,3 @@ def test_any_gguf_runs_plain_on_the_default_bundles_tree(monkeypatch, tmp_path):
     assert child[child.index("--model-set") + 1] == "none" and "--bundle" not in child
     with pytest.raises(SystemExit, match="needs --model"):
         _resolved("--model-set", "none")
-
-
-def test_the_older_tree_spelling_still_names_the_tool_directory(tmp_path):
-    a = _resolved("--tree", str(tmp_path / "tree"))
-    assert a.bin_dir == tmp_path / "tree" / "build" / "bin"

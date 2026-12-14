@@ -57,6 +57,9 @@ _ALWAYS_STRUCTURAL_CATS = {
     ObsCategory.CHAN_ANALYSIS,
     ObsCategory.CHAN_FINAL,
     ObsCategory.CHAN_TOOL,
+    # A whole framing token the family's spec declares (featurizer
+    # _learned_framing): a role header, the sequence start.
+    ObsCategory.MARKER_FRAME,
 }
 
 # Atom categories that are structural ONLY for specific families.

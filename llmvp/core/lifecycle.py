@@ -68,21 +68,18 @@ async def initialize_server_async(skip_knowledge: bool | None = None) -> None:
         skip = skip_knowledge if skip_knowledge is not None else _skip_knowledge
 
         if skip:
-            # The bare head (format wrapper only), built in memory.
-            try:
-                from preprocessing.builder import build_static_tokens
+            # The bare head (format wrapper only), built in memory. One that
+            # cannot be built stops the boot, as a head that cannot be loaded
+            # does below: until 2026-12-14 this logged "Running with empty
+            # static context" and served every request on no head at all.
+            from preprocessing.builder import build_static_tokens
 
-                bare_tokens = build_static_tokens(
-                    get_config(), emit=log.info, bare=True
-                )
-                static_tokens_manager.set_built("default", bare_tokens)
-                log.info(
-                    "✅ Loaded bare static prefix: %d tokens " "(no persona/tools)",
-                    len(bare_tokens),
-                )
-            except Exception as exc:
-                log.warning("⚠️ Could not build bare static prefix: %s", exc)
-                log.info("📝 Running with empty static context")
+            bare_tokens = build_static_tokens(get_config(), emit=log.info, bare=True)
+            static_tokens_manager.set_built("default", bare_tokens)
+            log.info(
+                "✅ Loaded bare static prefix: %d tokens (no persona/tools)",
+                len(bare_tokens),
+            )
         else:
             # A head that cannot be loaded stops the boot here, the first
             # place it is known (a configured persona file that is missing is

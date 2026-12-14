@@ -59,7 +59,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 log = logging.getLogger("llm-mvp")
 
@@ -223,7 +223,7 @@ def split_shares(config: Any) -> Optional[dict]:
 
 def footprint_by_device(config: Any) -> dict:
     """Bytes this config will claim, keyed by the device that actually pays:
-    what loading it allocates and what its vision path allocates, as priced
+    what loading it allocates and what its vision paths allocate, as priced
     (_priced_by_device).
 
     Weights and KV follow ``main_gpu`` — or, for a model split over several
@@ -250,7 +250,8 @@ def footprint_by_device(config: Any) -> dict:
 
     On a single-GPU host every term keys to 0 and this is the old arithmetic.
     """
-    return _merge_devices(*_priced_by_device(config))
+    load, vision = _priced_by_device(config)
+    return _merge_devices(load, *vision.values())
 
 
 @dataclass(frozen=True)
@@ -354,12 +355,14 @@ def _place(config: Any, by_dev: dict, amount: int) -> None:
 
 
 def _priced_by_device(config: Any) -> tuple[dict, dict]:
-    """(what loading ``config`` allocates, what its first vision request
-    allocates), each keyed by device, as priced: weights + text KV + the
-    projector copies made at load; the projector copies and private vision
-    contexts the first vision request makes (vision_cost). The second is
-    empty for a model without a projector. See footprint_by_device for where
-    each term is charged."""
+    """(what loading ``config`` allocates, keyed by device; what the first
+    request on each of its vision paths allocates, ``{path: {device:
+    bytes}}``), as priced: weights + text KV + the projector copies made at
+    load; the encoder pool's projector copies on the first path the model
+    serves (a request tries it first, and either path's first request builds
+    the pool) and the private vision contexts on the private path
+    (vision_cost). The second is empty for a model without a projector. See
+    footprint_by_device for where each term is charged."""
     from inference import gguf_sizes
 
     mcfg = config.model
@@ -407,33 +410,39 @@ def _priced_by_device(config: Any) -> tuple[dict, dict]:
     # follow the weights (main_gpu, or the split): they are built from the
     # primary's model with ordinary context params, and only the mtmd
     # projector escapes placement.
-    if mcfg.mmproj_path:
+    paths = mcfg.vision_paths
+    if paths:
         cost = vision_cost(config, per_tok)
         where = projector_device(config)
         _charge(load, where, cost.projector_at_load)
-        _charge(vision, where, cost.projector_lazy)
-        _place(config, vision, cost.contexts_lazy)
+        vision = {path: {} for path in paths}
+        _charge(vision[paths[0]], where, cost.projector_lazy)
+        _place(config, vision["private"], cost.contexts_lazy)
     return load, vision
 
 
-def first_vision_by_device(config: Any) -> dict:
-    """What a model's first vision request allocates, keyed by device: the
-    config's measured ``vision_first_request_bytes``, else the projector
-    copies and vision contexts as priced plus UNMEASURED_ENCODER_BYTES for
-    each encoder it builds, on the projector's device (host RAM for a CPU
+def first_vision_by_device(config: Any, paths: Optional[Iterable] = None) -> dict:
+    """What the first request on each of ``paths`` allocates, summed, keyed by
+    device; ``paths`` None: every vision path the model serves
+    (ModelConfig.vision_paths). A path's figure is the config's measured
+    ``vision_first_request_bytes[path]``, else its price (_priced_by_device)
+    plus, on the first path the model serves, UNMEASURED_ENCODER_BYTES for
+    each encoder of the pool on the projector's device (host RAM for a CPU
     projector: no card charge). Empty for a model without a projector. Lazy
-    memory: a device's free memory shows none of it until that request has
-    run."""
-    mcfg = config.model
-    if not mcfg.mmproj_path:
-        return {}
-    measured = mcfg.vision_first_request_bytes
-    if measured is not None:
-        return {int(d): int(n) for d, n in measured.items()}
-    _, vision = _priced_by_device(config)
-    return _merge_devices(
-        vision, _unmeasured_encoders(config, vision_copies(config).lazy)
-    )
+    memory: a device's free memory shows none of it until that path's first
+    request has run."""
+    served = config.model.vision_paths
+    paths = served if paths is None else tuple(paths)
+    measured = config.model.vision_first_request_bytes or {}
+    parts = [measured[path] for path in paths if path in measured]
+    priced = [path for path in paths if path not in measured]
+    if priced:
+        _, vision = _priced_by_device(config)
+        encoders = _unmeasured_encoders(config, vision_copies(config).lazy)
+        parts += [vision[path] for path in priced]
+        if served[0] in priced:
+            parts.append(encoders)
+    return _merge_devices(*parts)
 
 
 def _unmeasured_encoders(config: Any, copies: int) -> dict:
@@ -449,10 +458,10 @@ def _unmeasured_encoders(config: Any, copies: int) -> dict:
 
 
 def need_by_device(config: Any) -> dict:
-    """What loading ``config`` and serving its first vision request allocate,
-    keyed by device: the priced load (with the encoders made at load and
-    their compute allowance) and first_vision_by_device (a measured figure,
-    or the price plus the encoders' allowance). The compute buffers loading
+    """What loading ``config`` and the first request on each of its vision
+    paths allocate, keyed by device: the priced load (with the encoders made
+    at load and their compute allowance) and first_vision_by_device (each
+    path's measured figure, or its price). The compute buffers loading
     reserves for the text context are not in it; the headroom covers them
     (headroom_bytes)."""
     mcfg = config.model
@@ -522,13 +531,11 @@ class ResidentEntry:
     backend: Any
     config: Any
     footprint_bytes: int
+    # What this entry costs EACH device (footprint_by_device, recorded by
+    # load()), so admission charges the right pool.
+    footprint_by_device: dict
     loaded_at: float = 0.0
     requests: int = 0
-    # What this entry costs EACH device, so admission can charge the right
-    # pool. Empty for entries created before per-device accounting; callers
-    # fall back to charging footprint_bytes wholly to device 0, which is the
-    # correct reading on a single-GPU host.
-    footprint_by_device: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -586,18 +593,8 @@ def resident_bytes() -> int:
 
 
 def resident_bytes_by_device() -> dict:
-    """Registry footprint keyed by device.
-
-    An entry loaded before per-device accounting has no breakdown; its whole
-    footprint is charged to device 0, which is exactly right on a single-GPU
-    host and conservative anywhere else.
-    """
-    out: dict = {}
-    for e in _registry.entries.values():
-        split = e.footprint_by_device or {0: e.footprint_bytes}
-        for dev, amount in split.items():
-            out[dev] = out.get(dev, 0) + int(amount)
-    return out
+    """Registry footprint keyed by device."""
+    return _merge_devices(*(e.footprint_by_device for e in _registry.entries.values()))
 
 
 def _merge_devices(*maps: dict) -> dict:
@@ -620,9 +617,10 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
     primary already owns.
 
     MEASURED (2026-12-12): what ``config`` needs (need_by_device: its load and
-    its first vision request) plus what every loaded model that has not served
-    a vision request yet still needs for its first (first_vision_by_device:
-    lazy, so free memory does not show it), plus headroom, against the
+    the first request of each of its vision paths) plus what every loaded
+    model still needs for the first request of each vision path it has not
+    served yet (first_vision_by_device: lazy, so free memory does not show
+    it), plus headroom, against the
     device's free memory NOW (gpu_devices: ggml_backend_dev_memory). The price
     misses what nothing prices: compute buffers, a drafter, the CUDA context, a
     projector that landed elsewhere, other processes. Measured on the 2x3090
@@ -772,16 +770,23 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
 
 def _owed_first_vision(primary: Any) -> tuple[dict, dict]:
     """What the loaded models (``primary`` and every hot secondary) still need
-    for their first vision request, keyed by device, and who needs it
-    (``{device: [(name, bytes), ...]}``). A model that has served a vision
-    request owes nothing: its buffers exist, and free memory shows them."""
+    for the first requests of their vision paths, keyed by device, and who
+    needs it (``{device: [(name, bytes), ...]}``): for each model, the paths
+    it serves and has not served yet (``backend.vision_paths_served``). A
+    path that has served owes nothing: its buffers exist, and free memory
+    shows them."""
     loaded = [primary] if primary is not None else []
     loaded += [e.backend for e in _registry.entries.values()]
     owed: dict = {}
     owers: dict = {}
     for backend in loaded:
-        first = first_vision_by_device(backend.config)
-        if not first or backend.vision_served:
+        unserved = [
+            path
+            for path in backend.config.model.vision_paths
+            if path not in backend.vision_paths_served
+        ]
+        first = first_vision_by_device(backend.config, unserved)
+        if not first:
             continue
         for dev, amount in first.items():
             owed[dev] = owed.get(dev, 0) + int(amount)

@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
+from typing import Iterator
 
 
 class ObsCategory(str, Enum):
@@ -54,6 +55,10 @@ class ObsCategory(str, Enum):
     MARKER_IM_END = "M_IE"  # im_end
     MARKER_INST = "M_IN"  # INST
     MARKER_END_TAG = "M_ET"  # END, /END, /INST
+    # A framing token the family's format spec declares whole (see
+    # _learned_framing) that opens rather than closes: a role header such as
+    # <｜Assistant｜> or <|assistant|>, the sequence start. Changes no phase.
+    MARKER_FRAME = "M_FR"
 
     # Channel names (after channel marker)
     CHAN_ANALYSIS = "C_AN"  # analysis
@@ -232,6 +237,100 @@ def _channel_vocab(
     return names, word, sep, closes - set(_MARKER_WORDS), inv_channel
 
 
+# A declared framing token is read whole only when it is spelled as a special
+# token: <|...|>, the pair the pattern below already treats as structural, or
+# <｜...｜> (full-width bars), DeepSeek's and Hunyuan's spelling of it.
+# Ordinary text holds neither. A token in plain characters (laguna's
+# <assistant>, tekken's and paddleocr's </s>, paddleocr's "Assistant:") is
+# also ordinary text a model writes (XML, HTML), so it is never read as
+# framing.
+_SPECIAL_TOKEN = re.compile(r"<\|[^|\s]+\|>|<｜[^｜\s]+｜>")
+
+#: spec -> (the spec it was derived from, {token: category}, its pattern)
+_FRAMING: dict = {}
+
+
+def _learned_framing(family: str | None, recognised: set) -> tuple[dict, object]:
+    """The framing tokens ``family``'s format spec declares that the pattern
+    below cannot read, each mapped to the one atom it becomes, and a pattern
+    that finds them (None when there are none).
+
+    DATA THE SPEC DECLARES, never a family's name: every token its framing is
+    written with (tokens.*, extra_gen_stops, each role's role_tokens) that is
+    spelled as a special token (_SPECIAL_TOKEN) and is not already read
+    (an ASCII <|word|> whose word is a marker, a close word or a channel
+    name, ``recognised``). What closes a turn becomes MARKER_END, a phase
+    close like Harmony's <|end|>: the end tokens, every message closer, and
+    a user or system turn's opener, by the rule _channel_vocab states for
+    the one-pipe-token stops. Every other opener (the assistant's header, the
+    sequence start) becomes MARKER_FRAME, framing that changes no phase.
+
+    Until 2026-12-14 a stream carrying such a token returned it as content:
+    deepseek4 / deepseek41 / hunyuan3 their header and end token whole
+    (<｜Assistant｜>answer<｜end▁of▁sentence｜>), glm4 / glm5 / flint
+    "assistantanswer"."""
+    if not family:
+        return {}, None
+    try:
+        from formats.registry import load_schema
+
+        spec = load_schema(family)
+    except Exception:  # noqa: BLE001 — extraction must survive a bad family
+        return {}, None
+    cached = _FRAMING.get(family)
+    if cached is not None and cached[0] is spec:
+        return cached[1], cached[2]
+    tokens = spec.tokens
+    roles = spec.role_tokens or {}
+    closers = [
+        tokens.thinking_close,
+        tokens.msg_close,
+        tokens.gen_stop,
+        tokens.history_close,
+        *(tokens.extra_gen_stops or []),
+        *(rt.msg_close for rt in roles.values()),
+        *(rt.msg_open for role, rt in roles.items() if role in ("user", "system")),
+    ]
+    openers = [tokens.bos] + [
+        rt.msg_open for role, rt in roles.items() if role not in ("user", "system")
+    ]
+    learned: dict = {}
+    for category, declared in (
+        (ObsCategory.MARKER_FRAME, openers),
+        (ObsCategory.MARKER_END, closers),
+    ):
+        for token in declared:
+            token = (token or "").strip()
+            if not _SPECIAL_TOKEN.fullmatch(token):
+                continue
+            if token.startswith("<|") and token[2:-2].lower() in recognised:
+                continue
+            learned[token] = category
+    pattern = (
+        re.compile(
+            "|".join(re.escape(t) for t in sorted(learned, key=len, reverse=True))
+        )
+        if learned
+        else None
+    )
+    _FRAMING[family] = (spec, learned, pattern)
+    return learned, pattern
+
+
+def _scan(text: str, learned_pattern) -> "Iterator[tuple[str, str, int]]":
+    """(kind, text, offset) of every atom of ``text``: a learned framing token
+    whole (kind "learned"), the pattern below between them."""
+    pos = 0
+    if learned_pattern is not None:
+        for found in learned_pattern.finditer(text):
+            for m in _ATOM_PATTERN.finditer(text, pos, found.start()):
+                yield m.lastgroup, m.group(), m.start()
+            yield "learned", found.group(), found.start()
+            pos = found.end()
+    for m in _ATOM_PATTERN.finditer(text, pos):
+        yield m.lastgroup, m.group(), m.start()
+
+
 # ── Tokenization regex ────────────────────────────────────────────────
 # Splits text into structural atoms. Order matters — more specific
 # patterns must come before general ones.
@@ -294,6 +393,9 @@ def featurize(text: str, family: str | None = None) -> list[Atom]:
         List of Atom objects, each with a text span and observation category.
     """
     chan_names, recip_word, recip_sep, close_words, inv_channel = _channel_vocab(family)
+    learned, learned_pattern = _learned_framing(
+        family, set(_MARKER_WORDS) | close_words | set(chan_names)
+    )
     atoms: list[Atom] = []
     # Track which delimiter opened the current marker context.
     # The trigger matters because Mistral's bracket-delimited markers
@@ -320,13 +422,15 @@ def featurize(text: str, family: str | None = None) -> list[Atom]:
     # next word can be recognized as a channel name (e.g. "final").
     after_channel_marker = False
 
-    for match in _ATOM_PATTERN.finditer(text):
-        raw = match.group()
-        offset = match.start()
+    for kind, raw, offset in _scan(text, learned_pattern):
         length = len(raw)
-        kind = match.lastgroup
 
-        if kind == "angle_pipe_open":
+        if kind == "learned":
+            # A whole framing token the spec declares (_learned_framing).
+            cat = learned[raw]
+            marker_context = None
+            after_channel_marker = False
+        elif kind == "angle_pipe_open":
             cat = ObsCategory.ANGLE_PIPE_OPEN
             marker_context = "angle_pipe"
         elif kind == "angle_pipe_close":

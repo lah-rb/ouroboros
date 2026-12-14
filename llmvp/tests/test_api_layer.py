@@ -449,3 +449,57 @@ def test_a_session_cannot_start_during_a_swap(monkeypatch):
     monkeypatch.setattr(model_swap, "swap_in_progress", lambda: "draining")
     with pytest.raises(model_swap.ModelSwapInProgress):
         asyncio.run(gql.Mutation().start_session())
+
+
+@pytest.mark.parametrize(
+    "config, served",
+    [
+        ("", 300),
+        ("{}", 300),
+        ("{ttlSeconds: 45}", 45),
+        ("{ttlSeconds: 1}", 1),
+        ("{ttlSeconds: 0}", None),
+        ("{ttlSeconds: -5}", None),
+        ("{ttlSeconds: null}", None),
+    ],
+    ids=[
+        "no-config",
+        "unset-is-the-default",
+        "stated",
+        "one",
+        "zero",
+        "negative",
+        "null",
+    ],
+)
+def test_a_session_ttl_is_at_least_one_second(monkeypatch, config, served):
+    """startSession served ttlSeconds 0 (and null) as 300 s with no word
+    (`x or default`) until 2026-12-14. Every caller in the repository states a
+    TTL of a minute or more, or none. A 0 that once meant the default is
+    refused: the manager is never asked, and the request fails."""
+    import asyncio
+
+    import api.graphql_api as gql
+    from core import model_swap
+
+    asked = []
+
+    class _Recording:
+        async def start_session(self, **kwargs):
+            asked.append(kwargs["ttl_seconds"])
+            return SimpleNamespace(session_id="s1", ttl_seconds=kwargs["ttl_seconds"])
+
+    monkeypatch.setattr(gql, "_session_manager", _Recording())
+    monkeypatch.setattr(model_swap, "swap_in_progress", lambda: None)
+    args = f"(config: {config})" if config else ""
+    result = asyncio.run(
+        gql.schema.execute(
+            f"mutation {{ startSession{args} {{ sessionId ttlSeconds }} }}"
+        )
+    )
+    if served is None:
+        assert result.errors and asked == []
+    else:
+        assert result.errors is None, result.errors
+        assert asked == [served]
+        assert result.data["startSession"]["ttlSeconds"] == served

@@ -219,11 +219,12 @@ class LlamaCppBackend:
         # closes every one explicitly.
         self._vision_instances: list = []
         self._vision_pool: Optional[asyncio.Queue] = None
-        # Set by core/inference.py run_vision_completion once this model has
-        # served a vision request: its lazy vision buffers (projector, encoder,
-        # vision contexts) exist from then on, and the memory governor stops
-        # holding memory free for them (core/resident_models.py).
-        self.vision_served = False
+        # The vision paths (core.config.VISION_PATHS) this model has served a
+        # request on, added by core/inference.py run_vision_completion: each
+        # path's lazy buffers exist from its first request on (the encoder
+        # pool, the private contexts), and the memory governor stops holding
+        # memory free for that path (core/resident_models.py).
+        self.vision_paths_served: set = set()
         # The vision request paths' counters, kept per model and filled by
         # core/inference.py (None until the path's first request; health
         # reports the batched path's from then on). The model's ONE pool of
@@ -270,6 +271,9 @@ class LlamaCppBackend:
         # the private vision contexts; the shared context's, its heals and the
         # heal-then-fail-again count are the engine's (BatchedEngine._on_fatal).
         self._h_decode_failures = 0
+        # Private vision contexts replaced after such a failure
+        # (_replace_vision_instance).
+        self._h_vision_context_refreshes = 0
         # Set once the engine's heal-then-fail-again count reached its limit
         # and the process was told to stop (_declare_unservable).
         self._unservable = False
@@ -497,6 +501,17 @@ class LlamaCppBackend:
         # checkouts only (health/logging) — a session holds a
         # checkout for its whole life, which must not look like GPU work.
         self._active_generations: int = 0
+        # Consecutive reaper sweeps that found more stream guards than engine
+        # streams (the counter-drift warning needs two).
+        self._drift_sweeps: int = 0
+        # The guards held around an engine stream (generate_async /
+        # generate_stream_async: generation_guard(stream=True)), one per
+        # stream. The seat reaper compares THIS with the engine's live streams
+        # (counter drift): _active_generations is no measure of streams, since
+        # a session turn holds its own guard around its stream's, and a
+        # private vision request or a seat's control op holds one and no
+        # stream.
+        self._stream_guards: int = 0
         self._checked_out: int = 0
         self._drain_event: asyncio.Event = asyncio.Event()
         self._drain_event.set()  # Initially "drained" (no generations)
@@ -734,6 +749,9 @@ class LlamaCppBackend:
         inst = primary.sibling(n_ctx=n_ctx, n_seq_max=1)
         inst._n_ctx_seq = n_ctx
         inst._persona_n_ctx = None
+        # Set by _mark_decode_failure; the pool replaces such a context
+        # before it serves again (acquire_vision_instance).
+        inst._needs_context_refresh = False
         log.info("👁  Vision instance ready — private context n_ctx=%d", n_ctx)
         return inst
 
@@ -815,11 +833,18 @@ class LlamaCppBackend:
 
         The instance is returned even when the request raises; losing one to
         an exception would shrink the pool silently until vision deadlocked.
+
+        A context whose decode failed (_mark_decode_failure: the Metal latch,
+        an allocation failure) is closed and replaced before it is handed out
+        again, the engine's rule for a context that failed: it serves no
+        request until rebuilt (_replace_vision_instance).
         """
         await self._build_vision_pool()
         assert self._vision_pool is not None
         inst = await self._vision_pool.get()
         try:
+            if inst._needs_context_refresh:
+                inst = await self._replace_vision_instance(inst)
             yield inst
         finally:
             # CLEAR THE CONTEXT BEFORE THE NEXT OWNER TAKES IT. A vision
@@ -841,6 +866,27 @@ class LlamaCppBackend:
             except Exception:  # noqa: BLE001 — never lose an instance to cleanup
                 log.debug("vision context clear failed", exc_info=True)
             self._vision_pool.put_nowait(inst)
+
+    async def _replace_vision_instance(self, failed: Any) -> Any:
+        """Close a private vision context whose decode failed and build its
+        replacement in its place, under the spawn lock and the generation
+        guard as the pool's build is. The failed context is closed first, so
+        its memory is free for the new one. A build that fails raises to the
+        request; the closed context, still marked, goes back to the pool and
+        the next request tries again, so the pool never shrinks."""
+        async with self._spawn_lock:
+            async with self.generation_guard():
+                self._close_shared_context(failed)
+                fresh = self._create_vision_instance(self._primary_instance)
+        self._vision_instances = [
+            fresh if v is failed else v for v in self._vision_instances
+        ]
+        self._h_vision_context_refreshes += 1
+        log.warning(
+            "🩹 private vision context replaced after a fatal decode (#%d)",
+            self._h_vision_context_refreshes,
+        )
+        return fresh
 
     # ------------------------------------------------------------------
     # The batched engine: its seq map, heads and seats
@@ -1723,9 +1769,10 @@ class LlamaCppBackend:
         its consumer's release waited on the clear; the seat was requeued
         twice and every stream on it failed until the restart). Deliberately NOT gated on
         _active_generations — the session orphan reaper self-disabled on
-        exactly that counter when the leak inflated it. Counter drift is
-        reported log-only: a GC-finalized guard still decrements later, so
-        auto-correcting _active_generations here would double-count.
+        exactly that counter when the leak inflated it. Counter drift (more
+        stream guards than live engine streams) is reported log-only: a
+        GC-finalized guard still decrements later, so auto-correcting the
+        counters here would double-count.
         """
         strikes: Dict[int, int] = {}
         while True:
@@ -1738,12 +1785,14 @@ class LlamaCppBackend:
                 log.exception("💥 seat reaper sweep failed — loop continues")
                 await asyncio.sleep(60)
 
-    async def _seat_reaper_sweep(self, strikes: Dict[int, int]) -> None:
+    async def _seat_reaper_sweep(self, strikes: Dict[int, int]) -> int:
         """One reaper pass (see _seat_reaper_loop). ``strikes`` carries the
-        per-seat consecutive-miss count across sweeps."""
+        per-seat consecutive-miss count across sweeps. Returns the counter
+        drift it found and logged (stream guards past the engine's live
+        streams; 0 when they agree or the pass could not look)."""
         engine = self._engine
         if engine is None:
-            return
+            return 0
         # FOURTH LIVE STATE (2026-10-10, the seq-6 incident): callers lease
         # a seat and THEN wait the admission gates in generation_guard, so
         # while a refresh drain holds the admission gate closed, a lease
@@ -1755,7 +1804,7 @@ class LlamaCppBackend:
         # seat is only reclaimed once the gate is open again.
         if not self._refresh_admission_gate.is_set():
             strikes.clear()
-            return
+            return 0
         from inference.batched_engine import StreamPhase
 
         try:
@@ -1774,8 +1823,15 @@ class LlamaCppBackend:
             # _waiting, so this is the only race-free vantage.
             # And each seat's stream count, read on the decode thread too:
             # a lease that served a stream since the last sweep was in use.
+            # And the stream guards, read in the SAME control op: the counter
+            # drift check holds them against these streams, and two readings
+            # taken apart are not a comparison. Read after the control op
+            # returned, the guard count already held a vision request that
+            # had gone from its install to its generation in between, and the
+            # sweep's timing locked onto the vision cycle (38 false warnings
+            # in the first hour of a soak, 2026-12-14).
             seats = list(self._engine_seats)
-            live, seen = await asyncio.wrap_future(
+            live, seen, guards = await asyncio.wrap_future(
                 engine.control(
                     lambda: (
                         {
@@ -1783,13 +1839,21 @@ class LlamaCppBackend:
                             for s in engine._streams.values()
                             if s.phase is not StreamPhase.DONE
                         }
-                        | {id(r.slot) for r in engine._waiting if r.slot is not None},
+                        | {id(r.slot) for r in engine._waiting if r.slot is not None}
+                        | {
+                            id(r.slot) for r in engine._join_inbox if r.slot is not None
+                        },
                         {id(seat): getattr(seat, "streams_seen", 0) for seat in seats},
+                        self._stream_guards,
                     )
                 )
             )
         except Exception:  # noqa: BLE001 — engine busy/parked, try next sweep
-            return
+            return 0
+        # The engine's own streams (admitted and queued), before the vision
+        # installs join them: the counter-drift check below holds the stream
+        # guards against these.
+        streams = len(live)
         # THIRD LIVE STATE (2026-08-27 01:00-02:30, 19 false reclaims): a
         # batched-vision seat between acquire and stream submit — encode +
         # multimodal install, seconds to a minute under the encode lock —
@@ -1839,15 +1903,30 @@ class LlamaCppBackend:
                 # the engine refused the clear: the lease is live after all,
                 # and its holder's own release must not be swallowed
                 self._reaper_reclaimed.discard(id(seat))
-        if self._active_generations > len(live) + len(strikes):
+        # COUNTER DRIFT, like with like: a guard held around a stream against
+        # the streams the engine holds. Until 2026-12-14 this held every guard
+        # against the streams and fired every minute while sessions ran (a
+        # session turn holds two guards for its one stream). More stream
+        # guards than streams is a consumer that abandoned its stream with
+        # the guard left to garbage collection (the phantom in_flight wedge).
+        #
+        # Both counts are of one instant (the control op above). Two sweeps
+        # running, like the reaper's own strikes: a guard is entered a moment
+        # before its stream is submitted, so one sweep can still catch a
+        # guard with no stream. An abandoned guard is there a sweep later.
+        drift = max(0, guards - streams)
+        self._drift_sweeps = self._drift_sweeps + 1 if drift else 0
+        if self._drift_sweeps >= 2:
             log.warning(
-                "⚠️ counter drift: _active_generations=%d vs engine "
-                "active_streams=%d — a generation guard likely awaits GC "
-                "finalization (log-only, self-corrects when the guard "
-                "finalizes)",
-                self._active_generations,
-                len(live),
+                "⚠️ counter drift: %d stream guard(s) held, %d engine "
+                "stream(s) live, for %d sweeps running — a consumer abandoned "
+                "its stream and the guard awaits GC finalization (log-only, "
+                "self-corrects when the guard finalizes)",
+                guards,
+                streams,
+                self._drift_sweeps,
             )
+        return drift
 
     @staticmethod
     def _is_fatal_decode(exc: Exception) -> bool:
@@ -1870,8 +1949,9 @@ class LlamaCppBackend:
     def _mark_decode_failure(self, inst: Any, exc: Exception) -> None:
         """Record a fatal decode failure on a private vision context and flag
         it. The Metal backend's sticky error latch means THIS context will fail
-        every subsequent decode. The failing request still errors (the caller
-        sees it)."""
+        every subsequent decode, so the pool replaces it before it is handed
+        out again (acquire_vision_instance). The failing request still errors
+        (the caller sees it)."""
         self._h_decode_failures += 1
         inst._needs_context_refresh = True
         log.error(
@@ -2505,7 +2585,7 @@ class LlamaCppBackend:
                 )
 
     @contextlib.asynccontextmanager
-    async def generation_guard(self, *, nested: bool = False):
+    async def generation_guard(self, *, nested: bool = False, stream: bool = False):
         """Mark a span of GPU work (a generation, a seat's control op).
 
         Outer entry (``nested=False``) waits the gates (readiness, a
@@ -2522,14 +2602,22 @@ class LlamaCppBackend:
         because async-generator steps execute in the CALLER's context — a
         stream iterated from more than one task (slow clients, handler
         handoffs) would corrupt contextvar tokens.
+
+        ``stream=True``: the span is one engine stream's (generate_async,
+        generate_stream_async), counted in ``_stream_guards`` as well, the
+        count the seat reaper holds against the engine's live streams.
         """
         if not nested:
             await self._gate_generation()
         self._active_generations += 1
+        if stream:
+            self._stream_guards += 1
         self._drain_event.clear()
         try:
             yield
         finally:
+            if stream:
+                self._stream_guards -= 1
             self._active_generations = max(0, self._active_generations - 1)
             if self._active_generations == 0:
                 self._drain_event.set()
@@ -2615,12 +2703,12 @@ class LlamaCppBackend:
                     mrope = rope in _MROPE_ROPE_TYPES
                 except Exception:  # noqa: BLE001 — unknowable => keep old gate
                     mrope = False
-            # ...and the exception is for M-RoPE ATTENTION caches only. The GDN
-            # qwens and qwen4exp are IMROPE too, but their can_shift=False sits
-            # on a hybrid memory whose recurrent half refuses the tail seq_rm
-            # the resident purge/strip/window rely on — the exception granted
-            # there would hand a replay-only model the resident path.
-            mrope = mrope and not self._is_hybrid
+            # The exception is for M-RoPE ATTENTION caches only. The GDN qwens
+            # and qwen4exp are IMROPE too, but their can_shift=False sits on a
+            # hybrid memory whose recurrent half refuses the tail seq_rm the
+            # resident purge/strip/window rely on: a hybrid never reaches this
+            # branch (refused on the full profile above; the restricted
+            # profile requests no resident cache).
             self._resident_active = can_shift or mrope
             if mrope and not can_shift:
                 log.info(
@@ -2648,8 +2736,8 @@ class LlamaCppBackend:
 
         if restricted:
             # Sessions FULL-REPLAY on this profile: the resident cache's purge,
-            # strip and window are tail / middle surgery on recurrent state.
-            self._resident_active = False
+            # strip and window are tail / middle surgery on recurrent state
+            # (the profile never requests it, so _resident_active stays False).
             self._session_can_shift = False
             self._reasoning_head_swap = False
             log.info(
@@ -3675,7 +3763,7 @@ class LlamaCppBackend:
         generation_guard (session_turn) — the guard then only balances the
         counter instead of re-waiting the gates.
         """
-        async with self.generation_guard(nested=options.nested_guard):
+        async with self.generation_guard(nested=options.nested_guard, stream=True):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
             self._last_request_monotonic = (
                 time.monotonic()
@@ -3717,7 +3805,7 @@ class LlamaCppBackend:
 
         ``options.nested_guard``: see generate_async.
         """
-        async with self.generation_guard(nested=options.nested_guard):
+        async with self.generation_guard(nested=options.nested_guard, stream=True):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
             self._last_request_monotonic = (
                 time.monotonic()
@@ -4111,14 +4199,17 @@ class LlamaCppBackend:
         info["flow_hits"] = _engine_count("h_flow_hits")
         info["flow_evicts"] = _engine_count("h_flow_evicts")
         info["runaway_captures"] = self._h_runaway_captures
-        # Fatal decodes on the shared context and the vision contexts; the
-        # engine's heals and its heal-then-fail-again count.
+        # Fatal decodes on the shared context and the vision contexts, their
+        # heals (the engine's rebuilds, the vision contexts replaced) and the
+        # engine's heal-then-fail-again count.
         info["decode_failures"] = self._h_decode_failures + _engine_count(
             "h_decode_failures"
         )
         info["unhealed_decode_failures"] = _engine_count("h_unhealed_decode_failures")
         info["unservable"] = self._unservable
-        info["latch_heals"] = _engine_count("h_latch_heals")
+        info["latch_heals"] = self._h_vision_context_refreshes + _engine_count(
+            "h_latch_heals"
+        )
         info["final_channel_stops"] = self._h_final_channel_stops
         info["context_refreshes"] = self._h_context_refreshes
         info["requests_since_refresh"] = self._h_requests_since_refresh

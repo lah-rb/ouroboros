@@ -2,8 +2,9 @@
 common_sampler_init builds from them, Python-callback samplers, a grammar kept beside the chain, and
 SamplingContext's sample() / accept().
 
-The logit bias is applied twice when set: once by the chain's logit-bias sampler and once added to the candidates
-before the chain runs, so a finite bias counts double; -inf bans are unaffected.
+The logit bias is applied once, by the chain's logit-bias sampler at the head of the chain (common_sampler_init's
+place for it). Until 2026-12-14 sample() also added it to the candidates before the chain ran, so a finite bias
+counted double (-inf bans were unaffected).
 
 A sampler that narrows the candidates by moving their data pointer (XTC does; it is off unless xtc_probability > 0)
 is read through the moved pointer, and the pointer is reset with the logits every step, as llama.cpp's own sampling
@@ -542,8 +543,9 @@ class SamplingContext:
         self.prev.append(token)
 
     def sample(self, ctx, idx: int = -1) -> int:
-        """The token for row ``idx`` of ``ctx``'s logits: the logit bias added,
-        the grammar applied first (when there is one), then the chain."""
+        """The token for row ``idx`` of ``ctx``'s logits: the grammar applied
+        first (when there is one), then the chain, whose first sampler adds
+        the logit bias."""
         lib = self.b.lib
         # (no backend samplers are attached, so there is no backend-sampled token to ask for first)
         ptr = ctx.get_logits_ith(idx)
@@ -555,11 +557,6 @@ class SamplingContext:
             self._cur_p = TokenDataArrayBuffer(n_vocab=self.n_vocab)
         cur_p = self._cur_p
         cur_p.copy_logits(self._logits_view)
-        if (
-            self.params.logit_bias
-        ):  # added here as well as in the chain (see the module note)
-            for item in self.params.logit_bias:
-                cur_p._logit_view[item.token] += item.bias
         if self.grammar_sampler:
             lib.ouro_sampler_apply(
                 self.grammar_sampler.grammar, ctypes.byref(cur_p.candidates)

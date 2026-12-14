@@ -4,7 +4,7 @@
 # 2026-12-11: batched replaces pool (owner 2026-12-11: drop the fork):
 # cache_strategy resident (S2, never booted as such) -> hybrid_batched (S4),
 # one seat, n_ctx unchanged. TO BE VERIFIED 2026-12-11 on the box's two
-# 3090s at n_ctx 32,768 (llmvp.py --parity --only ouro).
+# 3090s at n_ctx 32,768 (llmvp.py --parity --only).
 #
 # Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
 # What each step found is recorded here, in the procedure's order.

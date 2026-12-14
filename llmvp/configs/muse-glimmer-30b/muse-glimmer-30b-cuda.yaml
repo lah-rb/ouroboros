@@ -191,16 +191,19 @@ model:
   # batched vision request (a 3,223-token figure) CUDA1's free memory went
   # 4,263 -> 1,513 MiB (the projector, the encoder's warmup buffer and its
   # compute buffer: "clip_ctx: CLIP using CUDA1 backend") and CUDA0's
-  # 3,671 -> 3,659 MiB (the text context decoding the image rows). The memory
-  # governor holds these free, per card, until muse has served a vision
-  # request. A larger image grows the encoder's buffer: re-measure at the
+  # 3,671 -> 3,659 MiB (the text context decoding the image rows). A larger
+  # image grows the encoder's buffer: re-measure at the
   # largest. CUDA1 keeps about 1.5 GiB after that request.
   # BOTH PATHS since 2026-12-13 (~/tmp/editing_pass/gpu/t): the private
   # fallback can serve under tensor split now, and its first request builds the
   # 24,576-token private context: +1,146 MiB on CUDA0 and +1,144 MiB on CUDA1,
-  # measured with all 12 seats decoding. The figure is the sum of the two first
-  # requests (batched: +22 / +2,750 MiB). After both, CUDA1 keeps about 0.8 GiB.
-  vision_first_request_bytes: {0: 1224736768, 1: 4083154944}
+  # measured with all 12 seats decoding, after the batched path's first
+  # (that day +22 / +2,750 MiB). The governor holds each path's figure free
+  # until that path has served a request. After both, CUDA1 keeps about
+  # 0.8 GiB.
+  vision_first_request_bytes:
+    batched: {0: 23068672, 1: 2883584000}
+    private: {0: 1201668096, 1: 1199570944}
 
   # ── REASONING FLAGS: PINNED TO MATCH THE BASE, NOT INHERITED ────────
   # The shared base turned both on (2026-08-16 port, bringing muse in

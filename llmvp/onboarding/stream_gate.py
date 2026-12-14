@@ -23,7 +23,7 @@ machine's default bundle and --bin-dir to that bundle's tree + build/bin (build 
         [--bin-dir <dir>] [--split none|layer|tensor]
 
 A new streamed model (llmvp/configs/reference.yaml S3): --model and --packed point the set at that model; the rest
-of its environment is the loader's tuning and carries over. --tree is the older spelling of --bin-dir <tree>/build/bin.
+of its environment is the loader's tuning and carries over.
 """
 
 from __future__ import annotations
@@ -116,8 +116,6 @@ def resolve(a) -> argparse.Namespace:
         a.split = s["split"]
     if a.bundle is None:
         a.bundle = s["bundle"]
-    if a.bin_dir is None and a.tree is not None:
-        a.bin_dir = Path(a.tree) / "build" / "bin"
     if a.bin_dir is None and s["bin_dir"] is not None:
         a.bin_dir = Path(s["bin_dir"])
     if a.bin_dir is None and a.which != "ouro":
@@ -264,9 +262,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--bin-dir",
         type=Path,
         help="where the tree's llama-completion is (default: the set's; none: <bundle tree>/build/bin)",
-    )
-    ap.add_argument(
-        "--tree", type=Path, help="the older spelling: --bin-dir <tree>/build/bin"
     )
     ap.add_argument(
         "--split",

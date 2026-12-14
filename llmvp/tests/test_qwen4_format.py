@@ -43,7 +43,6 @@ def _ours(level, cfg=CFG):
 
 
 def test_qwen4_rendering_matches_official_template():
-    jinja2 = pytest.importorskip("jinja2")
     if not TEMPLATE.is_file():
         pytest.skip("official Qwen 4 template not banked")
     import jinja2.ext

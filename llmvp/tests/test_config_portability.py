@@ -156,18 +156,7 @@ def test_named_loader_does_not_apply_the_primary_n_ctx_ceiling_by_default(
     )
 
 
-@pytest.mark.parametrize(
-    "asked, served",
-    [("131072", 32768), ("16384", 16384), ("abc", 4096)],
-    ids=["above-the-verified-ceiling", "below-it", "not-an-integer"],
-)
-def test_the_hosts_n_ctx_never_exceeds_the_models_verified_ceiling(
-    catalog, monkeypatch, asked, served
-):
-    """A host asking for more context than was ever verified for the model
-    is clamped to the ceiling (probe_verified_n_ctx): the boot would allocate
-    past what was measured to fit. A value that is not a number leaves the
-    config's own n_ctx (with a warning)."""
+def _verified(catalog):
     (catalog / "verified.yaml").write_text(
         yaml.safe_dump(
             {
@@ -176,9 +165,39 @@ def test_the_hosts_n_ctx_never_exceeds_the_models_verified_ceiling(
             }
         )
     )
+
+
+@pytest.mark.parametrize(
+    "asked, served",
+    [("131072", 32768), ("16384", 16384)],
+    ids=["above-the-verified-ceiling", "below-it"],
+)
+def test_the_hosts_n_ctx_never_exceeds_the_models_verified_ceiling(
+    catalog, monkeypatch, asked, served
+):
+    """A host asking for more context than was ever verified for the model
+    is clamped to the ceiling (probe_verified_n_ctx): the boot would allocate
+    past what was measured to fit."""
+    _verified(catalog)
     monkeypatch.setenv("LLMVP_N_CTX", asked)
     cfg = load_named_config("verified", root=catalog, apply_n_ctx=True)
     assert cfg.model.n_ctx == served
+
+
+@pytest.mark.parametrize(
+    "asked", ["abc", "64k", "0", "-4096"], ids=["word", "unit", "zero", "negative"]
+)
+def test_an_n_ctx_that_is_no_positive_integer_is_refused_naming_it(
+    catalog, monkeypatch, asked
+):
+    """Until 2026-12-14 a malformed LLMVP_N_CTX was a warning and the config's
+    n_ctx was served as if the variable were unset, and a 0 or a negative
+    was written to model.n_ctx as it stood."""
+    _verified(catalog)
+    monkeypatch.setenv("LLMVP_N_CTX", asked)
+    with pytest.raises(ValueError) as err:
+        load_named_config("verified", root=catalog, apply_n_ctx=True)
+    assert "LLMVP_N_CTX" in str(err.value) and repr(asked) in str(err.value)
 
 
 def test_named_loader_never_touches_the_served_config(catalog, monkeypatch):

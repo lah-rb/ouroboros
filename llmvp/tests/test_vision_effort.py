@@ -148,6 +148,7 @@ def _backend(mcfg, *, inst=None):
             ),
             prompt=SimpleNamespace(persona_file="", tools_file=""),
         )
+        vision_paths_served: set = set()
 
         @contextlib.asynccontextmanager
         async def acquire_vision_instance(self):

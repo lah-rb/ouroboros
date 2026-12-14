@@ -633,9 +633,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--only",
         nargs="?",
         const="bundle",
-        choices=["bundle", "ouro"],
-        help="run --bundle alone, no comparison (the scenario runner; 'ouro' is the spelling from before "
-        "2026-12-11)",
+        choices=["bundle"],
+        help="run --bundle alone, no comparison (the scenario runner)",
     )
     ap.add_argument(
         "--set",

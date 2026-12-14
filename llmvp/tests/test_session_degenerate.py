@@ -14,7 +14,10 @@ through the backend (restore_session_static) and re-feeds the history.
 The tokenizer/renderer/config are stubbed so the test needs no model.
 """
 
+import ast
 import asyncio
+import dataclasses
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +26,7 @@ from conftest import session_turn_stubs
 from core.config import GenerationConfig
 from core.session_manager import SessionManager, SessionState
 from inference.repetition import DegenerateGenerationError
+from ouro_llama.core import Context
 
 
 class FakeInstance:
@@ -162,18 +166,82 @@ def test_a_streamed_turn_hands_its_thinking_to_the_tracker():
     assert sess.turn_count == 1
 
 
+#: The state (de)serialization ops: every ``state_*`` method of ouro_llama's
+#: Context (state_get / state_set / state_seq_get / ...), read from the class
+#: so a new one is covered, and the shim's own ``ouro_state_*`` functions.
+_STATE_OPS = {name for name in vars(Context) if name.startswith("state_")}
+
+
+def _state_op_uses(tree: ast.AST) -> list:
+    """(line, op) for every use of a state op in *tree*: an attribute or a
+    name (called or passed by reference) and ``getattr(x, "<op>")``. Comments
+    and docstrings are not code and never count."""
+
+    def is_op(name: str) -> bool:
+        return name in _STATE_OPS or name.startswith("ouro_state_")
+
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and is_op(node.attr):
+            found.append((node.lineno, node.attr))
+        elif isinstance(node, ast.Name) and is_op(node.id):
+            found.append((node.lineno, node.id))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+            and is_op(node.args[1].value)
+        ):
+            found.append((node.lineno, node.args[1].value))
+    return found
+
+
 def test_state_serialization_stays_in_the_backend():
     """The session layer never (de)serializes a sequence's state: that is the
     backend's (the per-turn save_state/load_state splice was deleted
-    2026-07-30, and SessionState has no field to carry one)."""
-    import inspect
+    2026-07-30, and SessionState has no field to carry one). Read from the
+    session layer's syntax trees (core/session*.py), so a comment naming an
+    op is not a use and a reference passed without a call is one."""
+    assert "current_state" not in {f.name for f in dataclasses.fields(SessionState)}
+    assert _STATE_OPS >= {"state_seq_get", "state_seq_set"}, _STATE_OPS
+    session_layer = sorted(Path(sm.__file__).parent.glob("session*.py"))
+    assert Path(sm.__file__) in session_layer
+    hits = [
+        f"core/{path.name}:{line}: {op}"
+        for path in session_layer
+        for line, op in _state_op_uses(ast.parse(path.read_text()))
+    ]
+    assert not hits, "state serialization belongs to the backend:\n" + "\n".join(hits)
 
-    assert "current_state" not in {
-        f.name for f in __import__("dataclasses").fields(SessionState)
-    }
-    module_src = inspect.getsource(sm)
-    for op in ("get_state_seq", "set_state_seq", "state_seq_get", "state_seq_set"):
-        assert op not in module_src, f"{op} must stay in the backend"
+
+@pytest.mark.parametrize(
+    "source,found",
+    [
+        ("ctx.state_seq_get(0)", True),
+        ("blob = inst._ctx.state_get()", True),
+        ("restore = ctx.state_seq_set", True),
+        ('getattr(ctx, "state_seq_set")(blob, 0)', True),
+        ("lib.ouro_state_seq_get(h, buf, n, 0, 0)", True),
+        ("# ctx.state_seq_get(0) is the backend's", False),
+        ('"""state_seq_set restores a sequence"""', False),
+        ("self.state_cache = {}", False),
+    ],
+    ids=[
+        "call",
+        "whole-state",
+        "reference",
+        "getattr",
+        "shim",
+        "comment",
+        "docstring",
+        "other-name",
+    ],
+)
+def test_the_state_rule_reads_every_form(source, found):
+    assert bool(_state_op_uses(ast.parse(source))) is found
 
 
 # ── session temperature floor ─────────────────────────────────────────

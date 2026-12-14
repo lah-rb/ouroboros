@@ -851,6 +851,57 @@ def test_no_role_name_is_labelled_content(family, role):
     assert all(lbl != "C" for text, lbl in labelled if text.strip() == name)
 
 
+# A family whose turns are framed by role tokens of its own, spelled as special
+# tokens (<|assistant|>, <｜Assistant｜>), returned them as content when a
+# stream carried them: "assistantanswer" (glm4, glm5, flint), the header and
+# the end token whole (deepseek4, deepseek41, hunyuan3). The featurizer reads
+# the tokens the spec declares (core/featurizer.py _learned_framing), so a
+# family framed this way is checked here with no edit. (Tokens in plain
+# characters, laguna's <assistant> or tekken's </s>, are ordinary text too and
+# stay unread.)
+_ROLE_TOKEN_FRAMED = [
+    f
+    for f in available_families()
+    if any(
+        bracket in getattr(load_schema(f).role_tokens.get("assistant"), "msg_open", "")
+        for bracket in ("<|", "<｜")
+    )
+]
+
+
+def test_the_role_token_framed_families_are_the_ones_known():
+    """The table below must not shrink to nothing unnoticed."""
+    assert set(_ROLE_TOKEN_FRAMED) >= {
+        "deepseek4",
+        "deepseek41",
+        "hunyuan3",
+        "glm4",
+        "glm5",
+        "flint",
+    }
+
+
+@pytest.mark.parametrize("family", _ROLE_TOKEN_FRAMED)
+def test_a_declared_role_token_and_end_token_never_reach_content(family):
+    spec = load_schema(family)
+    end = spec.tokens.gen_stop
+    raw = _framed(family, "assistant", "answer")
+    # unstripped: nothing of the header or the closer is content
+    content = "".join(
+        text for text, lbl in fsm_decode(raw, family=family) if lbl == "C"
+    )
+    assert content == "answer"
+    t = spec.thinking
+    thought = _framed(family, "assistant", f"{t.open_tag}r{t.close_tag}answer")
+    phases = fsm_extract_phases(thought, family=family)
+    assert (phases["T"], phases["C"]) == ("r", "answer")
+    # the end token closes the answer: a second answer the model writes after
+    # it is self-play, sealed off as the end tokens of every other family are
+    header = spec.role_tokens["assistant"].msg_open
+    played = f"{header}answer{end}{header}again{end}"
+    assert fsm_extract_content(played, family=family) == "answer"
+
+
 def test_olmo_family_aliases_chatml_think_handling():
     """OLMo is chatml-framed with inline <think> tags; before the alias, the
     unknown-family default mis-split its output — "think>" residue at the

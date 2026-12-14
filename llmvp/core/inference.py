@@ -3128,12 +3128,13 @@ async def run_vision_completion(
     # bare effort, which they resolve themselves and fall back on failure.
     _path_effort = _vis if _vis is not None else effort
 
-    def _stamp(outcome: VisionOutcome) -> VisionOutcome:
+    def _stamp(outcome: VisionOutcome, path: str) -> VisionOutcome:
         """A served request's outcome, with its effort; the serving model's
-        vision buffers exist from now on (LlamaCppBackend.vision_served)."""
+        buffers for ``path`` exist from now on
+        (LlamaCppBackend.vision_paths_served)."""
         from dataclasses import replace as _dc_replace
 
-        backend.vision_served = True
+        backend.vision_paths_served.add(path)
         return _dc_replace(
             outcome,
             requested_effort=effort,
@@ -3173,7 +3174,7 @@ async def run_vision_completion(
             resolved_temp,
         )
         if outcome is not None:
-            return _stamp(outcome)
+            return _stamp(outcome, "batched")
 
     # ── THE RENDERER-DRIVEN PRIVATE PATH ──────────────────────────────────
     # The batched path's prompt, install and generation on a private vision
@@ -3194,7 +3195,7 @@ async def run_vision_completion(
         fsm=is_primary,
     )
     if outcome is not None:
-        return _stamp(outcome)
+        return _stamp(outcome, "private")
     raise RuntimeError(
         "vision: the private path did not serve this request (no vision path "
         "is left to try); see the log for why"

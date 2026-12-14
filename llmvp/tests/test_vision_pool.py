@@ -39,6 +39,8 @@ class FakeVision:
         self._ctx = SimpleNamespace(memory_clear=self.clears.append)
         self.n_tokens = 0
         self._last_eval_output_start = self._last_eval_output_count = 0
+        # what the backend's _create_vision_instance sets on every context
+        self._needs_context_refresh = False
 
 
 def make_backend(
@@ -162,6 +164,7 @@ def test_every_split_mode_builds_its_private_contexts_on_the_primarys_weights(
     assert asked == [(4096, 1), (4096, 1)]
     assert [inst.n for inst in b._vision_instances] == [1, 2]
     assert all(inst._n_ctx_seq == 4096 for inst in b._vision_instances)
+    assert not any(inst._needs_context_refresh for inst in b._vision_instances)
     assert b._vision_pool.qsize() == 2
 
 
@@ -285,6 +288,69 @@ def test_every_release_clears_the_context_for_the_next_owner():
     inst = asyncio.run(go())
     assert inst.clears == [True, True]
     assert (inst.n_tokens, inst._last_eval_output_count) == (0, 0)
+
+
+# ── a context whose decode failed is replaced before it serves again ─
+
+
+def _fail_decode(b, inst):
+    from ouro_llama.core import DecodeError
+
+    b._mark_decode_failure(inst, DecodeError("llama_decode failed", -3))
+
+
+def test_a_context_whose_decode_failed_is_replaced_before_it_serves_again():
+    """The Metal error latch: a context whose decode failed with -3 fails
+    every later decode until it is rebuilt. The engine rebuilds its context
+    before it serves again; until 2026-12-14 a private vision context went
+    back to its pool marked, the mark had no reader, and the next request
+    drew the latched context. It is closed and replaced at its next checkout,
+    the replacement is the one shutdown closes, and a context that did not
+    fail is served as it is."""
+    b = make_backend(pool_size=2)
+
+    async def go():
+        async with b.acquire_vision_instance() as first:
+            _fail_decode(b, first)
+        served = []
+        for _ in range(2):
+            async with b.acquire_vision_instance() as inst:
+                served.append(inst)
+        return first, served
+
+    first, served = asyncio.run(go())
+    healthy, fresh = b.made[1], b.made[2]
+    assert first is b.made[0] and first.closed
+    assert served == [healthy, fresh] and not healthy.closed
+    assert not fresh._needs_context_refresh and not fresh.closed
+    assert b._vision_instances == [fresh, healthy]
+    assert b._h_vision_context_refreshes == 1
+
+
+def test_a_replacement_that_fails_to_build_keeps_the_pools_place():
+    """The build error is the request's; the closed context goes back still
+    marked, so the next request tries the replacement again and the pool
+    never shrinks into a silent deadlock."""
+    b = make_backend(pool_size=1)
+    build = b._create_vision_instance
+
+    def no_memory(primary):
+        raise RuntimeError("failed to create a vision context")
+
+    async def go():
+        async with b.acquire_vision_instance() as inst:
+            _fail_decode(b, inst)
+        b._create_vision_instance = no_memory
+        with pytest.raises(RuntimeError, match="vision context"):
+            async with b.acquire_vision_instance():
+                raise AssertionError("served on a context that failed")
+        b._create_vision_instance = build
+        async with b.acquire_vision_instance() as inst:
+            return inst
+
+    inst = asyncio.run(go())
+    assert inst is b.made[1] and b.made[0].closed
+    assert b._vision_pool.qsize() == 1 and b._vision_instances == [inst]
 
 
 # ── teardown ──────────────────────────────────────────────────────────

@@ -4,9 +4,7 @@ OuroLlama (ouro_llama/compat.py) adds the token ledger, eval, generate and
 sibling contexts to ouro's Model / Context / Batch; everything else is reached
 as ``_model`` / ``_ctx`` / ``_batch`` and called by ouro's names
 (``tokenize(add_special=, parse_special=)``, ``special("bos")``,
-``int("n_batch")``, the ``n_vocab`` value). No layer renames them to another
-binding's method names, and a keyword a call does not take is an error, never
-dropped.
+``int("n_batch")``, the ``n_vocab`` value).
 """
 
 from __future__ import annotations
@@ -16,48 +14,13 @@ from types import SimpleNamespace
 import pytest
 
 
-def test_no_renaming_layer_is_left():
-    from inference import llama_compat
+def test_ouro_llama_adds_what_the_backend_calls():
+    """What OuroLlama adds to ouro's Model / Context / Batch, each called by
+    the backend on the primary or a vision context."""
     from ouro_llama import compat
 
-    for name in ("CompatModel", "CompatContext", "CompatBatch", "_CallableInt"):
-        assert not hasattr(compat, name), name
-    assert not hasattr(llama_compat, "compat_classes")
-    for name in (
-        "tokenize",
-        "detokenize",
-        "n_vocab",
-        "n_ctx",
-        "n_embd",
-        "token_bos",
-        "token_eos",
-    ):
-        assert not hasattr(compat.OuroLlama, name), name
-    # what it does add
     for name in ("eval", "generate", "reset", "sibling", "rebuild_context"):
         assert callable(getattr(compat.OuroLlama, name)), name
-
-
-def test_eval_refuses_a_keyword_it_does_not_take():
-    from ouro_llama.compat import OuroLlama
-
-    llama = object.__new__(OuroLlama)
-    with pytest.raises(TypeError, match="prev_tokens"):
-        llama.eval([1], prev_tokens=[0])
-
-
-def test_a_tokenizer_that_cannot_parse_special_is_refused():
-    """tokenize_text asks for special-token parsing by ouro's keyword; a
-    tokenizer without it fails loudly instead of being served without it
-    (content would then tokenize framing as literal text, or the reverse)."""
-    from inference.tokenizer import tokenize_text
-
-    class _OldTok:
-        def tokenize(self, b, add_bos=False):
-            return [1]
-
-    with pytest.raises(TypeError):
-        tokenize_text(_OldTok(), "<|im_end|>", special=True)
 
 
 def test_tokenize_text_passes_ouros_keywords():

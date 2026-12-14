@@ -786,7 +786,10 @@ class SessionInfoGQL:
 class SessionConfig:
     """Configuration for a new memoryful session."""
 
-    ttl_seconds: Optional[int] = strawberry.field(default=300)
+    # Seconds a session may sit idle before it is ended. At least 1: a 0 read
+    # as "the default" until 2026-12-14 and is refused now, like every 0 that
+    # once meant the default.
+    ttl_seconds: int = strawberry.field(default=300)
     # Accepted and not used: every session prefills its own preamble (the
     # session flow-fork that read them went with pool mode on 2026-12-11).
     flow_cache_key: Optional[str] = strawberry.field(default=None)
@@ -1623,14 +1626,19 @@ class Mutation:
             raise ModelSwapInProgress(
                 f"model swap in progress ({state}) — retry shortly"
             )
+        config = config if config is not None else SessionConfig()
+        if config.ttl_seconds < 1:
+            raise ValueError(
+                f"ttlSeconds must be at least 1, got {config.ttl_seconds}; leave "
+                "it out for the default"
+            )
         mgr = _get_session_manager()
-        ttl = config.ttl_seconds if config and config.ttl_seconds else 300
         info = await mgr.start_session(
-            ttl_seconds=ttl,
-            flow_key=config.flow_cache_key if config else None,
-            static_prefix=config.static_prefix if config else None,
-            from_snapshot=config.from_snapshot if config else None,
-            persona=config.persona if config else None,
+            ttl_seconds=config.ttl_seconds,
+            flow_key=config.flow_cache_key,
+            static_prefix=config.static_prefix,
+            from_snapshot=config.from_snapshot,
+            persona=config.persona,
         )
         return SessionInfoGQL(
             session_id=info.session_id,

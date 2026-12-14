@@ -10,8 +10,11 @@ fakes.
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from conftest import make_config
 
@@ -43,6 +46,45 @@ def test_skip_knowledge_serves_the_bare_head_the_builder_built(
         asyncio.run(lifecycle.initialize_server_async(skip_knowledge=True))
         assert asked == [True]
         assert manager.get_static_tokens() == [7, 8, 9]
+    finally:
+        manager.cleanup()
+
+
+def test_a_bare_head_that_cannot_be_built_stops_the_boot(
+    installed_config, monkeypatch, caplog
+):
+    """Until 2026-12-14 the boot caught the failure, logged "Running with
+    empty static context" and served every request on no head at all. Now
+    it stops there, as a head that cannot be loaded does: the backend is
+    never started and the failure is the boot's one error."""
+    from core import config as config_module
+    from core import lifecycle
+    from inference import metadata
+    from preprocessing import builder
+    from preprocessing.static_tokens import manager
+
+    failure = RuntimeError("no tokenizer for the bare head")
+
+    def build(config, *, emit=None, bare=False, **kw):
+        raise failure
+
+    async def backend(cfg):
+        raise AssertionError("the backend started on no head")
+
+    monkeypatch.setattr(builder, "build_static_tokens", build)
+    monkeypatch.setattr(lifecycle, "initialize_backend_async", backend)
+    monkeypatch.setattr(metadata, "get_model_metadata", lambda: object())
+    monkeypatch.setattr(config_module, "describe_resolution", lambda: None)
+    manager.cleanup()
+    try:
+        with caplog.at_level(logging.INFO, logger="llm-mvp"):
+            with pytest.raises(RuntimeError) as err:
+                asyncio.run(lifecycle.initialize_server_async(skip_knowledge=True))
+        assert err.value is failure
+        assert manager.get_static_tokens() == []
+        assert [r.levelno for r in caplog.records if r.levelno >= logging.WARNING] == [
+            logging.ERROR
+        ]
     finally:
         manager.cleanup()
 

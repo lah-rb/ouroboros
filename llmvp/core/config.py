@@ -55,6 +55,13 @@ def _strict_default_effort(v: Any) -> Optional[int]:
     return v
 
 
+#: The paths a vision request is served on, in the order a request tries
+#: them: the batched engine's (model.vision_batched, the primary's only), then
+#: a private vision context (every model with a projector: a secondary, the
+#: batched path's fallback). ModelConfig.vision_paths names a model's.
+VISION_PATHS = ("batched", "private")
+
+
 class ModelConfig(_StrictSection):
     """Configuration for the LLM model architecture."""
 
@@ -585,17 +592,29 @@ class ModelConfig(_StrictSection):
     # refused at load. None = mtmd's default (the first GPU). Ignored when
     # vision_projector_gpu is false.
     vision_projector_device: Optional[str] = None
-    # Device memory a model's FIRST vision request allocates and keeps, in
-    # bytes, keyed by GPU index (main_gpu order): the projector, the image
-    # encoder's compute buffers, the private vision contexts. Lazy, so a
-    # device's free memory does not show it until that request has run. A
-    # MEASURED figure: a device's free memory before and after one vision
-    # request at the largest image the model reads. The memory governor
-    # (core/resident_models.py) holds it free for a loaded model until the
-    # model has served one, and charges it to a model it admits. None: the
-    # governor prices the projector and vision contexts by formula and adds
-    # UNMEASURED_ENCODER_BYTES for the encoder on the projector's device.
-    vision_first_request_bytes: Optional[Dict[int, int]] = None
+    # Device memory the FIRST request on each vision path allocates and keeps,
+    # in bytes: {path: {GPU index (main_gpu order): bytes}}, the paths
+    # VISION_PATHS names. Each path allocates on its own first use: the
+    # model's encoder pool (projector copies and their compute buffers) at the
+    # first request on the path a request tries first, a private path's
+    # vision contexts at its first request. Lazy, so a device's free memory
+    # does not show them until that request has run. MEASURED: a device's
+    # free memory before and after the path's first request at the largest
+    # image the model reads, the paths in the order a request tries them (a
+    # model that serves both: batched first, then private). The memory
+    # governor (core/resident_models.py) holds free, for a loaded model, the
+    # sum over the paths it serves and has not served yet, and charges the
+    # sum over its paths to a model it admits. A path the model cannot serve
+    # (vision_paths) is refused; a path it serves and does not state, or
+    # None, is priced by formula: the encoder pool (projector copies plus
+    # UNMEASURED_ENCODER_BYTES each, on the projector's device) on the first
+    # path, the private contexts' KV on the private path. Until 2026-12-14
+    # this was one {GPU: bytes} map for the model, and the first request on
+    # either path cleared it: muse's first batched request left nothing held
+    # for its private fallback's first (1.1 GiB a card).
+    vision_first_request_bytes: Optional[
+        Dict[Literal["batched", "private"], Dict[int, int]]
+    ] = None
     # Reject an image larger than this rather than letting mtmd OOM. 32MB.
     vision_max_image_bytes: int = 33_554_432
     # Directories a vision request may read image PATHS from. Empty = paths are
@@ -621,17 +640,67 @@ class ModelConfig(_StrictSection):
             raise ValueError(f"split_mode must be one of {sorted(allowed)}, got {v!r}")
         return normalized
 
-    @field_validator("vision_first_request_bytes")
+    @field_validator("vision_first_request_bytes", mode="before")
     @classmethod
-    def _validate_vision_first_request_bytes(
-        cls, v: Optional[Dict[int, int]]
-    ) -> Optional[Dict[int, int]]:
-        if v is not None and any(d < 0 or n < 0 for d, n in v.items()):
+    def _validate_vision_first_request_bytes(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        shape = (
+            "{batched: {0: <bytes>, 1: <bytes>}, private: {0: <bytes>}}: for "
+            "each vision path the model serves, what its first request "
+            "allocates on each GPU index"
+        )
+        if not isinstance(v, dict) or not v:
+            raise ValueError(f"vision_first_request_bytes is {shape}; got {v!r}")
+        if any(not isinstance(per_device, dict) for per_device in v.values()):
             raise ValueError(
-                "vision_first_request_bytes maps a GPU index (0, 1, ...) to the "
-                f"bytes measured there; got {v!r}"
+                "vision_first_request_bytes is keyed by vision path since "
+                f"2026-12-14, {shape}; got the one map {v!r}: measure each "
+                "path's first request and state it under its path"
             )
+        for path, per_device in v.items():
+            if path not in VISION_PATHS:
+                raise ValueError(
+                    f"vision_first_request_bytes names {path!r}, which is no "
+                    f"vision path (the paths are {', '.join(VISION_PATHS)})"
+                )
+            if any(
+                not isinstance(d, int) or not isinstance(n, int) or d < 0 or n < 0
+                for d, n in per_device.items()
+            ):
+                raise ValueError(
+                    f"vision_first_request_bytes.{path} maps a GPU index (0, 1, "
+                    f"...) to the bytes measured there; got {per_device!r}"
+                )
         return v
+
+    @property
+    def vision_paths(self) -> tuple:
+        """The vision paths this model can serve (VISION_PATHS' names, in
+        their order): none without a projector; the private path with one;
+        batched vision first when vision_batched (a request tries it first,
+        and the private path serves its fallback)."""
+        if not self.mmproj_path:
+            return ()
+        return VISION_PATHS if self.vision_batched else ("private",)
+
+    @model_validator(mode="after")
+    def _first_request_figures_name_served_paths(self):
+        """A first-request figure for a path the model cannot serve would be
+        held free for a request that never comes."""
+        stated = sorted(set(self.vision_first_request_bytes or {}))
+        unserved = [path for path in stated if path not in self.vision_paths]
+        if unserved:
+            why = (
+                "it has no projector (mmproj_path)"
+                if not self.mmproj_path
+                else "batched vision is off (vision_batched: false)"
+            )
+            raise ValueError(
+                f"vision_first_request_bytes states {', '.join(unserved)}, a "
+                f"path this model cannot serve: {why}"
+            )
+        return self
 
     # ── DEPRECATED ALIAS: thinking_mode -> default_effort (transition) ──
     @field_validator("thinking_mode")
@@ -1957,6 +2026,10 @@ def _override_n_ctx(raw_cfg: dict, log) -> None:
 
     Same shape as LLMVP_MODELS_ROOT above: the config keeps the SAFE value
     (the one that cannot OOM anyone), and the roomier host opts up.
+
+    A value that is not a positive integer is refused, naming it (until
+    2026-12-14 a word was a warning and served the config's n_ctx, and a 0 or
+    a negative was written to n_ctx as it stood).
     """
     raw = os.environ.get("LLMVP_N_CTX", "").strip()
     if not raw:
@@ -1967,8 +2040,12 @@ def _override_n_ctx(raw_cfg: dict, log) -> None:
     try:
         want = int(raw)
     except ValueError:
-        log.warning("LLMVP_N_CTX=%r is not an integer — ignored", raw)
-        return
+        want = 0
+    if want < 1:
+        raise ValueError(
+            f"LLMVP_N_CTX={raw!r} is not a positive integer: set it to this "
+            "host's n_ctx in tokens, or unset it to serve the config's"
+        )
     ceiling = block.get("probe_verified_n_ctx") or block.get("model_max_context")
     if ceiling and want > int(ceiling):
         log.warning(

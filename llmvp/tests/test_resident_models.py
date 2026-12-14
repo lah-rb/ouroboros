@@ -93,10 +93,9 @@ def _two_devices(monkeypatch, gb_a: float, gb_b: float, headroom_gb: float = 1.0
 
 
 class FakeBackend:
-    vision_served = False  # LlamaCppBackend's: no vision request served yet
-
     def __init__(self, config, *, fail_shutdown=False, fail_init=False):
         self.config = config
+        self.vision_paths_served: set = set()  # LlamaCppBackend's: none yet
         self.fail_shutdown = fail_shutdown
         self.fail_init = fail_init
         self.shutdown_calls = 0
@@ -383,6 +382,7 @@ def test_shutdown_all_frees_the_rest_past_a_failed_unload(monkeypatch):
             backend=FakeBackend(_cfg(name), fail_shutdown=fails),
             config=_cfg(name),
             footprint_bytes=1,
+            footprint_by_device={0: 1},
             loaded_at=0.0,
         )
     backends = [e.backend for e in rm._registry.entries.values()]
@@ -670,16 +670,6 @@ def test_admission_charges_a_split_primary_to_both_cards(monkeypatch):
     assert ok is False and "CUDA1" in why
 
 
-def test_a_legacy_entry_without_a_breakdown_is_charged_to_device_zero():
-    """Entries predate per-device accounting; 'no breakdown' must read as
-    'all of it on device 0', which is right on a single-GPU host and
-    conservative anywhere else — never as 'free'."""
-    rm._registry.entries["old"] = rm.ResidentEntry(
-        name="old", backend=None, config=None, footprint_bytes=7_000
-    )
-    assert rm.resident_bytes_by_device() == {0: 7_000}
-
-
 def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
     """vision_projector_device: "CUDA1" puts the projector there (the shim's
     mtmd "device" option), so the governor must charge CUDA1 — charging the
@@ -817,25 +807,21 @@ def _the_box(monkeypatch, cuda0_free_mib: int, *, muse_served: bool):
     monkeypatch.setattr(rm, "headroom_bytes", lambda d=0: 1 * gb)
     muse = _cfg("muse-glimmer-30b-cuda")
     muse.model.mmproj_path = "/muse-mmproj.gguf"
-    muse.model.vision_first_request_bytes = {0: 2750 * MiB}
+    muse.model.vision_first_request_bytes = {"private": {0: 2750 * MiB}}
     ovis = _cfg("ovis-ocr2")
     ovis.model.mmproj_path = "/ovis-mmproj.gguf"
     ovis.model.main_gpu = 0
     ovis.model.vision_projector_device = "CUDA0"
-    priced = {  # (load, vision)
+    priced = {  # (load, vision by path)
         "muse-glimmer-30b-cuda": (
             {0: 17 * gb, 1: 17 * gb},
-            {0: int(0.86 * gb), 1: int(1.5 * gb)},
+            {"private": {0: int(0.86 * gb), 1: int(1.5 * gb)}},
         ),
-        "ovis-ocr2": ({0: int(0.85 * gb)}, {0: int(1.45 * gb)}),
+        "ovis-ocr2": ({0: int(0.85 * gb)}, {"private": {0: int(1.45 * gb)}}),
     }
-    monkeypatch.setattr(
-        rm,
-        "_priced_by_device",
-        lambda c: tuple(dict(part) for part in priced[c.model.name]),
-    )
+    monkeypatch.setattr(rm, "_priced_by_device", lambda c: priced[c.model.name])
     primary = FakeBackend(muse)
-    primary.vision_served = muse_served
+    primary.vision_paths_served = {"private"} if muse_served else set()
     monkeypatch.setattr(factory, "get_backend", lambda: primary)
     return ovis
 
@@ -882,7 +868,7 @@ def test_the_measured_check_admits_what_fits(monkeypatch):
 
 def test_a_measured_figure_replaces_the_priced_vision(monkeypatch):
     ovis = _the_box(monkeypatch, cuda0_free_mib=8000, muse_served=True)
-    ovis.model.vision_first_request_bytes = {0: 900 * MiB}
+    ovis.model.vision_first_request_bytes = {"private": {0: 900 * MiB}}
     gb = 1024**3
     assert rm.first_vision_by_device(ovis) == {0: 900 * MiB}
     assert rm.need_by_device(ovis) == {0: int(0.85 * gb) + 900 * MiB}
@@ -912,13 +898,17 @@ def test_a_hot_secondary_that_has_served_no_vision_request_is_owed_too(
     gb = 1024**3
     paddle = _cfg("paddle")
     paddle.model.mmproj_path = "/paddle-mmproj.gguf"
-    paddle.model.vision_first_request_bytes = {0: 4 * gb}
+    paddle.model.vision_first_request_bytes = {"private": {0: 4 * gb}}
     rm._registry.entries["paddle"] = rm.ResidentEntry(
-        name="paddle", backend=FakeBackend(paddle), config=paddle, footprint_bytes=0
+        name="paddle",
+        backend=FakeBackend(paddle),
+        config=paddle,
+        footprint_bytes=0,
+        footprint_by_device={},
     )
     ok, why, _ = rm.admission_check(ovis)
     assert ok is False and "paddle 4.0 GB" in why
-    rm._registry.entries["paddle"].backend.vision_served = True
+    rm._registry.entries["paddle"].backend.vision_paths_served = {"private"}
     ok, why, _ = rm.admission_check(ovis)
     assert ok, why
 
@@ -970,6 +960,119 @@ def test_batched_vision_and_the_private_contexts_share_one_pool(monkeypatch):
     }
 
 
+def test_an_unstated_path_is_priced_by_the_formula_split_by_path(monkeypatch):
+    """Each path's first request builds its own part: the first path a model
+    serves (a request tries it first) the encoder pool, each copy priced with
+    its encoder's allowance; the private path its vision contexts. A path the
+    config states is its measured figure; the formula prices the others, and
+    over both paths it is the model's whole vision price, as before the
+    paths were split."""
+    cfg = _paddle(monkeypatch, pool=2, batched=True, encoders=2)
+    pool = 2 * 840 + 2 * rm.UNMEASURED_ENCODER_BYTES
+    assert rm.first_vision_by_device(cfg, ["batched"]) == {0: pool}
+    assert rm.first_vision_by_device(cfg, ["private"]) == {0: 2 * 400}
+    assert rm.first_vision_by_device(cfg, []) == {}
+    cfg.model.vision_first_request_bytes = {"private": {0: 5000}}
+    assert rm.first_vision_by_device(cfg) == {0: pool + 5000}
+    cfg.model.vision_batched = False  # one path: it builds the pool
+    cfg.model.vision_first_request_bytes = None
+    assert rm.first_vision_by_device(cfg, ["private"]) == {0: pool + 2 * 400}
+
+
+def test_each_vision_path_is_owed_until_it_has_served(monkeypatch):
+    """Muse serves vision on the batched engine and on a private context when
+    every seat is busy; each allocates on its own first use (2026-12-13:
+    batched +22 / +2,750 MiB, private +1,146 / +1,144 MiB). Until 2026-12-14
+    one flag stood for both, so after muse's first batched request the
+    governor held nothing for the private fallback's first, 1.1 GiB a card it
+    would still take."""
+    _two_devices(monkeypatch, gb_a=24, gb_b=24)
+    muse = _split_primary("tensor")
+    muse.model.vision_batched = True
+    batched, private = {0: 22 * MiB, 1: 2750 * MiB}, {0: 1146 * MiB, 1: 1144 * MiB}
+    muse.model.vision_first_request_bytes = {"batched": batched, "private": private}
+    primary = FakeBackend(muse)
+    owed = [rm._owed_first_vision(primary)[0]]
+    primary.vision_paths_served.add("batched")
+    owed.append(rm._owed_first_vision(primary)[0])
+    primary.vision_paths_served.add("private")
+    owed.append(rm._owed_first_vision(primary)[0])
+    assert owed == [rm._merge_devices(batched, private), private, {}]
+    # either order: the private fallback served first leaves the batched path
+    primary.vision_paths_served = {"private"}
+    assert rm._owed_first_vision(primary)[0] == batched
+
+
+@pytest.mark.parametrize(
+    "model, refused",
+    [
+        ({"vision_batched": True}, None),
+        ({}, "batched"),  # batched vision off
+        ({"mmproj_path": None}, "no projector"),
+    ],
+    ids=["both-paths", "batched-unserved", "no-projector"],
+)
+def test_a_first_request_figure_names_only_paths_the_model_serves(model, refused):
+    """A figure for a path the model cannot serve would be held free for a
+    request that never comes: refused at load, naming it."""
+    from pydantic import ValidationError
+
+    from core.config import ModelConfig
+
+    fields = dict(
+        name="m", family="chatml", path="/m.gguf", n_ctx=8, n_gpu_layers=0, seed=0
+    )
+    fields.update({"verbose": False, "mmproj_path": "/p.gguf", **model})
+    figure = {"batched": {0: 1}, "private": {0: 2}}
+    if refused is None:
+        built = ModelConfig(**fields, vision_first_request_bytes=figure)
+        assert built.vision_paths == ("batched", "private")
+        return
+    with pytest.raises(ValidationError) as err:
+        ModelConfig(**fields, vision_first_request_bytes=figure)
+    assert refused in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "figure, named",
+    [
+        ({0: 2883584000}, "batched: {0:"),
+        ({"0": {0: 1}}, "'0'"),
+        ({"cpu": {0: 1}}, "'cpu'"),
+        ({"private": {0: -1}}, "private"),
+        ({}, "batched: {0:"),
+    ],
+    ids=[
+        "the-one-map-before-2026-12-14",
+        "a-gpu-index",
+        "no-path",
+        "negative",
+        "empty",
+    ],
+)
+def test_a_first_request_figure_not_keyed_by_path_is_refused(figure, named):
+    """The one {GPU: bytes} map a model stated before 2026-12-14 has no
+    reader: it is refused at load with the shape that replaces it."""
+    from pydantic import ValidationError
+
+    from core.config import ModelConfig
+
+    with pytest.raises(ValidationError) as err:
+        ModelConfig(
+            name="m",
+            family="chatml",
+            path="/m.gguf",
+            n_ctx=8,
+            n_gpu_layers=0,
+            seed=0,
+            verbose=False,
+            mmproj_path="/p.gguf",
+            vision_batched=True,
+            vision_first_request_bytes=figure,
+        )
+    assert named in str(err.value)
+
+
 @pytest.mark.parametrize(
     "batched",
     [
@@ -999,7 +1102,7 @@ def test_the_head_image_encoder_is_priced_at_load(monkeypatch):
     cfg.knowledge.images = True
     assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=1, lazy=1, contexts=1)
     load, vision = rm._priced_by_device(cfg)
-    assert load == {0: 1000 + 1000 + 840} and vision == {0: 840 + 400}
+    assert load == {0: 1000 + 1000 + 840} and vision == {"private": {0: 840 + 400}}
     assert rm.need_by_device(cfg) == {
         0: 1000 + 1000 + 2 * 840 + 400 + 2 * rm.UNMEASURED_ENCODER_BYTES
     }
