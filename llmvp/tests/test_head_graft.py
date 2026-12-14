@@ -1,7 +1,8 @@
 """Short-window graft pins (inference/head_graft.py, 2026-12-04): the plan, the
 op sequence and its ledger, and the config knobs. The backend's use of them
-(pool and batched pins, the fallbacks, the boot line) is in
-test_pool_scaling.py beside the other head-swap tests."""
+(the batched pins, the fallbacks, the boot line) runs in
+_pin_batched_heads, beside the other head-swap code (test_effort_head_swap.py
+holds the head-swap tests)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from inference.head_graft import GraftPlan, build_grafted_head, plan_graft
-from tests.conftest import RecordingCtx, make_config, make_instance
+from conftest import RecordingCtx, make_config, make_instance
 
 L = 40
 DEFAULT = [1000 + i for i in range(L)]
@@ -159,6 +160,106 @@ def test_config_refuses_a_window_below_one(window):
         make_config(model_extra={"reasoning_head_graft_window": window})
 
 
-def test_config_refuses_a_misspelt_graft_key():
-    with pytest.raises(ValidationError):
-        make_config(model_extra={"reasoning_head_graft_windw": 8})
+# ── the backend's pins (_pin_batched_heads) and their fallbacks ───────
+
+
+def _pinning(monkeypatch, head=(5, 6, 7, 8), reasoning=(5, 6, 9, 8), **model_extra):
+    """A backend pinning ``head`` as the default persona's static head and
+    ``reasoning`` as every reasoning point's (a callable: what building one
+    does), head-swap on, over a recording primary."""
+    import preprocessing.builder as builder
+    import preprocessing.static_tokens as static_tokens
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    b = LlamaCppBackend(make_config(model_extra=model_extra))
+    b._reasoning_head_swap, b._batched_map = True, None
+    b._primary_instance = make_instance(n_tokens=0)
+    monkeypatch.setattr(
+        static_tokens,
+        "get_static_tokens",
+        lambda persona, config=None, raw=False: list(head),
+    )
+    build = reasoning if callable(reasoning) else (lambda *a, **k: list(reasoning))
+    monkeypatch.setattr(builder, "build_static_tokens", build)
+    return b
+
+
+def test_a_reasoning_head_is_grafted_onto_the_default_heads_cells(monkeypatch):
+    b = _pinning(monkeypatch)
+    heads, reasoning = b._pin_batched_heads()
+    assert heads["default"].tokens == [5, 6, 7, 8]
+    assert [h.tokens for h in reasoning.values()] == [[5, 6, 9, 8]] * 2
+    # the default head whole, then only each point's changed tail
+    assert b._primary_instance.eval_calls == [[5, 6, 7, 8], [9, 8], [9, 8]]
+
+
+def test_with_no_default_head_to_graft_from_each_point_is_evaluated_whole(
+    monkeypatch,
+):
+    b = _pinning(monkeypatch, head=())
+    _heads, reasoning = b._pin_batched_heads()
+    assert len(reasoning) == 2
+    assert b._primary_instance.eval_calls == [[5, 6, 9, 8]] * 2
+
+
+def test_a_default_head_holding_image_cells_is_never_grafted_onto(monkeypatch):
+    """Head images (preprocessing/head_images.py) leave the default head's
+    cells not position-dense, which the graft's cell arithmetic assumes: each
+    reasoning point is evaluated whole, its images with it. (The image eval
+    itself needs a projector: inference/vision_head.py's tests run it.)"""
+    import inference.vision_head as vision_head
+    import preprocessing.head_images as head_images
+    import preprocessing.static_tokens as static_tokens
+    from preprocessing.head_images import IMAGE_SLOT
+
+    image_evals = []
+
+    def eval_with_images(llama, tokens, images, encoder, sentinel):
+        image_evals.append(list(tokens))
+        pinned = [sentinel if t == IMAGE_SLOT else t for t in tokens]
+        llama.eval(pinned)
+        return pinned, 3, []  # one image: 3 more cells than positions
+
+    monkeypatch.setattr(vision_head, "eval_head_with_images", eval_with_images)
+    monkeypatch.setattr(head_images, "persona_images", lambda persona_file: ["a.png"])
+    # the pin records the head as expanded: kept to this test
+    monkeypatch.setattr(static_tokens.manager, "_expanded", {})
+    b = _pinning(
+        monkeypatch, head=(5, IMAGE_SLOT, 7, 8), reasoning=(5, IMAGE_SLOT, 9, 8)
+    )
+    b._head_image_encoder = lambda: None  # the projector: a gate
+    heads, reasoning = b._pin_batched_heads()
+    assert heads["default"].cell_debt == 3
+    # the default head, then each point whole, through the image eval
+    assert image_evals == [[5, IMAGE_SLOT, 7, 8]] + [[5, IMAGE_SLOT, 9, 8]] * 2
+    assert [h.cell_debt for h in reasoning.values()] == [3, 3]
+
+
+def test_a_reasoning_head_that_cannot_be_built_turns_head_swap_off(monkeypatch, caplog):
+    """Never the boot's failure: the persona heads stand, the swap is off."""
+
+    def fails(*a, **k):
+        raise RuntimeError("effort line unresolvable")
+
+    b = _pinning(monkeypatch, reasoning=fails)
+    with caplog.at_level("WARNING"):
+        heads, reasoning = b._pin_batched_heads()
+    assert reasoning == {} and heads["default"].tokens == [5, 6, 7, 8]
+    assert "head-swap off" in caplog.text
+
+
+def test_batched_vision_gets_an_empty_head_that_takes_no_band_seq(monkeypatch):
+    b = _pinning(monkeypatch, vision_batched=True, mmproj_path="/p.gguf")
+    heads, _ = b._pin_batched_heads()
+    assert (heads["vision"].seq, heads["vision"].tokens) == (-1, [])
+
+
+def test_heads_past_the_planned_window_reserve_are_refused(monkeypatch):
+    """A windowed sliding-window cache planned its reserve from the heads at
+    planning; a head that grew since would put out-of-window cells into the
+    window on every request. Refused loudly at the pin."""
+    b = _pinning(monkeypatch)
+    b._swa_window, b._swa_reserve_cells = 2, 0
+    b._per_seq_window_streams_cached = False
+    with pytest.raises(RuntimeError, match="windowed sliding-window cache"):
+        b._pin_batched_heads()

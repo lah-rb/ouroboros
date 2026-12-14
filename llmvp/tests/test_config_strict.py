@@ -97,14 +97,9 @@ def _archived(path) -> bool:
 
 #: How a pool-mode removal reads (core/config.py: removed_refusals,
 #: removed_key_message, REMOVED_CACHE_STRATEGIES), 2026-12-11.
-_POOL_REFUSAL = re.compile(
-    r"decode_mode 'pool' was removed \(2026-12-11\)|went with pool mode on 2026-12-11"
-)
+_POOL_REFUSAL = re.compile(r"went with pool mode on 2026-12-11")
 #: How a removal that went with the llama-cpp-python fork reads (2026-12-11).
-_FORK_REFUSAL = re.compile(
-    r"(llama_backend 'fork'|vision_path 'handler') was removed \(2026-12-11\)"
-    r"|went with the llama-cpp-python fork on 2026-12-11"
-)
+_FORK_REFUSAL = re.compile(r"went with the llama-cpp-python fork on 2026-12-11")
 
 
 def _load(path):
@@ -130,8 +125,8 @@ def test_every_config_loads_strictly_through_the_real_loader(path):
     the redirect) and the strict models. A
     stale key anywhere fails here, naming the config. archive/ holds records
     kept as they ran: one either loads, or is refused BY NAME for what was
-    removed on 2026-12-11 (pool mode: its value, a pool-only key, or a pool
-    strategy; the fork: its value, or a key that went with it)."""
+    removed on 2026-12-11 (pool mode: a pool-only key or a pool strategy; the
+    fork: a key that went with it)."""
     if not _archived(path):
         _load(path)
         return
@@ -242,7 +237,7 @@ def test_the_retired_system_prompt_key_is_refused():
 @pytest.mark.parametrize("section,key", sorted(C.REMOVED_FORK_KEYS))
 def test_each_key_that_went_with_the_fork_is_refused_with_its_line(section, key):
     """The same mechanism for the llama-cpp-python fork (removed 2026-12-11):
-    vision_handler and ctx_checkpoints, one line each."""
+    each key that went with it, one line each."""
     equivalent = C.REMOVED_FORK_KEYS[(section, key)]
     expected = C.removed_key_message(f"{section}.{key}", equivalent, "fork")
     with pytest.raises(ValidationError) as err:
@@ -251,18 +246,6 @@ def test_each_key_that_went_with_the_fork_is_refused_with_its_line(section, key)
     assert "went with the llama-cpp-python fork on 2026-12-11" in expected
     if equivalent:
         assert f"the ouro_llama equivalent is {equivalent}" in expected
-
-
-@pytest.mark.parametrize("section,key,value", sorted(C.REMOVED_VALUES))
-def test_each_removed_value_is_refused_with_its_line(section, key, value):
-    """A key that stays with a value that went (vision_path 'handler'): one
-    dated line, naming what to use instead."""
-    expected = C.removed_value_message(key, value)
-    assert expected and f"{key} {value!r} was removed (2026-12-11); use " in expected
-    with pytest.raises(ValidationError) as err:
-        Config(**_raw(**{section: {key: value}}))
-    assert expected in str(err.value)
-    assert C.removed_value_message(key, "auto") is None
 
 
 def test_the_archive_holds_a_record_refused_for_the_fork():
@@ -315,16 +298,6 @@ def test_remote_entries_refuse_unknown_keys_and_drop_documentation():
     assert RemoteModelConfig(**base, tier={"stars": 2}, notes="n").model == "claude-x"
     with pytest.raises(ValidationError, match="temprature_default"):
         RemoteModelConfig(**base, temprature_default=0.3)
-
-
-def test_boss_reference_never_loads_as_a_model():
-    """boss_reference.yaml validates (above) but is documentation: the
-    registry excludes its stem by name, so it never lists or routes."""
-    import core.model_registry as reg
-
-    assert "boss_reference" in reg._EXCLUDED_NAMES
-    assert reg.remote_config("boss_reference") is None
-    assert "boss_reference" not in {e.name for e in reg.list_models()}
 
 
 # ── A remote entry's default_effort (A7; moved from model_registry.BossConfig)

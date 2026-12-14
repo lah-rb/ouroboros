@@ -14,7 +14,7 @@ import asyncio
 import pytest
 
 import api.graphql_api as gql
-from inference.capacity import BUS, CapacityBus
+from inference.capacity import CapacityBus
 
 
 @pytest.fixture(autouse=True)

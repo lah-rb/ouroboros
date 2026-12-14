@@ -16,7 +16,6 @@ back to its head and reads everything, as before; nothing is ever cut.
 from __future__ import annotations
 
 import asyncio
-import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,239 +24,24 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from conftest import schema_config  # noqa: E402
+from conftest import (  # noqa: E402
+    TOOL_EOG,
+    TOOL_HEAD,
+    TOOL_ONE,
+    TOOL_STOP_ONE,
+    TOOL_TWO,
+    ToolSeat,
+    ToolSeatEngine,
+    prepare_tool_loop,
+    run_tool_seat,
+    schema_config,
+    tool_pieces,
+)
 from core import inference  # noqa: E402
 from core.pair_times import parse_line  # noqa: E402
 
-_HEAD = 4  # tokens of the pinned head
-_EOG = "eog"  # the stream ends on an end-of-generation token
-_ONE = "one-token stop"  # ... on a stop string that is one token
-_TWO = "two-token stop"  # ... on a stop string of two: its first is fed
-_STOP_ONE, _STOP_TWO = 901, (902, 903)
 _CALL = '<tool_call>{"name": "card_lookup", "params": {"query": "Liliel"}}</tool_call>'
 _RESULT = 'Tool result for card_lookup: {"dice": "D8"}'
-
-
-def _pieces(text: str) -> list:
-    """The chunks a scripted generation comes in: a marker whole, the rest in
-    pieces of up to five characters. One chunk stands for one token."""
-    return re.findall(r"<[^<>]*>|[^<]{1,5}", text)
-
-
-class _Seat:
-    """What the tool loop reads of a batched seat (SeqSlot)."""
-
-    def __init__(self):
-        self.static_len = _HEAD
-        self.n_tokens = _HEAD
-        self.input_ids = list(range(_HEAD))
-        self.dead = False
-        self._needs_context_refresh = False
-        self._last_completion_tokens = None
-        self._last_gen_start_pos = None
-        self._last_end_reason = ""
-        self.purges = []
-        self.refuse_purge = False
-
-    def purge_to(self, pos):
-        self.purges.append(pos)
-        if self.refuse_purge:
-            self._needs_context_refresh = True
-            self.n_tokens = 0
-            self.input_ids = []
-            return
-        del self.input_ids[pos:]
-        self.n_tokens = pos
-
-
-class _Engine:
-    """Scripted generations on seats, with the engine's bookkeeping."""
-
-    def __init__(self, generations, seat_type=_Seat):
-        self.generations = list(generations)
-        self.seat_type = seat_type
-        self.seats = []
-        self.released = []
-        self.open_at_release = []  # a stream was still open on the seat
-        self.rounds = []
-
-    async def acquire_instance(self):
-        self.seats.append(self.seat_type())
-        return self.seats[-1]
-
-    async def release_instance(self, instance):
-        self.released.append(instance)
-        self.open_at_release.append(getattr(instance, "stream_open", False))
-
-    def tokenize(self, text, special=False):
-        # One token: chatml's end of turn, and the opener of a tool's reply
-        # that Inkling stops on. Every other stop is two.
-        one = ("<|im_end|>", "<|message_tool|>")
-        return [_STOP_ONE] if text in one else list(_STOP_TWO)
-
-    def _begin(self, seat, prompt_tokens, static_in_prompt):
-        text, ending = self.generations.pop(0)
-        if static_in_prompt:
-            # A full prompt is only ever given to a seat that holds its head.
-            assert seat.n_tokens == seat.static_len, "full prompt on a used seat"
-            dynamic = list(prompt_tokens[seat.static_len :])
-        else:
-            dynamic = list(prompt_tokens)
-        self.rounds.append(
-            {
-                "static_in_prompt": static_in_prompt,
-                "prompt": list(prompt_tokens),
-                "read": len(dynamic),
-                "cache_before": seat.n_tokens,
-            }
-        )
-        seat.input_ids += dynamic
-        seat.n_tokens += len(dynamic)
-        pieces = _pieces(text)
-        return pieces, ending, seat.n_tokens
-
-    @staticmethod
-    def _close(seat, start, written, fed, reason):
-        seat.input_ids += written[:fed]
-        seat.n_tokens = start + fed
-        seat._last_gen_start_pos = start
-        seat._last_completion_tokens = list(written)
-        seat._last_end_reason = reason
-
-    def generate_stream_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature, options
-    ):
-        seat = instance
-        pieces, ending, start = self._begin(
-            seat, prompt_tokens, options.static_in_prompt
-        )
-        close = self._close
-
-        async def gen():
-            delivered = 0
-            ended = False
-            seat.stream_open = True
-            try:
-                for piece in pieces:
-                    delivered += 1  # sampled; in the cache once the next is
-                    yield piece
-                ended = True
-            finally:
-                seat.stream_open = False
-                written = [1000 + n for n in range(delivered)]
-                if not ended:
-                    # Cut by the consumer: the last token it saw was never fed.
-                    close(seat, start, written, max(delivered - 1, 0), "abandoned")
-                elif ending == _EOG:
-                    close(seat, start, written, delivered, "completed")
-                elif ending == _ONE:
-                    close(seat, start, written + [_STOP_ONE], delivered, "completed")
-                else:
-                    close(
-                        seat,
-                        start,
-                        written + list(_STOP_TWO),
-                        delivered + 1,
-                        "completed",
-                    )
-
-        return gen()
-
-    async def generate_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature, options
-    ):
-        seat = instance
-        pieces, ending, start = self._begin(
-            seat, prompt_tokens, options.static_in_prompt
-        )
-        written = [1000 + n for n in range(len(pieces))]
-        if ending == _EOG:
-            self._close(seat, start, written, len(written), "completed")
-        elif ending == _ONE:
-            self._close(seat, start, written + [_STOP_ONE], len(written), "completed")
-        else:
-            self._close(
-                seat, start, written + list(_STOP_TWO), len(written) + 1, "completed"
-            )
-        return "".join(pieces)
-
-
-def _run(
-    monkeypatch, generations, whole=False, family="chatml", engine=None, **engine_kw
-):
-    engine = engine or _Engine(generations, **engine_kw)
-    calls = _prepare(monkeypatch, engine, family)
-
-    async def collect():
-        if whole:
-            return (await inference.run_tool_completion("question")).text
-        out = []
-        async for text, done in inference.stream_tool_completion("question"):
-            out.append(text)
-        return "".join(out)
-
-    return asyncio.run(collect()), calls, engine
-
-
-def _prepare(monkeypatch, engine, family="chatml"):
-    """Stand-ins for everything around the loops; returns the list the tool
-    calls are recorded in."""
-    cfg = schema_config(
-        tools=SimpleNamespace(enabled=True, max_iterations=3),
-        model=SimpleNamespace(family=family, n_ctx=10**9),
-    )
-    engine.config = cfg  # the backend serves under the active config
-    monkeypatch.setattr(inference, "config", cfg)
-    monkeypatch.setattr(
-        inference, "_prefills_think", lambda effort, renderer=None: False
-    )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
-    monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
-    monkeypatch.setattr(
-        inference.static_tokens_manager,
-        "get_static_tokens",
-        lambda: list(range(_HEAD)),
-    )
-    monkeypatch.setattr(inference, "get_cached_tokenizer", lambda: None)
-    monkeypatch.setattr(
-        inference,
-        "_build_messages_tokens",
-        lambda messages, tok, renderer=None: list(messages),
-    )
-    monkeypatch.setattr(
-        inference,
-        "_tool_result_turn_tokens",
-        lambda text, tok, renderer=None: [("turn", text)],
-    )
-    monkeypatch.setattr(inference, "log_interaction", lambda **kw: None)
-
-    async def get_backend(model=None):
-        return engine
-
-    monkeypatch.setattr(inference, "_get_backend", get_backend)
-    calls = []
-
-    import tools.protocol as protocol
-    import tools.registry as registry
-
-    real = registry.get_registry()
-
-    class _Registry:
-        """The real registry with a recorded, canned execute."""
-
-        def execute(self, name, params):
-            calls.append((name, params))
-            return '{"dice": "D8"}'
-
-        def __getattr__(self, attr):
-            return getattr(real, attr)
-
-    fake = _Registry()
-    # protocol binds get_registry at import: patch both names, so the test does
-    # not depend on which module was imported first.
-    monkeypatch.setattr(registry, "get_registry", lambda: fake)
-    monkeypatch.setattr(protocol, "get_registry", lambda: fake)
-    return calls
 
 
 def _one_seat_taken_and_returned_once(engine):
@@ -270,22 +54,22 @@ def _one_seat_taken_and_returned_once(engine):
 
 
 @pytest.mark.parametrize("whole", [False, True])
-@pytest.mark.parametrize("ending", [_EOG, _ONE])
+@pytest.mark.parametrize("ending", [TOOL_EOG, TOOL_ONE])
 def test_the_next_round_reads_only_the_result(monkeypatch, whole, ending):
-    text, calls, engine = _run(
+    text, calls, engine = run_tool_seat(
         monkeypatch,
-        [("Let me look.\n" + _CALL, ending), ("Liliel is a Character.", _EOG)],
+        [("Let me look.\n" + _CALL, ending), ("Liliel is a Character.", TOOL_EOG)],
         whole=whole,
     )
     assert calls == [("card_lookup", {"query": "Liliel"})]
     seat = _one_seat_taken_and_returned_once(engine)
     first, second = engine.rounds
-    assert first["static_in_prompt"] is True and first["cache_before"] == _HEAD
+    assert first["static_in_prompt"] is True and first["cache_before"] == TOOL_HEAD
     # The second round is appended to what the seat holds: the head, the
     # question and the model's own turn stay where they are, unread.
     assert second["static_in_prompt"] is False
     assert second["prompt"] == [("turn", _RESULT)]
-    assert second["cache_before"] > _HEAD + first["read"]
+    assert second["cache_before"] > TOOL_HEAD + first["read"]
     assert seat.purges == []
     assert text == (
         "Liliel is a Character." if whole else "Let me look.\nLiliel is a Character."
@@ -293,8 +77,9 @@ def test_the_next_round_reads_only_the_result(monkeypatch, whole, ending):
 
 
 def test_two_lookups_are_two_appends_on_the_one_seat(monkeypatch):
-    text, calls, engine = _run(
-        monkeypatch, [(_CALL, _EOG), (_CALL, _EOG), ("Both looked up.", _EOG)]
+    text, calls, engine = run_tool_seat(
+        monkeypatch,
+        [(_CALL, TOOL_EOG), (_CALL, TOOL_EOG), ("Both looked up.", TOOL_EOG)],
     )
     assert len(calls) == 2
     seat = _one_seat_taken_and_returned_once(engine)
@@ -313,8 +98,8 @@ def test_markers_after_the_closer_are_waited_for(monkeypatch):
         f"<|content_text|>{_CALL}<|end_message|>"
     )
     answer = "<|content_text|>Liliel is a Character.<|end_message|>"
-    text, calls, engine = _run(
-        monkeypatch, [(first, _EOG), (answer, _EOG)], family="inkling"
+    text, calls, engine = run_tool_seat(
+        monkeypatch, [(first, TOOL_EOG), (answer, TOOL_EOG)], family="inkling"
     )
     assert len(calls) == 1
     _one_seat_taken_and_returned_once(engine)
@@ -329,10 +114,10 @@ def _reread(engine):
     """The second round read everything from the head, on the same seat."""
     seat = _one_seat_taken_and_returned_once(engine)
     second = engine.rounds[1]
-    assert seat.purges == [_HEAD]
-    assert second["static_in_prompt"] is True and second["cache_before"] == _HEAD
-    assert second["prompt"][:_HEAD] == list(range(_HEAD))
-    assert [m["role"] for m in second["prompt"][_HEAD:]] == [
+    assert seat.purges == [TOOL_HEAD]
+    assert second["static_in_prompt"] is True and second["cache_before"] == TOOL_HEAD
+    assert second["prompt"][:TOOL_HEAD] == list(range(TOOL_HEAD))
+    assert [m["role"] for m in second["prompt"][TOOL_HEAD:]] == [
         "user",
         "assistant",
         "user",
@@ -344,8 +129,10 @@ def _reread(engine):
 def test_a_stop_of_two_tokens_leaves_one_behind_so_the_seat_starts_over(
     monkeypatch, whole
 ):
-    text, calls, engine = _run(
-        monkeypatch, [(_CALL, _TWO), ("Liliel is a Character.", _EOG)], whole=whole
+    text, calls, engine = run_tool_seat(
+        monkeypatch,
+        [(_CALL, TOOL_TWO), ("Liliel is a Character.", TOOL_EOG)],
+        whole=whole,
     )
     assert len(calls) == 1
     _reread(engine)
@@ -354,9 +141,9 @@ def test_a_stop_of_two_tokens_leaves_one_behind_so_the_seat_starts_over(
 
 def test_a_call_written_past_is_cut_and_the_seat_starts_over(monkeypatch):
     made_up = "\n\nBased on the search results, here are the cards: Emberwing." * 3
-    text, calls, engine = _run(
+    text, calls, engine = run_tool_seat(
         monkeypatch,
-        [(_CALL + made_up, _EOG), ("Liliel is a Character.", _EOG)],
+        [(_CALL + made_up, TOOL_EOG), ("Liliel is a Character.", TOOL_EOG)],
     )
     assert len(calls) == 1
     _reread(engine)
@@ -368,9 +155,9 @@ def test_a_call_written_past_is_cut_and_the_seat_starts_over(monkeypatch):
 def test_words_after_the_call_mean_the_seat_starts_over(monkeypatch, whole):
     """The turn ended by itself, but not on its call: what follows the call in
     the cache was never the tool's."""
-    text, calls, engine = _run(
+    text, calls, engine = run_tool_seat(
         monkeypatch,
-        [(_CALL + "\nDone.", _EOG), ("Liliel is a Character.", _EOG)],
+        [(_CALL + "\nDone.", TOOL_EOG), ("Liliel is a Character.", TOOL_EOG)],
         whole=whole,
     )
     assert len(calls) == 1
@@ -380,11 +167,11 @@ def test_words_after_the_call_mean_the_seat_starts_over(monkeypatch, whole):
 
 def test_a_call_left_open_and_written_past_starts_the_seat_over(monkeypatch):
     open_call = _CALL[: -len("</tool_call>")]
-    text, calls, engine = _run(
+    text, calls, engine = run_tool_seat(
         monkeypatch,
         [
-            (open_call + "\n\nBased on the results: Emberwing.", _EOG),
-            ("Liliel is a Character.", _EOG),
+            (open_call + "\n\nBased on the results: Emberwing.", TOOL_EOG),
+            ("Liliel is a Character.", TOOL_EOG),
         ],
     )
     assert len(calls) == 1
@@ -404,8 +191,8 @@ def test_a_native_tool_message_ends_its_turn_and_is_built_on(monkeypatch):
         '"params": {"query": "Liliel"}}<|end_message|>'
     )
     answer = "<|content_text|>Liliel is a Character.<|end_message|>"
-    text, calls, engine = _run(
-        monkeypatch, [(first, _ONE), (answer, _EOG)], family="inkling"
+    text, calls, engine = run_tool_seat(
+        monkeypatch, [(first, TOOL_ONE), (answer, TOOL_EOG)], family="inkling"
     )
     assert calls == [("card_lookup", {"query": "Liliel"})]
     seat = _one_seat_taken_and_returned_once(engine)
@@ -416,7 +203,7 @@ def test_a_native_tool_message_ends_its_turn_and_is_built_on(monkeypatch):
 def test_the_seat_goes_back_before_the_last_piece_is_handed_over(monkeypatch):
     """A consumer that has its answer may never come back for more: the seat
     must not wait on it."""
-    engine = _Engine([("It moves 1 space.", _EOG)])
+    engine = ToolSeatEngine([("It moves 1 space.", TOOL_EOG)])
     returned_when = []
 
     async def collect():
@@ -427,7 +214,7 @@ def test_the_seat_goes_back_before_the_last_piece_is_handed_over(monkeypatch):
                 # ... and the generator is left where it is, never closed.
                 return
 
-    _prepare(monkeypatch, engine)
+    prepare_tool_loop(monkeypatch, engine)
     asyncio.run(collect())
     assert returned_when == [1]
 
@@ -436,8 +223,8 @@ def test_a_call_left_open_at_the_turns_end_is_built_on(monkeypatch):
     """The model ended its turn on the call and left the closer off: the turn
     is whole in the cache all the same."""
     open_call = _CALL[: -len("</tool_call>")]
-    text, calls, engine = _run(
-        monkeypatch, [(open_call, _EOG), ("Liliel is a Character.", _EOG)]
+    text, calls, engine = run_tool_seat(
+        monkeypatch, [(open_call, TOOL_EOG), ("Liliel is a Character.", TOOL_EOG)]
     )
     assert len(calls) == 1
     seat = _one_seat_taken_and_returned_once(engine)
@@ -449,14 +236,14 @@ def test_a_call_left_open_at_the_turns_end_is_built_on(monkeypatch):
 
 
 def test_a_seat_that_cannot_start_over_is_returned_and_another_taken(monkeypatch):
-    class _Stuck(_Seat):
+    class _Stuck(ToolSeat):
         def __init__(self):
             super().__init__()
             self.refuse_purge = True
 
-    text, calls, engine = _run(
+    text, calls, engine = run_tool_seat(
         monkeypatch,
-        [(_CALL, _TWO), ("Liliel is a Character.", _EOG)],
+        [(_CALL, TOOL_TWO), ("Liliel is a Character.", TOOL_EOG)],
         seat_type=_Stuck,
     )
     assert len(calls) == 1 and text == "Liliel is a Character."
@@ -468,19 +255,21 @@ def test_a_seat_that_cannot_start_over_is_returned_and_another_taken(monkeypatch
 @pytest.mark.parametrize("whole", [False, True])
 def test_the_seat_is_returned_once_whatever_ends_the_answer(monkeypatch, whole):
     # An answer with no call.
-    _, _, engine = _run(monkeypatch, [("It moves 1.", _EOG)], whole=whole)
+    _, _, engine = run_tool_seat(monkeypatch, [("It moves 1.", TOOL_EOG)], whole=whole)
     _one_seat_taken_and_returned_once(engine)
     # A call in the last round (three rounds: two tools run, the third's
     # call has no round left to read its result).
-    _, calls, engine = _run(
-        monkeypatch, [(_CALL, _EOG), (_CALL, _EOG), (_CALL, _EOG)], whole=whole
+    _, calls, engine = run_tool_seat(
+        monkeypatch,
+        [(_CALL, TOOL_EOG), (_CALL, TOOL_EOG), (_CALL, TOOL_EOG)],
+        whole=whole,
     )
     assert len(calls) == 2
     _one_seat_taken_and_returned_once(engine)
     # An unreadable call.
-    _, calls, engine = _run(
+    _, calls, engine = run_tool_seat(
         monkeypatch,
-        [("I will look.\n<tool_call>look it up</tool_call>", _EOG)],
+        [("I will look.\n<tool_call>look it up</tool_call>", TOOL_EOG)],
         whole=whole,
     )
     assert calls == []
@@ -488,22 +277,22 @@ def test_the_seat_is_returned_once_whatever_ends_the_answer(monkeypatch, whole):
 
 
 def test_the_seat_is_returned_when_a_round_fails(monkeypatch):
-    class _Failing(_Engine):
+    class _Failing(ToolSeatEngine):
         def generate_stream_async(self, **kw):
             if len(self.rounds) == 1:
                 raise RuntimeError("the engine failed")
             return super().generate_stream_async(**kw)
 
-    engine = _Failing([(_CALL, _EOG), ("never read", _EOG)])
+    engine = _Failing([(_CALL, TOOL_EOG), ("never read", TOOL_EOG)])
     with pytest.raises(RuntimeError, match="the engine failed"):
-        _run(monkeypatch, [], engine=engine)
+        run_tool_seat(monkeypatch, [], engine=engine)
     assert engine.released == [engine.seats[0]]
 
 
 def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
     """A consumer that stops listening mid-answer closes the generator; the
     seat goes back then, not when the generator happens to be collected."""
-    engine = _Engine([("A long answer that is never finished.", _EOG)])
+    engine = ToolSeatEngine([("A long answer that is never finished.", TOOL_EOG)])
     cfg = schema_config(
         tools=SimpleNamespace(enabled=True, max_iterations=3),
         model=SimpleNamespace(family="chatml", n_ctx=10**9),
@@ -518,7 +307,7 @@ def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
     monkeypatch.setattr(
         inference.static_tokens_manager,
         "get_static_tokens",
-        lambda: list(range(_HEAD)),
+        lambda: list(range(TOOL_HEAD)),
     )
     monkeypatch.setattr(inference, "get_cached_tokenizer", lambda: None)
     monkeypatch.setattr(
@@ -567,8 +356,8 @@ def test_the_appended_turn_is_what_a_sessions_next_turn_is(monkeypatch):
 
 
 def test_what_counts_as_ending_on_the_turn():
-    engine = _Engine([])
-    seat = _Seat()
+    engine = ToolSeatEngine([])
+    seat = ToolSeat()
     seat._last_gen_start_pos = 10
     seat._last_end_reason = "completed"
 
@@ -583,7 +372,7 @@ def test_what_counts_as_ending_on_the_turn():
     inference_config, inference.config = inference.config, cfg
     try:
         assert ends([1, 2, 3], 3)  # an end-of-generation token: all fed
-        assert ends([1, 2, _STOP_ONE], 2)  # a one-token stop, not fed
+        assert ends([1, 2, TOOL_STOP_ONE], 2)  # a one-token stop, not fed
         assert not ends([1, 2, 903], 2)  # the tail of a longer stop
         assert not ends([1, 2, 3], 2)  # cut: the last token never fed
         assert not ends([1, 2, 3], 1)
@@ -613,7 +402,7 @@ def _pair_lines(caplog) -> list:
 _ANSWER = "Liliel is a Character."
 # Both rounds' tokens: the call's ends on a stop of one token, which the seat
 # counts as written; the answer's ends on an end-of-generation token.
-_BOTH_ROUNDS = len(_pieces(_CALL)) + 1 + len(_pieces(_ANSWER))
+_BOTH_ROUNDS = len(tool_pieces(_CALL)) + 1 + len(tool_pieces(_ANSWER))
 
 
 @pytest.mark.parametrize("whole", [False, True])
@@ -621,9 +410,9 @@ def test_a_tool_answer_leaves_one_line_that_counts_every_round(
     monkeypatch, caplog, whole
 ):
     caplog.set_level("INFO", logger="llm-mvp")
-    engine = _Engine([(_CALL, _ONE), (_ANSWER, _EOG)])
+    engine = ToolSeatEngine([(_CALL, TOOL_ONE), (_ANSWER, TOOL_EOG)])
     engine.seats_in_use = lambda: (len(engine.seats) - len(engine.released), 4)
-    text, calls, engine = _run(monkeypatch, None, whole=whole, engine=engine)
+    text, calls, engine = run_tool_seat(monkeypatch, None, whole=whole, engine=engine)
     assert text == _ANSWER and len(calls) == 1
     (line,) = _pair_lines(caplog)
     assert line["mode"] == ("tool" if whole else "stream-tool")
@@ -640,7 +429,7 @@ def test_a_round_that_left_no_count_is_estimated_not_counted_twice(monkeypatch, 
     """A kept seat still shows its previous round's count when a round leaves
     none of its own."""
     caplog.set_level("INFO", logger="llm-mvp")
-    engine = _Engine([(_CALL, _ONE), (_ANSWER, _EOG)])
+    engine = ToolSeatEngine([(_CALL, TOOL_ONE), (_ANSWER, TOOL_EOG)])
     close = engine._close
 
     def close_first_only(seat, start, written, fed, reason):
@@ -650,18 +439,18 @@ def test_a_round_that_left_no_count_is_estimated_not_counted_twice(monkeypatch, 
             seat._last_completion_tokens = kept  # the second round leaves none
 
     engine._close = close_first_only
-    text, _calls, engine = _run(monkeypatch, None, engine=engine)
+    text, _calls, engine = run_tool_seat(monkeypatch, None, engine=engine)
     assert text == _ANSWER
     (line,) = _pair_lines(caplog)
     assert line["generations"] == 2 and line["tokens_estimated"]
     assert line["tokens"] == (
-        len(_pieces(_CALL)) + 1 + inference._approximate_token_count(_ANSWER)
+        len(tool_pieces(_CALL)) + 1 + inference._approximate_token_count(_ANSWER)
     )
 
 
 def test_the_line_is_written_before_the_last_piece_is_handed_over(monkeypatch, caplog):
     caplog.set_level("INFO", logger="llm-mvp")
-    engine = _Engine([("It moves 1 space.", _EOG)])
+    engine = ToolSeatEngine([("It moves 1 space.", TOOL_EOG)])
     written_when = []
 
     async def collect():
@@ -672,14 +461,14 @@ def test_the_line_is_written_before_the_last_piece_is_handed_over(monkeypatch, c
                 # ... and the generator is left where it is, never closed.
                 return
 
-    _prepare(monkeypatch, engine)
+    prepare_tool_loop(monkeypatch, engine)
     asyncio.run(collect())
     assert written_when == [1]
 
 
 def test_an_asker_who_hangs_up_leaves_a_line_that_says_so(monkeypatch, caplog):
     caplog.set_level("INFO", logger="llm-mvp")
-    engine = _Engine([("It moves 1 space, and then some more.", _EOG)])
+    engine = ToolSeatEngine([("It moves 1 space, and then some more.", TOOL_EOG)])
 
     async def hang_up():
         stream = inference.stream_tool_completion("question")
@@ -687,7 +476,7 @@ def test_an_asker_who_hangs_up_leaves_a_line_that_says_so(monkeypatch, caplog):
             break
         await stream.aclose()
 
-    _prepare(monkeypatch, engine)
+    prepare_tool_loop(monkeypatch, engine)
     asyncio.run(hang_up())
     (line,) = _pair_lines(caplog)
     assert line["outcome"] == "asker left" and line["generations"] == 1

@@ -10,8 +10,6 @@ import tempfile
 
 from core.config import (
     ModelConfig,
-    PromptConfig,
-    KnowledgeConfig,
     Config,
     _read_pointer_file,
     _default_config_path,
@@ -22,23 +20,6 @@ from core.config import (
 from conftest import schema_config  # noqa: E402
 
 # ── Config Model Tests ─────────────────────────────────────────────
-
-
-def test_model_config_creation():
-    """Test ModelConfig creation with valid data including family."""
-    config_data = {
-        "name": "test-model",
-        "family": "harmony",
-        "path": "/path/to/model.gguf",
-        "n_ctx": 3000,
-        "n_gpu_layers": -1,
-        "seed": -1,
-        "verbose": False,
-    }
-    model_config = ModelConfig(**config_data)
-    assert model_config.name == "test-model"
-    assert model_config.family == "harmony"
-    assert str(model_config.path) == "/path/to/model.gguf"
 
 
 def test_model_config_requires_family():
@@ -52,30 +33,6 @@ def test_model_config_requires_family():
             seed=-1,
             verbose=False,
         )
-
-
-def test_prompt_config_defaults():
-    """Test PromptConfig with new fields."""
-    prompt_config = PromptConfig()
-    assert prompt_config.persona_file is None
-    assert prompt_config.tools_file is None
-
-
-def test_prompt_config_with_files():
-    """Test PromptConfig with persona and tools."""
-    prompt_config = PromptConfig(
-        persona_file="./knowledge/SOUL.md",
-        tools_file="./knowledge/tools.txt",
-    )
-    assert str(prompt_config.persona_file) == "knowledge/SOUL.md"
-    assert str(prompt_config.tools_file) == "knowledge/tools.txt"
-
-
-def test_knowledge_config_no_source_path():
-    """Test that KnowledgeConfig no longer has source_path."""
-    config = KnowledgeConfig(tokens_bin="/tmp/tokens.bin", token_limit=32000)
-    assert not hasattr(config, "source_path")
-    assert str(config.tokens_bin) == "/tmp/tokens.bin"
 
 
 # ── Config Discovery Tests ─────────────────────────────────────────
@@ -384,30 +341,6 @@ def test_effort_points_override_is_validated_by_the_format_shape():
             _model_cfg(effort_points=bad)
 
 
-def test_harmony_reasoning_driven_by_config():
-    """Harmony's inline {reasoning} slot reflects the requested effort.
-    None -> default_effort (unset -> 0) -> the nearest point, low (the
-    2026-08-03 rule: an unrouted request is a cheap request)."""
-    from formats.registry import get_renderer, clear_cache
-
-    clear_cache()
-    r = get_renderer("harmony")
-    from types import SimpleNamespace as _NS
-    from unittest.mock import patch as _patch
-
-    _cfg = schema_config(
-        model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
-    )
-    with _patch("core.config.get_config", return_value=_cfg):
-        assert "Reasoning: high" in r.render_system(effort=75)
-        assert "Reasoning: low" in r.render_system(effort=None)
-    # default_effort (it was thinking_mode) is what an unrouted request gets
-    _cfg.model.default_effort = 50
-    with _patch("core.config.get_config", return_value=_cfg):
-        assert "Reasoning: medium" in r.render_system(effort=None)
-        assert "Reasoning: high" in r.render_system(effort=100)
-
-
 def test_chatml_reasoning_prefix_gated():
     """Step/chatml render a top-of-system 'Reasoning:' prefix from the
     resolved point's line (low / medium / high at 10 / 50 / 100; the 0 point
@@ -604,12 +537,11 @@ def test_gemma4_rendering_matches_official_template():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    jinja2 = pytest.importorskip("jinja2")
+    import jinja2
+
     tpl_path = (
         Path(__file__).resolve().parent / "fixtures" / "gemma4_chat_template.jinja"
     )
-    if not tpl_path.is_file():
-        pytest.skip("official gemma-4 template not banked")
 
     from formats.registry import get_renderer, clear_cache
 
@@ -844,12 +776,11 @@ def test_olmo_rendering_matches_gguf_template():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    jinja2 = pytest.importorskip("jinja2")
+    import jinja2
+
     tpl_path = (
         Path(__file__).resolve().parent / "fixtures" / "olmo31_chat_template.jinja"
     )
-    if not tpl_path.is_file():
-        pytest.skip("olmo GGUF template not banked")
 
     from formats.registry import get_renderer, clear_cache
 
@@ -933,26 +864,7 @@ def test_tensor_split_allows_the_batched_engine():
     assert many.working_seats == 8
 
 
-def test_backend_refuses_a_second_context_on_tensor_split():
-    """The runtime guard: raise (one failed request) before llama.cpp's
-    assert aborts the server (every request dies)."""
-    import types
-
-    import pytest as _pytest
-
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
-
-    be = LlamaCppBackend.__new__(LlamaCppBackend)
-    be.config = schema_config(
-        model=types.SimpleNamespace(name="muse", split_mode="tensor")
-    )
-    with _pytest.raises(RuntimeError, match="one llama context per model"):
-        be._create_vision_instance(object())
-    be.config.model.split_mode = "layer"
-    be._refuse_second_context_on_tensor_split("anything")  # no-op off tensor
-
-
-def test_max_concurrent_requests_is_optional_and_defaults_to_128_seats():
+def test_max_concurrent_requests_is_optional_and_defaults_to_the_measured_width():
     """Uncapped by default as of 2026-07-26. Seats were measured nearly free
     (128 streams = ~2.7% of a 393k pool, ladder clean 1->128), so a fixed
     admission cap does no useful work — the real limiter is pool cells. The
@@ -964,7 +876,7 @@ def test_max_concurrent_requests_is_optional_and_defaults_to_128_seats():
     from core.config import DEFAULT_BATCHED_SEATS, resolve_working_seats
 
     unset = SimpleNamespace(max_concurrent_requests=None)
-    assert resolve_working_seats(unset) == DEFAULT_BATCHED_SEATS == 128
+    assert resolve_working_seats(unset) == DEFAULT_BATCHED_SEATS
 
     # an explicit value still pins the width — the machinery is kept
     pinned = SimpleNamespace(max_concurrent_requests=3)
@@ -1020,22 +932,6 @@ def test_laguna_family_renders_its_xml_framing_and_close_only_thinking(monkeypat
     )
 
 
-def test_laguna_gets_think_marker_handling_in_the_fsm():
-    """The OLMo lesson, restated for the derivation refactor (2026-07-26).
-
-    An unregistered thinking family used to fall to the unknown-family default
-    and leave a "think>" residue at the head of extracted CONTENT — a
-    SyntaxError as line 1 of a generated file — while capturing zero thinking.
-    Registration was a manual two-place edit; it is now DERIVED from
-    formats/laguna.yaml, so this asserts the OUTCOME rather than table
-    membership: laguna must be treated exactly like chatml.
-    """
-    from core.fsm_labeller import _shape_for, _structural_cats_for, _ThinkShape
-
-    assert _shape_for("laguna") is _ThinkShape.ANGLE
-    assert _structural_cats_for("laguna") == _structural_cats_for("chatml")
-
-
 # ── Hunyuan-3 golden test vs the GGUF-embedded template ───────────────
 #
 # The think dial was broken for a reason the gemma family already taught:
@@ -1057,10 +953,9 @@ def test_hy3_rendering_matches_official_template():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    jinja2 = pytest.importorskip("jinja2")
+    import jinja2
+
     tpl_path = Path(__file__).resolve().parent / "fixtures" / "hy3_chat_template.jinja"
-    if not tpl_path.is_file():
-        pytest.skip("official hy3 template not banked")
 
     from formats.registry import get_renderer, clear_cache
 
@@ -1143,17 +1038,18 @@ def test_hy3_bos_is_the_real_token_and_thinking_gates():
 # along as off-template system text. formats/qwen.yaml owns qwen now.
 
 
-def test_qwen_rendering_matches_official_template():
+@pytest.mark.parametrize(
+    "template", ["qwen35_chat_template.jinja", "qwen36_chat_template.jinja"]
+)
+def test_qwen_rendering_matches_official_template(template):
+    """The qwen family serves Qwen 3.5 and 3.6: each GGUF's own template."""
     from pathlib import Path
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    jinja2 = pytest.importorskip("jinja2")
-    tpl_path = (
-        Path(__file__).resolve().parent / "fixtures" / "qwen36_chat_template.jinja"
-    )
-    if not tpl_path.is_file():
-        pytest.skip("official qwen3.6 template not banked")
+    import jinja2
+
+    tpl_path = Path(__file__).resolve().parent / "fixtures" / template
 
     from formats.registry import get_renderer, clear_cache
 
@@ -1219,12 +1115,11 @@ def test_qwen38_rendering_matches_official_template():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    jinja2 = pytest.importorskip("jinja2")
+    import jinja2
+
     tpl_path = (
         Path(__file__).resolve().parent / "fixtures" / "qwen38_chat_template.jinja"
     )
-    if not tpl_path.is_file():
-        pytest.skip("official qwen3.8 template not banked")
 
     from formats.registry import get_renderer, clear_cache
 
@@ -1353,16 +1248,13 @@ def test_genprompt_newline_audit_families():
 
 
 def _deepseek4_official(**kw):
-    """Render the banked GGUF template. Skips if it is not present."""
+    """Render the banked GGUF template (a tracked fixture: missing fails)."""
     import re
     from pathlib import Path
 
-    import pytest
+    import jinja2
 
     tpl_path = Path(__file__).parent / "fixtures" / "deepseek4_chat_template.jinja"
-    if not tpl_path.exists():
-        pytest.skip("deepseek4 template not banked")
-    jinja2 = pytest.importorskip("jinja2")
     src = re.sub(r"\{%-?\s*(end)?generation\s*-?%\}", "", tpl_path.read_text())
     env = jinja2.Environment(keep_trailing_newline=True)
     env.globals["strftime_now"] = lambda f: "2026-08-03"
@@ -1393,28 +1285,25 @@ def _deepseek4_renderer(monkeypatch, policy="per_request"):
 
 
 def test_deepseek4_rendering_matches_official_template(monkeypatch):
+    """The whole render at every point, the effort paragraph included: until
+    2026-12-13 this compared the last 40 characters, which hid a missing
+    newline between the paragraph and the system content since intake."""
     r = _deepseek4_renderer(monkeypatch)
     # The template supplies no BOS and the GGUF sets add_bos_token=false, so
     # we DECLARE one (see formats/deepseek4.yaml). Compare on the remainder.
     bos = "<｜begin▁of▁sentence｜>"
-    # The old levels at the efforts that correspond now: none/low -> 0,
-    # medium -> 75 (the HIGH paragraph), high -> 100 (MAX); 10 -> off too.
+    # 0 (and 10, and None: no default_effort) is chat mode; 75 the template's
+    # "high" paragraph, 100 its "max".
     for level, kw in (
         (None, dict(thinking=False)),
         (0, dict(thinking=False)),
         (10, dict(thinking=False)),
-        (75, dict(thinking=True)),
-        (100, dict(thinking=True)),
+        (75, dict(thinking=True, reasoning_effort="high")),
+        (100, dict(thinking=True, reasoning_effort="max")),
     ):
         ours = r.render_system(persona="SYS", effort=level) + r.render_user("Q?")
         ours += r.render_generation_prompt(level)
-        assert ours.startswith(bos), f"{level}: BOS must lead — {ours[:30]!r}"
-        official = _deepseek4_official(**kw)
-        # high/max prepend an effort paragraph to the system block; compare
-        # the structural tail, which is what the dial actually changes.
-        assert ours[len(bos) :].endswith(
-            official[-40:]
-        ), f"level {level}: ours {ours[-40:]!r} != official {official[-40:]!r}"
+        assert ours == bos + _deepseek4_official(**kw), f"level {level}: {ours!r}"
 
 
 def test_deepseek4_thinking_dial_is_close_only_when_off(monkeypatch):
@@ -1434,16 +1323,6 @@ def test_deepseek4_role_casing_is_exact(monkeypatch):
     r = _deepseek4_renderer(monkeypatch)
     assert r.render_user("x") == "<｜User｜>x"
     assert r.render_generation_prompt(None).startswith("<｜Assistant｜>")
-
-
-def test_deepseek4_is_registered_in_the_fsm_labeller():
-    """The OLMo lesson: an unregistered thinking family leaves a 'think>'
-    residue at the head of extracted CONTENT. Registration is DERIVED from
-    the format yaml — this asserts the outcome, not table membership."""
-    from core.fsm_labeller import _shape_for, _structural_cats_for, _ThinkShape
-
-    assert _shape_for("deepseek4") is _ThinkShape.ANGLE
-    assert _structural_cats_for("deepseek4") == _structural_cats_for("chatml")
 
 
 def test_deepseek4_ternary_depth_dial(monkeypatch):
@@ -1534,12 +1413,9 @@ class TestNemotronRendering:
 def _deepseek41_template():
     from pathlib import Path
 
-    import pytest
+    import jinja2
 
     tpl_path = Path(__file__).parent / "fixtures" / "deepseek41_chat_template.jinja"
-    if not tpl_path.exists():
-        pytest.skip("deepseek41 template not banked")
-    jinja2 = pytest.importorskip("jinja2")
     env = jinja2.Environment(keep_trailing_newline=True)
 
     def _raise(msg):
@@ -1652,13 +1528,6 @@ def test_deepseek41_effort_is_native_inside_its_range(monkeypatch):
     assert r.render_generation_prompt(reasoning="none") == "<｜Assistant｜></think>"
 
 
-def test_deepseek41_is_registered_in_the_fsm_labeller():
-    from core.fsm_labeller import _shape_for, _structural_cats_for, _ThinkShape
-
-    assert _shape_for("deepseek41") is _ThinkShape.ANGLE
-    assert _structural_cats_for("deepseek41") == _structural_cats_for("chatml")
-
-
 # ── GLM-5 golden test vs the GGUF-embedded template ───────────────────
 #
 # INTAKE 2026-12-06 (GLM-5.3-Flash, unsloth UD-Q4_K_XL), banked at
@@ -1679,12 +1548,9 @@ _GLM5_TEMPLATES = ("glm5_chat_template.jinja", "glm_dsa_chat_template.jinja")
 def _glm5_template(name="glm5_chat_template.jinja"):
     from pathlib import Path
 
-    import pytest
+    import jinja2
 
     tpl_path = Path(__file__).parent / "fixtures" / name
-    if not tpl_path.exists():
-        pytest.skip(f"{name} not banked")
-    jinja2 = pytest.importorskip("jinja2")
     # the template uses {% break %}
     env = jinja2.Environment(
         keep_trailing_newline=True, extensions=["jinja2.ext.loopcontrols"]
@@ -1792,13 +1658,6 @@ def test_glm5_always_opens_thinking_and_stops_on_its_three_terminators(monkeypat
     stops = r.stop_tokens()
     for tok in ("<|endoftext|>", "<|user|>", "<|observation|>"):
         assert tok in stops, (tok, stops)
-
-
-def test_glm5_is_registered_in_the_fsm_labeller():
-    from core.fsm_labeller import _shape_for, _structural_cats_for, _ThinkShape
-
-    assert _shape_for("glm5") is _ThinkShape.ANGLE
-    assert _structural_cats_for("glm5") == _structural_cats_for("glm4")
 
 
 def test_reasoning_block_sep_defaults_off():

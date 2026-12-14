@@ -232,6 +232,43 @@ def _uses_inst_framing(family: str) -> bool:
     return "[INST]" in framing
 
 
+def _message_header_for(family: str) -> tuple[tuple, tuple[str, ...]]:
+    """The message header a stream may carry: (the atom categories the
+    family's message opener featurizes to, the text that follows the opener
+    for each declared role). ``<|im_start|>assistant\n`` is the opener, then
+    a role and msg_content: framing, as the renderer writes it
+    (``FormatRenderer._message_frame``), never content.
+
+    Until 2026-12-13 a stream carrying its own header extracted the role word
+    as content ("assistant\nanswer", every ChatML-framed family). Read from
+    the spec, so a family that frames its messages the same way gets it with
+    no edit. Only an opener made wholly of structural atoms arms it (plain
+    text met in content cannot), and only roles framed by the shared opener
+    count (a role with role_tokens is framed by its own tokens)."""
+    spec = _spec_for(family)
+    if spec is None:
+        return (), ()
+    opener = tuple(
+        a.category
+        for a in featurize(getattr(spec.tokens, "msg_open", "") or "", family=family)
+        if a.category is not ObsCategory.EOS
+    )
+    if not opener or not all(c in _ALWAYS_STRUCTURAL_CATS for c in opener):
+        return (), ()
+    own = getattr(spec, "role_tokens", {}) or {}
+    separator = getattr(spec.tokens, "msg_content", "") or ""
+    tails = tuple(
+        sorted(
+            {
+                name + separator
+                for role, name in spec.roles.items()
+                if name and role not in own
+            }
+        )
+    )
+    return (opener, tails) if tails else ((), ())
+
+
 def _structural_cats_for(family: str) -> set:
     """Atom categories treated as structural (→ D label) for this family.
 
@@ -511,6 +548,11 @@ def label_atoms(
     # e.g. ':opensource' for hunyuan3. Empty for every other family.
     tag_tail = _tag_tail_for(family)
     pending_tail = ""
+    # A message header in the stream (see _message_header_for): once the
+    # family's opener closes, the declared role + separator that follow are
+    # framing, consumed by TEXT like the tag tail. The phase is untouched.
+    header_opener, header_tails = _message_header_for(family)
+    pending_header: tuple[str, ...] = ()
 
     def _relabel(idx: int, new_label: str) -> None:
         """Flip a previously emitted atom's label."""
@@ -534,6 +576,15 @@ def label_atoms(
 
         # ── Structural atoms always emit D, regardless of phase ──
         is_structural = cat in structural_cats
+        header_rest = ()
+        if pending_header and not is_structural:
+            header_rest = tuple(
+                h[len(atom.text) :]
+                for h in pending_header
+                if atom.text and h.startswith(atom.text)
+            )
+        if not header_rest:
+            pending_header = ()
 
         # ── Inverted channel (gemma): the full compounds are the only
         # triggers. Opener <| channel > NAME → THINKING (the bare '>' that
@@ -689,6 +740,10 @@ def label_atoms(
             if cat not in compound_marker_cats:
                 pending_close_cats = set()
                 pending_tail = ""
+        elif header_rest:
+            # Part of the message header (role + separator), not content.
+            result.append((atom.text, "D"))
+            pending_header = tuple(h for h in header_rest if h)
         elif pending_tail and pending_tail.startswith(atom.text):
             # Part of the declared tag suffix, not content. Matching by TEXT
             # (not category) is what keeps this from swallowing real output:
@@ -716,6 +771,16 @@ def label_atoms(
                 result.append((atom.text, "D"))
             # Any non-close atom cancels the pending expectation.
             pending_close_cats = set()
+
+        # ── Post-atom: the family's message opener just closed ───
+        if (
+            header_opener
+            and cat is header_opener[-1]
+            and i + 1 >= len(header_opener)
+            and tuple(a.category for a in atoms[i + 1 - len(header_opener) : i + 1])
+            == header_opener
+        ):
+            pending_header = header_tails
 
         # ── Post-atom: <|end|> resets us to DELIM phase ──────────
         # This is the key fix over the CRF: <|end|> always brings us

@@ -514,15 +514,6 @@ class ModelConfig(_StrictSection):
     # 1.40GB beside 19.65GB). What it DOES cost is a private single-seq context
     # — see _create_vision_instance.
     mmproj_path: Optional[Path] = None
-    # WHICH PATH serves vision when the batched engine does not (2026-10-06).
-    # "auto"/"private": the RENDERER-DRIVEN private path -- the repo's own
-    # family prompt (reasoning heads, forced or open content channel), media
-    # installed through the instance's mtmd context, LLMVP's generate loop,
-    # the shared answer finisher. The only path since 2026-12-11: "handler"
-    # (the fork's MTMD chat handler, and the private path's fallback) went
-    # with the fork and is refused by name (REMOVED_VALUES); a private-path
-    # failure is the request's error.
-    vision_path: Literal["auto", "private"] = "auto"
     # Window for the vision context. Small on purpose — it is per-request and
     # carries no static prefix, so it needs room for one image plus a turn,
     # not a session. 0 is refused at load (not llama.cpp's "the trained
@@ -554,8 +545,8 @@ class ModelConfig(_StrictSection):
     # image embeddings are encoded once (process-wide mtmd context) and
     # decoded onto an ordinary working seat's seq, so N vision streams
     # cost KV only — no per-stream 1.2 GiB compute buffer. The private
-    # path (vision_path) serves whenever this is false, the request names
-    # a secondary, or an install fails.
+    # path serves whenever this is false, the request names a secondary,
+    # or an install fails.
     vision_batched: bool = False
     # Client-side cap on concurrent batched-vision streams (a semaphore
     # in run_vision_completion). Seats are the hard bound; this keeps
@@ -1022,12 +1013,12 @@ def resolve_working_seats(resources) -> int:
 # The owner's decision ("fork drop as recommended", 2026-12-11) took out two
 # things, nothing ported: pool decode mode with everything only it had, and
 # the llama-cpp-python fork binding (LLMVP runs on ouro_llama only). Until
-# then a config that still states a removed key, or a removed value of a key
-# that stays, is REFUSED with one line naming it, the day it went and its
-# equivalent, rather than silently dropped or left to the generic extra-field
-# error. A key that was left with one legal value (decode_mode,
-# session_full_replay, llama_backend) is a removed key: stating even that
-# value is refused, with "remove the line". One mechanism: the tables below,
+# then a config that still states a removed key, or a removed cache strategy,
+# is REFUSED with one line naming it, the day it went and its equivalent,
+# rather than silently dropped or left to the generic extra-field error. A key
+# that was left with one legal value (decode_mode, session_full_replay,
+# llama_backend, vision_path) is a removed key: stating even that value is
+# refused, with "remove the line". One mechanism: the tables below,
 # removed_refusals() and Config._refuse_removed.
 # They go, as one block, once the 3060 box and the Mac run this code (the
 # owner's criterion).
@@ -1062,19 +1053,13 @@ REMOVED_FORK_KEYS: Dict[tuple, Optional[str]] = {
     ),
     ("model", "ctx_checkpoints"): None,
     ("model", "llama_backend"): None,
+    # The fork's mtmd chat handler was the one other value; "auto" and
+    # "private" both named the private path, which is the only one since.
+    ("model", "vision_path"): None,
     # The fork's ReasoningBudgetSampler; ouro_llama's sampling refuses a budget.
     ("generation", "reasoning_budget"): None,
     ("generation", "reasoning_start"): None,
     ("generation", "reasoning_end"): None,
-}
-#: (section, key, value) -> (removal, what to use instead): a value that went
-#: while its key stays.
-REMOVED_VALUES: Dict[tuple, tuple] = {
-    ("model", "vision_path", "handler"): (
-        "fork",
-        "auto or private (the renderer-driven private path; the handler was "
-        "the fork's)",
-    ),
 }
 #: The pool cache strategies: name -> its batched equivalent.
 REMOVED_CACHE_STRATEGIES: Dict[str, str] = {
@@ -1096,18 +1081,9 @@ def removed_key_message(
     return f"{where} went with {what} on {day}; {tail}"
 
 
-def removed_value_message(key: str, value: str) -> Optional[str]:
-    """The one line a removed value is refused with (None: not removed)."""
-    for (_section, k, v), (removal, use) in REMOVED_VALUES.items():
-        if (k, v) == (key, value):
-            day = REMOVALS[removal][1]
-            return f"{key} {value!r} was removed ({day}); use {use}"
-    return None
-
-
 def removed_refusals(data: Any) -> List[str]:
     """Every refusal a raw config dict earns for what was removed (pool mode,
-    the fork): each removed value and each removed key it states, one line
+    the fork): a pool cache strategy and each removed key it states, one line
     each (empty when none)."""
     if not isinstance(data, dict):
         return []
@@ -1120,10 +1096,6 @@ def removed_refusals(data: Any) -> List[str]:
                 f"cache_strategy {REMOVED_CACHE_STRATEGIES[strategy]}",
             )
         )
-    for section, key, value in REMOVED_VALUES:
-        block = data.get(section)
-        if isinstance(block, dict) and block.get(key) == value:
-            lines.append(removed_value_message(key, value))
     tables = (("pool", REMOVED_POOL_KEYS), ("fork", REMOVED_FORK_KEYS))
     for removal, table in tables:
         for (section, key), equivalent in table.items():
@@ -1230,8 +1202,9 @@ class Config(_StrictSection):
     @classmethod
     def _refuse_removed(cls, data):
         # Pool decode mode and the llama-cpp-python fork were removed on
-        # 2026-12-11: their values and their keys are refused by name
-        # (REMOVED_VALUES, REMOVED_POOL_KEYS, REMOVED_FORK_KEYS), one line each.
+        # 2026-12-11: their keys and the pool cache strategies are refused by
+        # name (REMOVED_POOL_KEYS, REMOVED_FORK_KEYS,
+        # REMOVED_CACHE_STRATEGIES), one line each.
         lines = removed_refusals(data)
         if lines:
             raise ValueError("\n".join(lines))

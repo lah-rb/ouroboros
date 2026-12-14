@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core.config import ModelConfig  # noqa: E402
@@ -89,6 +91,57 @@ def test_health_reports_both_context_limits():
     assert be.get_health_status()["kv_pool_tokens"] == 393216
 
 
+# GGUF header tables the preflight reads (gguf.GGUFReader stubbed).
+GEMMA4 = {  # gemma-4 @262144: ~451GB of KV, reboot #3's arithmetic
+    "general.architecture": "gemma4",
+    "gemma4.block_count": 60,
+    "gemma4.attention.head_count_kv": ([16] * 5 + [4]) * 10,
+    "gemma4.attention.key_length": 512,
+    "gemma4.attention.value_length": 512,
+}
+TINY_SPLIT = {  # one tiny layer; the weights are what counts, in three shards
+    "general.architecture": "tiny",
+    "tiny.block_count": 1,
+    "tiny.attention.head_count_kv": [1],
+    "tiny.attention.key_length": 1,
+    "tiny.attention.value_length": 1,
+    "split.count": 3,
+}
+TWO_LAYERS = {
+    "general.architecture": "a",
+    "a.block_count": 2,
+    "a.attention.head_count_kv": [1, 1],
+    "a.attention.key_length": 4,
+    "a.attention.value_length": 4,
+}
+
+
+def _stub_gguf(monkeypatch, vals: dict) -> None:
+    """gguf.GGUFReader answering ``vals`` for any file; and the host's memory
+    fixed at the box's 137.4 GB, so a preflight passes or refuses the same on
+    every machine (the physical ceiling is physical_gb x 0.87)."""
+    import gguf
+
+    from inference.backends import llama_cpp_backend
+
+    class _Field:
+        def __init__(self, v):
+            self._v = v
+
+        def contents(self):
+            return self._v
+
+    class _Reader:
+        def __init__(self, path):
+            pass
+
+        def get_field(self, key):
+            return _Field(vals[key]) if key in vals else None
+
+    monkeypatch.setattr(gguf, "GGUFReader", _Reader)
+    monkeypatch.setattr(llama_cpp_backend, "_physical_memory_gb", lambda: 137.4)
+
+
 # ── KV preflight (reboot #3's guard) ──────────────────────────────────
 
 
@@ -104,8 +157,6 @@ def test_kv_bytes_from_header_matches_measured_anchors():
 
 
 def test_kv_preflight_refuses_oversize_and_passes_safe(tmp_path, monkeypatch):
-    import pytest
-
     gguf_path = tmp_path / "m.gguf"
     gguf_path.write_bytes(b"x" * 1024)  # weights size ~0GB for the test
 
@@ -120,30 +171,8 @@ def test_kv_preflight_refuses_oversize_and_passes_safe(tmp_path, monkeypatch):
 
     # monkeypatch the gguf read by substituting the whole preflight's
     # header extraction: patch GGUFReader at the import site with a stub.
-    class _StubField:
-        def __init__(self, v):
-            self._v = v
 
-        def contents(self):
-            return self._v
-
-    class _StubReader:
-        def __init__(self, path):
-            pass
-
-        def get_field(self, key):
-            vals = {
-                "general.architecture": "gemma4",
-                "gemma4.block_count": 60,
-                "gemma4.attention.head_count_kv": ([16] * 5 + [4]) * 10,
-                "gemma4.attention.key_length": 512,
-                "gemma4.attention.value_length": 512,
-            }
-            return _StubField(vals[key]) if key in vals else None
-
-    import gguf
-
-    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    _stub_gguf(monkeypatch, GEMMA4)
     with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
         be._kv_preflight()
 
@@ -191,7 +220,6 @@ def test_weights_bytes_total_sums_every_shard(tmp_path):
     one calculation whose job is refusing a machine-rebooting allocation is
     the exact failure the guard exists to prevent.
     """
-    stem = tmp_path / "model"
     for i, size in ((1, 3000), (2, 4000), (3, 1000)):
         (tmp_path / f"model-{i:05d}-of-00003.gguf").write_bytes(b"x" * size)
     first = str(tmp_path / "model-00001-of-00003.gguf")
@@ -206,7 +234,6 @@ def test_weights_bytes_total_sums_every_shard(tmp_path):
     solo = tmp_path / "solo.gguf"
     solo.write_bytes(b"x" * 777)
     assert gguf_sizes.weights_bytes_total(str(solo)) == 777
-    assert str(stem)  # keep the stem reference meaningful for readers
 
 
 def test_weights_bytes_total_falls_back_when_shards_are_missing(tmp_path):
@@ -227,35 +254,10 @@ def test_kv_preflight_budget_precedence(tmp_path, monkeypatch):
     Geometry here is gemma-4 @262144 = ~451GB KV, far above every budget, so
     the only thing deciding refusal-vs-pass is the budget resolution itself.
     """
-    import pytest
-
     gguf_path = tmp_path / "m.gguf"
     gguf_path.write_bytes(b"x" * 1024)
 
-    class _StubField:
-        def __init__(self, v):
-            self._v = v
-
-        def contents(self):
-            return self._v
-
-    class _StubReader:
-        def __init__(self, path):
-            pass
-
-        def get_field(self, key):
-            vals = {
-                "general.architecture": "gemma4",
-                "gemma4.block_count": 60,
-                "gemma4.attention.head_count_kv": ([16] * 5 + [4]) * 10,
-                "gemma4.attention.key_length": 512,
-                "gemma4.attention.value_length": 512,
-            }
-            return _StubField(vals[key]) if key in vals else None
-
-    import gguf
-
-    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    _stub_gguf(monkeypatch, GEMMA4)
     monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
 
     be = _backend(_model_cfg(262144, 262144))
@@ -307,35 +309,10 @@ def test_probe_verified_ceiling_outranks_the_arithmetic(tmp_path, monkeypatch):
     Bound to the weights it was measured against, because the obvious failure
     is a requant silently inheriting a number that no longer describes it.
     """
-    import pytest
-
     gguf_path = tmp_path / "m.gguf"
     gguf_path.write_bytes(b"x" * 1024)
 
-    class _StubField:
-        def __init__(self, v):
-            self._v = v
-
-        def contents(self):
-            return self._v
-
-    class _StubReader:
-        def __init__(self, path):
-            pass
-
-        def get_field(self, key):
-            vals = {
-                "general.architecture": "gemma4",
-                "gemma4.block_count": 60,
-                "gemma4.attention.head_count_kv": ([16] * 5 + [4]) * 10,
-                "gemma4.attention.key_length": 512,
-                "gemma4.attention.value_length": 512,
-            }
-            return _StubField(vals[key]) if key in vals else None
-
-    import gguf
-
-    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    _stub_gguf(monkeypatch, GEMMA4)
     monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
 
     be = _backend(_model_cfg(262144, 262144))
@@ -380,35 +357,10 @@ def test_kv_preflight_refusal_names_its_basis(tmp_path, monkeypatch):
     operator reading a refusal needs to know which of those they are looking at,
     because the remedy differs — shrink n_ctx, or go measure the model.
     """
-    import pytest
-
     gguf_path = tmp_path / "m.gguf"
     gguf_path.write_bytes(b"x" * 1024)
 
-    class _StubField:
-        def __init__(self, v):
-            self._v = v
-
-        def contents(self):
-            return self._v
-
-    class _StubReader:
-        def __init__(self, path):
-            pass
-
-        def get_field(self, key):
-            vals = {
-                "general.architecture": "gemma4",
-                "gemma4.block_count": 60,
-                "gemma4.attention.head_count_kv": ([16] * 5 + [4]) * 10,
-                "gemma4.attention.key_length": 512,
-                "gemma4.attention.value_length": 512,
-            }
-            return _StubField(vals[key]) if key in vals else None
-
-    import gguf
-
-    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    _stub_gguf(monkeypatch, GEMMA4)
     monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
 
     be = _backend(_model_cfg(262144, 262144))
@@ -440,39 +392,13 @@ def test_kv_preflight_counts_every_shard_not_just_the_first(tmp_path, monkeypatc
 
     Shards are sparse files: real reported sizes, no disk consumed.
     """
-    import pytest
-
     sizes = {1: 40, 2: 40, 3: 25}  # GB -> 105GB total, 40GB if only shard 1
     for i, gb in sizes.items():
         with open(tmp_path / f"w-{i:05d}-of-00003.gguf", "wb") as f:
             f.truncate(gb * 10**9)
     first = tmp_path / "w-00001-of-00003.gguf"
 
-    class _StubField:
-        def __init__(self, v):
-            self._v = v
-
-        def contents(self):
-            return self._v
-
-    class _StubReader:
-        def __init__(self, path):
-            pass
-
-        def get_field(self, key):
-            vals = {
-                "general.architecture": "tiny",
-                "tiny.block_count": 1,
-                "tiny.attention.head_count_kv": [1],
-                "tiny.attention.key_length": 1,
-                "tiny.attention.value_length": 1,
-                "split.count": 3,
-            }
-            return _StubField(vals[key]) if key in vals else None
-
-    import gguf
-
-    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    _stub_gguf(monkeypatch, TINY_SPLIT)
     monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
 
     be = _backend(_model_cfg(1024, 1024))
@@ -495,29 +421,29 @@ class TestStaticPrefixDoubleIncludeGuard:
     strips the duplicate loudly — on the uncached path too, where a doubled
     head is equally wrong."""
 
-    def test_duplicated_head_is_stripped(self, caplog):
-        import logging
+    HEAD = "## ROLE\nYou are the clerk.\n"
+    TAIL = "## TASK\ndo the thing"
 
-        from core.inference import run_completion  # noqa: F401 — module import
+    @pytest.mark.parametrize("lead", [True, False], ids=["duplicated", "tail-only"])
+    def test_the_head_reaches_the_prompt_build_once(self, monkeypatch, lead):
+        import asyncio
 
-        # Exercise the guard logic directly at the string level: it must fire
-        # exactly when the prompt LEADS with the head.
-        head = "## ROLE\nYou are the clerk.\n"
-        prompt = head + "## TASK\ndo the thing"
-        assert prompt.startswith(head)
-        assert prompt[len(head) :] == "## TASK\ndo the thing"
+        import core.inference as ci
 
-    def test_guard_is_in_run_completion_before_assembly(self):
-        """Source guard: the strip must happen BEFORE build_full_prompt sees
-        the text, or the duplicate reaches the token stream."""
-        import inspect
+        class _Built(Exception):
+            pass
 
-        import core.inference as mod
+        seen = []
 
-        src = inspect.getsource(mod.run_completion)
-        strip_at = src.index("prompt.startswith(static_prefix)")
-        assemble_at = src.index("static_prefix + prompt")
-        assert strip_at < assemble_at, "guard must precede prompt assembly"
+        async def prepare(text, *args, **kwargs):
+            seen.append(text)
+            raise _Built  # the prompt is assembled: nothing further to see
+
+        monkeypatch.setattr(ci, "_prepare_text", prepare)
+        prompt = (self.HEAD if lead else "") + self.TAIL
+        with pytest.raises(_Built):
+            asyncio.run(ci.run_completion(prompt=prompt, static_prefix=self.HEAD))
+        assert seen == [self.HEAD + self.TAIL]
 
 
 def test_the_preflight_prices_vision_with_the_governors_function(
@@ -529,8 +455,6 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     every private context's KV."""
     import logging
 
-    import gguf
-
     from core import resident_models
 
     gguf_path = tmp_path / "m.gguf"
@@ -538,28 +462,7 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     mmproj = tmp_path / "mmproj.gguf"
     mmproj.write_bytes(b"p" * 1000)
 
-    class _StubField:
-        def __init__(self, v):
-            self._v = v
-
-        def contents(self):
-            return self._v
-
-    class _StubReader:
-        def __init__(self, path):
-            pass
-
-        def get_field(self, key):
-            vals = {
-                "general.architecture": "a",
-                "a.block_count": 2,
-                "a.attention.head_count_kv": [1, 1],
-                "a.attention.key_length": 4,
-                "a.attention.value_length": 4,
-            }
-            return _StubField(vals[key]) if key in vals else None
-
-    monkeypatch.setattr(gguf, "GGUFReader", _StubReader)
+    _stub_gguf(monkeypatch, TWO_LAYERS)
     model = _model_cfg(1000)
     model.path = gguf_path
     model.mmproj_path = mmproj
@@ -582,3 +485,41 @@ def test_the_preflight_prices_vision_with_the_governors_function(
     assert "Vision adds 0.00GB" in caplog.text
     assert "(1 projector copies + 2 x 100-token contexts)" in caplog.text
     assert real(be.config, per_tok).total == 1000 + 2 * 100 * per_tok
+
+
+# ── an expert-streamed model's host memory (MiMo, M5 2026-12-01) ──────
+
+GB = 1024**3
+
+
+@pytest.mark.parametrize(
+    "platform, ngl, want",
+    [
+        ("linux", -1, (0, 30 * GB)),  # the box: the loader's RAM cache only
+        ("linux", 99, (0, 30 * GB)),
+        ("darwin", -1, (7 * GB, 30 * GB + 100 * GB)),  # unified memory
+        ("linux", 40, (7 * GB, 30 * GB + 100 * GB)),  # not fully offloaded
+    ],
+    ids=["box-full-offload", "box-ngl-99", "mac", "partial-offload"],
+)
+def test_a_streamed_model_is_priced_by_what_sits_in_host_memory(
+    monkeypatch, platform, ngl, want
+):
+    """The routed experts stream from disk, so the host holds the loader's RAM
+    cache; the resident weights and the KV join it only where card memory is
+    host memory or the model is not fully offloaded. Counting the file
+    refused MiMo-V2.6-Pro (554 GB) at 557 GB; the opposite slip admits a
+    config past physical memory, the hard-reboot case the preflight exists
+    for."""
+    import sys
+
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(
+        gguf_sizes, "streamed_expert_bytes", lambda path, split: 454 * GB
+    )
+    model = SimpleNamespace(
+        ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "30"}, n_gpu_layers=ngl
+    )
+    be = _backend(_model_cfg(4096))
+    got = be._stream_host_bytes(model, "/m.gguf", 1, 7 * GB, 554 * GB)
+    assert got == want

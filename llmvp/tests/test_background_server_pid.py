@@ -297,3 +297,69 @@ def test_backend_child_does_not_refuse_its_own_registration(pid_file, monkeypatc
     )
     main._register_foreground_pid()  # must NOT raise
     assert pid_file.read_text().strip() == "4321"
+
+
+# ── a server that exits during startup (2026-12-13) ──────────────────────
+
+
+class _ExitedChild:
+    """A server process that has already ended with ``code``."""
+
+    pid = 4321
+
+    def __init__(self, code):
+        self.returncode = code
+
+    def poll(self):
+        return self.returncode
+
+
+def test_the_wait_ends_at_once_when_the_server_has_exited(monkeypatch):
+    """A refused config or a missing persona file ends the server in a second;
+    the wait used to poll the dead process for the whole timeout."""
+    asked = []
+    monkeypatch.setattr(
+        main.urllib.request, "urlopen", lambda *a, **k: asked.append(a) or 1 / 0
+    )
+    with pytest.raises(main.ServerExitedAtStartup, match="code 3"):
+        main._wait_until_ready("127.0.0.1", 1, timeout=180, proc=_ExitedChild(3))
+    assert asked == [], "a dead process is not polled"
+
+
+def test_a_server_that_exits_at_startup_is_reported_and_leaves_no_pid_file(
+    pid_file, monkeypatch, tmp_path
+):
+    """--backend used to print a warning after the full timeout and return as
+    if started, leaving a PID file that named a dead process. It raises now,
+    with the server's own last lines."""
+    from types import SimpleNamespace
+
+    log_dir = tmp_path / "logs"
+    cfg = SimpleNamespace(
+        app=SimpleNamespace(host="127.0.0.1", port=1, backend_timeout=180),
+        logging=SimpleNamespace(directory=log_dir),
+    )
+    monkeypatch.setattr(main, "get_config", lambda: cfg)
+
+    def popen(cmd, stdout, stderr, start_new_session):
+        stdout.write("FileNotFoundError: persona [default]: no such file\n")
+        return _ExitedChild(3)
+
+    monkeypatch.setattr(main.subprocess, "Popen", popen)
+    with pytest.raises(RuntimeError) as err:
+        main.start_background_server()
+    assert "code 3" in str(err.value)
+    assert "persona [default]: no such file" in str(err.value)
+    assert not pid_file.exists()
+
+    # A server that got as far as registering removes the PID file itself as
+    # it dies (seen live): the report is the same, not a FileNotFoundError.
+    real_wait = main._wait_until_ready
+
+    def wait_after_the_child_cleaned_up(*a, **k):
+        pid_file.unlink()
+        return real_wait(*a, **k)
+
+    monkeypatch.setattr(main, "_wait_until_ready", wait_after_the_child_cleaned_up)
+    with pytest.raises(RuntimeError, match="code 3"):
+        main.start_background_server()

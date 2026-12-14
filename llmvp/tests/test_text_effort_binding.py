@@ -29,14 +29,13 @@ import asyncio
 
 import pytest
 
-from conftest import FakeTok, make_config
+from conftest import LAGUNA_THINK_HOLD, FakeTok, make_config
 from core.config import get_config, set_config
 from formats.effort import resolve_effort
 from formats.registry import clear_cache, get_renderer
 
 OPEN = "<assistant><think>"  # laguna's enabled gate
 CLOSED = "<assistant></think>"  # laguna's disabled gate (close-only prefill)
-HOLD = {"token_id": 99, "n": 10}  # FakeTok's </think> id, laguna's 10 tokens
 
 
 def _laguna(**model):
@@ -132,15 +131,6 @@ def test_bound_policy_and_effort_points(active):
 class _Instance:
     cells_lost = None  # no context rebuild under it
 
-    def load_state(self, state):
-        pass
-
-    def save_state(self):
-        return None
-
-    def reset(self):
-        pass
-
 
 def _session_turn(monkeypatch, backend_cfg, effort=None):
     """One session turn through the REAL renderer on a backend carrying
@@ -162,6 +152,9 @@ def _session_turn(monkeypatch, backend_cfg, effort=None):
     class _Backend:
         def __init__(self):
             self.config = backend_cfg
+
+        def restore_session_static(self, instance):
+            pass  # turn 0 restores the seat's head; nothing to hold here
 
         def generate_stream_async(self, **kwargs):
             calls.append(kwargs["options"])
@@ -202,7 +195,7 @@ def test_session_gate_and_hold_follow_the_backends_default_effort(active, monkey
     sess, segs, kw = _session_turn(monkeypatch, _laguna(default_effort=100))
     assert segs[-1] == (OPEN, True)  # the active config's 0 would close it
     assert sess.last_think is True and sess.last_prefilled_think is True
-    assert kw.think_hold == HOLD
+    assert kw.think_hold == LAGUNA_THINK_HOLD
 
 
 def test_session_follows_a_backend_that_thinks_less_than_the_active(monkeypatch):
@@ -234,7 +227,7 @@ def test_session_follows_the_backends_effort_points(active, monkeypatch):
     pts = [{"at": 0, "think": True, "line": ""}, {"at": 100, "think": True, "line": ""}]
     sess, segs, kw = _session_turn(monkeypatch, _laguna(effort_points=pts), effort=0)
     assert segs[-1] == (OPEN, True)  # the family's 0 point is off
-    assert sess.last_think is True and kw.think_hold == HOLD
+    assert sess.last_think is True and kw.think_hold == LAGUNA_THINK_HOLD
 
 
 def test_a_ban_that_cannot_be_resolved_never_fails_a_session_turn(
@@ -318,7 +311,7 @@ async def test_raw_completion_gate_and_hold_follow_the_backend(text_path):
 
     await ci.run_raw_completion(prompt="hi")
     assert text_path.rendered[0][-1] == (OPEN, True)
-    assert text_path.calls[0].think_hold == HOLD
+    assert text_path.calls[0].think_hold == LAGUNA_THINK_HOLD
     assert text_path.calls[0].effort is None  # no effort: the default head
 
 
@@ -328,7 +321,7 @@ async def test_completion_hint_and_report_follow_the_backend(text_path):
 
     out = await ci.run_completion(prompt="hi")
     assert text_path.rendered[0][-1] == (OPEN, True)
-    assert text_path.calls[0].think_hold == HOLD
+    assert text_path.calls[0].think_hold == LAGUNA_THINK_HOLD
     assert text_path.hints == [True]  # the FSM's prefilled-think hint
     assert (out.requested_effort, out.effort_point) == (None, 100)
     # an explicit effort still wins
@@ -416,7 +409,7 @@ async def test_the_chat_path_holds_the_think_close_on_a_forced_open_family(
     import core.inference as ci
 
     await ci.run_chat_completion([{"role": "user", "content": "hi"}])
-    assert text_path.calls[0].think_hold == HOLD
+    assert text_path.calls[0].think_hold == LAGUNA_THINK_HOLD
 
 
 @pytest.mark.asyncio

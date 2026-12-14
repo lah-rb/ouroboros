@@ -10,6 +10,7 @@ Handles background process management and server startup.
 """
 
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -30,12 +31,25 @@ from core.config import get_config, init_config
 PID_FILE = "/tmp/llmvp.pid"
 
 
-def _wait_until_ready(host: str, port: int, timeout: int = 120) -> dict:
+class ServerExitedAtStartup(RuntimeError):
+    """The background server process ended before it became ready."""
+
+    def __init__(self, returncode: int):
+        super().__init__(f"the server process exited with code {returncode}")
+        self.returncode = returncode
+
+
+def _wait_until_ready(host: str, port: int, timeout: int = 120, proc=None) -> dict:
     """Poll the GraphQL health endpoint until the server reports "ok" (the
     backend sets it once its warmup is done). Returns {"status", "pool_size"}
     (pool_size: the seats).
 
+    ``proc``: the server's process. A server that has exited will never
+    answer, so the wait ends at once (a refused config or a missing persona
+    file used to be waited on for the whole timeout).
+
     Raises:
+        ServerExitedAtStartup: the process ended before it was ready
         TimeoutError: If the server is not ready within ``timeout`` seconds
     """
     url = f"http://{host}:{port}/graphql"
@@ -45,6 +59,8 @@ def _wait_until_ready(host: str, port: int, timeout: int = 120) -> dict:
     last_error = None
 
     while time.time() - start_time < timeout:
+        if proc is not None and proc.poll() is not None:
+            raise ServerExitedAtStartup(proc.returncode)
         try:
             req = urllib.request.Request(
                 url,
@@ -73,6 +89,15 @@ def _wait_until_ready(host: str, port: int, timeout: int = 120) -> dict:
     raise TimeoutError(
         f"Server did not become ready within {timeout}s. Last error: {last_error}"
     )
+
+
+def _tail(path: str, lines: int) -> str:
+    """The last ``lines`` lines of a text file ("" when it cannot be read)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return "".join(fh.readlines()[-lines:]).rstrip("\n")
+    except OSError:
+        return ""
 
 
 # The command marker that identifies OUR server process. A pid alone is not
@@ -160,8 +185,19 @@ def start_background_server():
     # Wait for the server to be ready (use configured timeout)
     timeout = config.app.backend_timeout
     try:
-        ready = _wait_until_ready(host, port, timeout=timeout)
+        ready = _wait_until_ready(host, port, timeout=timeout, proc=proc)
         print(f"✅ Server ready ({ready['pool_size']} seats)")
+    except ServerExitedAtStartup as e:
+        # The server refused to start (a config it will not load, a persona
+        # file that is missing, a card without room). Say so now, with its own
+        # last words, and leave no PID file naming a dead process.
+        log_file.flush()
+        with contextlib.suppress(FileNotFoundError):  # the server may have removed it
+            os.remove(PID_FILE)
+        raise RuntimeError(
+            f"❌ Server did not start: {e}. Last lines of {log_path}:\n"
+            + _tail(log_path, 12)
+        ) from None
     except TimeoutError as e:
         print(f"⚠️ {e}")
         # Don't fail - server might still be starting

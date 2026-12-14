@@ -110,6 +110,24 @@ def test_gate_generation_timeout_raises_clear_error():
     asyncio.run(main())
 
 
+def test_a_refresh_that_never_reopens_admissions_fails_the_request_clearly():
+    """A request held at a drain-refresh's admission gate waits the drain
+    window and the rebuild's margin, then fails with a clear error rather than
+    queueing for ever; the in-flight count never took it."""
+
+    async def main():
+        backend = make_backend()
+        install_stream(backend)
+        backend._refresh_drain_s, backend._refresh_rebuild_margin_s = 0.0, 0.05
+        backend._refresh_admission_gate.clear()  # a refresh that never ends
+        agen = backend.generate_stream_async(SEAT, [1], 16, 0.4)
+        with pytest.raises(RuntimeError, match="within its drain window"):
+            await asyncio.wait_for(agen.__anext__(), 2)
+        assert backend._active_generations == 0
+
+    asyncio.run(main())
+
+
 def test_generation_guard_reentrancy_no_deadlock_and_balanced_count():
     """A session turn holds the guard across its whole body; the generate
     wrapper re-enters inside it via ``nested_guard=True``. The nested entry
@@ -125,11 +143,17 @@ def test_generation_guard_reentrancy_no_deadlock_and_balanced_count():
             # A drain-refresh closes admissions while this turn runs.
             backend._refresh_admission_gate.clear()
             chunks = []
-            async for c in backend.generate_stream_async(
-                SEAT, [1], 16, 0.4, GenerateOptions(nested_guard=True)
-            ):
-                chunks.append(c)
-                assert backend._active_generations == 2
+
+            async def nested():
+                async for c in backend.generate_stream_async(
+                    SEAT, [1], 16, 0.4, GenerateOptions(nested_guard=True)
+                ):
+                    chunks.append(c)
+                    assert backend._active_generations == 2
+
+            # A nested entry that waited the closed gate would sit there
+            # for the drain window and the rebuild margin; fail in two instead.
+            await asyncio.wait_for(nested(), 2)
             assert chunks == ["a", "b"]
             assert backend._active_generations == 1
             backend._refresh_admission_gate.set()

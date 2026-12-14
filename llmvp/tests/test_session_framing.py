@@ -28,22 +28,13 @@ def test_turn_transition_reinserts_close_token(family):
     """The session turn transition must close the previous assistant turn."""
     r = get_renderer(family)
     transition = r.render_turn_transition()
-    assert r.s.tokens.history_close in transition, (
+    close = r.s.tokens.history_close
+    # a whitespace close is the original bug's shape ("\\n" on chatml, "" on
+    # tekken): it is "in" any transition and closes nothing
+    assert close.strip() and close in transition, (
         f"{family}: turn_transition {transition!r} does not contain the "
-        f"history-close token {r.s.tokens.history_close!r} — assistant turns "
+        f"history-close token {close!r} — assistant turns "
         f"would be left unclosed in the session KV cache (H1)."
-    )
-
-
-@pytest.mark.parametrize("family", ["chatml", "tekken"])
-def test_chatml_tekken_transition_not_empty(family):
-    """Direct guard against the original bug values ("\\n" for chatml, "" for
-    tekken), which left turns unclosed."""
-    r = get_renderer(family)
-    transition = r.render_turn_transition()
-    assert transition.strip(), (
-        f"{family}: turn_transition is empty/whitespace-only — this is the "
-        f"H1 bug (assistant turn never closed in KV)."
     )
 
 

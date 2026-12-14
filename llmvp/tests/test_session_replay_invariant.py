@@ -29,8 +29,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import core.session_manager as sm
-from conftest import FakeGenLlama, make_generate_backend
+from conftest import FakeGenLlama, make_generate_backend, session_turn_stubs
 from core.session_manager import SessionManager, SessionState
 from inference.batched_engine import PersonaHead
 
@@ -75,39 +74,10 @@ class _Engine:
         seat.load_head(self._persona_heads[persona].tokens)
 
 
-class _Renderer:
-    def for_config(self, model_cfg):
-        return self  # the manager binds its backend's config (D14)
-
-    def render_turn_transition_segments(self):
-        return []
-
-    def render_user_segments(self, prompt):
-        return [(prompt, False)]
-
-    def render_generation_prompt_segments(self, effort=None):
-        return []
-
-    def resolve(self, effort=None, reasoning=None):
-        # The turn's resolved effort point: only `think` is read here
-        # (the strip decision); thinking on, as the per_request policy was.
-        from types import SimpleNamespace
-
-        return SimpleNamespace(think=True)
-
-    def prefills_think_opener(self, effort=None):
-        return False
-
-    def stop_tokens(self, mode=None):
-        return []
-
-
 @pytest.fixture(autouse=True)
 def _stubs(monkeypatch, ouro_test_binding):
     ouro_test_binding.eog = lambda t: t == 0  # token 0 ends a generation
-    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
-    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
-    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))
+    session_turn_stubs(monkeypatch, TURN)
 
 
 def _setup(script=(7, 8, 0), heads=None, persona="default"):
@@ -168,6 +138,35 @@ def test_budget_stop_commits_only_what_the_kv_holds():
     inst.load_calls.clear()
     _turn(mgr, max_tokens=2)
     assert inst.load_calls == [], "the off-by-one no longer forces (or hides) drift"
+
+
+@pytest.mark.parametrize(
+    "n_tokens,start,committed",
+    [
+        (13, 10, [7, 8, 9]),
+        (12, 10, [7, 8]),
+        (11, 10, [7, 8, 9]),
+        (9, 10, [7, 8, 9]),
+        (13, None, [7, 8, 9]),
+        (None, 10, [7, 8, 9]),
+    ],
+    ids=[
+        "all-evaluated",
+        "last-one-yielded-only",
+        "mismatch-short",
+        "mismatch-below-the-start",
+        "no-start",
+        "no-count",
+    ],
+)
+def test_a_turn_commits_the_generated_ids_its_kv_holds(n_tokens, start, committed):
+    """The KV holds every generated id, or all but the last (yielded, never
+    evaluated); anything else is a mismatch the next turn's invariant check
+    replays, so the ids are committed as generated."""
+    inst = SimpleNamespace(
+        _last_completion_tokens=[7, 8, 9], _last_gen_start_pos=start, n_tokens=n_tokens
+    )
+    assert SessionManager._generated_in_kv(inst) == committed
 
 
 def test_abandoned_turn_is_detected_and_replayed():
@@ -251,3 +250,53 @@ def test_restore_uses_the_seat_persona_head():
     _turn(mgr)
     assert inst.load_calls == [user], "not the default persona's SOUL"
     assert backend.session_kv_matches(inst, sess.token_history)
+
+
+# ── rewinding a replay turn ──────────────────────────────────────────
+
+
+def test_rewinding_a_replay_turn_truncates_the_history_and_replays_it():
+    """A replay session has no rollback of its own: the rewound turn comes
+    off the history, and the next turn restores the static and replays what
+    is left. Were the truncation lost, the undo would do nothing and the
+    next turn would append onto a KV still holding the rewound turn."""
+    backend, mgr, inst, sess = _setup()
+    _turn(mgr)
+    first = list(sess.token_history)
+    _turn(mgr)
+    out = asyncio.run(mgr.rewind_turn("s1", sess.last_turn.turn_id))
+    assert (out["ok"], out["reason"]) == (True, "history_truncated")
+    assert sess.token_history == first and sess.turn_count == 1
+    assert sess.kv_dirty is True
+
+    inst.load_calls.clear()
+    inst.eval_calls.clear()
+    _turn(mgr)
+    assert len(inst.load_calls) == 1, "the static restored"
+    assert inst.eval_calls[0] == first + TURN, "the history left, then the turn"
+
+
+@pytest.mark.parametrize("case", ["in_flight", "not_last_turn", "already_absent"])
+def test_a_rewind_that_cannot_take_the_turn_back_says_why(case):
+    backend, mgr, inst, sess = _setup()
+    _turn(mgr)
+    turn_id = sess.last_turn.turn_id
+    history = list(sess.token_history)
+    if case == "in_flight":
+        sess.in_flight = 1
+    elif case == "already_absent":
+        asyncio.run(mgr.rewind_turn("s1", turn_id))
+        history = list(sess.token_history)
+    else:
+        turn_id += 1
+    out = asyncio.run(mgr.rewind_turn("s1", turn_id))
+    assert (out["ok"], out["reason"]) == (case == "already_absent", case)
+    assert sess.token_history == history, "nothing more is taken back"
+
+
+def test_rewinding_an_unknown_session_is_session_gone():
+    from core.errors import SessionGone
+
+    _backend, mgr, _inst, _sess = _setup()
+    with pytest.raises(SessionGone):
+        asyncio.run(mgr.rewind_turn("nobody", 1))

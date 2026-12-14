@@ -36,7 +36,19 @@ def test_ownership(add_bos, spec_bos, template_bos, expected):
     assert tokenizer_adds_bos(add_bos, spec_bos, template_bos) is expected
 
 
-GEMMA = "/home/lah-rb/models/gemma-4-12b-it-qat/gemma-4-12b-it-qat-q4_0.gguf"
+def _gemma_weights() -> str:
+    """Where the gemma-4-12b-3060 config loads its weights on THIS machine
+    (the loader re-roots an absent path onto $LLMVP_MODELS_ROOT), "" when the
+    config cannot be read."""
+    try:
+        from core.config import load_named_config
+
+        return str(load_named_config("gemma-4-12b-3060").model.path)
+    except Exception:  # noqa: BLE001 — no config: the test skips
+        return ""
+
+
+GEMMA = _gemma_weights()
 
 
 def _bundle_ok() -> bool:

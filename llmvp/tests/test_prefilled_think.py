@@ -13,7 +13,6 @@ prefilled (renderer.prefills_think_opener); the FSM now takes that as a hint.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
@@ -29,16 +28,21 @@ CLOSED = "Plan the file.\n</think>\n\n```python\nprint('hi')\n```"
 
 
 def _renderer(family: str, thinking: str):
+    """The family's renderer under a config with ``thinking`` as its policy,
+    installed as the process config (the suite restores its own after the
+    test)."""
+    from core.config import set_config
     from formats.registry import clear_cache, get_renderer
-    import core.config as ccfg
 
-    cfg = schema_config(
-        model=SimpleNamespace(thinking=thinking, thinking_available=True, family=family)
+    set_config(
+        schema_config(
+            model=SimpleNamespace(
+                thinking=thinking, thinking_available=True, family=family
+            )
+        )
     )
-    patcher = patch.object(ccfg, "get_config", lambda: cfg)
-    patcher.start()
     clear_cache()
-    return get_renderer(family), patcher
+    return get_renderer(family)
 
 
 # ── renderer truth table ──────────────────────────────────────────────
@@ -46,42 +50,30 @@ def _renderer(family: str, thinking: str):
 
 @pytest.mark.parametrize("effort", [None, 0, 10, 50, 75, 100])
 def test_qwen38_thinking_on_prefills_at_every_level(effort):
-    r, p = _renderer("qwen38", "on")  # policy "on" serves the top point
-    try:
-        assert r.prefills_think_opener(effort) is True
-    finally:
-        p.stop()
+    r = _renderer("qwen38", "on")  # policy "on" serves the top point
+    assert r.prefills_think_opener(effort) is True
 
 
 @pytest.mark.parametrize("effort", [None, 0, 10, 75, 100])
 def test_qwen38_thinking_off_is_the_closed_literal_not_a_prefill(effort):
     # `<think>\n\n</think>\n\n` ends with the CLOSER — the stream starts in
     # content, and the hint must not claim otherwise.
-    r, p = _renderer("qwen38", "off")
-    try:
-        assert r.prefills_think_opener(effort) is False
-    finally:
-        p.stop()
+    r = _renderer("qwen38", "off")
+    assert r.prefills_think_opener(effort) is False
 
 
 def test_qwen_gate_closed_low_does_not_prefill():
-    r, p = _renderer("qwen", "per_request")
-    try:
-        assert r.prefills_think_opener(0) is False
-        assert r.prefills_think_opener(10) is False  # nearest the 0 point
-        assert r.prefills_think_opener(100) is True
-    finally:
-        p.stop()
+    r = _renderer("qwen", "per_request")
+    assert r.prefills_think_opener(0) is False
+    assert r.prefills_think_opener(10) is False  # nearest the 0 point
+    assert r.prefills_think_opener(100) is True
 
 
 @pytest.mark.parametrize("family", ["gemma", "harmony"])
 def test_families_that_never_prefill_an_inline_opener(family):
-    r, p = _renderer(family, "per_request")
-    try:
-        for effort in (None, 0, 10, 50, 75, 100):
-            assert r.prefills_think_opener(effort) is False
-    finally:
-        p.stop()
+    r = _renderer(family, "per_request")
+    for effort in (None, 0, 10, 50, 75, 100):
+        assert r.prefills_think_opener(effort) is False
 
 
 # ── FSM ───────────────────────────────────────────────────────────────

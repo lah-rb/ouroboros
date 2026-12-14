@@ -162,7 +162,10 @@ effort:
 system_block:
   identity: ""
   # The directive is PREPENDED to the system content, exactly where the
-  # template puts it.
-  reasoning_prefix: "{reasoning}"
+  # template puts it, and the template closes it with a blank line: the
+  # line's block scalar ends in one newline, the prefix adds the second
+  # (missing from intake until 2026-12-13, hidden by a golden that compared
+  # only the last 40 characters).
+  reasoning_prefix: "{reasoning}\n"
   channel_directive: ""
   template: "{reasoning_prefix}{persona}"

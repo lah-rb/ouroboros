@@ -261,6 +261,8 @@ class SessionManager:
         # Lazily started on the first session; reclaims a pinned instance even if a
         # monitor task dies, so a standard client kill (pkill) cannot leak it.
         self._orphan_reaper_task: Optional[asyncio.Task] = None
+        # The orphan reaper's sweep interval (tests shrink it).
+        self._orphan_sweep_s = 60.0
 
     def _turn_renderer(self) -> Any:
         """The format renderer for this manager's turns, its effort
@@ -589,7 +591,10 @@ class SessionManager:
                         session_id,
                     )
                 if not append_ok:
-                    await self._restore_replay_static(instance)
+                    # the seat's own persona head (backend.restore_session_static)
+                    await run_in_threadpool(
+                        self._backend.restore_session_static, instance
+                    )
                     if session.token_history:
                         log.info(
                             "🧩 Session %s: KV %s — restored static and "
@@ -979,16 +984,6 @@ class SessionManager:
         await self.end_session(session_id)
         raise SessionGone(f"session {session_id} ended: {why}")
 
-    async def _restore_replay_static(self, instance: Any) -> None:
-        """Restore the instance's own persona static (see
-        backend.restore_session_static); doubles without it reset the
-        instance (the pool's static state blob went 2026-12-11)."""
-        restore = getattr(self._backend, "restore_session_static", None)
-        if restore is not None:
-            await run_in_threadpool(restore, instance)
-            return
-        await run_in_threadpool(instance.reset)
-
     async def _commit_replay_turn(
         self, session: SessionState, instance: Any, turn_only: list
     ) -> None:
@@ -1155,22 +1150,24 @@ class SessionManager:
         config = self._backend.config
         delim = _get_format_renderer(config.model.family).delimiter_pattern()
         if not delim:
+            # No thinking channel: the content is the raw text. The turn is
+            # still logged below, as every stateless completion is
+            # (delimiter_configured False says which kind it was).
             text = raw_text.strip()
-            return text, generated_tokens, cache
+        else:
+            # The content phase of the full raw output: session_turn's
+            # hand-off already ran the FSM over it (D/T/C/E labels; the
+            # thinking went to the GenerationTracker), so it is not run a
+            # second time. Only when that hand-off left nothing (the session
+            # gone, the hand-off failed) is the FSM run here.
+            text = getattr(_sess, "last_content", None)
+            if text is None:
+                from core.inference import _strip_delimiter
 
-        # The content phase of the full raw output: session_turn's hand-off
-        # already ran the FSM over it (D/T/C/E labels; the thinking went to
-        # the GenerationTracker), so it is not run a second time. Only when
-        # that hand-off left nothing (the session gone, the hand-off failed)
-        # is the FSM run here.
-        text = getattr(_sess, "last_content", None)
-        if text is None:
-            from core.inference import _strip_delimiter
-
-            text = _strip_delimiter(
-                raw_text,
-                prefilled_think=getattr(_sess, "last_prefilled_think", None),
-            )
+                text = _strip_delimiter(
+                    raw_text,
+                    prefilled_think=getattr(_sess, "last_prefilled_think", None),
+                )
 
         log.info(
             "Session %s turn complete: raw=%d chars / %d tokens → content=%d chars",
@@ -1200,7 +1197,11 @@ class SessionManager:
         # the file extractor).
         from core.generation_tracker import get_tracker
 
-        _think = (get_tracker().get_thinking() or {}).get("content", "") or ""
+        _think = (
+            (get_tracker().get_thinking() or {}).get("content", "") or ""
+            if delim
+            else ""
+        )
         _extra = {
             "raw_text": raw_text,
             "raw_length": len(raw_text),
@@ -1480,7 +1481,7 @@ class SessionManager:
         """
         try:
             while True:
-                await asyncio.sleep(60)
+                await asyncio.sleep(self._orphan_sweep_s)
                 # Never reclaim while GPU work is in flight. (Single-instance: a held
                 # dead session blocks all generation, so this reads 0 and we proceed.)
                 if getattr(self._backend, "_active_generations", 0) > 0:

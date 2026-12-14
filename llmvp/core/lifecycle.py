@@ -84,13 +84,17 @@ async def initialize_server_async(skip_knowledge: bool | None = None) -> None:
                 log.warning("⚠️ Could not build bare static prefix: %s", exc)
                 log.info("📝 Running with empty static context")
         else:
-            try:
-                static_tokens_manager.load_static_buffer()
-                tokens = static_tokens_manager.get_static_tokens()
-                log.info(f"✅ Loaded {len(tokens)} static tokens")
-            except Exception as exc:
-                log.warning(f"⚠️ Could not load static tokens: {exc}")
-                log.info("📝 Running in lightweight mode without static knowledge")
+            # A head that cannot be loaded stops the boot here, the first
+            # place it is known (a configured persona file that is missing is
+            # refused, naming the file: preprocessing/builder.py). Until
+            # 2026-12-13 this caught the failure and logged "running in
+            # lightweight mode without static knowledge", a mode that does
+            # not exist: the backend pins every persona's head through the
+            # same load, which raised again, so the operator read a false
+            # mode before the real error.
+            static_tokens_manager.load_static_buffer()
+            tokens = static_tokens_manager.get_static_tokens()
+            log.info(f"✅ Loaded {len(tokens)} static tokens")
 
         # Read and store GGUF metadata for runtime use.
         try:

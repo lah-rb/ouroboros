@@ -465,6 +465,15 @@ class LlamaCppBackend:
         self._session_expirer = None
         # Post-force-clear settle window (tests shrink it).
         self._refresh_settle_s = 30.0
+        # How often the drain and the settle re-check the pool, and the
+        # proactive loop's tick and its back-off after a failed attempt
+        # (tests shrink them).
+        self._refresh_poll_s = 1.0
+        self._refresh_tick_s = 15.0
+        self._refresh_backoff_s = 60.0
+        # What a request held at the admission gate allows a refresh past its
+        # drain window: the rebuild and a margin (tests shrink it).
+        self._refresh_rebuild_margin_s = 120.0
         self._last_refresh_monotonic: Optional[float] = None
         # Quiet period before a proactive refresh (0 = none). See
         # core/config.ModelConfig.context_refresh_quiet_s. The last request's
@@ -661,26 +670,6 @@ class LlamaCppBackend:
                 "metadata and its own defaults"
             )
 
-    def _refuse_second_context_on_tensor_split(self, what: str) -> None:
-        """Raise before llama.cpp aborts the whole process.
-
-        split_mode 'tensor' holds ONE context per model: the tensor-parallel
-        ("meta") backend fails GGML_ASSERT(meta_buf_ctx->bufs[i]) building a
-        second one (measured 2026-09-29, qwen3.8-27b 2 x 131072 with ~13 GB
-        free a card — not memory). An assert is SIGABRT: no exception, the
-        server and every in-flight request die. Refusing here turns a would-be
-        crash (say, the vision pool fallback on tensor-split muse) into one
-        failed request. Rebuilds are unaffected: they close the old context
-        before creating the new one.
-        """
-        if self.config.model.split_mode == "tensor":
-            raise RuntimeError(
-                f"{self.config.model.name}: cannot build {what} — split_mode "
-                f"'tensor' holds one llama context per model (llama.cpp aborts "
-                f"on a second). Serve it from the batched engine, or use "
-                f"split_mode 'layer'."
-            )
-
     # ------------------------------------------------------------------
     # Vision (mtmd) — a private single-seq instance, never in the pool
     # ------------------------------------------------------------------
@@ -731,8 +720,15 @@ class LlamaCppBackend:
         The projector binds the MODEL, not a context (mtmd_init_from_file), so
         this costs one small context, never a second weight load or a
         projector copy.
+
+        Every split mode builds it. Under split_mode tensor llama.cpp's
+        tensor-parallel ("meta") backend aborted on a second context in
+        2026-09 (GGML_ASSERT(meta_buf_ctx->bufs[i])) and this refused one;
+        on bundle fork-b11372 a second context builds (2026-12-13: qwen3.8-27b
+        at its 262,144-token primary plus a vision-sized context and the
+        projector, and two 131,072 contexts, the September case), and
+        qwen3.8-27b-cuda-translate answered vision through this path.
         """
-        self._refuse_second_context_on_tensor_split("a vision context")
         mcfg = self.config.model
         n_ctx = mcfg.vision_n_ctx
         inst = primary.sibling(n_ctx=n_ctx, n_seq_max=1)
@@ -1488,7 +1484,7 @@ class LlamaCppBackend:
                         self._checked_out,
                     )
                 return True
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(self._refresh_poll_s)
 
         # Polite deferral: proactive refreshes never force. Live work wins;
         # the cap re-fires at the next request boundary.
@@ -1526,7 +1522,7 @@ class LlamaCppBackend:
         while time.monotonic() < settle:
             if self._checked_out == 0 and self._active_generations == 0:
                 return True
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(self._refresh_poll_s)
         log.error(
             "⚠️ refresh drain failed to clear the pool (%d out, %d live)",
             self._checked_out,
@@ -1635,7 +1631,7 @@ class LlamaCppBackend:
         self._last_refresh_monotonic = time.monotonic()
         while True:
             try:
-                await asyncio.sleep(15)
+                await asyncio.sleep(self._refresh_tick_s)
                 if self._primary_instance is None:
                     continue
                 reason = self._refresh_decision()
@@ -1660,7 +1656,7 @@ class LlamaCppBackend:
                 # the evening with no anti-souring protection and no
                 # traceback. Log loudly, back off, keep looping.
                 log.exception("💥 proactive refresh attempt failed — loop continues")
-                await asyncio.sleep(60)
+                await asyncio.sleep(self._refresh_backoff_s)
 
     def _refresh_decision(self) -> Optional[str]:
         """Should the proactive refresh fire now? None = no.
@@ -2501,7 +2497,7 @@ class LlamaCppBackend:
             try:
                 await asyncio.wait_for(
                     self._refresh_admission_gate.wait(),
-                    timeout=self._refresh_drain_s + 120,
+                    timeout=self._refresh_drain_s + self._refresh_rebuild_margin_s,
                 )
             except asyncio.TimeoutError:
                 raise RuntimeError(
@@ -2542,25 +2538,14 @@ class LlamaCppBackend:
     # Lifecycle
     # ------------------------------------------------------------------
 
-    async def initialize(self) -> None:
-        """Load the model, pin every head on the batched context and start
-        the decode engine with ``max_concurrent_requests`` seats."""
-        if self._primary_instance is not None:
-            return  # Already initialized
-
-        # Refuse arithmetically-impossible swa_full KV allocations BEFORE
-        # any Metal work (reboot #3: no tripwire outraces a 451GB wiring
-        # burst; the header math must gate the load).
-        self._kv_preflight()
-
-        # Forward llama.cpp/ggml native logs (Metal command-buffer failures,
-        # the has_error latch notice, buffer sizes) into our logger — the
-        # null callback verbose=False installs would swallow them.
-        _install_ggml_log_forwarding()
-
-        # Create the primary instance (loads model weights once).
-        self._primary_instance = self._create_primary_instance()
-        self._check_projector_device()
+    def _settle_session_strategy(self) -> None:
+        """What the loaded model allows, decided once after the load: whether it
+        is hybrid / recurrent, its sliding window, whether the resident-seq cache
+        is active (the arch's can_shift answer, the M-RoPE exception for
+        attention caches only), the primary's per-stream ceiling clamped by the
+        true per-seq window, the restricted profile's overrides, and the
+        refusals of a profile the model cannot serve. Reads the primary's model
+        and context only (unit-tested in test_session_strategy_report.py)."""
         # Hybrid / recurrent memory (unknowable reads as not): gates the
         # restricted profile, the M-RoPE exception and the reasoning graft.
         try:
@@ -2686,6 +2671,27 @@ class LlamaCppBackend:
                 "model on windowed caches, or set swa_full: true on an "
                 "interleaved-SWA model"
             )
+
+    async def initialize(self) -> None:
+        """Load the model, pin every head on the batched context and start
+        the decode engine with ``max_concurrent_requests`` seats."""
+        if self._primary_instance is not None:
+            return  # Already initialized
+
+        # Refuse arithmetically-impossible swa_full KV allocations BEFORE
+        # any Metal work (reboot #3: no tripwire outraces a 451GB wiring
+        # burst; the header math must gate the load).
+        self._kv_preflight()
+
+        # Forward llama.cpp/ggml native logs (Metal command-buffer failures,
+        # the has_error latch notice, buffer sizes) into our logger — the
+        # null callback verbose=False installs would swallow them.
+        _install_ggml_log_forwarding()
+
+        # Create the primary instance (loads model weights once).
+        self._primary_instance = self._create_primary_instance()
+        self._check_projector_device()
+        self._settle_session_strategy()
         await run_in_threadpool(self._warm_batched)
         self._serving_since = time.monotonic()
         self._pool_queue = asyncio.Queue(maxsize=self._pool_size)

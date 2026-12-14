@@ -7,8 +7,9 @@ DegenerateGenerationError mid-generation, ``session_turn`` must
   * re-raise so the failure surfaces cleanly upstream.
 
 And the happy path advances the turn. Non-resident sessions are FULL REPLAY
-by construction since 2026-07-30 — the legacy save_state/load_state splice
-was deleted (OPEN_TASKS §4); guards below pin the deletion.
+by construction since 2026-07-30 (the legacy save_state/load_state splice
+was deleted, OPEN_TASKS §4): a replay turn restores the persona's static
+through the backend (restore_session_static) and re-feeds the history.
 
 The tokenizer/renderer/config are stubbed so the test needs no model.
 """
@@ -18,32 +19,21 @@ import asyncio
 import pytest
 
 import core.session_manager as sm
+from conftest import session_turn_stubs
 from core.config import GenerationConfig
 from core.session_manager import SessionManager, SessionState
 from inference.repetition import DegenerateGenerationError
 
 
 class FakeInstance:
-    cells_lost = None  # no context rebuild under it
+    """A seat as the session layer sees it: no context rebuild under it."""
 
-    def __init__(self):
-        self.load_calls = []
-        self.save_calls = 0
-        self.reset_calls = 0
-
-    def load_state(self, state):
-        self.load_calls.append(state)
-
-    def save_state(self):
-        self.save_calls += 1
-        return "POST_STATE"
-
-    def reset(self):
-        self.reset_calls += 1
+    cells_lost = None
 
 
 class FakeBackend:
-    """Backend whose generate_stream_async is supplied per-test.
+    """Backend whose generate_stream_async is supplied per-test; it records
+    every persona-static restore (the seat's head fork) by the seat restored.
 
     Carries its own config (Phase 2a: the manager reads
     self._backend.config, never the global)."""
@@ -51,37 +41,13 @@ class FakeBackend:
     def __init__(self, gen_factory, config=None):
         self._gen_factory = gen_factory
         self.config = config if config is not None else _FakeConfig()
+        self.restores: list = []
+
+    def restore_session_static(self, instance):
+        self.restores.append(instance)
 
     def generate_stream_async(self, **kwargs):
         return self._gen_factory()
-
-
-class _FakeRenderer:
-    def for_config(self, model_cfg):
-        # The manager binds its backend's config (D14); the fake ignores it.
-        return self
-
-    def render_turn_transition_segments(self):
-        return []
-
-    def render_user_segments(self, prompt):
-        return [(prompt, False)]
-
-    def render_generation_prompt_segments(self, effort=None):
-        return []
-
-    def resolve(self, effort=None, reasoning=None):
-        # The turn's resolved effort point: only `think` is read here
-        # (the strip decision); thinking on, as the per_request policy was.
-        from types import SimpleNamespace
-
-        return SimpleNamespace(think=True)
-
-    def prefills_think_opener(self, effort=None):
-        return False  # the gen prompt above renders nothing, opener included
-
-    def stop_tokens(self, mode=None):
-        return []
 
 
 class _FakeModel:
@@ -95,10 +61,9 @@ class _FakeConfig:
 
 @pytest.fixture(autouse=True)
 def _stub_session_deps(monkeypatch):
-    """Stub the model-dependent helpers session_turn calls."""
-    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _FakeRenderer())
-    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
-    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: [1, 2, 3])
+    """Stub the model-dependent helpers session_turn calls (thinking on, as
+    the per_request policy was)."""
+    session_turn_stubs(monkeypatch, [1, 2, 3])
 
 
 def _make_session(mgr):
@@ -113,7 +78,8 @@ def test_degenerate_turn_never_persists_and_never_splices():
         yield "partial-before-collapse"
         raise DegenerateGenerationError("run-length 48 of token 5", tokens_generated=48)
 
-    mgr = SessionManager(FakeBackend(degen_gen))
+    backend = FakeBackend(degen_gen)
+    mgr = SessionManager(backend)
     inst, sess = _make_session(mgr)
 
     async def drive():
@@ -128,9 +94,7 @@ def test_degenerate_turn_never_persists_and_never_splices():
     chunks = asyncio.run(drive())
 
     assert chunks == ["partial-before-collapse"]  # partial yielded, then abort
-    assert inst.save_calls == 0, "the legacy splice is deleted — nothing saves"
-    assert inst.load_calls == [], "no evolving state may ever be loaded"
-    assert inst.reset_calls == 1, "full-replay restore (no static_state stub)"
+    assert backend.restores == [inst], "the turn started from the static"
     assert sess.token_history == [], "a degenerate turn never enters history"
     assert sess.turn_count == 0, "a degenerate turn must not advance turn_count"
 
@@ -152,7 +116,6 @@ def test_normal_turn_advances_without_state_surgery():
     chunks = asyncio.run(drive())
 
     assert "".join(chunks) == "hello world"
-    assert inst.save_calls == 0, "the legacy splice is deleted — nothing saves"
     assert sess.token_history == [1, 2, 3], "the turn enters history instead"
     assert sess.turn_count == 1
     assert sess.last_assistant_text == "hello world"
@@ -199,26 +162,15 @@ def test_a_streamed_turn_hands_its_thinking_to_the_tracker():
     assert sess.turn_count == 1
 
 
-def test_legacy_splice_is_deleted():
-    """The save_state/load_state per-turn splice must stay gone: no
-    current_state field, no load of evolving session state in the source."""
+def test_state_serialization_stays_in_the_backend():
+    """The session layer never (de)serializes a sequence's state: that is the
+    backend's (the per-turn save_state/load_state splice was deleted
+    2026-07-30, and SessionState has no field to carry one)."""
     import inspect
 
     assert "current_state" not in {
         f.name for f in __import__("dataclasses").fields(SessionState)
     }
-    src = inspect.getsource(sm.SessionManager.session_turn)
-    assert "session.current_state" not in src
-    assert "save_state()" not in src, "no state may be captured mid-turn"
-    assert "instance.load_state" not in src.replace(
-        "instance.load_state, static", ""
-    ), "the only load_state target allowed is the pristine static"
-    # The replay restore moved into a helper — hold it to the same rule.
-    restore_src = inspect.getsource(sm.SessionManager._restore_replay_static)
-    assert "instance.load_state" not in restore_src.replace(
-        "instance.load_state, static", ""
-    ), "the replay restore may only load the pristine static"
-    # State (de)serialization belongs to the backend, never the session layer.
     module_src = inspect.getsource(sm)
     for op in ("get_state_seq", "set_state_seq", "state_seq_get", "state_seq_set"):
         assert op not in module_src, f"{op} must stay in the backend"
@@ -315,8 +267,7 @@ class _ReplayConfig(_FakeConfig):
 
 
 class _SpyBackend(FakeBackend):
-    """Records every generate call's prompt_tokens. Without
-    restore_session_static the manager falls back to instance.reset()."""
+    """Records every generate call's prompt_tokens."""
 
     def __init__(self, gen_factory):
         super().__init__(gen_factory)
@@ -329,12 +280,7 @@ class _SpyBackend(FakeBackend):
 
 class _ReplayInstance(FakeInstance):
     def __init__(self):
-        super().__init__()
-        self.reset_calls = 0
         self._last_completion_tokens = [9]  # generated ids each turn
-
-    def reset(self):
-        self.reset_calls += 1
 
 
 def _with_replay_config(backend, fn):
@@ -345,9 +291,9 @@ def _with_replay_config(backend, fn):
 
 
 def test_full_replay_reprefills_history_and_skips_state_surgery():
-    """Turn N's prompt_tokens = full history + new turn; no save_state,
-    no evolving load_state — only reset (static fallback) per turn. The
-    one rollback a recurrent model supports."""
+    """Turn N's prompt_tokens = full history + new turn, from the persona's
+    static restored once per turn. The one rollback a recurrent model
+    supports."""
 
     async def good_gen(**kwargs):
         yield "ok"
@@ -380,9 +326,7 @@ def test_full_replay_reprefills_history_and_skips_state_surgery():
     assert backend.prompts_seen[0] == [1, 2, 3]
     # Turn 2 re-prefills turn 1's tokens + its generated ids, then turn 2.
     assert backend.prompts_seen[1] == [1, 2, 3, 9, 1, 2, 3]
-    assert inst.save_calls == 0, "full replay must never save_state"
-    assert inst.load_calls == [], "must never load evolving session state"
-    assert inst.reset_calls == 2, "static fallback reset once per turn"
+    assert backend.restores == [inst, inst], "the static restored once per turn"
     assert sess.turn_count == 2
     assert sess.token_history == [1, 2, 3, 9, 1, 2, 3, 9]
 
@@ -429,7 +373,6 @@ def test_full_replay_degenerate_turn_drops_from_history():
     # The degenerate turn's tokens never entered history: the good turn's
     # prompt is pristine (no [1,2,3] residue from the failed attempt).
     assert backend.prompts_seen[1] == [1, 2, 3]
-    assert inst.load_calls == [], "no purge load needed in full replay"
 
 
 def test_global_temperature_floor_clamps_any_request():
@@ -483,20 +426,19 @@ def _drive(mgr, prompt="hi"):
 
 
 def test_first_turn_restores_static_then_later_turns_append():
-    mgr = SessionManager(FakeBackend(_ok_gen_factory()))
+    backend = FakeBackend(_ok_gen_factory())
+    mgr = SessionManager(backend)
     inst, sess = _make_session(mgr)
-    # the persona-static restore (a seat's head fork; a blob until 2026-12-11)
-    mgr._backend.restore_session_static = lambda inst: inst.load_state("STATIC")
 
     _drive(mgr)
-    assert inst.load_calls == ["STATIC"], "turn 0 must establish the static prefix"
+    assert backend.restores == [inst], "turn 0 must establish the static prefix"
     assert sess.token_history, "history must record turn 0"
 
     # Turn 1: KV is live and clean — no restore, and the fed stream is the new
     # turn only (not history + turn).
     inst.n_tokens = 128
     _drive(mgr)
-    assert inst.load_calls == ["STATIC"], "clean continuation must NOT restore"
+    assert backend.restores == [inst], "clean continuation must NOT restore"
 
 
 def test_a_degenerate_turn_dirties_the_kv_and_forces_one_replay():
@@ -507,10 +449,9 @@ def test_a_degenerate_turn_dirties_the_kv_and_forces_one_replay():
         yield "collapse"
         raise DegenerateGenerationError("long-cycle", tokens_generated=48)
 
-    mgr = SessionManager(FakeBackend(_ok_gen_factory()))
+    backend = FakeBackend(_ok_gen_factory())
+    mgr = SessionManager(backend)
     inst, sess = _make_session(mgr)
-    # the persona-static restore (a seat's head fork; a blob until 2026-12-11)
-    mgr._backend.restore_session_static = lambda inst: inst.load_state("STATIC")
     _drive(mgr)  # turn 0 — clean
     inst.n_tokens = 128
 
@@ -523,5 +464,40 @@ def test_a_degenerate_turn_dirties_the_kv_and_forces_one_replay():
     # then clears the flag so the fast path resumes.
     mgr._backend._gen_factory = _ok_gen_factory()
     _drive(mgr)
-    assert inst.load_calls == ["STATIC", "STATIC"], "dirty session must restore"
+    assert backend.restores == [inst, inst], "dirty session must restore"
     assert sess.kv_dirty is False, "flag must clear after the replay turn"
+
+
+def test_a_fatal_decode_on_a_parked_context_ends_the_session_after_the_turn():
+    """The engine parked instead of rebuilding (the seat flagged, no cells-lost
+    mark): nothing can replay the session, so it is ended, or its seat would
+    stay pinned to a dead session. Deferred, never inline: inside the failing
+    turn its generation guard is still counted, and an inline end stalled the
+    heal's drain for 180 s (observed live)."""
+
+    async def fatal():
+        raise RuntimeError("shared context failed: llama_decode -3")
+        yield  # pragma: no cover — an async generator
+
+    mgr = SessionManager(FakeBackend(fatal))
+    inst, _sess = _make_session(mgr)
+    inst._needs_context_refresh = True
+    ended: list = []
+
+    async def _end(sid):
+        ended.append(sid)
+
+    mgr.end_session = _end
+
+    async def run():
+        with pytest.raises(RuntimeError, match="shared context failed"):
+            async for _ in mgr.session_turn("s1", "hi", max_tokens=8, temperature=0.7):
+                pass
+        assert ended == [], "not while the failing turn unwinds"
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if ended:
+                break
+        return ended
+
+    assert asyncio.run(run()) == ["s1"]

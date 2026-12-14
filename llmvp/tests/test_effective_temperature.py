@@ -5,8 +5,8 @@ server may raise it to the model's `temperature_floor`, raise it again on a
 deep session turn, or re-drive a degenerate turn at the recovery recipe's
 temperature. The agent's history recorded 0.0 for every turn that asked for a
 relative temperature ("t*0.1" does not parse as a number) while this server
-was flooring them at 0.7 (tier_20260924-191710). The pool loop now stashes
-the final sampler temperature beside its other per-request telemetry, and the
+was flooring them at 0.7 (tier_20260924-191710). The generation loop now
+stashes the final sampler temperature beside its other per-request telemetry, and the
 completion response carries it back.
 """
 
@@ -32,7 +32,7 @@ def _run(backend, inst, temperature):
     )
 
 
-def test_the_pool_loop_stashes_the_temperature_it_sampled_at(eog):
+def test_the_generation_loop_stashes_the_temperature_it_sampled_at(eog):
     backend = make_generate_backend()
     inst = FakeGenLlama([7, 0])
     _run(backend, inst, 0.7)
@@ -50,11 +50,3 @@ def test_a_failed_request_does_not_inherit_the_previous_temperature(eog):
     with pytest.raises(Exception):
         _run(backend, inst, 0.2)
     assert inst._last_temperature is None
-
-
-def test_the_completion_response_carries_the_temperature():
-    from api.graphql_api import CompletionResponse
-
-    r = CompletionResponse(text="x", tokens_generated=1, temperature=0.7)
-    assert r.temperature == 0.7
-    assert CompletionResponse(text="x", tokens_generated=1).temperature is None

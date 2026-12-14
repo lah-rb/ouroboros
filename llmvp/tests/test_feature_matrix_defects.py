@@ -12,105 +12,108 @@ See dev/caching/FEATURE_MATRIX.md §5.
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+import json
+from types import SimpleNamespace
 
 import pytest
+
+from conftest import PieceModel, make_config
 
 # ── 1. the seat leak ──────────────────────────────────────────────────
 
 
-class TestColdForkSeatLeak:
+class _ForkFailed(Exception):
+    """What the snapshot fork raised (the persona guard, a cold rebuild)."""
+
+
+class _SeatLeakBackend:
+    """A backend whose snapshot fork raises after ``start_session`` acquired
+    and pinned the seat. ``release_instance`` is a coroutine, so a release
+    that is called but never awaited records nothing. Each release records
+    whether the seat was still pinned: the batched backend's release of a
+    pinned seat is a no-op, which re-leaks it."""
+
+    _resident_active = True
+
+    def __init__(self, release_raises: bool) -> None:
+        self.seat = SimpleNamespace(seq=3, pinned=False)
+        self._snap_registry = {"doc:a": {"dyn_tokens": [7, 8], "turn_count": 1}}
+        self.releases: list[bool] = []
+        self._release_raises = release_raises
+
+    async def acquire_instance(self, persona=None):
+        return self.seat
+
+    def fork_snapshot_seq(self, inst, key):
+        raise _ForkFailed(key)
+
+    async def release_instance(self, inst) -> None:
+        self.releases.append(inst.pinned)
+        if self._release_raises:
+            raise OSError("the release failed as well")
+
+
+@pytest.mark.parametrize(
+    "release_raises", [False, True], ids=["release-ok", "release-raises"]
+)
+def test_a_failed_snapshot_fork_gives_the_seat_back(release_raises):
     """`start_session` acquires a seat and marks it `pinned` BEFORE forking.
-    Under batched, a cold snapshot entry makes `rebuild_snapshot_cold` raise —
-    and every entry goes cold after any context refresh. The exception escaped
-    before the session was registered, so nothing ever released the seat, and
-    the reaper skips pinned seats by design. One of 128, permanently, per call.
-    """
+    Under batched a cold snapshot entry made the fork raise, and every entry
+    goes cold after any context refresh. The exception escaped before the
+    session was registered, so nothing ever released the seat, and the reaper
+    skips pinned seats by design: one of 128, permanently, per call.
 
-    def _src(self) -> str:
-        from core.session_manager import SessionManager
+    The seat is unpinned, then released exactly once; the caller still sees
+    the fork's own error, also when the release itself fails."""
+    from core.session_manager import SessionManager
 
-        return inspect.getsource(SessionManager.start_session)
-
-    def test_a_failed_fork_releases_the_seat(self):
-        src = self._src()
-        assert (
-            "except BaseException:" in src
-        ), "the fork block must catch and release — a bare raise strands the seat"
-        assert "release_instance(instance)" in src
-
-    def test_it_unpins_before_releasing(self):
-        """release_instance on a still-pinned seat is a no-op in the batched
-        backend, which would re-leak it. Order is load-bearing."""
-        src = self._src()
-        unpin = src.index("instance.pinned = False")
-        release = src.index("release_instance(instance)")
-        assert unpin < release, "must unpin BEFORE releasing"
-
-    def test_the_failure_is_loud(self):
-        src = self._src()
-        assert "FAILED — seat released" in src
-
-    def test_the_original_exception_still_propagates(self):
-        """The caller must still see the failure — this fixes the leak, not
-        the error."""
-        src = self._src()
-        tail = src[src.index("except BaseException:") :]
-        assert "raise" in tail
+    backend = _SeatLeakBackend(release_raises)
+    with pytest.raises(_ForkFailed):
+        asyncio.run(SessionManager(backend).start_session(from_snapshot="doc:a"))
+    assert backend.releases == [False]
+    assert backend.seat.pinned is False
 
 
-# ── 2-3. what batched will not do, said once, at boot ─────────────────
+# ── 4. a model the full profile cannot serve is refused ───────────────
 
 
-class TestBatchedDeclaresItsRefusals:
-    def _src(self) -> str:
-        from inference.backends.llama_cpp_backend import LlamaCppBackend
+def test_a_model_without_the_resident_cache_is_refused_with_the_strategies_that_serve_it(
+    monkeypatch,
+):
+    """A model whose cache cannot shift is refused at load (the full profile
+    needs the resident cache); no fallback runs. The refusal names what
+    serves the model."""
+    from inference.backends import llama_cpp_backend as lcb
 
-        return inspect.getsource(LlamaCppBackend._warm_batched)
+    class _Model:  # neither hybrid nor sliding-window, no M-RoPE
+        def flag(self, name):
+            return False
 
-    def test_flow_band_log_reads_the_map_not_the_intent(self):
-        """`_flow_band` was computed in __init__ from
-        (_flow_resident or _session_flow_fork) and never recomputed after
-        _session_flow_fork became False — so every batched config with
-        flow_kv_cache: false announced an 8-slot band that did not exist. The
-        seq map sizes flow_slots from flow_kv_cache ALONE."""
-        src = self._src()
-        assert "_flow_slots = len(seq_map.flow_seqs)" in src
-        assert "if _flow_slots:" in src
-        assert (
-            "self._flow_hot_set" not in src.split("flow band ACTIVE")[0][-400:]
-        ), "the log must not report the configured hot-set size"
+        def int(self, key):
+            return 0
 
-    def test_it_warns_when_the_flag_is_on_but_no_slots_were_allocated(self):
-        src = self._src()
-        assert "inert this boot" in src
+    class _Ctx:
+        def memory_can_shift(self):
+            return False
 
+    def _warmed():
+        raise AssertionError("the full profile warmed a model it cannot serve")
 
-# ── 4. the deleted path stops appearing in telemetry ──────────────────
-
-
-class TestNoDeadLegacyStrategy:
-    def test_strategy_can_only_be_resident_or_full_replay(self):
-        from inference.backends.llama_cpp_backend import LlamaCppBackend
-
-        src = inspect.getsource(LlamaCppBackend._session_strategy)
-        assert "legacy_save_state" not in src, (
-            "the splice was deleted and the validator refuses "
-            "session_full_replay: false — a third value cannot occur"
-        )
-
-    def test_a_model_without_the_resident_cache_is_refused_with_the_strategies_that_serve_it(
-        self,
+    be = lcb.LlamaCppBackend(make_config())
+    be._kv_preflight = lambda: None
+    be._create_primary_instance = lambda: SimpleNamespace(
+        _model=_Model(), _ctx=_Ctx(), _n_ctx=4096
+    )
+    be._warm_batched = _warmed
+    monkeypatch.setattr(lcb, "_install_ggml_log_forwarding", lambda: None)
+    with pytest.raises(RuntimeError) as err:
+        asyncio.run(be.initialize())
+    for serves in (
+        "cache_strategy: hybrid_batched",
+        "cache_strategy: windowed_batched",
     ):
-        """A model whose cache cannot shift is refused at load (the full
-        profile needs the resident cache); no fallback is announced, since
-        none runs. The refusal names what serves the model."""
-        from inference.backends.llama_cpp_backend import LlamaCppBackend
-
-        src = inspect.getsource(LlamaCppBackend)
-        assert "falling back" not in src
-        assert "cache_strategy: hybrid_batched for a recurrent or hybrid" in src
-        assert "cache_strategy: windowed_batched for a sliding-window" in src
+        assert serves in str(err.value)
 
 
 # ── 5. an inert flow cache is refused at load ─────────────────────────
@@ -209,44 +212,119 @@ def test_no_served_config_requests_an_inert_flow_cache(path):
 # ── 7. an evicted generation must not lose its text ───────────────────
 
 
-class TestEvictionCapturesPartialText:
+class _Ctx:
+    def decode(self, batch):
+        return 0
+
+    def memory_seq_rm(self, seq, p0, p1):
+        pass
+
+    def memory_seq_cp(self, src, dst, p0, p1):
+        pass
+
+    def memory_seq_pos_max(self, seq):
+        return -1  # every seq reads as agreeing with its seat
+
+
+class _EndlessSampler:
+    """Never samples an end: a stream lives until something retires it."""
+
+    def sample(self, ctx, idx):
+        return 10
+
+    def accept(self, token, accept_grammar):
+        pass
+
+
+class _Bridge:
+    closed = False
+
+    def __init__(self) -> None:
+        self.error = None
+
+    def emit(self, text):
+        pass
+
+    def finish(self, error=None):
+        self.error = error
+
+
+def test_an_evicted_stream_leaves_its_text_and_a_short_one_does_not(tmp_path):
     """The 2026-07-30 sweep's most interesting generation left NO record.
 
     laguna-s-2.1 produced 60,659 tokens over 33 minutes on the batch
     structural step and was guillotined by the 1800s timed context refresh.
     Only the consumer-abandoned path captured partial text, so an
     eviction-retired stream dropped its tokens on the floor: nothing in the
-    trace, nothing in runaway_captures, nothing in interactions.jsonl.
+    trace, nothing in runaway_captures, nothing in interactions.jsonl. That
+    text is the whole question: token-level guards cannot tell "elaborately
+    writing seven files" from "writing forty nobody asked for".
 
-    That text is the whole question. Token-level guards (which did not fire)
-    rule out repetition, but they cannot tell "elaborately writing seven
-    files" from "writing forty nobody asked for" — only the output can.
-    """
+    Eviction uses the abandoned path's floor (CHECK_INTERVAL tokens), so a
+    trivial stream does not fill the capture directory; every victim is
+    retired retriable either way. The engine runs its decode thread here:
+    eviction is a control op on it, and the streams keep decoding until the
+    op lands (each has room for many times the floor)."""
+    from inference import runaway_capture
+    from inference.batched_engine import (
+        BatchedEngine,
+        EngineOptions,
+        PersonaHead,
+        RetriableEngineError,
+        SeqSlot,
+        StreamRequest,
+        plan_seq_map,
+    )
 
-    def _src(self) -> str:
-        import inspect
+    floor = runaway_capture.CHECK_INTERVAL
+    n_ctx = 64 * floor
+    eng = BatchedEngine(
+        SimpleNamespace(_ctx=_Ctx(), _seed=1, _n_ctx=n_ctx, _model=PieceModel()),
+        plan_seq_map(2, [], []),
+        n_batch=8,
+        persona_heads={"default": PersonaHead(name="default", seq=2, tokens=[1, 2])},
+        capture_dir=str(tmp_path),
+        sampler_factory=lambda req: _EndlessSampler(),
+        is_eog=lambda tok: False,
+        options=EngineOptions(
+            family="",
+            count_shared_head_once=False,
+            long_cycle_guard=False,
+            repetition_guard=lambda: None,
+        ),
+    )
 
-        from inference.batched_engine import BatchedEngine
+    def _request(seq: int, rid: str) -> StreamRequest:
+        seat = SeqSlot(
+            seq=seq, _n_ctx=n_ctx, n_tokens=2, static_len=2, input_ids=[1, 2]
+        )
+        return StreamRequest(
+            prompt_tokens=[100],
+            max_tokens=n_ctx // 2,
+            sampling_kwargs={"temp": 0.0},
+            out=_Bridge(),
+            slot=seat,
+            request_id=rid,
+        )
 
-        return inspect.getsource(BatchedEngine.evict_all_streams)
+    long, short = _request(0, "long"), _request(1, "short")
+    eng._admit(long)
+    for _ in range(floor + 1):  # the long one passes the floor alone
+        eng._step()
+    eng._admit(short)
+    eng._step()
 
-    def test_eviction_dumps_a_capture_before_retiring(self):
-        src = self._src()
-        assert "dump_capture" in src
-        cap = src.index("dump_capture")
-        ret = src.index("self._retire(s, error=RetriableEngineError(reason))")
-        assert cap < ret, "capture BEFORE retire — retire clears the pipeline"
+    eng.start()
+    try:
+        assert eng.evict_all_streams("context refresh drain deadline") == 2
+    finally:
+        eng.shutdown()
 
-    def test_it_reuses_the_same_threshold_as_the_abandoned_path(self):
-        """Not a new policy — the same CHECK_INTERVAL floor, so a trivial
-        stream does not spam the capture directory."""
-        src = self._src()
-        assert "runaway_capture.CHECK_INTERVAL" in src
-
-    def test_the_reason_names_the_eviction(self):
-        src = self._src()
-        assert "evicted mid-generation" in src
-
-    def test_the_counter_still_moves(self):
-        src = self._src()
-        assert "h_runaway_captures += 1" in src
+    assert isinstance(long.out.error, RetriableEngineError)
+    assert isinstance(short.out.error, RetriableEngineError)
+    captures = list((tmp_path / "runaway_captures").iterdir())
+    assert len(captures) == 1
+    record = json.loads(captures[0].read_text())
+    assert record["meta"]["request_id"] == "long"
+    assert record["tokens_generated"] > floor and record["text"]
+    assert eng.h_runaway_captures == 1

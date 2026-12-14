@@ -26,7 +26,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import RecordingCtx, schema_config
+from conftest import RecordingCtx, schema_config, session_turn_stubs
 from core.config import GenerationConfig
 from inference.backends.llama_cpp_backend import LlamaCppBackend
 from inference.generate_options import GenerateOptions
@@ -417,36 +417,11 @@ def _drive_session(monkeypatch, backend, seat, efforts):
     """Run ``efforts`` as consecutive turns of one resident session through
     SessionManager.session_turn. The manager's backend is a thin double
     whose head-swap actuators are ``backend``'s REAL methods (recorded); the
-    renderer, tokenizer and generation are stubbed as in
-    test_session_degenerate. Returns [(op, effort, returned, head after)]."""
-    import core.session_manager as sm
+    renderer, tokenizer and generation are stubbed (conftest's
+    session_turn_stubs). Returns [(op, effort, returned, head after)]."""
     from core.session_manager import SessionManager, SessionState
 
-    class _Renderer:
-        def for_config(self, model_cfg):
-            return self  # the manager binds its backend's config (D14)
-
-        def render_turn_transition_segments(self):
-            return []
-
-        def render_user_segments(self, prompt):
-            return [(prompt, False)]
-
-        def render_generation_prompt_segments(self, effort=None):
-            return []
-
-        def resolve(self, effort=None, reasoning=None):
-            return SimpleNamespace(think=True)
-
-        def prefills_think_opener(self, effort=None):
-            return False
-
-        def stop_tokens(self, mode=None):
-            return []
-
-    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
-    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
-    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: [1, 2, 3])
+    session_turn_stubs(monkeypatch, [1, 2, 3])
     calls = []
 
     class _Backend:

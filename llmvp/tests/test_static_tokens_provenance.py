@@ -108,8 +108,9 @@ def test_read_accepts_unknown_vocab_stamp(tmp_path):
 # ── staleness ─────────────────────────────────────────────────────────
 
 
-def test_legacy_headerless_bin_is_stale(tmp_path, monkeypatch):
-    """Auto-migration: a pre-header bin rebuilds on first staleness check."""
+def test_a_bin_without_the_provenance_header_is_stale(tmp_path, monkeypatch):
+    """A bin the reader cannot vouch for (no provenance header) is stale, and
+    the rebuild writes one that is not."""
     import preprocessing.builder as builder
 
     monkeypatch.setattr(builder, "static_input_paths", lambda c, p: [])

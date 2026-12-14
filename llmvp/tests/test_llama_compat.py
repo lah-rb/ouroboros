@@ -5,9 +5,11 @@ and, through its KV mirror, the DFlash drafter (2026-10-10)."""
 
 from __future__ import annotations
 
-import re
+import ast
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from inference.llama_compat import soft_reset
 
@@ -38,17 +40,78 @@ def test_soft_reset_zeroes_the_python_state_and_never_clears_native_memory():
     assert llama._last_eval_output_start == 0 and llama._last_eval_output_count == 0
 
 
-def test_no_llama_reset_call_remains_in_the_server():
+#: The names the server gives a Llama (OuroLlama) instance.
+_LLAMA_NAMES = {
+    "instance",
+    "inst",
+    "llm_inst",
+    "primary",
+    "llm",
+    "llama",
+    "_llama",
+    "_primary_instance",
+}
+
+
+def _receiver_name(node: ast.expr) -> str:
+    """The last name of a receiver: ``instance`` for ``instance``,
+    ``_primary_instance`` for ``self._primary_instance``."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return ""
+
+
+def _llama_resets(tree: ast.AST) -> list:
+    """Line numbers where a Llama's reset is called or passed on: ``x.reset()``,
+    ``x.reset`` handed to a thread pool or kept, ``getattr(x, "reset")``."""
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "reset":
+            receiver = node.value
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value == "reset"
+        ):
+            receiver = node.args[0]
+        else:
+            continue
+        if _receiver_name(receiver) in _LLAMA_NAMES:
+            lines.append(node.lineno)
+    return lines
+
+
+def test_no_llama_reset_remains_in_the_server():
     """Every Llama reset goes through soft_reset (or an explicit memory_clear
-    where a wipe is meant); a raw .reset() on an instance would silently
-    change meaning with the binding version."""
-    pat = re.compile(
-        r"\b(instance|inst|llm_inst|primary|llm|llama|_llama|_primary_instance)\.reset\(\)"
-    )
+    where a wipe is meant); a raw reset on an instance would silently change
+    meaning with the binding version. Read from the syntax tree, so a reset
+    passed by reference (``run_in_threadpool(instance.reset)``, the session
+    manager's fallback for doubles until 2026-12-13) counts as much as a
+    call."""
     hits = []
     for sub in ("inference", "core", "api", "preprocessing"):
         for f in (ROOT / sub).rglob("*.py"):
-            for i, line in enumerate(f.read_text().splitlines(), 1):
-                if pat.search(line) and not line.lstrip().startswith("#"):
-                    hits.append(f"{f.relative_to(ROOT)}:{i}: {line.strip()}")
-    assert not hits, "raw Llama.reset() calls:\n" + "\n".join(hits)
+            for line in _llama_resets(ast.parse(f.read_text())):
+                hits.append(f"{f.relative_to(ROOT)}:{line}")
+    assert not hits, "raw Llama resets:\n" + "\n".join(hits)
+
+
+@pytest.mark.parametrize(
+    "source,found",
+    [
+        ("instance.reset()", True),
+        ("await run_in_threadpool(instance.reset)", True),
+        ("self._primary_instance.reset()", True),
+        ("fn = getattr(llama, 'reset')", True),
+        ("batch.reset()", False),
+        ("soft_reset(instance)", False),
+    ],
+    ids=["call", "by-reference", "attribute-receiver", "getattr", "batch", "soft"],
+)
+def test_the_reset_check_reads_calls_and_references(source, found):
+    assert bool(_llama_resets(ast.parse(source))) is found

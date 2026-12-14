@@ -907,7 +907,7 @@ def _get_session_manager() -> SessionManager:
     return _session_manager
 
 
-async def _run_retiring_on_disconnect(info, coro_factory):
+async def _run_retiring_on_disconnect(info, coro_factory, *, poll_s: float = 2.0):
     """Run a non-streaming completion; retire it server-side if the HTTP
     client disconnects mid-generation.
 
@@ -921,7 +921,7 @@ async def _run_retiring_on_disconnect(info, coro_factory):
     nothing polled for it.
 
     Mechanism: run the completion as a task, poll ``request.is_disconnected()``
-    every 2s, cancel on disconnect. The cancellation lands in machinery that
+    every ``poll_s`` seconds (2; tests shrink it), cancel on disconnect. The cancellation lands in machinery that
     is already built and battle-tested: generate_async's shielded
     ``agen.aclose()`` → the bridge's ``closed`` flag → the engine's
     ``_retire_abandoned`` at the next decode step.
@@ -940,7 +940,7 @@ async def _run_retiring_on_disconnect(info, coro_factory):
     task = asyncio.create_task(coro_factory())
     try:
         while True:
-            done, _ = await asyncio.wait({task}, timeout=2.0)
+            done, _ = await asyncio.wait({task}, timeout=poll_s)
             if done:
                 return task.result()
             try:

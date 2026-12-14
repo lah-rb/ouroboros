@@ -23,8 +23,13 @@ import pytest
 
 from core.errors import SessionGone
 from inference.batched_engine import RetriableEngineError, SeqSlot
-from tests.test_batched_engine import FakeCtx, _engine_with
-from tests.test_batched_snapshots import _Renderer, _backend
+from conftest import (
+    FakeCtx,
+    SessionTurnRenderer,
+    engine_with as _engine_with,
+    seat_backend,
+    session_turn_stubs,
+)
 
 HEAD = [1, 2]  # the default persona's pinned head (_engine_with: on seq 1)
 HEAD_SEQ = 1
@@ -42,12 +47,9 @@ def _rig(monkeypatch, n_ctx=4096, fail_on=()):
     """A resident backend over a real engine with one seat; returns the
     backend, the engine, the seat, the context, the (kv base, prompt) of every
     generation, and a turn driver."""
-    import core.session_manager as sm
     from core.session_manager import SessionManager
 
-    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
-    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
-    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))
+    session_turn_stubs(monkeypatch, TURN, SessionTurnRenderer(think=False))
 
     ctx = FakeCtx()
     eng = _engine_with(ctx, samplers={}, seats=1)
@@ -56,9 +58,8 @@ def _rig(monkeypatch, n_ctx=4096, fail_on=()):
     seat._engine_ref = eng
     eng._seats = [seat]
 
-    b = _backend()
+    b = seat_backend()
     b._resident_active = True
-    b._ready_event.set()
     b.config.model.family = "fake"
     b._engine = eng
     released = []

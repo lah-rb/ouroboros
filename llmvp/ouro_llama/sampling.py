@@ -462,10 +462,6 @@ class SamplingContext:
         if self.params.penalty_last_n > 0:
             self.params.n_prev = max(self.params.n_prev, self.params.penalty_last_n)
         self.prev = deque(maxlen=max(self.params.n_prev, 32))
-        self._single_token = TokenData()
-        self._single_array = TokenDataArray(
-            data=ctypes.pointer(self._single_token), size=1, selected=-1, sorted=False
-        )
         self.sampler_chain = Sampler()
         self._build_sampler_chain()
         if params.grammar:
@@ -545,58 +541,33 @@ class SamplingContext:
         self.sampler_chain.accept(token)
         self.prev.append(token)
 
-    def sample(
-        self, ctx, idx: int = -1, grammar_first: bool = True, logits=None
-    ) -> int:
+    def sample(self, ctx, idx: int = -1) -> int:
+        """The token for row ``idx`` of ``ctx``'s logits: the logit bias added,
+        the grammar applied first (when there is one), then the chain."""
         lib = self.b.lib
         # (no backend samplers are attached, so there is no backend-sampled token to ask for first)
-        if logits is None:
-            ptr = ctx.get_logits_ith(idx)
-            addr = ctypes.addressof(ptr.contents)
-            if self._logits_ptr_addr != addr:
-                self._logits_view = np.ctypeslib.as_array(ptr, shape=(self.n_vocab,))
-                self._logits_ptr_addr = addr
-            logits_array = self._logits_view
-        else:
-            if logits.shape != (self.n_vocab,):
-                raise ValueError("Sampling logits must contain the full vocabulary")
-            logits_array = logits
+        ptr = ctx.get_logits_ith(idx)
+        addr = ctypes.addressof(ptr.contents)
+        if self._logits_ptr_addr != addr:
+            self._logits_view = np.ctypeslib.as_array(ptr, shape=(self.n_vocab,))
+            self._logits_ptr_addr = addr
         if self._cur_p is None:
             self._cur_p = TokenDataArrayBuffer(n_vocab=self.n_vocab)
         cur_p = self._cur_p
-        cur_p.copy_logits(logits_array)
+        cur_p.copy_logits(self._logits_view)
         if (
             self.params.logit_bias
         ):  # added here as well as in the chain (see the module note)
             for item in self.params.logit_bias:
                 cur_p._logit_view[item.token] += item.bias
-        chain = self.sampler_chain.sampler
-        if self.grammar_sampler and grammar_first:
-            lib.ouro_sampler_apply(
-                self.grammar_sampler.grammar, ctypes.byref(cur_p.candidates)
-            )
-            lib.ouro_sampler_apply(chain, ctypes.byref(cur_p.candidates))
-            return int(cur_p.candidates.data[cur_p.candidates.selected].id)
-        lib.ouro_sampler_apply(chain, ctypes.byref(cur_p.candidates))
-        token = int(cur_p.candidates.data[cur_p.candidates.selected].id)
         if self.grammar_sampler:
-            self._single_token.id = token
-            self._single_token.logit = 1.0
-            self._single_token.p = 0.0
-            self._single_array.selected = -1
-            self._single_array.sorted = False
-            lib.ouro_sampler_apply(
-                self.grammar_sampler.grammar, ctypes.byref(self._single_array)
-            )
-            if not np.isneginf(self._single_token.logit):
-                return token
-            cur_p.copy_logits(logits_array)
             lib.ouro_sampler_apply(
                 self.grammar_sampler.grammar, ctypes.byref(cur_p.candidates)
             )
-            lib.ouro_sampler_apply(chain, ctypes.byref(cur_p.candidates))
-            token = int(cur_p.candidates.data[cur_p.candidates.selected].id)
-        return token
+        lib.ouro_sampler_apply(
+            self.sampler_chain.sampler, ctypes.byref(cur_p.candidates)
+        )
+        return int(cur_p.candidates.data[cur_p.candidates.selected].id)
 
     def close(self) -> None:
         if getattr(self, "grammar_sampler", None):

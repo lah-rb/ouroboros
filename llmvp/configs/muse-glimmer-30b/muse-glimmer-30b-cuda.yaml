@@ -144,8 +144,11 @@ model:
   # the second 24 GiB card (+0.85 GiB of vision KV).
   vision_n_ctx: 24576
   # ── BATCHED VISION LEG (2026-08-26, dev/BATCHED_VISION doc) ────────
-  # Vision decodes as ordinary streams in the shared batched context;
-  # the 8192x1 pool above stays resident as the automatic fallback.
+  # Vision decodes as ordinary streams in the shared batched context; the
+  # private vision context above (vision_n_ctx, one: vision_pool_size's
+  # default) is the automatic fallback, built at the first request that
+  # falls back (an install failure, or every seat still busy after
+  # backend_timeout). Under tensor split too since 2026-12-13.
   # P5 ramp: raise max_streams 1 -> 2 -> 3 watching figs/h, install p95
   # and vision_fallbacks in health.
   vision_batched: true
@@ -192,7 +195,12 @@ model:
   # governor holds these free, per card, until muse has served a vision
   # request. A larger image grows the encoder's buffer: re-measure at the
   # largest. CUDA1 keeps about 1.5 GiB after that request.
-  vision_first_request_bytes: {0: 12582912, 1: 2883584000}
+  # BOTH PATHS since 2026-12-13 (~/tmp/editing_pass/gpu/t): the private
+  # fallback can serve under tensor split now, and its first request builds the
+  # 24,576-token private context: +1,146 MiB on CUDA0 and +1,144 MiB on CUDA1,
+  # measured with all 12 seats decoding. The figure is the sum of the two first
+  # requests (batched: +22 / +2,750 MiB). After both, CUDA1 keeps about 0.8 GiB.
+  vision_first_request_bytes: {0: 1224736768, 1: 4083154944}
 
   # ── REASONING FLAGS: PINNED TO MATCH THE BASE, NOT INHERITED ────────
   # The shared base turned both on (2026-08-16 port, bringing muse in

@@ -20,8 +20,14 @@ from preprocessing.head_images import (
     strip_tags,
     tokenize_with_images,
 )
-from tests.conftest import make_config
-from tests.test_batched_engine import FakeCtx, FakeSampler, EOG, _engine_with, _slot
+from conftest import make_config
+from conftest import (
+    FakeCtx,
+    FakeSampler,
+    EOG,
+    engine_with as _engine_with,
+    make_slot as _slot,
+)
 
 RULES = (
     "The arrows show the bonus.\n"
@@ -305,6 +311,27 @@ class TestThePin:
         assert enc.read == [img.read_bytes()]
         assert enc.freed == 1
         assert info[0]["cells"] == 50 and info[0]["positions"] == 10
+
+    def test_the_drafter_is_bridged_over_the_image(self, tmp_path):
+        """decode_image_atomic writes the image's rows past the drafter's
+        decode hook: seq 0 is bridged over them (DFlashDrafter.bridge), or
+        the drafter's own KV has a hole where the image sits (speed only)."""
+        from types import SimpleNamespace
+
+        from inference.vision_head import eval_head_with_images
+
+        llama, bridged = _FakeLlama(), []
+        llama._ctx._dflash = SimpleNamespace(
+            bridge=lambda seq, before, new_past: bridged.append((seq, before, new_past))
+        )
+        eval_head_with_images(
+            llama,
+            [1, 2, IMAGE_SLOT, 3, 4],
+            [_png(tmp_path, "a.png")],
+            _FakeEncoder(cells=50, positions=10),
+            -101,
+        )
+        assert bridged == [(0, 3, 13)]  # after <img>, over its 10 positions
 
     def test_a_head_and_its_persona_must_agree(self, tmp_path):
         from inference.vision_head import HeadImageError, eval_head_with_images

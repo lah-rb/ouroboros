@@ -20,6 +20,9 @@ import pytest
 
 from api.graphql_api import _run_retiring_on_disconnect
 
+#: The watcher's poll interval here (production polls every 2 s).
+POLL_S = 0.02
+
 
 class _Req:
     def __init__(self, disconnect_after: int = 10**9):
@@ -52,8 +55,9 @@ async def test_disconnect_cancels_the_work():
 
     req = _Req(disconnect_after=0)  # gone on the first poll
     with pytest.raises(RuntimeError, match="retired server-side"):
-        await _run_retiring_on_disconnect(_Info(req), slow_work)
+        await _run_retiring_on_disconnect(_Info(req), slow_work, poll_s=POLL_S)
     assert cancelled.is_set(), "the generation must actually be cancelled"
+    assert req.polls == 1
 
 
 @pytest.mark.asyncio
@@ -62,7 +66,7 @@ async def test_fast_completion_returns_before_any_poll_matters():
         return "done"
 
     req = _Req()
-    assert await _run_retiring_on_disconnect(_Info(req), quick) == "done"
+    assert await _run_retiring_on_disconnect(_Info(req), quick, poll_s=POLL_S) == "done"
 
 
 @pytest.mark.asyncio
@@ -79,18 +83,22 @@ async def test_poll_failure_never_kills_the_work():
     'still connected' — the poll is advisory, the WORK is the point."""
 
     class _BrokenReq:
+        polls = 0
+
         async def is_disconnected(self):
+            self.polls += 1
             raise OSError("transport gone weird")
 
     async def work():
-        # Past one poll interval so the broken poll actually FIRES mid-work
-        # (at 0.05s the first poll never happened and the gone=True mutant
-        # survived untested).
-        await asyncio.sleep(2.3)
+        await asyncio.sleep(10 * POLL_S)
         return "survived"
 
-    out = await _run_retiring_on_disconnect(_Info(_BrokenReq()), work)
+    req = _BrokenReq()
+    out = await _run_retiring_on_disconnect(_Info(req), work, poll_s=POLL_S)
     assert out == "survived"
+    # the broken poll FIRED mid-work (with no poll, the gone=True mutant
+    # survived untested)
+    assert req.polls >= 1
 
 
 @pytest.mark.asyncio
@@ -99,7 +107,7 @@ async def test_work_exception_propagates_unchanged():
         raise ValueError("model said no")
 
     with pytest.raises(ValueError, match="model said no"):
-        await _run_retiring_on_disconnect(_Info(_Req()), bad)
+        await _run_retiring_on_disconnect(_Info(_Req()), bad, poll_s=POLL_S)
 
 
 @pytest.mark.asyncio
@@ -116,8 +124,10 @@ async def test_resolver_cancellation_takes_the_work_down():
             raise
 
     req = _Req()
-    outer = asyncio.create_task(_run_retiring_on_disconnect(_Info(req), slow_work))
-    await asyncio.sleep(0.05)
+    outer = asyncio.create_task(
+        _run_retiring_on_disconnect(_Info(req), slow_work, poll_s=POLL_S)
+    )
+    await asyncio.sleep(5 * POLL_S)
     outer.cancel()
     with pytest.raises(asyncio.CancelledError):
         await outer

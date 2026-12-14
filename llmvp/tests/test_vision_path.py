@@ -8,6 +8,7 @@ Three properties matter more than the feature working:
    memory_clear(True) on a prefix mismatch, clearing EVERY sequence: on a
    shared context that destroys every pinned head and band, and the text path
    keeps running afterwards producing wrong output with no error at all).
+   Pinned in test_vision_pool.py, where the pool is built.
 2. Vision is INERT until called. A config that declares a projector must not
    change one byte of the text path.
 3. Image intake is a SECURITY boundary, not a convenience.
@@ -25,7 +26,6 @@ from inference.vision_images import (
     resolve_image_part,
     to_data_uri,
 )
-from conftest import schema_config  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"payload" * 20
 
@@ -38,33 +38,45 @@ def test_base64_data_uri_round_trips():
     assert resolve_image_part(part, [], 10_000) == PNG
 
 
-def test_path_inside_an_allowed_root_is_read(tmp_path):
+def _part(door: str, path) -> dict:
+    """A local path through either door: the image_path part, or a bare path
+    in an image_url's url (tolerated, and held to the same allowlist)."""
+    if door == "image_path":
+        return {"type": "image_path", "path": str(path)}
+    return {"type": "image_url", "image_url": {"url": str(path)}}
+
+
+DOORS = pytest.mark.parametrize("door", ["image_path", "image_url"])
+
+
+@DOORS
+def test_path_inside_an_allowed_root_is_read(tmp_path, door):
     p = tmp_path / "fig.png"
     p.write_bytes(PNG)
-    part = {"type": "image_path", "path": str(p)}
-    assert resolve_image_part(part, [str(tmp_path)], 10_000) == PNG
+    assert resolve_image_part(_part(door, p), [str(tmp_path)], 10_000) == PNG
 
 
-def test_paths_are_refused_entirely_when_no_root_is_configured(tmp_path):
+@DOORS
+def test_paths_are_refused_entirely_when_no_root_is_configured(tmp_path, door):
     """Empty allowlist must mean DISABLED, not 'allow everything'."""
     p = tmp_path / "fig.png"
     p.write_bytes(PNG)
     with pytest.raises(ImageIntakeError, match="disabled"):
-        resolve_image_part({"type": "image_path", "path": str(p)}, [], 10_000)
+        resolve_image_part(_part(door, p), [], 10_000)
 
 
-def test_path_outside_every_root_is_rejected(tmp_path):
+@DOORS
+def test_path_outside_every_root_is_rejected(tmp_path, door):
     outside = tmp_path / "outside.png"
     outside.write_bytes(PNG)
     allowed = tmp_path / "allowed"
     allowed.mkdir()
     with pytest.raises(ImageIntakeError, match="outside"):
-        resolve_image_part(
-            {"type": "image_path", "path": str(outside)}, [str(allowed)], 10_000
-        )
+        resolve_image_part(_part(door, outside), [str(allowed)], 10_000)
 
 
-def test_dot_dot_traversal_is_rejected(tmp_path):
+@DOORS
+def test_dot_dot_traversal_is_rejected(tmp_path, door):
     """Checked on the RESOLVED path — a string check would pass this."""
     secret = tmp_path / "secret.png"
     secret.write_bytes(PNG)
@@ -72,12 +84,11 @@ def test_dot_dot_traversal_is_rejected(tmp_path):
     allowed.mkdir()
     sneaky = os.path.join(str(allowed), "..", "secret.png")
     with pytest.raises(ImageIntakeError, match="outside"):
-        resolve_image_part(
-            {"type": "image_path", "path": sneaky}, [str(allowed)], 10_000
-        )
+        resolve_image_part(_part(door, sneaky), [str(allowed)], 10_000)
 
 
-def test_symlink_escaping_the_root_is_rejected(tmp_path):
+@DOORS
+def test_symlink_escaping_the_root_is_rejected(tmp_path, door):
     """The reason resolution happens before the check."""
     secret = tmp_path / "secret.png"
     secret.write_bytes(PNG)
@@ -86,9 +97,42 @@ def test_symlink_escaping_the_root_is_rejected(tmp_path):
     link = allowed / "innocent.png"
     os.symlink(secret, link)
     with pytest.raises(ImageIntakeError, match="outside"):
-        resolve_image_part(
-            {"type": "image_path", "path": str(link)}, [str(allowed)], 10_000
-        )
+        resolve_image_part(_part(door, link), [str(allowed)], 10_000)
+
+
+def test_a_home_relative_url_is_held_to_the_roots(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "fig.png").write_bytes(PNG)
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    with pytest.raises(ImageIntakeError, match="outside"):
+        resolve_image_part(_part("image_url", "~/fig.png"), [str(allowed)], 10_000)
+    assert (
+        resolve_image_part(_part("image_url", "~/fig.png"), [str(tmp_path)], 10_000)
+        == PNG
+    )
+
+
+@pytest.mark.parametrize(
+    "part, refusal",
+    [
+        ({"type": "image_url", "image_url": {"url": "data:image/png"}}, "no comma"),
+        ({"type": "image_url", "image_url": {"url": "data:text/plain,eA=="}}, "base64"),
+        ({"type": "image_url", "image_url": {}}, "has no url"),
+        ({"type": "image_file", "path": "/x.png"}, "unsupported image part type"),
+    ],
+    ids=["no-comma", "not-base64", "no-url", "unknown-type"],
+)
+def test_each_malformed_part_is_refused_by_name(part, refusal):
+    with pytest.raises(ImageIntakeError, match=refusal):
+        resolve_image_part(part, [], 10_000)
+
+
+@DOORS
+def test_a_directory_inside_the_root_is_not_a_file(tmp_path, door):
+    (tmp_path / "figs").mkdir()
+    with pytest.raises(ImageIntakeError, match="not a file"):
+        resolve_image_part(_part(door, tmp_path / "figs"), [str(tmp_path)], 10_000)
 
 
 def test_remote_urls_are_refused_rather_than_fetched():
@@ -128,52 +172,6 @@ def test_base64_decode_is_strict():
         )
 
 
-# ── the vision instance is not a pool slot ────────────────────────────
-
-
-def test_vision_instance_is_never_registered_as_a_pool_slot():
-    """THE invariant that protects the text path's KV bands.
-
-    If the vision instance ever lands in _all_instances or a pool queue, a
-    vision request can be handed a context whose seq 0 is a live fork target —
-    and MTMDChatHandler's memory_clear(True) would wipe SEQ_STATIC, the flow
-    band, the snapshot band and every pinned reasoning head, silently, while
-    the text path kept running and produced wrong output.
-
-    Checked against the SOURCE rather than by constructing an instance,
-    because building one needs a real llama_model. A source check is what
-    actually catches the regression this guards: someone adding the vision
-    instance to the pool the way every other instance is added.
-    """
-    import inspect
-
-    from inference.backends import llama_cpp_backend as mod
-
-    for name in ("_create_vision_instance",):
-        src = inspect.getsource(getattr(mod.LlamaCppBackend, name))
-        for forbidden in (
-            "_pool_queue",
-            "_engine_seats",
-        ):
-            assert forbidden not in src, (
-                f"{name} touches {forbidden} — the vision instance must never "
-                "be poolable; MTMDChatHandler's memory_clear(True) would "
-                "destroy the shared KV bands"
-            )
-
-
-def test_vision_instance_is_built_single_sequence():
-    """n_seq_max=1 is what makes the private path's seq 0 SAFE rather than
-    dangerous — seq 0 becomes the only sequence it can reach. (Pinned in the
-    fork's branch until 2026-12-11; the context is ouro's sibling now.)"""
-    import inspect
-
-    from inference.backends import llama_cpp_backend as mod
-
-    src = inspect.getsource(mod.LlamaCppBackend._create_vision_instance)
-    assert "primary.sibling(n_ctx=n_ctx, n_seq_max=1)" in src
-
-
 # ── vision must be INERT until called ─────────────────────────────────
 
 
@@ -197,7 +195,7 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
             return [len(text), sum(text) % 251]
 
     from core.config import get_config, set_config
-    from tests.conftest import make_config
+    from conftest import make_config
 
     def _render_under(cfg) -> list:
         """Render a fixed conversation through the ACTIVE config's renderer."""
@@ -232,108 +230,3 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
         "be measuring something else"
     )
     assert plain, "the fixture rendered nothing; the comparison proved nothing"
-
-
-def test_preflight_counts_the_projector_only_when_configured():
-    """weights_bytes_total deliberately EXCLUDES a sibling mmproj (its
-    docstring warns a directory glob would add ~8GB to single-digit headroom).
-    That stays true; the projector is added at the preflight site instead, and
-    only when we are actually going to load it."""
-    import inspect
-
-    from inference.backends import llama_cpp_backend as mod
-
-    pre = inspect.getsource(mod.LlamaCppBackend._kv_preflight)
-    assert "mmproj_path" in pre, "preflight does not account for the projector"
-    assert "vision_bytes" in pre
-
-    from inference import gguf_sizes
-
-    wt = inspect.getsource(gguf_sizes.weights_bytes_total)
-    assert "mmproj" in wt, "the exclusion note must survive"
-    # The exclusion itself must not have been turned into an inclusion.
-    assert "EXCLUDED" in wt or "excluded" in wt
-
-
-# ── the reasoning dial on the vision path (2026-08-23) ────────────────
-#
-# run_vision_completion had NO reasoning parameter, so the vision path served
-# whatever each family's resting default was and no caller could ask for a
-# depth. Wiring it exposed a sharper bug: the mtmd handler builds its prompt
-# from the MODEL'S OWN chat template, so the level has to arrive as a SYSTEM
-# MESSAGE, and the first implementation rendered that block with persona="".
-#
-# A stripped block is not a smaller prompt, it is a DIFFERENT one. Given only
-# "Reasoning effort is set to low…" plus a bare identity, qwen3.8 emitted a
-# STOP TOKEN AS ITS FIRST TOKEN (finish_reason='stop', raw_len=0) on every
-# budget from 300 to 4096, while the same model at high — and on the text
-# path, where the persona is present — answered normally.
-
-
-def _pinned_config():
-    """Pin thinking=per_request for the dial tests.
-
-    resolve_effort reads the GLOBAL config, so a sibling test that leaves a
-    thinking="off" or thinking_available=False config installed collapses every
-    level onto one and these assertions fail only in full-suite order — which
-    is exactly how they first failed. The gemma gate tests pin the same way.
-    """
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    cfg = schema_config(
-        model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, default_effort=None
-        )
-    )
-    return patch("core.config.get_config", return_value=cfg)
-
-
-def _vision_system_body(family: str, *, persona: str, effort: int) -> str:
-    """The system body run_vision_completion injects, by the same rule.
-
-    Segments [0] and [-1] are the ROLE WRAPPER, which the model's own template
-    supplies; everything between is the body. Sliced rather than filtered on
-    is_framing on purpose — qwen38's effort sentence is marked framing (it
-    comes from reasoning_prefix), so a content-only filter drops exactly the
-    directive being requested.
-    """
-    from formats.registry import clear_cache, get_renderer
-
-    with _pinned_config():
-        clear_cache()
-        segs = get_renderer(family).render_system_segments(
-            persona=persona, effort=effort
-        )
-    return "".join(t for t, _fr in segs[1:-1]) if len(segs) > 2 else ""
-
-
-@pytest.mark.parametrize("family", ["muse-glimmer", "qwen38"])
-def test_the_injected_block_carries_the_persona_not_just_the_directive(family):
-    body = _vision_system_body(family, persona="SENTINEL_PERSONA", effort=10)
-    assert "SENTINEL_PERSONA" in body, (
-        f"{family}: the vision system block dropped the persona — this is the "
-        "exact shape that made qwen3.8 stop on its first token"
-    )
-
-
-@pytest.mark.parametrize("family", ["muse-glimmer", "qwen38"])
-def test_low_and_high_render_different_bodies(family):
-    low = _vision_system_body(family, persona="P", effort=10)
-    high = _vision_system_body(family, persona="P", effort=75)
-    assert low != high, f"{family}: the dial is inert — low and high are identical"
-
-
-def test_the_role_wrapper_is_excluded():
-    # The template supplies its own <|im_start|>system / <|start|>system.
-    # Leaking ours would double-wrap the message.
-    for family, marker in (("muse-glimmer", "<|start|>"), ("qwen38", "<|im_start|>")):
-        body = _vision_system_body(family, persona="P", effort=10)
-        assert marker not in body, f"{family}: role framing leaked into the body"
-
-
-def test_a_family_with_no_dial_yields_an_empty_body():
-    # deepseek4's system template is "{reasoning_prefix}{persona}" with an
-    # empty identity, so with no persona there is nothing to inject and the
-    # caller must leave the request alone rather than prepend an empty system.
-    assert _vision_system_body("deepseek4", persona="", effort=0).strip() == ""

@@ -27,27 +27,20 @@ from core.inference import (
 )
 
 
-class _Model:
-    def __init__(self, limit):
-        self.stream_context_limit = limit
-
-
-class _Gen:
-    def __init__(self, default):
-        self.max_tokens_default = default
-
-
 @pytest.fixture
-def cfg(monkeypatch):
-    """Point the module's live config view at a controllable stand-in."""
-    import core.inference as inf
+def cfg():
+    """The active config (the one ``resolve_max_tokens`` reads when no
+    generation block is passed): a 65,536-token window and a default budget
+    as large."""
+    from conftest import make_config
+    from core.config import set_config
 
-    class _Cfg:
-        model = _Model(65536)
-        generation = _Gen(65536)
-
-    monkeypatch.setattr(inf, "config", _Cfg)
-    return _Cfg
+    c = make_config(
+        model_extra={"n_ctx": 65536},
+        generation_extra={"max_tokens_default": 65536},
+    )
+    set_config(c)
+    return c
 
 
 # ── Behaviour without a measurement (unchanged) ──────────────────────
@@ -113,7 +106,8 @@ def test_it_keys_off_stream_context_limit_not_n_ctx(cfg):
     """A 393k pool must not grant a 131k-trained model a 300k generation.
     stream_context_limit already encodes that rule; the clamp must inherit it
     rather than reading n_ctx."""
-    cfg.model.stream_context_limit = 8192
+    cfg.model.model_max_context = 8192  # the trained range, under the pool
+    assert cfg.model.stream_context_limit == 8192
     got = resolve_max_tokens(None, prepopulated=1000)
     assert got == 8192 - 1000 - _GENERATION_SLACK
 

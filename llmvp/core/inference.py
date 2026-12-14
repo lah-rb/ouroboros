@@ -1222,6 +1222,7 @@ async def _stream_plain(
     try:
         delim = _get_delimiter()
         buffer = ""
+        noted = 0  # how much of the buffer the tracker has as thinking
         started = False
         captured_chunks: List[str] = []
 
@@ -1257,9 +1258,14 @@ async def _stream_plain(
             if not started:
                 # Still looking for delimiter — accumulate as thinking
                 buffer += chunk
-                if thinking_tracker:
-                    thinking_tracker.append_thinking(chunk)
                 idx = buffer.find(delim)
+                if thinking_tracker:
+                    # The reasoning only, never the delimiter or the answer
+                    # after it; a tail that may begin the delimiter waits.
+                    upto = idx if idx != -1 else len(buffer) - len(delim) + 1
+                    if upto > noted:
+                        thinking_tracker.append_thinking(buffer[noted:upto])
+                        noted = upto
                 if idx != -1:
                     started = True
                     if thinking_tracker:
@@ -1280,6 +1286,8 @@ async def _stream_plain(
             log.warning(
                 f"⚠️ Delimiter token {delim!r} never appeared during streaming."
             )
+            if thinking_tracker and noted < len(buffer):
+                thinking_tracker.append_thinking(buffer[noted:])
             captured_chunks.append(buffer.strip())
             yield (buffer.strip(), False)
 
@@ -2473,44 +2481,6 @@ def _vision_batched_semaphore(mcfg) -> Any:
     return _VISION_BATCHED_SEM
 
 
-#: How long a vision stream waits for a batched seat when the private path
-#: cannot exist (tensor split). See _acquire_vision_seat.
-_VISION_SEAT_WAIT_S = 900.0
-_VISION_SEAT_RETRY_PAUSE_S = 1.0
-
-
-async def _acquire_vision_seat(backend, mcfg):
-    """A batched seat for one vision stream.
-
-    A seat wait that timed out ends the batched attempt, and the caller then
-    falls back to the private path's vision contexts. Under tensor split those
-    cannot exist: one llama context per model, and the backend refuses to
-    build a second. So the fallback only turned a busy server into a failed
-    request. On 2026-10-01, run v50g, all 8 seats held curate/translate turns
-    and figure reads failed "All inference instances are busy [vision]",
-    then "cannot build a vision context". With no private path to fall back
-    to, keep waiting for a seat: text turns release one every minute or so.
-    The wait is capped at _VISION_SEAT_WAIT_S, after which the busy error
-    stands. Any other split keeps the one-wait-then-fallback behaviour.
-    """
-    import time as _t
-
-    if mcfg.split_mode != "tensor":
-        return await backend.acquire_instance(persona="vision")
-    deadline = _t.monotonic() + _VISION_SEAT_WAIT_S
-    while True:
-        try:
-            return await backend.acquire_instance(persona="vision")
-        except SeatBusy:
-            if _t.monotonic() >= deadline:
-                raise
-            log.info(
-                "batched vision: every seat busy — still waiting (tensor split "
-                "has no private path to fall back to)"
-            )
-            await asyncio.sleep(_VISION_SEAT_RETRY_PAUSE_S)
-
-
 def _vision_media_wrappers(family: str) -> Tuple[str, str]:
     """The family's media wrappers (paddleocr: <|IMAGE_START|>…<|IMAGE_END|>).
     The mtmd marker itself must stay bare for mtmd_tokenize to find; the
@@ -2830,8 +2800,10 @@ async def _run_vision_batched(
     ImageIntakeError propagates — it is the shared 4xx shape.
     DegenerateGenerationError propagates too: it is a verdict on the
     GENERATION, not the install. The private path would only replay the same
-    loop, and under tensor split there is none -- the fallback turned a looped
-    table transcription into "cannot build a vision context" (2026-10-02).
+    loop on the same prompt, at the cost of a second full generation, and the
+    caller would read that path's outcome in place of the abort that names
+    the loop (2026-10-02: a looped table transcription was swallowed here and
+    the request failed with the private path's error instead).
 
     v1 scope: the primary model only, one user message (text + images),
     an optional system message. Anything else falls back."""
@@ -2914,7 +2886,13 @@ async def _run_vision_batched(
                     effort=vis,
                     model_cfg=mcfg,
                 )
-                instance = await _acquire_vision_seat(backend, mcfg)
+                # One wait for a seat (backend_timeout). With every seat still
+                # busy it raises SeatBusy and the request falls back to the
+                # private path, which every split mode serves. (Run v50g,
+                # 2026-10-01: all 8 seats held text turns and tensor split had
+                # no private path then, so figure reads failed; until
+                # 2026-12-13 a seat wait of up to 900 s stood in for it.)
+                instance = await backend.acquire_instance(persona="vision")
                 # Visible to the seat reaper for the whole install window —
                 # without this the reaper reclaims the seat mid-install (19
                 # double-checkouts on 2026-08-27; see _seat_reaper_sweep).
@@ -3009,6 +2987,12 @@ async def _run_vision_batched(
                 )
             except DegenerateGenerationError:
                 raise
+            except SeatBusy:
+                # Every seat stayed busy for the whole wait: the ordinary case
+                # on a loaded server, not a fault, so one line and no traceback.
+                log.info("batched vision: every seat busy — private-path fallback")
+                stats["fallbacks"] += 1
+                return None
             except VisionInstallError as exc:
                 log.warning(
                     "batched vision install failed (%s) — private-path fallback", exc
@@ -3191,7 +3175,7 @@ async def run_vision_completion(
         if outcome is not None:
             return _stamp(outcome)
 
-    # ── THE RENDERER-DRIVEN PRIVATE PATH (model.vision_path) ──────────────
+    # ── THE RENDERER-DRIVEN PRIVATE PATH ──────────────────────────────────
     # The batched path's prompt, install and generation on a private vision
     # context; since 2026-12-11 the only path past batched vision (the fork's
     # mtmd handler path, its fallback until then, went with the fork). A hot

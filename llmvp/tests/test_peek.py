@@ -3,8 +3,9 @@
 Pins the registry's lifecycle, the split (the completion path's own FSM, on
 partial text), the query rows, the ``thinking`` query's move onto the
 registry, and that BOTH decode paths register: the batched relay
-(``_batched_stream``, real backend over a fake engine) and the pool generator
-(``generate_stream_sync`` around its body).
+(``_batched_stream``, real backend over a fake engine) and the private
+vision path's generator (``generate_stream_sync`` around its body; it was the
+pool generator until pool mode went on 2026-12-11).
 """
 
 import asyncio
@@ -14,12 +15,11 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent))
 
+from conftest import SeatEngine, seat_backend, wire_seats  # noqa: E402
 from core import peek as peek_mod  # noqa: E402
 from core.peek import PeekRegistry, split, view  # noqa: E402
 from inference.generate_options import GenerateOptions  # noqa: E402
-from test_batched_seat_release import FakeEngine, _backend, _wire  # noqa: E402
 
 HARMONY_THINK = "<|channel|>analysis<|message|>Let me think about rooms"
 HARMONY_DONE = (
@@ -163,12 +163,12 @@ def test_peek_and_thinking_queries_read_the_registry():
 def _run_batched(feed, *, cancel=False):
     """generate_async through the real _batched_stream over a fake engine;
     ``feed(bridge)`` drives the stream once it is submitted."""
-    be = _backend()  # family harmony
-    engine = FakeEngine()
+    be = seat_backend()  # family harmony
+    engine = SeatEngine()
     seen = {}
 
     async def scenario():
-        _wire(be, engine)
+        wire_seats(be, engine)
         seat = await be.acquire_instance()
         task = asyncio.create_task(
             be.generate_async(
@@ -234,16 +234,16 @@ def test_batched_stream_cancel_and_failure_are_recorded():
     assert (row["state"], row["thinking"]) == ("failed", "Let me think")
 
 
-# ── the pool generator registers ──────────────────────────────────────
+# ── the private generator registers ──────────────────────────────────────
 
 
-def _pool_backend(body):
-    be = _backend()
+def _private_backend(body):
+    be = seat_backend()
     be._generate_stream_sync_body = body
     return be
 
 
-def test_pool_generator_registers_and_completes():
+def test_the_private_generator_registers_and_completes():
     calls = {}
 
     def body(instance, prompt_tokens, max_tokens, temperature, options):
@@ -252,7 +252,7 @@ def test_pool_generator_registers_and_completes():
         assert view("ouro-p")[0]["thinking"] == "Plan"  # visible mid-stream
         yield "<|end|><|start|>assistant<|channel|>final<|message|>Out"
 
-    be = _pool_backend(body)
+    be = _private_backend(body)
     out = be.generate_sync(None, [1], 8, 0.7, GenerateOptions(request_id="ouro-p"))
     assert out.endswith("Out") and calls["options"].request_id == "ouro-p"
     (row,) = view("ouro-p")
@@ -263,7 +263,7 @@ def test_pool_generator_registers_and_completes():
     )
 
 
-def test_pool_generator_closes_its_body_on_abandon_and_records_failure():
+def test_the_private_generator_closes_its_body_on_abandon_and_records_failure():
     closed = []
 
     def body(*_a, **_k):
@@ -273,7 +273,7 @@ def test_pool_generator_closes_its_body_on_abandon_and_records_failure():
         finally:
             closed.append(True)
 
-    gen = _pool_backend(body).generate_stream_sync(
+    gen = _private_backend(body).generate_stream_sync(
         None, [1], 8, 0.7, GenerateOptions(request_id="ouro-c")
     )
     assert next(gen).endswith("a")
@@ -286,7 +286,7 @@ def test_pool_generator_closes_its_body_on_abandon_and_records_failure():
         raise RuntimeError("context guard")
 
     with pytest.raises(RuntimeError):
-        _pool_backend(broken).generate_sync(
+        _private_backend(broken).generate_sync(
             None, [1], 8, 0.7, GenerateOptions(request_id="ouro-f")
         )
     assert view("ouro-f")[0]["state"] == "failed"
@@ -296,7 +296,7 @@ def test_session_turns_leave_the_split_hint_to_the_fsm():
     def body(*_a, **_k):
         yield "x"
 
-    be = _pool_backend(body)
+    be = _private_backend(body)
     session = GenerateOptions(session=True, stop_texts=("<|end|>",), request_id="s")
     list(be.generate_stream_sync(None, [1], 8, 0.7, session))
     list(be.generate_stream_sync(None, [1], 8, 0.7, GenerateOptions(request_id="c")))

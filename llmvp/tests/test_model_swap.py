@@ -107,6 +107,31 @@ def swap_harness(catalog, active_alpha, monkeypatch):
     return calls
 
 
+def test_a_swap_lets_go_of_everything_the_old_model_held(monkeypatch):
+    """What the swap calls between shutdown and load (the harness above
+    stands it in): the cached tokenizers, the model metadata and the static
+    heads are dropped, and the heads' memory maps of the old bin closed."""
+    import inference.metadata as metadata
+    import inference.tokenizer as tokenizer
+
+    heads = model_swap.static_tokens_manager
+    closed = []
+    mapped = SimpleNamespace(close=lambda: closed.append("old.tokens.bin"))
+    monkeypatch.setattr(tokenizer, "_tokenizer_cache", {"/old.gguf": object()})
+    monkeypatch.setattr(metadata, "_model_metadata", {"/old.gguf": object()})
+    for name, held in (
+        ("_views", {"default": b"view"}),
+        ("_mmaps", {"default": mapped}),
+        ("_tokens", {"default": [1, 2]}),
+        ("_expanded", {"default": [1, 2]}),
+    ):
+        monkeypatch.setattr(heads, name, held)
+    model_swap._reset_model_globals()
+    assert tokenizer._tokenizer_cache == {} and metadata._model_metadata == {}
+    assert [heads._views, heads._mmaps, heads._tokens, heads._expanded] == [{}] * 4
+    assert closed == ["old.tokens.bin"]
+
+
 # ── Registry ─────────────────────────────────────────────────────────
 
 
@@ -163,14 +188,14 @@ def test_swap_unknown_name_raises_before_teardown(catalog, swap_harness):
 
 
 def test_swap_invalid_target_config_raises_before_teardown(catalog, swap_harness):
-    with pytest.raises(Exception):
+    with pytest.raises(yaml.YAMLError):
         asyncio.run(model_swap.swap_model("broken"))
     assert swap_harness == []
     assert get_config().model.name == "alpha-model"
     assert model_swap.swap_in_progress() is None
 
 
-def test_swap_rollback_on_failed_init(catalog, active_alpha, monkeypatch):
+def test_swap_rollback_on_failed_init(catalog, swap_harness, monkeypatch):
     import core.lifecycle as lifecycle
 
     attempts = []
@@ -180,13 +205,7 @@ def test_swap_rollback_on_failed_init(catalog, active_alpha, monkeypatch):
         if len(attempts) == 1:
             raise RuntimeError("target model exploded")
 
-    async def fake_shutdown():
-        pass
-
-    monkeypatch.setattr(model_swap, "shutdown_backend_async", fake_shutdown)
     monkeypatch.setattr(lifecycle, "initialize_server_async", flaky_init)
-    monkeypatch.setattr(model_swap, "_reset_model_globals", lambda: None)
-    monkeypatch.setattr(model_swap, "get_backend", lambda: None)
 
     result = asyncio.run(model_swap.swap_model("beta", drain_s=0))
     assert not result["ok"] and result["rolled_back"]
@@ -196,19 +215,13 @@ def test_swap_rollback_on_failed_init(catalog, active_alpha, monkeypatch):
     assert model_swap.swap_in_progress() is None
 
 
-def test_swap_double_failure_reports_modelless(catalog, active_alpha, monkeypatch):
+def test_swap_double_failure_reports_modelless(catalog, swap_harness, monkeypatch):
     import core.lifecycle as lifecycle
 
     async def always_fails():
         raise RuntimeError("no model for you")
 
-    async def fake_shutdown():
-        pass
-
-    monkeypatch.setattr(model_swap, "shutdown_backend_async", fake_shutdown)
     monkeypatch.setattr(lifecycle, "initialize_server_async", always_fails)
-    monkeypatch.setattr(model_swap, "_reset_model_globals", lambda: None)
-    monkeypatch.setattr(model_swap, "get_backend", lambda: None)
 
     result = asyncio.run(model_swap.swap_model("beta", drain_s=0))
     assert not result["ok"] and not result["rolled_back"]
@@ -266,7 +279,7 @@ def test_gate_rejects_requests_mid_swap(monkeypatch):
         asyncio.run(_get_backend())
 
 
-def test_concurrent_swap_rejected(catalog, active_alpha, monkeypatch):
+def test_concurrent_swap_rejected(catalog, swap_harness, monkeypatch):
     import core.lifecycle as lifecycle
 
     release = asyncio.Event()
@@ -274,13 +287,7 @@ def test_concurrent_swap_rejected(catalog, active_alpha, monkeypatch):
     async def slow_init():
         await release.wait()
 
-    async def fake_shutdown():
-        pass
-
-    monkeypatch.setattr(model_swap, "shutdown_backend_async", fake_shutdown)
     monkeypatch.setattr(lifecycle, "initialize_server_async", slow_init)
-    monkeypatch.setattr(model_swap, "_reset_model_globals", lambda: None)
-    monkeypatch.setattr(model_swap, "get_backend", lambda: None)
 
     async def scenario():
         first = asyncio.create_task(model_swap.swap_model("beta", drain_s=0))

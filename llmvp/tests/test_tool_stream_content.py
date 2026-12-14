@@ -17,7 +17,6 @@ run, and that markup is never what a reader is given.
 
 from __future__ import annotations
 
-import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,127 +25,17 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from conftest import schema_config  # noqa: E402
+from conftest import (  # noqa: E402
+    run_tool_stream,
+    schema_config,
+    tool_pieces,
+)
 from core import inference  # noqa: E402
-from core.pair_times import PairTimes  # noqa: E402
 from tools.protocol import has_tool_call, parse_tool_call  # noqa: E402
 
 
-class _Backend:
-    """Yields scripted generations, one per call, a few characters a chunk."""
-
-    async def acquire_instance(self, persona=None):
-        return self  # the double is its own seat
-
-    async def release_instance(self, instance):
-        pass
-
-    def __init__(self, generations):
-        self.generations = list(generations)
-        self.prompts = []
-        self.read = 0  # chunks the caller took, over all generations
-
-    def generate_stream_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature, options
-    ):
-        text = self.generations.pop(0)
-        self.prompts.append(prompt_tokens)
-
-        async def gen():
-            # Markers arrive whole, as one token does; text in small pieces.
-            import re
-
-            for piece in re.findall(r"<[^<>]*>|[^<]{1,5}", text):
-                self.read += 1
-                yield piece
-
-        return gen()
-
-    async def generate_async(
-        self, *, instance, prompt_tokens, max_tokens, temperature, **kw
-    ):
-        self.prompts.append(prompt_tokens)
-        return self.generations.pop(0)
-
-
-def _run(
-    monkeypatch,
-    family,
-    generations,
-    tool_result='{"dice": "D8"}',
-    whole=False,
-    call_format="markup",
-    heard=None,
-    pieces=None,
-    serving=None,
-):
-    """Ask one question through the streaming loop, or — ``whole`` — through
-    the loop behind the ``completion`` field. Returns the reader's text, the
-    tool calls that ran, and the backend. ``heard``: a list the stages of the
-    streamed pair are told to (core/pair_times.py). ``serving``: the config
-    the backend serves under (default: the one installed as active)."""
-    backend = _Backend(generations)
-    cfg = schema_config(
-        tools=SimpleNamespace(enabled=True, max_iterations=3, call_format=call_format),
-        model=SimpleNamespace(family=family, n_ctx=10**9),
-    )
-    backend.config = serving or cfg
-    monkeypatch.setattr(inference, "config", cfg)
-    monkeypatch.setattr(
-        inference, "_prefills_think", lambda effort, renderer=None: False
-    )
-    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
-    monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
-    monkeypatch.setattr(
-        inference.static_tokens_manager, "get_static_tokens", lambda: [1]
-    )
-    monkeypatch.setattr(inference, "get_cached_tokenizer", lambda: None)
-    monkeypatch.setattr(
-        inference,
-        "_build_messages_tokens",
-        lambda messages, tok, renderer=None: list(messages),
-    )
-    monkeypatch.setattr(inference, "log_interaction", lambda **kw: None)
-
-    async def get_backend(model=None):
-        return backend
-
-    monkeypatch.setattr(inference, "_get_backend", get_backend)
-    calls = []
-
-    class _Registry:
-        def execute(self, name, params):
-            calls.append((name, params))
-            return tool_result
-
-        def notice_for(self, name, params):
-            return f"Running {name}..."
-
-    import tools.registry as registry
-
-    monkeypatch.setattr(registry, "get_registry", lambda: _Registry())
-
-    async def collect():
-        if whole:
-            return (await inference.run_tool_completion("question")).text
-        out = []
-        times = None
-        if heard is not None:
-            times = PairTimes("question", "test")
-            times.listen(lambda name, **detail: heard.append((name, detail)))
-        async for text, done in inference.stream_tool_completion(
-            "question", times=times
-        ):
-            out.append(text)
-            if pieces is not None and text:
-                pieces.append(text)
-        return "".join(out)
-
-    return asyncio.run(collect()), calls, backend
-
-
 def test_reasoning_never_reaches_the_reader_flint(monkeypatch):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "flint",
         ["<think>Halved, rounded down: 3 becomes 1.</think>It can move **1** space."],
@@ -156,7 +45,7 @@ def test_reasoning_never_reaches_the_reader_flint(monkeypatch):
 
 
 def test_reasoning_and_markers_never_reach_the_reader_inkling(monkeypatch):
-    text, _, _ = _run(
+    text, _, _ = run_tool_stream(
         monkeypatch,
         "inkling",
         [
@@ -187,7 +76,7 @@ def test_slow_text_reaches_the_reader_as_it_comes_not_eight_chunks_at_a_time(
     def run(clock):
         monkeypatch.setattr(inference, "_phase_clock", clock)
         got = []
-        text, _, _ = _run(monkeypatch, "flint", list(script), pieces=got)
+        text, _, _ = run_tool_stream(monkeypatch, "flint", list(script), pieces=got)
         assert text == answer
         return got
 
@@ -198,17 +87,21 @@ def test_slow_text_reaches_the_reader_as_it_comes_not_eight_chunks_at_a_time(
 
 
 def test_a_model_without_reasoning_streams_as_before(monkeypatch):
-    text, _, _ = _run(monkeypatch, "chatml", ["Its movement is halved: 1 space."])
+    text, _, _ = run_tool_stream(
+        monkeypatch, "chatml", ["Its movement is halved: 1 space."]
+    )
     assert text == "Its movement is halved: 1 space."
 
 
 def test_a_turn_that_never_leaves_its_reasoning_sends_nothing(monkeypatch):
-    text, _, _ = _run(monkeypatch, "flint", ["<think>Let me read the table again"])
+    text, _, _ = run_tool_stream(
+        monkeypatch, "flint", ["<think>Let me read the table again"]
+    )
     assert text == ""
 
 
 def test_a_tool_call_named_in_the_reasoning_is_not_a_call(monkeypatch):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "flint",
         [
@@ -221,7 +114,7 @@ def test_a_tool_call_named_in_the_reasoning_is_not_a_call(monkeypatch):
 
 
 def test_flints_native_tool_call_runs_and_the_answer_follows(monkeypatch):
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch,
         "flint",
         [
@@ -240,7 +133,7 @@ def test_flints_native_tool_call_runs_and_the_answer_follows(monkeypatch):
 
 def test_a_tool_call_is_told_to_whoever_listens_before_it_runs(monkeypatch):
     heard = []
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "flint",
         [
@@ -342,7 +235,7 @@ def test_a_lone_scalar_argument_goes_to_a_one_parameter_tool():
 
 @pytest.mark.parametrize("whole", [False, True])
 def test_a_call_left_open_runs_and_the_answer_follows(monkeypatch, whole):
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch,
         "flint",
         ["<think>Types: look it up.</think>" + _OPEN_CALL, "The modifier is -1."],
@@ -360,7 +253,7 @@ def test_a_call_left_open_runs_and_the_answer_follows(monkeypatch, whole):
 
 @pytest.mark.parametrize("whole", [False, True])
 def test_words_before_an_open_call_reach_the_reader_once(monkeypatch, whole):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "chatml",
         ["Let me check.\n\n" + _OPEN_CALL, "It is -1."],
@@ -375,7 +268,7 @@ def test_words_before_an_open_call_reach_the_reader_once(monkeypatch, whole):
 
 @pytest.mark.parametrize("whole", [False, True])
 def test_an_unreadable_call_is_never_what_the_reader_gets(monkeypatch, whole):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "chatml",
         ["I will look.\n<tool_call>look up Brox please</tool_call>"],
@@ -388,10 +281,10 @@ def test_an_unreadable_call_is_never_what_the_reader_gets(monkeypatch, whole):
 
 @pytest.mark.parametrize("whole", [False, True])
 def test_a_call_in_the_last_round_is_not_run_and_not_shown(monkeypatch, whole):
-    # max_iterations is 3 in _run: two rounds run a tool, the third generation
+    # max_iterations is 3 in run_tool_stream: two rounds run a tool, the third generation
     # is the last, and a call in it has no generation left to read its result.
     call = f"<tool_call>{_CALL}</tool_call>"
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch, "chatml", [call, call, "Still looking. " + call], whole=whole
     )
     assert len(calls) == 2
@@ -409,7 +302,7 @@ def test_the_last_round_is_told_that_no_call_is_left(monkeypatch, whole):
     from tools.protocol import LAST_CALL_NOTE
 
     call = f"<tool_call>{_CALL}</tool_call>"
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch, "chatml", [call, call, "Brox it is."], whole=whole
     )
     assert len(calls) == 2
@@ -463,7 +356,7 @@ def test_a_fence_opened_for_the_call_is_not_words_for_the_reader():
 
 @pytest.mark.parametrize("whole", [False, True])
 def test_a_fenced_call_runs_and_the_reader_never_sees_the_fence(monkeypatch, whole):
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch,
         "chatml",
         [_FENCED_OPEN, "The rules do not list Duty's arrows."],
@@ -478,7 +371,7 @@ def test_a_fenced_call_runs_and_the_reader_never_sees_the_fence(monkeypatch, who
 def test_words_before_a_fenced_call_reach_the_reader_without_the_fence(
     monkeypatch, whole
 ):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "chatml",
         ["Let me look.\n" + _FENCED_OPEN, "It is a Society motive."],
@@ -493,7 +386,7 @@ def test_words_before_a_fenced_call_reach_the_reader_without_the_fence(
 
 @pytest.mark.parametrize("whole", [False, True])
 def test_an_unreadable_fenced_call_leaves_no_fence_behind(monkeypatch, whole):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "chatml",
         ["I will look.\n```\n<tool_call>look up Duty please\n```"],
@@ -556,7 +449,7 @@ def test_an_opener_with_nothing_after_it_is_not_a_call():
     ],
 )
 def test_one_of_several_calls_runs_and_the_answer_follows(monkeypatch, whole, first):
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch,
         "chatml",
         ["Let me check.\n" + first, "Liliel is a Character."],
@@ -618,7 +511,7 @@ _INKLING_CALLS = {
 @pytest.mark.parametrize("whole", [False, True])
 @pytest.mark.parametrize("form", sorted(_INKLING_CALLS))
 def test_a_call_in_a_message_of_its_own_runs_inkling(monkeypatch, whole, form):
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch,
         "inkling",
         [_THOUGHT + _INKLING_CALLS[form], _INKLING_ANSWER],
@@ -649,7 +542,7 @@ def test_a_call_after_a_closed_answer_message_runs_inkling_off(monkeypatch, whol
         f"{_R}<|content_text|><tool_call>{_WONDERER}</tool_call>{_E}"
     )
     with patch("core.config.get_config", return_value=off):
-        text, calls, backend = _run(
+        text, calls, backend = run_tool_stream(
             monkeypatch,
             "inkling",
             [first, f"It takes no damage.{_E}<|content_model_end_sampling|>"],
@@ -669,15 +562,13 @@ def test_a_call_after_a_closed_answer_message_runs_inkling_off(monkeypatch, whol
 def test_the_words_before_a_call_never_change_as_the_stream_grows(monkeypatch):
     """The streaming loop sends what it has read and counts it: a rewrite
     may add to the content, never alter what came before the call."""
-    import re
-
     cfg = schema_config(model=SimpleNamespace(family="inkling"))
     monkeypatch.setattr(inference, "config", cfg)
     for form in _INKLING_CALLS.values():
         stream = f"<|content_text|>Let me check.{_E}" + form
         seen = ""
         raw = ""
-        for piece in re.findall(r"<[^<>]*>|[^<]{1,5}", stream):
+        for piece in tool_pieces(stream):
             raw += piece
             content = inference._content_so_far(raw)
             before = content.split("<tool_call>")[0]
@@ -725,7 +616,7 @@ def test_reasoning_between_the_answer_and_the_call_is_dropped_inkling(
         + f"{_R}<|content_thinking|>One tool.{_E}"
         + _INKLING_CALLS["native, our body"]
     )
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch, "inkling", [first, _INKLING_ANSWER], whole=whole
     )
     assert calls == [("card_lookup", {"query": "Arctechnic Wonderer"})]
@@ -866,7 +757,9 @@ def test_a_turn_of_reasoning_messages_ends_and_the_reader_has_its_words(monkeypa
     )
     t0 = time.perf_counter()
     with patch("core.config.get_config", return_value=off):
-        text, calls, backend = _run(monkeypatch, "inkling", [turn], serving=off)
+        text, calls, backend = run_tool_stream(
+            monkeypatch, "inkling", [turn], serving=off
+        )
     assert time.perf_counter() - t0 < 20
     assert calls == [] and len(backend.prompts) == 1
     assert text == "I'll check the card."
@@ -944,7 +837,7 @@ def test_a_call_written_past_is_read_and_what_follows_is_not_kept():
 def test_a_call_written_past_runs_and_the_made_up_result_reaches_nobody(
     monkeypatch, whole
 ):
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch,
         "chatml",
         ["Let me look.\n<tool_call>" + _CALL + _MADE_UP, "Liliel is a Character."],
@@ -1106,7 +999,7 @@ def test_a_bare_call_runs_and_its_json_is_never_shown(
     monkeypatch, probe_bare, whole, fenced
 ):
     first = f"```json\n{probe_bare}\n```" if fenced else probe_bare
-    text, calls, backend = _run(
+    text, calls, backend = run_tool_stream(
         monkeypatch, "chatml", [first, "Liliel is a Character."], whole=whole
     )
     assert calls == [("probe_bare", {"query": "Liliel"})]
@@ -1116,7 +1009,7 @@ def test_a_bare_call_runs_and_its_json_is_never_shown(
 
 def test_an_answer_that_opens_with_other_json_is_shown_whole(monkeypatch, probe_bare):
     answer = '```json\n{"dice": "D8"}\n```\nThat is how a result looks.'
-    text, calls, _ = _run(monkeypatch, "chatml", [answer])
+    text, calls, _ = run_tool_stream(monkeypatch, "chatml", [answer])
     assert calls == [] and text == answer
 
 
@@ -1127,8 +1020,10 @@ def test_an_answer_that_opens_with_other_json_is_shown_whole(monkeypatch, probe_
 
 
 def _run_json(monkeypatch, generations, whole=False):
-    """_run, under tools.call_format "json"."""
-    return _run(monkeypatch, "chatml", generations, whole=whole, call_format="json")
+    """run_tool_stream, under tools.call_format "json"."""
+    return run_tool_stream(
+        monkeypatch, "chatml", generations, whole=whole, call_format="json"
+    )
 
 
 @pytest.mark.parametrize("whole", [False, True])
@@ -1245,12 +1140,11 @@ def test_the_generic_instructions_in_either_format(probe_bare):
     from tools.protocol import format_tool_instructions
 
     markup = format_tool_instructions()
-    assert '<tool_call>{"name": "tool_name"' in markup and "fenced" not in markup
+    assert '<tool_call>{"name": "tool_name"' in markup
+    assert '```json\n{"name": "tool_name"' not in markup
     as_json = format_tool_instructions("json")
     assert "<tool_call>" not in as_json
     assert '```json\n{"name": "tool_name", "params": {"key": "value"}}\n```' in as_json
-    assert as_json.rstrip().splitlines()[0] == "## Tool Use"
-    assert "return ONLY the fenced JSON." in as_json
     # The tools themselves are described the same way in both.
     assert (
         markup.split("## Available Tools")[1] == as_json.split("## Available Tools")[1]
@@ -1370,7 +1264,7 @@ def test_an_unreadable_call_without_tags_is_never_shown(
     run = (
         _run_json
         if json_calls
-        else (lambda m, g, whole=False: _run(m, "chatml", g, whole=whole))
+        else (lambda m, g, whole=False: run_tool_stream(m, "chatml", g, whole=whole))
     )
     text, calls, backend = run(monkeypatch, [broken], whole=whole)
     assert calls == [] and text == "" and len(backend.prompts) == 1

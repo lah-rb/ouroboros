@@ -104,19 +104,10 @@ class TestOverridesArePassedThrough:
 
 class TestTheConfigSurfaceMatches:
     @pytest.mark.parametrize("field", ROPE_FIELDS)
-    def test_the_config_declares_every_wired_field(self, field):
-        """Guards the other direction of the same drift: the backend reads
-        these off config.model, so the model config must actually declare
-        them or they can never be set from YAML."""
-        from core.config import ModelConfig
-
-        assert field in ModelConfig.model_fields, (
-            f"{field} is read by the backend but absent from ModelConfig — "
-            f"it could never be set from a config file"
-        )
-
-    @pytest.mark.parametrize("field", ROPE_FIELDS)
-    def test_each_defaults_to_unset(self, field):
+    def test_each_is_declared_and_defaults_to_unset(self, field):
+        """The backend reads these off config.model, so the model config must
+        declare them (a missing one could never be set from YAML: the lookup
+        below fails), and each must default to unset."""
         from core.config import ModelConfig
 
         assert ModelConfig.model_fields[field].default is None, (

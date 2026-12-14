@@ -29,15 +29,22 @@ from conftest import schema_config  # noqa: E402
 
 
 class FakeVision:
-    """A stand-in vision context. Identity is what the tests track."""
+    """A stand-in vision context. Identity is what the tests track; its
+    context records the clears and its ledger is the one a request leaves."""
 
     def __init__(self, idx: int):
         self.idx = idx
-        self.chat_handler = SimpleNamespace(close=lambda: None)
         self.closed = False
+        self.clears: list = []
+        self._ctx = SimpleNamespace(memory_clear=self.clears.append)
+        self.n_tokens = 0
+        self._last_eval_output_start = self._last_eval_output_count = 0
 
 
-def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
+def make_backend(
+    pool_size=None, mmproj="/proj.gguf", vision_n_ctx=8192, split_mode="layer"
+):
+    """``pool_size`` None leaves model.vision_pool_size at the schema's default."""
     config = SimpleNamespace(
         cache_strategy="batched",
         resources=SimpleNamespace(
@@ -49,8 +56,9 @@ def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
             family="",
             name="fake",
             mmproj_path=mmproj,
-            vision_pool_size=pool_size,
             vision_n_ctx=vision_n_ctx,
+            split_mode=split_mode,
+            **({} if pool_size is None else {"vision_pool_size": pool_size}),
         ),
     )
     backend = LlamaCppBackend(schema_config(config))
@@ -77,7 +85,7 @@ def make_backend(pool_size=1, mmproj="/proj.gguf", vision_n_ctx=8192):
 
 
 def test_pool_defaults_to_one_context():
-    b = make_backend(pool_size=1)
+    b = make_backend()  # the schema's vision_pool_size
     asyncio.run(b._build_vision_pool())
     assert len(b.made) == 1
     assert b._vision_instances == b.made
@@ -125,6 +133,55 @@ def test_zero_or_negative_width_is_refused_at_load():
     for bad in (0, -3, None):
         with pytest.raises(ValidationError, match="vision_pool_size"):
             ModelConfig(**base, seed=0, verbose=False, vision_pool_size=bad)
+
+
+@pytest.mark.parametrize("split_mode", ["none", "layer", "tensor"])
+def test_every_split_mode_builds_its_private_contexts_on_the_primarys_weights(
+    split_mode,
+):
+    """A private vision context is a second llama context on the primary's
+    weights (``primary.sibling``, n_seq_max 1, vision_n_ctx cells). Under
+    split_mode tensor the backend refused to build one from 2026-09-29, when
+    llama.cpp's tensor-parallel backend aborted on a second context, so a
+    tensor-split model had no private vision path. On bundle fork-b11372 a
+    second context builds under tensor split, and qwen3.8-27b-cuda-translate
+    answered vision through the private path (2026-12-13,
+    ~/tmp/editing_pass/gpu/k/tensor/); the refusal went, and every split mode
+    builds its contexts the same way."""
+    b = make_backend(pool_size=2, vision_n_ctx=4096, split_mode=split_mode)
+    del b._create_vision_instance  # the backend's own, not the builder's stand-in
+    asked = []
+
+    class _Primary:
+        def sibling(self, *, n_ctx, n_seq_max):
+            asked.append((n_ctx, n_seq_max))
+            return SimpleNamespace(n=len(asked))
+
+    b._primary_instance = _Primary()
+    asyncio.run(b._build_vision_pool())
+    assert asked == [(4096, 1), (4096, 1)]
+    assert [inst.n for inst in b._vision_instances] == [1, 2]
+    assert all(inst._n_ctx_seq == 4096 for inst in b._vision_instances)
+    assert b._vision_pool.qsize() == 2
+
+
+def test_a_private_context_is_never_a_seat():
+    """THE invariant that protects the text path's KV bands: a private vision
+    context in the seat list or the seat queue could be handed to a text
+    request whose seq 0 is a live fork target, and the vision request's clear
+    would wipe the pinned heads, the flow band and the snapshot band while
+    the text path kept serving. Building the pool leaves both untouched (the
+    contexts' single sequence: the split-mode test above)."""
+    b = make_backend(pool_size=2)
+    seats = [SimpleNamespace(seq=0), SimpleNamespace(seq=1)]
+    b._engine_seats = list(seats)
+    b._pool_queue = asyncio.Queue()
+    for seat in seats:
+        b._pool_queue.put_nowait(seat)
+    asyncio.run(b._build_vision_pool())
+    assert b._engine_seats == seats
+    assert [b._pool_queue.get_nowait() for _ in range(2)] == seats
+    assert b._pool_queue.empty()
 
 
 # ── exclusion (the bug this closes) ───────────────────────────────────
@@ -208,28 +265,29 @@ def test_instance_returns_to_the_pool_on_exception():
     assert b._vision_pool.qsize() == 1
 
 
+def test_every_release_clears_the_context_for_the_next_owner():
+    """2026-08-23, qwen3.8-27b: request 1 answered and every later one died
+    (`find_slot: non-consecutive token position`) for the life of the process:
+    a deepstack projector's positions drifted across the carried-over ledger
+    and KV. Each release rewinds the ledger and clears the cells, even when
+    the request raised."""
+    b = make_backend(pool_size=1)
+
+    async def go():
+        async with b.acquire_vision_instance() as inst:
+            inst.n_tokens, inst._last_eval_output_count = 900, 1
+        with pytest.raises(ValueError):
+            async with b.acquire_vision_instance() as inst:
+                inst.n_tokens = 40
+                raise ValueError("the request failed")
+        return inst
+
+    inst = asyncio.run(go())
+    assert inst.clears == [True, True]
+    assert (inst.n_tokens, inst._last_eval_output_count) == (0, 0)
+
+
 # ── teardown ──────────────────────────────────────────────────────────
-
-
-def test_shutdown_closes_every_context_not_just_the_first():
-    """Freeing only _vision_instance would strand the rest: wired GPU memory
-    with no handle left to reach it."""
-    b = make_backend(pool_size=3)
-    asyncio.run(b._build_vision_pool())
-    assert len(b.made) == 3
-
-    # Exercise the teardown block directly (full shutdown() needs a real pool).
-    for vinst in b._vision_instances:
-        handler = getattr(vinst, "chat_handler", None)
-        if handler is not None:
-            handler.close()
-            vinst.chat_handler = None
-        b._close_shared_context(vinst)
-    b._vision_instances = []
-    b._vision_pool = None
-
-    assert all(i.closed for i in b.made)
-    assert all(i.chat_handler is None for i in b.made)
 
 
 def test_shutdown_closes_every_projector_before_the_model():
@@ -255,14 +313,21 @@ def test_shutdown_closes_every_projector_before_the_model():
         enc._ctx = SimpleNamespace(close=lambda i=i: closed.append(f"pool {i}"))
     b._vision_encoder_pool = pool
     b._head_encoder = _projector("head")
+
+    def _closing(name):
+        return SimpleNamespace(close=lambda: closed.append(name))
+
+    # Every private context, not just the first: one left behind is GPU
+    # memory with no handle, and the governor then admits against it.
     b._vision_instances = [
         SimpleNamespace(
-            _sampling_ctx=None,
-            _ctx=SimpleNamespace(close=lambda: closed.append("vision context")),
-            _batch=None,
+            _sampling_ctx=_closing(f"vision {i} sampler"),
+            _ctx=_closing(f"vision {i} context"),
+            _batch=_closing(f"vision {i} batch"),
         )
+        for i in range(2)
     ]
-    b._primary_instance = SimpleNamespace(close=lambda: closed.append("primary"))
+    b._primary_instance = _closing("primary")
 
     asyncio.run(b.shutdown())
 
@@ -270,7 +335,12 @@ def test_shutdown_closes_every_projector_before_the_model():
         "pool 0",
         "pool 1",
         "head",
-        "vision context",
+        *(
+            f"vision {i} {part}"
+            for i in range(2)
+            for part in ("sampler", "context", "batch")
+        ),
         "primary",
     ]
     assert b._vision_encoder_pool is None and b._head_encoder is None
+    assert b._vision_instances == [] and b._vision_pool is None

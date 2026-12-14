@@ -40,6 +40,29 @@ def _resolve_persona(config, persona: str):
     return config.prompt.persona_file, config.knowledge.tokens_bin
 
 
+def persona_source(config, persona: str = "default") -> Path | None:
+    """The persona's source text file (the SOUL.md equivalent) as the config
+    names it, resolved; None when the config names none.
+
+    A CONFIGURED FILE THAT DOES NOT EXIST IS REFUSED, naming the file (owner,
+    2026-12-13). Until then the head was built without the persona after a
+    warning, and a cache written before the file went missing was not even
+    stale (a missing input has no mtime), so the old persona kept serving.
+    Checked where a head is taken into use (``load_static_buffer``) and where
+    one is built, not when a config parses: most configs name files that
+    exist only on the machine that serves them."""
+    persona_file, _ = _resolve_persona(config, persona)
+    if not persona_file:
+        return None
+    path = Path(persona_file).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"persona [{persona}]: the configured persona file {path} does not "
+            "exist (prompt.persona_file, or personas.<name>.persona_file)"
+        )
+    return path
+
+
 # tokens.bin provenance header (v1, 16 bytes): 8-byte magic, u32 n_vocab of
 # the tokenizer that WROTE the ids (0 = unknown), u32 id count. Before this
 # header the file was raw ids trusted by filename alone — a bin built by one
@@ -205,23 +228,17 @@ def build_static_tokens(
     )
 
     persona_text = ""
-    persona_file = None if bare else _resolve_persona(config, persona)[0]
-    if persona_file:
-        persona_path = Path(persona_file).expanduser().resolve()
-        if persona_path.is_file():
-            persona_text = persona_path.read_text(encoding="utf-8")
-            emit(
-                f"📄 Persona [{persona}]: {persona_path.name} ({len(persona_text)} chars)"
-            )
-            # <!-- vision --> tags: an image slot each for a model that sees
-            # (knowledge.images), gone for one that does not.
-            if images_enabled(config):
-                persona_text, images = mark_tags(persona_text, persona_path.parent)
-                emit(f"🖼  {len(images)} image(s) for the projector")
-            else:
-                persona_text = strip_tags(persona_text)
+    persona_path = None if bare else persona_source(config, persona)
+    if persona_path is not None:
+        persona_text = persona_path.read_text(encoding="utf-8")
+        emit(f"📄 Persona [{persona}]: {persona_path.name} ({len(persona_text)} chars)")
+        # <!-- vision --> tags: an image slot each for a model that sees
+        # (knowledge.images), gone for one that does not.
+        if images_enabled(config):
+            persona_text, images = mark_tags(persona_text, persona_path.parent)
+            emit(f"🖼  {len(images)} image(s) for the projector")
         else:
-            emit(f"⚠️  Persona file not found: {persona_path}")
+            persona_text = strip_tags(persona_text)
 
     tools = ""
     if not bare:

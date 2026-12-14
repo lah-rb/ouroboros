@@ -262,19 +262,27 @@ def test_a_tokenizer_that_fails_breaks_nothing():
 # ── the sampling paths ────────────────────────────────────────────────
 
 
-def test_batched_params_builder_arms_custom_sampler():
+def test_the_built_params_ban_the_close_tag_ahead_of_the_truncators():
+    """The armed sampler bans the CLOSE tag, not the opener (swapped, the ban
+    would let ``</think>`` through: the 2026-11-27 answers), and it runs after
+    penalties / DRY / top-n-sigma and before the truncators, so a truncator
+    never keeps the tag it is about to ban."""
     from inference.batched_engine import build_sampling_params
-    from ouro_llama.sampling import CommonSamplerType
+    from ouro_llama.sampling import CommonSamplerType as T
 
     params = build_sampling_params(
         {"think_shut": {"close_id": CLOSE, "open_id": OPEN}}, seed=1, fallback_seed=1
     )
-    assert len(params.custom_samplers) == 1
-    assert CommonSamplerType.CUSTOM in params.samplers
-    # without the kwarg: untouched chain
+    (custom,) = params.custom_samplers
+    arr = _Array([_Cand(WORD, 1.0), _Cand(CLOSE, 10.0), _Cand(OPEN, 2.0)])
+    custom.apply_func(arr)
+    assert [c.logit for c in arr.data][::2] == [1.0, 2.0]
+    assert arr.data[1].logit <= -1e29
+    assert params.samplers[:4] == [T.PENALTIES, T.DRY, T.TOP_N_SIGMA, T.CUSTOM]
+    # without the kwarg: the chain is untouched
     params2 = build_sampling_params({}, seed=1, fallback_seed=1)
     assert params2.custom_samplers == []
-    assert CommonSamplerType.CUSTOM not in params2.samplers
+    assert T.CUSTOM not in params2.samplers
 
 
 # ── the request paths hand it over ────────────────────────────────────

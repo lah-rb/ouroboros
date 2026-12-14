@@ -4,7 +4,6 @@ reaches ouro's ``SamplingParams`` for every knob a config can set."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -84,45 +83,6 @@ def _vision_params(generation: dict):
     return _ScriptedSamplingContext.built[0]
 
 
-def test_a_config_with_penalty_freq_serves_a_vision_request(scripted):
-    params = _vision_params({"penalty_freq": 0.3})
-    assert params.penalty_freq == pytest.approx(0.3)
-
-
-def test_every_configured_knob_reaches_the_vision_sampler(scripted):
-    params = _vision_params(
-        {
-            "top_p": 0.8,
-            "top_k": 20,
-            "min_p": 0.0,
-            "presence_penalty": 1.5,
-            "repeat_penalty": 1.1,
-            "penalty_last_n": 256,
-            "penalty_freq": 0.2,
-            "dry_multiplier": 0.8,
-            "logit_bias": {19: -100.0},
-        }
-    )
-    assert (params.temp, params.top_p, params.top_k, params.min_p) == (
-        pytest.approx(0.7),
-        pytest.approx(0.8),
-        20,
-        0.0,
-    )
-    assert params.presence_penalty == pytest.approx(1.5)
-    assert params.repeat_penalty == pytest.approx(1.1)
-    assert params.penalty_last_n == 256
-    assert params.penalty_freq == pytest.approx(0.2)
-    assert (params.dry_multiplier, params.dry_base, params.dry_allowed_length) == (
-        pytest.approx(0.8),
-        pytest.approx(1.75),
-        2,
-    )
-    assert params.dry_penalty_last_n == -1
-    assert [(b.token, b.bias) for b in params.logit_bias] == [(19, -100.0)]
-    assert params.seed == 1234
-
-
 #: (generation config, temperature) -> the SamplingParams fields the vision
 #: path samples with, beyond SamplingParams' own defaults and the context's
 #: seed (1234). Pinned when the vision loop's sampler moved from
@@ -135,7 +95,7 @@ _PINNED = [
         1.0,
         {"temp": 1.0, "top_k": 0, "min_p": 0.0, "top_p": 1.0},
     ),
-    (
+    (  # the penalties, penalty_freq among them, reach the vision sampler
         {
             "presence_penalty": 1.5,
             "repeat_penalty": 1.1,

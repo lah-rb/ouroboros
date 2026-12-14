@@ -81,6 +81,18 @@ def test_zero_on_muse_forces_the_content_channel_whatever_the_default():
     assert _render("harmony", 0, cfg).endswith("<|channel|>final<|message|>")
 
 
+def test_a_system_message_renders_with_the_channel_the_effort_asks_for():
+    """A system message renders (it raised TypeError once: the API is
+    keyword-only) and effort 0 still forces the answer channel under it; an
+    open channel names who the model may address."""
+    sys_ = _render("muse-glimmer", 0, system="You read tables.")
+    assert sys_.startswith("<|start|>system<|message|>You read tables.")
+    assert sys_.endswith("assistant to=user<|message|>")
+    opened = _render("muse-glimmer", 50)
+    assert '# Valid recipients: "self", "user".' in opened
+    assert opened.endswith("<|start|>assistant"), "the model chooses to=self itself"
+
+
 def test_zero_on_gemma_closes_the_gate():
     from inference.vision_batched import resolve_vision_effort
 

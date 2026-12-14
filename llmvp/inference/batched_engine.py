@@ -438,7 +438,7 @@ def build_sampling_params(
     *,
     seed: Optional[int],
     fallback_seed: int,
-    grammar: Any = None,
+    grammar: Optional[str] = None,
 ) -> Any:
     """ouro's ``SamplingParams`` for one generation: the sampler settings (the
     backend's _build_generate_kwargs dict, keyed by SamplingParams' field
@@ -450,13 +450,8 @@ def build_sampling_params(
     from inference.llama_compat import sampling
 
     _s = sampling()
-    # A grammar arrives as the GBNF string itself (StreamRequest.grammar) or as
-    # an object carrying it; the string form used to raise here (``str._grammar``),
-    # failing every grammar-constrained batched request.
-    if isinstance(grammar, str):
-        grammar_text = grammar
-    else:
-        grammar_text = getattr(grammar, "_grammar", "") if grammar else ""
+    # The grammar is the GBNF text itself (StreamRequest.grammar) or None.
+    grammar_text = grammar or ""
     settings = {k: v for k, v in sampling_kwargs.items() if v is not None}
     bias = settings.pop("logit_bias", None)
     th = settings.pop("think_hold", None)
@@ -719,8 +714,10 @@ class BatchedEngine:
         # Pressure-ladder pacing; see the constants above for the incident.
         self._clean_steps_since_pressure = 0
         self._consecutive_pressure = 0
-        # Seam: tests record instead of sleeping the decode thread.
+        # Seams: tests record instead of sleeping the decode thread, and set
+        # the clock admission's queue reads (the fit log, the stall grace).
         self._sleep = time.sleep
+        self._now = time.monotonic
         # The queue head failed to fit with nothing running (the backstop).
         self._queue_stalled = False
         self.h_queue_stall_failures = 0
@@ -1229,7 +1226,7 @@ class BatchedEngine:
             # Once per request per minute: admission re-sizes a queued request
             # every pass (~65 ms), and on 2026-10-02 one waiting 17,844-token
             # prompt wrote 16,399 of the log's 27,310 lines.
-            now = time.monotonic()
+            now = self._now()
             if now - req.fit_logged_at >= _FIT_LOG_EVERY_S:
                 req.fit_logged_at = now
                 logger.info(
@@ -1294,7 +1291,7 @@ class BatchedEngine:
                     return  # still no room — leave it (and the rest) queued
                 # Nothing is running, so waiting frees nothing; only a session
                 # ending or a snapshot purge can. Give those a grace, then fail.
-                now = time.monotonic()
+                now = self._now()
                 if req.stalled_since is None:
                     req.stalled_since = now
                 if now - req.stalled_since < _STALL_GRACE_S:

@@ -148,10 +148,4 @@ def test_get_backend_unnamed_is_untouched(monkeypatch):
 
     primary = object()
     monkeypatch.setattr(inference, "get_backend", lambda: primary)
-    monkeypatch.setattr(
-        inference,
-        "swap_in_progress" if hasattr(inference, "swap_in_progress") else "get_backend",
-        lambda: primary,
-        raising=False,
-    )
     assert asyncio.run(inference._get_backend()) is primary

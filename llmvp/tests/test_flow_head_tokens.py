@@ -35,7 +35,7 @@ import pytest
 
 from core.config import set_config
 from inference.tokenizer import build_full_prompt, flow_head_tokens
-from tests.conftest import make_config
+from conftest import make_config
 
 
 @pytest.fixture(autouse=True)

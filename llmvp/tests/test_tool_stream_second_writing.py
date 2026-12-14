@@ -32,7 +32,6 @@ Now, when the prompt opened no thought:
 from __future__ import annotations
 
 import asyncio
-import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,10 +40,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from conftest import (  # noqa: E402
+    TOOL_EOG,
+    TOOL_HEAD,
+    ToolStreamBackend,
+    run_tool_seat,
+    run_tool_stream,
+    tool_pieces,
+)
 from core import inference  # noqa: E402
-from tests.test_tool_stream_content import _Backend, _run  # noqa: E402
-from tests.test_tool_seat import _EOG, _HEAD  # noqa: E402
-from tests.test_tool_seat import _run as _run_seat  # noqa: E402
 
 ANSWER = (
     "I'm **Kippa**, the chatbot included with Kipukas!\n\n"
@@ -68,16 +72,11 @@ CALL = '<tool_call>{"name": "card_lookup", "params": {"query": "Liliel"}}</tool_
 NOT_FOUND = "I looked up **Liliel** but couldn't find a card by that exact name."
 
 
-def _pieces(text):
-    """As the test backend cuts a generation into chunks."""
-    return re.findall(r"<[^<>]*>|[^<]{1,5}", text)
-
-
 def _stream(monkeypatch, generations, prefilled=False, on_piece=None):
     """The streaming loop over ``generations`` with a backend the test keeps
     hold of; ``on_piece(text so far, backend)`` is called as the reader reads."""
-    _run(monkeypatch, "qwen38", ["x"])  # installs the config and the doubles
-    backend = _Backend(generations)
+    run_tool_stream(monkeypatch, "qwen38", ["x"])  # installs the config and the doubles
+    backend = ToolStreamBackend(generations)
     backend.config = inference.config
 
     async def get_backend(model=None):
@@ -108,30 +107,30 @@ def _stream(monkeypatch, generations, prefilled=False, on_piece=None):
     ids=["the same", "longer", "shorter", "nothing", "cut off"],
 )
 def test_the_first_writing_is_what_the_reader_gets(monkeypatch, second):
-    text, calls, _ = _run(monkeypatch, "qwen38", [ANSWER + MARK + second])
+    text, calls, _ = run_tool_stream(monkeypatch, "qwen38", [ANSWER + MARK + second])
     assert text == ANSWER
     assert calls == []
 
 
 def test_a_second_writing_that_goes_on_from_the_first_is_sent(monkeypatch):
-    text, _, _ = _run(monkeypatch, "qwen38", [FIRST_LINE + MARK + ANSWER])
+    text, _, _ = run_tool_stream(monkeypatch, "qwen38", [FIRST_LINE + MARK + ANSWER])
     assert text == ANSWER
 
 
 def test_a_second_writing_that_says_something_else_is_cut(monkeypatch):
     whole = ANSWER + MARK + LONGER
-    text, _, backend = _run(monkeypatch, "qwen38", [whole])
+    text, _, backend = run_tool_stream(monkeypatch, "qwen38", [whole])
     assert text == ANSWER
     # The generation was closed where the two parted, not read to its end.
-    assert backend.read < len(_pieces(whole)) - 20
+    assert backend.read < len(tool_pieces(whole)) - 20
 
 
 def test_a_second_writing_that_is_the_same_is_read_to_its_end(monkeypatch):
     """It cannot be told from one that will go on from the first until it
     ends, so it is not cut; the reader has the whole answer meanwhile."""
     whole = ANSWER + MARK + ANSWER
-    _, _, backend = _run(monkeypatch, "qwen38", [whole])
-    assert backend.read == len(_pieces(whole))
+    _, _, backend = run_tool_stream(monkeypatch, "qwen38", [whole])
+    assert backend.read == len(tool_pieces(whole))
 
 
 def test_the_reader_has_the_whole_first_writing_when_the_mark_comes(monkeypatch):
@@ -145,7 +144,7 @@ def test_the_reader_has_the_whole_first_writing_when_the_mark_comes(monkeypatch)
     text, _ = _stream(monkeypatch, [ANSWER + MARK + ANSWER], on_piece=on_piece)
     assert text == ANSWER
     # The last of the answer was sent on the chunk that carried the mark.
-    assert whole_at == [len(_pieces(ANSWER + "\n</think>"))]
+    assert whole_at == [len(tool_pieces(ANSWER + "\n</think>"))]
 
 
 def test_a_call_made_after_the_mark_runs(monkeypatch):
@@ -157,7 +156,7 @@ def test_a_call_made_after_the_mark_runs(monkeypatch):
         # Said again and then the call: the line break between them is new.
         (SAID + "\n" + CALL, "\n"),
     ):
-        text, calls, backend = _run(
+        text, calls, backend = run_tool_stream(
             monkeypatch, "qwen38", [SAID + MARK + second, "She heals 2."]
         )
         assert calls == [("card_lookup", {"query": "Liliel"})], second
@@ -166,7 +165,7 @@ def test_a_call_made_after_the_mark_runs(monkeypatch):
 
 
 def test_words_that_go_on_from_the_first_before_a_call_are_sent(monkeypatch):
-    text, calls, _ = _run(
+    text, calls, _ = run_tool_stream(
         monkeypatch,
         "qwen38",
         [SAID + MARK + SAID + " One moment.\n" + CALL, "She heals 2."],
@@ -184,17 +183,21 @@ def test_a_call_written_before_the_mark_is_made(monkeypatch, before):
     The lookup was read as thought and never ran."""
     whole = before + CALL + MARK + NOT_FOUND
     # Whole, the answer is the final generation alone, as it always was.
-    text, calls, _ = _run(monkeypatch, "qwen38", [whole, "She heals 2."], whole=True)
+    text, calls, _ = run_tool_stream(
+        monkeypatch, "qwen38", [whole, "She heals 2."], whole=True
+    )
     assert calls == [("card_lookup", {"query": "Liliel"})]
     assert text == "She heals 2."
-    text, calls, backend = _run(monkeypatch, "qwen38", [whole, "She heals 2."])
+    text, calls, backend = run_tool_stream(
+        monkeypatch, "qwen38", [whole, "She heals 2."]
+    )
     assert calls == [("card_lookup", {"query": "Liliel"})]
     assert text == before + "She heals 2."
     # Past the call only the wait for the turn's own end was read
     # (inference._AFTER_CALL_CHUNKS), and none of it was sent (above).
-    assert backend.read <= len(_pieces(before + CALL)) + (
+    assert backend.read <= len(tool_pieces(before + CALL)) + (
         inference._AFTER_CALL_CHUNKS + 1
-    ) + len(_pieces("She heals 2."))
+    ) + len(tool_pieces("She heals 2."))
 
 
 def test_a_fenced_json_call_written_before_the_mark_is_made(monkeypatch):
@@ -209,7 +212,7 @@ def test_a_fenced_json_call_written_before_the_mark_is_made(monkeypatch):
             '```json\n{"name": "probe_cards", "params": '
             '{"cards": ["Suspended Animation"]}}\n```'
         )
-        text, calls, backend = _run(
+        text, calls, backend = run_tool_stream(
             monkeypatch,
             "qwen38",
             [fenced + MARK + NOT_FOUND, "It freezes the territory."],
@@ -221,8 +224,8 @@ def test_a_fenced_json_call_written_before_the_mark_is_made(monkeypatch):
     assert text == "It freezes the territory."
     assert len(backend.prompts) == 2
     # The round was closed on the mark: what followed it was never read.
-    assert backend.read == len(_pieces(fenced + "\n</think>")) + len(
-        _pieces("It freezes the territory.")
+    assert backend.read == len(tool_pieces(fenced + "\n</think>")) + len(
+        tool_pieces("It freezes the territory.")
     )
 
 
@@ -240,23 +243,23 @@ def test_a_call_before_the_mark_is_made_and_the_seat_starts_over(
 ):
     """The mark, and whatever followed it, stays out of what the next round
     reads: the seat is put back to its head, not built on."""
-    text, calls, engine = _run_seat(
+    text, calls, engine = run_tool_seat(
         monkeypatch,
-        [(CALL + after, _EOG), ("She heals 2.", _EOG)],
+        [(CALL + after, TOOL_EOG), ("She heals 2.", TOOL_EOG)],
         whole=whole,
         family="qwen38",
     )
     assert calls == [("card_lookup", {"query": "Liliel"})]
     assert text == "She heals 2."
     assert len(engine.seats) == 1 and engine.released == [engine.seats[0]]
-    assert engine.seats[0].purges == [_HEAD]
+    assert engine.seats[0].purges == [TOOL_HEAD]
     assert engine.rounds[1]["static_in_prompt"] is True
-    assert [m["role"] for m in engine.rounds[1]["prompt"][_HEAD:]] == [
+    assert [m["role"] for m in engine.rounds[1]["prompt"][TOOL_HEAD:]] == [
         "user",
         "assistant",
         "user",
     ]
-    assert "think" not in engine.rounds[1]["prompt"][_HEAD + 1]["content"]
+    assert "think" not in engine.rounds[1]["prompt"][TOOL_HEAD + 1]["content"]
     assert not any(engine.open_at_release)
 
 
@@ -264,8 +267,8 @@ def test_a_call_before_the_mark_is_made_and_the_seat_starts_over(
 def test_the_first_writing_stands_on_a_kept_seat_which_goes_back_once(
     monkeypatch, second
 ):
-    text, calls, engine = _run_seat(
-        monkeypatch, [(ANSWER + MARK + second, _EOG)], family="qwen38"
+    text, calls, engine = run_tool_seat(
+        monkeypatch, [(ANSWER + MARK + second, TOOL_EOG)], family="qwen38"
     )
     assert text == ANSWER and calls == []
     assert len(engine.seats) == 1 and engine.released == [engine.seats[0]]
@@ -282,7 +285,7 @@ def test_a_few_words_before_the_mark_are_thought_when_an_answer_follows(
 ):
     """Nothing of them had been sent, so nothing is taken back: the grammar's
     reading stands, as it does for a model that thinks."""
-    text, _, _ = _run(
+    text, _, _ = run_tool_stream(
         monkeypatch, "qwen38", ["Check the table." + MARK + ANSWER], whole=whole
     )
     assert text == ANSWER
@@ -291,7 +294,9 @@ def test_a_few_words_before_the_mark_are_thought_when_an_answer_follows(
 def test_whole_the_second_writing_is_the_answer(monkeypatch):
     """Nothing was sent before the round ended, so nothing has to stand."""
     for second in (ANSWER, LONGER, SHORTER):
-        text, _, _ = _run(monkeypatch, "qwen38", [ANSWER + MARK + second], whole=True)
+        text, _, _ = run_tool_stream(
+            monkeypatch, "qwen38", [ANSWER + MARK + second], whole=True
+        )
         assert text == second
 
 
@@ -300,7 +305,7 @@ def test_text_before_a_mark_that_nothing_follows_is_the_answer(monkeypatch, whol
     """Until 2026-11-27 such an answer came back empty: all of it thought."""
     for first in ("It moves 1.", ANSWER):
         for tail in ("", "\n\n"):
-            text, _, _ = _run(
+            text, _, _ = run_tool_stream(
                 monkeypatch, "qwen38", [first + "\n</think>" + tail], whole=whole
             )
             assert text == first

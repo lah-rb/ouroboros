@@ -19,8 +19,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from conftest import schema_config  # noqa: E402
+from core import context_probe  # noqa: E402
 from core import resident_models as rm  # noqa: E402
 from inference import gguf_sizes  # noqa: E402
+from inference.backends import factory  # noqa: E402
 
 # ── fixtures ──────────────────────────────────────────────────────────
 
@@ -93,13 +95,15 @@ def _two_devices(monkeypatch, gb_a: float, gb_b: float, headroom_gb: float = 1.0
 class FakeBackend:
     vision_served = False  # LlamaCppBackend's: no vision request served yet
 
-    def __init__(self, config, *, fail_shutdown: bool = False):
+    def __init__(self, config, *, fail_shutdown=False, fail_init=False):
         self.config = config
         self.fail_shutdown = fail_shutdown
+        self.fail_init = fail_init
         self.shutdown_calls = 0
 
     async def initialize(self):
-        return None
+        if self.fail_init:
+            raise RuntimeError("init exploded")
 
     async def shutdown(self):
         self.shutdown_calls += 1
@@ -117,9 +121,27 @@ def clean_registry():
 # ── the governor ──────────────────────────────────────────────────────
 
 
-def test_wired_limit_is_positive_and_sane():
-    """Whatever sysctl says, the budget must be a real number of bytes."""
-    assert rm.wired_limit_bytes() > 16 * 1024**3
+@pytest.mark.parametrize(
+    "answer, limit",
+    [
+        ("65536\n", 65536 * 1024**2),  # the Mac's iogpu.wired_limit_mb
+        ("0\n", rm.DEFAULT_WIRED_LIMIT_BYTES),  # unset: the documented default
+        ("garbage", rm.DEFAULT_WIRED_LIMIT_BYTES),
+        (OSError("no sysctl"), rm.DEFAULT_WIRED_LIMIT_BYTES),  # Linux
+    ],
+    ids=["mac", "zero", "garbage", "no-sysctl"],
+)
+def test_the_wired_limit_is_sysctls_megabytes_or_the_default(
+    monkeypatch, answer, limit
+):
+    def run(cmd, **kw):
+        assert cmd == ["sysctl", "-n", "iogpu.wired_limit_mb"]
+        if isinstance(answer, Exception):
+            raise answer
+        return types.SimpleNamespace(stdout=answer)
+
+    monkeypatch.setattr(rm.subprocess, "run", run)
+    assert rm.wired_limit_bytes() == limit
 
 
 def test_estimate_counts_weights_mmproj_and_kv(monkeypatch):
@@ -127,11 +149,7 @@ def test_estimate_counts_weights_mmproj_and_kv(monkeypatch):
     cfg.model.mmproj_path = "/proj.gguf"
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 1_000)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 7),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 7)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 500)
 
     # weights 1000 + mmproj 500 + text kv 7*1000 + vision kv 7*8192*1
@@ -153,11 +171,7 @@ def test_estimate_prices_kv_by_the_configs_measured_figure(monkeypatch):
         seen.append(measured)
         return measured or 999  # the header formula would be the big number
 
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=per_tok),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", per_tok)
     assert rm.estimate_footprint_bytes(cfg) == 1_000 + 3 * 1000
     assert seen == [3], "the measured figure reaches the KV sizing"
 
@@ -173,11 +187,7 @@ def test_estimate_prices_the_vision_pool(monkeypatch):
     cfg.model.vision_pool_size = 4
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 10),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 10)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 0)
 
     # text kv 10*100 + vision kv 10*1000*4
@@ -190,11 +200,7 @@ def test_no_mmproj_means_no_vision_kv_charged(monkeypatch):
     cfg.model.vision_pool_size = 8  # ignored: no projector, so no vision
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 10),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 10)
     assert rm.estimate_footprint_bytes(cfg) == 1_000
 
 
@@ -204,11 +210,7 @@ def test_estimate_prefers_measured_weights_over_file_size(monkeypatch):
     cfg.model.probe_verified_weights_bytes = 42
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 999_999)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 1),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 1)
     assert rm.estimate_footprint_bytes(cfg) == 42 + 10
 
 
@@ -220,11 +222,7 @@ def test_unreadable_kv_geometry_raises_rather_than_assuming_zero(monkeypatch):
     def boom(p, m):
         raise OSError("no header")
 
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=boom),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", boom)
     with pytest.raises(ValueError, match="KV geometry"):
         rm.estimate_footprint_bytes(_cfg("m"))
 
@@ -234,10 +232,7 @@ def test_admission_refuses_when_over_budget(monkeypatch):
     _one_device(monkeypatch, 20)
     monkeypatch.setattr(rm, "footprint_by_device", lambda c: {0: 15 * 1024**3})
 
-    fake_factory = types.SimpleNamespace(get_backend=lambda: None)
-    monkeypatch.setitem(
-        sys.modules, "inference.backends", types.SimpleNamespace(factory=fake_factory)
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     ok, why, facts = rm.admission_check(_cfg("big"))
     assert ok is False
     assert "budget" in why
@@ -249,11 +244,7 @@ def test_admission_admits_what_fits(monkeypatch):
     """The governor must not be trivially satisfied by refusing everything."""
     _one_device(monkeypatch, 20)
     monkeypatch.setattr(rm, "footprint_by_device", lambda c: {0: 10 * 1024**3})
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     ok, why, _ = rm.admission_check(_cfg("fits"))
     assert ok is True
     assert why == ""
@@ -266,13 +257,7 @@ def test_admission_counts_the_primary(monkeypatch):
     monkeypatch.setattr(rm, "footprint_by_device", lambda c: {0: 20 * 1024**3})
 
     primary = FakeBackend(_cfg("primary"))
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(
-            factory=types.SimpleNamespace(get_backend=lambda: primary)
-        ),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: primary)
     # budget = 40 - 8 = 32; primary 20 + want 20 = 40 > 32 -> refuse
     ok, why, _ = rm.admission_check(_cfg("second"))
     assert ok is False
@@ -290,13 +275,7 @@ def test_admission_refuses_when_primary_cannot_be_sized(monkeypatch):
 
     monkeypatch.setattr(rm, "footprint_by_device", sizer)
     primary = FakeBackend(_cfg("primary"))
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(
-            factory=types.SimpleNamespace(get_backend=lambda: primary)
-        ),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: primary)
     ok, why, _ = rm.admission_check(_cfg("second"))
     assert ok is False
     assert "unknown budget" in why
@@ -305,18 +284,16 @@ def test_admission_refuses_when_primary_cannot_be_sized(monkeypatch):
 # ── registry lifecycle ────────────────────────────────────────────────
 
 
-def _install_load_stubs(monkeypatch, *, active="primary", fail_shutdown=False):
+def _install_load_stubs(
+    monkeypatch, *, active="primary", fail_shutdown=False, fail_init=False
+):
+    """resident_models.load() over FakeBackends: the config loader, the
+    backend factory and the registry's names replaced by attribute."""
+    import core.config
+
     monkeypatch.setattr(rm, "estimate_footprint_bytes", lambda c: 1024)
     monkeypatch.setattr(rm, "footprint_by_device", lambda c: {0: 1024})
     _one_device(monkeypatch, 100)
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
-    # Attributes on the REAL module: `from core import model_registry` inside
-    # a function reads the package attribute and never re-consults
-    # sys.modules["core.model_registry"], so replacing that key does nothing.
     from core import model_registry
 
     monkeypatch.setattr(model_registry, "active_name", lambda: active)
@@ -328,29 +305,14 @@ def _install_load_stubs(monkeypatch, *, active="primary", fail_shutdown=False):
     made = {}
 
     def create_backend(cfg):
-        made[cfg.model.name] = FakeBackend(cfg, fail_shutdown=fail_shutdown)
+        made[cfg.model.name] = FakeBackend(
+            cfg, fail_shutdown=fail_shutdown, fail_init=fail_init
+        )
         return made[cfg.model.name]
 
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends.factory",
-        types.SimpleNamespace(create_backend=create_backend, get_backend=lambda: None),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "core.config",
-        types.SimpleNamespace(
-            Config=lambda **kw: _cfg(kw.get("_name", "secondary")),
-            resolve_config_path=lambda n: Path("/tmp/fake.yaml"),
-            load_named_config=lambda n, **kw: _cfg(n),
-        ),
-    )
-    monkeypatch.setitem(
-        sys.modules, "yaml", types.SimpleNamespace(safe_load=lambda fh: {})
-    )
-    monkeypatch.setattr(
-        Path, "open" if False else "exists", lambda self: True, raising=False
-    )
+    monkeypatch.setattr(factory, "create_backend", create_backend)
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
+    monkeypatch.setattr(core.config, "load_named_config", lambda n, **kw: _cfg(n))
     return made
 
 
@@ -360,19 +322,8 @@ def test_load_refuses_the_active_primary(monkeypatch):
         asyncio.run(rm.load("secondary"))
 
 
-def test_load_then_get_then_unload(monkeypatch, tmp_path):
-    cfg_file = tmp_path / "fake.yaml"
-    cfg_file.write_text("{}")
+def test_load_then_get_then_unload(monkeypatch):
     made = _install_load_stubs(monkeypatch)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.config",
-        types.SimpleNamespace(
-            Config=lambda **kw: _cfg("secondary"),
-            resolve_config_path=lambda n: cfg_file,
-            load_named_config=lambda n, **kw: _cfg(n),
-        ),
-    )
 
     backend = asyncio.run(rm.load("secondary"))
     assert rm.is_resident("secondary")
@@ -384,40 +335,18 @@ def test_load_then_get_then_unload(monkeypatch, tmp_path):
     assert made["secondary"].shutdown_calls == 1
 
 
-def test_double_load_is_idempotent(monkeypatch, tmp_path):
-    cfg_file = tmp_path / "fake.yaml"
-    cfg_file.write_text("{}")
+def test_double_load_is_idempotent(monkeypatch):
     _install_load_stubs(monkeypatch)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.config",
-        types.SimpleNamespace(
-            Config=lambda **kw: _cfg("secondary"),
-            resolve_config_path=lambda n: cfg_file,
-            load_named_config=lambda n, **kw: _cfg(n),
-        ),
-    )
     a = asyncio.run(rm.load("secondary"))
     b = asyncio.run(rm.load("secondary"))
     assert a is b
     assert len(rm.list_resident()) == 1
 
 
-def test_failed_unload_burns_the_name(monkeypatch, tmp_path):
+def test_failed_unload_burns_the_name(monkeypatch):
     """The reboot-class guard: a teardown that raised may have orphaned wired
     memory, so re-loading must be refused rather than stacking a copy."""
-    cfg_file = tmp_path / "fake.yaml"
-    cfg_file.write_text("{}")
     _install_load_stubs(monkeypatch, fail_shutdown=True)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.config",
-        types.SimpleNamespace(
-            Config=lambda **kw: _cfg("secondary"),
-            resolve_config_path=lambda n: cfg_file,
-            load_named_config=lambda n, **kw: _cfg(n),
-        ),
-    )
     asyncio.run(rm.load("secondary"))
     with pytest.raises(RuntimeError, match="teardown exploded"):
         asyncio.run(rm.unload("secondary"))
@@ -426,43 +355,57 @@ def test_failed_unload_burns_the_name(monkeypatch, tmp_path):
         asyncio.run(rm.load("secondary"))
 
 
+@pytest.mark.parametrize("teardown_fails", [False, True], ids=["torn-down", "burned"])
+def test_a_secondary_whose_init_fails_is_torn_down(monkeypatch, teardown_fails):
+    """A half-built secondary is torn down at once, so a retry does not stack a
+    second copy. If the teardown fails too, its memory may be orphaned and the
+    name is burned for the process (the Mac hard-reboot class)."""
+    made = _install_load_stubs(
+        monkeypatch, fail_init=True, fail_shutdown=teardown_fails
+    )
+    with pytest.raises(RuntimeError, match="init exploded"):
+        asyncio.run(rm.load("secondary"))
+    assert made["secondary"].shutdown_calls == 1
+    assert not rm.is_resident("secondary")
+    # a retry is refused only when the teardown failed; otherwise it loads again
+    retry = "stack a second copy" if teardown_fails else "init exploded"
+    with pytest.raises(RuntimeError, match=retry):
+        asyncio.run(rm.load("secondary"))
+
+
+def test_shutdown_all_frees_the_rest_past_a_failed_unload(monkeypatch):
+    """Called on the server's way down: one teardown that fails must not leave
+    the others resident."""
+    _install_load_stubs(monkeypatch)
+    for name, fails in (("a", True), ("b", False)):
+        rm._registry.entries[name] = rm.ResidentEntry(
+            name=name,
+            backend=FakeBackend(_cfg(name), fail_shutdown=fails),
+            config=_cfg(name),
+            footprint_bytes=1,
+            loaded_at=0.0,
+        )
+    backends = [e.backend for e in rm._registry.entries.values()]
+    asyncio.run(rm.shutdown_all())
+    assert [b.shutdown_calls for b in backends] == [1, 1]
+    assert rm.list_resident() == [] and "a" in rm._registry.burned
+
+
 def test_unload_unknown_raises_keyerror():
     with pytest.raises(KeyError):
         asyncio.run(rm.unload("nope"))
 
 
-def test_get_resident_counts_requests(monkeypatch, tmp_path):
-    cfg_file = tmp_path / "fake.yaml"
-    cfg_file.write_text("{}")
+def test_get_resident_counts_requests(monkeypatch):
     _install_load_stubs(monkeypatch)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.config",
-        types.SimpleNamespace(
-            Config=lambda **kw: _cfg("secondary"),
-            resolve_config_path=lambda n: cfg_file,
-            load_named_config=lambda n, **kw: _cfg(n),
-        ),
-    )
     asyncio.run(rm.load("secondary"))
     rm.get_resident("secondary")
     rm.get_resident("secondary")
     assert rm.list_resident()[0]["requests"] == 2
 
 
-def test_resident_bytes_sums_entries(monkeypatch, tmp_path):
-    cfg_file = tmp_path / "fake.yaml"
-    cfg_file.write_text("{}")
+def test_resident_bytes_sums_entries(monkeypatch):
     _install_load_stubs(monkeypatch)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.config",
-        types.SimpleNamespace(
-            Config=lambda **kw: _cfg("secondary"),
-            resolve_config_path=lambda n: cfg_file,
-            load_named_config=lambda n, **kw: _cfg(n),
-        ),
-    )
     assert rm.resident_bytes() == 0
     asyncio.run(rm.load("secondary"))
     assert rm.resident_bytes() == 1024
@@ -501,11 +444,7 @@ def test_single_device_arithmetic_is_the_old_single_pool_math(monkeypatch):
     hide.
     """
     _one_device(monkeypatch, 20)  # budget = 20 - 8 = 12 GB
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     gb = 1024**3
     monkeypatch.setattr(rm, "footprint_by_device", lambda c: {0: 12 * gb})
     assert rm.admission_check(_cfg("exact"))[0] is True
@@ -523,13 +462,7 @@ def test_a_full_card_does_not_veto_a_load_on_the_other_one(monkeypatch):
     _two_devices(monkeypatch, gb_a=24, gb_b=12)
     gb = 1024**3
     primary = FakeBackend(_cfg("muse"))
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(
-            factory=types.SimpleNamespace(get_backend=lambda: primary)
-        ),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: primary)
 
     def sizer(cfg):
         return {0: 21 * gb} if cfg.model.name == "muse" else {1: 3 * gb}
@@ -544,11 +477,7 @@ def test_a_refusal_names_the_device_that_is_full(monkeypatch):
     """'Unload something' is unactionable when the operator has two cards."""
     _two_devices(monkeypatch, gb_a=24, gb_b=12)
     gb = 1024**3
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     monkeypatch.setattr(rm, "footprint_by_device", lambda c: {1: 20 * gb})
     ok, why, _ = rm.admission_check(_cfg("fat"))
     assert ok is False
@@ -570,11 +499,7 @@ def test_the_projector_is_charged_to_device_zero(monkeypatch):
     cfg.model.vision_encoders = 2
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 10),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 10)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 840)
 
     by_dev = rm.footprint_by_device(cfg)
@@ -597,11 +522,7 @@ def test_a_cpu_projector_is_priced_but_not_charged_to_a_card(monkeypatch):
     cfg.model.vision_pool_size = 1
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 0)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 1),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 1)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 840)
 
     by_dev = rm.footprint_by_device(cfg)
@@ -615,11 +536,7 @@ def test_a_split_model_is_refused_rather_than_mischarged(monkeypatch):
     has no answer. Charging it to main_gpu would under-count every other
     device silently."""
     _two_devices(monkeypatch, gb_a=24, gb_b=12)
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     cfg = _cfg("spread")
     cfg.model.split_mode = "layer"
     ok, why, _ = rm.admission_check(cfg)
@@ -652,11 +569,7 @@ def test_an_unset_split_mode_is_priced_as_what_it_loads_as(monkeypatch):
     assert model_options(cfg.model)["split_mode"] == "layer"
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     assert rm.split_shares(cfg) == {0: 0.5, 1: 0.5}
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     ok, why, _ = rm.admission_check(cfg)
     assert ok is False and "split_mode" in why and "pinned to one device" in why
 
@@ -673,11 +586,7 @@ def test_on_one_gpu_every_split_mode_is_that_gpu(monkeypatch):
 
 def _stub_geometry(monkeypatch, weights: int, per_tok: int, mmproj: int = 0):
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: weights)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: per_tok),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: per_tok)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: mmproj)
 
 
@@ -692,20 +601,23 @@ def _split_primary(split_mode="tensor", tensor_split=(1, 1)):
     return cfg
 
 
-def test_a_split_primary_is_charged_across_its_cards(monkeypatch):
+@pytest.mark.parametrize("split_mode", ["layer", "tensor"])
+def test_a_split_primary_is_charged_across_its_cards(monkeypatch, split_mode):
     """Two 3090s, a model split [1, 1]: weights, text KV and the private
     vision context's KV land half on each card; the projector goes where it
     is named. Charging it all to main_gpu put ~34 GB of muse on CUDA0 and
-    ~1 GB on CUDA1 (2026-09-29)."""
+    ~1 GB on CUDA1 (2026-09-29). Muse runs tensor split; its private vision
+    context is built and priced as a layer split's is (until 2026-12-13 the
+    backend refused it under tensor split, and it was not priced)."""
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     _stub_geometry(monkeypatch, weights=1000, per_tok=10, mmproj=840)
-    layer = _split_primary("layer")
-    by_dev = rm.footprint_by_device(layer)
+    split = _split_primary(split_mode)
+    by_dev = rm.footprint_by_device(split)
     # weights 1000 + text KV 10*100 + vision KV 10*40, halved…
     assert by_dev[0] == 500 + 500 + 200
     # …and the projector on CUDA1 on top of its half.
     assert by_dev[1] == 500 + 500 + 200 + 840
-    assert sum(by_dev.values()) == rm.estimate_footprint_bytes(layer)
+    assert sum(by_dev.values()) == rm.estimate_footprint_bytes(split)
 
 
 def test_an_uneven_split_follows_tensor_split(monkeypatch):
@@ -735,12 +647,10 @@ def test_admission_charges_a_split_primary_to_both_cards(monkeypatch):
     gb = 1024**3
     _two_devices(monkeypatch, gb_a=24, gb_b=24)
     primary = _split_primary()
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(
-            factory=types.SimpleNamespace(get_backend=lambda: FakeBackend(primary))
-        ),
+    monkeypatch.setattr(
+        factory,
+        "get_backend",
+        lambda: FakeBackend(primary),
     )
     real = rm.footprint_by_device
 
@@ -783,11 +693,7 @@ def test_a_named_projector_device_is_charged_where_it_lands(monkeypatch):
     cfg.model.vision_pool_size = 1
 
     monkeypatch.setattr(gguf_sizes, "weights_bytes_total", lambda p: 500)
-    monkeypatch.setitem(
-        sys.modules,
-        "core.context_probe",
-        types.SimpleNamespace(kv_bytes_per_token=lambda p, m: 1),
-    )
+    monkeypatch.setattr(context_probe, "kv_bytes_per_token", lambda p, m: 1)
     monkeypatch.setattr(rm.os.path, "getsize", lambda p: 840)
 
     by_dev = rm.footprint_by_device(cfg)
@@ -809,11 +715,7 @@ def test_an_unknown_projector_device_name_is_refused(monkeypatch):
     ):
         rm.projector_device(cfg)
     _stub_geometry(monkeypatch, weights=500, per_tok=1, mmproj=840)
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(factory=types.SimpleNamespace(get_backend=lambda: None)),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
     ok, why, _ = rm.admission_check(cfg)
     assert ok is False and "'ROCm7' is not a GPU on this host" in why
 
@@ -934,13 +836,7 @@ def _the_box(monkeypatch, cuda0_free_mib: int, *, muse_served: bool):
     )
     primary = FakeBackend(muse)
     primary.vision_served = muse_served
-    monkeypatch.setitem(
-        sys.modules,
-        "inference.backends",
-        types.SimpleNamespace(
-            factory=types.SimpleNamespace(get_backend=lambda: primary)
-        ),
-    )
+    monkeypatch.setattr(factory, "get_backend", lambda: primary)
     return ovis
 
 
@@ -1074,28 +970,27 @@ def test_batched_vision_and_the_private_contexts_share_one_pool(monkeypatch):
     }
 
 
-def test_a_tensor_split_model_without_batched_vision_builds_no_copy(monkeypatch):
-    """qwen3.8-27b-cuda-translate: no private context under tensor split and no
-    batched vision, so no path can use the pool and none is priced."""
-    cfg = _paddle(monkeypatch, pool=1, batched=False, encoders=1, split="tensor")
-    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=0, contexts=0)
-    assert rm.vision_cost(cfg, 10).total == 0
-
-
-def test_a_tensor_split_model_builds_no_private_vision_context(monkeypatch):
-    """muse-glimmer-30b-cuda: llama.cpp aborts on a second context under
-    tensor split and the backend refuses the private one, so only the batched
-    encoder is built (its first request moved CUDA0 by 12 MB)."""
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
-
-    cfg = _paddle(monkeypatch, pool=1, batched=True, encoders=1, split="tensor")
-    assert rm.vision_copies(cfg) == rm.VisionCopies(at_load=0, lazy=1, contexts=0)
-    assert rm.vision_cost(cfg, 10).total == 840
-
-    backend = LlamaCppBackend.__new__(LlamaCppBackend)
-    backend.config = cfg
-    with pytest.raises(RuntimeError, match="one llama context per model"):
-        backend._create_vision_instance(object())
+@pytest.mark.parametrize(
+    "batched",
+    [
+        pytest.param(False, id="qwen3.8-27b-cuda-translate"),
+        pytest.param(True, id="muse-glimmer-30b-cuda"),
+    ],
+)
+def test_every_split_mode_prices_the_same_vision_copies(monkeypatch, batched):
+    """Every split mode builds the private vision contexts, so every split
+    mode prices them, and the projector copies their requests lease. Until
+    2026-12-13 the backend refused a second llama context under tensor split
+    and the governor counted none there: the tensor-split translate config
+    (no batched vision) was priced at no vision memory at all, and muse at
+    its batched encoder alone."""
+    priced = {}
+    for split in ("none", "layer", "tensor"):
+        cfg = _paddle(monkeypatch, pool=1, batched=batched, encoders=1, split=split)
+        priced[split] = (rm.vision_copies(cfg), rm.vision_cost(cfg, 10).total)
+    # one projector copy (840) + one private context of 40 cells at 10 B a cell
+    expected = (rm.VisionCopies(at_load=0, lazy=1, contexts=1), 840 + 400)
+    assert priced == {"none": expected, "layer": expected, "tensor": expected}
 
 
 def test_the_head_image_encoder_is_priced_at_load(monkeypatch):

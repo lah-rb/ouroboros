@@ -20,7 +20,7 @@ from concurrent.futures import Future
 
 import pytest
 
-from core.config import GenerationConfig, ModelConfig
+from core.config import GenerationConfig
 from inference.batched_engine import BatchedEngine, PersonaHead, SeqSlot
 from inference.vision_batched import (
     MediaChunk,
@@ -28,7 +28,11 @@ from inference.vision_batched import (
     VisionInstallError,
     install_multimodal_prefix,
 )
-from tests.test_batched_engine import FakeCtx, _engine_with
+from conftest import (
+    FakeCtx,
+    batched_vision_rig,
+    engine_with as _engine_with,
+)
 
 
 def _mk_engine(decode_script=None):
@@ -224,6 +228,23 @@ def test_atomic_install_muse_shape_is_byte_identical_to_before():
     assert slot.has_media is True
 
 
+def test_an_atomic_install_keeps_the_drafter_covered():
+    """An atomic image decode runs past the drafter's decode hook; without
+    the bridge the seat's rows above the image are uncovered and it decodes
+    plainly (speed only, which nothing else would notice)."""
+    eng = _InlineEngine()
+    bridged = []
+    eng._llama._ctx._dflash = type(
+        "D", (), {"bridge": lambda self, seq, a, b: bridged.append((seq, a, b))}
+    )()
+    slot = _bare_slot(seq=3)
+    split = SplitPrompt(pre=[_chunk(10, atomic=True)], text2=[1])
+    asyncio.run(
+        install_multimodal_prefix(eng, _FakeEncoder(atomic_delta=7), slot, split, 16, 8)
+    )
+    assert bridged == [(3, 0, 7)]
+
+
 def test_atomic_install_still_refuses_impossible_position_advances():
     """delta <= 0 or delta > n_tokens is not a divergence, it is
     corruption — the install must fail (pool fallback), never book it."""
@@ -252,38 +273,57 @@ def test_atomic_install_still_refuses_impossible_position_advances():
 
 @pytest.mark.asyncio
 async def test_flag_off_never_touches_the_batched_path(monkeypatch):
-    """vision_batched=False must leave the pool path as the ONLY path —
-    the cousin of test_vision_path's inertness golden."""
+    """vision_batched=False: a configured projector and an image, and the
+    request is served by the private path alone; the batched helper is never
+    entered."""
     from core import inference as ci
 
-    called = {"batched": 0}
+    called = {"batched": 0, "private": 0}
 
     async def _boom(*a, **k):
         called["batched"] += 1
         raise AssertionError("batched path entered with the flag off")
 
+    async def _private(*a, **k):
+        called["private"] += 1
+        return ci.VisionOutcome(text="private answer")
+
     monkeypatch.setattr(ci, "_run_vision_batched", _boom)
+    monkeypatch.setattr(ci, "_run_vision_private", _private)
 
     class _Cfg:
         vision_batched = False
-        mmproj_path = ""
+        mmproj_path = "/nonexistent/mmproj.gguf"
         family = "muse-glimmer"
         name = "test"
+        vision_image_roots = []
+        vision_max_image_bytes = 1024
 
-    # No mmproj configured -> the pool path's own guard raises RuntimeError
-    # BEFORE any batched consideration; the batched fn must stay uncalled.
+    _gen = GenerationConfig.model_construct(
+        max_tokens_default=32, temperature_default=0.0
+    )
+
     class _Backend:
-        config = type("C", (), {"model": _Cfg()})()
+        config = type("C", (), {"model": _Cfg(), "generation": _gen})()
 
     async def _gb(model=None):
         return _Backend()
 
     monkeypatch.setattr(ci, "_get_backend", _gb)
-    with pytest.raises(RuntimeError, match="vision is not configured"):
-        await ci.run_vision_completion(
-            messages=[{"role": "user", "content": [{"type": "text", "text": "x"}]}]
-        )
-    assert called["batched"] == 0
+    uri = "data:image/png;base64," + base64.b64encode(b"png?").decode()
+    out = await ci.run_vision_completion(
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "x"},
+                    {"type": "image_url", "image_url": {"url": uri}},
+                ],
+            }
+        ]
+    )
+    assert out.text == "private answer"
+    assert called == {"batched": 0, "private": 1}
 
 
 @pytest.mark.asyncio
@@ -449,118 +489,14 @@ async def test_encoder_pool_ensure_is_idempotent(monkeypatch):
     assert calls["n"] == 3, "each member once, second ensure a no-op"
 
 
-def _vision_rig(monkeypatch, generate, pool=None):
-    """_run_vision_batched over fakes: one seat, a no-op install, and
-    ``generate(**kw)`` standing in for the engine's generation. ``pool``: the
-    model's encoder pool the backend hands out (a one-copy double by
-    default)."""
-    import contextlib
-    from types import SimpleNamespace
-
-    from core import inference as ci
-    from inference import vision_batched as vb
-
-    calls = []
-
-    class _Encoder:
-        def split_prompt(self, *a):
-            return SimpleNamespace(text2=[1, 2], free=lambda: None)
-
-    class _Pool:
-        marker = "<__media__>"
-
-        async def ensure(self, model):
-            return None
-
-        @contextlib.asynccontextmanager
-        async def lease(self):
-            yield _Encoder()
-
-    class _Engine:
-        def control(self, fn):
-            import concurrent.futures
-
-            fut = concurrent.futures.Future()
-            fut.set_result(fn())
-            return fut
-
-        def prepare_seat(self, inst, persona):
-            # The head forked onto the seat: before the install (inside the
-            # request's guard) and again as the scrub when the seat goes back.
-            calls.append(("head" if guard["live"] else "scrub", persona))
-
-    seat = SimpleNamespace(n_tokens=0)
-    # The backend's generation guard as a refresh drain reads it: a count.
-    guard = {"live": 0}
-
-    encoders = pool if pool is not None else _Pool()
-
-    class _Backend:
-        _engine = _Engine()
-        _vision_batched_stats = None  # the batched path's counters, as declared
-        _vision_installing: set = set()
-        _primary_instance = SimpleNamespace(
-            _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
-        )
-
-        @contextlib.asynccontextmanager
-        async def generation_guard(self, *, nested: bool = False):
-            guard["live"] += 1
-            try:
-                yield
-            finally:
-                guard["live"] -= 1
-
-        async def generate_async(self, **kw):
-            calls.append(("generate", guard["live"], kw["options"].nested_guard))
-            return await generate(**kw)
-
-        async def vision_encoders(self):
-            await encoders.ensure(None)
-            return encoders
-
-        async def release_instance(self, inst):
-            calls.append(("release", inst is seat))
-
-    async def _seat(backend, mcfg):
-        return seat
-
-    async def _install(*a, **k):
-        calls.append(("install", guard["live"]))
-        return None
-
-    prompts = []
-    real_render = vb.render_vision_prompt
-
-    def _render(*a, **k):
-        prompts.append(real_render(*a, **k))
-        return prompts[-1]
-
-    monkeypatch.setattr(ci, "_acquire_vision_seat", _seat)
-    monkeypatch.setattr(vb, "install_multimodal_prefix", _install)
-    monkeypatch.setattr(vb, "render_vision_prompt", _render)
-    monkeypatch.setattr(
-        "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
-    )
-    mcfg = ModelConfig.model_construct(
-        family="muse-glimmer", name="muse", vision_image_roots=[]
-    )
-    msgs = [{"role": "user", "content": [
-        {"type": "text", "text": "x"},
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},
-    ]}]  # fmt: skip
-    return SimpleNamespace(
-        backend=_Backend(), mcfg=mcfg, msgs=msgs, calls=calls, prompts=prompts
-    )
-
-
 @pytest.mark.asyncio
 async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
     """Live 2026-10-02 (tensor split): a table transcription looped on empty
     cells, the batched helper swallowed the DegenerateGenerationError and
-    returned None, and the pool path -- which tensor split cannot build --
-    answered "cannot build a vision context". The abort is a verdict on the
-    generation: it must surface as itself, and the seat must still be
+    returned None, and the request failed with the private path's error
+    instead (the backend then refused a private context under tensor split).
+    The abort is a verdict on the generation, which the private path would
+    only repeat: it must surface as itself, and the seat must still be
     scrubbed and released."""
     from core import inference as ci
     from inference.repetition import DegenerateGenerationError
@@ -568,7 +504,7 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
     async def _loop(**kw):
         raise DegenerateGenerationError("cycle period 4 x 12", tokens_generated=557)
 
-    rig = _vision_rig(monkeypatch, _loop)
+    rig = batched_vision_rig(monkeypatch, _loop)
     with pytest.raises(DegenerateGenerationError, match="cycle period 4 x 12"):
         await ci._run_vision_batched(
             rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
@@ -597,7 +533,7 @@ async def test_install_and_generation_are_one_guarded_span(monkeypatch):
     async def _answer(**kw):
         return "a figure"
 
-    rig = _vision_rig(monkeypatch, _answer)
+    rig = batched_vision_rig(monkeypatch, _answer)
     out = await ci._run_vision_batched(
         rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
     )
@@ -609,38 +545,6 @@ async def test_install_and_generation_are_one_guarded_span(monkeypatch):
         ("scrub", "vision"),
         ("release", True),
     ]
-
-
-def test_the_vision_prompt_forces_the_answer_channel_only_at_effort_zero():
-    """Effort 0 forces muse's content channel; a thinking effort opens it.
-    The config is pinned: an absent effort is the SERVING config's
-    default_effort since 2026-12-04 (D1), so the active config must not leak
-    in (muse's own rests at 10, which thinks)."""
-    from core.config import ModelConfig
-    from inference.vision_batched import render_vision_prompt
-
-    cfg = ModelConfig.model_construct(
-        thinking="per_request", thinking_available=True, default_effort=None
-    )
-    bare = render_vision_prompt(
-        "muse-glimmer", "", "see <m>", "<m>", 1, effort=0, model_cfg=cfg
-    )
-    assert (
-        bare
-        == "<|start|>user<|message|>see <m><|eot|><|start|>assistant to=user<|message|>"
-    )
-    opened = render_vision_prompt(
-        "muse-glimmer", "", "see <m>", "<m>", 1, effort=50, model_cfg=cfg
-    )
-    assert opened.startswith("<|start|>system<|message|>Reasoning strength: medium")
-    assert '# Valid recipients: "self", "user".' in opened
-    assert opened.endswith("<|start|>assistant"), "the model chooses to=self itself"
-    # a system message renders (it raised TypeError before: keyword-only API)
-    sys_ = render_vision_prompt(
-        "muse-glimmer", "You read tables.", "see <m>", "<m>", 1, effort=0, model_cfg=cfg
-    )
-    assert sys_.startswith("<|start|>system<|message|>You read tables.")
-    assert sys_.endswith("assistant to=user<|message|>")
 
 
 @pytest.mark.asyncio
@@ -660,14 +564,14 @@ async def test_an_explicit_level_returns_the_final_channel_only(monkeypatch):
 
     monkeypatch.setattr(ci, "_get_delimiter", lambda: "x")
     monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
-    rig = _vision_rig(monkeypatch, _gen)
+    rig = batched_vision_rig(monkeypatch, _gen)
     out = await ci._run_vision_batched(
         rig.backend, rig.mcfg, rig.msgs, 50, [], 100, 1.0
     )
     assert out.text == "VERDICT: ok"
     assert rig.prompts[-1].endswith("<|start|>assistant")
     # without a level nothing is stripped beyond vision_clean (forced channel)
-    rig2 = _vision_rig(monkeypatch, _gen)
+    rig2 = batched_vision_rig(monkeypatch, _gen)
     out2 = await ci._run_vision_batched(
         rig2.backend, rig2.mcfg, rig2.msgs, None, [], 100, 1.0
     )
@@ -692,7 +596,7 @@ async def test_effort_zero_forces_the_channel_and_the_reply_is_not_fsm_split(
 
     monkeypatch.setattr(ci, "_get_delimiter", lambda: "x")
     monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
-    rig = _vision_rig(monkeypatch, _gen)
+    rig = batched_vision_rig(monkeypatch, _gen)
     rig.mcfg.default_effort = 75  # a thinking default does not leak into 0
     out = await ci._run_vision_batched(rig.backend, rig.mcfg, rig.msgs, 0, [], 100, 1.0)
     assert rig.prompts[-1].endswith("assistant to=user<|message|>")
@@ -716,7 +620,7 @@ async def test_an_absent_effort_serves_default_effort_and_is_fsm_split(monkeypat
 
     monkeypatch.setattr(ci, "_get_delimiter", lambda: "x")
     monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
-    rig = _vision_rig(monkeypatch, _gen)
+    rig = batched_vision_rig(monkeypatch, _gen)
     rig.mcfg.default_effort = 10
     out = await ci._run_vision_batched(
         rig.backend, rig.mcfg, rig.msgs, None, [], 100, 1.0
@@ -771,3 +675,149 @@ def test_preflight_refuses_a_seat_with_a_live_occupant_instead_of_scrubbing():
     asyncio.run(install_multimodal_prefix(eng, _FakeEncoder(), slot, split, 16, 8))
     assert eng._llama._ctx.removed == [(6, 0, -1)]
     assert slot.input_ids[:3] == [5, 6, 7]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [VisionInstallError("embd decode failed"), RuntimeError("unexpected")],
+    ids=["install-error", "any-other-error"],
+)
+async def test_a_failed_install_falls_back_with_the_seat_scrubbed(monkeypatch, error):
+    """THE CONTRACT: a batched install that fails costs latency, never a new
+    error shape. The request falls back (None: the private path serves it),
+    the fallback is counted, and the seat goes back scrubbed and released."""
+    from core import inference as ci
+    from inference import vision_batched as vb
+
+    async def _generate(**kw):  # pragma: no cover — must not be reached
+        raise AssertionError("generation after a failed install")
+
+    r = batched_vision_rig(monkeypatch, _generate)
+
+    async def _install(*a, **k):
+        raise error
+
+    monkeypatch.setattr(vb, "install_multimodal_prefix", _install)
+    out = await ci._run_vision_batched(r.backend, r.mcfg, r.msgs, None, [], 100, 0.0)
+    assert out is None
+    assert r.backend._vision_batched_stats["fallbacks"] == 1
+    assert r.calls[-2:] == [("scrub", "vision"), ("release", True)]
+
+
+# ── the three-way split and mtmd's tokenize step ─────────────────────
+# What is installed (everything through the last image) and what the stream
+# prefills (the text after it). An off-by-one installs a prefix missing an
+# image; a leak on any path is C memory.
+
+
+class _Freed:
+    def __init__(self, log, name):
+        self.log, self.name = log, name
+
+    def free(self):
+        self.log.append(self.name)
+
+
+def _media(log, name):
+    return MediaChunk(ptr=_Freed(log, name), n_tokens=4, needs_atomic=False)
+
+
+def test_the_split_installs_through_the_last_image_and_streams_the_rest():
+    from inference.vision_batched import MtmdEncoder
+
+    a, b = _media([], "a"), _media([], "b")
+    split = MtmdEncoder._three_way([[1, 2], a, [3], b, [4, 5]])
+    assert split.pre == [[1, 2], a, [3], b] and split.text2 == [4, 5]
+
+
+def test_an_image_with_no_text_after_it_is_refused_and_freed():
+    from inference.vision_batched import MtmdEncoder
+
+    freed: list = []
+    with pytest.raises(VisionInstallError, match="no text after the final image"):
+        MtmdEncoder._three_way([[1], _media(freed, "a"), [2], _media(freed, "b")])
+    assert freed == ["a", "b"]
+
+
+def test_a_prompt_with_no_image_is_refused():
+    from inference.vision_batched import MtmdEncoder
+
+    with pytest.raises(VisionInstallError, match="no media chunk"):
+        MtmdEncoder._three_way([[1, 2]])
+
+
+class _MtmdCtx:
+    """ouro_llama's Mtmd as tokenize_chunks reads it, recording frees."""
+
+    def __init__(self, chunk_types, *, fail_tokenize=False, mrope=True):
+        self.freed: list = []
+        self.chunk_types = chunk_types
+        self.fail_tokenize = fail_tokenize
+        self.mrope = mrope
+
+    def bitmap(self, data):
+        return _Freed(self.freed, f"bitmap {data.decode()}")
+
+    def tokenize(self, text, bitmaps, add_special, parse_special):
+        from types import SimpleNamespace
+
+        if self.fail_tokenize:
+            raise RuntimeError("bad marker count")
+        chunks = [
+            SimpleNamespace(
+                type=t,
+                n_tokens=3,
+                text_tokens=lambda i=i: [10 + i],
+                copy=lambda i=i: _Freed(self.freed, f"copy {i}"),
+            )
+            for i, t in enumerate(self.chunk_types)
+        ]
+        container = _Chunks(chunks)
+        container.freed = self.freed
+        return container
+
+    def use_non_causal(self, chunk):
+        return False
+
+    def use_mrope(self):
+        return self.mrope
+
+
+class _Chunks(list):
+    def free(self):
+        self.freed.append("chunks")
+
+
+def _encoder(ctx):
+    from inference.vision_batched import MtmdEncoder
+
+    enc = MtmdEncoder("/proj.gguf")
+    enc._ctx = ctx
+    return enc
+
+
+def test_tokenize_frees_every_bitmap_and_the_container():
+    from ouro_llama.mtmd import CHUNK_IMAGE, CHUNK_TEXT
+
+    ctx = _MtmdCtx([CHUNK_TEXT, CHUNK_IMAGE, CHUNK_TEXT])
+    segs = _encoder(ctx).tokenize_chunks("see <m> now", [b"x"], add_special=True)
+    assert segs[0] == [10] and segs[2] == [12]
+    assert isinstance(segs[1], MediaChunk) and segs[1].needs_atomic  # M-RoPE
+    assert ctx.freed == ["chunks", "bitmap x"]
+    segs[1].free()
+    assert ctx.freed[-1] == "copy 1"
+
+
+@pytest.mark.parametrize(
+    "ctx, refusal",
+    [
+        (_MtmdCtx([], fail_tokenize=True), "mtmd_tokenize failed"),
+        (_MtmdCtx([0, 2]), "unsupported chunk type 2"),  # an audio chunk
+    ],
+    ids=["tokenize-fails", "unsupported-chunk"],
+)
+def test_a_failed_tokenize_still_frees_what_it_made(ctx, refusal):
+    with pytest.raises(VisionInstallError, match=refusal):
+        _encoder(ctx).tokenize_chunks("see <m>", [b"x", b"y"], add_special=True)
+    assert {"bitmap x", "bitmap y"} <= set(ctx.freed)

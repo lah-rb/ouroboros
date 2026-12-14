@@ -12,42 +12,14 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_batched_engine import (
+from conftest import (
     EOG,
     FakeCtx,
     FakeSampler,
-    _engine_with,
-    _req,
+    FakeSpec,
+    engine_with as _engine_with,
+    make_request as _req,
 )
-
-
-class FakeSpec:
-    enabled = True
-    n_max = 3
-
-    def __init__(self, drafts=(), covered=True, raise_on_draft=False):
-        self.drafts = [list(d) for d in drafts]
-        self.cov = covered
-        self.raise_on_draft = raise_on_draft
-        self.items = []
-        self.records = []
-        self.kinds = []
-
-    def covered(self, seq, n_past):
-        return self.cov
-
-    def draft(self, items):
-        if self.raise_on_draft:
-            raise RuntimeError("drafter blew up")
-        self.items.append(list(items))
-        out = {}
-        for seq, n_past, last, k in items:
-            out[seq] = self.drafts.pop(0)[:k] if self.drafts else []
-        return out
-
-    def record(self, drafted, accepted, kind="default"):
-        self.records.append((drafted, accepted))
-        self.kinds.append(kind)
 
 
 def _running(spec, script, *, max_tokens=16, decode_script=None):
@@ -244,6 +216,45 @@ def test_a_process_fault_never_reaches_the_target_and_eventually_disables():
     assert not d.enabled and "inject failed" in d.disabled_reason
 
 
+@pytest.mark.parametrize("create_fails", [False, True], ids=["moved", "create-fails"])
+def test_a_context_rebuild_moves_the_drafter_to_the_new_context(create_fails):
+    """The drafter's context points into the target's: it is released BEFORE
+    the target's context is dropped and built again against the new one
+    after. A drafter that cannot follow is switched off; the rebuild itself
+    never fails for it."""
+    from types import SimpleNamespace
+
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+    from conftest import make_config
+
+    order = []
+    b = LlamaCppBackend(make_config())
+    new_ctx = object()
+
+    def rebuild():
+        order.append("rebuild")
+        b._primary_instance._ctx = new_ctx
+
+    def create(ctx):
+        order.append(("create", ctx))
+        if create_fails:
+            raise RuntimeError("no room")
+
+    b._primary_instance = SimpleNamespace(_ctx=object(), rebuild_context=rebuild)
+    b._spec = SimpleNamespace(
+        release_ctx=lambda: order.append("release"),
+        create_ctx=create,
+        disable=lambda why: order.append(("disable", why)),
+    )
+    b._pin_batched_heads = lambda: ({}, {})
+    b._rebuild_batched_context()
+    assert order[:3] == ["release", "rebuild", ("create", new_ctx)]
+    assert order[3:] == (
+        [("disable", "rebuild failed: no room")] if create_fails else []
+    )
+    assert b._h_context_refreshes == 1
+
+
 def test_covered_rows_skips_a_seq_the_drafter_lost():
     from inference.speculative_dflash import covered_rows
 
@@ -257,7 +268,10 @@ def test_covered_rows_skips_a_seq_the_drafter_lost():
 
 def test_dflash_config_rules():
     from core.config import Config
-    from tests.test_batched_engine import _BATCHED_MODEL, _cfg
+    from conftest import (
+        BATCHED_MODEL as _BATCHED_MODEL,
+        raw_config as _cfg,
+    )
 
     ok = Config.model_validate(
         _cfg(
@@ -270,14 +284,6 @@ def test_dflash_config_rules():
     )
     assert ok.model.speculative_n_max == 3
     assert ok.model.speculative_draft_cache_type == "q8_0"
-    with pytest.raises(ValueError, match="batched"):
-        Config.model_validate(
-            _cfg(
-                {"speculative_type": "dflash", "speculative_draft_model": "/m/d.gguf"},
-                {"decode_mode": "pool"},
-                stack=False,
-            )
-        )
     with pytest.raises(ValueError, match="speculative_draft_model"):
         Config.model_validate(_cfg({**_BATCHED_MODEL, "speculative_type": "dflash"}))
     with pytest.raises(ValueError, match="only 'dflash'"):
@@ -290,7 +296,7 @@ def test_dflash_config_rules():
 
 
 class _OuroBatch:
-    """ouro_llama.compat.CompatBatch as draft() uses it: n_tokens() and pos(i)
+    """ouro_llama's Batch as draft() uses it: n_tokens() and pos(i)
     are calls (2026-12-11: the drafter's tests ran on the fork's batch shape
     until the fork left)."""
 
@@ -333,6 +339,36 @@ def test_every_draft_row_is_an_output_the_anchor_included():
     ]
 
 
+def test_a_plain_drafter_reads_each_mask_rows_own_logits():
+    """Every drafter without a selector (Muse's among them) drafts the argmax
+    of each mask row, read at that row's own output index. One row behind is
+    the 2026-10-02 symptom reached by another route (drafts [t1, t1, t2],
+    acceptance 54 % -> 20 %); speed only, so nothing else would notice."""
+    import ctypes
+    from types import SimpleNamespace
+
+    d = _bare_drafter()
+    d._b_draft = _OuroBatch([])
+    d.n_batch, d.mask, d.n_vocab = 64, 999, 200
+    held = []  # the rows' buffers, alive until the draft has read them
+
+    def logits_of_row(i):  # row i's best token is 100 + i
+        buf = (ctypes.c_float * 200)()
+        buf[100 + i] = 1.0
+        held.append(buf)
+        return ctypes.cast(buf, ctypes.POINTER(ctypes.c_float))
+
+    cut = []
+    d.ctx = SimpleNamespace(
+        decode=lambda batch: 0,
+        get_logits_ith=logits_of_row,
+        memory_seq_rm=lambda *a: cut.append(a),
+    )
+    # rows: seq 4's anchor 0 and masks 1-3, seq 5's anchor 4 and mask 5
+    assert d.draft([(4, 50, 7, 3), (5, 20, 8, 1)]) == {4: [101, 102, 103], 5: [105]}
+    assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
+
+
 # ── drafting by load (model.speculative_max_streams, 2026-11-29) ──────
 # On Qwen3.8-27B on Metal the drafter gave 1.2-1.9x at 1 to 4 streams and
 # took 6 to 17% away at 8 and 16: a verify step is n_max + 1 rows a stream.
@@ -341,7 +377,7 @@ def test_every_draft_row_is_an_output_the_anchor_included():
 
 
 def test_drafting_stands_down_past_the_stream_limit_and_takes_up_again():
-    from tests.test_batched_engine import _slot
+    from conftest import make_slot as _slot
 
     ctx = FakeCtx()
     a, b = FakeSampler([10, 11, 12, 13, 14, 15]), FakeSampler([20, EOG])
@@ -370,7 +406,10 @@ def test_drafting_stands_down_past_the_stream_limit_and_takes_up_again():
 
 def test_no_limit_drafts_at_any_load_and_a_limit_below_one_is_refused():
     from core.config import Config
-    from tests.test_batched_engine import _BATCHED_MODEL, _cfg
+    from conftest import (
+        BATCHED_MODEL as _BATCHED_MODEL,
+        raw_config as _cfg,
+    )
 
     drafter = {**_BATCHED_MODEL, "speculative_type": "dflash",
                "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
@@ -390,7 +429,7 @@ def test_no_limit_drafts_at_any_load_and_a_limit_below_one_is_refused():
 
 
 def _two_writing(spec, a_tokens, b_tokens):
-    from tests.test_batched_engine import _slot
+    from conftest import make_slot as _slot
 
     ctx = FakeCtx()
     a, b = FakeSampler(a_tokens), FakeSampler(b_tokens)
@@ -476,7 +515,10 @@ def test_the_step_profile_starts_again_on_reset_and_leaves_out_prefill():
 
 def test_a_scheme_in_the_config_is_checked_against_n_max_and_the_stream_limit():
     from core.config import Config
-    from tests.test_batched_engine import _BATCHED_MODEL, _cfg
+    from conftest import (
+        BATCHED_MODEL as _BATCHED_MODEL,
+        raw_config as _cfg,
+    )
 
     drafter = {**_BATCHED_MODEL, "speculative_type": "dflash",
                "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
@@ -677,7 +719,7 @@ def _process_drafter(layers=(2, 14), n_tgt=4, n_dec=3):
         )
     )
 
-    class _Inject:  # ouro_llama.compat.CompatBatch, as _inject uses it
+    class _Inject:  # ouro_llama's Batch, as _inject uses it
         def reset(self):
             self.rows = []
 
@@ -841,7 +883,7 @@ def test_bridge_injects_through_ouro_llamas_batch_and_trims():
     kv_end = {3: 99}
     decoded = []
 
-    class _Inject:  # ouro_llama.compat.CompatBatch: reset + add_embeddings
+    class _Inject:  # ouro_llama's Batch: reset + add_embeddings
         def reset(self):
             self.rows = []
 

@@ -102,3 +102,50 @@ async def test_the_tool_loops_refuse_a_grammar(backend):
     with pytest.raises(ValueError, match="grammar is not supported"):
         await _drain(inference.stream_tool_completion("q", grammar=GRAMMAR))
     assert backend.calls == []
+
+
+# ── the main schema's streaming resolver ──────────────────────────────
+
+
+@pytest.mark.parametrize("use_tools", [False, True], ids=["plain", "tools"])
+def test_the_stream_completion_resolver_forwards_grammar_and_effort(
+    monkeypatch, use_tools
+):
+    """The subscription in front of the streaming paths hands the request's
+    grammar to either path, and its effort to the plain path only (the tool
+    path takes none, as on the non-streaming query); a dropped argument is
+    silent, the "accepted and ignored" shape."""
+    import asyncio
+
+    import api.graphql_api as gql
+
+    seen: dict = {}
+
+    def _recording(path):
+        async def stream(**kwargs):
+            seen[path] = kwargs
+            yield "y", False
+            yield "", True
+
+        return stream
+
+    monkeypatch.setattr(gql, "stream_completion", _recording("plain"))
+    monkeypatch.setattr(gql, "stream_tool_completion", _recording("tools"))
+    request = gql.CompletionRequest(prompt="q", grammar=GRAMMAR, effort=30)
+
+    async def drain():
+        return [
+            (c.text, c.is_complete)
+            async for c in gql.Subscription().stream_completion(
+                request=request, use_tools=use_tools
+            )
+        ]
+
+    assert asyncio.run(drain()) == [("y", False), ("", True)]
+    ((path, kwargs),) = seen.items()
+    assert path == ("tools" if use_tools else "plain")
+    assert kwargs["grammar"] == GRAMMAR
+    if use_tools:
+        assert "effort" not in kwargs
+    else:
+        assert kwargs["effort"] == 30

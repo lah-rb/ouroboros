@@ -15,8 +15,8 @@ backstop:
      sweeps, skips pinned/streaming seats, and swallows the late duplicate
      release.
 
-Style follows test_pool_scaling.py / test_refresh_drain.py: the REAL
-backend with fake engine/seats, no model, sync tests driving asyncio.run.
+As in test_refresh_drain.py: the REAL backend with fake engine/seats, no
+model, sync tests driving asyncio.run.
 """
 
 import asyncio
@@ -25,101 +25,22 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from inference.backends.llama_cpp_backend import LlamaCppBackend  # noqa: E402
-from inference.batched_engine import SeqSlot, StreamPhase  # noqa: E402
-from conftest import schema_config  # noqa: E402
-
-
-def _backend() -> LlamaCppBackend:
-    config = SimpleNamespace(
-        cache_strategy="batched",
-        resources=SimpleNamespace(
-            cpu_threads=1,
-            max_concurrent_requests=2,
-        ),
-        app=SimpleNamespace(backend_timeout=0.2),
-        model=SimpleNamespace(
-            family="harmony",
-            n_ctx=4096,
-            context_refresh_interval=75,
-            context_refresh_seconds=1800,
-            context_refresh_drain_s=0.0,
-        ),
-        generation=SimpleNamespace(),  # the schema's defaults
-    )
-    be = LlamaCppBackend(schema_config(config))
-    be._ready_event.set()
-    return be
-
-
-class FakeEngine:
-    """Just enough engine surface for acquire/release/_batched_stream:
-    synchronous control ops, recorded seat/cancel calls, a stream registry
-    the reaper snapshots."""
-
-    def __init__(self):
-        head = SimpleNamespace(seq=1, n_tokens=0, tokens=[])
-        self._persona_heads = {"default": head}
-        self._streams = {}
-        self._waiting = []  # queued admissions — their seats are LEASED
-        self.prepared = []
-        self.cleared = []
-        self.cancelled = []
-        self.submitted = []
-        # the counters health reads
-        self._flow_pins = {}
-        self.h_flow_builds = self.h_flow_hits = self.h_flow_evicts = 0
-        self.h_decode_failures = self.h_unhealed_decode_failures = 0
-        self.h_latch_heals = 0
-
-    def control(self, fn):
-        fut = concurrent.futures.Future()
-        try:
-            fut.set_result(fn())
-        except BaseException as exc:  # noqa: BLE001 — surfaced via the Future
-            fut.set_exception(exc)
-        return fut
-
-    def prepare_seat(self, seat, persona):
-        self.prepared.append(seat.seq)
-        seat.persona = persona
-        seat.static_len = 0
-        seat.n_tokens = 0
-        seat.input_ids = []
-
-    def clear_seat(self, seat):
-        self.cleared.append(seat.seq)
-        seat.pinned = False
-
-    def submit(self, req):
-        self.submitted.append(req)
-        return "stream-1"
-
-    def cancel(self, stream_id):
-        self.cancelled.append(stream_id)
-
-
-def _wire(be, engine, n_seats=1):
-    seats = [SeqSlot(seq=i + 2) for i in range(n_seats)]
-    be._engine = engine
-    be._engine_seats = seats
-    be._pool_queue = asyncio.Queue(maxsize=max(n_seats, 2))
-    for seat in seats:
-        be._pool_queue.put_nowait(seat)
-    return seats
-
+from conftest import SeatEngine, seat_backend, wire_seats  # noqa: E402
+from inference.batched_engine import StreamPhase  # noqa: E402
 
 # ── 1. cancelled generate_async drains deterministically ──────────────
 
 
 def test_cancelled_generate_async_frees_seat_and_counters():
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        _wire(be, engine)
+        wire_seats(be, engine)
         seat = await be.acquire_instance()
         assert be._checked_out == 1 and seat._leased_at is not None
 
@@ -158,9 +79,9 @@ def test_cancelled_generate_async_frees_seat_and_counters():
 
 
 def test_release_instance_requeues_under_pending_cancel():
-    be = _backend()
+    be = seat_backend()
 
-    class SlowClearEngine(FakeEngine):
+    class SlowClearEngine(SeatEngine):
         """clear_seat's control future resolves later — the release is
         suspended mid-await when the cancel lands."""
 
@@ -176,7 +97,7 @@ def test_release_instance_requeues_under_pending_cancel():
     engine = SlowClearEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         be._pool_queue.get_nowait()  # seat is "checked out"
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -203,16 +124,16 @@ def test_release_instance_requeues_under_pending_cancel():
 
 
 def test_acquire_cancel_rolls_back_checkout():
-    be = _backend()
+    be = seat_backend()
 
-    class StuckPrepareEngine(FakeEngine):
+    class StuckPrepareEngine(SeatEngine):
         def control(self, fn):
             return concurrent.futures.Future()  # never resolves
 
     engine = StuckPrepareEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         task = asyncio.create_task(be.acquire_instance())
         await asyncio.sleep(0.01)  # suspended on the prepare_seat await
         task.cancel()
@@ -229,15 +150,62 @@ def test_acquire_cancel_rolls_back_checkout():
     asyncio.run(scenario())
 
 
+# ── checkout: the wait is bounded, a release hands the seat over ───────
+
+
+def test_a_busy_pool_answers_seat_busy_after_the_timeout():
+    """Without the bound a busy server would hold every caller forever."""
+    from core.errors import SeatBusy
+
+    be = seat_backend()  # backend_timeout 0.2 s
+
+    async def scenario():
+        wire_seats(be, SeatEngine())
+        await be.acquire_instance()  # the only seat
+        with pytest.raises(SeatBusy):
+            await asyncio.wait_for(be.acquire_instance(), 2)
+
+    asyncio.run(scenario())
+    assert be._checked_out == 1
+
+
+def test_a_release_during_the_wait_hands_the_seat_over():
+    be = seat_backend()
+
+    async def scenario():
+        (seat,) = wire_seats(be, SeatEngine())
+        held = await be.acquire_instance()
+        waiter = asyncio.create_task(be.acquire_instance())
+        await asyncio.sleep(0.01)
+        assert not waiter.done()
+        await be.release_instance(held)
+        assert await asyncio.wait_for(waiter, 1) is seat
+
+    asyncio.run(scenario())
+    assert be._checked_out == 1
+
+
+def test_an_unknown_persona_is_refused_naming_the_warmed_ones():
+    be = seat_backend()
+
+    async def scenario():
+        wire_seats(be, SeatEngine())
+        with pytest.raises(RuntimeError, match=r"unknown persona 'nobody'.*default"):
+            await be.acquire_instance(persona="nobody")
+
+    asyncio.run(scenario())
+    assert be._checked_out == 0 and be._pool_queue.qsize() == 1
+
+
 # ── 4. reaper reclaims orphans, spares pinned/streaming, dedups ───────
 
 
 def test_seat_reaper_reclaims_orphaned_seats():
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        streaming, orphan, session = _wire(be, engine, n_seats=3)
+        streaming, orphan, session = wire_seats(be, engine, n_seats=3)
         for seat in (streaming, orphan, session):
             be._pool_queue.get_nowait()
         be._checked_out = 3
@@ -281,11 +249,11 @@ def test_seat_reaper_reclaims_orphaned_seats():
 
 
 def test_seat_reaper_strike_resets_when_stream_appears():
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -311,10 +279,10 @@ def test_seat_reaper_strike_resets_when_stream_appears():
 def test_health_reports_kv_pool_tokens_and_seat_accounting():
     """kv_pool_tokens is the engine's own pool, not the configured n_ctx: the
     two differ when a seq's window is not the whole cache."""
-    be = _backend()
+    be = seat_backend()
     be.config.model.n_ctx = 131072
 
-    class HealthyEngine(FakeEngine):
+    class HealthyEngine(SeatEngine):
         def health(self):
             return {
                 "active_streams": 3,
@@ -322,7 +290,7 @@ def test_health_reports_kv_pool_tokens_and_seat_accounting():
             }
 
     async def scenario():
-        _wire(be, HealthyEngine())
+        wire_seats(be, HealthyEngine())
         be._checked_out = 2
         info = be.get_health_status()
         assert info["kv_pool_tokens"] == 65536
@@ -344,11 +312,11 @@ def test_reaper_spares_a_queued_admissions_seat():
     strikes, the reaper cleared the seat, and the clear landed between the
     admitted stream's prefill chunks — KV lost 7,830 positions mid-flight
     and the shared context wedged. Queued seats are live seats."""
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (queued,) = _wire(be, engine)
+        (queued,) = wire_seats(be, engine)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         queued._leased_at = 1.0  # ancient — stale by wall clock
@@ -429,11 +397,11 @@ def test_reaper_spares_a_vision_install_window():
     """2026-08-27: 19 seats were reclaimed MID-INSTALL — a batched-vision
     seat between acquire and stream submit has no StreamState and no
     _waiting entry, the third live state the sweep must union."""
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (installing,) = _wire(be, engine, n_seats=1)
+        (installing,) = wire_seats(be, engine, n_seats=1)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         installing._leased_at = 1.0
@@ -459,11 +427,11 @@ def test_reaper_spares_a_vision_install_window():
 def test_reaper_strikes_reset_on_a_fresh_lease():
     """Tonight's 'leased 2s — reclaiming' captures: a NEW lease inherited
     the previous lease's strike. Strikes key to the lease timestamp."""
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine, n_seats=1)
+        (seat,) = wire_seats(be, engine, n_seats=1)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -485,7 +453,7 @@ def test_reaper_strikes_reset_on_a_fresh_lease():
 # ── 2026-10-10: the seq-6 incident (a seat issued twice) ──────────────
 
 
-class RefusingEngine(FakeEngine):
+class RefusingEngine(SeatEngine):
     """clear_seat with the real engine's contract: refuse (False) while a
     live stream or a queued admission holds the seat."""
 
@@ -504,11 +472,11 @@ def test_reaper_never_reclaims_while_an_admission_gate_is_closed():
     """A lease blocked at the refresh gate has no stream, no _waiting entry
     and no install: the 01:39:04 reaper read it as leaked 107 s into a
     refresh and requeued a seat its holder was about to decode on."""
-    be = _backend()
+    be = seat_backend()
     engine = RefusingEngine()
 
     async def scenario():
-        (blocked,) = _wire(be, engine, n_seats=1)
+        (blocked,) = wire_seats(be, engine, n_seats=1)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         blocked._leased_at = 1.0
@@ -535,11 +503,11 @@ def test_a_refused_release_is_not_requeued_and_a_double_issue_heals():
     the other still decodes -> refused, dropped, counted; the second release
     returns the ONE copy. Before the fix every release requeued, so two
     copies circulated for 5.5 h."""
-    be = _backend()
+    be = seat_backend()
     engine = RefusingEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine, n_seats=1)
+        (seat,) = wire_seats(be, engine, n_seats=1)
         be._pool_queue.get_nowait()
         be._checked_out = 2  # the seat went out twice
         seat._leased_at = 1.0
@@ -562,11 +530,11 @@ def test_a_refused_reaper_reclaim_keeps_the_holders_release():
     """If the reaper's clear is refused the lease is live after all; its
     holder's own release must requeue the seat, not be swallowed as the
     leaked consumer's duplicate (that would lose the seat)."""
-    be = _backend()
+    be = seat_backend()
     engine = RefusingEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine, n_seats=1)
+        (seat,) = wire_seats(be, engine, n_seats=1)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -583,9 +551,9 @@ def test_a_refused_reaper_reclaim_keeps_the_holders_release():
 
 
 def test_health_reports_seat_integrity_counters():
-    be = _backend()
+    be = seat_backend()
 
-    class CountingEngine(FakeEngine):
+    class CountingEngine(SeatEngine):
         def health(self):
             return {
                 "active_streams": 1,
@@ -593,7 +561,7 @@ def test_health_reports_seat_integrity_counters():
             }
 
     async def scenario():
-        _wire(be, CountingEngine())
+        wire_seats(be, CountingEngine())
         be._h_stale_seat_releases = 3
         info = be.get_health_status()
         assert info["seat_clear_refusals"] == 645
@@ -605,14 +573,14 @@ def test_health_reports_seat_integrity_counters():
 def test_health_reports_a_parked_engine_as_an_error():
     """A fatal latch on the engine flips the overall status whether or not a
     batched vision request has run in this process."""
-    be = _backend()
+    be = seat_backend()
 
-    class ParkedEngine(FakeEngine):
+    class ParkedEngine(SeatEngine):
         def health(self):
             return {"engine_fatal": "rebuild failed"}
 
     async def scenario():
-        _wire(be, ParkedEngine())
+        wire_seats(be, ParkedEngine())
         be._ready_event.set()
         assert getattr(be, "_vision_batched_stats", None) is None
         assert be.get_health_status()["status"] == "error"
@@ -622,7 +590,7 @@ def test_health_reports_a_parked_engine_as_an_error():
 
 def test_health_with_vision_stats_and_no_engine_does_not_raise():
     """After shutdown the engine is gone while the vision stats stay."""
-    be = _backend()
+    be = seat_backend()
     be._ready_event.set()
     be._engine = None
     be._vision_batched_stats = {"requests": 2}
@@ -634,7 +602,7 @@ def test_health_with_vision_stats_and_no_engine_does_not_raise():
 # ── 2026-12-04: the reaper's strike two during a release in flight ────
 
 
-class HoldingEngine(FakeEngine):
+class HoldingEngine(SeatEngine):
     """Control ops wait until the test runs them, so a test can lay out the
     order in which a release's clear and a reaper sweep reach the engine."""
 
@@ -667,11 +635,11 @@ def test_a_sweep_while_a_release_is_in_flight_never_issues_the_seat_twice():
     no live stream, reclaimed it and requeued it, and then the consumer's
     clear came back and requeued it as well. The seat was in the pool twice,
     and 34 streams on it failed before the run ended."""
-    be = _backend()
+    be = seat_backend()
     engine = HoldingEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -703,11 +671,11 @@ def test_a_stream_between_two_strikes_keeps_the_lease():
     acquire->submit gap and strike two after its stream retired, so neither
     sweep saw the stream. A stream admitted onto the seat or retired from it
     between two sweeps means the seat was working: the count starts again."""
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -723,11 +691,11 @@ def test_a_stream_between_two_strikes_keeps_the_lease():
 
 
 def test_a_seat_already_waiting_in_the_pool_is_never_requeued():
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)  # waiting in the pool
+        (seat,) = wire_seats(be, engine)  # waiting in the pool
         be._checked_out = 0
         assert await be._release_seat(seat) is True
         assert be._pool_queue.qsize() == 1 and be._checked_out == 0
@@ -743,11 +711,11 @@ def test_chaos_race_reap_finds_the_release_in_flight_and_leaves_the_seat(
     from inference import chaos
 
     monkeypatch.setitem(chaos.left, "race_reap", 1)
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         be._pool_queue.get_nowait()
         be._checked_out = 1
         seat._leased_at = 1.0
@@ -765,11 +733,11 @@ def test_chaos_leak_seat_is_reaped_and_the_seat_serves_again(monkeypatch):
     from inference import chaos
 
     monkeypatch.setitem(chaos.left, "leak_seat", 1)
-    be = _backend()
-    engine = FakeEngine()
+    be = seat_backend()
+    engine = SeatEngine()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         assert await be.acquire_instance() is seat
         await be.release_instance(seat)  # skipped: the lease is leaked
         assert be._pool_queue.qsize() == 0 and be._checked_out == 1

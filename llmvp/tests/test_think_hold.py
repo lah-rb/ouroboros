@@ -160,17 +160,21 @@ def test_resolve_payload_refuses_multitoken_close():
         p.stop()
 
 
-def test_batched_params_builder_arms_custom_sampler():
+def test_the_built_params_ban_the_close_tag_for_the_window():
+    """The armed sampler bans the payload's token for its window, at the
+    CUSTOM slot ahead of the truncators (test_think_shut pins the untouched
+    chain without a payload)."""
     from inference.batched_engine import build_sampling_params
+    from ouro_llama.sampling import CommonSamplerType as T
 
     params = build_sampling_params(
-        {"think_hold": {"token_id": 19, "n": 10}}, seed=1, fallback_seed=1
+        {"think_hold": {"token_id": 19, "n": 2}}, seed=1, fallback_seed=1
     )
-    from ouro_llama.sampling import CommonSamplerType
-
-    assert len(params.custom_samplers) == 1
-    assert CommonSamplerType.CUSTOM in params.samplers
-    # without the kwarg: untouched chain
-    params2 = build_sampling_params({}, seed=1, fallback_seed=1)
-    assert params2.custom_samplers == []
-    assert CommonSamplerType.CUSTOM not in params2.samplers
+    (custom,) = params.custom_samplers
+    for step in range(3):
+        arr = _Array([_Cand(19, 10.0), _Cand(7, 1.0)])
+        custom.apply_func(arr)
+        assert (arr.data[0].logit <= -1e29) is (step < 2), step
+        assert arr.data[1].logit == 1.0
+        custom.accept_func(7)
+    assert params.samplers[:4] == [T.PENALTIES, T.DRY, T.TOP_N_SIGMA, T.CUSTOM]

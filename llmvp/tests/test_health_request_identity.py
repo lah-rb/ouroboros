@@ -21,8 +21,11 @@ looking at 46k tokens of chain-of-thought or 46k tokens of answer.
 
 from __future__ import annotations
 
-import inspect
+from types import SimpleNamespace
 
+import pytest
+
+from conftest import schema_config
 from core.generation_tracker import GenerationTracker
 
 
@@ -63,54 +66,132 @@ class TestTheTrackerReportsIdentity:
         assert t.get_status()["request_id"] == "second"
 
 
-class TestTheApiSurfaceCarriesItThrough:
-    """The fields existed in ``get_status()`` for a long time and never reached
-    a client. These guard the boundary that dropped them."""
+# ── the API surface carries it through ──────────────────────────────────
+#
+# The fields existed in ``get_status()`` for a long time and never reached a
+# client. These guard the boundary that dropped them, by running it. (A
+# session turn is labelled with its session id:
+# test_text_effort_binding.py::test_a_session_turn_submits_itself_as_one.)
 
-    def test_health_status_declares_both_fields(self):
-        from api.graphql_api import HealthStatus
+_HEALTH = (
+    "{ health { status requestId thinkingComplete tokensGenerated generationPhase } }"
+)
 
-        annotations = HealthStatus.__annotations__
-        assert "request_id" in annotations
-        assert "thinking_complete" in annotations
 
-    def test_the_resolver_maps_both_from_the_tracker(self):
-        """A field declared but never populated is silently always-default —
-        how ``flash_attn`` and ``batch_size`` were no-ops for weeks."""
-        from api import graphql_api
+def _health(monkeypatch, tracker: GenerationTracker) -> dict:
+    """The main schema's health query over a backend that reports ready and
+    the given tracker."""
+    import asyncio
 
-        src = inspect.getsource(graphql_api.Query.health)
-        assert 'request_id=tracker_status.get("request_id"' in src
-        assert 'thinking_complete=tracker_status.get("thinking_complete")' in src
+    import api.graphql_api as gql
+    import core.generation_tracker as gt
 
-    def test_a_completion_request_can_set_the_id(self):
-        """Without an input field the id can only ever be empty, and the whole
-        identity gate degrades to the fallback path for every request."""
-        from api.graphql_api import CompletionRequest
+    monkeypatch.setattr(
+        gql,
+        "get_health_status",
+        lambda: {"status": "ready", "pool_size": 2, "available_instances": 2},
+    )
+    monkeypatch.setattr(gt, "get_tracker", lambda: tracker)
+    result = asyncio.run(gql.schema.execute(_HEALTH))
+    assert result.errors is None, result.errors
+    return result.data["health"]
 
-        assert "request_id" in CompletionRequest.__annotations__
 
-    def test_the_completion_resolver_forwards_it(self):
-        from api import graphql_api
+def test_health_names_the_generation_and_its_thinking_phase(monkeypatch):
+    """A field declared but never populated is silently always-default: how
+    ``flash_attn`` and ``batch_size`` were no-ops for weeks."""
+    t = GenerationTracker()
+    t.start(request_id="req-42", prompt_tokens=10)
+    t.record_token()
+    assert _health(monkeypatch, t) == {
+        "status": "ready",
+        "requestId": "req-42",
+        "thinkingComplete": False,
+        "tokensGenerated": 1,
+        "generationPhase": t.get_status()["phase"],
+    }
+    t.mark_thinking_complete()
+    assert _health(monkeypatch, t)["thinkingComplete"] is True
 
-        src = inspect.getsource(graphql_api.Query.completion)
-        assert "request_id=request.request_id" in src
 
-    def test_run_completion_accepts_and_forwards_it(self):
-        """The thread has to reach the backend option the tracker reads
-        (``GenerateOptions.request_id``); an accepted-but-dropped parameter
-        looks identical from the API and reports nothing."""
-        from core import inference
+def test_health_with_no_generation_names_none(monkeypatch):
+    """Idle: no id (never a fabricated one) and no thinking phase to report."""
+    h = _health(monkeypatch, GenerationTracker())
+    assert (h["requestId"], h["thinkingComplete"], h["tokensGenerated"]) == (
+        "",
+        None,
+        0,
+    )
 
-        assert "request_id" in inspect.signature(inference.run_completion).parameters
-        src = inspect.getsource(inference.run_completion)
-        assert 'request_id=str(request_id or "")' in src
 
-    def test_session_turns_are_labelled_with_the_session_id(self):
-        """Sessions need no new field — turns are sequential and single-driver,
-        so the session id already identifies the generation uniquely. A client
-        polling for session X matches on X."""
-        from core import session_manager
+def test_a_completion_request_reaches_run_completion_with_its_id(
+    installed_config, monkeypatch
+):
+    """Without the input field the id can only ever be empty, and the whole
+    identity gate degrades to the fallback path for every request."""
+    import asyncio
 
-        src = inspect.getsource(session_manager.SessionManager.session_turn)
-        assert "request_id=session_id" in src
+    import api.graphql_api as gql
+    from core.inference import CompletionOutcome
+
+    seen = {}
+
+    async def fake_run_completion(**kwargs):
+        seen.update(kwargs)
+        return CompletionOutcome(text="hi", tokens_generated=1)
+
+    async def no_remote(request):
+        return None
+
+    monkeypatch.setattr(gql, "run_completion", fake_run_completion)
+    monkeypatch.setattr(gql, "_serve_remote_if_routed", no_remote)
+    request = gql.CompletionRequest(prompt="p", request_id="req-7")
+    asyncio.run(gql.Query().completion(request=request))
+    assert seen["request_id"] == "req-7"
+
+
+@pytest.mark.parametrize("given, published", [("req-7", "req-7"), (None, "")])
+def test_run_completion_hands_the_id_to_the_backend(monkeypatch, given, published):
+    """The thread has to reach the backend option the tracker reads
+    (``GenerateOptions.request_id``); an accepted-but-dropped parameter looks
+    identical from the API and reports nothing. No id is published as ""."""
+    import asyncio
+
+    import core.inference as inference
+
+    calls: list = []
+
+    class _Backend:
+        config = schema_config(
+            model=SimpleNamespace(family="chatml", n_ctx=100_000, flow_kv_cache=False),
+            generation=SimpleNamespace(
+                max_tokens_default=64, temperature_default=0.5, temperature_floor=None
+            ),
+        )
+
+        async def acquire_instance(self, persona=None):
+            return self  # the double is its own seat
+
+        async def release_instance(self, instance):
+            pass
+
+        async def generate_async(self, **kwargs):
+            calls.append(kwargs["options"])
+            return "yes"
+
+    backend = _Backend()
+
+    async def get_backend(model=None):
+        return backend
+
+    monkeypatch.setattr(inference, "config", backend.config)
+    monkeypatch.setattr(inference, "_get_backend", get_backend)
+    monkeypatch.setattr(
+        inference.static_tokens_manager, "get_static_tokens", lambda: [1, 2]
+    )
+    monkeypatch.setattr(inference, "get_cached_tokenizer", lambda: None)
+    monkeypatch.setattr(inference, "build_full_prompt", lambda *a, **k: [3, 4])
+    monkeypatch.setattr(inference, "log_interaction", lambda **kw: None)
+    monkeypatch.setattr(inference, "_strip_delimiter", lambda text, **k: text)
+    asyncio.run(inference.run_completion("q", request_id=given))
+    assert [c.request_id for c in calls] == [published]

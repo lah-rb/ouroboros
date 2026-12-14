@@ -156,6 +156,31 @@ def test_named_loader_does_not_apply_the_primary_n_ctx_ceiling_by_default(
     )
 
 
+@pytest.mark.parametrize(
+    "asked, served",
+    [("131072", 32768), ("16384", 16384), ("abc", 4096)],
+    ids=["above-the-verified-ceiling", "below-it", "not-an-integer"],
+)
+def test_the_hosts_n_ctx_never_exceeds_the_models_verified_ceiling(
+    catalog, monkeypatch, asked, served
+):
+    """A host asking for more context than was ever verified for the model
+    is clamped to the ceiling (probe_verified_n_ctx): the boot would allocate
+    past what was measured to fit. A value that is not a number leaves the
+    config's own n_ctx (with a warning)."""
+    (catalog / "verified.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "extends": "base",
+                "model": {"name": "verified", "probe_verified_n_ctx": 32768},
+            }
+        )
+    )
+    monkeypatch.setenv("LLMVP_N_CTX", asked)
+    cfg = load_named_config("verified", root=catalog, apply_n_ctx=True)
+    assert cfg.model.n_ctx == served
+
+
 def test_named_loader_never_touches_the_served_config(catalog, monkeypatch):
     calls = []
     monkeypatch.setattr(cfgmod, "set_config", lambda c: calls.append(c))
@@ -168,13 +193,28 @@ def test_unknown_name_is_a_keyerror_pointing_at_the_models_query(catalog):
         load_named_config("nope", root=catalog)
 
 
-def test_hot_load_goes_through_the_named_loader(monkeypatch):
-    """resident_models.load must call load_named_config — the raw
-    yaml.safe_load it replaced is the whole incident."""
-    import inspect
+def test_hot_load_reads_its_config_through_the_named_loader(
+    catalog, models_root, monkeypatch
+):
+    """resident_models.load read the raw yaml straight into Config(): no
+    redirect and no `extends:` (the incident). What reaches its admission
+    check is the inherited config with its weights re-rooted."""
+    import asyncio
 
     from core import resident_models as rm
 
-    src = inspect.getsource(rm.load)
-    assert "load_named_config(" in src
-    assert "yaml.safe_load(" not in src, "the raw read is gone (a comment may name it)"
+    monkeypatch.setenv("LLMVP_MODELS_ROOT", str(models_root))
+    monkeypatch.setattr(cfgmod, "CONFIGS_DIR", catalog)
+    seen = []
+
+    def refuse(cfg):
+        seen.append(cfg)
+        return False, "the test stops the load at admission", {}
+
+    monkeypatch.setattr(rm, "admission_check", refuse)
+    with pytest.raises(MemoryError):
+        asyncio.run(rm.load("base-mac"))
+    (cfg,) = seen
+    assert (cfg.model.name, cfg.model.family) == ("base-mac", "chatml")
+    assert Path(cfg.model.path) == models_root / "w.gguf"
+    assert Path(cfg.model.mmproj_path) == models_root / "p.gguf"

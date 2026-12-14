@@ -18,6 +18,7 @@ bundle runs it in a subprocess (test_ouro_llama.py, ``OURO_LLAMA_TEST_BUNDLE``).
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -123,6 +124,11 @@ class FakeTok:
 
     def tokenize(self, b, add_special=False, parse_special=False):
         return self._IDS.get(b.decode("utf-8"), [1, 2, 3])
+
+
+#: The think hold a laguna turn arms under FakeTok: FakeTok's </think> id and
+#: laguna's force_open_hold_tokens (formats/laguna.yaml).
+LAGUNA_THINK_HOLD = {"token_id": 99, "n": 10}
 
 
 class RecordingCtx:
@@ -266,6 +272,1122 @@ def installed_config():
         set_config(prev)
     else:
         get_config._config = None
+
+
+#: A whole config file, the base the inheritance and family-folder tests
+#: write to disk and extend (promoted from test_config_inheritance.py,
+#: 2026-12-13, B16).
+BASE_CONFIG_YAML = """
+cache_strategy: batched
+app: {host: 0.0.0.0, port: 8008, log_level: info, cors_origins: ['*'], backend_timeout: 180}
+model:
+  name: base-model
+  family: chatml
+  path: /tmp/base.gguf
+  n_ctx: 65536
+  n_gpu_layers: -1
+  seed: -1
+  verbose: false
+  thinking: false
+  context_refresh_drain_s: 300
+  swa_full: true
+prompt: {}
+generation:
+  max_tokens_default: 4096
+  temperature_default: 1.0
+  logit_bias: {19: -100.0, 25: -100.0}
+knowledge: {tokens_bin: ./data/base.tokens.bin, token_limit: 32768}
+resources: {cpu_threads: 8}
+logging: {enabled: true, directory: ./logs}
+"""
+
+
+# ── the batched engine's doubles ──────────────────────────────────────
+#
+# Promoted from test_batched_engine.py (2026-12-13, the test-suite audit's
+# B27): a dozen files imported them from there, so an edit for one file
+# changed fifteen. Widen by subclass, not by editing these.
+
+
+def raw_config(model_extra=None, resources_extra=None, *, stack=True) -> dict:
+    """A raw config dict naming cache_strategy batched, with the swa_full it
+    needs; ``stack=False`` leaves both out (the validator's own tests). The
+    dict make_config validates, for tests of the validation itself."""
+    return {
+        **({"cache_strategy": "batched"} if stack else {}),
+        "app": {"host": "0.0.0.0", "port": 1, "log_level": "info"},
+        "model": {
+            "name": "m",
+            "family": "harmony",
+            "path": "/nonexistent.gguf",
+            "n_ctx": 4096,
+            "n_gpu_layers": 0,
+            "seed": -1,
+            "verbose": False,
+            **(BATCHED_MODEL if stack else {}),
+            **(model_extra or {}),
+        },
+        "prompt": {"persona_file": "./knowledge/SOUL.md"},
+        "generation": {},
+        "knowledge": {"tokens_bin": "./data/m.tokens.bin", "token_limit": 1024},
+        "resources": {
+            "cpu_threads": 1,
+            "max_concurrent_requests": 2,
+            **(resources_extra or {}),
+        },
+        "logging": {"enabled": False},
+    }
+
+
+def engine_options(**over):
+    """EngineOptions with the config defaults (core/config.py) for the
+    settings it takes from a config; ``over`` replaces any."""
+    from inference.batched_engine import EngineOptions
+
+    kw = dict(family="", count_shared_head_once=False, long_cycle_guard=True)
+    return EngineOptions(**{**kw, **over})
+
+
+class FakeCtx:
+    """Records KV ops; decode returns scripted codes (default 0)."""
+
+    def __init__(self, decode_script=None):
+        self.decode_script = list(decode_script or [])
+        self.decoded_batches = []  # list of row tuples per decode call
+        self.seq_rm_calls = []
+        self.seq_cp_calls = []
+        self.seq_add_calls = []
+
+    def decode(self, batch):
+        # The engine's lazy embd batch for vision installs (the binding's
+        # batch: FakeBatch under the test binding) has no .rows; record its
+        # row count instead so embd decodes still register as decode calls.
+        self.decoded_batches.append(
+            list(batch.rows)
+            if hasattr(batch, "rows")
+            else [("embd", int(batch.n_tokens()))]
+        )
+        if self.decode_script:
+            code = self.decode_script.pop(0)
+            if isinstance(code, Exception):
+                raise code
+            return code
+        return 0
+
+    def memory_seq_rm(self, seq, p0, p1):
+        self.seq_rm_calls.append((seq, p0, p1))
+
+    def memory_seq_cp(self, src, dst, p0, p1):
+        self.seq_cp_calls.append((src, dst, p0, p1))
+
+    def memory_seq_add(self, seq, p0, p1, delta):
+        self.seq_add_calls.append((seq, p0, p1, delta))
+
+    def memory_seq_pos_max(self, seq):
+        # every seq reads as empty: the engine's seq/KV agreement check passes
+        # every stream (_PosCtx models a KV end)
+        return -1
+
+
+class RowBatch:
+    """The engine's token batch as FakeCtx reads it: (token, pos, seq_ids,
+    logits) rows. (The binding's own batch double is FakeBatch below.)"""
+
+    def __init__(self):
+        self.rows = []
+
+    def reset(self):
+        self.rows = []
+
+    def add_token(self, token, pos, seq_ids, logits):
+        self.rows.append((token, pos, tuple(seq_ids), bool(logits)))
+
+    def n_tokens(self):
+        return len(self.rows)
+
+
+class FakeSampler:
+    """Pops tokens from a script; records accepts."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.accepted = []
+        self.sampled_at = []  # idx values used
+
+    def sample(self, ctx, idx):
+        self.sampled_at.append(idx)
+        return self.script.pop(0)
+
+    def accept(self, token, accept_grammar):
+        self.accepted.append((token, accept_grammar))
+
+
+class FakeVocab:
+    """ouro's Model as the token pipeline reads it."""
+
+    def detokenize(self, tokens, special=False, remove_special=False):
+        # token N -> b"<N>"; token 999 -> invalid UTF-8 continuation byte
+        out = b""
+        for t in tokens:
+            out += b"\xa9" if t == 999 else f"<{t}>".encode()
+        return out
+
+
+class FakeLlama:
+    """The engine's primary: a context, a seed, a window and a vocab."""
+
+    def __init__(self, ctx):
+        self._ctx = ctx
+        self._seed = 42
+        self._n_ctx = 4096
+        self._model = FakeVocab()
+
+
+class FakeBridge:
+    """A stream's output bridge, recording what it was given."""
+
+    def __init__(self):
+        self.chunks = []
+        self.error = None
+        self.done = False
+        self.closed = False
+
+    def emit(self, text):
+        self.chunks.append(text)
+
+    def finish(self, error=None):
+        self.error = error
+        self.done = True
+
+
+#: The end-of-generation token of engine_with's engines.
+EOG = 7777
+
+
+def engine_with(
+    ctx,
+    *,
+    samplers,
+    n_batch=64,
+    prefill_chunk=None,
+    seats=2,
+    capture_dir="/tmp/llmvp-test-captures",
+):
+    """A real BatchedEngine over ``ctx``: ``seats`` working seats, the default
+    head [1, 2] pinned on the seq after them, each request sampled by
+    ``samplers[request_id]``, EOG ending a stream, the guards off."""
+    from inference.batched_engine import BatchedEngine, PersonaHead, plan_seq_map
+
+    heads = {"default": PersonaHead(name="default", seq=seats, tokens=[1, 2])}
+    eng = BatchedEngine(
+        FakeLlama(ctx),
+        plan_seq_map(seats, [], []),
+        n_batch=n_batch,
+        prefill_chunk=prefill_chunk,
+        persona_heads=heads,
+        capture_dir=capture_dir,
+        sampler_factory=lambda req: samplers[req.request_id],
+        is_eog=lambda tok: tok == EOG,
+        # guards tested separately
+        options=engine_options(repetition_guard=lambda: None, long_cycle_guard=False),
+    )
+    eng._batch = RowBatch()
+    return eng
+
+
+def make_slot(seq, n_tokens=2):
+    """A seat holding the default head's first ``n_tokens`` tokens."""
+    from inference.batched_engine import SeqSlot
+
+    s = SeqSlot(seq=seq, _n_ctx=4096)
+    s.n_tokens = n_tokens
+    s.static_len = n_tokens
+    s.input_ids = [1, 2][:n_tokens]
+    return s
+
+
+def make_request(rid, prompt, max_tokens=8, slot=None, stop_texts=None):
+    """A StreamRequest at temperature 0 on ``slot`` (seat 0 by default),
+    answered into a FakeBridge."""
+    from inference.batched_engine import StreamRequest
+
+    return StreamRequest(
+        prompt_tokens=list(prompt),
+        max_tokens=max_tokens,
+        sampling_kwargs={"temp": 0.0},
+        out=FakeBridge(),
+        slot=slot or make_slot(0),
+        stop_texts=stop_texts or [],
+        request_id=rid,
+    )
+
+
+class FakeSpec:
+    """The engine's drafter (BatchedEngine._spec): scripted drafts, one per
+    stream a step, cut to the asked length; records what it was asked to
+    draft and what each verify accepted."""
+
+    enabled = True
+    n_max = 3
+
+    def __init__(self, drafts=(), covered=True, raise_on_draft=False):
+        self.drafts = [list(d) for d in drafts]
+        self.cov = covered
+        self.raise_on_draft = raise_on_draft
+        self.items = []
+        self.records = []
+        self.kinds = []
+
+    def covered(self, seq, n_past):
+        return self.cov
+
+    def draft(self, items):
+        if self.raise_on_draft:
+            raise RuntimeError("drafter blew up")
+        self.items.append(list(items))
+        out = {}
+        for seq, n_past, last, k in items:
+            out[seq] = self.drafts.pop(0)[:k] if self.drafts else []
+        return out
+
+    def record(self, drafted, accepted, kind="default"):
+        self.records.append((drafted, accepted))
+        self.kinds.append(kind)
+
+
+# ── the backend's seats over a recording engine ───────────────────────
+#
+# Promoted from test_batched_seat_release.py (2026-12-13, B27): the REAL
+# backend's acquire / release / _batched_stream over an engine that records.
+
+
+def seat_backend():
+    """A real LlamaCppBackend that loads no model, its readiness gate open
+    (backend_timeout 0.2 s, no refresh drain)."""
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    config = SimpleNamespace(
+        cache_strategy="batched",
+        resources=SimpleNamespace(
+            cpu_threads=1,
+            max_concurrent_requests=2,
+        ),
+        app=SimpleNamespace(backend_timeout=0.2),
+        model=SimpleNamespace(
+            family="harmony",
+            n_ctx=4096,
+            context_refresh_interval=75,
+            context_refresh_seconds=1800,
+            context_refresh_drain_s=0.0,
+        ),
+        generation=SimpleNamespace(),  # the schema's defaults
+    )
+    be = LlamaCppBackend(schema_config(config))
+    be._ready_event.set()
+    return be
+
+
+class SeatEngine:
+    """Just enough engine surface for acquire/release/_batched_stream:
+    synchronous control ops, recorded seat/cancel calls, a stream registry
+    the reaper snapshots."""
+
+    def __init__(self):
+        head = SimpleNamespace(seq=1, n_tokens=0, tokens=[])
+        self._persona_heads = {"default": head}
+        self._streams = {}
+        self._waiting = []  # queued admissions — their seats are LEASED
+        self.prepared = []
+        self.cleared = []
+        self.cancelled = []
+        self.submitted = []
+        # the counters health reads
+        self._flow_pins = {}
+        self.h_flow_builds = self.h_flow_hits = self.h_flow_evicts = 0
+        self.h_decode_failures = self.h_unhealed_decode_failures = 0
+        self.h_latch_heals = 0
+
+    def control(self, fn):
+        import concurrent.futures
+
+        fut = concurrent.futures.Future()
+        try:
+            fut.set_result(fn())
+        except BaseException as exc:  # noqa: BLE001 — surfaced via the Future
+            fut.set_exception(exc)
+        return fut
+
+    def prepare_seat(self, seat, persona):
+        self.prepared.append(seat.seq)
+        seat.persona = persona
+        seat.static_len = 0
+        seat.n_tokens = 0
+        seat.input_ids = []
+
+    def clear_seat(self, seat):
+        self.cleared.append(seat.seq)
+        seat.pinned = False
+
+    def submit(self, req):
+        self.submitted.append(req)
+        return "stream-1"
+
+    def cancel(self, stream_id):
+        self.cancelled.append(stream_id)
+
+
+def wire_seats(be, engine, n_seats=1):
+    """Give ``be`` the engine and ``n_seats`` idle seats (seqs 2..), queued."""
+    import asyncio
+
+    from inference.batched_engine import SeqSlot
+
+    seats = [SeqSlot(seq=i + 2) for i in range(n_seats)]
+    be._engine = engine
+    be._engine_seats = seats
+    be._pool_queue = asyncio.Queue(maxsize=max(n_seats, 2))
+    for seat in seats:
+        be._pool_queue.put_nowait(seat)
+    return seats
+
+
+# ── a session turn's format, stubbed ─────────────────────────────────
+#
+# Promoted 2026-12-13 (the test-suite audit's T2): five files each wrote this
+# double, and seven repeated the three patches below. One place to keep in
+# step with formats/renderer.py. It has no delimiter_pattern: a turn that
+# needs one (session_turn_complete) widens it by subclass.
+
+
+class SessionTurnRenderer:
+    """A format renderer as a session turn reads it: a turn is its user text,
+    with no transition, no generation prompt and no stop strings; ``think``
+    is what the turn's effort resolves to."""
+
+    def __init__(self, think: bool = True) -> None:
+        self.think = think
+
+    def for_config(self, model_cfg):
+        return self  # the manager binds its backend's config (D14)
+
+    def render_turn_transition_segments(self):
+        return []
+
+    def render_user_segments(self, prompt):
+        return [(prompt, False)]
+
+    def render_generation_prompt_segments(self, effort=None):
+        return []
+
+    def resolve(self, effort=None, reasoning=None):
+        return SimpleNamespace(think=self.think)
+
+    def prefills_think_opener(self, effort=None):
+        return False
+
+    def stop_tokens(self, mode=None):
+        return []
+
+
+def session_turn_stubs(monkeypatch, tokens, renderer=None):
+    """Stub what a session turn tokenizes with: the family's renderer
+    (``renderer``, a SessionTurnRenderer by default), the tokenizer, and every
+    turn's tokens (``tokens``)."""
+    import core.session_manager as sm
+
+    renderer = renderer if renderer is not None else SessionTurnRenderer()
+    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: renderer)
+    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
+    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(tokens))
+    return renderer
+
+
+# ── the KV pool's accounting ──────────────────────────────────────────
+#
+# Promoted from test_admission_pool_accounting.py (2026-12-13, the test-suite
+# audit's B16): the capacity snapshot and the refusal codes are checked
+# against the same live streams as admission itself.
+
+#: The KV pool the accounting tests size against.
+POOL_CELLS = 65_536
+
+
+def pool_engine():
+    """engine_with over a context that decodes once. Its sampler factory is
+    keyed by request_id, so every id a test admits needs one: a, x, big and
+    small, each long enough to drive several steps and ending on EOG (a
+    natural stop is reachable as well as a budget cut)."""
+    return engine_with(
+        FakeCtx(decode_script=[0]),
+        samplers={
+            k: FakeSampler([1, 2, 3, 4, EOG]) for k in ("a", "x", "big", "small")
+        },
+    )
+
+
+def pool_seat(seq, n_ctx=POOL_CELLS, pinned=False, n_tokens=2):
+    """make_slot's seat with a window of ``n_ctx`` cells."""
+    slot = make_slot(seq)
+    slot._n_ctx = n_ctx
+    slot.pinned = pinned
+    slot.n_tokens = n_tokens
+    return slot
+
+
+def live_stream(eng, stream_id, seq, gen_start, budget, pinned=False):
+    """Register a live stream holding `gen_start + budget` cells.
+
+    Fields are set AFTER admission: admission itself sizes against the pool,
+    so building the fixture through it would clamp the very numbers the test
+    is trying to establish.
+    """
+    from inference.batched_engine import StreamPhase
+
+    req = make_request(stream_id, [1], max_tokens=8, slot=pool_seat(seq, pinned=pinned))
+    req._stream_id = stream_id
+    eng._admit(req)
+    st = eng._streams[stream_id]
+    st.phase = StreamPhase.DECODING
+    st.gen_start_pos = gen_start
+    st.effective_max = budget
+    return st
+
+
+# ── the tool loops ────────────────────────────────────────────────────
+#
+# Promoted from test_tool_seat.py and test_tool_stream_content.py (2026-12-13,
+# the test-suite audit's B16): core/inference.py's two tool loops
+# (run_tool_completion, stream_tool_completion) with everything around them
+# stood in. ToolStreamBackend yields scripted generations and keeps no books;
+# ToolSeatEngine keeps a batched seat's books (a token is in the cache once
+# the NEXT one has been sampled, and the token that stops a stream never is).
+
+TOOL_HEAD = 4  # tokens of the tool seat's pinned head
+TOOL_EOG = "eog"  # the stream ends on an end-of-generation token
+TOOL_ONE = "one-token stop"  # ... on a stop string that is one token
+TOOL_TWO = "two-token stop"  # ... on a stop string of two: its first is fed
+TOOL_STOP_ONE, TOOL_STOP_TWO = 901, (902, 903)
+
+
+def tool_pieces(text: str) -> list:
+    """The chunks a scripted generation comes in: a marker whole, the rest in
+    pieces of up to five characters. One chunk stands for one token."""
+    return re.findall(r"<[^<>]*>|[^<]{1,5}", text)
+
+
+class ToolSeat:
+    """What the tool loop reads of a batched seat (SeqSlot)."""
+
+    def __init__(self):
+        self.static_len = TOOL_HEAD
+        self.n_tokens = TOOL_HEAD
+        self.input_ids = list(range(TOOL_HEAD))
+        self.dead = False
+        self._needs_context_refresh = False
+        self._last_completion_tokens = None
+        self._last_gen_start_pos = None
+        self._last_end_reason = ""
+        self.purges = []
+        self.refuse_purge = False
+
+    def purge_to(self, pos):
+        self.purges.append(pos)
+        if self.refuse_purge:
+            self._needs_context_refresh = True
+            self.n_tokens = 0
+            self.input_ids = []
+            return
+        del self.input_ids[pos:]
+        self.n_tokens = pos
+
+
+class ToolSeatEngine:
+    """Scripted generations on seats, with the engine's bookkeeping."""
+
+    def __init__(self, generations, seat_type=ToolSeat):
+        self.generations = list(generations)
+        self.seat_type = seat_type
+        self.seats = []
+        self.released = []
+        self.open_at_release = []  # a stream was still open on the seat
+        self.rounds = []
+
+    async def acquire_instance(self):
+        self.seats.append(self.seat_type())
+        return self.seats[-1]
+
+    async def release_instance(self, instance):
+        self.released.append(instance)
+        self.open_at_release.append(getattr(instance, "stream_open", False))
+
+    def tokenize(self, text, special=False):
+        # One token: chatml's end of turn, and the opener of a tool's reply
+        # that Inkling stops on. Every other stop is two.
+        one = ("<|im_end|>", "<|message_tool|>")
+        return [TOOL_STOP_ONE] if text in one else list(TOOL_STOP_TWO)
+
+    def _begin(self, seat, prompt_tokens, static_in_prompt):
+        text, ending = self.generations.pop(0)
+        if static_in_prompt:
+            # A full prompt is only ever given to a seat that holds its head.
+            assert seat.n_tokens == seat.static_len, "full prompt on a used seat"
+            dynamic = list(prompt_tokens[seat.static_len :])
+        else:
+            dynamic = list(prompt_tokens)
+        self.rounds.append(
+            {
+                "static_in_prompt": static_in_prompt,
+                "prompt": list(prompt_tokens),
+                "read": len(dynamic),
+                "cache_before": seat.n_tokens,
+            }
+        )
+        seat.input_ids += dynamic
+        seat.n_tokens += len(dynamic)
+        pieces = tool_pieces(text)
+        return pieces, ending, seat.n_tokens
+
+    @staticmethod
+    def _close(seat, start, written, fed, reason):
+        seat.input_ids += written[:fed]
+        seat.n_tokens = start + fed
+        seat._last_gen_start_pos = start
+        seat._last_completion_tokens = list(written)
+        seat._last_end_reason = reason
+
+    def generate_stream_async(
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
+    ):
+        seat = instance
+        pieces, ending, start = self._begin(
+            seat, prompt_tokens, options.static_in_prompt
+        )
+        close = self._close
+
+        async def gen():
+            delivered = 0
+            ended = False
+            seat.stream_open = True
+            try:
+                for piece in pieces:
+                    delivered += 1  # sampled; in the cache once the next is
+                    yield piece
+                ended = True
+            finally:
+                seat.stream_open = False
+                written = [1000 + n for n in range(delivered)]
+                if not ended:
+                    # Cut by the consumer: the last token it saw was never fed.
+                    close(seat, start, written, max(delivered - 1, 0), "abandoned")
+                elif ending == TOOL_EOG:
+                    close(seat, start, written, delivered, "completed")
+                elif ending == TOOL_ONE:
+                    close(
+                        seat, start, written + [TOOL_STOP_ONE], delivered, "completed"
+                    )
+                else:
+                    close(
+                        seat,
+                        start,
+                        written + list(TOOL_STOP_TWO),
+                        delivered + 1,
+                        "completed",
+                    )
+
+        return gen()
+
+    async def generate_async(
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
+    ):
+        seat = instance
+        pieces, ending, start = self._begin(
+            seat, prompt_tokens, options.static_in_prompt
+        )
+        written = [1000 + n for n in range(len(pieces))]
+        if ending == TOOL_EOG:
+            self._close(seat, start, written, len(written), "completed")
+        elif ending == TOOL_ONE:
+            self._close(
+                seat, start, written + [TOOL_STOP_ONE], len(written), "completed"
+            )
+        else:
+            self._close(
+                seat,
+                start,
+                written + list(TOOL_STOP_TWO),
+                len(written) + 1,
+                "completed",
+            )
+        return "".join(pieces)
+
+
+def run_tool_seat(
+    monkeypatch, generations, whole=False, family="chatml", engine=None, **engine_kw
+):
+    """Ask one question through the streaming loop, or — ``whole`` — through
+    the loop behind the ``completion`` field, on a ToolSeatEngine over
+    ``generations``. Returns the reader's text, the tool calls that ran, and
+    the engine."""
+    import asyncio
+
+    from core import inference
+
+    engine = engine or ToolSeatEngine(generations, **engine_kw)
+    calls = prepare_tool_loop(monkeypatch, engine, family)
+
+    async def collect():
+        if whole:
+            return (await inference.run_tool_completion("question")).text
+        out = []
+        async for text, done in inference.stream_tool_completion("question"):
+            out.append(text)
+        return "".join(out)
+
+    return asyncio.run(collect()), calls, engine
+
+
+def prepare_tool_loop(monkeypatch, engine, family="chatml"):
+    """Stand-ins for everything around the loops; returns the list the tool
+    calls are recorded in."""
+    from core import inference
+
+    cfg = schema_config(
+        tools=SimpleNamespace(enabled=True, max_iterations=3),
+        model=SimpleNamespace(family=family, n_ctx=10**9),
+    )
+    engine.config = cfg  # the backend serves under the active config
+    monkeypatch.setattr(inference, "config", cfg)
+    monkeypatch.setattr(
+        inference, "_prefills_think", lambda effort, renderer=None: False
+    )
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
+    monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
+    monkeypatch.setattr(
+        inference.static_tokens_manager,
+        "get_static_tokens",
+        lambda: list(range(TOOL_HEAD)),
+    )
+    monkeypatch.setattr(inference, "get_cached_tokenizer", lambda: None)
+    monkeypatch.setattr(
+        inference,
+        "_build_messages_tokens",
+        lambda messages, tok, renderer=None: list(messages),
+    )
+    monkeypatch.setattr(
+        inference,
+        "_tool_result_turn_tokens",
+        lambda text, tok, renderer=None: [("turn", text)],
+    )
+    monkeypatch.setattr(inference, "log_interaction", lambda **kw: None)
+
+    async def get_backend(model=None):
+        return engine
+
+    monkeypatch.setattr(inference, "_get_backend", get_backend)
+    calls = []
+
+    import tools.protocol as protocol
+    import tools.registry as registry
+
+    real = registry.get_registry()
+
+    class _Registry:
+        """The real registry with a recorded, canned execute."""
+
+        def execute(self, name, params):
+            calls.append((name, params))
+            return '{"dice": "D8"}'
+
+        def __getattr__(self, attr):
+            return getattr(real, attr)
+
+    fake = _Registry()
+    # protocol binds get_registry at import: patch both names, so the test does
+    # not depend on which module was imported first.
+    monkeypatch.setattr(registry, "get_registry", lambda: fake)
+    monkeypatch.setattr(protocol, "get_registry", lambda: fake)
+    return calls
+
+
+class ToolStreamBackend:
+    """Yields scripted generations, one per call, a few characters a chunk."""
+
+    async def acquire_instance(self, persona=None):
+        return self  # the double is its own seat
+
+    async def release_instance(self, instance):
+        pass
+
+    def __init__(self, generations):
+        self.generations = list(generations)
+        self.prompts = []
+        self.read = 0  # chunks the caller took, over all generations
+
+    def generate_stream_async(
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
+    ):
+        text = self.generations.pop(0)
+        self.prompts.append(prompt_tokens)
+
+        async def gen():
+            for piece in tool_pieces(text):
+                self.read += 1
+                yield piece
+
+        return gen()
+
+    async def generate_async(
+        self, *, instance, prompt_tokens, max_tokens, temperature, **kw
+    ):
+        self.prompts.append(prompt_tokens)
+        return self.generations.pop(0)
+
+
+def run_tool_stream(
+    monkeypatch,
+    family,
+    generations,
+    tool_result='{"dice": "D8"}',
+    whole=False,
+    call_format="markup",
+    heard=None,
+    pieces=None,
+    serving=None,
+):
+    """Ask one question through the streaming loop, or — ``whole`` — through
+    the loop behind the ``completion`` field. Returns the reader's text, the
+    tool calls that ran, and the backend. ``heard``: a list the stages of the
+    streamed pair are told to (core/pair_times.py). ``serving``: the config
+    the backend serves under (default: the one installed as active)."""
+    import asyncio
+
+    from core import inference
+    from core.pair_times import PairTimes
+
+    backend = ToolStreamBackend(generations)
+    cfg = schema_config(
+        tools=SimpleNamespace(enabled=True, max_iterations=3, call_format=call_format),
+        model=SimpleNamespace(family=family, n_ctx=10**9),
+    )
+    backend.config = serving or cfg
+    monkeypatch.setattr(inference, "config", cfg)
+    monkeypatch.setattr(
+        inference, "_prefills_think", lambda effort, renderer=None: False
+    )
+    monkeypatch.setattr(inference, "resolve_max_tokens", lambda m, prepopulated=0: 256)
+    monkeypatch.setattr(inference, "resolve_temperature", lambda t: 1.0)
+    monkeypatch.setattr(
+        inference.static_tokens_manager, "get_static_tokens", lambda: [1]
+    )
+    monkeypatch.setattr(inference, "get_cached_tokenizer", lambda: None)
+    monkeypatch.setattr(
+        inference,
+        "_build_messages_tokens",
+        lambda messages, tok, renderer=None: list(messages),
+    )
+    monkeypatch.setattr(inference, "log_interaction", lambda **kw: None)
+
+    async def get_backend(model=None):
+        return backend
+
+    monkeypatch.setattr(inference, "_get_backend", get_backend)
+    calls = []
+
+    import tools.protocol as protocol
+    import tools.registry as registry
+
+    real = registry.get_registry()
+
+    class _Registry:
+        """The real registry with a recorded, canned execute."""
+
+        def execute(self, name, params):
+            calls.append((name, params))
+            return tool_result
+
+        def notice_for(self, name, params):
+            return f"Running {name}..."
+
+        def __getattr__(self, attr):
+            return getattr(real, attr)
+
+    fake = _Registry()
+    # Both names, as prepare_tool_loop does: a protocol first imported while
+    # only the registry's name was patched kept the fake for the whole run.
+    monkeypatch.setattr(registry, "get_registry", lambda: fake)
+    monkeypatch.setattr(protocol, "get_registry", lambda: fake)
+
+    async def collect():
+        if whole:
+            return (await inference.run_tool_completion("question")).text
+        out = []
+        times = None
+        if heard is not None:
+            times = PairTimes("question", "test")
+            times.listen(lambda name, **detail: heard.append((name, detail)))
+        async for text, done in inference.stream_tool_completion(
+            "question", times=times
+        ):
+            out.append(text)
+            if pieces is not None and text:
+                pieces.append(text)
+        return "".join(out)
+
+    return asyncio.run(collect()), calls, backend
+
+
+# ── the vision paths ──────────────────────────────────────────────────
+#
+# Promoted from test_vision_private_path.py and test_vision_batched_install.py
+# (2026-12-13, the test-suite audit's B16): core/inference.py's two vision
+# paths (_run_vision_private, _run_vision_batched) over fakes, for the files
+# that check what both paths share (the encoder pool, the phases, the
+# generation options).
+
+#: What muse writes for the private rig's request unless a test scripts it.
+VISION_RAW_MUSE = (
+    " to=self<|message|>The header sits one column left; draft verdict ok -- no, "
+    "it is fixed.<|eom|><|start|>assistant to=user<|message|>VERDICT: fixed<|eot|>"
+)
+
+
+class _VisionCtx:
+    def __init__(self):
+        self.rm = []
+
+    def memory_seq_rm(self, seq, p0, p1):
+        self.rm.append((seq, p0, p1))
+        return True
+
+
+class _VisionInst:
+    """A private vision instance as the backend builds it (_create_vision_instance):
+    a context of its own; its install leases a projector copy from the
+    model's pool (vision_encoder_pool)."""
+
+    def __init__(self):
+        import numpy as np
+
+        self.n_tokens = 5  # stale state from a previous user
+        self.input_ids = np.zeros(4096, dtype=np.intc)
+        self.n_batch = 64
+        self._ctx = _VisionCtx()
+        self._model = SimpleNamespace(int={"n_embd_inp": 8}.__getitem__)
+        self.evals = []
+
+    def eval(self, toks):
+        self.evals.append((self.n_tokens, list(toks)))
+        self.n_tokens += len(toks)
+
+
+def vision_encoder_pool(size: int):
+    """The model's pool of projector copies (MtmdEncoderPool), each copy
+    already loaded."""
+    from inference.vision_batched import MtmdEncoderPool
+
+    pool = MtmdEncoderPool("mmproj.gguf", size=size)
+    for enc in pool._encoders:
+        enc._ctx, enc._marker = "MTMD", "<__media__>"
+    return pool
+
+
+def private_vision_rig(
+    monkeypatch, generate=None, decode=None, *, encoders=1, contexts=1
+):
+    """_run_vision_private over fakes: ``contexts`` private vision contexts
+    (checked out one per request) and a pool of ``encoders`` projector copies
+    (``r.pool``)."""
+    import asyncio
+    import contextlib
+
+    import numpy as np
+
+    import inference.vision_batched as vb
+    from core import inference as ci
+    from core.config import ModelConfig
+    from inference.vision_batched import MediaChunk, SplitPrompt
+
+    insts = [_VisionInst() for _ in range(contexts)]
+    inst = insts[0]
+    pool = vision_encoder_pool(encoders)
+    seen = {"gen": [], "atomic": [], "prompts": [], "freed": 0}
+
+    class _Backend:
+        _vision_private_stats = None  # the private path's counters, as declared
+
+        def __init__(self):
+            self._free = asyncio.Queue()
+            for i in insts:
+                self._free.put_nowait(i)
+
+        @contextlib.asynccontextmanager
+        async def acquire_vision_instance(self):
+            got = await self._free.get()
+            try:
+                yield got
+            finally:
+                self._free.put_nowait(got)
+
+        async def vision_encoders(self):
+            await pool.ensure(None)
+            return pool
+
+        @contextlib.asynccontextmanager
+        async def generation_guard(self):
+            yield
+
+        def generate_sync(self, instance, toks, max_tokens, temperature, **kw):
+            seen["gen"].append((instance.n_tokens, list(toks), kw))
+            instance._last_completion_tokens = [1, 2, 3]
+            return generate(**kw) if generate else VISION_RAW_MUSE
+
+    def _split(self, prompt_text, images, add_special):
+        seen["prompts"].append(prompt_text)
+        return SplitPrompt(
+            pre=[[1, 2, 3], MediaChunk(ptr=None, n_tokens=10, needs_atomic=False)],
+            text2=[7, 8],
+        )
+
+    def _encode(self, chunk, n_embd):
+        return np.zeros(chunk.n_tokens * n_embd, dtype=np.float32)
+
+    def _atomic(self, lctx, chunk, embd, n_past, seq, n_batch):
+        seen["atomic"].append((n_past, seq))
+        if decode:
+            return decode(n_past)
+        return n_past + chunk.n_tokens
+
+    monkeypatch.setattr(vb.MtmdEncoder, "split_prompt", _split)
+    monkeypatch.setattr(vb.MtmdEncoder, "encode", _encode)
+    monkeypatch.setattr(vb.MtmdEncoder, "decode_image_atomic", _atomic)
+    monkeypatch.setattr(
+        SplitPrompt, "free", lambda self: seen.__setitem__("freed", seen["freed"] + 1)
+    )
+    monkeypatch.setattr(
+        "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
+    )
+    mcfg = ModelConfig.model_construct(
+        family="muse-glimmer", name="muse", mmproj_path="mmproj.gguf",
+        vision_image_roots=[], vision_max_image_bytes=1024,
+    )  # fmt: skip
+    msgs = [{"role": "user", "content": [
+        {"type": "text", "text": "Check this table."},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},
+    ]}]  # fmt: skip
+    return SimpleNamespace(
+        ci=ci,
+        backend=_Backend(),
+        inst=inst,
+        insts=insts,
+        pool=pool,
+        mcfg=mcfg,
+        msgs=msgs,
+        seen=seen,
+    )
+
+
+def batched_vision_rig(monkeypatch, generate, pool=None):
+    """_run_vision_batched over fakes: one seat, a no-op install, and
+    ``generate(**kw)`` standing in for the engine's generation. ``pool``: the
+    model's encoder pool the backend hands out (a one-copy double by
+    default)."""
+    import contextlib
+
+    from core.config import ModelConfig
+    from inference import vision_batched as vb
+
+    calls = []
+
+    class _Encoder:
+        def split_prompt(self, *a):
+            return SimpleNamespace(text2=[1, 2], free=lambda: None)
+
+    class _Pool:
+        marker = "<__media__>"
+
+        async def ensure(self, model):
+            return None
+
+        @contextlib.asynccontextmanager
+        async def lease(self):
+            yield _Encoder()
+
+    class _Engine:
+        def control(self, fn):
+            import concurrent.futures
+
+            fut = concurrent.futures.Future()
+            fut.set_result(fn())
+            return fut
+
+        def prepare_seat(self, inst, persona):
+            # The head forked onto the seat: before the install (inside the
+            # request's guard) and again as the scrub when the seat goes back.
+            calls.append(("head" if guard["live"] else "scrub", persona))
+
+    seat = SimpleNamespace(n_tokens=0)
+    # The backend's generation guard as a refresh drain reads it: a count.
+    guard = {"live": 0}
+
+    encoders = pool if pool is not None else _Pool()
+
+    class _Backend:
+        _engine = _Engine()
+        _vision_batched_stats = None  # the batched path's counters, as declared
+        _vision_installing: set = set()
+        _primary_instance = SimpleNamespace(
+            _model=SimpleNamespace(int={"n_embd_inp": 8}.__getitem__), n_batch=512
+        )
+
+        @contextlib.asynccontextmanager
+        async def generation_guard(self, *, nested: bool = False):
+            guard["live"] += 1
+            try:
+                yield
+            finally:
+                guard["live"] -= 1
+
+        async def generate_async(self, **kw):
+            calls.append(("generate", guard["live"], kw["options"].nested_guard))
+            return await generate(**kw)
+
+        async def vision_encoders(self):
+            await encoders.ensure(None)
+            return encoders
+
+        async def acquire_instance(self, persona=None):
+            assert persona == "vision"
+            return seat
+
+        async def release_instance(self, inst):
+            calls.append(("release", inst is seat))
+
+    async def _install(*a, **k):
+        calls.append(("install", guard["live"]))
+        return None
+
+    prompts = []
+    real_render = vb.render_vision_prompt
+
+    def _render(*a, **k):
+        prompts.append(real_render(*a, **k))
+        return prompts[-1]
+
+    monkeypatch.setattr(vb, "install_multimodal_prefix", _install)
+    monkeypatch.setattr(vb, "render_vision_prompt", _render)
+    monkeypatch.setattr(
+        "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
+    )
+    mcfg = ModelConfig.model_construct(
+        family="muse-glimmer", name="muse", vision_image_roots=[]
+    )
+    msgs = [{"role": "user", "content": [
+        {"type": "text", "text": "x"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},
+    ]}]  # fmt: skip
+    return SimpleNamespace(
+        backend=_Backend(), mcfg=mcfg, msgs=msgs, calls=calls, prompts=prompts
+    )
 
 
 # ── the test binding ──────────────────────────────────────────────────

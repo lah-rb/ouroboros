@@ -95,8 +95,13 @@ class StaticTokensManager:
         editing SOUL.md — or a slot persona like USER_SIM.md — never
         silently runs the model against an outdated persona.
         """
+        from preprocessing.builder import persona_source
+
         cfg = config if config is not None else get_config()
         tokens_bin = cfg.resolve_persona(persona).tokens_bin
+        # A configured persona file that is missing is refused here, before
+        # the cache: a bin built from it would still load (builder.py).
+        persona_source(cfg, persona)
 
         try:
             from preprocessing.builder import build_and_write, cache_is_stale
@@ -110,8 +115,8 @@ class StaticTokensManager:
                 build_and_write(cfg, emit=log.info, persona=persona)
         except Exception as exc:
             # Don't fail startup on a build error; fall through and try to
-            # load whatever is on disk (lifecycle degrades to lightweight
-            # mode if that also fails).
+            # load whatever is on disk (if that also fails, the load raises
+            # and the boot stops: core/lifecycle.py).
             log.warning("⚠️ Static token auto-build skipped [%s]: %s", persona, exc)
 
         try:

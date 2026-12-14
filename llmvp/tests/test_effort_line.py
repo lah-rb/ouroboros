@@ -278,26 +278,10 @@ def test_junk_never_reaches_a_render():
 # ── every family declares its points ───────────────────────────────────
 
 
-@pytest.mark.parametrize("family", available_families())
-def test_every_family_declares_an_effort_block_and_no_retired_field(family):
-    """Wave 2 (2026-12-04) converted the last families; the transition shim
-    that derived points from reasoning.levels + thinking.gate_levels is gone,
-    so a family's yaml IS its points."""
-    import yaml
-
-    from formats.registry import _FORMATS_DIR
-
-    raw = yaml.safe_load((_FORMATS_DIR / f"{family}.yaml").read_text())
-    assert "effort" in raw, family
-    assert "reasoning" not in raw, family
-    assert "gate_levels" not in raw.get("thinking", {}), family
-    assert "reasoning_default" not in raw.get("system_block", {}), family
-    s = load_schema(family)
-    assert not hasattr(s, "reasoning") and not hasattr(s.thinking, "gate_levels")
-
-
 def test_reference_family_points_match_the_design_table():
-    pts = lambda f: [(p.at, p.think, p.line) for p in load_schema(f).effort.points]
+    def pts(f):
+        return [(p.at, p.think, p.line) for p in load_schema(f).effort.points]
+
     assert pts("gemma") == [(0, False, "  "), (100, True, "<|think|>")]
     assert pts("harmony") == [
         (10, True, "low"),

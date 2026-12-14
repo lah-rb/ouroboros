@@ -16,13 +16,11 @@ import logging
 
 import pytest
 
-from conftest import FakeTok
+from conftest import LAGUNA_THINK_HOLD, FakeTok, ToolSeatEngine, prepare_tool_loop
 from core import inference
 from core.config import GenerationConfig
-from test_text_effort_binding import HOLD
-from test_tool_seat import _Engine, _prepare
 
-#: The budget rule itself (the tool seat's _prepare stands it in with 256).
+#: The budget rule itself (the tool seat's prepare_tool_loop stands it in with 256).
 _REAL_RESOLVE = inference.resolve_max_tokens
 
 
@@ -33,7 +31,7 @@ def _rounds(monkeypatch, family, *, n_ctx=10**9, effort=None, whole=True):
     """One tool answer (a call, then the answer) on the tool seat's engine
     double, with the real budget rule and a tokenizer that resolves the think
     tags. Returns each round's (options, max_tokens)."""
-    engine = _Engine(
+    engine = ToolSeatEngine(
         [
             (
                 '<tool_call>{"name": "card_lookup", "params": {"query": "L"}}</tool_call>',
@@ -42,7 +40,7 @@ def _rounds(monkeypatch, family, *, n_ctx=10**9, effort=None, whole=True):
             ("L is a Character.", "eog"),
         ]
     )
-    _prepare(monkeypatch, engine, family)
+    prepare_tool_loop(monkeypatch, engine, family)
     cfg = engine.config
     cfg.generation = GenerationConfig()  # the budget rule reads its default
     cfg.model.n_ctx = n_ctx
@@ -100,7 +98,7 @@ def test_every_tool_round_holds_the_think_close_on_a_forced_open_family(
     monkeypatch, whole
 ):
     seen = _rounds(monkeypatch, "laguna", effort=100, whole=whole)
-    assert [o.think_hold for o, _ in seen] == [HOLD, HOLD]
+    assert [o.think_hold for o, _ in seen] == [LAGUNA_THINK_HOLD, LAGUNA_THINK_HOLD]
 
 
 @pytest.mark.parametrize("whole", [True, False])

@@ -170,13 +170,17 @@ def judge_character(traces: dict, config: str) -> dict:
         "--no-session-persistence",
     ]  # fmt: skip
     try:
-        r = subprocess.run(
-            cmd,
-            input=prompt.encode(),
-            capture_output=True,
-            timeout=600,
-            cwd=tempfile.mkdtemp(prefix="parity_judge_"),
-        )
+        # An empty working directory of its own, so the judge reads no file of
+        # the repository; removed when the call returns (every call used to
+        # leave one behind in the temporary directory).
+        with tempfile.TemporaryDirectory(prefix="parity_judge_") as cwd:
+            r = subprocess.run(
+                cmd,
+                input=prompt.encode(),
+                capture_output=True,
+                timeout=600,
+                cwd=cwd,
+            )
         m = re.search(r"\{.*\}", r.stdout.decode(), re.S)
         parsed = json.loads(m.group(0)) if m else None
     except Exception as exc:  # noqa: BLE001 — the judge is reported, never gated

@@ -15,6 +15,8 @@ Pinned behaviors:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from core.inference import (
@@ -149,13 +151,19 @@ async def test_create_completion_reports_truncated_as_completion_does(
 # ── REST: response shaping + error mapping ────────────────────────────
 
 
-def _rest_client(monkeypatch, run_completion):
+def _rest_client(monkeypatch, run_completion=None, **fakes):
+    """A client of the REST router with the named inference entry points
+    replaced (``run_completion``, ``run_chat_completion``,
+    ``stream_completion``)."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     import api.rest_api as rest
 
-    monkeypatch.setattr(rest, "run_completion", run_completion)
+    if run_completion is not None:
+        fakes["run_completion"] = run_completion
+    for name, fake in fakes.items():
+        monkeypatch.setattr(rest, name, fake)
     app = FastAPI()
     app.include_router(rest.router)
     return TestClient(app, raise_server_exceptions=False)
@@ -203,3 +211,241 @@ def test_rest_unwrap_code_fence():
     assert _unwrap_code_fence("```python\nx = 1\n```") == "x = 1"
     assert _unwrap_code_fence("```\nplain\n```") == "plain"
     assert _unwrap_code_fence("no fence here") == "no fence here"
+
+
+@pytest.mark.parametrize(
+    "raised, status", [(ValueError, 400), (RuntimeError, 500)], ids=["value", "runtime"]
+)
+def test_rest_chat_completions_error_mapping(
+    installed_config, monkeypatch, raised, status
+):
+    """The Terminus path: a refused request is a 400 with the reason, an
+    engine failure a 500; neither is a 200 carrying an error string."""
+
+    async def failing(**kwargs):
+        raise raised("the reason")
+
+    client = _rest_client(monkeypatch, run_chat_completion=failing)
+    r = client.post(
+        "/chat/completions", json={"messages": [{"role": "user", "content": "q"}]}
+    )
+    assert (r.status_code, r.json()["detail"]) == (status, "the reason")
+
+
+def test_rest_chat_completions_shapes_one_assistant_message(
+    installed_config, monkeypatch
+):
+    seen = {}
+
+    async def answer(**kwargs):
+        seen.update(kwargs)
+        return '```json\n{"a": 1}\n```', 7
+
+    client = _rest_client(monkeypatch, run_chat_completion=answer)
+    messages = [{"role": "user", "content": "q"}]
+    r = client.post("/chat/completions", json={"messages": messages, "max_tokens": 9})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["choices"][0]["message"] == {"role": "assistant", "content": '{"a": 1}'}
+    assert body["usage"] == {"completion_tokens": 7}
+    assert (seen["messages"], seen["max_tokens"]) == (messages, 9)
+
+
+@pytest.mark.parametrize("bad", [None, [], "q"], ids=["absent", "empty", "string"])
+def test_rest_chat_completions_refuses_a_bad_message_list(
+    installed_config, monkeypatch, bad
+):
+    async def never(**kwargs):
+        raise AssertionError("an invalid request reached inference")
+
+    client = _rest_client(monkeypatch, run_chat_completion=never)
+    body = {} if bad is None else {"messages": bad}
+    assert client.post("/chat/completions", json=body).status_code == 400
+
+
+def _stream_of(*frames, raises=None):
+    async def stream_completion(**kwargs):
+        for frame in frames:
+            yield frame
+        if raises is not None:
+            raise raises
+
+    return stream_completion
+
+
+@pytest.mark.parametrize(
+    "stream, lines",
+    [
+        (
+            _stream_of(("a", False), ("b", False), ("", True), ("never", False)),
+            [{"choices": [{"text": "a"}]}, {"choices": [{"text": "b"}]}],
+        ),
+        (
+            _stream_of(("a", False), raises=ValueError("too long")),
+            [{"choices": [{"text": "a"}]}, {"error": "too long"}],
+        ),
+        (
+            _stream_of(raises=RuntimeError("engine wedged")),
+            [{"error": "engine wedged"}],
+        ),
+    ],
+    ids=["ends-at-complete", "value-error-frame", "runtime-error-frame"],
+)
+def test_rest_streaming_completions_frames(
+    installed_config, monkeypatch, stream, lines
+):
+    """One JSON line per piece until the completion frame; a failure mid-stream
+    is a last line naming the error (the status is already sent)."""
+    import json
+
+    client = _rest_client(monkeypatch, stream_completion=stream)
+    r = client.post("/completions", json={"prompt": "hi", "stream": True})
+    assert r.status_code == 200
+    assert [json.loads(line) for line in r.text.splitlines()] == lines
+
+
+def test_rest_models_lists_the_active_model_and_each_hot_secondary(
+    installed_config, monkeypatch
+):
+    from core import model_registry, resident_models
+
+    monkeypatch.setattr(model_registry, "active_name", lambda: "primary")
+    monkeypatch.setattr(resident_models, "list_resident", lambda: [{"name": "second"}])
+    r = _rest_client(monkeypatch).get("/models")
+    assert [m["id"] for m in r.json()["data"]] == ["primary", "second"]
+
+
+# ── GraphQL: the model lifecycle mutations ────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "raised, detail",
+    [
+        (MemoryError("needs 40 GB, 12 GB free"), "needs 40 GB, 12 GB free"),
+        (KeyError("ghost"), "KeyError: 'ghost'"),
+        (RuntimeError("load failed"), "RuntimeError: load failed"),
+    ],
+    ids=["governor", "unknown-name", "load-failure"],
+)
+def test_load_model_reports_a_refusal_as_not_ok(monkeypatch, raised, detail):
+    """A governor refusal is an answer (ok false, with its arithmetic), not
+    a crash; so is a name or load that fails. The model stays cold."""
+    import asyncio
+
+    import api.graphql_api as gql
+    from core import resident_models
+
+    async def refuse(name):
+        raise raised
+
+    monkeypatch.setattr(resident_models, "load", refuse)
+    monkeypatch.setattr(resident_models, "list_resident", lambda: [{"name": "other"}])
+    r = asyncio.run(gql.Mutation().load_model(name="m2"))
+    assert (r.ok, r.state, r.resident_count, r.detail) == (False, "cold", 1, detail)
+
+
+def test_load_model_reports_the_footprint_of_the_hot_model(monkeypatch):
+    import asyncio
+
+    import api.graphql_api as gql
+    from core import resident_models
+
+    async def load(name):
+        pass
+
+    hot = [{"name": "other"}, {"name": "m2", "footprintBytes": 3 * 1024**3}]
+    monkeypatch.setattr(resident_models, "load", load)
+    monkeypatch.setattr(resident_models, "list_resident", lambda: hot)
+    r = asyncio.run(gql.Mutation().load_model(name="m2"))
+    assert (r.ok, r.state, r.footprint_gb, r.resident_count) == (True, "hot", 3.0, 2)
+
+
+@pytest.mark.parametrize(
+    "raised, state",
+    [(None, "cold"), (KeyError("m2"), "cold"), (RuntimeError("x"), "burned")],
+    ids=["unloaded", "not-hot", "teardown-raised"],
+)
+def test_unload_model_reports_a_failed_teardown_as_burned(monkeypatch, raised, state):
+    """A teardown that raises may have orphaned wired memory, and the entry
+    was its only handle: the name is reported burned so nobody re-loads on top
+    of it. An unknown name is just not hot."""
+    import asyncio
+
+    import api.graphql_api as gql
+    from core import resident_models
+
+    async def unload(name):
+        if raised is not None:
+            raise raised
+
+    monkeypatch.setattr(resident_models, "unload", unload)
+    monkeypatch.setattr(resident_models, "list_resident", lambda: [])
+    r = asyncio.run(gql.Mutation().unload_model(name="m2"))
+    assert (r.ok, r.state) == (raised is None, state)
+
+
+class _Manager:
+    """The session manager a resolver finds installed."""
+
+    async def start_session(self, **kwargs):
+        raise AssertionError("a session started during a swap")
+
+
+@pytest.mark.parametrize("outcome", ["raises", "noop", "swapped", "swapped-no-backend"])
+def test_swap_model_leaves_a_session_manager_installed(monkeypatch, outcome):
+    """swapModel detaches the session manager while it swaps. A swap that
+    raises tore nothing down and a no-op swap changed nothing: the same
+    manager goes back. A completed swap serves a new backend, which gets a new
+    manager. Left detached, every later session call fails until a restart."""
+    import asyncio
+
+    import api.graphql_api as gql
+    from core import model_swap
+    from core.session_manager import SessionManager
+    from inference.backends import factory
+
+    old = _Manager()
+    monkeypatch.setattr(gql, "_session_manager", old)
+    new_backend = SimpleNamespace()
+
+    async def swap(name, drain_s, session_manager):
+        assert session_manager is old and gql._session_manager is None
+        if outcome == "raises":
+            raise ValueError("no config named m2")
+        if outcome == "noop":
+            return {"ok": True, "name": name, "noop": True}
+        return {"ok": True, "name": name, "previous": "m1"}
+
+    monkeypatch.setattr(model_swap, "swap_model", swap)
+    monkeypatch.setattr(
+        factory,
+        "get_backend",
+        lambda: None if outcome == "swapped-no-backend" else new_backend,
+    )
+    if outcome == "raises":
+        with pytest.raises(ValueError):
+            asyncio.run(gql.Mutation().swap_model(name="m2"))
+    else:
+        r = asyncio.run(gql.Mutation().swap_model(name="m2"))
+        assert (r.ok, r.noop) == (True, outcome == "noop")
+    if outcome == "swapped":
+        assert isinstance(gql._session_manager, SessionManager)
+        assert gql._session_manager._backend is new_backend
+    elif outcome == "swapped-no-backend":
+        assert gql._session_manager is None
+    else:
+        assert gql._session_manager is old
+
+
+def test_a_session_cannot_start_during_a_swap(monkeypatch):
+    """A new session mid-swap would prolong the drain window forever: it is
+    refused retriably, and the manager is never asked."""
+    import asyncio
+
+    import api.graphql_api as gql
+    from core import model_swap
+
+    monkeypatch.setattr(gql, "_session_manager", _Manager())
+    monkeypatch.setattr(model_swap, "swap_in_progress", lambda: "draining")
+    with pytest.raises(model_swap.ModelSwapInProgress):
+        asyncio.run(gql.Mutation().start_session())

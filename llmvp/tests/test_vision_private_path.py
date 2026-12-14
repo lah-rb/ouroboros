@@ -16,152 +16,20 @@ from __future__ import annotations
 import contextlib
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from core.config import GenerationConfig, ModelConfig
-from inference.vision_batched import MediaChunk, SplitPrompt, VisionInstallError
-from conftest import schema_config  # noqa: E402
-
-RAW_MUSE = (
-    " to=self<|message|>The header sits one column left; draft verdict ok -- no, "
-    "it is fixed.<|eom|><|start|>assistant to=user<|message|>VERDICT: fixed<|eot|>"
-)
-
-
-class _Ctx:
-    def __init__(self):
-        self.rm = []
-
-    def memory_seq_rm(self, seq, p0, p1):
-        self.rm.append((seq, p0, p1))
-        return True
-
-
-class _Inst:
-    """A private vision instance as the backend builds it (_create_vision_instance):
-    a context of its own; its install leases a projector copy from the
-    model's pool (_encoder_pool)."""
-
-    def __init__(self):
-        self.n_tokens = 5  # stale state from a previous user
-        self.input_ids = np.zeros(4096, dtype=np.intc)
-        self.n_batch = 64
-        self._ctx = _Ctx()
-        self._model = SimpleNamespace(int={"n_embd_inp": 8}.__getitem__)
-        self.evals = []
-
-    def eval(self, toks):
-        self.evals.append((self.n_tokens, list(toks)))
-        self.n_tokens += len(toks)
-
-
-def _encoder_pool(size: int):
-    """The model's pool of projector copies (MtmdEncoderPool), each copy
-    already loaded."""
-    from inference.vision_batched import MtmdEncoderPool
-
-    pool = MtmdEncoderPool("mmproj.gguf", size=size)
-    for enc in pool._encoders:
-        enc._ctx, enc._marker = "MTMD", "<__media__>"
-    return pool
-
-
-def _rig(monkeypatch, generate=None, decode=None, *, encoders=1, contexts=1):
-    """_run_vision_private over fakes: ``contexts`` private vision contexts
-    (checked out one per request) and a pool of ``encoders`` projector copies
-    (``r.pool``)."""
-    import asyncio
-
-    from core import inference as ci
-    import inference.vision_batched as vb
-
-    insts = [_Inst() for _ in range(contexts)]
-    inst = insts[0]
-    pool = _encoder_pool(encoders)
-    seen = {"gen": [], "atomic": [], "prompts": [], "freed": 0}
-
-    class _Backend:
-        _vision_private_stats = None  # the private path's counters, as declared
-
-        def __init__(self):
-            self._free = asyncio.Queue()
-            for i in insts:
-                self._free.put_nowait(i)
-
-        @contextlib.asynccontextmanager
-        async def acquire_vision_instance(self):
-            got = await self._free.get()
-            try:
-                yield got
-            finally:
-                self._free.put_nowait(got)
-
-        async def vision_encoders(self):
-            await pool.ensure(None)
-            return pool
-
-        @contextlib.asynccontextmanager
-        async def generation_guard(self):
-            yield
-
-        def generate_sync(self, instance, toks, max_tokens, temperature, **kw):
-            seen["gen"].append((instance.n_tokens, list(toks), kw))
-            instance._last_completion_tokens = [1, 2, 3]
-            return generate(**kw) if generate else RAW_MUSE
-
-    def _split(self, prompt_text, images, add_special):
-        seen["prompts"].append(prompt_text)
-        return SplitPrompt(
-            pre=[[1, 2, 3], MediaChunk(ptr=None, n_tokens=10, needs_atomic=False)],
-            text2=[7, 8],
-        )
-
-    def _encode(self, chunk, n_embd):
-        return np.zeros(chunk.n_tokens * n_embd, dtype=np.float32)
-
-    def _atomic(self, lctx, chunk, embd, n_past, seq, n_batch):
-        seen["atomic"].append((n_past, seq))
-        if decode:
-            return decode(n_past)
-        return n_past + chunk.n_tokens
-
-    monkeypatch.setattr(vb.MtmdEncoder, "split_prompt", _split)
-    monkeypatch.setattr(vb.MtmdEncoder, "encode", _encode)
-    monkeypatch.setattr(vb.MtmdEncoder, "decode_image_atomic", _atomic)
-    monkeypatch.setattr(
-        SplitPrompt, "free", lambda self: seen.__setitem__("freed", seen["freed"] + 1)
-    )
-    monkeypatch.setattr(
-        "inference.vision_images.resolve_image_part", lambda part, roots, limit: b"png"
-    )
-    mcfg = ModelConfig.model_construct(
-        family="muse-glimmer", name="muse", mmproj_path="mmproj.gguf",
-        vision_image_roots=[], vision_max_image_bytes=1024,
-    )  # fmt: skip
-    msgs = [{"role": "user", "content": [
-        {"type": "text", "text": "Check this table."},
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}},
-    ]}]  # fmt: skip
-    return SimpleNamespace(
-        ci=ci,
-        backend=_Backend(),
-        inst=inst,
-        insts=insts,
-        pool=pool,
-        mcfg=mcfg,
-        msgs=msgs,
-        seen=seen,
-    )
+from core.config import GenerationConfig
+from inference.vision_batched import VisionInstallError
+from conftest import private_vision_rig, schema_config  # noqa: E402
 
 
 @pytest.mark.asyncio
 async def test_a_reasoning_level_returns_the_final_channel_only(monkeypatch):
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
     monkeypatch.setattr(r.ci, "_get_delimiter", lambda: "x")
     monkeypatch.setattr(r.ci, "_get_fsm_family", lambda: "muse-glimmer")
     out = await r.ci._run_vision_private(
-        r.backend, r.mcfg, r.msgs, "medium", ["<|eot|>"], 4000, 1.0
+        r.backend, r.mcfg, r.msgs, 50, ["<|eot|>"], 4000, 1.0
     )
     assert out.text == "VERDICT: fixed"
     assert out.handler == "private-renderer" and out.generated_tokens == 3
@@ -172,7 +40,7 @@ async def test_a_reasoning_level_returns_the_final_channel_only(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_install_order_positions_and_continuation(monkeypatch):
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
     out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
     # the stale context was scrubbed before the install (n_tokens 5 -> 0)
     assert r.inst._ctx.rm[0] == (0, 0, -1)
@@ -192,7 +60,9 @@ async def test_install_order_positions_and_continuation(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_failed_install_is_not_served_and_is_counted(monkeypatch):
-    r = _rig(monkeypatch, decode=lambda n_past: n_past)  # image moved nothing
+    r = private_vision_rig(
+        monkeypatch, decode=lambda n_past: n_past
+    )  # image moved nothing
     out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
     assert out is None
     assert r.backend._vision_private_stats["fallbacks"] == 1
@@ -201,7 +71,7 @@ async def test_a_failed_install_is_not_served_and_is_counted(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_projector_pool_that_cannot_load_is_not_served(monkeypatch):
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
 
     async def _unloadable():
         raise VisionInstallError("mtmd_init_from_file failed for mmproj.gguf")
@@ -219,7 +89,7 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
     def _loop(**kw):
         raise DegenerateGenerationError("cycle period 4 x 12", tokens_generated=99)
 
-    r = _rig(monkeypatch, generate=_loop)
+    r = private_vision_rig(monkeypatch, generate=_loop)
     with pytest.raises(DegenerateGenerationError):
         await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
     assert r.inst.n_tokens == 0
@@ -231,7 +101,7 @@ async def test_a_request_the_private_path_cannot_serve_fails_with_a_clear_error(
 ):
     """Since 2026-12-11 nothing comes after the private path: the fork's mtmd
     handler path (its fallback, and paddle's pinned path until 2026-12-01) went
-    with the fork, and `vision_path: handler` is refused at load."""
+    with the fork, and `model.vision_path` with it is refused at load."""
     from core import inference as ci
 
     entered = {"private": 0}
@@ -244,7 +114,6 @@ async def test_a_request_the_private_path_cannot_serve_fails_with_a_clear_error(
 
     class _Cfg:
         vision_batched = False
-        vision_path = "auto"
         mmproj_path = "/x/mmproj.gguf"
         family = "paddleocr"
         name = "paddle"
@@ -307,6 +176,48 @@ def test_the_shared_intake_serves_one_user_message_and_refuses_history(monkeypat
     # media_first (PaddleOCR-VL's template): images ahead of the text, no separator
     ocr = [{"role": "user", "content": [{"type": "text", "text": "OCR:"}, img]}]
     assert ci._vision_intake(ocr, mcfg, "<m>", "", "", media_first=True)[1] == "<m>OCR:"
+    # no vision path serves a second user message or a part it cannot place
+    two_users = one + [{"role": "user", "content": [img]}]
+    assert ci._vision_intake(two_users, mcfg, "<m>", "", "") is None
+    audio = [{"role": "user", "content": [img, {"type": "input_audio"}]}]
+    assert ci._vision_intake(audio, mcfg, "<m>", "", "") is None
+
+
+def test_a_prompt_whose_markers_do_not_match_its_images_is_refused():
+    """A user who typed the media marker would shift every image one place:
+    the renderer refuses the request instead."""
+    from inference.vision_batched import VisionInstallError, render_vision_prompt
+
+    with pytest.raises(VisionInstallError, match="marker count 2 != images 1"):
+        render_vision_prompt("muse-glimmer", "", "see <m> and <m>", "<m>", 1)
+
+
+@pytest.mark.asyncio
+async def test_a_request_with_no_image_is_refused_before_the_model(monkeypatch):
+    from core import inference as ci
+    from inference.vision_images import ImageIntakeError
+
+    class _Backend:
+        config = SimpleNamespace(
+            model=SimpleNamespace(
+                mmproj_path="/p.gguf",
+                name="m",
+                vision_image_roots=[],
+                vision_max_image_bytes=1024,
+            )
+        )
+
+        def acquire_vision_instance(self):  # pragma: no cover — never reached
+            raise AssertionError("a vision context for a text-only request")
+
+    async def _gb(model=None):
+        return _Backend()
+
+    monkeypatch.setattr(ci, "_get_backend", _gb)
+    with pytest.raises(ImageIntakeError, match="no image parts"):
+        await ci.run_vision_completion(
+            [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
+        )
 
 
 def test_paddle_renders_its_own_template_and_leaves_the_brackets_to_mtmd():
@@ -327,7 +238,7 @@ async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
     """Refreshes and latch heals drain on _active_generations alone. The
     install ran outside the guard, a proactive refresh freed Metal under a
     live llama_decode, and the Mac's LLMVP died of SIGSEGV (2026-10-06)."""
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
     depth = {"n": 0}
     calls = []
 
@@ -370,10 +281,9 @@ async def test_a_hot_secondary_is_served_by_the_private_path(monkeypatch):
     backup loop loads its OCR model as a secondary). The private path serves
     it from the secondary's own backend and config; only the FSM split, which
     reads the ACTIVE config's family, is left out, as on the handler path."""
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
     ci = r.ci
     r.mcfg.name = "ovis-ocr2"
-    r.mcfg.vision_path = "auto"
     r.mcfg.vision_batched = False
     r.backend.config = schema_config(
         model=r.mcfg,
@@ -422,10 +332,9 @@ async def test_a_served_request_marks_its_model_vision_served(monkeypatch):
     """The memory governor holds a loaded model's first-vision memory free
     until its backend says it has served a vision request
     (core/resident_models.py _owed_first_vision)."""
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
     ci = r.ci
     r.mcfg.name = "ovis-ocr2"
-    r.mcfg.vision_path = "auto"
     r.mcfg.vision_batched = False
     r.backend.config = schema_config(
         model=r.mcfg,

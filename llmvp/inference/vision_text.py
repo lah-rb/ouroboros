@@ -2,9 +2,10 @@
 
 WHY THIS EXISTS. The text path renders through ``formats/*.yaml`` and extracts
 through the FSM labeller, so a family's channel markers and terminators never
-reach a caller. The vision path cannot reuse either: ``MTMDChatHandler`` builds
-its own prompt from the model's chat template and drives its own decode loop,
-so ``/v1/vision`` was returning the raw stream.
+reach a caller. The vision path could not reuse either while the fork's
+``MTMDChatHandler`` built its own prompt from the model's chat template and
+drove its own decode loop (until 2026-12-11), so ``/v1/vision`` was returning
+the raw stream.
 
 Measured 2026-08-12, muse-glimmer through the endpoint: a blind judge scoring
 the answers found the marker ``<|start|>assistant to=user<|message|>`` verbatim

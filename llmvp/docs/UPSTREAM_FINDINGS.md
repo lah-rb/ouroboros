@@ -170,10 +170,12 @@ ever taken upstream.
   This is `GGML_ASSERT(n_tokens % n_blocks == 0)` in `models/dflash2.cpp`.
   Every block is drafted at the longest length asked for (see
   `inference/speculative_dflash.py`, module docstring).
-- **The tensor-split ("meta") backend aborts building a second context on
-  the same model.** This is `GGML_ASSERT(meta_buf_ctx->bufs[i])` in
-  `ggml-backend-meta.cpp`. Config validation refuses a pool of several seats
-  under tensor split (`core/config.py`).
+- **The tensor-split ("meta") backend aborted building a second context on
+  the same model** (`GGML_ASSERT(meta_buf_ctx->bufs[i])` in
+  `ggml-backend-meta.cpp`, 2026-09-29). It no longer reproduces on bundle
+  fork-b11372: a second context builds under tensor split, the September
+  case included (2026-12-13, `~/tmp/editing_pass/gpu/k/tensor/`), and the
+  backend's refusal of one (the private vision context) was removed.
 - **Metal residency sets break a second live context on one device.** Command
   buffers fail with a false "Insufficient Memory". A multi-instance pool sets
   `GGML_METAL_NO_RESIDENCY=1` (`inference/backends/llama_cpp_backend.py`).

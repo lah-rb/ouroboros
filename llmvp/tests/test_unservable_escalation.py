@@ -20,12 +20,17 @@ never killing leaves it rebuilding and failing until the kernel gives up.
 
 from __future__ import annotations
 
-import inspect
 from types import SimpleNamespace
 
 from inference.batched_engine import UNHEALED_LIMIT
 from conftest import schema_config
-from test_batched_engine import FakeCtx, FakeSampler, _engine_with, _req, _slot
+from conftest import (
+    FakeCtx,
+    FakeSampler,
+    engine_with as _engine_with,
+    make_request as _req,
+    make_slot as _slot,
+)
 
 BOOM = "llama_decode failed (code -3): Graph computation failed internally"
 
@@ -140,11 +145,39 @@ class TestTheBackendStopsTheProcess:
         b._declare_unservable(UNHEALED_LIMIT + 1)
         assert b._unservable is True and b.signalled == 1
 
-    def test_the_backend_hands_the_engine_its_hook(self):
+    def test_warming_the_engine_wires_the_backends_hooks(self, monkeypatch):
+        """_warm_batched is where the engine gets everything the backend
+        owns; each unwired hook fails quietly. Without the rebuild every latch
+        failure parks the engine instead of healing it; without the
+        unservable hook the escalation above never stops the process; without
+        the snapshot band's occupancy admission over-reports free cells (the
+        2026-08-25 over-admission); and a seat sized at the pool's n_ctx
+        rather than the per-stream ceiling lets one stream grow past the
+        model's trained range."""
+        from conftest import make_config
         from inference.backends.llama_cpp_backend import LlamaCppBackend
+        from inference.batched_engine import PersonaHead
 
-        src = inspect.getsource(LlamaCppBackend._warm_batched)
-        assert "on_unservable=self._declare_unservable" in src
+        b = LlamaCppBackend(
+            make_config(model_extra={"n_ctx": 32768, "model_max_context": 8192})
+        )
+        b._primary_instance = SimpleNamespace(
+            _n_ctx=32768, _ctx=object(), _seed=1, _model=object()
+        )
+        head = PersonaHead(name="default", seq=2, tokens=[1, 2])
+        monkeypatch.setattr(b, "_pin_batched_heads", lambda: ({"default": head}, {}))
+        b._warm_batched()
+        eng = b._engine
+        try:
+            assert eng._rebuild_fn == b._rebuild_batched_context
+            assert eng.options.on_unservable == b._declare_unservable
+            assert eng.options.extra_occupancy == b._batched_band_occupancy
+            assert eng.options.extra_occupancy_by_key == b._batched_band_by_key
+            assert eng._seats == b._engine_seats and len(eng._seats) == 2
+            assert [s._n_ctx for s in eng._seats] == [8192, 8192]
+            assert eng._persona_heads == {"default": head}
+        finally:
+            eng.shutdown()
 
     def test_health_reports_the_engines_counts(self, monkeypatch):
         b = self._backend(monkeypatch)

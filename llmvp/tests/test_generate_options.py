@@ -43,9 +43,9 @@ class _Engine:
 
     @staticmethod
     def make():
-        from test_batched_seat_release import FakeEngine
+        from conftest import SeatEngine
 
-        class _E(FakeEngine):
+        class _E(SeatEngine):
             def submit(self, req):
                 self.submitted.append(req)
                 req.out.finish()
@@ -102,20 +102,19 @@ def test_the_private_loop_refuses_an_option_it_does_not_serve(eog):
 async def test_a_batched_vision_request_with_stop_strings_is_not_a_session(
     monkeypatch,
 ):
-    from test_batched_seat_release import _backend, _wire
-    from test_vision_batched_install import _vision_rig
+    from conftest import batched_vision_rig, seat_backend, wire_seats
 
     from core import inference as ci
     from inference.vision_text import stop_strings
 
-    be, engine = _backend(), _Engine.make()  # harmony: session turns arm a stop
-    (seat,) = _wire(be, engine)
+    be, engine = seat_backend(), _Engine.make()  # harmony: session turns arm a stop
+    (seat,) = wire_seats(be, engine)
 
     async def generate(**kw):
         kw["instance"] = seat  # the real backend's seat
         return await be.generate_async(**kw)
 
-    rig = _vision_rig(monkeypatch, generate)
+    rig = batched_vision_rig(monkeypatch, generate)
     stops = stop_strings(rig.mcfg.family)
     assert stops, "the family has vision stop strings"
     out = await ci._run_vision_batched(
@@ -131,12 +130,12 @@ async def test_a_batched_vision_request_with_stop_strings_is_not_a_session(
 async def test_a_private_vision_request_with_stop_strings_arms_no_final_stop(
     monkeypatch, eog, armed
 ):
-    from test_vision_private_path import _rig
+    from conftest import private_vision_rig
 
     from inference.vision_text import stop_strings
 
     real = make_generate_backend()  # harmony: its session turns arm the stop
-    r = _rig(monkeypatch)
+    r = private_vision_rig(monkeypatch)
 
     def generate_sync(instance, toks, max_tokens, temperature, **kw):
         instance._last_completion_tokens = [7]
@@ -160,14 +159,14 @@ async def test_a_private_vision_request_with_stop_strings_arms_no_final_stop(
 def test_a_session_turn_on_the_engine_is_submitted_as_one():
     import asyncio
 
-    from test_batched_seat_release import _backend, _wire
+    from conftest import seat_backend, wire_seats
 
     from inference.generate_options import GenerateOptions
 
-    be, engine = _backend(), _Engine.make()
+    be, engine = seat_backend(), _Engine.make()
 
     async def scenario():
-        (seat,) = _wire(be, engine)
+        (seat,) = wire_seats(be, engine)
         for options in (
             GenerateOptions(session=True, stop_texts=("<|end|>",)),
             GenerateOptions(stop_texts=("<|end|>",)),

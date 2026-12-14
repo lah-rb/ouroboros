@@ -26,9 +26,19 @@ import typing
 import pytest
 
 from core.config import CacheStrategy, Config
-from tests.test_batched_engine import _cfg
+from conftest import raw_config as _cfg
 
 STRATEGIES = typing.get_args(CacheStrategy)
+
+
+def _refusal(raw) -> list:
+    """(loc, type) of every error the schema raises for ``raw`` (TESTING.md:
+    the structured errors, never pydantic's rendered message)."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError) as err:
+        Config.model_validate(raw)
+    return [(e["loc"], e["type"]) for e in err.value.errors()]
 
 
 def _named(strategy, model_extra=None) -> dict:
@@ -37,9 +47,6 @@ def _named(strategy, model_extra=None) -> dict:
 
 
 class TestTheField:
-    def test_the_three_strategies(self):
-        assert STRATEGIES == ("batched", "hybrid_batched", "windowed_batched")
-
     @pytest.mark.parametrize("name", STRATEGIES)
     def test_each_strategy_is_the_field_itself(self, name):
         """The raw dict carries the name to validation (no loader expansion):
@@ -49,16 +56,10 @@ class TestTheField:
         assert c.restricted_profile is (name != "batched")
 
     def test_an_absent_strategy_is_refused_naming_the_field(self):
-        with pytest.raises(ValueError, match=r"cache_strategy\n  Field required"):
-            Config.model_validate(_cfg(stack=False))
+        assert _refusal(_cfg(stack=False)) == [(("cache_strategy",), "missing")]
 
     def test_an_unknown_strategy_is_refused_with_the_names(self):
-        with pytest.raises(
-            ValueError,
-            match=r"cache_strategy\n  Input should be 'batched', 'hybrid_batched' "
-            r"or 'windowed_batched'",
-        ):
-            Config.model_validate(_named("s2"))
+        assert _refusal(_named("s2")) == [(("cache_strategy",), "literal_error")]
 
     @pytest.mark.parametrize(
         "name,equivalent",
@@ -80,10 +81,7 @@ class TestTheField:
         """One statement of the choice: a config that still states one of the
         three flags, agreeing with its strategy or not, is refused by the strict
         schema, the line named."""
-        with pytest.raises(
-            ValueError, match=rf"model\.{flag}\n  Extra inputs are not permitted"
-        ):
-            Config.model_validate(_cfg({flag: value}))
+        assert _refusal(_cfg({flag: value})) == [(("model", flag), "extra_forbidden")]
 
 
 class TestSwaFullIsNotStrategyDetermined:

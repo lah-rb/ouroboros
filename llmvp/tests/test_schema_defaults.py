@@ -63,11 +63,37 @@ def test_a_zero_the_code_cannot_serve_is_refused_at_load(field, value):
         _config(**{field: value})
 
 
-@pytest.mark.parametrize("field,_value", FLOORED)
-def test_an_unset_setting_loads_with_the_schemas_default(field, _value):
-    from core.config import ModelConfig
+def test_every_default_satisfies_the_schemas_own_rules():
+    """A default is a value the code serves like any other, so it must pass
+    the checks a configured value passes (its floor, its type, the section's
+    validators). Pydantic does not validate defaults, and nothing else
+    noticed a default below its own floor (flow_kv_cache_max = 0 under
+    ge=1 loaded and served). Each section is validated from its required
+    fields alone, every other field at its default, with defaults validated."""
+    from pydantic import BaseModel, ConfigDict
 
-    assert getattr(_config().model, field) == ModelConfig.model_fields[field].default
+    checked, failures = [], []
+    for name, info in Config.model_fields.items():
+        cls = info.annotation
+        if not (isinstance(cls, type) and issubclass(cls, BaseModel)):
+            continue
+        given = {
+            k: v
+            for k, v in _RAW.get(name, {}).items()
+            if cls.model_fields[k].is_required()
+        }
+        strict = type(
+            cls.__name__,
+            (cls,),
+            {"model_config": ConfigDict(**cls.model_config, validate_default=True)},
+        )
+        try:
+            strict.model_validate(given)
+        except ValidationError as exc:
+            failures.append(f"{name}: {exc}")
+        checked.append(name)
+    assert "model" in checked and "generation" in checked, checked
+    assert not failures, "\n".join(failures)
 
 
 def test_the_drafters_cache_type_is_one_of_the_schemas():
@@ -81,32 +107,36 @@ def test_the_drafters_cache_type_is_one_of_the_schemas():
         _config(speculative_draft_cache_type="q5_1")
 
 
-def test_n_ubatch_defaults_to_512_and_never_exceeds_n_batch():
-    assert _config().model.n_ubatch == 512
+def test_n_ubatch_never_exceeds_n_batch():
+    from core.config import ModelConfig
+
+    half = ModelConfig.model_fields["n_ubatch"].default // 2
     with pytest.raises(ValidationError, match="n_ubatch"):
-        _config(n_batch=256)  # the default 512 does not fit: state n_ubatch
-    assert _config(n_batch=256, n_ubatch=256).model.n_ubatch == 256
+        _config(n_batch=half)  # the default n_ubatch does not fit: state it
+    assert _config(n_batch=half, n_ubatch=half).model.n_ubatch == half
 
 
 # ── the switches: a bool with its default in the schema ─────────────────
 
 #: generation switches whose default lived in the reader (`is False`, `is not False`, `not`, `or False`)
-SWITCHES = {
-    "degen_retry_enabled": False,
-    "repetition_guard_enabled": True,
-    "long_cycle_guard_enabled": True,
-    "streaming_default": False,
-}
+SWITCHES = [
+    "degen_retry_enabled",
+    "repetition_guard_enabled",
+    "long_cycle_guard_enabled",
+    "streaming_default",
+]
 
 
-@pytest.mark.parametrize("field,default", sorted(SWITCHES.items()))
-def test_a_switch_states_its_default_in_the_schema(field, default):
+@pytest.mark.parametrize("field", SWITCHES)
+def test_a_switch_states_its_default_in_the_schema(field):
     """A new reader that writes ``if gen.<switch>:`` gets the documented default (with None, the guards read as
-    off to it)."""
-    assert getattr(_config().generation, field) is default
+    off to it): the schema states a bool, never None."""
+    from core.config import GenerationConfig
+
+    assert isinstance(GenerationConfig.model_fields[field].default, bool)
 
 
-@pytest.mark.parametrize("field", sorted(SWITCHES))
+@pytest.mark.parametrize("field", SWITCHES)
 def test_a_stated_null_switch_is_refused_at_load(field):
     with pytest.raises(ValidationError, match=field):
         _config("generation", **{field: None})

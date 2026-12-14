@@ -14,29 +14,6 @@ from inference.backends.llama_cpp_backend import (
 from conftest import schema_config  # noqa: E402
 
 
-class FakeState:
-    n_tokens = 10
-    llama_state_size = 1024
-
-
-class FakeLlama:
-    def __init__(self):
-        self._ctx = object()
-        self._batch = object()
-
-    def load_state(self, state):
-        pass
-
-    def save_state(self):
-        return FakeState()
-
-    def reset(self):
-        pass
-
-    def close(self):
-        pass
-
-
 def make_backend() -> LlamaCppBackend:
     config = SimpleNamespace(
         cache_strategy="batched",
@@ -48,8 +25,11 @@ def make_backend() -> LlamaCppBackend:
 
 
 def test_mark_decode_failure_flags_and_counts():
+    """A fatal decode on a private vision context is counted and the context
+    flagged. (What heals a flagged private context since pool mode went is
+    the owner's open question, 2026-12-13: nothing reads the flag today.)"""
     b = make_backend()
-    inst = FakeLlama()
+    inst = SimpleNamespace()
     assert b._h_decode_failures == 0
     b._mark_decode_failure(inst, RuntimeError("llama_decode failed (code -3)"))
     assert inst._needs_context_refresh is True

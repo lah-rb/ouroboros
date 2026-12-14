@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "onboarding"))
-
-import parity  # noqa: E402
+from onboarding import parity
 
 
 def test_the_efforts_are_off_middle_top():
@@ -62,3 +58,22 @@ def test_an_unparseable_reply_is_reported_not_raised(monkeypatch):
     )
     out = parity.judge_character(_traces(), "x")
     assert "error" in out
+
+
+def test_the_judge_runs_in_an_empty_directory_it_removes(monkeypatch):
+    """The judge gets a working directory of its own, with nothing in it, and
+    the directory is gone when the call returns: every call used to leave one
+    behind (1,200 of them in the temporary directory by 2026-12-13)."""
+    import os
+
+    seen = {}
+
+    def fake_run(cmd, input, capture_output, timeout, cwd):
+        seen["cwd"] = cwd
+        seen["empty_while_running"] = os.path.isdir(cwd) and not os.listdir(cwd)
+        return type("R", (), {"stdout": b"{}"})()
+
+    monkeypatch.setattr(parity.subprocess, "run", fake_run)
+    parity.judge_character(_traces(), "some-config")
+    assert seen["empty_while_running"]
+    assert not os.path.exists(seen["cwd"])

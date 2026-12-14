@@ -56,14 +56,14 @@ def _fresh_tracker(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_served_request_walks_every_phase_and_leaves_none_live(monkeypatch):
     from core import inference as ci
-    from tests.test_vision_batched_install import _vision_rig
+    from conftest import batched_vision_rig
 
     tr = _fresh_tracker(monkeypatch)
 
     async def _gen(**kw):
         return "VERDICT: ok"
 
-    rig = _vision_rig(monkeypatch, _gen)
+    rig = batched_vision_rig(monkeypatch, _gen)
     out = await ci._run_vision_batched(
         rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0
     )
@@ -77,14 +77,14 @@ async def test_a_served_request_walks_every_phase_and_leaves_none_live(monkeypat
 async def test_a_degenerate_abort_closes_its_phase_and_is_not_served(monkeypatch):
     from core import inference as ci
     from inference.repetition import DegenerateGenerationError
-    from tests.test_vision_batched_install import _vision_rig
+    from conftest import batched_vision_rig
 
     tr = _fresh_tracker(monkeypatch)
 
     async def _loop(**kw):
         raise DegenerateGenerationError("cycle period 4 x 12", tokens_generated=9)
 
-    rig = _vision_rig(monkeypatch, _loop)
+    rig = batched_vision_rig(monkeypatch, _loop)
     with pytest.raises(DegenerateGenerationError):
         await ci._run_vision_batched(
             rig.backend, rig.mcfg, rig.msgs, None, [], 100, 0.0

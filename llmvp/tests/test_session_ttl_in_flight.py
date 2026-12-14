@@ -27,20 +27,13 @@ import pytest
 
 from core.session_manager import SessionState
 
-
-class _Recorder:
-    """Minimal stand-in for the manager's collaborators."""
-
-    def __init__(self):
-        self.ended: list[str] = []
+#: The monitor's TTL in these tests, seconds (the monitor takes it as an
+#: argument): the waits below are multiples of it.
+TTL = 0.25
 
 
 def _session(ttl: int = 1) -> SessionState:
     return SessionState(instance=object(), ttl=ttl)
-
-
-def test_a_fresh_session_is_not_in_flight():
-    assert _session().in_flight == 0
 
 
 @pytest.mark.asyncio
@@ -100,10 +93,10 @@ async def test_the_monitor_does_not_reap_a_session_mid_generation():
     s = _session(ttl=1)
     mgr._sessions["sid"] = s
 
-    monitor = asyncio.create_task(mgr._ttl_monitor("sid", 1))
+    monitor = asyncio.create_task(mgr._ttl_monitor("sid", TTL))
     async with mgr._turn_in_flight(s):
         # Three TTL windows of "the turn is still running".
-        await asyncio.sleep(3.2)
+        await asyncio.sleep(3.2 * TTL)
         assert ended == [], "the monitor reaped a session that was still decoding"
         assert "sid" in mgr._sessions
     monitor.cancel()
@@ -129,8 +122,8 @@ async def test_the_monitor_still_reaps_a_genuinely_idle_session():
     s.last_turn_at = time.monotonic() - 10  # idle well past the TTL
     mgr._sessions["sid"] = s
 
-    monitor = asyncio.create_task(mgr._ttl_monitor("sid", 1))
-    await asyncio.sleep(1.5)
+    monitor = asyncio.create_task(mgr._ttl_monitor("sid", TTL))
+    await asyncio.sleep(1.5 * TTL)
     assert ended == ["sid"]
     monitor.cancel()
 
@@ -153,12 +146,86 @@ async def test_expiry_follows_the_turn_rather_than_being_cancelled_by_it():
 
     s = _session(ttl=1)
     mgr._sessions["sid"] = s
-    monitor = asyncio.create_task(mgr._ttl_monitor("sid", 1))
+    monitor = asyncio.create_task(mgr._ttl_monitor("sid", TTL))
 
     async with mgr._turn_in_flight(s):
-        await asyncio.sleep(2.2)
+        await asyncio.sleep(2.2 * TTL)
     assert ended == [], "still alive while decoding"
 
-    await asyncio.sleep(2.5)  # now genuinely idle
+    await asyncio.sleep(2.5 * TTL)  # now genuinely idle
     assert ended == ["sid"], "expiry must resume once the turn is done"
     monitor.cancel()
+
+
+@pytest.mark.asyncio
+async def test_an_expiring_session_tells_its_listener():
+    """A client subscribed to the session's events learns it expired, rather
+    than finding it gone at its next turn."""
+    from core.session_manager import SessionManager
+
+    mgr = SessionManager.__new__(SessionManager)
+    mgr._sessions = {}
+
+    async def _end(sid):
+        mgr._sessions.pop(sid, None)
+
+    mgr.end_session = _end
+    s = _session(ttl=1)
+    s.last_turn_at = time.monotonic() - 10
+    s.listener = asyncio.Queue()
+    mgr._sessions["sid"] = s
+    await asyncio.wait_for(mgr._ttl_monitor("sid", TTL), 1)
+    event = s.listener.get_nowait()
+    assert (event.session_id, event.event_type) == ("sid", "expired")
+
+
+# ── the orphan reaper: the backstop for a monitor that died ───────────
+
+
+def _reaped(sessions, active_generations=0):
+    """The session ids the orphan reaper ends over a few sweeps."""
+    from types import SimpleNamespace
+
+    from core.session_manager import SessionManager
+
+    mgr = SessionManager.__new__(SessionManager)
+    mgr._sessions = dict(sessions)
+    mgr._backend = SimpleNamespace(_active_generations=active_generations)
+    mgr._orphan_sweep_s = 0.01
+    ended: list[str] = []
+
+    async def _end(sid):
+        ended.append(sid)
+        mgr._sessions.pop(sid, None)
+
+    mgr.end_session = _end
+
+    async def run():
+        reaper = asyncio.create_task(mgr._orphan_reaper())
+        await asyncio.sleep(0.1)
+        reaper.cancel()
+        await asyncio.gather(reaper, return_exceptions=True)
+
+    asyncio.run(run())
+    return ended
+
+
+def _idle(seconds, in_flight=0):
+    s = _session(ttl=1)
+    s.last_turn_at = time.monotonic() - seconds
+    s.in_flight = in_flight
+    return s
+
+
+def test_the_reaper_ends_a_session_idle_past_twice_its_ttl():
+    """Its TTL monitor died (the task is fire-and-forget): the pinned seat
+    would otherwise be held for the life of the process."""
+    assert _reaped({"dead": _idle(10), "fresh": _idle(1)}) == ["dead"]
+
+
+def test_the_reaper_never_ends_a_session_mid_turn():
+    assert _reaped({"busy": _idle(10, in_flight=1)}) == []
+
+
+def test_the_reaper_stands_down_while_any_generation_runs():
+    assert _reaped({"dead": _idle(10)}, active_generations=1) == []

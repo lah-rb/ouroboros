@@ -3,15 +3,16 @@
 Pins the 2026-07-16 machinery: when the timed refresh cap trips while the
 pool is BUSY, the admission gate closes, in-flight work gets the drain
 window, stragglers force-clear (sessions via the expirer hook, streams via
-engine eviction), and the gate reopens on every exit path. Style follows
-test_pool_scaling.py: the REAL backend with stubbed instances + tiny
-timeouts, no model.
+engine eviction), and the gate reopens on every exit path. The REAL backend
+with stubbed instances and tiny timeouts, no model.
 """
 
 import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -37,6 +38,7 @@ def _backend(drain_s=0.5) -> LlamaCppBackend:
     be = LlamaCppBackend(schema_config(config))
     be._refresh_drain_s = drain_s
     be._refresh_settle_s = 0.2  # keep the give-up path fast under test
+    be._refresh_poll_s = 0.01
     return be
 
 
@@ -155,20 +157,6 @@ def test_drain_gives_up_when_pool_never_clears():
     assert asyncio.run(be._drain_for_refresh("test")) is False
 
 
-def test_refresh_decision_timed_drain_fires_under_load():
-    import time as _time
-
-    be = _backend(drain_s=300.0)
-    be._refresh_seconds = 0  # cap already elapsed
-    be._h_requests_since_refresh = 5
-    be._last_refresh_monotonic = _time.monotonic() - 10
-    be._checked_out = 2  # busy — the old code deferred here forever
-    assert be._refresh_decision() == "proactive-timed-drain"
-    # drain disabled → legacy defer
-    be._refresh_drain_s = 0.0
-    assert be._refresh_decision() is None
-
-
 def test_admission_gate_blocks_then_releases_generation():
     be = _backend(drain_s=0.5)
     be._ready_event.set()
@@ -189,3 +177,91 @@ def test_admission_gate_blocks_then_releases_generation():
         return results
 
     assert asyncio.run(scenario()) == ["through"]
+
+
+@pytest.mark.parametrize(
+    "drain_s, polite, status",
+    [
+        (0.1, True, "drain_timeout"),  # the proactive loop's refresh
+        (0.1, False, "drain_timeout"),  # a recovery refresh with no expirer
+        (0.0, True, "deferred_busy"),  # drain disabled: the gate is never shut
+    ],
+    ids=["polite-gives-up", "forced-gives-up", "drain-disabled"],
+)
+def test_a_refresh_that_gives_up_leaves_admissions_open(drain_s, polite, status):
+    """A refresh that does not rebuild must leave the admission gate open.
+    The drain closes it and leaves reopening to its caller; a polite refresh
+    gives up whenever a generation is still live at its deadline, which is
+    routine under load. Were the reopen lost, every later request would wait
+    drain_s + 120 s in _gate_generation and then fail: a full outage, with
+    the decode thread healthy and the weights resident."""
+    be = _backend(drain_s=drain_s)
+    be._primary_instance = SimpleNamespace()  # loaded; never rebuilt here
+    be._checked_out = 1
+    be._active_generations = 1  # a generation that never ends
+
+    out = asyncio.run(be.refresh_context("proactive-timed-drain", polite=polite))
+
+    assert out["status"] == status and out["refreshed"] == 0
+    assert be._h_refresh_deferred == 1
+    assert be._refresh_admission_gate.is_set()
+
+
+def test_every_served_request_counts_toward_the_proactive_refresh():
+    """Both triggers of the proactive refresh need requests since the last
+    one; were the count never kept, the refresh would never fire and nothing
+    would fail (every decision test sets the count by hand)."""
+    from conftest import (
+        SeatEngine as FakeEngine,
+        seat_backend as _backend,
+        wire_seats as _wire,
+    )
+
+    class _Engine(FakeEngine):
+        def submit(self, req):
+            req.out.finish()  # the stream ends at once, cleanly
+            return "stream-1"
+
+    be = _backend()
+
+    async def scenario():
+        (seat,) = _wire(be, _Engine())
+        await be.generate_async(seat, [1, 2], max_tokens=4, temperature=1.0)
+        async for _ in be.generate_stream_async(
+            seat, [1, 2], max_tokens=4, temperature=1.0
+        ):
+            pass
+
+    asyncio.run(scenario())
+    assert be._h_requests_since_refresh == 2
+
+
+def test_a_failed_refresh_never_ends_the_proactive_loop():
+    """2026-07-16 18:12: one exception after the drain's first phase killed
+    the loop silently (the task object is held forever, so asyncio reported
+    nothing) and the server ran the evening with no refresh. A failure is
+    logged, the loop backs off, and the next tick refreshes again."""
+    be = _backend()
+    be._primary_instance = SimpleNamespace()
+    be._refresh_tick_s = be._refresh_backoff_s = 0.001
+    be._refresh_decision = lambda: "proactive-interval"
+    calls = []
+
+    async def refresh(reason, polite=False):
+        calls.append((reason, polite))
+        if len(calls) == 1:
+            raise RuntimeError("rebuild failed")
+
+    be.refresh_context = refresh
+
+    async def scenario():
+        loop = asyncio.create_task(be._refresh_loop())
+        for _ in range(500):
+            await asyncio.sleep(0.002)
+            if len(calls) >= 2:
+                break
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)
+
+    asyncio.run(scenario())
+    assert calls[:2] == [("proactive-interval", True)] * 2

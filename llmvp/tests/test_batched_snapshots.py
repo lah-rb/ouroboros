@@ -1,4 +1,4 @@
-"""Session snapshots under decode_mode: batched — the v1 port.
+"""Session snapshots on the batched engine — the v1 port.
 
 Was a hard raise ("pool-only in batched mode v1") — which meant the snapshot
 tier was UNAVAILABLE in the production shape (corpus §5.11; Block E2 measured
@@ -17,35 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from inference.batched_engine import BatchedEngine, plan_seq_map
+from inference.batched_engine import BatchedEngine
 from inference.backends.llama_cpp_backend import LlamaCppBackend
-from conftest import schema_config  # noqa: E402
-
-# ── the seq-map arithmetic (pure) ────────────────────────────────────────
-
-
-class TestSeqMapBand:
-    def test_band_sits_above_reasoning(self):
-        m = plan_seq_map(4, ["default", "user_sim"], ["low", "high"], snapshots=2)
-        # 4 working + 2 personas + 2 reasoning = 8; band = [8, 10)
-        assert list(m.snap_seqs) == [8, 9]
-        assert m.n_seq_max == 10
-
-    def test_zero_band_is_the_old_layout(self):
-        m = plan_seq_map(4, [], [], snapshots=0)
-        assert len(m.snap_seqs) == 0
-        assert m.n_seq_max == 5  # 4 working + default persona
-
-    def test_negative_refused(self):
-        with pytest.raises(ValueError):
-            plan_seq_map(4, [], [], snapshots=-1)
-
-    def test_production_shape(self):
-        # gpt-oss swarm: 128 seats + default + 2 reasoning heads + 2 snapshots
-        m = plan_seq_map(128, [], ["low", "high"], snapshots=2)
-        assert m.n_seq_max == 133
-        assert list(m.snap_seqs) == [131, 132]
-
+from conftest import SessionTurnRenderer, schema_config, session_turn_stubs
 
 # ── capture / fork / purge with a recording engine ──────────────────────
 
@@ -101,7 +75,6 @@ def _backend(snapshots=2) -> LlamaCppBackend:
         model=SimpleNamespace(
             family="",
             session_snapshot_max=snapshots,
-            session_full_replay=True,
             flow_kv_cache=False,
             flow_kv_cache_max=4,
             reasoning_head_swap=False,
@@ -211,19 +184,21 @@ class TestFork:
         assert b.fork_snapshot_seq(_seat(seq=2), "doc:a") is None
 
 
-class TestRebuildCallsDemotion:
-    def test_rebuild_invokes_the_demotion(self):
-        """_rebuild_batched_context needs a real Metal context, so the unit
-        tests exercise _demote_batched_snapshots directly — and THIS guard pins
-        the call site, or a refactor could silently orphan the demotion and
-        leave stale hot pins pointing into a dead context (fork would seq_cp
-        from a seq the rebuilt context never populated)."""
-        import inspect
-
-        from inference.backends import llama_cpp_backend as mod
-
-        src = inspect.getsource(mod.LlamaCppBackend._rebuild_batched_context)
-        assert "self._demote_batched_snapshots()" in src
+class TestRebuildDemotes:
+    def test_a_context_rebuild_leaves_no_hot_pin(self):
+        """The real _rebuild_batched_context (its context rebuild and head pins
+        doubled): every snapshot pin dies with the context, so a fork after it
+        must say None (the clean cold path) rather than seq_cp from a band seq
+        the new context never populated."""
+        b = _backend()
+        b.snapshot_working_seq(_seat(), "doc:a")
+        b._primary_instance.rebuild_context = lambda: None
+        b._pin_batched_heads = lambda: ({}, {})
+        b._engine.repin = lambda heads, reasoning_heads: 0
+        b._rebuild_batched_context()
+        assert b._batched_snap_seqs == {}
+        assert b._snap_registry["doc:a"]["resident"] is False
+        assert b.fork_snapshot_seq(_seat(seq=2), "doc:a") is None
 
 
 class TestPurgeAndDemotion:
@@ -261,29 +236,6 @@ class TestPurgeAndDemotion:
 TURN = [1, 2]  # tokenize_segments is stubbed to this per turn
 
 
-class _Renderer:
-    def for_config(self, model_cfg):
-        return self
-
-    def render_turn_transition_segments(self):
-        return []
-
-    def render_user_segments(self, prompt):
-        return [(prompt, False)]
-
-    def render_generation_prompt_segments(self, effort=None):
-        return []
-
-    def resolve(self, effort=None, reasoning=None):
-        return SimpleNamespace(think=False)
-
-    def prefills_think_opener(self, effort=None):
-        return False
-
-    def stop_tokens(self, mode=None):
-        return []
-
-
 class _Seat(SimpleNamespace):
     """A SeqSlot as the session layer sees it: purge_to is a tail cut."""
 
@@ -304,11 +256,7 @@ class TestColdForkReplays:
 
     @pytest.fixture(autouse=True)
     def _stubs(self, monkeypatch):
-        import core.session_manager as sm
-
-        monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
-        monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
-        monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(TURN))
+        session_turn_stubs(monkeypatch, TURN, SessionTurnRenderer(think=False))
 
     def _cold(self, degenerate_on=(), abandon_on=()):
         from core.session_manager import SessionManager

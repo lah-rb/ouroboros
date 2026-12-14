@@ -77,24 +77,49 @@ async def test_the_private_contexts_load_no_projector_and_the_pool_loads_once(mt
     assert [(p, m) for p, m, _ in mtmd.loads] == [("/proj.gguf", model)]
 
 
-@pytest.mark.asyncio
-async def test_a_copy_is_loaded_as_each_private_context_loaded_its_own(mtmd):
-    """Same projector, model and mtmd options as the private context's own
-    copy (MtmdEncoder(mmproj, projector_device, use_gpu, image_max_tokens),
-    n_threads 4), so an encode on it is the same computation."""
-    from inference.vision_batched import MtmdEncoder
-
-    b, model = _backend(pool=1, encoders=1)
+def _placed(b, ouro_test_binding, *, gpu=True):
+    """The projector placement a config sets: CUDA1 (or the CPU), a token cap
+    of 777; the test binding's bundle can place an mtmd projector."""
+    ouro_test_binding.bundle.has = lambda cap: cap == "mtmd_device"
     mcfg = b.config.model
+    mcfg.vision_projector_device = "CUDA1"
+    mcfg.vision_projector_gpu = gpu
+    mcfg.vision_image_max_tokens = 777
+    return {
+        "use_gpu": gpu,
+        **({"device": "CUDA1"} if gpu else {}),
+        "print_timings": False,
+        "n_threads": 4,
+        "warmup": True,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gpu", [True, False], ids=["cuda1", "cpu"])
+async def test_every_copy_loads_where_the_config_places_it(
+    mtmd, ouro_test_binding, gpu
+):
+    """The governor charges the projector to vision_projector_device
+    (resident_models.projector_device); a pool that dropped the option put
+    every copy on device 0, the live OOM test_resident_models records."""
+    b, model = _backend(pool=1, encoders=2)
+    want = {**_placed(b, ouro_test_binding, gpu=gpu), "image_max_tokens": 777}
     await b.vision_encoders()
-    (pooled,) = mtmd.loads
-    MtmdEncoder(
-        str(mcfg.mmproj_path),
-        projector_device=mcfg.vision_projector_device,
-        use_gpu=bool(mcfg.vision_projector_gpu),
-        image_max_tokens=mcfg.vision_image_max_tokens,
-    ).ensure(model)
-    assert mtmd.loads[1] == pooled
+    assert mtmd.loads == [("/proj.gguf", model, want)] * 2
+
+
+def test_the_head_image_projector_is_made_once_with_the_knowledge_cap(
+    mtmd, ouro_test_binding
+):
+    """Head images are encoded at the knowledge section's own token cap, on
+    the configured device; a re-pin (rebuild, refresh) reuses the projector."""
+    b, model = _backend()
+    want = {**_placed(b, ouro_test_binding), "image_max_tokens": 333}
+    b.config.knowledge = SimpleNamespace(image_max_tokens=333)
+    enc = b._head_image_encoder()
+    assert b._head_image_encoder() is enc
+    enc.ensure(model)
+    assert mtmd.loads == [("/proj.gguf", model, want)]
 
 
 @pytest.mark.asyncio
@@ -109,15 +134,18 @@ async def test_vision_encoders_refuses_a_model_without_a_projector(mtmd):
 # ── two requests never use one copy at once ───────────────────────────
 
 
-def _watch_copies(monkeypatch):
+def _watch_copies(monkeypatch, meet: int = 1):
     """Wrap MtmdEncoder.split_prompt (the first thing a lease does with its
-    copy) to record, per copy, how many requests are inside it at once."""
+    copy) to record, per copy, how many requests are inside it at once.
+    ``meet`` > 1: that many requests wait for each other inside, so the
+    overlap does not depend on two threads landing in one sleep."""
     import inference.vision_batched as vb
 
     inner = vb.MtmdEncoder.split_prompt
     lock = threading.Lock()
     busy: dict = {}
     seen = {"peak": 0, "copies": set(), "overlap": 0}
+    barrier = threading.Barrier(meet) if meet > 1 else None
 
     def _split(self, *a):
         with lock:
@@ -125,7 +153,10 @@ def _watch_copies(monkeypatch):
             seen["peak"] = max(seen["peak"], busy[id(self)])
             seen["copies"].add(id(self))
             seen["overlap"] = max(seen["overlap"], sum(busy.values()))
-        time.sleep(0.2)
+        if barrier is not None:
+            barrier.wait(5)
+        else:
+            time.sleep(0.05)
         with lock:
             busy[id(self)] -= 1
         return inner(self, *a)
@@ -137,10 +168,10 @@ def _watch_copies(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoders", [1, 2])
 async def test_two_private_requests_never_lease_one_copy_at_once(monkeypatch, encoders):
-    from test_vision_private_path import _rig
+    from conftest import private_vision_rig
 
-    r = _rig(monkeypatch, encoders=encoders, contexts=2)
-    seen = _watch_copies(monkeypatch)
+    r = private_vision_rig(monkeypatch, encoders=encoders, contexts=2)
+    seen = _watch_copies(monkeypatch, meet=encoders)
     outs = await asyncio.gather(
         *(
             r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
@@ -157,16 +188,15 @@ async def test_two_private_requests_never_lease_one_copy_at_once(monkeypatch, en
 async def test_a_private_and_a_batched_request_share_the_one_copy_in_turn(
     monkeypatch,
 ):
-    from test_vision_batched_install import _vision_rig
-    from test_vision_private_path import _rig
+    from conftest import batched_vision_rig, private_vision_rig
 
-    r = _rig(monkeypatch, encoders=1, contexts=1)
+    r = private_vision_rig(monkeypatch, encoders=1, contexts=1)
 
     async def _generate(**kw):
         kw["instance"]._last_completion_tokens = [1]
         return "ok"
 
-    rb = _vision_rig(monkeypatch, _generate, pool=r.pool)
+    rb = batched_vision_rig(monkeypatch, _generate, pool=r.pool)
     seen = _watch_copies(monkeypatch)
     private, batched = await asyncio.gather(
         r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0),

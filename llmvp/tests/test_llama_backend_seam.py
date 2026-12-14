@@ -1,8 +1,8 @@
 """The llama.cpp binding seam (ouro_llama, the one binding; dev/llama_bindings/PLAN.md, M3, 2026-12-01).
 
-Config rules (the llama-cpp-python fork was removed on 2026-12-11 and is refused by name), the one-bundle-per-process
-latch, the batched grammar fix, and the compat Llama's translation of the keyword arguments LLMVP passes. The bundle-loading check runs in a subprocess (one binding per process) and needs a
-built bundle plus a small GGUF; it skips without them.
+The one-bundle-per-process latch, the batched grammar fix, and the compat Llama's translation of the keyword
+arguments LLMVP passes. The bundle-loading check runs in a subprocess (one binding per process) and needs a built
+bundle plus a small GGUF; it skips without them. (The refusals of the fork's config keys are config_strict's.)
 """
 
 from __future__ import annotations
@@ -22,8 +22,15 @@ from core.config import get_config, set_config
 from inference import llama_compat
 
 LLMVP = Path(__file__).resolve().parents[1]
-SMALL_GGUF = (
-    Path.home() / "models" / "unsloth" / "Qwen3.5-0.8B-GGUF" / "Qwen3.5-0.8B-Q8_0.gguf"
+#: A small GGUF for the vocab-only check: $OURO_LLAMA_TEST_GGUF, else where
+#: the box keeps one (the check skips where it is absent).
+SMALL_GGUF = Path(
+    os.environ.get("OURO_LLAMA_TEST_GGUF")
+    or Path.home()
+    / "models"
+    / "unsloth"
+    / "Qwen3.5-0.8B-GGUF"
+    / "Qwen3.5-0.8B-Q8_0.gguf"
 )
 BUNDLE = os.environ.get("OURO_LLAMA_TEST_BUNDLE", "fork-b11372")
 
@@ -37,7 +44,7 @@ def _fresh_latch():
 
 
 @contextlib.contextmanager
-def installed_config(cfg):
+def _config_installed(cfg):
     """Install cfg as the process config for the block; restore the previous one after."""
     prev = getattr(get_config, "_config", None)
     set_config(cfg)
@@ -55,64 +62,17 @@ def _batched(**model_extra):
     return make_config(model_extra=model_extra)
 
 
-def test_ngram_speculation_is_refused_by_name():
-    # pool-only, and gone with pool mode (2026-12-11); ouro never had it
-    with pytest.raises(ValueError, match="model.speculative went with pool mode"):
-        _batched(speculative=True)
-
-
-#: The one-line refusals (core/config.py REMOVED_VALUES / REMOVED_FORK_KEYS).
-BINDING_REFUSED = (
-    "model.llama_backend went with the llama-cpp-python fork on 2026-12-11; "
-    "there is no ouro_llama equivalent: remove the line"
-)
-HANDLER_REFUSED = "vision_path 'handler' was removed (2026-12-11); use auto or private"
-
-
-@pytest.mark.parametrize("value", ["fork", "auto", "ouro", "ik"])
-def test_the_binding_choice_is_refused_by_name(value):
-    """The llama-cpp-python fork was removed on 2026-12-11 (owner: "fork drop
-    as recommended"), which left the binding choice one value: the key is
-    refused at load with one dated line, whatever it states."""
-    with pytest.raises(ValueError) as err:
-        _batched(llama_backend=value)
-    assert BINDING_REFUSED in str(err.value)
-
-
-def test_what_went_with_the_fork_is_refused_by_name():
-    """The handler vision path, the handler choice and the fork's hybrid
-    checkpoints went with it: each refused with its own line."""
-    with pytest.raises(ValueError) as err:
-        _batched(vision_path="handler")
-    assert HANDLER_REFUSED in str(err.value)
-    for key in ("vision_handler", "ctx_checkpoints"):
-        with pytest.raises(ValueError) as err:
-            _batched(**{key: None})
-        assert f"model.{key} went with the llama-cpp-python fork on 2026-12-11" in str(
-            err.value
-        )
-
-
 @pytest.mark.real_binding_seam  # the latch itself, not the suite's test binding
 def test_the_bundle_is_fixed_at_first_use():
     """The first use fixes the process's bundle from the config installed then;
     a later config naming another bundle does not move it (two libggml copies
     cannot share a process: ouro_llama.load refuses the second)."""
-    with installed_config(_batched(ouro_bundle="x")):
+    with _config_installed(_batched(ouro_bundle="x")):
         llama_compat._fix_bundle()
         assert llama_compat._bundle == "x"
-    with installed_config(_batched(ouro_bundle="y")):
+    with _config_installed(_batched(ouro_bundle="y")):
         llama_compat._fix_bundle()
         assert llama_compat._bundle == "x"
-
-
-@pytest.mark.real_binding_seam  # the module as production imports it
-def test_nothing_in_the_seam_reaches_for_the_fork():
-    import inspect
-
-    src = inspect.getsource(llama_compat)
-    assert "import llama_cpp" not in src and "from llama_cpp" not in src
-    assert not hasattr(llama_compat, "FORK") and not hasattr(llama_compat, "is_ouro")
 
 
 def test_a_config_that_names_no_bundle_takes_the_machines_default(
@@ -147,14 +107,6 @@ def test_batched_grammar_accepts_the_gbnf_string():
 
     p = build_sampling_params({}, seed=1, fallback_seed=0, grammar='root ::= "a"')
     assert p.grammar == 'root ::= "a"'
-
-    class G:
-        _grammar = 'root ::= "b"'
-
-    assert (
-        build_sampling_params({}, seed=1, fallback_seed=0, grammar=G()).grammar
-        == 'root ::= "b"'
-    )
     assert (
         build_sampling_params({}, seed=1, fallback_seed=0, grammar=None).grammar == ""
     )
@@ -302,7 +254,7 @@ def test_n_ubatch_and_image_budget_are_validated_per_config():
 
 def test_windowed_batched_is_the_restricted_profile_on_windowed_caches():
     from core.config import Config
-    from tests.test_batched_engine import _cfg
+    from conftest import raw_config as _cfg
 
     c = Config.model_validate(
         {**_cfg(stack=False), "cache_strategy": "windowed_batched"}
@@ -317,7 +269,7 @@ def test_every_served_context_is_unified(strategy):
     it states."""
     from core.config import Config
     from inference.load_options import context_options
-    from tests.test_batched_engine import _cfg
+    from conftest import raw_config as _cfg
 
     for swa_full in (True, False) if strategy != "batched" else (True,):
         raw = {**_cfg({"swa_full": swa_full}, stack=False), "cache_strategy": strategy}

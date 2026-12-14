@@ -48,52 +48,15 @@ def test_every_schema_field_is_documented(model_name, field):
     )
 
 
-def test_reference_still_parses_as_yaml():
-    import yaml
+def test_every_tool_the_new_model_guide_runs_is_an_llmvp_flag():
+    """The guide at the top of reference.yaml is a procedure: its steps run
+    `llmvp.py --<tool>` commands. A step naming a flag that llmvp.py no
+    longer has goes stale silently, so each one must be a tool flag
+    (llmvp.TOOL_FLAGS)."""
+    import llmvp
 
-    assert isinstance(yaml.safe_load(REFERENCE.read_text()), dict)
-
-
-class TestTheNewModelGuide:
-    """The procedure is the part that prevents repeat failures, so pin that it
-    is present and keeps the steps whose omission already cost us something."""
-
-    def _text(self) -> str:
-        return REFERENCE.read_text()
-
-    def test_the_guide_exists(self):
-        assert "SETTING UP A NEW MODEL" in self._text()
-
-    def test_it_precedes_the_field_reference(self):
-        """It is the first thing a new-model author needs; below the fields it
-        would not be read."""
-        t = self._text()
-        assert t.index("SETTING UP A NEW MODEL") < t.index("\nmodel:")
-
-    @pytest.mark.parametrize(
-        "step,why",
-        [
-            (
-                "--gguf-geometry",
-                "geometry before allocation — three reboots were precomputable",
-            ),
-            (
-                "WEB-SEARCH THE MODEL CARD",
-                "glm's first arm ran a sampling profile from nowhere",
-            ),
-            ("fsm_labeller", "olmo shipped unmapped and corrupted a judged artifact"),
-            (
-                "cache_strategy",
-                "the strategy decides which features are even available",
-            ),
-            ("memory_can_shift", "resident is a request the arch can refuse"),
-            ("--probe-context", "the ceiling must be measured, not guessed"),
-            ("FEATURE_MATRIX", "feature selection is strategy-dependent"),
-        ],
-    )
-    def test_each_hard_won_step_is_present(self, step, why):
-        assert step in self._text(), f"missing step: {step} — {why}"
-
-    def test_it_warns_that_swa_full_is_not_strategy_determined(self):
-        t = self._text()
-        assert "architecture-determined" in t or "architecture determined" in t
+    text = REFERENCE.read_text()
+    guide = text[: text.index("\nmodel:")]
+    named = set(re.findall(r"llmvp\.py (--[a-z][a-z-]*)", guide))
+    assert named, "the guide names no llmvp.py tool"
+    assert named <= set(llmvp.TOOL_FLAGS), sorted(named - set(llmvp.TOOL_FLAGS))

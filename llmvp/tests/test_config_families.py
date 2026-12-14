@@ -14,7 +14,7 @@ import textwrap
 import pytest
 import yaml
 
-from tests.test_config_inheritance import BASE
+from conftest import BASE_CONFIG_YAML
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def configs(tmp_path, monkeypatch):
         (root / d).mkdir(parents=True, exist_ok=True)
     fam = root / "fam"
     fam.mkdir()
-    (fam / "fam.yaml").write_text(BASE.replace("base-model", "fam"))
+    (fam / "fam.yaml").write_text(BASE_CONFIG_YAML.replace("base-model", "fam"))
     (fam / "fam-big.yaml").write_text(
         "extends: fam\nmodel: {name: fam-big, n_ctx: 131072}\n"
     )
@@ -96,6 +96,8 @@ class TestFolderResolution:
         )
 
     def test_archive_folders_never_resolve(self, configs):
+        """Retiring a config must mean it stops answering to its name;
+        otherwise archive/ is just another namespace."""
         from core.config import resolve_config_path
 
         _write(configs / "archive" / "fam" / "fam-old.yaml", "extends: fam\n")

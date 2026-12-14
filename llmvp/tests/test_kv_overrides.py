@@ -34,29 +34,6 @@ def test_no_overrides_leaves_the_load_as_it_was(monkeypatch):
     assert _tokenizer_kwargs(monkeypatch, None)["kv_overrides"] is None
 
 
-def test_the_backend_passes_them_to_its_instance(monkeypatch):
-    from inference import llama_compat
-    from inference.backends.llama_cpp_backend import LlamaCppBackend
-    from tests.conftest import make_config
-
-    seen: dict = {}
-
-    def recording(path, model_options, context_options=None, **kw):
-        seen.update(kw)
-
-    monkeypatch.setattr(llama_compat, "llama_class", lambda: recording)
-    cfg = make_config(model_extra={"kv_overrides": {"tokenizer.ggml.pre": "qwen35"}})
-    LlamaCppBackend(cfg)._create_primary_instance()
-    assert seen["kv_overrides"] == {"tokenizer.ggml.pre": "qwen35"}
-
-
-def test_the_config_takes_them():
-    from core.config import ModelConfig
-
-    fields = getattr(ModelConfig, "model_fields", None) or ModelConfig.__fields__
-    assert "kv_overrides" in fields
-
-
 def _ouro_llama_recording(monkeypatch):
     """ouro_llama's OuroLlama with the bundle and the model load replaced by a
     recorder: what reaches the model, and nothing loaded."""
@@ -75,16 +52,6 @@ def _ouro_llama_recording(monkeypatch):
     return compat.OuroLlama, seen
 
 
-def test_ouro_llama_hands_the_overrides_to_the_model(monkeypatch):
-    OuroLlama, seen = _ouro_llama_recording(monkeypatch)
-    OuroLlama(
-        "m.gguf",
-        {"n_gpu_layers": -1, "vocab_only": True},
-        kv_overrides={"tokenizer.ggml.pre": "qwen35"},
-    )
-    assert seen["kv_overrides"] == {"tokenizer.ggml.pre": "qwen35"}
-
-
 def test_ouro_llama_takes_what_the_loads_pass(monkeypatch):
     """The primary load (OuroLlama: its signature refuses anything else) and
     the vocab-only tokenizer build (ouro's Model), on a config that sets the
@@ -93,7 +60,7 @@ def test_ouro_llama_takes_what_the_loads_pass(monkeypatch):
     from inference import llama_compat
     from inference.backends.llama_cpp_backend import LlamaCppBackend
     from inference.tokenizer import _create_llama_tokenizer
-    from tests.conftest import make_config
+    from conftest import make_config
 
     OuroLlama, seen = _ouro_llama_recording(monkeypatch)
     monkeypatch.setattr(llama_compat, "llama_class", lambda: OuroLlama)

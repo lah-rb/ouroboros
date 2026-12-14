@@ -262,19 +262,15 @@ class VisionCopies:
     is not one of the pool's: its image budget is knowledge.image_max_tokens.
     ``lazy``: projector copies the first vision request makes: the model's
     one encoder pool (``vision_encoders`` copies; backend ``vision_encoders``),
-    which the private contexts and batched vision share, whenever either path
-    can serve.
+    which the private contexts and batched vision share.
     ``contexts``: the private vision contexts, ``vision_n_ctx`` cells of KV
     each (backend ``_build_vision_pool`` builds them all at the first private
     request).
 
     Worst case on purpose, because an under-count is what fails: a primary
     with ``vision_batched`` builds the private contexts as well once an
-    install fails, or whenever it serves as a secondary (batched vision is
-    the primary's only). Under split_mode tensor no private context is built
-    (the backend refuses a second context:
-    ``_refuse_second_context_on_tensor_split``), so none is counted, and the
-    pool is counted only when batched vision can use it.
+    install fails or every seat is busy, or whenever it serves as a secondary
+    (batched vision is the primary's only). Every split mode builds them.
 
     Not counted, because nothing on disk says how big they are: the encoders'
     compute buffers (UNMEASURED_ENCODER_BYTES each stands in for them in the
@@ -291,13 +287,10 @@ def vision_copies(config: Any) -> VisionCopies:
     mcfg = config.model
     if not mcfg.mmproj_path:
         return VisionCopies(at_load=0, lazy=0, contexts=0)
-    private = 0 if mcfg.split_mode == "tensor" else mcfg.vision_pool_size
-    served = bool(private) or bool(mcfg.vision_batched)
-    head = 1 if config.knowledge.images else 0
     return VisionCopies(
-        at_load=head,
-        lazy=mcfg.vision_encoders if served else 0,
-        contexts=private,
+        at_load=1 if config.knowledge.images else 0,
+        lazy=mcfg.vision_encoders,
+        contexts=mcfg.vision_pool_size,
     )
 
 

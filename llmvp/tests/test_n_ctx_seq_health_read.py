@@ -6,42 +6,27 @@ probed the LIVE context via ctypes on every health query, and a query landing
 mid-rebuild (refresh or latch heal free the context before recreating it)
 dereferenced the freed pointer. A native segfault is uncatchable by the
 try/except that wrapped it. n_ctx_seq is immutable per built context, so the
-value is cached at every build/rebuild and the health path reads the int.
+value is cached at every build (the primary's clamp after the load,
+test_session_strategy_report.py; a private vision context's own window,
+test_vision_pool.py) and the health path reads the int.
 """
 
-import inspect
-from inference.backends import llama_cpp_backend as B
+from types import SimpleNamespace
+
+from inference.backends.llama_cpp_backend import LlamaCppBackend
+from conftest import make_config
 
 
-def test_health_read_does_not_probe_the_live_context():
-    src = inspect.getsource(B.LlamaCppBackend.get_health_status)
-    # strip comments — the fix's own comment names the removed call
-    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
-    assert ".n_ctx_seq(" not in code, (
-        "get_health_status must read the cached _n_ctx_seq, never probe the live "
-        "context — that probe segfaulted the server three times"
+class _FreedContext:
+    """A context torn down mid-rebuild: any read of it is the crash."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the health read touched the live context ({name})")
+
+
+def test_health_reads_the_cached_window_never_the_live_context():
+    b = LlamaCppBackend(make_config())
+    b._primary_instance = SimpleNamespace(
+        _n_ctx_seq=32768, _ctx=_FreedContext(), context_params=None
     )
-    assert "_n_ctx_seq" in code
-
-
-def test_every_build_and_rebuild_site_caches_the_value():
-    src = inspect.getsource(B)
-    # each n_ctx_seq() read on a real context is followed by a cache write
-    # (the pool's slot build and refresh sites went with pool mode on
-    # 2026-12-11; the primary clamp is the one left, and the private vision
-    # context caches its own window)
-    assert "_p._n_ctx_seq = _seq_lim" in src, "the primary clamp caches it"
-    assert "inst._n_ctx_seq = n_ctx" in src, "so does a private vision context"
-
-
-def test_cached_read_survives_a_torn_down_context():
-    class _Inst:
-        _n_ctx_seq = 32768
-        _ctx = None  # freed mid-rebuild
-        context_params = None
-
-    class _B:
-        _primary_instance = _Inst()
-
-    # the cached read is a plain attribute fetch — no ctypes, no crash
-    assert int(getattr(_B._primary_instance, "_n_ctx_seq", 0) or 0) == 32768
+    assert b.get_health_status()["n_ctx_seq"] == 32768

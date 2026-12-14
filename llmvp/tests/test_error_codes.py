@@ -19,8 +19,7 @@ from inference.batched_engine import RetriableEngineError
 from inference.repetition import DegenerateGenerationError
 from inference.vision_images import ImageIntakeError
 
-from tests.test_admission_pool_accounting import _eng, _seat
-from tests.test_batched_engine import _req
+from conftest import make_request, pool_engine, pool_seat
 
 # Each refusal class, the code it must carry, and the builtin a caller's
 # `except` may still name it by.
@@ -112,9 +111,9 @@ def test_the_window_refusals_carry_their_scope_and_numbers(installed_config):
 
 
 def test_the_engines_admission_refusals_carry_their_scope_and_numbers():
-    eng = _eng()
+    eng = pool_engine()
     eng._llama._n_ctx = 4096
-    req = _req("x", [1] * 5000, max_tokens=512, slot=_seat(3, n_ctx=4096))
+    req = make_request("x", [1] * 5000, max_tokens=512, slot=pool_seat(3, n_ctx=4096))
     eng._admit(req)
     assert req.out.error.extensions == {
         "code": "OVERSIZE",
@@ -123,9 +122,9 @@ def test_the_engines_admission_refusals_carry_their_scope_and_numbers():
         "limit": 4096,
     }
 
-    eng = _eng()
-    eng._seats = [_seat(0, pinned=True, n_tokens=65_000)]
-    req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
+    eng = pool_engine()
+    eng._seats = [pool_seat(0, pinned=True, n_tokens=65_000)]
+    req = make_request("x", [100], max_tokens=40_000, slot=pool_seat(3))
     eng._admit(req)
     data = req.out.error.extensions
     # the seat's two head tokens + the one-token prompt

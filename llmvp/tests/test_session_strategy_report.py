@@ -41,7 +41,7 @@ class ShiftCtx:
         return self._can_shift
 
 
-def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
+def _backend(resident_requested=False) -> LlamaCppBackend:
     """The full profile asks for the resident cache; the restricted one never
     does."""
     config = SimpleNamespace(
@@ -53,7 +53,7 @@ def _backend(resident_requested=False, full_replay=True) -> LlamaCppBackend:
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(
             family="",
-            session_full_replay=full_replay,
+            n_ctx=4096,
             session_snapshot_max=0,
             flow_kv_cache=False,
             flow_kv_cache_max=4,
@@ -103,24 +103,15 @@ class TestEffectiveStrategy:
         assert b._session_strategy() == "resident"
 
     def test_full_replay_when_resident_inactive(self):
-        b = _with_ctx(_backend(full_replay=True))
-        assert b._session_strategy() == "full_replay"
-
-    def test_there_is_no_third_strategy(self):
-        """This used to assert `legacy_save_state` when neither flag was set.
-        That path was DELETED 2026-07-30 and the validator refuses
-        `session_full_replay: false`, so the state is unreachable from any
-        loadable config — and reporting a third name put a dead value into the
-        health register. Non-resident is full_replay, by construction."""
-        b = _with_ctx(_backend(resident_requested=False, full_replay=False))
+        """Non-resident is full_replay by construction: the legacy save_state
+        splice was deleted 2026-07-30 and its config key is refused."""
+        b = _with_ctx(_backend())
         assert b._session_strategy() == "full_replay"
 
     def test_requested_but_denied_still_reports_the_path_it_landed_on(self):
         """The §4 wrinkle: the request was granted by config and refused by the
         arch. Strategy must name where it ACTUALLY landed, not what was asked."""
-        b = _with_ctx(
-            _backend(resident_requested=True, full_replay=True), can_shift=False
-        )
+        b = _with_ctx(_backend(resident_requested=True), can_shift=False)
         b._resident_active = False  # what the gate would have set
         b._session_can_shift = False
         assert b._session_strategy() == "full_replay"
@@ -172,67 +163,137 @@ class TestStrategyLogLine:
 
     def test_a_broken_context_does_not_break_the_load(self, caplog):
         """Telemetry must never be the reason a server fails to start."""
+
+        class _Broken:
+            def int(self, key):
+                raise RuntimeError("the context cannot answer")
+
         b = _backend()
-        b._primary_instance = SimpleNamespace(_ctx=ShiftCtx(), context_params=None)
-        out = self._log(b, caplog)
-        assert "session strategy" in out
-
-    def test_the_deleted_path_is_never_named(self, caplog):
-        """It used to print ' — LEGACY save_state path … unsafe'. Naming a path
-        that no longer exists is worse than silence: it sends the reader
-        looking for code to inspect."""
-        b = _with_ctx(_backend(resident_requested=False, full_replay=False))
-        out = self._log(b, caplog)
-        assert "LEGACY save_state" not in out
-        assert "session strategy: full_replay" in out
-
-
-class TestTheAskIsUnconditional:
-    """A source-order guard, deliberately.
-
-    The entire point of this change is that `memory_can_shift()` is asked whether
-    or not resident was requested — and that placement lives in `initialize()`,
-    which cannot run without a real model. Nothing else in this file would notice
-    the ask being moved back inside `if self._resident_requested:`, which is the
-    exact regression that left hy3's answer unknown. So: assert the order."""
-
-    def test_can_shift_is_asked_before_the_requested_branch(self):
-        import inspect
-
-        from inference.backends import llama_cpp_backend as mod
-
-        src = inspect.getsource(mod)
-        ask = src.index("self._session_can_shift = self._ask_can_shift()")
-        gate = src.index("if self._resident_requested:\n            can_shift")
-        assert ask < gate, (
-            "the can_shift query must run BEFORE (and outside) the "
-            "resident-requested branch, or configs with resident off learn nothing"
+        b._primary_instance = SimpleNamespace(
+            _ctx=_Broken(), context_params=SimpleNamespace(n_ctx=4096, n_seq_max=2)
         )
+        out = self._log(b, caplog)
+        assert "session strategy: full_replay" in out and "n_ctx_seq=0" in out
 
-    def test_the_strategy_line_is_logged_outside_the_branch(self):
-        import inspect
+    def test_the_window_is_the_one_the_context_measured(self, caplog):
+        """Not the display arithmetic n_ctx / n_seq_max, which misled once (it
+        assumed /2 for a config the stock bands split /12): a unified cache
+        gives every sequence the whole allocation."""
+        b = _backend()
+        b._primary_instance = SimpleNamespace(
+            _ctx=ShiftCtx(n_ctx_seq=32768),
+            context_params=SimpleNamespace(n_ctx=32768, n_seq_max=2),
+        )
+        b._session_can_shift = True
+        assert "n_ctx_seq=32768" in self._log(b, caplog)
 
-        from inference.backends import llama_cpp_backend as mod
 
-        src = inspect.getsource(mod)
-        call = src.index("self._log_session_strategy()")
-        # Eight spaces = method-body indent. Deeper would mean it sits inside the
-        # resident branch and would not fire for a full_replay config.
-        line_start = src.rindex("\n", 0, call) + 1
-        assert (
-            src[line_start:call] == " " * 8
-        ), "session-strategy logging must not be nested inside a conditional"
+class _Model:
+    """The loaded model as _settle_session_strategy reads it."""
+
+    def __init__(self, flags=(), rope_type=0, n_swa=0):
+        self.flags, self.rope_type, self.n_swa = set(flags), rope_type, n_swa
+
+    def flag(self, name):
+        return name in self.flags
+
+    def int(self, key):
+        return {"rope_type": self.rope_type, "n_swa": self.n_swa}[key]
+
+
+def _settled(strategy, model, can_shift, *, swa_full=True, n_ctx=32768, seq=0):
+    """A backend after _settle_session_strategy on ``model`` (a _Model) under
+    cache_strategy ``strategy``; the primary's context answers ``can_shift``
+    and gives each sequence ``seq`` cells (n_ctx when 0)."""
+    b = LlamaCppBackend(
+        schema_config(
+            cache_strategy=strategy,
+            resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=1),
+            app=SimpleNamespace(backend_timeout=0.2),
+            model=SimpleNamespace(family="", n_ctx=n_ctx, swa_full=swa_full),
+        )
+    )
+    b._primary_instance = SimpleNamespace(
+        _model=model,
+        _ctx=ShiftCtx(can_shift, n_ctx_seq=seq or n_ctx),
+        _n_ctx=n_ctx,
+        context_params=SimpleNamespace(n_ctx=n_ctx, n_seq_max=1),
+    )
+    b._settle_session_strategy()
+    return b
+
+
+class TestTheLoadedModelSettlesTheStrategy:
+    """What initialize() decides once the model is loaded
+    (_settle_session_strategy). The M-RoPE exception is for ATTENTION caches:
+    the GDN qwens and qwen4exp are IMROPE too, on a hybrid memory whose
+    recurrent half refuses the tail seq_rm the resident purge, strip and
+    window rely on (2026-09-22) -- granted there, it would hand a replay-only
+    model the resident path. And a restricted profile full-replays whatever
+    the arch answered."""
+
+    @pytest.mark.parametrize(
+        "strategy, model, can_shift, swa_full, resident, can_shift_after",
+        [
+            ("batched", _Model(), True, True, True, True),
+            ("batched", _Model(rope_type=8), False, True, True, False),
+            ("hybrid_batched", _Model({"hybrid"}, 40), False, False, False, False),
+            ("hybrid_batched", _Model({"recurrent"}), True, False, False, False),
+            ("windowed_batched", _Model(n_swa=4096), True, False, False, False),
+        ],
+        ids=["attention", "mrope-attention", "imrope-hybrid", "recurrent", "swa"],
+    )
+    def test_the_resident_cache_and_the_shift_answer(
+        self, caplog, strategy, model, can_shift, swa_full, resident, can_shift_after
+    ):
+        with caplog.at_level(logging.INFO):
+            b = _settled(strategy, model, can_shift, swa_full=swa_full)
+        # the strategy line is said at every load, whatever was requested
+        said = "resident" if resident else "full_replay"
+        assert f"session strategy: {said}" in caplog.text
+        assert b._resident_active is resident
+        assert b._session_can_shift is can_shift_after
+        assert b._is_hybrid is bool(model.flags)
+        assert b._swa_window == (model.n_swa if not swa_full else 0)
+
+    @pytest.mark.parametrize(
+        "strategy, model, can_shift, swa_full, refusal",
+        [
+            ("batched", _Model({"hybrid"}), True, True, "needs cache_strategy: hybrid"),
+            ("hybrid_batched", _Model(), True, False, "names the restricted profile"),
+            ("batched", _Model(), False, True, "needs the resident-seq cache"),
+        ],
+        ids=["hybrid-on-full", "restricted-on-attention", "full-cannot-shift"],
+    )
+    def test_a_profile_the_model_cannot_serve_is_refused(
+        self, strategy, model, can_shift, swa_full, refusal
+    ):
+        with pytest.raises(RuntimeError, match=refusal):
+            _settled(strategy, model, can_shift, swa_full=swa_full)
+
+    def test_the_primary_is_clamped_to_its_true_per_seq_window(self):
+        """Under kv_unified: false llama.cpp splits the allocation across
+        sequences (n_ctx_seq ~ n_ctx / n_seq_max), and every guard keyed off
+        the primary's _n_ctx, the TOTAL allocation, was blind to it: OLMo's
+        65,536 -> 5,632 (its first design prompt failed to decode), qwen3.5's
+        264,192 -> 22,016 (silent amputation), hy3's 2,730-cell window below
+        its own 1,793-token static prefix (2026-07-29). The window is cached
+        for the health read (test_n_ctx_seq_health_read.py)."""
+        b = _settled("batched", _Model(), True, n_ctx=65536, seq=5632)
+        p = b._primary_instance
+        assert (p._n_ctx, p._n_ctx_seq, p._n_ctx_pool) == (5632, 5632, 5632)
+        assert b.get_health_status()["n_ctx_seq"] == 5632
 
 
 class TestInfoDict:
     def test_probe_can_read_the_verdict_without_parsing_logs(self):
         b = _with_ctx(_backend(resident_requested=False), can_shift=True)
         b._session_can_shift = True
-        info = {}
-        info["session_strategy"] = b._session_strategy()
-        info["session_can_shift"] = b._session_can_shift
-        info["resident_requested"] = b._resident_requested
-        assert info == {
+        info = b.get_health_status()
+        assert {
+            k: info[k]
+            for k in ("session_strategy", "session_can_shift", "resident_requested")
+        } == {
             "session_strategy": "full_replay",
             "session_can_shift": True,
             "resident_requested": False,

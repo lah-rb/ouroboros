@@ -1,7 +1,7 @@
 """ouro_llama, LLMVP's own llama.cpp bindings (dev/llama_bindings/PLAN.md, 2026-12-01).
 
-The bundle-loading checks run in a subprocess: one bundle per process, and this suite's process may hold the
-llama-cpp-python fork's libraries. They need a built bundle (default fork-b11372, or $OURO_LLAMA_TEST_BUNDLE) and
+The bundle-loading checks run in a subprocess: one bundle per process (and the suite's own process runs the test
+binding, tests/conftest.py). They need a built bundle (default fork-b11372, or $OURO_LLAMA_TEST_BUNDLE) and
 skip without one; they load no model, so no GPU memory is used beyond the backend's own init.
 """
 
@@ -194,10 +194,9 @@ CONTRACT = textwrap.dedent("""
     reason=f"no ouro_llama bundle {BUNDLE!r} built on this machine",
 )
 def test_bundle_contract_in_a_fresh_process():
-    env = dict(os.environ)
-    env.setdefault(
-        "CUDA_VISIBLE_DEVICES", ""
-    )  # no GPU needed: the backend registers no devices
+    # no GPU needed: the backend registers no devices (set outright, as the
+    # other subprocess checks do: a caller's own card list must not reach it)
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
     r = subprocess.run(
         [sys.executable, "-c", f"BUNDLE = {str(_bundle_path())!r}\n" + CONTRACT],
         cwd=str(LLMVP),
@@ -274,3 +273,23 @@ def test_every_header_function_is_bound():
         sorted(set(SIGNATURES) - declared),
         sorted(declared - set(SIGNATURES)),
     )
+
+
+def test_a_second_bundle_in_one_process_is_refused(tmp_path, monkeypatch):
+    """Two libggml copies in one process would collide: once a bundle is
+    loaded, naming another is an error, naming the same one (or none) is the
+    loaded one. In process, with the loaded bundle stood in (nothing is
+    dlopened)."""
+    from types import SimpleNamespace
+
+    from ouro_llama import _lib
+
+    for name in ("b1", "b2"):
+        (tmp_path / name / "lib").mkdir(parents=True)
+        (tmp_path / name / "manifest.json").write_text("{}")
+    monkeypatch.setenv("OURO_LLAMA_BACKENDS", str(tmp_path))
+    first = SimpleNamespace(path=(tmp_path / "b1").resolve())
+    monkeypatch.setattr(_lib, "_loaded", first)
+    assert _lib.load("b1") is first and _lib.load() is first
+    with pytest.raises(OuroError, match="one bundle per process"):
+        _lib.load("b2")

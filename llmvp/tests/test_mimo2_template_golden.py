@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import jinja2
 import pytest
 from conftest import schema_config  # noqa: E402
 
@@ -18,9 +19,6 @@ TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "mimo2_chat_template.j
 
 
 def _official(messages, **kw) -> str:
-    jinja2 = pytest.importorskip("jinja2")
-    if not TEMPLATE.is_file():
-        pytest.skip("template not banked")
     env = jinja2.Environment()
     return env.from_string(TEMPLATE.read_text()).render(
         messages=messages, add_generation_prompt=True, tools=None, **kw

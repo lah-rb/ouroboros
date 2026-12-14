@@ -38,30 +38,7 @@ from core.config import (
     resolve_config_path,
     section_fields,
 )
-
-BASE = """
-cache_strategy: batched
-app: {host: 0.0.0.0, port: 8008, log_level: info, cors_origins: ['*'], backend_timeout: 180}
-model:
-  name: base-model
-  family: chatml
-  path: /tmp/base.gguf
-  n_ctx: 65536
-  n_gpu_layers: -1
-  seed: -1
-  verbose: false
-  thinking: false
-  context_refresh_drain_s: 300
-  swa_full: true
-prompt: {}
-generation:
-  max_tokens_default: 4096
-  temperature_default: 1.0
-  logit_bias: {19: -100.0, 25: -100.0}
-knowledge: {tokens_bin: ./data/base.tokens.bin, token_limit: 32768}
-resources: {cpu_threads: 8}
-logging: {enabled: true, directory: ./logs}
-"""
+from conftest import BASE_CONFIG_YAML
 
 
 @pytest.fixture
@@ -72,7 +49,7 @@ def configs(tmp_path, monkeypatch):
     root = tmp_path / "configs"
     for d in ("", "boss", "experiments"):
         (root / d).mkdir(parents=True, exist_ok=True)
-    (root / "base-model.yaml").write_text(BASE)
+    (root / "base-model.yaml").write_text(BASE_CONFIG_YAML)
     monkeypatch.setattr(cfg, "CONFIGS_DIR", root)
     return root
 
@@ -88,13 +65,6 @@ class TestResolution:
         assert resolve_config_path("base-model").parent == configs
         assert resolve_config_path("b").parent.name == "boss"
         assert resolve_config_path("e").parent.name == "experiments"
-
-    def test_archive_is_never_resolved(self, configs):
-        """Retiring a config must mean it stops answering to its name —
-        otherwise archive/ is just another namespace."""
-        (configs / "archive").mkdir()
-        write(configs / "archive" / "old.yaml", "model: {}\n")
-        assert resolve_config_path("old") is None
 
     def test_root_shadows_a_variant_of_the_same_name(self, configs):
         write(configs / "experiments" / "base-model.yaml", "extends: base-model\n")
@@ -231,7 +201,7 @@ class TestGuardrails:
             configs / "base-model.yaml", configs
         )
         assert base is None and overridden == []
-        assert raw == yaml.safe_load(BASE)
+        assert raw == yaml.safe_load(BASE_CONFIG_YAML)
 
 
 class TestSectionDetection:
@@ -404,46 +374,3 @@ class TestTheDiffIsActuallyVisible:
 
         load_config(configs / "base-model.yaml")
         assert describe_resolution() is None
-
-
-class TestSessionStrategyValidation:
-    """Sessions full-replay whenever the resident cache is not active: there is
-    no other session path, so the old switch (session_full_replay, whose false
-    value selected the retired save_state path) is refused by name, whatever
-    it states, inherited or not."""
-
-    @pytest.mark.parametrize("value", ["false", "true"])
-    def test_the_retired_switch_is_refused(self, configs, value):
-        from core.config import load_config
-
-        p = configs / "experiments" / "legacy.yaml"
-        write(
-            p,
-            f"""
-            extends: base-model
-            model: {{name: legacy, session_full_replay: {value}}}
-        """,
-        )
-        with pytest.raises(
-            ValueError,
-            match="model.session_full_replay went with pool mode on 2026-12-11; "
-            "there is no batched equivalent: remove the line",
-        ):
-            load_config(p)
-
-    def test_resident_is_the_target_shape(self, configs):
-        from core.config import load_config
-
-        p = configs / "experiments" / "good.yaml"
-        write(
-            p,
-            """
-            extends: base-model
-            cache_strategy: batched
-            model:
-              name: good
-              swa_full: true
-        """,
-        )
-        cfg = load_config(p)
-        assert cfg.cache_strategy == "batched" and cfg.model.swa_full

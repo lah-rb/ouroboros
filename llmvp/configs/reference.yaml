@@ -931,14 +931,6 @@ model:
   # [O] Type: path — the multimodal projector beside the model.
   # Default: unset (no vision)
   mmproj_path: /path/to/mmproj-F16.gguf
-  # [O] Type: "auto"|"private" — which path serves vision when the batched
-  # engine does not (2026-10-06): the RENDERER-DRIVEN private path — the
-  # repo's own family prompt (reasoning heads, forced or open content
-  # channel, gemma's pre-closed thought), media installed through the
-  # instance's mtmd context, LLMVP's generate loop and the shared answer
-  # finisher. The two names are the same path; a failure there is the
-  # request's error. Default: auto
-  vision_path: auto
   # [O] Type: int — window for the vision context. The 8192 default is a
   # CONSERVATIVE INTAKE VALUE, not a recommendation: it is enough for one
   # image plus a turn, because the vision context is per-request and carries
@@ -976,8 +968,8 @@ model:
   #     decoded onto an ordinary working seat's seq, so N concurrent
   #     vision streams cost KV only (~0.4 GB at 8192) instead of a
   #     ~1.2 GB compute buffer per private context. The private path
-  #     (vision_path) serves whenever this is false, the request names a
-  #     secondary, or an install fails. Probe-gated:
+  #     serves whenever this is false, the request names a secondary, or
+  #     an install fails. Probe-gated:
   #     see dev/BATCHED_VISION_2026-08-26.md (neighbour-KV byte
   #     identity verified before this flag existed).
   vision_batched: false

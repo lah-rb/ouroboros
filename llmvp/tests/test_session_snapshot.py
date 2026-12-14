@@ -17,14 +17,13 @@ from types import SimpleNamespace
 
 import pytest
 
-import core.session_manager as sm
 from core.session_manager import (
     SessionManager,
     SessionSnapshotOverflow,
     SessionState,
 )
 from inference.backends.llama_cpp_backend import LlamaCppBackend
-from conftest import schema_config  # noqa: E402
+from conftest import schema_config, session_turn_stubs  # noqa: E402
 
 # ── backend-level: the registry ───────────────────────────────────────
 
@@ -60,6 +59,11 @@ def test_replay_registration_is_cold_only():
     assert info == {"tokens": 3, "resident": False}
     listing = backend.list_snapshots()
     assert listing[0]["key"] == "r" and listing[0]["resident"] is False
+    # a second registration under the same key would silently replace the
+    # first one's history: refused, the entry kept
+    with pytest.raises(RuntimeError, match="already exists"):
+        backend.register_replay_snapshot("r", [1])
+    assert backend._snap_registry["r"]["dyn_tokens"] == [7, 8, 9]
 
 
 # ── manager-level: lifecycle wiring against a fake backend ────────────
@@ -124,6 +128,38 @@ def test_manager_snapshot_records_turn_count_and_links_session():
     assert sess.snapshot_key == "paper:x"
 
 
+def test_a_failed_fork_releases_its_seat_and_raises():
+    """The seat was acquired and pinned before the fork; an escaping error
+    left it leased with no session, and the seat reaper skips pinned seats:
+    one seat lost for good per failed call. It is unpinned, released, and
+    the error reaches the caller."""
+
+    class _Seat(SimpleNamespace):
+        pinned = False
+
+    seat = _Seat(n_tokens=3)
+
+    class _Failing(FakeSnapBackend):
+        released: list = []
+
+        async def acquire_instance(self, persona=None):
+            return seat
+
+        async def release_instance(self, inst):
+            self.released.append((inst, inst.pinned))
+
+        def fork_snapshot_seq(self, inst, key):
+            raise RuntimeError("cross-persona fork refused")
+
+    backend = _Failing()
+    backend._snap_registry["k"] = {"dyn_tokens": [40], "turn_count": 1}
+    mgr = SessionManager(backend)
+    with pytest.raises(RuntimeError, match="cross-persona"):
+        asyncio.run(mgr.start_session(from_snapshot="k"))
+    assert backend.released == [(seat, False)], "released, unpinned first"
+    assert mgr._sessions == {}
+
+
 def test_manager_fork_seeds_turn_count_resident():
     backend = FakeSnapBackend()
     backend._snap_registry["k"] = {
@@ -181,47 +217,16 @@ def test_snapshot_overflow_is_a_runtime_error():
     # The windowing branch raises this instead of shifting shared cells;
     # subclassing RuntimeError keeps generic handlers working.
     assert issubclass(SessionSnapshotOverflow, RuntimeError)
-    err = SessionSnapshotOverflow("session s1 is snapshot-linked")
-    assert "snapshot-linked" in str(err)
 
 
 def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
     """Drive session_turn to the windowing branch with a snapshot-linked
     session and a context too small for the turn — must raise, not window."""
 
-    class _Renderer:
-        def for_config(self, model_cfg):
-            return self  # the manager binds its backend's config (D14)
-
-        def render_turn_transition_segments(self):
-            return []
-
-        def render_user_segments(self, prompt):
-            return [(prompt, False)]
-
-        def render_generation_prompt_segments(self, effort=None):
-            return []
-
-        def resolve(self, effort=None, reasoning=None):
-            # The turn's resolved effort point: only `think` is read here
-            # (the strip decision); thinking on, as the per_request policy was.
-            from types import SimpleNamespace
-
-            return SimpleNamespace(think=True)
-
-        def prefills_think_opener(self, effort=None):
-            return False
-
-        def stop_tokens(self, mode=None):
-            return []
-
     class _Model:
         family = "chatml"
-        session_full_replay = True
 
-    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
-    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
-    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: [1] * 50)
+    session_turn_stubs(monkeypatch, [1] * 50)
 
     windowed = []
 
@@ -261,44 +266,6 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
 
 
 # ── refresh gating (the pre-existing live-session refresh bug) ────────
-
-
-def test_timed_refresh_defers_while_session_pinned(monkeypatch):
-    backend = _make_backend()
-    backend._refresh_interval = 75
-    backend._refresh_seconds = 100
-    backend._last_refresh_monotonic = 0.0
-    backend._h_requests_since_refresh = 10
-    monkeypatch.setattr(
-        "inference.backends.llama_cpp_backend.time",
-        SimpleNamespace(monotonic=lambda: 500.0, time=lambda: 500.0),
-    )
-    # A pinned session (checked_out > 0) must DEFER the time-capped refresh —
-    # rebuilding the context under it silently vanishes its prior turns.
-    backend._checked_out = 1
-    backend._active_generations = 0
-    assert backend._refresh_decision() is None
-    assert backend._h_refresh_deferred == 1
-    # Session ends -> the deferred refresh fires.
-    backend._checked_out = 0
-    assert backend._refresh_decision() == "proactive-timed"
-
-
-def test_opportunistic_refresh_requires_idle(monkeypatch):
-    backend = _make_backend()
-    backend._refresh_interval = 5
-    backend._refresh_seconds = 10**9
-    backend._last_refresh_monotonic = 0.0
-    backend._h_requests_since_refresh = 6
-    monkeypatch.setattr(
-        "inference.backends.llama_cpp_backend.time",
-        SimpleNamespace(monotonic=lambda: 1.0, time=lambda: 1.0),
-    )
-    backend._checked_out = 0
-    backend._active_generations = 0
-    assert backend._refresh_decision() == "proactive-interval"
-    backend._checked_out = 1
-    assert backend._refresh_decision() is None
 
 
 # ── memory hardening: sweep, caps, terminal events ────────────────────

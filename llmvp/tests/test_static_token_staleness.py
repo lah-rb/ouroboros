@@ -70,39 +70,33 @@ def test_missing_cache_is_stale(world):
     assert cache_is_stale(config) is True
 
 
-def test_cache_newer_than_inputs_is_fresh(world):
+@pytest.mark.parametrize(
+    "soul, tools, extra, bin_, stale",
+    [
+        (1000, 1000, None, 2000, False),
+        (3000, 1000, None, 2000, True),
+        (1000, None, 3000, 2000, True),
+        (1500, 1500, None, 1500, False),
+    ],
+    ids=[
+        "cache-newer-than-inputs-is-fresh",
+        "edited-persona-makes-it-stale",
+        # a brand-new knowledge file (e.g. a regenerated tools.txt) lands newer
+        "new-knowledge-file-makes-it-stale",
+        # strict '>': inputs written in the same build (same second) as the
+        # cache do not trigger an immediate rebuild
+        "equal-mtime-is-not-stale",
+    ],
+)
+def test_the_cache_is_stale_when_an_input_is_newer(
+    world, soul, tools, extra, bin_, stale
+):
     tmp, config = world
-    for name in ("SOUL.md", "tools.txt"):
-        _stamp(tmp / "knowledge" / name, 1000)
-    _stamp(tmp / "data" / "model.tokens.bin", 2000)
-    assert cache_is_stale(config) is False
-
-
-def test_edited_persona_makes_cache_stale(world):
-    tmp, config = world
-    _stamp(tmp / "knowledge" / "tools.txt", 1000)
-    _stamp(tmp / "data" / "model.tokens.bin", 2000)
-    _stamp(tmp / "knowledge" / "SOUL.md", 3000)  # edited after the build
-    assert cache_is_stale(config) is True
-
-
-def test_edited_knowledge_file_makes_cache_stale(world):
-    tmp, config = world
-    _stamp(tmp / "knowledge" / "SOUL.md", 1000)
-    _stamp(tmp / "data" / "model.tokens.bin", 2000)
-    # A brand-new knowledge file (e.g. regenerated tools.txt) lands newer.
-    _stamp(tmp / "knowledge" / "extra.md", 3000)
-    assert cache_is_stale(config) is True
-
-
-def test_equal_mtime_is_not_stale(world):
-    # Strict '>' so inputs written in the same build as the cache (same
-    # second) don't trigger an immediate rebuild.
-    tmp, config = world
-    for name in ("SOUL.md", "tools.txt"):
-        _stamp(tmp / "knowledge" / name, 1500)
-    _stamp(tmp / "data" / "model.tokens.bin", 1500)
-    assert cache_is_stale(config) is False
+    for name, mtime in (("SOUL.md", soul), ("tools.txt", tools), ("extra.md", extra)):
+        if mtime is not None:
+            _stamp(tmp / "knowledge" / name, mtime)
+    _stamp(tmp / "data" / "model.tokens.bin", bin_)
+    assert cache_is_stale(config) is stale
 
 
 def test_static_inputs_include_persona_and_knowledge(world):

@@ -1,4 +1,4 @@
-"""The stateless flow cache under decode_mode: batched.
+"""The stateless flow cache on the batched engine.
 
 Was a documented pool-only deferral ("the persona head already delivers the
 dominant prefill saving") — but the persona head covers only the GLOBAL
@@ -20,25 +20,6 @@ from types import SimpleNamespace
 import pytest
 
 from inference.batched_engine import FlowPin, plan_seq_map
-
-
-class TestSeqMapFlowBand:
-    def test_band_sits_above_snapshots(self):
-        m = plan_seq_map(4, [], ["low"], snapshots=2, flow_slots=8)
-        # 4 working + 1 persona + 1 reasoning = 6; snaps [6,8); flow [8,16)
-        assert list(m.snap_seqs) == [6, 7]
-        assert list(m.flow_seqs) == list(range(8, 16))
-        assert m.n_seq_max == 16
-
-    def test_zero_band_is_the_old_layout(self):
-        m = plan_seq_map(4, [], [], snapshots=2, flow_slots=0)
-        assert len(m.flow_seqs) == 0
-        assert m.n_seq_max == 7
-
-    def test_negative_refused(self):
-        with pytest.raises(ValueError):
-            plan_seq_map(4, [], [], flow_slots=-1)
-
 
 # ── engine-side capture/install with a recording ctx ────────────────────
 
@@ -151,45 +132,124 @@ class TestHitInstall:
         assert e.h_flow_hits == 1
 
 
+class TestRetireCaptures:
+    """The real engine's _retire on a BUILD stream. The capture's first guard,
+    ``reason is None and error is None``, was unreachable: every successful
+    retirement carries a reason ("completed" on EOS, "length" on the cap), and
+    the live acceptance measured 0 builds ever. It discriminates on the error
+    and the two reasons that leave a partial or poisoned prefix."""
+
+    def _stream(self, plen=4):
+        from conftest import (
+            EOG,
+            FakeCtx,
+            FakeSampler,
+            engine_with as _engine_with,
+            make_request as _req,
+        )
+
+        eng = _engine_with(FakeCtx(), samplers={"a": FakeSampler([10, EOG])})
+        eng._seq_map = plan_seq_map(2, [], [], snapshots=0, flow_slots=2)
+        req = _req("a", [100, 101, 102])
+        req._stream_id = "a"
+        req.flow_build = ("ops:plan", plen, [1, 2, 100, 101][:plen])
+        eng._admit(req)
+        return eng, req
+
+    def test_a_stream_that_completes_pins_its_head(self):
+        eng, req = self._stream()
+        for _ in range(3):
+            eng._step()
+        assert req.out.done and req.out.error is None
+        pin = eng._flow_pins["ops:plan"]
+        assert pin.n_tokens == 4 and pin.seq in list(eng._seq_map.flow_seqs)
+        assert (0, pin.seq, 0, 4) in eng._llama._ctx.seq_cp_calls
+        assert eng.h_flow_builds == 1
+
+    @pytest.mark.parametrize("reason", ["kv_pressure_truncated", "abandoned"])
+    def test_a_cut_stream_pins_nothing(self, reason):
+        eng, _req = self._stream()
+        eng._step()  # prefilled: past the head boundary
+        (s,) = eng._streams.values()
+        eng._retire(s, reason=reason)
+        assert eng._flow_pins == {} and eng.h_flow_builds == 0
+
+    def test_an_errored_stream_pins_nothing(self):
+        eng, _req = self._stream()
+        eng._step()
+        (s,) = eng._streams.values()
+        eng._retire(s, error=RuntimeError("decode failed"))
+        assert eng._flow_pins == {}
+
+
 class TestBackendWiring:
-    """The _batched_stream integration is thread-and-engine heavy; these are
-    source guards for the seams a refactor could silently sever (the P1
-    clamp-site pattern)."""
+    """_batched_stream's half: a HIT installs the pin on a fresh seat and moves
+    the static/dynamic split to the pin's end; a MISS asks the engine to BUILD.
+    Under a pinned flow prefix the per-request effort is refused: the pin
+    replaced the seat's whole content, and a reasoning head install would throw
+    it away."""
 
-    def _src(self):
-        import inspect
+    PROMPT = [1, 2, 3, 40, 41]
 
-        from inference.backends import llama_cpp_backend as mod
+    def _submitted(self, *, pinned, effort=None):
+        import asyncio
 
-        return inspect.getsource(mod)
+        from inference.generate_options import GenerateOptions
+        from conftest import (
+            SeatEngine as FakeEngine,
+            seat_backend as _backend,
+            wire_seats as _wire,
+        )
 
-    def test_flow_prefix_len_is_no_longer_discarded(self):
-        src = self._src()
-        assert "flow_kv_cache is pool-only" not in src
+        class _Engine(FakeEngine):
+            installed: list = []
 
-    def test_hit_moves_the_split_to_the_flow_boundary(self):
-        src = self._src()
-        assert "if flow_hit:\n            n_static = flow_prefix_len" in src
+            def install_flow_sync(self, seat, pin):
+                self.installed.append((seat.seq, pin.key))
+                seat.n_tokens = pin.n_tokens
 
-    def test_reasoning_swap_refused_under_a_pin(self):
-        """Pin the CONDITION, not the log message — a mutant gutted the guard
-        to `if False` while the message survived the first pass."""
-        src = self._src()
-        # `is not None` since the effort line: effort 0 is a request too.
-        assert "if flow_hit and _effort is not None:" in src
-        assert "refused (flow prefix pinned)" in src
+            def submit(self, req):
+                self.submitted.append(req)
+                req.out.finish()
+                return "stream-1"
+
+        be, engine = _backend(), _Engine()
+        be._batched_map = plan_seq_map(1, [], [], snapshots=0, flow_slots=2)
+        resolved = []
+        be._resolve_head = lambda e: resolved.append(e)
+        if pinned:
+            engine._flow_pins["ops:plan"] = FlowPin("ops:plan", 2, 3, [1, 2, 3])
+        options = GenerateOptions(flow_key="ops:plan", flow_prefix_len=3, effort=effort)
+
+        async def scenario():
+            (seat,) = _wire(be, engine)
+            return await be.generate_async(
+                seat, list(self.PROMPT), max_tokens=8, temperature=1.0, options=options
+            )
+
+        asyncio.run(scenario())
+        (req,) = engine.submitted
+        return req, engine, resolved
+
+    def test_a_hit_installs_the_pin_and_prefills_only_the_tail(self):
+        req, engine, resolved = self._submitted(pinned=True, effort=50)
+        assert engine.installed == [(2, "ops:plan")]
+        assert req.flow_hit and req.flow_build is None
+        assert (req.prompt_tokens, req.kv_base) == ([40, 41], 3)
+        assert resolved == [], "the effort is refused under a pinned prefix"
+
+    def test_a_miss_asks_the_engine_to_build(self):
+        req, engine, resolved = self._submitted(pinned=False, effort=50)
+        assert engine.installed == [] and not req.flow_hit
+        assert req.flow_build == ("ops:plan", 3, [1, 2, 3])
+        assert req.flow_key == "ops:plan"
+        assert resolved == [50], "with no pin the effort is honoured"
 
     def test_rebuild_clears_the_pins(self):
-        import inspect
-
-        from inference.backends import llama_cpp_backend as mod
-
         from collections import OrderedDict
 
         from inference.batched_engine import BatchedEngine
 
-        src = inspect.getsource(mod.LlamaCppBackend._rebuild_batched_context)
-        assert "self._engine.repin(heads, reasoning_heads)" in src
         eng = SimpleNamespace(
             _flow_pins=OrderedDict(k=FlowPin("k", 5, 3, [1, 2, 3])),
             _seats=[],
@@ -201,23 +261,18 @@ class TestBackendWiring:
         assert not eng._flow_pins and eng._persona_heads == heads
         assert eng._batch is None  # made again against the new context
 
-    def test_health_merges_engine_counters(self):
-        src = self._src()
-        assert '_engine_count("h_flow_hits")' in src
+    def test_health_reports_the_engines_flow_counters(self):
+        from conftest import SeatEngine as FakeEngine, seat_backend as _backend
 
-    def test_retire_captures_only_on_normal_completion(self):
-        """The original guard was `reason is None and error is None` — but
-        every successful retirement carries a reason ("completed" on EOS,
-        "length" on cap), so the capture was UNREACHABLE on all paths and
-        the live acceptance measured 0 builds ever. The guard must
-        discriminate on error + the known-bad reasons."""
-        import inspect
-
-        from inference import batched_engine as mod
-
-        src = inspect.getsource(mod.BatchedEngine._retire)
-        assert "reason is None and error is None" not in src, (
-            "unreachable-guard regression: no success path retires with " "reason=None"
+        be, engine = _backend(), FakeEngine()
+        engine._flow_pins = {"a": None, "b": None}
+        engine.h_flow_builds, engine.h_flow_hits, engine.h_flow_evicts = 3, 5, 1
+        engine.health = lambda: {}
+        be._engine = engine
+        info = be.get_health_status()
+        assert (info["flow_builds"], info["flow_hits"], info["flow_evicts"]) == (
+            3,
+            5,
+            1,
         )
-        assert "error is None" in src
-        assert 'reason not in (_END_KV_PRESSURE, "abandoned")' in src
+        assert info["flow_cache_entries"] == 2

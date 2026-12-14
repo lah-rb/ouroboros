@@ -126,6 +126,49 @@ def test_detok_failure_becomes_degenerate_verdict():
     assert v.degenerate is not None and "detokenization failed" in v.degenerate
 
 
+def _looping(n, **kw):
+    """A pipeline fed ``n`` tokens of one repeating paragraph; the verdicts."""
+    para = b"The same paragraph again, word for word, round and round.\n"
+    p = _pipe(FakeLlama({1: para}), **kw)
+    return [p.feed(1) for _ in range(n)]
+
+
+def test_a_paragraph_loop_ends_in_a_long_cycle_verdict():
+    """The loop the 8-token repetition guard cannot see (130k tokens of the
+    qwen menu, 43 watchdog cancels): checked every CHECK_INTERVAL tokens on
+    the text so far, and the first check past a full window says so."""
+    from inference.runaway_capture import CHECK_INTERVAL
+
+    verdicts = _looping(4 * CHECK_INTERVAL)
+    hits = [i for i, v in enumerate(verdicts, 1) if v.degenerate]
+    assert hits and hits[0] % CHECK_INTERVAL == 0
+    assert verdicts[hits[0] - 1].degenerate.startswith("long-cycle: ")
+
+
+def test_the_long_cycle_check_is_off_when_the_config_says_so():
+    from inference.runaway_capture import CHECK_INTERVAL
+
+    assert not any(
+        v.degenerate for v in _looping(4 * CHECK_INTERVAL, long_cycle_on=False)
+    )
+
+
+def test_the_final_channel_closing_stops_the_stream_with_its_reason():
+    """Harmony's final channel closing ends the turn (FinalChannelStop sees
+    the whole accumulator, the channel state spans the turn)."""
+
+    class _CloseAt:
+        def __init__(self, marker):
+            self.marker = marker
+
+        def update(self, acc):
+            return self.marker in acc
+
+    p = _pipe(FakeLlama({1: b"answer", 2: b"<|end|>"}), final_stop=_CloseAt(b"<|end|>"))
+    assert p.feed(1) == Verdict()
+    assert p.feed(2) == Verdict(stop=True, end_reason="final_channel_close")
+
+
 def test_capture_meta_thunk_resolved_lazily(tmp_path, monkeypatch):
     calls = {"n": 0}
 

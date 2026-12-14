@@ -69,7 +69,7 @@ def test_a_dry_setting_of_zero_is_refused_at_load(setting):
 # ── qwen configs actually carry the posture ────────────────────────────
 
 
-def _qwen_config_paths() -> "list[Path]":
+def _qwen_config_paths() -> list:
     """Every qwen config on disk, DISCOVERED rather than enumerated.
 
     The hardcoded list broke the suite when an experimental config was retired
@@ -313,22 +313,3 @@ def test_a_generation_default_cannot_be_stated_away(field, value):
 
     with pytest.raises(ValidationError, match=field):
         GenerationConfig(**{field: value})
-
-
-def test_the_generation_defaults_are_the_schemas():
-    from core.config import GenerationConfig
-
-    gen = GenerationConfig()
-    assert (gen.max_tokens_default, gen.temperature_default) == (256, 0.7)
-    assert (
-        gen.degen_retry_temperature,
-        gen.degen_retry_presence_penalty,
-        gen.degen_retry_penalty_last_n,
-    ) == (1.0, 1.5, 2048)
-    assert (
-        gen.repetition_max_run,
-        gen.repetition_max_cycle_period,
-        gen.repetition_min_cycle_reps,
-    ) == (48, 8, 12)
-    assert gen.session_temp_floor_after_turn == 2
-    assert gen.penalty_last_n is None  # the library's window

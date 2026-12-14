@@ -24,13 +24,13 @@ from inference.batched_engine import (
     SeqSlot,
     StreamPhase,
 )
-from tests.test_batched_engine import (
+from conftest import (
     EOG,
     FakeSampler,
-    _cfg,
-    _engine_with,
-    _req,
-    _slot,
+    raw_config as _cfg,
+    engine_with as _engine_with,
+    make_request as _req,
+    make_slot as _slot,
 )
 from conftest import schema_config  # noqa: E402
 
@@ -40,15 +40,6 @@ from conftest import schema_config  # noqa: E402
 def _named(strategy, model_extra=None) -> dict:
     """A raw config naming ``strategy``, without the full profile's swa_full."""
     return {**_cfg(model_extra, stack=False), "cache_strategy": strategy}
-
-
-def test_hybrid_batched_needs_no_resident_stack():
-    # not the resident stack: sessions full-replay, swa_full is meaningless here
-    c = Config.model_validate(_named("hybrid_batched"))
-    assert c.restricted_profile and not c.model.swa_full
-    # the full profile keeps its requirement
-    with pytest.raises(ValueError, match="model.swa_full"):
-        Config.model_validate(_named("batched"))
 
 
 def test_hybrid_batched_takes_a_dflash_drafter():
@@ -301,7 +292,7 @@ class RingCtx(HybridCtx):
 
 
 def _ring_spec(drafts):
-    from tests.test_speculative_dflash import FakeSpec
+    from conftest import FakeSpec
 
     class RingSpec(FakeSpec):
         disabled = ""
@@ -382,7 +373,7 @@ def test_kv_pressure_takes_a_whole_block_back_inside_the_ring():
 
 
 def test_the_full_profile_is_unchanged():
-    from tests.test_batched_engine import FakeCtx
+    from conftest import FakeCtx
 
     eng = _engine_with(FakeCtx(), samplers={})
     assert eng.health()["memory_profile"] == "full" and eng.profile.restricted is False
@@ -417,7 +408,7 @@ def _backend(hybrid: bool):
         resources=SimpleNamespace(cpu_threads=1, max_concurrent_requests=4),
         app=SimpleNamespace(backend_timeout=0.2),
         model=SimpleNamespace(family="", session_snapshot_max=2,
-                              session_full_replay=True, flow_kv_cache=True, flow_kv_cache_max=4,
+                              flow_kv_cache=True, flow_kv_cache_max=4,
                               reasoning_head_swap=False),
         personas={},
     )  # fmt: skip
@@ -695,7 +686,7 @@ def test_a_recurrent_model_on_windowed_caches_still_needs_its_ring():
 
 
 def test_the_full_profile_decodes_drafts_and_reads_together():
-    from tests.test_batched_engine import FakeCtx
+    from conftest import FakeCtx
 
     ctx = FakeCtx()
     spec = _ring_spec([[11, 99, 98]])
@@ -714,3 +705,48 @@ def test_the_full_profile_decodes_drafts_and_reads_together():
     assert len(ctx.decoded_batches) == before + 1
     assert len(ctx.decoded_batches[-1]) == 6, "four rows of a, two of b"
     assert eng.health()["draft_split_steps"] == 0
+
+
+# ── the profile the backend hands the engine (_cache_profile) ─────────
+
+
+@pytest.mark.parametrize(
+    "strategy, hybrid, window, granted, ring",
+    [
+        ("hybrid_batched", True, 0, 8, 8),  # the ring the context GRANTED
+        ("hybrid_batched", True, 0, 0, 0),  # an arch that cannot roll back
+        ("windowed_batched", False, 4096, 8, 0),  # no recurrent state: no ring
+        ("batched", False, 0, 8, 0),  # the full profile asks for none
+    ],
+    ids=["granted", "refused-by-the-arch", "windowed", "full-profile"],
+)
+def test_the_rollback_ring_is_what_the_context_has(
+    strategy, hybrid, window, granted, ring
+):
+    """The ring is read from the context, never assumed from the ask: a
+    drafter on recurrent state that cannot be rolled back would accept rows it
+    can never take back."""
+    from types import SimpleNamespace
+
+    from core.config import Config
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+    from conftest import raw_config as _cfg
+
+    raw = _cfg(
+        {
+            "swa_full": strategy == "batched",
+            "speculative_type": "dflash",
+            "speculative_draft_model": "/m/dflash.gguf",
+            "speculative_n_max": 3,
+        },
+        stack=False,
+    )
+    b = LlamaCppBackend(Config.model_validate({**raw, "cache_strategy": strategy}))
+    b._is_hybrid, b._swa_window = hybrid, window
+    primary = SimpleNamespace(
+        _ctx=SimpleNamespace(int={"n_rs_seq": granted}.__getitem__)
+    )
+    profile = b._cache_profile(primary)
+    assert profile.rs_ring == ring
+    assert (profile.recurrent, profile.swa_window) == (hybrid, window)
+    assert profile.restricted is (strategy != "batched")

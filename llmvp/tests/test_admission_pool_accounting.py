@@ -22,54 +22,17 @@ from inference.batched_engine import (
     _AdmitVerdict,
 )
 
-from tests.test_batched_engine import (
+from conftest import (
     EOG,
+    POOL_CELLS,
     FakeCtx,
     FakeSampler,
-    _engine_with,
-    _req,
-    _slot,
+    engine_with as _engine_with,
+    live_stream,
+    make_request as _req,
+    pool_engine,
+    pool_seat,
 )
-
-
-def _eng():
-    # The factory is keyed by request_id, so every id a test admits needs one.
-    return _engine_with(
-        FakeCtx(decode_script=[0]),
-        # Long enough to drive several _step calls; ends on EOG so a
-        # natural stop is reachable as well as a budget cut.
-        samplers={
-            k: FakeSampler([1, 2, 3, 4, EOG]) for k in ("a", "x", "big", "small")
-        },
-    )
-
-
-POOL = 65_536
-
-
-def _seat(seq, n_ctx=POOL, pinned=False, n_tokens=2):
-    slot = _slot(seq)
-    slot._n_ctx = n_ctx
-    slot.pinned = pinned
-    slot.n_tokens = n_tokens
-    return slot
-
-
-def _live(eng, stream_id, seq, gen_start, budget, pinned=False):
-    """Register a live stream holding `gen_start + budget` cells.
-
-    Fields are set AFTER admission: admission itself now sizes against the
-    pool, so building the fixture through it would clamp the very numbers the
-    test is trying to establish.
-    """
-    req = _req(stream_id, [1], max_tokens=8, slot=_seat(seq, pinned=pinned))
-    req._stream_id = stream_id
-    eng._admit(req)
-    st = eng._streams[stream_id]
-    st.phase = StreamPhase.DECODING
-    st.gen_start_pos = gen_start
-    st.effective_max = budget
-    return st
 
 
 class TestOccupancyCountsEntitlement:
@@ -77,79 +40,84 @@ class TestOccupancyCountsEntitlement:
         """Counting decoded position under-counts: a stream 500 tokens into a
         40k budget is going to take those 40k. Sizing against its current
         position is precisely how the pool oversubscribes."""
-        eng = _eng()
-        s = _live(eng, "a", 0, gen_start=1000, budget=40_000)
+        eng = pool_engine()
+        s = live_stream(eng, "a", 0, gen_start=1000, budget=40_000)
         s.n_past = 1500  # barely started
         assert eng._live_occupancy() == 41_000
 
     def test_a_retired_stream_stops_counting(self):
-        eng = _eng()
-        s = _live(eng, "a", 0, gen_start=1000, budget=40_000)
+        eng = pool_engine()
+        s = live_stream(eng, "a", 0, gen_start=1000, budget=40_000)
         s.phase = StreamPhase.DONE
         assert eng._live_occupancy() == 0
 
     def test_pinned_seats_form_the_irreducible_floor(self):
-        eng = _eng()
-        eng._seats = [_seat(0, pinned=True, n_tokens=5_000)]
+        eng = pool_engine()
+        eng._seats = [pool_seat(0, pinned=True, n_tokens=5_000)]
         assert eng._pinned_occupancy() >= 5_000
 
 
 class TestTheThreeVerdicts:
     def test_a_quiet_pool_admits_the_full_ask(self):
-        eng = _eng()
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
-        got, verdict = eng._size_against_pool(req, n_ctx=POOL, total=100)
+        eng = pool_engine()
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
+        got, verdict = eng._size_against_pool(req, n_ctx=POOL_CELLS, total=100)
         assert verdict is _AdmitVerdict.ADMIT
         assert got == req.max_tokens
 
     def test_a_busy_pool_shrinks_rather_than_oversubscribing(self):
         """A smaller generation that COMPLETES beats a larger one that gets
-        evicted, because eviction discards everything."""
-        eng = _eng()
-        _live(eng, "a", 0, gen_start=0, budget=50_000)
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
-        got, verdict = eng._size_against_pool(req, n_ctx=POOL, total=100)
+        evicted, because eviction discards everything. (So the engine's budget
+        can sit below the caller's: the API's own arithmetic does not
+        suffice.)"""
+        eng = pool_engine()
+        live_stream(eng, "a", 0, gen_start=0, budget=50_000)
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
+        got, verdict = eng._size_against_pool(req, n_ctx=POOL_CELLS, total=100)
         assert verdict is _AdmitVerdict.ADMIT
-        assert got == POOL - 50_000 - _POOL_SLACK - len(req.prompt_tokens)
+        assert got == POOL_CELLS - 50_000 - _POOL_SLACK - len(req.prompt_tokens)
         assert got < req.max_tokens
 
     def test_a_full_pool_queues_instead_of_admitting_a_useless_budget(self):
-        eng = _eng()
-        _live(eng, "a", 0, gen_start=0, budget=65_000)
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
-        got, verdict = eng._size_against_pool(req, n_ctx=POOL, total=100)
+        eng = pool_engine()
+        live_stream(eng, "a", 0, gen_start=0, budget=65_000)
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
+        got, verdict = eng._size_against_pool(req, n_ctx=POOL_CELLS, total=100)
         assert verdict is _AdmitVerdict.QUEUE
         assert got == 0
 
-    def test_a_queued_prompt_logs_does_not_fit_once_a_minute(self, caplog, monkeypatch):
+    def test_a_queued_prompt_logs_does_not_fit_once_a_minute(self, caplog):
         """Admission re-sizes a queued request every pass; on 2026-10-02 one
         waiting prompt wrote 16,399 of the log's 27,310 lines."""
         import inference.batched_engine as be
 
         clock = [1000.0]
-        monkeypatch.setattr(be.time, "monotonic", lambda: clock[0])
-        eng = _eng()
-        _live(eng, "a", 0, gen_start=0, budget=65_000)
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
+        eng = pool_engine()
+        eng._now = lambda: clock[0]
+        live_stream(eng, "a", 0, gen_start=0, budget=65_000)
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
         with caplog.at_level("INFO", logger="inference.batched_engine"):
             for _ in range(50):
-                assert eng._size_against_pool(req, POOL, 100)[1] is _AdmitVerdict.QUEUE
+                assert (
+                    eng._size_against_pool(req, POOL_CELLS, 100)[1]
+                    is _AdmitVerdict.QUEUE
+                )
             clock[0] += be._FIT_LOG_EVERY_S
-            eng._size_against_pool(req, POOL, 100)
+            eng._size_against_pool(req, POOL_CELLS, 100)
         assert sum("does not fit" in r.message for r in caplog.records) == 2
 
     def test_what_can_never_fit_fails_instead_of_queueing_forever(self):
         """Pinned occupancy is irreducible — waiting cannot help, so the caller
         gets a diagnosable error rather than a silent stall."""
-        eng = _eng()
-        eng._seats = [_seat(0, pinned=True, n_tokens=65_000)]
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
-        _, verdict = eng._size_against_pool(req, n_ctx=POOL, total=100)
+        eng = pool_engine()
+        eng._seats = [pool_seat(0, pinned=True, n_tokens=65_000)]
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
+        _, verdict = eng._size_against_pool(req, n_ctx=POOL_CELLS, total=100)
         assert verdict is _AdmitVerdict.IMPOSSIBLE
 
     def test_an_unknown_pool_size_keeps_the_old_per_stream_bound(self):
-        eng = _eng()
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
+        eng = pool_engine()
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
         got, verdict = eng._size_against_pool(req, n_ctx=0, total=100)
         assert verdict is _AdmitVerdict.ADMIT
         assert got == req.max_tokens
@@ -157,9 +125,9 @@ class TestTheThreeVerdicts:
 
 class TestTheQueueMakesProgress:
     def test_a_queued_request_is_admitted_once_capacity_frees(self):
-        eng = _eng()
-        big = _live(eng, "a", 0, gen_start=0, budget=65_000)
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
+        eng = pool_engine()
+        big = live_stream(eng, "a", 0, gen_start=0, budget=65_000)
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
         req._stream_id = "x"
         eng._admit(req)
         assert "x" not in eng._streams and eng._waiting == [req]
@@ -170,9 +138,9 @@ class TestTheQueueMakesProgress:
         assert eng._waiting == []
 
     def test_an_abandoned_request_is_dropped_from_the_queue(self):
-        eng = _eng()
-        _live(eng, "a", 0, gen_start=0, budget=65_000)
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
+        eng = pool_engine()
+        live_stream(eng, "a", 0, gen_start=0, budget=65_000)
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
         req._stream_id = "x"
         eng._admit(req)
         req.out.closed = True
@@ -183,11 +151,11 @@ class TestTheQueueMakesProgress:
     def test_the_queue_head_blocks_so_a_large_job_is_not_starved(self):
         """FIFO with a stop at the first non-fitting request: otherwise a
         stream of small asks walks past a big one indefinitely."""
-        eng = _eng()
-        _live(eng, "a", 0, gen_start=0, budget=65_000)
-        big = _req("big", [100], max_tokens=40_000, slot=_seat(3))
+        eng = pool_engine()
+        live_stream(eng, "a", 0, gen_start=0, budget=65_000)
+        big = _req("big", [100], max_tokens=40_000, slot=pool_seat(3))
         big._stream_id = "big"
-        small = _req("small", [100], max_tokens=600, slot=_seat(4))
+        small = _req("small", [100], max_tokens=600, slot=pool_seat(4))
         small._stream_id = "small"
         eng._admit(big)
         eng._admit(small)
@@ -200,9 +168,9 @@ class TestTheQueueMakesProgress:
         _waiting, so if a queued request could sit un-admittable with no active
         streams the loop would spin. With nothing live, occupancy is the pinned
         floor, so the verdict is ADMIT or IMPOSSIBLE — never QUEUE."""
-        eng = _eng()
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
-        _, verdict = eng._size_against_pool(req, n_ctx=POOL, total=100)
+        eng = pool_engine()
+        req = _req("x", [100], max_tokens=40_000, slot=pool_seat(3))
+        _, verdict = eng._size_against_pool(req, n_ctx=POOL_CELLS, total=100)
         assert verdict is not _AdmitVerdict.QUEUE
 
 
@@ -224,8 +192,8 @@ class TestACutIsAlwaysAnnounced:
         itself."""
         from inference.batched_engine import _END_LENGTH
 
-        eng = _eng()
-        req = _req("x", [100], max_tokens=2, slot=_seat(3))
+        eng = pool_engine()
+        req = _req("x", [100], max_tokens=2, slot=pool_seat(3))
         req._stream_id = "x"
         eng._admit(req)
         for _ in range(4):
@@ -239,8 +207,8 @@ class TestACutIsAlwaysAnnounced:
 
     def test_a_stream_that_stops_naturally_is_not_marked_length(self):
         """EOG before the cap — the reason must stay ordinary."""
-        eng = _eng()
-        req = _req("x", [100], max_tokens=50, slot=_seat(3))
+        eng = pool_engine()
+        req = _req("x", [100], max_tokens=50, slot=pool_seat(3))
         req._stream_id = "x"
         eng._admit(req)
         for _ in range(6):
@@ -262,16 +230,6 @@ class TestACutIsAlwaysAnnounced:
             assert not CompletionOutcome(
                 text="x", tokens_generated=1, end_reason=reason
             ).truncated_by_engine, reason
-
-    def test_the_engine_budget_can_sit_below_the_callers(self):
-        """The precondition that makes the derived test insufficient — if these
-        were always equal the API's arithmetic would suffice."""
-        eng = _eng()
-        _live(eng, "a", 0, gen_start=0, budget=50_000)
-        req = _req("x", [100], max_tokens=40_000, slot=_seat(3))
-        got, verdict = eng._size_against_pool(req, n_ctx=POOL, total=100)
-        assert verdict is _AdmitVerdict.ADMIT
-        assert got < req.max_tokens
 
 
 # ── the 2026-08-24/25 wedge (3h38m, 2,288,327 no-progress decodes) ──
@@ -297,11 +255,11 @@ class TestAPromptMustFitBeforeAGenerationIsSized:
             samplers={"a": FakeSampler([1, EOG]), "big": FakeSampler([1, EOG])},
             n_batch=2048,
         )
-        eng._llama._n_ctx = POOL
-        _live(eng, "a", 1, 23_184, 8_192)  # 31,376 cells entitled
+        eng._llama._n_ctx = POOL_CELLS
+        live_stream(eng, "a", 1, 23_184, 8_192)  # 31,376 cells entitled
 
-        req = _req("big", _prompt(31_244), max_tokens=8_192, slot=_seat(3))
-        got, verdict = eng._size_against_pool(req, POOL, 2)
+        req = _req("big", _prompt(31_244), max_tokens=8_192, slot=pool_seat(3))
+        got, verdict = eng._size_against_pool(req, POOL_CELLS, 2)
 
         assert verdict is _AdmitVerdict.QUEUE
         assert got == 0
@@ -312,11 +270,11 @@ class TestAPromptMustFitBeforeAGenerationIsSized:
             samplers={"a": FakeSampler([1, EOG]), "small": FakeSampler([1, EOG])},
             n_batch=2048,
         )
-        eng._llama._n_ctx = POOL
-        _live(eng, "a", 1, 10_000, 2_000)
+        eng._llama._n_ctx = POOL_CELLS
+        live_stream(eng, "a", 1, 10_000, 2_000)
 
-        req = _req("small", _prompt(4_000), max_tokens=2_048, slot=_seat(3))
-        got, verdict = eng._size_against_pool(req, POOL, 2)
+        req = _req("small", _prompt(4_000), max_tokens=2_048, slot=pool_seat(3))
+        got, verdict = eng._size_against_pool(req, POOL_CELLS, 2)
         assert verdict is _AdmitVerdict.ADMIT
         assert got == 2_048
 
@@ -324,7 +282,7 @@ class TestAPromptMustFitBeforeAGenerationIsSized:
 class TestThePoolSlackIsAWholeBatchNotAGuess:
     def test_slack_tracks_the_batch_size(self):
         eng = _engine_with(FakeCtx(), samplers={}, n_batch=2048)
-        eng._llama._n_ctx = POOL
+        eng._llama._n_ctx = POOL_CELLS
         assert eng._pool_slack == 2 * 2048
 
     def test_a_small_context_is_not_eaten_by_its_own_margin(self):
@@ -354,12 +312,12 @@ class TestTheAdmissionLogNamesThePrompt:
             samplers={"a": FakeSampler([1, EOG]), "small": FakeSampler([1, EOG])},
             n_batch=2048,
         )
-        eng._llama._n_ctx = POOL
-        _live(eng, "a", 1, 40_000, 8_000)
+        eng._llama._n_ctx = POOL_CELLS
+        live_stream(eng, "a", 1, 40_000, 8_000)
 
-        req = _req("small", _prompt(6_000), max_tokens=8_192, slot=_seat(3))
+        req = _req("small", _prompt(6_000), max_tokens=8_192, slot=pool_seat(3))
         with caplog.at_level(logging.INFO):
-            got, verdict = eng._size_against_pool(req, POOL, 2)
+            got, verdict = eng._size_against_pool(req, POOL_CELLS, 2)
 
         assert verdict is _AdmitVerdict.ADMIT
         text = " ".join(r.getMessage() for r in caplog.records)
@@ -374,10 +332,10 @@ class TestCellsHeldOutsideTheSeatsAreCounted:
 
     def test_a_snapshot_band_counts_against_free_cells(self):
         eng = _engine_with(FakeCtx(decode_script=[0]), samplers={})
-        eng._llama._n_ctx = POOL
-        before = eng._free_cells(POOL)
+        eng._llama._n_ctx = POOL_CELLS
+        before = eng._free_cells(POOL_CELLS)
         eng.options.extra_occupancy = lambda: 30_000
-        assert eng._free_cells(POOL) == before - 30_000
+        assert eng._free_cells(POOL_CELLS) == before - 30_000
 
     def test_media_cell_debt_counts_against_free_cells(self):
         """M-RoPE media cells beyond the position count are PHYSICAL cache
@@ -386,30 +344,30 @@ class TestCellsHeldOutsideTheSeatsAreCounted:
         1,200 were invisible to admission (the same shape as the
         2026-08-25 free-cell inflation, from the other direction)."""
         eng = _engine_with(FakeCtx(decode_script=[0]), samplers={})
-        eng._llama._n_ctx = POOL
-        seat = _seat(1, n_tokens=40)  # a paddle page: 40 positions...
+        eng._llama._n_ctx = POOL_CELLS
+        seat = pool_seat(1, n_tokens=40)  # a paddle page: 40 positions...
         eng._seats.append(seat)
-        before = eng._free_cells(POOL)
+        before = eng._free_cells(POOL_CELLS)
         seat.cell_debt = 1_200  # ...and 1,200 more physical cells
-        assert eng._free_cells(POOL) == before - 1_200
+        assert eng._free_cells(POOL_CELLS) == before - 1_200
 
     def test_a_flow_prefix_counts_against_free_cells(self):
         from inference.batched_engine import FlowPin
 
         eng = _engine_with(FakeCtx(decode_script=[0]), samplers={})
-        eng._llama._n_ctx = POOL
-        before = eng._free_cells(POOL)
+        eng._llama._n_ctx = POOL_CELLS
+        before = eng._free_cells(POOL_CELLS)
         eng._flow_pins["k"] = FlowPin(key="k", seq=9, n_tokens=6_000, tokens=[])
-        assert eng._free_cells(POOL) == before - 6_000
+        assert eng._free_cells(POOL_CELLS) == before - 6_000
 
     def test_a_band_that_raises_never_breaks_the_decode_thread(self):
         def boom():
             raise RuntimeError("registry busy")
 
         eng = _engine_with(FakeCtx(decode_script=[0]), samplers={})
-        eng._llama._n_ctx = POOL
+        eng._llama._n_ctx = POOL_CELLS
         eng.options.extra_occupancy = boom
-        assert eng._free_cells(POOL) > 0  # no exception escapes
+        assert eng._free_cells(POOL_CELLS) > 0  # no exception escapes
 
     def test_band_pressure_queues_and_never_fails_the_caller(self):
         """A snapshot is PURGEABLE (sweep_stale_snapshots), so band pressure
@@ -420,11 +378,11 @@ class TestCellsHeldOutsideTheSeatsAreCounted:
             samplers={"big": FakeSampler([1, EOG])},
             n_batch=2048,
         )
-        eng._llama._n_ctx = POOL
+        eng._llama._n_ctx = POOL_CELLS
         eng.options.extra_occupancy = lambda: 60_000
 
-        req = _req("big", _prompt(4_000), max_tokens=2_048, slot=_seat(3))
-        _got, verdict = eng._size_against_pool(req, POOL, 2)
+        req = _req("big", _prompt(4_000), max_tokens=2_048, slot=pool_seat(3))
+        _got, verdict = eng._size_against_pool(req, POOL_CELLS, 2)
         assert verdict is _AdmitVerdict.QUEUE
         assert verdict is not _AdmitVerdict.IMPOSSIBLE
 
@@ -434,12 +392,12 @@ class TestOccupancySumsPerSeatRatherThanTakingAGlobalMax:
         eng = _engine_with(
             FakeCtx(decode_script=[0]), samplers={"a": FakeSampler([1, EOG])}
         )
-        eng._llama._n_ctx = POOL
+        eng._llama._n_ctx = POOL_CELLS
         eng._seats = [
-            _seat(0, pinned=True, n_tokens=8_000),
-            _seat(1, pinned=True, n_tokens=8_000),
+            pool_seat(0, pinned=True, n_tokens=8_000),
+            pool_seat(1, pinned=True, n_tokens=8_000),
         ]
-        _live(eng, "a", 5, 12_000, 8_000)  # 20,000 on a seq with no seat
+        live_stream(eng, "a", 5, 12_000, 8_000)  # 20,000 on a seq with no seat
 
         total = eng._occupancy()
         assert total == 8_000 + 8_000 + 20_000
@@ -458,39 +416,39 @@ class TestThePoolIsNotTheStreamCeiling:
     ALLOC = 327_680
 
     def _split(self):
-        eng = _eng()
+        eng = pool_engine()
         eng._llama._n_ctx = self.STREAM
         eng._llama._n_ctx_pool = self.ALLOC
         return eng
 
     def test_the_incident_prompt_admits_beside_the_pinned_sessions(self):
         req = _req(
-            "x", _prompt(16_537), max_tokens=4_096, slot=_seat(3, n_ctx=self.STREAM)
+            "x", _prompt(16_537), max_tokens=4_096, slot=pool_seat(3, n_ctx=self.STREAM)
         )
         # without the recorded allocation the pool is the stream ceiling: refused outright
-        old = _eng()
+        old = pool_engine()
         old._llama._n_ctx = self.STREAM
-        old._seats = [_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=126_485)]
+        old._seats = [pool_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=126_485)]
         assert (
             old._size_against_pool(req, self.STREAM, 16_537)[1]
             is _AdmitVerdict.IMPOSSIBLE
         )
         eng = self._split()
-        eng._seats = [_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=126_485)]
+        eng._seats = [pool_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=126_485)]
         got, verdict = eng._size_against_pool(req, self.STREAM, 16_537)
         assert verdict is _AdmitVerdict.ADMIT and got == 4_096
 
     def test_one_stream_is_still_capped_at_its_own_window(self):
         eng = self._split()
         req = _req(
-            "x", _prompt(140_000), max_tokens=512, slot=_seat(3, n_ctx=self.STREAM)
+            "x", _prompt(140_000), max_tokens=512, slot=pool_seat(3, n_ctx=self.STREAM)
         )
         eng._admit(req)
         assert "exceeds context window (131072)" in str(req.out.error)
 
     def test_the_snapshot_reports_the_pool_and_the_stream_ceiling(self):
         eng = self._split()
-        eng._seats = [_seat(0, n_ctx=self.STREAM), _seat(1, n_ctx=self.STREAM)]
+        eng._seats = [pool_seat(0, n_ctx=self.STREAM), pool_seat(1, n_ctx=self.STREAM)]
         fields = eng.capacity_fields()
         assert (
             fields["kv_pool_tokens"] == self.ALLOC
@@ -500,9 +458,9 @@ class TestThePoolIsNotTheStreamCeiling:
 
     def test_a_refusal_names_the_pool_it_could_not_fit(self):
         eng = self._split()
-        eng._seats = [_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=320_000)]
+        eng._seats = [pool_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=320_000)]
         req = _req(
-            "x", _prompt(16_537), max_tokens=4_096, slot=_seat(3, n_ctx=self.STREAM)
+            "x", _prompt(16_537), max_tokens=4_096, slot=pool_seat(3, n_ctx=self.STREAM)
         )
         eng._admit(req)
         assert "the 327680-cell pool" in str(req.out.error)
@@ -532,7 +490,7 @@ class TestCellsASeatSharesWithASnapshotCountOnce:
             FakeCtx(decode_script=[0]), samplers={"t": FakeSampler([1, EOG])}
         )
         eng._llama._n_ctx = 4096
-        seat = _seat(0, n_ctx=4096, pinned=True, n_tokens=2219)
+        seat = pool_seat(0, n_ctx=4096, pinned=True, n_tokens=2219)
         seat.static_len = 2047
         if shared:
             seat.shared_pins["m4_snapshot"] = 2219
@@ -593,7 +551,7 @@ class TestTheQueueBackstop:
         )
         eng._llama._n_ctx = 4096
         eng._flow_pins["k"] = FlowPin(key="k", seq=9, n_tokens=3_500, tokens=[])
-        req = _req("w", _prompt(17), max_tokens=160, slot=_seat(0, n_ctx=4096))
+        req = _req("w", _prompt(17), max_tokens=160, slot=pool_seat(0, n_ctx=4096))
         eng._admit(req)
         assert eng._waiting == [req]
         return eng, req
@@ -618,7 +576,7 @@ class TestTheQueueBackstop:
         eng, req = self._stalled()
         eng._drain_waiting()
         req.stalled_since -= _STALL_GRACE_S + 1
-        _live(eng, "x", 5, 10, 10)
+        live_stream(eng, "x", 5, 10, 10)
         eng._drain_waiting()
         assert eng._waiting == [req] and req.stalled_since is None
         assert not req.out.done and not eng._queue_stalled
@@ -658,7 +616,9 @@ class TestASharedHeadIsCountedOnce:
         return eng
 
     def _seat(self, seq, pinned=False, n_tokens=None):
-        slot = _seat(seq, n_ctx=32_768, pinned=pinned, n_tokens=n_tokens or self.HEAD)
+        slot = pool_seat(
+            seq, n_ctx=32_768, pinned=pinned, n_tokens=n_tokens or self.HEAD
+        )
         slot.static_len = self.HEAD
         return slot
 
@@ -726,7 +686,7 @@ class TestASharedHeadIsCountedOnce:
 
     def test_on_a_seat_without_a_head_is_counted_in_full(self):
         eng = self._eng(on=True, seats=2)
-        bare = _seat(1, n_ctx=32_768, pinned=True, n_tokens=3_000)
+        bare = pool_seat(1, n_ctx=32_768, pinned=True, n_tokens=3_000)
         bare.static_len = 0  # cleared without a fork: every cell is its own
         eng._seats[1] = bare
         assert eng._pinned_occupancy() == self.HEAD + 3_000

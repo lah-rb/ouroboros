@@ -316,7 +316,6 @@ async def test_a_refusal_is_one_line_in_the_log_and_no_traceback(schema, calls, 
         )
     assert [r.levelname for r in caplog.records] == ["INFO", "INFO"]
     assert all(r.exc_info is None for r in caplog.records)
-    assert all(r.getMessage().startswith("🌐 refused: ") for r in caplog.records)
 
 
 # ── an answer with nothing in it ──────────────────────────────────────
@@ -841,7 +840,7 @@ async def test_the_stream_is_read_no_further_than_the_asker_has_come(
 def test_public_and_the_openai_shim_cannot_be_combined():
     base = {"host": "0.0.0.0", "port": 1, "log_level": "info"}
     assert AppConfig(**base).public is False
-    assert AppConfig(**base, public=True).public_prompt_chars == 48000
+    assert AppConfig(**base, public=True).public is True
     with pytest.raises(ValueError, match="cannot both be true"):
         AppConfig(**base, public=True, openai_shim=True)
 

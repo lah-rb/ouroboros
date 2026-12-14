@@ -23,11 +23,14 @@ from pathlib import Path
 # Make llmvp importable
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import pytest
+
 from core.fsm_labeller import (
     fsm_extract_content,
     fsm_extract_phases,
     fsm_decode,
 )
+from formats.registry import available_families, load_schema
 
 # ── Well-formed single-turn (Harmony) ────────────────────────────────
 
@@ -182,57 +185,61 @@ def test_structural_atoms_labeled_D():
             assert lbl == "D", f"{text!r} should be D, got {lbl}"
 
 
-# ── Content-character preservation (regression for bracket-stripping bug) ──
+# ── Content-character preservation: one behaviour, many characters ──
+#
+# Content characters survive extraction exactly: the extracted text IS the
+# payload, framing removed. The first rows are the bracket-stripping bug (the
+# FSM once treated [ and ] as structural for every family, which stripped JSON
+# arrays and broke downstream parsing: the architecture-flow break, found in
+# live testing). Marker words as identifiers in brackets and after a bare '<'
+# are the 17b and B+tree incidents' neighbours (their own tests, below, carry
+# the narratives). The ChatML rows have no <think> pair: angle brackets there
+# are content.
+_HARMONY = ("<|channel|>final<|message|>", "<|end|>")
+_CHATML = ("", "<|im_end|>")
+_CONTENT_SURVIVES = [
+    ("json-brackets", "harmony", '{"items": ["one", "two", "three"], "count": 3}'),
+    (
+        "slashes",
+        "harmony",
+        "File at /path/to/src/main.py, URL https://example.com/api.",
+    ),
+    ("angle-brackets", "harmony", 'Use <div class="foo">content</div> and List<int>.'),
+    ("end-as-index", "harmony", "result = items[end]\nsubset = items[5:end]"),
+    (
+        "marker-word-keys",
+        "harmony",
+        'state[message] = "hello"\nconfig[channel] = "main"',
+    ),
+    ("lt-mid-line", "harmony", "if k < start:\n    pass"),
+    (
+        "multiline",
+        "chatml",
+        "The three primary colors are:\n\n1. Red\n2. Blue\n3. Yellow\n\n"
+        "These form the traditional color model.",
+    ),
+    (
+        "html",
+        "chatml",
+        "Here is some HTML:\n<div class='foo'>Hello</div>\n<p>World</p>",
+    ),
+    (
+        "json-angle-values",
+        "chatml",
+        '{"template": "<div>{{ x }}</div>", "cmp": "a > b"}',
+    ),
+    ("comparisons", "chatml", "if x > 0 and y < 10: print(x + y)"),
+]
 
 
-def test_harmony_preserves_json_brackets_in_content():
-    """Regression: Harmony content containing JSON arrays must preserve
-    the [ and ] characters. The original FSM treated BRACKET_OPEN/CLOSE
-    as structural for all families, which stripped array brackets from
-    valid JSON output and broke downstream parsing (diagnosed in the
-    architecture-flow break during live testing).
-    """
-    raw = (
-        "<|channel|>final<|message|>"
-        '{"items": ["one", "two", "three"], "count": 3}'
-        "<|end|>"
-    )
-    result = fsm_extract_content(raw, family="harmony")
-    assert result == '{"items": ["one", "two", "three"], "count": 3}'
-    # Quick JSON round-trip sanity check
-    import json
-
-    assert json.loads(result) == {"items": ["one", "two", "three"], "count": 3}
-
-
-def test_harmony_preserves_slashes_in_content():
-    """Slashes appear in file paths, URLs, fractions — must survive
-    Harmony content extraction.
-    """
-    raw = (
-        "<|channel|>final<|message|>"
-        "File at /path/to/src/main.py, URL https://example.com/api."
-        "<|end|>"
-    )
-    result = fsm_extract_content(raw, family="harmony")
-    assert "/path/to/src/main.py" in result
-    assert "https://example.com/api" in result
-
-
-def test_harmony_preserves_angle_brackets_in_content():
-    """Angle brackets appear in HTML, XML, and generic Python types —
-    must survive Harmony content extraction. Harmony uses <|...|> for
-    its own markers, which are ANGLE_PIPE_OPEN atoms and are correctly
-    structural. Bare < and > are content.
-    """
-    raw = (
-        "<|channel|>final<|message|>"
-        'Use <div class="foo">content</div> and List<int>.'
-        "<|end|>"
-    )
-    result = fsm_extract_content(raw, family="harmony")
-    assert '<div class="foo">content</div>' in result
-    assert "List<int>" in result
+@pytest.mark.parametrize(
+    "family, payload",
+    [row[1:] for row in _CONTENT_SURVIVES],
+    ids=[row[0] for row in _CONTENT_SURVIVES],
+)
+def test_content_characters_survive_extraction(family, payload):
+    opener, closer = _HARMONY if family == "harmony" else _CHATML
+    assert fsm_extract_content(opener + payload + closer, family=family) == payload
 
 
 def test_mistral_still_strips_inst_markers():
@@ -328,33 +335,6 @@ def test_harmony_preserves_lowercase_marker_words_in_brackets():
         assert token in result, f"{token} stripped from content"
 
 
-def test_harmony_preserves_slice_with_end_index():
-    """Slices using `end` as an index name must survive."""
-    raw = (
-        "<|channel|>final<|message|>"
-        "result = items[end]\n"
-        "subset = items[5:end]\n"
-        "<|end|>"
-    )
-    result = fsm_extract_content(raw, family="harmony")
-    assert "items[end]" in result
-    assert "items[5:end]" in result
-
-
-def test_harmony_preserves_dict_lookup_with_marker_word_key():
-    """Common dict access patterns where the key is a string literal
-    matching a marker word must not collapse the brackets."""
-    raw = (
-        "<|channel|>final<|message|>"
-        'state[message] = "hello"\n'
-        'config[channel] = "main"\n'
-        "<|end|>"
-    )
-    result = fsm_extract_content(raw, family="harmony")
-    assert "state[message]" in result
-    assert "config[channel]" in result
-
-
 def test_chatml_preserves_lowercase_marker_words_in_brackets():
     """Same protection for ChatML family — Qwen-style models must
     also let bracketed identifiers through."""
@@ -438,16 +418,6 @@ def test_harmony_preserves_lt_before_marker_word():
     assert result.rstrip().endswith("return")  # not truncated at the '<'
 
 
-def test_harmony_preserves_lt_comparison_mid_strip():
-    """`if k < start:` must survive — the mid-line strip flavor where the
-    marker word (start) is eaten but the line continues, yielding invalid
-    `if k < :`."""
-    raw = "<|channel|>final<|message|>if k < start:\n    pass\n<|end|>"
-    result = fsm_extract_content(raw, family="harmony")
-    assert "if k < start:" in result
-    assert "if k < :" not in result
-
-
 def test_harmony_preserves_all_marker_words_after_bare_lt():
     """Every Harmony pipe-marker word used as an identifier in a `<`
     comparison passes through as content (angle-context analog of the
@@ -490,26 +460,6 @@ def test_chatml_non_thinking_preserves_content():
     raw = "The capital of France is Paris.<|im_end|>"
     result = fsm_extract_content(raw, family="chatml")
     assert result == "The capital of France is Paris."
-
-
-def test_chatml_non_thinking_preserves_multiline_content():
-    """Multi-line non-thinking responses — lists, code, markdown —
-    must flow through untouched except for the closing <|im_end|>."""
-    raw = (
-        "The three primary colors are:\n\n"
-        "1. Red\n"
-        "2. Blue\n"
-        "3. Yellow\n\n"
-        "These form the traditional color model."
-        "<|im_end|>"
-    )
-    result = fsm_extract_content(raw, family="chatml")
-    assert "The three primary colors are:" in result
-    assert "1. Red" in result
-    assert "2. Blue" in result
-    assert "3. Yellow" in result
-    assert "These form the traditional color model." in result
-    assert "<|im_end|>" not in result
 
 
 def test_chatml_prefilled_thinking_splits_at_close_tag():
@@ -556,29 +506,6 @@ def test_chatml_explicit_thinking_brackets_are_stripped():
     # Markers themselves must be stripped
     assert "<think>" not in phases["T"] + phases["C"]
     assert "</think>" not in phases["T"] + phases["C"]
-
-
-def test_chatml_non_thinking_preserves_html_in_content():
-    """A common non-thinking output contains HTML/XML. The angle
-    brackets around tags must NOT cause phase transitions (they're
-    content). Also tests our family-specific structural set works
-    correctly — ChatML has ANGLE_OPEN/ANGLE_CLOSE in its structural
-    set, but only for recognizing <think>/</think>, not arbitrary
-    angle brackets outside a thinking context.
-    """
-    raw = (
-        "Here is some HTML:\n"
-        "<div class='foo'>Hello</div>\n"
-        "<p>World</p>"
-        "<|im_end|>"
-    )
-    result = fsm_extract_content(raw, family="chatml")
-    # The tags themselves get stripped (angle-brackets in ChatML
-    # structural set strip them as delimiters), but the text
-    # between and around tags must survive.
-    assert "Here is some HTML:" in result
-    assert "Hello" in result
-    assert "World" in result
 
 
 # ── Tekken / Mistral thinking-mode tolerance ────────────────────────
@@ -664,17 +591,6 @@ def test_chatml_preserves_arrow_in_function_signature():
     assert "<|im_end|>" not in result
 
 
-def test_chatml_preserves_comparison_operators_in_content():
-    """Arithmetic comparison characters ``<`` and ``>`` must survive
-    in content. Companion to the arrow test — the FSM must not treat
-    bare angle brackets as structural outside the ``<think>`` compound.
-    """
-    raw = "if x > 0 and y < 10: print(x + y)<|im_end|>"
-    result = fsm_extract_content(raw, family="chatml")
-    assert "if x > 0 and y < 10:" in result
-    assert "print(x + y)" in result
-
-
 def test_mistral_preserves_brackets_and_slashes_in_code():
     """Tekken/Mistral content containing Python list literals, dict
     indexing, and division operators — the ``[``, ``]``, and ``/``
@@ -687,19 +603,6 @@ def test_mistral_preserves_brackets_and_slashes_in_code():
     assert "[1, 2, 3]" in result
     assert "x[0]" in result
     assert "y / 2" in result
-
-
-def test_chatml_json_with_angle_brackets_in_values():
-    """JSON/YAML content may contain HTML or templating with angle
-    brackets. These must be preserved when no ``<think>`` / ``</think>``
-    compound is present.
-    """
-    raw = '{"template": "<div>{{ x }}</div>", "cmp": "a > b"}<|im_end|>'
-    result = fsm_extract_content(raw, family="chatml")
-    assert "<div>" in result
-    assert "</div>" in result
-    assert "a > b" in result
-    assert "{{ x }}" in result
 
 
 # ── Fixture-corpus regression: Nemotron-3-super ──────────────────────
@@ -894,10 +797,58 @@ def test_seal_off_for_multi_turn_transcripts():
 
 
 def test_seal_chatml_im_end():
-    raw = "<|im_start|>assistant\nanswer<|im_end|>\nfake ramble after close"
-    out = fsm_extract_content(raw, family="chatml")
-    assert "answer" in out
-    assert "fake ramble" not in out
+    """ChatML's seal is <|im_end|>: a second assistant turn the model writes
+    after closing its answer never reaches content. (Text after the close
+    with no turn reopened is dropped whether or not the seal fires.)"""
+    raw = (
+        "<think>t</think>answer<|im_end|>\n"
+        "<|im_start|>assistant\n<think>u</think>second<|im_end|>"
+    )
+    assert fsm_extract_content(raw, family="chatml") == "answer"
+
+
+# ── a message header in the stream is framing ─────────────────────────
+#
+# A stream that carries its own message header (`<|im_start|>assistant\n`,
+# the family's msg_open, a declared role and msg_content) extracted the role
+# word as content: "assistant\nanswer" for every ChatML-framed family. The
+# header is read from the format spec, so each family that frames its
+# messages as ChatML does is checked here with no edit.
+_CHATML_FRAMED = [
+    f
+    for f in available_families()
+    if load_schema(f).tokens.msg_open == load_schema("chatml").tokens.msg_open
+]
+
+
+def _framed(family: str, role: str, body: str) -> str:
+    from formats.registry import clear_cache, get_renderer
+
+    clear_cache()
+    segments = get_renderer(family).render_message_segments(role, body)
+    return "".join(text for text, _ in segments)
+
+
+@pytest.mark.parametrize("family", _CHATML_FRAMED)
+def test_the_assistant_header_never_reaches_content(family):
+    raw = _framed(family, "assistant", "answer")
+    # unstripped: the separator after the role is framing too
+    content = "".join(
+        text for text, lbl in fsm_decode(raw, family=family) if lbl == "C"
+    )
+    assert content == "answer"
+    thought = _framed(family, "assistant", "<think>r</think>answer")
+    phases = fsm_extract_phases(thought, family=family)
+    assert (phases["T"], phases["C"]) == ("r", "answer")
+
+
+@pytest.mark.parametrize("family", _CHATML_FRAMED)
+@pytest.mark.parametrize("role", ["system", "user", "assistant"])
+def test_no_role_name_is_labelled_content(family, role):
+    """Whatever a turn of another role becomes, its header is framing."""
+    name = load_schema(family).roles[role]
+    labelled = fsm_decode(_framed(family, role, "body"), family=family)
+    assert all(lbl != "C" for text, lbl in labelled if text.strip() == name)
 
 
 def test_olmo_family_aliases_chatml_think_handling():
@@ -962,20 +913,31 @@ def test_derived_family_behaviour_matches_the_old_hardcoded_table():
         )
 
 
-def test_a_new_chatml_fork_needs_no_fsm_edits():
-    """THE POINT of the refactor. laguna was onboarded the same day this
-    landed; before it, that meant remembering two separate registration sites.
-    A family whose spec declares inline <think> tags must get chatml treatment
-    with no entry in this file at all."""
-    from core.featurizer import ObsCategory
-    from core.fsm_labeller import _ThinkShape, _shape_for, _structural_cats_for
+#: The inline-tag family whose stream is not open tag, thought, close tag,
+#: answer: gemma's template pre-closes its thought CHANNEL (an inverted
+#: channel shape; test_gemma_think_gate.py).
+_NOT_A_TAG_PAIR = {"gemma"}
 
-    assert _shape_for("laguna") is _ThinkShape.ANGLE
-    assert ObsCategory.MARKER_THINK in _structural_cats_for("laguna")
-    # and it is NOT special-cased
-    from core.fsm_labeller import _SHAPE_OVERRIDES
 
-    assert "laguna" not in _SHAPE_OVERRIDES
+@pytest.mark.parametrize(
+    "family",
+    [
+        f
+        for f in available_families()
+        if load_schema(f).thinking.style == "inline_tags" and f not in _NOT_A_TAG_PAIR
+    ],
+)
+def test_every_inline_tag_family_splits_its_own_tags(family):
+    """THE POINT of the 2026-07-26 refactor. An unregistered thinking family
+    fell to the unknown-family default and left a "think>" residue at the
+    head of CONTENT (a SyntaxError as line 1 of a generated file, OLMo,
+    2026-07-23) while capturing zero thinking; registration was a manual
+    two-place edit. It is derived from formats/<family>.yaml now, so a family
+    onboarded tomorrow is checked here with no edit: its own tags around a
+    thought, then the answer."""
+    t = load_schema(family).thinking
+    phases = fsm_extract_phases(f"{t.open_tag}x{t.close_tag}y", family=family)
+    assert (phases.get("T"), phases.get("C")) == ("x", "y")
 
 
 def test_unknown_family_falls_back_to_the_safe_default():
