@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from ruamel.yaml import YAML
@@ -44,6 +45,32 @@ logger = logging.getLogger(__name__)
 
 _MAX_MODEL_FILES = 6  # cap sibling code files read to build the model index
 
+#: How a connected data file was read (``ConnectedFile.read``): its content is
+#: in the evidence; it was found neither in the project's data nor on disk; or
+#: it does not parse (the parse error is then the evidence).
+READ_PARSED = "parsed"
+READ_NOT_FOUND = "not_found"
+READ_PARSE_ERROR = "parse_error"
+
+
+@dataclass(frozen=True)
+class ConnectedFile:
+    """A data file the traced symbol reads, ``via`` what, and how it was read."""
+
+    path: str
+    via: str
+    read: str  # READ_PARSED | READ_NOT_FOUND | READ_PARSE_ERROR
+    error: str = ""  # the parse error (READ_PARSE_ERROR)
+
+
+@dataclass(frozen=True)
+class DataTrace:
+    """The ``## Connected data`` evidence block (``text``; "" when the symbol
+    reads no data) and the files it connects, in the order found."""
+
+    text: str = ""
+    files: tuple[ConnectedFile, ...] = ()
+
 
 async def build_data_trace_evidence(
     *,
@@ -53,8 +80,9 @@ async def build_data_trace_evidence(
     file_context: dict | None,
     effects: Any,
     used: int = 0,
-) -> str:
-    """Produce the ``## Connected data`` evidence block, or ``""`` for no-op.
+) -> DataTrace:
+    """Produce the ``## Connected data`` evidence, with how each connected
+    file was read; an empty :class:`DataTrace` for no-op.
 
     Sized by the whole-if-it-fits rule (agent/context_fit.py) against the
     session reading it (``used`` = what it already holds): every connected
@@ -63,7 +91,7 @@ async def build_data_trace_evidence(
     a 1,200-char budget, a 2-file and 12-match cap and a 600-char "whole file"
     threshold, which cut the evidence silently.
     """
-    text, sources = await _connected_evidence(
+    text, sources, files = await _connected_evidence(
         target_sym=target_sym,
         symbol_table=symbol_table,
         file_content=file_content,
@@ -71,14 +99,14 @@ async def build_data_trace_evidence(
         effects=effects,
     )
     if not text:
-        return ""
+        return DataTrace()
     from agent.context_fit import fit
 
     f = await fit(effects, text, used=used)
     if f.whole:
-        return text
+        return DataTrace(text, tuple(files))
     logger.info("connected data indexed, not shown whole: %s", f.describe())
-    return _connected_index(sources, f.describe())
+    return DataTrace(_connected_index(sources, f.describe()), tuple(files))
 
 
 async def _connected_evidence(
@@ -88,9 +116,10 @@ async def _connected_evidence(
     file_content: str,
     file_context: dict | None,
     effects: Any,
-) -> tuple[str, list[tuple[str, str, list[str], str]]]:
-    """(block, sources) — the whole connected-data block and, per file,
-    (path, via, keys, content) for the index fallback.
+) -> tuple[str, list[tuple[str, str, list[str], str]], list[ConnectedFile]]:
+    """(block, sources, files) — the whole connected-data block; per parsed
+    file, (path, via, keys, content) for the index fallback; and every
+    connected file with how it was read.
 
     Algorithm: detect the data file(s) the traced symbol loads (direct, then
     multi-hop via ``self.X``), read + parse them, scope to the keys the code
@@ -99,7 +128,7 @@ async def _connected_evidence(
     """
     body = target_sym.get("body", "") or ""
     if not body:
-        return "", []
+        return "", [], []
 
     module_constants = extract_module_constants(file_content)
     via_name = target_sym.get("name", "this symbol")
@@ -130,7 +159,7 @@ async def _connected_evidence(
     # ATTRIBUTES (``npc.dialogue_nodes``), connect through the model instead.
     if not resolved:
         try:
-            return await _build_model_trace_evidence(
+            text, sources = await _build_model_trace_evidence(
                 target_sym=target_sym,
                 symbol_table=symbol_table,
                 file_content=file_content,
@@ -139,7 +168,12 @@ async def _connected_evidence(
             )
         except Exception:  # noqa: BLE001 - additive; never break the code trace
             logger.debug("model-layer trace hop failed", exc_info=True)
-            return "", []
+            return "", [], []
+        return (
+            text,
+            sources,
+            [ConnectedFile(p, via, READ_PARSED) for p, via, _k, _c in sources],
+        )
 
     # 3. Keys the traced function reads — the scoping signal.
     target_func = (target_sym.get("name", "") or "").rsplit(".", 1)[-1]
@@ -152,6 +186,7 @@ async def _connected_evidence(
     # 4. One evidence block per connected file.
     blocks: list[str] = []
     sources: list[tuple[str, str, list[str], str]] = []
+    files: list[ConnectedFile] = []
     seen: set[str] = set()
     for path, via in resolved:
         if path in seen:
@@ -159,21 +194,24 @@ async def _connected_evidence(
         seen.add(path)
         content = await _read_data_content(path, file_context, effects)
         if not content:
+            files.append(ConnectedFile(path, via, READ_NOT_FOUND))
             blocks.append(_format_note(path, via, "referenced but not found on disk"))
             continue
         obj, err = parse_data(ext_of(path), content)
         if obj is None:
+            files.append(ConnectedFile(path, via, READ_PARSE_ERROR, err))
             blocks.append(
                 _format_note(
                     path, via, f"parse error — {err}" if err else "unparseable"
                 )
             )
             continue
+        files.append(ConnectedFile(path, via, READ_PARSED))
         scoped = _scope_to_keys(obj, keys, content, path)
         blocks.append(_format_data_evidence(path, via, keys, scoped))
         sources.append((path, via, keys, content))
 
-    return "\n\n".join(b for b in blocks if b), sources
+    return "\n\n".join(b for b in blocks if b), sources, files
 
 
 def _connected_index(sources: list[tuple[str, str, list[str], str]], why: str) -> str:

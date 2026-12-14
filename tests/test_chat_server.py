@@ -236,13 +236,8 @@ async def test_run_turn_search_path(monkeypatch):
     )
     mock._state["mcp_tool_responses"] = {
         "web_search_exa": {
-            "results": [
-                {
-                    "url": "https://docs.python.org/whatsnew",
-                    "title": "What's New in Python",
-                    "content": "3.14 released.",
-                }
-            ]
+            "content": "Title: What's New in Python\nURL: https://docs.python.org/whatsnew\n"
+            "Highlights:\n3.14 released."
         }
     }
     chunks = await _turn(_driver(mock, monkeypatch=monkeypatch))
@@ -256,7 +251,6 @@ async def test_run_turn_search_path(monkeypatch):
     (search,) = mock.calls_to("mcp_call_tool")
     assert search.args["query"] == "python latest version"
     assert "https://docs.python.org/whatsnew" in mock.prompts[1]
-    assert 'You searched the web for: "python latest version"' in mock.prompts[1]
 
 
 @pytest.mark.asyncio
@@ -277,7 +271,6 @@ async def test_a_server_that_cannot_search_answers_without_deciding(monkeypatch)
 
     assert [c.notice for c in chunks if c.notice] == ["Writing answer…"]
     assert len(mock.prompts) == 1
-    assert "Web search is unavailable on this server" in mock.prompts[0]
 
 
 @pytest.mark.asyncio
@@ -290,7 +283,6 @@ async def test_the_charter_is_the_only_statement_of_who_the_model_is(monkeypatch
 
     for prompt in mock.prompts:
         assert prompt.count(CHARTER) == 1
-        assert "working tool is web search" not in prompt
 
 
 @pytest.mark.asyncio

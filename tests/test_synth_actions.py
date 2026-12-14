@@ -20,7 +20,9 @@ from agent.actions.synth_actions import (
     cell_key,
     deficits,
 )
+from agent.databank import DatabankWriteError
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import WriteResult
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import MissionConfig, MissionState
 
@@ -226,6 +228,54 @@ async def test_generate_gates_and_banks_then_check_done_counts():
     assert done.result["rounds"] == 1 and done.result["cells_short"] == 1
     st = json.loads(fx._files[STATE_PATH])
     assert st["rounds"] == 1 and _latch(fx) == ""
+
+
+class _Refusing(MockEffects):
+    """MockEffects whose writes to one file report a failure, as LocalEffects
+    reports an OSError: a value, not an exception."""
+
+    def __init__(self, refused: str, **kw) -> None:
+        super().__init__(**kw)
+        self.refused = refused
+
+    async def append_file(self, path, content):
+        if path == self.refused:
+            return WriteResult(success=False, path=path, error="No space left")
+        return await super().append_file(path, content)
+
+    async def write_file(self, path, content):
+        if path == self.refused:
+            return WriteResult(success=False, path=path, error="No space left")
+        return await super().write_file(path, content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refused, after",
+    [(BANK_PATH, REJECTS_PATH), (REJECTS_PATH, STATE_PATH), (STATE_PATH, None)],
+    ids=["bank", "rejects", "state"],
+)
+async def test_a_round_whose_write_does_not_land_stops_naming_the_file(refused, after):
+    """The round's three writes in order (bank, rejects, state): one that does
+    not land stops the round there, and nothing after it is written."""
+    fx = _Refusing(
+        refused,
+        files=_spec_files(),
+        inference_responses=[GOOD_FWD],
+        pool_health={"poolSize": 1, "kvPoolTokens": 100000},
+    )
+    m = _mission(units_per_round=1)
+    plan = await action_synth_plan_round(_si(fx, m))
+    fx._files.pop(STATE_PATH, None)
+    with pytest.raises(DatabankWriteError, match=refused):
+        await action_synth_generate_round(
+            _si(
+                fx, m, "generate_round", synth_units=plan.context_updates["synth_units"]
+            )
+        )
+    assert refused not in fx._files
+    if after:
+        assert after not in fx._files
 
 
 @pytest.mark.asyncio

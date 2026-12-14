@@ -263,6 +263,40 @@ def test_a_confident_deny_is_a_denial_and_a_doubtful_one_removes_nothing(lane):
     ).read_text() == _doc()  # nothing cut
 
 
+def test_a_denial_stopped_before_its_papers_row_is_finished_by_the_next_round(
+    lane, monkeypatch
+):
+    """A stop between the denial's two rows left the reader's verdict booked
+    and the paper undecided: the lane never planned it again and the curator
+    saw an undecided paper over its seat (the 2026-12-13 audit). The next
+    round books the papers row from the verdict, without asking the reader."""
+    tmp_path, replies, calls = lane
+    replies.append(json.dumps({"verdict": "deny", "confidence": "high",
+                               "what_it_is": "a policy report"}))  # fmt: skip
+
+    class Stop(Exception):
+        pass
+
+    def stop(*a, **k):
+        raise Stop("stopped before the papers row")
+
+    with monkeypatch.context() as m:
+        m.setattr(oc, "append_records", stop)
+        out, fx = _run(tmp_path)
+    assert out.result["reason"] == "internal error (see log)"
+    rec = _bank(fx)["k"]
+    assert rec["oversize_cut"]["outcome"] == "denied" and not rec.get("review_status")
+
+    out, fx = _run(tmp_path)
+    assert [(o["paper_key"], o["outcome"]) for o in out.result["outcomes"]] == [
+        ("k", "denied")
+    ]
+    rec = _bank(fx)["k"]
+    assert rec["review_status"] == "denied" and rec["deny_category"] == "corpus_fit"
+    assert rec["review_summary"].startswith("OVERSIZE CUT (")
+    assert len(calls) == 1, "the reader was asked once"
+
+
 @pytest.mark.parametrize(
     "what, kind",
     [

@@ -442,11 +442,29 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
     # so diagnose can see "last 3 attempts all targeted process_command
     # and the headline never moved — stop targeting process_command."
     failed_attempts = ctx.get("failed_attempts_context")
-    if (
-        failed_attempts
-        and isinstance(failed_attempts, list)
-        and len(failed_attempts) > 0
-    ):
+
+    # Each prior attempt as the seed presents it: its target and whether it
+    # EDITED anything. A diagnose attempt is a rejected conclusion (§20.2),
+    # booked so the round counts: nothing was edited, and saying "patched"
+    # would send the next round looking for a change that was never made.
+    # The section below is written from this, and the step's result carries it
+    # (``target`` is "" for an attempt that named nothing).
+    def _attempt_target(att: dict) -> str:
+        file = att.get("target_file", "") or ""
+        symbol = att.get("target_symbol", "") or ""
+        if symbol:
+            return f"{file or '?'}:{symbol}"
+        return file
+
+    prior_attempts: list[dict[str, Any]] = [
+        {
+            "target": _attempt_target(att),
+            "edited": flow_role(att.get("flow")) != "diagnose",
+        }
+        for att in (failed_attempts if isinstance(failed_attempts, list) else [])
+        if isinstance(att, dict)
+    ]
+    if prior_attempts:
         n = len(failed_attempts)
         attempt_word = "attempt" if n == 1 else "attempts"
         have_word = "has" if n == 1 else "have"
@@ -459,29 +477,18 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         # Every attempt (2026-09-26): the last-6 cap hid the earliest
         # targets of a long goal — exactly the repeat pattern this section
         # exists to show. Most recent last, so it reads chronologically.
-        recent = failed_attempts
+        recent = [att for att in failed_attempts if isinstance(att, dict)]
         had_conclusions = False
-        for idx, att in enumerate(recent):
-            if not isinstance(att, dict):
-                continue
+        for idx, (att, prior) in enumerate(zip(recent, prior_attempts)):
             display_n = idx + 1
-            target = att.get("target_file", "") or "?"
-            symbol = att.get("target_symbol", "") or ""
             pre = att.get("pre_headline", "") or ""
-            if flow_role(att.get("flow")) == "diagnose":
-                # A rejected conclusion (§20.2), booked so the round counts:
-                # nothing was edited, and saying "patched" would send the
-                # next round looking for a change that was never made.
-                named = f"{target}:{symbol}" if symbol else target
+            if not prior["edited"]:
                 parts.append(
                     f"Attempt {display_n}: no edit — the diagnosis concluded "
-                    f"on {named}, which the project does not hold"
+                    f"on {prior['target'] or '?'}, which the project does not hold"
                 )
                 continue
-            target_line = f"Attempt {display_n}: patched {target}"
-            if symbol:
-                target_line += f":{symbol}"
-            parts.append(target_line)
+            parts.append(f"Attempt {display_n}: patched {prior['target'] or '?'}")
             if pre:
                 parts.append(f"  State before patch: {pre}")
             # What that round DECIDED (FIX_LIST tier_20260924 §5.2). The seed
@@ -556,13 +563,9 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         # that the model routinely read past. See `repeat_target_warning` for
         # the current phrasing and why it is worded the way it is.
         target_counts: dict[str, int] = {}
-        for att in recent:
-            if not isinstance(att, dict) or flow_role(att.get("flow")) == "diagnose":
-                continue  # a rejected conclusion edited nothing
-            tgt = att.get("target_file", "")
-            sym = att.get("target_symbol", "")
-            key = f"{tgt}:{sym}" if sym else tgt
-            if key and key != ":":
+        for prior in prior_attempts:
+            key = prior["target"]
+            if prior["edited"] and key:  # a rejected conclusion edited nothing
                 target_counts[key] = target_counts.get(key, 0) + 1
         # Sort by count descending so the worst offender leads the
         # warning. Ties are broken alphabetically for determinism.
@@ -693,7 +696,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
     queue_injection(context_updates, step_input.context, seed_prompt)
 
     return StepOutput(
-        result={"session_started": True},
+        result={"session_started": True, "prior_attempts": prior_attempts},
         observations=f"Diagnosis session started: {session_id}",
         context_updates=context_updates,
     )
@@ -784,9 +787,10 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
       3. File not found:
          "File `<file>` not found. Files in this project: <list>.
          Pick one and try again."
-      4. Symbol not found in file:
-         "Symbol `<symbol>` not found in `<file>`. Symbols defined
-         in that file: <list>. Pick one and try again."
+      4. A symbol whose entry has no body to show (a name the file does
+         not define gets the file itself, from trace_function):
+         "symbol `<symbol>` in `<file>` has no body to trace. Symbols
+         defined in that file: <list>. Pick another, or trace a line range."
     """
     effects = step_input.effects
     ctx = step_input.context
@@ -1076,29 +1080,18 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
     traced = trace_output.context_updates.get("traced_context", "")
 
     if not traced:
-        # Symbol not found. Build a hint listing the file's exported
-        # symbols so the model knows what options exist. Prioritize
-        # top-level classes and functions; skip their methods to keep
-        # the hint compact.
-        available = [
-            s.get("name", "")
-            for s in symbol_table
-            if s.get("kind") in ("class", "function") and not s.get("parent")
-        ]
-        # Also include class-qualified method names so the model
-        # sees that `GameEngine._handle_move` is valid.
-        for s in symbol_table:
-            if s.get("kind") == "method":
-                parent = s.get("parent", "")
-                name = s.get("name", "")
-                if parent and name:
-                    available.append(f"{parent}.{name}")
-
-        available_str = ", ".join(sorted(set(available))) or "(none detected)"
+        # The name resolved to an entry with no body to show (a name the
+        # table lacks gets the file itself from trace_function). List what
+        # the file defines: the table's names, already qualified
+        # (`GameEngine._handle_move`, `GameEngine.MAX_HP`), of every kind.
+        available_str = (
+            ", ".join(sorted({s["name"] for s in symbol_table if s.get("name")}))
+            or "(none detected)"
+        )
         return _correction(
-            f"symbol `{symbol_part}` not found in `{file_part}`. "
+            f"symbol `{symbol_part}` in `{file_part}` has no body to trace. "
             f"Symbols defined in that file: {available_str}. "
-            f"Pick one, or trace a line range `{file_part}:<first>-<last>`."
+            f"Pick another, or trace a line range `{file_part}:<first>-<last>`."
         )
 
     # ── 4b. Data-aware trace: surface connected data file content ──
@@ -1113,7 +1106,7 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
 
         target_sym = _find_symbol(symbol_part, symbol_table)
         if target_sym:
-            data_evidence = await build_data_trace_evidence(
+            data_trace = await build_data_trace_evidence(
                 target_sym=target_sym,
                 symbol_table=symbol_table,
                 file_content=target_file.get("content", ""),
@@ -1121,8 +1114,8 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
                 effects=effects,
                 used=trace_used,
             )
-            if data_evidence:
-                traced = f"{traced}\n\n{data_evidence}"
+            if data_trace.text:
+                traced = f"{traced}\n\n{data_trace.text}"
     except Exception:  # noqa: BLE001 - bonus evidence, never break the trace
         logger.debug("data-aware trace evidence failed", exc_info=True)
 
@@ -2806,11 +2799,22 @@ async def action_gate_author_test(step_input: StepInput) -> StepOutput:
     )
 
 
-_PYTEST_AVAILABLE: bool | None = None
+#: The interpreters that have answered the pytest probe yes, by
+#: ``_interpreter_key``. One process can serve more than one workspace, and a
+#: workspace gains its own interpreter when the agent creates its venv.
+_PYTEST_RUNNABLE: set[tuple[str, str]] = set()
+
+
+def _interpreter_key(effects) -> tuple[str, str]:
+    """What the probe's answer depends on: the workspace, and the venv its
+    commands run under ("" when they run under the ambient interpreter)."""
+    venv = (effects.venv_env_overrides() or {}).get("VIRTUAL_ENV", "")
+    return str(getattr(effects, "working_directory", "") or ""), venv
 
 
 async def _pytest_available(effects) -> bool:
-    """Is pytest runnable in the workspace? Cache POSITIVE answers only.
+    """Is pytest runnable in the workspace? Cache POSITIVE answers only, per
+    interpreter (``_interpreter_key``).
 
     A negative is a statement about the workspace RIGHT NOW, and workspaces
     gain pytest mid-run — the agent's own setup.sh installs into its venv,
@@ -2821,8 +2825,8 @@ async def _pytest_available(effects) -> bool:
     Re-probing costs one bounded subprocess per repair round — rare and
     cheap against an arm that is the run's primary instrument.
     """
-    global _PYTEST_AVAILABLE
-    if _PYTEST_AVAILABLE:
+    key = _interpreter_key(effects)
+    if key in _PYTEST_RUNNABLE:
         return True
     try:
         res = await effects.run_command(
@@ -2832,7 +2836,7 @@ async def _pytest_available(effects) -> bool:
     except Exception:  # noqa: BLE001 - an infra miss reads as unavailable
         available = False
     if available:
-        _PYTEST_AVAILABLE = True
+        _PYTEST_RUNNABLE.add(key)
         return True
 
     # THE ARM PROVISIONS ITS OWN TOOL. Availability used to depend on the
@@ -2850,7 +2854,8 @@ async def _pytest_available(effects) -> bool:
     # manifest — the artifact does not owe a dependency on our instrument, and
     # writing one in would both corrupt a scored file and mislead its reader.
     if await _provision_pytest(effects):
-        _PYTEST_AVAILABLE = True
+        # Keyed afresh: an install into an empty venv makes it the interpreter.
+        _PYTEST_RUNNABLE.add(_interpreter_key(effects))
         return True
 
     logger.info(

@@ -1,7 +1,7 @@
-"""Parallel structural mode end-to-end (mock): batch → gates → bookkeeping.
+"""Batch structural mode end-to-end (mock): batch → gates → bookkeeping.
 
 Drives mission_control through the runtime with a virgin structural
-phase in parallel mode: the sweep dispatches build_structure, the canned
+phase in batch mode: the sweep dispatches build_structure, the canned
 generation contains three declared files (one with a syntax error
 flagged by the canned py_compile result) plus one hallucinated extra and
 one omission. Asserts the full deterministic chain: slicing discipline,
@@ -69,7 +69,7 @@ def _mission() -> MissionState:
     return MissionState(
         objective="Build a flashcard study CLI.",
         status="active",
-        config=MissionConfig(working_directory="/tmp/x"),  # parallel default
+        config=MissionConfig(working_directory="/tmp/x"),  # batch, the default
         architecture=ArchitectureState(
             run_command="python main.py",
             creation_order=["models.py", "engine.py", "main.py", "decks.yaml"],
@@ -104,7 +104,7 @@ def _mission() -> MissionState:
     )
 
 
-def test_parallel_batch_end_to_end():
+def test_batch_mode_end_to_end():
     mission = _mission()
     fx = MockEffects(
         mission=mission,

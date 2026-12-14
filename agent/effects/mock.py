@@ -679,16 +679,13 @@ class MockEffects:
 
     async def archive_overflow(self, mission: Any) -> None:
         """Archive mission-state overflow via the mock's persistence manager
-        (a real PersistenceManager over a temp dir), best-effort — mirrors
-        LocalEffects so archive-sweep behavior is testable."""
-        try:
-            from agent.persistence.archive import archive_mission_overflow
+        (a real PersistenceManager over a temp dir). Unlike LocalEffects, which
+        logs a failure and keeps the records in mission.json, the mock lets it
+        raise: a test through the mock must fail when the sweep breaks (it
+        swallowed every exception until the 2026-12-13 audit)."""
+        from agent.persistence.archive import archive_mission_overflow
 
-            archive_mission_overflow(self._get_persistence().agent_dir, mission)
-        except AttributeError:
-            pass  # mock configured without a persistence dir
-        except Exception:
-            pass
+        archive_mission_overflow(self._get_persistence().agent_dir, mission)
 
     def venv_env_overrides(self) -> dict[str, str]:
         """No project venv in tests — inherited environment unchanged."""

@@ -124,6 +124,20 @@ def test_page_mode_failure_falls_back_to_region_for_that_page(tmp_path, monkeypa
     assert "region-pipeline output" in md
 
 
+def test_the_report_carries_why_each_figure_was_dropped(tmp_path, monkeypatch):
+    """The paper's report holds the drop records _collect_figures returns
+    (tests/test_pdf_extract_figures.py), beside the counts."""
+    drops = [{"crop": "a.png", "reason": "size", "bytes": 10}]
+    monkeypatch.setattr(
+        eb, "_collect_figures", lambda src, dest, start=0: (0, drops, {})
+    )
+    rep = eb.extract_paper(
+        _FakePipe(), _pdf(tmp_path, [LATIN]), "k4", str(tmp_path / "db"), dpi=72
+    )
+    assert rep["error"] == ""
+    assert (rep["figures_dropped"], rep["figure_drops"]) == (1, drops)
+
+
 def test_region_mode_never_touches_the_page_path(tmp_path, monkeypatch):
     """The rollback contract: text_mode='region' (also the parameter
     default) must be the historical pipeline exactly."""

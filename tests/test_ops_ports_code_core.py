@@ -39,7 +39,6 @@ from agent.persistence.models import (
     MissionConfig,
     MissionState,
 )
-from tests.conftest import REPO_ROOT
 from tests.conftest import compiled_flows as _compiled
 
 
@@ -575,7 +574,7 @@ async def test_diagnose_seed_surfaces_ledger_and_findings():
     injected = "\n".join(
         str(v) for v in out.context_updates.values() if isinstance(v, (str, list))
     )
-    assert "ALREADY DONE THIS MISSION" in injected
+    assert "pip install rich" in injected
     assert "pty not pipes" in injected
 
 
@@ -610,7 +609,7 @@ async def test_diagnose_seed_never_calls_an_escalation_a_web_search(source):
         str(v) for v in out.context_updates.values() if isinstance(v, (str, list))
     )
     assert "the harness is broken" in injected
-    assert "web search" not in injected
+    # The retired "(web search)" label: tests/test_earned_prompt_rules.py.
     if source:
         assert f"({source})" in injected
 
@@ -670,7 +669,7 @@ async def test_condense_busy_skip_sets_and_honors_the_flag():
     assert _BusyEffects.started == 1, "flag must short-circuit the session open"
     # The raw snippet is queued for the session instead, marked as uncondensed.
     (note,) = out2.context_updates["session_injections"]
-    assert "raw fact" in note and "condense unavailable" in note
+    assert "raw fact" in note
 
 
 @pytest.mark.asyncio
@@ -688,13 +687,6 @@ async def test_a_condense_failure_that_only_mentions_busy_is_not_a_busy_seat():
         _si(_Fails(), raw_search_results=hits, last_query="q", search_session_id="s")
     )
     assert not out.context_updates.get("condense_unavailable")
-
-
-def test_deep_search_personas_carry_the_fiction_guard():
-    for f in ("deep_search.yaml", "deep_search_seed.yaml"):
-        text = (REPO_ROOT / "prompts/personas" / f).read_text()
-        assert "do NOT exist on the web" in text
-        assert "generalize to the underlying engineering" in text
 
 
 def test_condense_flag_is_declared_in_the_graph():
@@ -744,11 +736,6 @@ class TestEvaluatorStandardIsGuidanceFree:
         assert problem.get("ref") == {"$ref": "context.eval_objective"}
         assert "template" not in problem
 
-    def test_evaluate_rules_anchor_against_invented_progress_standards(self):
-        text = (REPO_ROOT / "prompts/interact/evaluate_rules.yaml").read_text()
-        assert "Judge ONLY the capability the objective names" in text
-        assert "Never require" in text
-
 
 class TestAcceptanceVetoRetestsInsteadOfDiagnosing:
     """Operator (2026-08-07): the checks are a replay guard, not a testing
@@ -781,7 +768,6 @@ class TestAcceptanceVetoRetestsInsteadOfDiagnosing:
         assert out.result.get("needs_test") is True
         dc = out.context_updates["dispatch_config"]
         assert dc["flow"] == "interact"
-        assert "veto" in dc["flow_directive"]
         assert g.retest_count == 1
 
     @pytest.mark.asyncio
@@ -812,11 +798,6 @@ class TestAcceptanceVetoRetestsInsteadOfDiagnosing:
         assert "acceptance_vetoed" in step["context"]["optional"]
         rec = _compiled()["interact"]["steps"]["reconcile_acceptance"]
         assert "acceptance_vetoed" in rec["publishes"]
-
-    def test_derive_prompt_carries_rule_8(self):
-        text = (REPO_ROOT / "prompts/interact/derive_goal_acceptance.yaml").read_text()
-        assert "PIN THE GOAL'S INVARIANT, NEVER THIS SESSION'S FINGERPRINT" in text
-        assert "would this check pass for a different" in text
 
 
 class TestEvaluationIsStatelessAndBounded:
@@ -1078,8 +1059,11 @@ class TestEvaluationModeRouter:
                 return {"nCtxSeq": 262144}
 
         (tmp_path / ".agent").mkdir()
-        fx = LocalEffects(str(tmp_path), history_mode="off")
-        fx._get_inference = lambda domain="": _Inference()  # type: ignore[method-assign]
+        fx = LocalEffects(
+            str(tmp_path),
+            history_mode="off",
+            inference_factory=lambda **_: _Inference(),
+        )
         fx._session_tokens["tester-1"] = 30000
         out = await action_probe_eval_context(
             StepInput(
@@ -1250,23 +1234,3 @@ async def test_a_later_successful_derive_still_grounds():
     )
     assert goal.acceptance_grounded is True
     assert len(goal.acceptance_checks) == 1
-
-
-def test_derive_prompt_no_longer_blesses_empty_for_interactive():
-    """Pin option B: the closing paragraph that told the model interactive
-    flows have no shell-checkable end-state is gone, and the scripted-stdin
-    pattern (the one the authored-test arm proves works) is present. The
-    model's own CoT quoted the old hint verbatim before returning empty."""
-    import yaml
-
-    d = yaml.safe_load(
-        (REPO_ROOT / "prompts/interact/derive_goal_acceptance.yaml").read_text(
-            encoding="utf-8"
-        )
-    )
-    txt = "".join(sec["content"] for sec in d["sections"])
-    assert "NO robust shell-checkable end-state" not in txt
-    assert "STILL CHECKABLE" in txt
-    assert "printf" in txt  # the scripted-run example
-    # and the count-drift fix: rule lists never carry a spelled count
-    assert "Seven rules" not in txt

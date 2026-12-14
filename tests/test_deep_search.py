@@ -90,13 +90,7 @@ async def test_search_run_returns_hits():
     fx = MockEffects()
     fx._state["mcp_tool_responses"] = {
         "web_search_exa": {
-            "results": [
-                {
-                    "url": "https://docs/x",
-                    "title": "X docs",
-                    "content": "X raises ValueError.",
-                }
-            ]
+            "content": "Title: X docs\nURL: https://docs/x\nHighlights:\nX raises ValueError."
         }
     }
     out = await action_search_run(
@@ -118,7 +112,7 @@ async def test_search_run_missing_query_is_correction():
 @pytest.mark.asyncio
 async def test_search_run_no_hits_is_correction_and_records_query():
     fx = MockEffects()
-    fx._state["mcp_tool_responses"] = {"web_search_exa": {"results": []}}
+    fx._state["mcp_tool_responses"] = {"web_search_exa": {"content": ""}}
     out = await action_search_run(
         _si(fx, search_choice_arg="obscure query", search_session_id="s")
     )

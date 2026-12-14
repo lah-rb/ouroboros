@@ -377,12 +377,9 @@ def splice(page: str, backup: str, furniture: frozenset[str] = frozenset()) -> S
             False, why="the backup read shares no stretch of text with paddle's page"
         )
     lb = before[-1] if before else None
-    fa = next((blk for blk in after if lb is None or blk[1] >= lb[1] + lb[2]), None)
-    if after and fa is None:
-        return Splice(
-            False,
-            why="the backup's text after the marker comes before its text before it",
-        )
+    # difflib's matching blocks increase in both texts (and a split block's halves keep that order), so
+    # the first shared block after the marker always follows the last one before it in the backup too
+    fa = after[0] if after else None
     if fa is None and len(page[m.end() :].strip()) > TAIL_REVIEWABLE:
         # Tail mode replaces ALL of paddle's text after the marker. Whether that text is the loop's own
         # hallucination (a dielectric thesis: "The case is being written by the same parties...", rightly

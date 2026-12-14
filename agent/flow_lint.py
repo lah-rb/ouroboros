@@ -20,8 +20,8 @@ by ``lint()``:
      context, $ref, prompt key, resolver condition, flow return or Python
      read (WARNING); consumed only by Python (INFO, context_key_python_only).
   5. Unused optional inputs (INFO).
-  6. Prompt conventions: a parsed-output prompt missing ✅/❌ examples (INFO), a
-     missing template file (WARNING).
+  6. Prompt conventions: a parsed-output prompt missing ✅/❌ examples (ERROR,
+     PROMPTING_CONVENTIONS §2 requires them), a missing template file (WARNING).
   7. Resolver conventions: string matching on result.text, a catch-all rule
      not last, result conditions on a noop (WARNING).
   8. Model load: a compiled flow FlowDefinition rejects (ERROR).
@@ -1079,11 +1079,13 @@ def check_unused_optional_inputs(
 
 
 def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]:
-    """Warn about inference prompts missing \u2705/\u274c output examples.
+    """Refuse inference prompts with machine-parsed output that lack their
+    ✅/❌ output examples.
 
-    Prompts that return structured JSON should include a \u2705 CORRECT
-    example and a \u274c WRONG example to guide the LLM. This is a
-    convention from PROMPTING_CONVENTIONS.md.
+    PROMPTING_CONVENTIONS.md §2 requires a ✅ CORRECT and a ❌ WRONG example
+    in every prompt whose output a parser reads (ERROR); a prompt declaring
+    `output_contract: free_text` is exempt (§5). A missing template file is a
+    WARNING.
     """
     results = []
 
@@ -1132,7 +1134,7 @@ def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]
             if not has_correct:
                 results.append(
                     LintResult(
-                        level="INFO",
+                        level="ERROR",
                         flow=flow_name,
                         step=step_name,
                         check="prompt_missing_correct_example",
@@ -1146,7 +1148,7 @@ def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]
             if not has_wrong:
                 results.append(
                     LintResult(
-                        level="INFO",
+                        level="ERROR",
                         flow=flow_name,
                         step=step_name,
                         check="prompt_missing_wrong_example",

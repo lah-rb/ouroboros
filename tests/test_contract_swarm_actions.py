@@ -140,7 +140,7 @@ async def test_parse_contracts_issues_thread_back_bounded(tmp_path):
     )
     assert out.result["parse_ok"] is False
     assert out.result["revisions_left"] > 0
-    assert "does not parse" in out.context_updates["contract_feedback"]
+    assert "models.py" in out.context_updates["contract_feedback"]
     assert out.context_updates["contract_revision"] == 1
 
     # Revisions exhausted: proceed with the valid subset, no feedback loop.
@@ -312,8 +312,7 @@ async def test_fanout_error_threaded_retry():
     )
     wr = out.context_updates["worker_results"]["engine.py"]["run"]
     assert wr["ok"] and wr["attempts"] == 2
-    assert "failed validation" in eff.prompts[1]
-    assert "named 'run'" in eff.prompts[1]
+    assert "'run'" in eff.prompts[1]  # the validator's reason, threaded back
 
 
 @pytest.mark.asyncio
@@ -893,6 +892,24 @@ async def test_typecheck_flags_cross_module_drift():
     assert "no attribute/method 'name'" in blob  # Command.name
     assert "missing required argument" in blob  # CombatEngine()
     assert "'fight'" in blob  # CombatEngine.fight
+
+
+@pytest.mark.asyncio
+async def test_typecheck_gives_one_typed_finding_per_problem_naming_a_missing_member():
+    """The seam gate decides on `member` (a dead use is reported, a live one
+    dispatched), so each problem is its own finding and a member the class
+    lacks is named as data."""
+    eff = _ReadEffects(
+        {"combat.py": _COMBAT_ASM, "parser.py": _PARSER_ASM, "engine.py": _ENGINE_BAD}
+    )
+    out = await action_run_contract_typecheck(
+        _si({"files_changed": ["combat.py", "parser.py", "engine.py"]}, effects=eff)
+    )
+    findings = out.context_updates["batch_check_results"]["engine.py"]["findings"]
+    assert {(f["kind"], f["file"]) for f in findings} == {("typecheck", "engine.py")}
+    by_member = {f["member"]: f["message"] for f in findings}
+    assert sorted(by_member) == ["", "fight", "name"]
+    assert "missing required argument" in by_member[""]  # CombatEngine(): no member
 
 
 @pytest.mark.asyncio

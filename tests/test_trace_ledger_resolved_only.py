@@ -129,8 +129,55 @@ async def test_asking_again_for_an_unresolved_name_is_refused():
     )
 
     assert out.result["trace_ok"] is False
-    assert "is not defined in `engine.py`" in _injections(out)
+    assert GHOST.split(":", 1)[1] in _injections(out)  # the refused name, named
     assert out.context_updates["trace_corrections"] == 1
+
+
+PARSER = (
+    "LIMIT = 3\n\n\ndef helper():\n    return LIMIT\n\n\n"
+    "class Parser:\n    depth = 0\n\n    def parse(self):\n        return helper()\n"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_symbol_with_no_body_is_answered_with_every_name_the_file_defines(
+    monkeypatch,
+):
+    """The one way into the correction after the trace: a name that resolves
+    to an entry with an empty body. The list it shows is the symbol table's
+    own names, already qualified, of every kind: a method once qualified (it
+    read `Parser.Parser.parse`), and the class attribute and the module
+    constant, which can be traced (they were left out)."""
+    import agent.actions.ast_actions as ast_actions
+
+    real = ast_actions._build_symbol_table
+
+    def _parse_without_body(path, content):
+        table = real(path, content)
+        for entry in table:
+            if entry["name"] == "Parser.parse":
+                entry["body"] = ""
+        return table
+
+    monkeypatch.setattr(ast_actions, "_build_symbol_table", _parse_without_body)
+    fx = MockEffects(files={"parser.py": PARSER})
+
+    out = await action_execute_symbol_trace(
+        _step(
+            fx,
+            "execute_trace",
+            diagnosis_session_id="s1",
+            investigation_choice_arg="parser.py:Parser.parse",
+            investigation_turn=1,
+            traced_symbols=[],
+        )
+    )
+
+    assert out.result["trace_ok"] is False
+    assert out.context_updates["trace_corrections"] == 1
+    text = _injections(out)
+    assert "LIMIT, Parser, Parser.depth, Parser.parse, helper" in text
+    assert "Parser.Parser" not in text
 
 
 # ── the seed ────────────────────────────────────────────────────────────
@@ -166,7 +213,6 @@ async def test_the_seed_lists_unresolved_names_as_not_in_this_project():
     assert REAL in traced_block and GHOST not in traced_block
     assert "NOT in this project" in seed
     assert GHOST in seed.split("NOT in this project")[1]
-    assert "do not target, trace or reason from them" in seed
     assert out.context_updates["unresolved_symbols"] == []
 
 

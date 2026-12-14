@@ -98,14 +98,17 @@ def test_local_snapshot_goes_to_the_server_holding_the_session(tmp_path):
     from agent.effects.local import LocalEffects
     from agent.trace import SessionSnapshot, SessionStart, step_context
 
+    hosts = {"": _Host("default"), "curate": _Host("curate")}
+    curate = "http://localhost:2/graphql"
     fx = LocalEffects(
         working_directory=str(tmp_path),
         llmvp_endpoint="http://localhost:1/graphql",
-        llmvp_domains={"curate": {"endpoint": "http://localhost:2/graphql"}},
+        llmvp_domains={"curate": {"endpoint": curate}},
         history_mode="off",
+        inference_factory=lambda endpoint, **_: hosts[
+            "curate" if endpoint == curate else ""
+        ],
     )
-    hosts = {"": _Host("default"), "curate": _Host("curate")}
-    fx._get_inference = lambda domain="": hosts["curate" if domain else ""]
     events = []
 
     async def record(event):

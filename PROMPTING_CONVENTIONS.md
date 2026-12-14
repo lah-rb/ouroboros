@@ -364,8 +364,7 @@ The closing marker `(End of observation.)` provides an explicit boundary so the 
 Line-range annotations like `(lines 67-165)` in body headers add visual variation without semantic content. The body itself communicates what's there. Line ranges shift between cycles when files are edited, making the same logical symbol look like a different result on each delivery — encouraging the model to re-request even when the underlying code is unchanged. Strip them from:
 
 - Trace target body headers
-- Same-file reference body headers
-- Class-level data block headers
+- Same-file reference body headers (class attributes reach a trace this way)
 
 Keep line numbers where they identify a **specific actionable point**, not a body range — such as upstream call sites in the "Called by" section, where `loader.py:142` tells the model exactly where the call lives in the caller's file.
 

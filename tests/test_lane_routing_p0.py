@@ -66,13 +66,14 @@ class _Host(FakeInferenceClient):
 
 def _effects(tmp_path, local, mac):
     (tmp_path / ".agent").mkdir(exist_ok=True)
+    mac_endpoint = "http://mac:8008/graphql"
     eff = LocalEffects(
         str(tmp_path),
-        llmvp_domains={"mac": {"endpoint": "http://mac:8008/graphql"}},
+        llmvp_domains={"mac": {"endpoint": mac_endpoint}},
         history_mode="full",  # capture_thinking is full mode only
-    )
-    eff._get_inference = (  # type: ignore[method-assign]
-        lambda domain="": mac if domain == "mac" else local
+        inference_factory=lambda endpoint, **_: (
+            mac if endpoint == mac_endpoint else local
+        ),
     )
     sampled = []
 

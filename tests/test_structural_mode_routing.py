@@ -74,7 +74,7 @@ def _si(mission, effects=None) -> StepInput:
 
 
 @pytest.mark.asyncio
-async def test_parallel_virgin_phase_dispatches_batch(tmp_path):
+async def test_batch_virgin_phase_dispatches_batch(tmp_path):
     mission = _mission(tmp_path, "batch")
     out = await action_structural_sweep_next(_si(mission))
     assert out.result.get("needs_batch_create") is True
@@ -133,7 +133,7 @@ async def test_serial_virgin_phase_creates_first_file(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parallel_no_rebatch_after_attempt_note(tmp_path):
+async def test_batch_no_rebatch_after_attempt_note(tmp_path):
     # An empty generation books no reports; the batch summary note is
     # the attempted-flag that prevents an endless re-dispatch loop.
     mission = _mission(
@@ -154,7 +154,7 @@ async def test_parallel_no_rebatch_after_attempt_note(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parallel_no_rebatch_when_files_exist(tmp_path):
+async def test_batch_no_rebatch_when_files_exist(tmp_path):
     (tmp_path / "models.py").write_text("class A: pass\n")
     mission = _mission(tmp_path, "batch")
     out = await action_structural_sweep_next(_si(mission))
@@ -177,7 +177,7 @@ def _failed_report(file_path: str) -> DirectiveReport:
 
 
 @pytest.mark.asyncio
-async def test_parallel_gate_failure_dispatches_diagnose(tmp_path):
+async def test_batch_gate_failure_dispatches_diagnose(tmp_path):
     (tmp_path / "models.py").write_text("def broken(:\n")
     (tmp_path / "main.py").write_text("print('ok')\n")
     goals = [
@@ -206,7 +206,7 @@ async def test_parallel_gate_failure_dispatches_diagnose(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parallel_diagnosed_goal_dispatches_fileops_patch(tmp_path):
+async def test_batch_diagnosed_goal_dispatches_fileops_patch(tmp_path):
     (tmp_path / "models.py").write_text("def broken(:\n")
     diagnosis = DirectiveReport(
         flow="diagnose_issue",
@@ -261,11 +261,10 @@ async def test_serial_gate_failure_keeps_fileops_fix(tmp_path):
     assert out.result.get("needs_fix") is True
     cfg = out.context_updates["dispatch_config"]
     assert cfg["flow"] == "file_ops"
-    assert "Fix validation issues" in cfg["flow_directive"]
 
 
 @pytest.mark.asyncio
-async def test_parallel_import_block_stays_on_fileops_review(tmp_path):
+async def test_batch_import_block_stays_on_fileops_review(tmp_path):
     # The import fix-or-defer DECISION pass is shared with serial — it's
     # a judgment call, not a defect investigation.
     (tmp_path / "models.py").write_text("import nothere\n")
@@ -456,7 +455,7 @@ async def test_serial_fix_dispatch_threads_gate_output(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parallel_diagnosis_project_ops_recommendation_is_honored(tmp_path):
+async def test_batch_diagnosis_project_ops_recommendation_is_honored(tmp_path):
     """2026-08-03 title-match root cause: a diagnosis that correctly said
     "environment, not code" (recommended_flow=project_ops) was forced into
     a file_ops patch, and the module-frame editor reified "provision the

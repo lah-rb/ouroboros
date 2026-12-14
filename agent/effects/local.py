@@ -19,7 +19,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from agent.credentials import EXA_KEY_FILE, user_agent
 from agent.knobs import knob
@@ -136,6 +136,7 @@ class LocalEffects:
         history_meta: dict | None = None,
         history_snapshotter: Any = None,
         history_snapshot: bool = True,
+        inference_factory: Callable[..., InferenceEffect] | None = None,
     ) -> None:
         self._working_dir = os.path.realpath(working_directory)
         if not os.path.isdir(self._working_dir):
@@ -146,6 +147,11 @@ class LocalEffects:
         self._log: deque[EffectsLogEntry] = deque(maxlen=2000)
         # Inference client — lazy-initialized only when run_inference is called
         self._inference: InferenceEffect | None = None
+        # What builds the inference client of an endpoint (_get_inference),
+        # called as inference_factory(endpoint=, model_default_temperature=,
+        # model=) once per endpoint and model: InferenceEffect, unless the
+        # caller (a test, a tool with a canned server) hands in its own.
+        self._inference_factory = inference_factory or InferenceEffect
         # Persistence manager — lazy-initialized only when persistence methods are called
         self._persistence = None
         self._llmvp_endpoint = llmvp_endpoint or DEFAULT_LLMVP_ENDPOINT
@@ -1564,26 +1570,39 @@ class LocalEffects:
                 )  # fmt: skip
         if not route:
             if self._inference is None:
-                self._inference = InferenceEffect(
+                self._inference = self._inference_factory(
                     endpoint=self._llmvp_endpoint,
                     model_default_temperature=self._model_default_temperature,
+                    model=None,
                 )
                 self._inference.on_backstop = self._record_backstop
             return self._inference
 
         endpoint = str(route.get("endpoint") or self._llmvp_endpoint)
-        model = str(route.get("model") or "") or None
-        key = f"{endpoint}|{model or ''}"
+        model = str(route.get("model") or "")
+        if f"{endpoint}|{model}" not in self._inference_by_endpoint:
+            logger.info(
+                "inference domain %r -> %s (model=%s)", domain, endpoint, model or None
+            )
+        return self.inference_client(endpoint, model)
+
+    def inference_client(self, endpoint: str = "", model: str = "") -> InferenceEffect:
+        """The inference client of an LLMVP endpoint ("": the mission's
+        default endpoint) asking for ``model`` ("": the one it serves),
+        built once and shared by every domain routed to the same endpoint
+        and model. For a caller that reaches a host itself, not through an
+        inference domain: the fleet supervisor's model check and swap."""
+        endpoint = endpoint or self._llmvp_endpoint
+        key = f"{endpoint}|{model}"
         client = self._inference_by_endpoint.get(key)
         if client is None:
-            client = InferenceEffect(
+            client = self._inference_factory(
                 endpoint=endpoint,
                 model_default_temperature=self._model_default_temperature,
-                model=model,
+                model=model or None,
             )
             client.on_backstop = self._record_backstop
             self._inference_by_endpoint[key] = client
-            logger.info("inference domain %r -> %s (model=%s)", domain, endpoint, model)
         return client
 
     async def _record_backstop(self, fields: dict) -> None:

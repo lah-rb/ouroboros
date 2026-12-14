@@ -66,6 +66,40 @@ async def test_an_unreadable_head_is_set_aside_and_the_round_takes_the_next(
     clear_translation_sets()
 
 
+class _Spun(Exception):
+    """The round read the same markdown again (it would never end)."""
+
+
+@pytest.mark.asyncio
+async def test_a_paper_taken_twice_in_one_round_ends_it_loudly(monkeypatch):
+    """Only the unreadable filter in select_translation_paper kept this round
+    from taking the same unreadable head forever (the 2026-12-13 sweep: with
+    the filter removed the round never returned). The round bounds itself."""
+    import agent.actions.translation_actions as ta
+
+    class _Forgets(set):
+        def __contains__(self, key):  # the selection's filter stubbed out
+            return False
+
+    reads: list[str] = []
+
+    class _Reads(TranslatorEffects):
+        async def read_file(self, path):
+            if path == "markdown/a.md":
+                reads.append(path)
+                if len(reads) > 2:
+                    raise _Spun(path)
+            return await super().read_file(path)
+
+    clear_translation_sets()
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
+    monkeypatch.setattr(ta, "_TRANSLATE_UNREADABLE", _Forgets())
+    fx = _Reads(files={"databank/papers.jsonl": _bank(_row("a", 1, "markdown/a.md"))})
+    with pytest.raises(RuntimeError, match="a selected twice in one round"):
+        await action_translate_drain_batch(translate_step(fx))
+    assert reads == ["markdown/a.md"]
+
+
 def test_decline_reason_reads_the_drain_summary():
     summary = {"paper": "", "chunks": 0, "reason": "nothing unclaimed pending"}
     assert _decline_reason({}, {"translate_summary": summary}) == (

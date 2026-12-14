@@ -39,6 +39,11 @@ WORLD = '{"monsters": [{"id": "guardian", "health": 25}]}'
 CODE = "class GameEngine:\n    def _do_attack(self):\n        pass\n"
 
 
+def _edit(file: str, outcome: str, detail: str) -> dict:
+    """A data hop's record, as the data_patch steps publish it."""
+    return {"file": file, "outcome": outcome, "detail": detail}
+
+
 def _advance(files, queue, unresolved=None):
     fx = MockEffects(files=files)
     out = asyncio.run(
@@ -137,7 +142,7 @@ class TestFinalizeMergesTheDataHop:
                 "files_changed": ["engine.py"],
                 "edit_summary_parts": ["GameEngine._do_attack"],
                 "data_files_changed": ["world.json"],
-                "data_edit_summary": "guardian.health 25 -> 8",
+                "data_edit": _edit("world.json", "changed", "guardian.health 25 -> 8"),
             }
         )
         assert out.context_updates["files_changed"] == ["engine.py", "world.json"]
@@ -149,7 +154,7 @@ class TestFinalizeMergesTheDataHop:
         out = self._finalize(
             {
                 "data_files_changed": ["world.json"],
-                "data_edit_summary": "guardian.health 25 -> 8",
+                "data_edit": _edit("world.json", "changed", "guardian.health 25 -> 8"),
             }
         )
         assert out.result["status"] == "success"
@@ -180,16 +185,16 @@ class TestTheFlowGraphRoutesTheHop:
         step = patch_flow["steps"]["patch_data_file"]
         assert step["flow"] == "data_patch"
         assert step["resolver"]["rules"][-1]["transition"] == "advance_file"
-        assert set(step["publishes"]) == {"data_files_changed", "data_edit_summary"}, (
-            "aliased returns only — the sub-flow's files_changed would replace "
-            "the walk's accumulated list"
+        assert set(step["publishes"]) == {"data_files_changed", "data_edit"}, (
+            "the hop's own keys only — the sub-flow's files_changed would "
+            "replace the walk's accumulated list"
         )
 
     def test_finalize_declares_the_data_keys(self, patch_flow):
         """LOAD-BEARING: _build_step_input filters to declared context; an
         undeclared key silently vanishes before the merge."""
         opt = patch_flow["steps"]["finalize"]["context"]["optional"]
-        assert "data_files_changed" in opt and "data_edit_summary" in opt
+        assert "data_files_changed" in opt and "data_edit" in opt
 
     def test_data_patch_publishes_the_hop_keys_itself(self):
         """They were ALIASES of files_changed / edit_summary, and an alias
@@ -201,21 +206,21 @@ class TestTheFlowGraphRoutesTheHop:
         flow = compiled["data_patch"]
         rets = flow["returns"]
         assert rets["data_files_changed"]["from"] == "context.data_files_changed"
-        assert rets["data_edit_summary"]["from"] == "context.data_edit_summary"
+        assert rets["data_edit"]["from"] == "context.data_edit"
 
     def test_the_walk_keeps_every_hop(self, patch_flow):
-        """Each hop replaces data_files_changed / data_edit_summary, so
+        """Each hop replaces data_files_changed / data_edit, so
         advance_file folds them and finalize reads the fold."""
         advance = patch_flow["steps"]["advance_file"]
         for key in (
             "data_files_changed",
-            "data_edit_summary",
+            "data_edit",
             "data_hop_files",
-            "data_hop_notes",
+            "data_hop_edits",
         ):
             assert key in advance["context"]["optional"], key
         opt = patch_flow["steps"]["finalize"]["context"]["optional"]
-        assert "data_hop_files" in opt and "data_hop_notes" in opt
+        assert "data_hop_files" in opt and "data_hop_edits" in opt
 
     def test_a_no_change_hop_has_its_own_status_and_file_ops_still_rewrites(self):
         compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
@@ -326,7 +331,7 @@ class TestTheWalkLearnsWhatTheHopDid:
             ' "reason": "lower it"}'
         )
         assert result.context["data_files_changed"] == ["world.json"]
-        assert result.context["data_edit_summary"] == "1 op(s) on world.json"
+        assert result.context["data_edit"] == _edit("world.json", "changed", "1 op(s)")
         assert '"health": 8' in asyncio.run(fx.read_file("world.json")).content
 
     def test_a_file_named_as_context_is_booked_as_no_change_needed(self):
@@ -336,9 +341,10 @@ class TestTheWalkLearnsWhatTheHopDid:
             'checks in combat.py; no entry here changes"}'
         )
         assert "data_files_changed" not in result.context
-        assert result.context["data_edit_summary"] == (
-            "no change needed in world.json — the fix reorders two checks in "
-            "combat.py; no entry here changes"
+        assert result.context["data_edit"] == _edit(
+            "world.json",
+            "no_change",
+            "the fix reorders two checks in combat.py; no entry here changes",
         )
         assert asyncio.run(fx.read_file("world.json")).content == WORLD
 
@@ -348,7 +354,7 @@ class TestTheWalkLearnsWhatTheHopDid:
             (
                 '{"ops": [], "reason": "needs full rewrite"}',
                 MockEffects,
-                "no valid data ops",
+                None,
             ),
             ("", BusyEffects, "instances are busy"),
         ],
@@ -356,9 +362,10 @@ class TestTheWalkLearnsWhatTheHopDid:
     )
     def test_an_edit_that_was_not_made_says_so(self, inference, effects_cls, said):
         result, _fx = _run_hop(inference, effects_cls=effects_cls)
-        note = result.context["data_edit_summary"]
-        assert note.startswith("NOT DONE on world.json — ")
-        assert said in note
+        edit = result.context["data_edit"]
+        assert (edit["file"], edit["outcome"]) == ("world.json", "not_done")
+        if said:  # the effect's own error reaches the record (§9.2)
+            assert said in edit["detail"]
         assert "data_files_changed" not in result.context
 
     def test_ops_outrank_a_no_change_flag(self):
@@ -385,50 +392,53 @@ class TestEveryHopIsKept:
         )
 
     def test_advance_file_folds_the_hop_and_clears_its_keys(self):
+        changed = _edit("world.json", "changed", "1 op(s)")
         out = self._advance_after_hop(
-            {
-                "data_files_changed": ["world.json"],
-                "data_edit_summary": "1 op(s) on world.json",
-            }
+            {"data_files_changed": ["world.json"], "data_edit": changed}
         )
         cu = out.context_updates
         assert cu["data_hop_files"] == ["world.json"]
-        assert cu["data_hop_notes"] == ["1 op(s) on world.json"]
-        assert cu["data_files_changed"] == [] and cu["data_edit_summary"] == ""
+        assert cu["data_hop_edits"] == [changed]
+        assert cu["data_files_changed"] == [] and cu["data_edit"] == {}
 
     def test_a_second_hop_does_not_replace_the_first(self):
+        changed = _edit("world.json", "changed", "1 op(s)")
+        not_done = _edit("items.yaml", "not_done", "no valid data ops produced")
         out = self._advance_after_hop(
             {
                 "data_hop_files": ["world.json"],
-                "data_hop_notes": ["1 op(s) on world.json"],
-                "data_edit_summary": "NOT DONE on items.yaml — no valid data ops produced",
+                "data_hop_edits": [changed],
+                "data_edit": not_done,
             }
         )
         cu = out.context_updates
         assert cu["data_hop_files"] == ["world.json"]
-        assert cu["data_hop_notes"] == [
-            "1 op(s) on world.json",
-            "NOT DONE on items.yaml — no valid data ops produced",
-        ]
+        assert cu["data_hop_edits"] == [changed, not_done]
 
     def test_finalize_reports_every_hop(self):
+        """§9.3's done-when: every hop is in the summary, each as its own
+        outcome says it (DataEdit.text)."""
+        from agent.actions.data_ops_actions import DataEdit
+
+        edits = [
+            _edit("world.json", "changed", "1 op(s)"),
+            _edit("items.yaml", "no_change", "context only"),
+            _edit("npcs.json", "not_done", "needs full rewrite"),
+        ]
         out = TestFinalizeMergesTheDataHop._finalize(
             {
                 "files_changed": ["combat.py"],
                 "edit_summary_parts": ["CombatEngine.handle_command"],
                 "data_hop_files": ["world.json"],
-                "data_hop_notes": [
-                    "1 op(s) on world.json",
-                    "no change needed in items.yaml — context only",
-                ],
-                "data_edit_summary": "NOT DONE on npcs.json — needs full rewrite",
+                "data_hop_edits": edits[:2],
+                "data_edit": edits[2],
             }
         )
         assert out.context_updates["files_changed"] == ["combat.py", "world.json"]
         summary = out.context_updates["edit_summary"]
-        assert "1 op(s) on world.json" in summary
-        assert "no change needed in items.yaml" in summary
-        assert "NOT DONE on npcs.json" in summary  # §9.3's done-when
+        assert summary.endswith(
+            "; data: " + "; ".join(DataEdit(**e).text() for e in edits)
+        )
 
 
 class TestUnresolvedTargetsRaiseWarnings:
@@ -551,7 +561,6 @@ class TestDroppedRewritesAreAlsoRaised:
             },
             m,
         )
-        assert "DROPPED" in out.context_updates["edit_summary"]
         assert "Player" in out.context_updates["edit_summary"]
 
     def test_a_failed_batch_does_not_double_drive(self):

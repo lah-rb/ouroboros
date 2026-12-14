@@ -66,7 +66,7 @@ class _RecordingSearchEffects:
 
     async def mcp_call_tool(self, conn_id, tool, args):
         self.calls.append(args)
-        return {"results": []}
+        return {"content": ""}
 
 
 @pytest.mark.asyncio

@@ -134,8 +134,9 @@ class MissionConfig(BaseModel):
     # in shared context (cross-file coherence), sliced and gated per-file,
     # failures diagnosed individually. "serial": the original
     # one-file-per-dispatch sweep, kept as the patch engine (its
-    # stress-tester role is superseded by swarm). Legacy "parallel" is
-    # accepted from persisted mission.json and normalized at the read site.
+    # stress-tester role is superseded by swarm). The old name is not
+    # accepted (the seven stored missions that carried it were rewritten
+    # once, 2026-12-14).
     # Missions persisted before this field existed default to batch on next
     # load, which is inert for them — batch creation only dispatches when no
     # structural goal has run yet.
@@ -144,7 +145,7 @@ class MissionConfig(BaseModel):
     # so the cross-file contract is read once at token 0 and nothing
     # re-asserts it at file five — a contract with no checkpoint. Opt-in;
     # batch stays the default and the control arm.
-    structural_mode: Literal["batch", "parallel", "serial", "session"] = "batch"
+    structural_mode: Literal["batch", "serial", "session"] = "batch"
     # Whether flows may reach the web for proactive grounding (the
     # `research` sub-flow — EXA-backed). Default on: greenfield design and
     # workspace ingest research the domain to stay grounded. Set False to
@@ -278,7 +279,10 @@ class CheckFinding(BaseModel):
     ``kind`` is the check's tier (syntax, import, lint, smoke, ...). A lint
     check the linter's findings could be read for gives one finding per rule
     violation (``code``: ruff's rule code, ``line``, ``message``: ruff's own
-    text); any other failed check gives one finding with no code.
+    text); the cross-module typecheck gives one finding per problem
+    (``message``: the problem; ``member``: for a use of a member the
+    receiver's class does not define, that member's name); any other failed
+    check gives one finding with no code.
     """
 
     kind: str
@@ -286,6 +290,7 @@ class CheckFinding(BaseModel):
     code: str = ""
     line: int = 0
     message: str = ""
+    member: str = ""
 
 
 class DirectiveReport(BaseModel):
@@ -724,6 +729,10 @@ class NoteRecord(BaseModel):
     tags: list[str] = Field(default_factory=list)
     source_flow: str = "unknown"
     timestamp: str = Field(default_factory=_now_iso)
+    # The queue Event this note records (an operator's `mission message`): the
+    # note the CLI writes and the one handle_events would write from the event
+    # are one note, and an event applied again after a stop adds none.
+    event_id: str = ""
 
     @field_validator("category", mode="before")
     @classmethod
@@ -1592,16 +1601,6 @@ class CounterIncOp(BaseModel):
     n: int = 1
 
 
-class GoalStatusOp(BaseModel):
-    """LWW, not monotone — goals get reopened (see GoalRecord docstring),
-    so 'furthest stage wins' would be wrong. Concurrent same-goal writes
-    resolve deterministically; avoiding them is an ownership concern."""
-
-    op: Literal["goal_status"] = "goal_status"
-    goal_id: str
-    status: str
-
-
 class MissionStatusOp(BaseModel):
     op: Literal["mission_status"] = "mission_status"
     status: str
@@ -1629,7 +1628,6 @@ MissionOp = (
     | LedgerAppendOp
     | WarningAppendOp
     | CounterIncOp
-    | GoalStatusOp
     | MissionStatusOp
     | FieldSetOp
     | PlanReplaceOp

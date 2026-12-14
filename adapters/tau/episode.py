@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from agent.chat.boss import MenuBoss, MenuOption
+from agent.chat.boss import BossOption, MenuBoss
 from agent.chat.env import ChatEnv
 from agent.chat.session import PersonaSession
 from adapters._common import llmvp_endpoint
@@ -23,13 +23,13 @@ from adapters._common import llmvp_endpoint
 log = logging.getLogger(__name__)
 
 _BOSS_MENU = [
-    MenuOption(
+    BossOption(
         "instruct",
         "give your operator ONE concrete work order for "
         "this step (what to look up / change / confirm, per policy)",
         arg="directive",
     ),
-    MenuOption(
+    BossOption(
         "end_episode",
         "the customer's needs are handled or clearly "
         "refused and nothing actionable remains",

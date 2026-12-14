@@ -144,9 +144,25 @@ class TestRegression:
         dc = (out2.context_updates or {}).get("dispatch_config")
         assert dc is not None
         assert "initiate_combat" in dc["flow_directive"]
-        assert "severed" in dc["flow_directive"]
-        # The severed-call directive must NOT point at the definition side.
-        assert "never DEFINED" not in dc["flow_directive"]
+
+    @pytest.mark.asyncio
+    async def test_a_regression_leads_the_files_other_findings(self, tmp_path):
+        """The severed call is the highest-signal finding: it is listed first,
+        ahead of a missing member found in the same file."""
+        _touch(tmp_path, ["engine.py", "main.py"])
+        mission = _mission(tmp_path)
+        await action_structural_sweep_next(
+            _si(mission, {"engine.py": COMBAT_V1, "main.py": MAIN_SRC})
+        )
+        v2 = COMBAT_V2.replace('return "moved"', "return self.moved_to")
+        out = await action_structural_sweep_next(
+            _si(mission, {"engine.py": v2, "main.py": MAIN_SRC})
+        )
+        first, second = out.context_updates["dispatch_config"]["error_output"].split(
+            "\n"
+        )
+        assert "initiate_combat" in first
+        assert "GameEngine.moved_to" in second
 
     @pytest.mark.asyncio
     async def test_stable_dead_never_flags(self, tmp_path):

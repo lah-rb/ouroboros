@@ -64,7 +64,7 @@ def _write(tmpdir, name, img):
     return p
 
 
-def test_similar_spectra_with_distinct_peaks_both_survive(tmp_path, capsys):
+def test_similar_spectra_with_distinct_peaks_both_survive(tmp_path):
     """THE regression. Same axes and envelope, genuinely different peaks —
     two real figures, not a duplicate. At the old 4-bit radius this pair was
     collapsed to one."""
@@ -78,8 +78,8 @@ def test_similar_spectra_with_distinct_peaks_both_survive(tmp_path, capsys):
     _write(str(src), "a.png", a)
     _write(str(src), "b.png", b)
 
-    kept, dropped, _ = mod._collect_figures(str(src), str(dest))
-    assert kept == 2, f"kept={kept} dropped={dropped} — a real panel was eaten"
+    kept, drops, _ = mod._collect_figures(str(src), str(dest))
+    assert kept == 2, f"kept={kept} drops={drops} — a real panel was eaten"
 
 
 def test_the_confirm_stage_is_what_saves_a_small_peak_shift(tmp_path):
@@ -110,11 +110,11 @@ def test_the_confirm_stage_is_what_saves_a_small_peak_shift(tmp_path):
     src.mkdir()
     _write(str(src), "a.png", a)
     _write(str(src), "b.png", b)
-    kept, dropped, _ = mod._collect_figures(str(src), str(tmp_path / "dest"))
-    assert (kept, dropped) == (2, 0)
+    kept, drops, _ = mod._collect_figures(str(src), str(tmp_path / "dest"))
+    assert (kept, drops) == (2, [])
 
 
-def test_true_duplicate_is_still_dropped_and_names_its_accuser(tmp_path, capsys):
+def test_true_duplicate_is_still_dropped_and_names_its_accuser(tmp_path):
     mod = _load_tool()
     src = tmp_path / "src"
     src.mkdir()
@@ -124,19 +124,22 @@ def test_true_duplicate_is_still_dropped_and_names_its_accuser(tmp_path, capsys)
     _write(str(src), "a.png", img)
     _write(str(src), "b.png", img.copy())  # byte-identical content
 
-    kept, dropped, _ = mod._collect_figures(str(src), str(dest))
-    assert kept == 1 and dropped == 1
+    kept, drops, _ = mod._collect_figures(str(src), str(dest))
+    assert kept == 1
+    # The drop names the crop it collided with and both distances, not just a count.
+    (drop,) = drops
+    assert (drop["crop"], drop["reason"], drop["matches"]) == (
+        "b.png",
+        "dhash",
+        "fig_00.png",
+    )
+    assert drop["d8"] <= mod._DHASH_MAX_DIST and drop["d16"] <= mod._DHASH_CONFIRM_DIST
 
-    err = capsys.readouterr().err
-    assert "figdrop" in err and "reason=dhash" in err
-    # The drop must name the crop it collided with, not just a count.
-    assert "matches=fig_00.png" in err
-    assert "d8=" in err and "d16=" in err
 
-
-def test_decode_error_is_logged_as_error_not_as_a_dedup_drop(tmp_path, capsys):
+def test_a_decode_error_is_recorded_as_an_error_not_as_a_dedup_drop(tmp_path):
     """Errors used to be folded into the same counter as duplicates, so a
-    decoder failure was indistinguishable from a near-duplicate."""
+    decoder failure was indistinguishable from a near-duplicate; then the
+    reason lived only in a log line (2026-12-13 audit). It is data now."""
     mod = _load_tool()
     src = tmp_path / "src"
     src.mkdir()
@@ -146,10 +149,11 @@ def test_decode_error_is_logged_as_error_not_as_a_dedup_drop(tmp_path, capsys):
     with open(os.path.join(str(src), "broken.png"), "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8192)
 
-    kept, dropped, _ = mod._collect_figures(str(src), str(dest))
-    assert kept == 0 and dropped == 1
-    err = capsys.readouterr().err
-    assert "reason=error:" in err
+    kept, drops, _ = mod._collect_figures(str(src), str(dest))
+    assert kept == 0
+    (drop,) = drops
+    assert (drop["crop"], drop["reason"]) == ("broken.png", "error")
+    assert drop["error_type"] == "UnidentifiedImageError"
 
 
 def test_the_default_radius_is_the_tightened_one_and_the_operator_can_set_it(

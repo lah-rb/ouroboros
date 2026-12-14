@@ -780,22 +780,22 @@ async def action_load_next_file(step_input: StepInput) -> StepOutput:
 
     # Fold the data hop that just ran, if one did, into the walk's own record
     # (patch_data_file always returns to this step). The hop publishes
-    # data_files_changed / data_edit_summary and the NEXT hop would replace
-    # them, so they are appended here and cleared: finalize reports every hop
-    # — changed, no change needed, or not done.
+    # data_files_changed / data_edit and the NEXT hop would replace them, so
+    # they are appended here and cleared: finalize reports every hop —
+    # changed, no change needed, or not done (each a DataEdit).
     hop_files = list(step_input.context.get("data_hop_files") or [])
-    hop_notes = list(step_input.context.get("data_hop_notes") or [])
+    hop_edits = list(step_input.context.get("data_hop_edits") or [])
     for f in step_input.context.get("data_files_changed") or []:
         if f and f not in hop_files:
             hop_files.append(f)
-    note = str(step_input.context.get("data_edit_summary") or "").strip()
-    if note:
-        hop_notes.append(note)
+    edit = step_input.context.get("data_edit")
+    if edit:
+        hop_edits.append(edit)
     folded: dict[str, Any] = {
         "data_hop_files": hop_files,
-        "data_hop_notes": hop_notes,
+        "data_hop_edits": hop_edits,
         "data_files_changed": [],
-        "data_edit_summary": "",
+        "data_edit": {},
     }
 
     def _exhausted(observation: str) -> StepOutput:
@@ -2072,22 +2072,28 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     unresolved = list(step_input.context.get("unresolved_symbols", []) or [])
     dropped = list(step_input.context.get("dropped_rewrites", []) or [])
 
-    # Data hops ride ALIASED returns (data_files_changed / data_edit_summary)
+    # Data hops ride their own returns (data_files_changed / data_edit)
     # because the data_patch sub-flow's own `files_changed` return would
     # REPLACE the walk's accumulated list on publish — merged here instead.
     # Every hop the walk made: the ones advance_file folded (data_hop_*), plus
     # a last one still under the hop's own keys.
+    from agent.actions.data_ops_actions import DataEdit
+
     for f in [
         *(step_input.context.get("data_hop_files") or []),
         *(step_input.context.get("data_files_changed") or []),
     ]:
         if f and f not in files_changed:
             files_changed.append(f)
-    data_notes = [str(n) for n in (step_input.context.get("data_hop_notes") or []) if n]
-    last_note = str(step_input.context.get("data_edit_summary") or "").strip()
-    if last_note:
-        data_notes.append(last_note)
-    data_summary = "; ".join(data_notes)
+    data_edits = [
+        DataEdit(**e)
+        for e in [
+            *(step_input.context.get("data_hop_edits") or []),
+            step_input.context.get("data_edit"),
+        ]
+        if e
+    ]
+    data_summary = "; ".join(e.text() for e in data_edits)
 
     if summary_parts:
         edit_summary = "AST-edited " + "; ".join(summary_parts)

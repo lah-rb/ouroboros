@@ -169,8 +169,7 @@ async def test_a_fix_on_a_symbol_the_file_does_not_hold_is_re_asked():
 
     assert out.result.get("conclusion_refuted") is True
     text = _injections(out)
-    assert "contradicted by the project" in text
-    assert "`GameEngine._dispatch_command` is not defined in `engine.py`" in text
+    assert "GameEngine._dispatch_command" in text
     assert "GameEngine._handle_combat_command" in text  # the file's own list
     assert out.context_updates["conclusion_refuted"] == [
         "engine.py:GameEngine._dispatch_command"
@@ -237,7 +236,7 @@ async def test_a_fix_on_a_file_that_does_not_exist_is_re_asked():
     out = await action_conclude_diagnosis(_step(fx))
 
     assert out.result.get("conclusion_refuted") is True
-    assert "`dispatcher.py` does not exist" in _injections(out)
+    assert "dispatcher.py" in _injections(out)
     assert out.context_updates["unresolved_symbols"] == ["dispatcher.py"]
     assert out.context_updates["conclusion_refuted"] == ["dispatcher.py"]
 
@@ -403,12 +402,10 @@ async def test_a_cited_failing_test_that_passes_is_challenged_with_the_run():
 
     assert out.result.get("conclusion_refuted") is True
     text = _injections(out)
-    assert "The project's own run disagrees with your conclusion" in text
-    assert "passes when run" in text
     assert f"$ {PYTEST} {HINT_FILE}" in text
     assert "1 passed in 0.01s" in text  # the run's own output, whole
-    # ...and the model is told how to stand by a claim the run cannot see.
-    assert "another command, state the session left behind" in text
+    # How the model is told to stand by a claim the run cannot see is an
+    # earned rule, watched in tests/test_earned_prompt_rules.py.
     assert out.context_updates["conclusion_refuted"] == [
         "test_npc_dialogue_hints_that_the_hollow_bishop_is_esp"
     ]
@@ -521,7 +518,6 @@ async def test_the_same_missing_target_again_is_rejected_and_its_ledgers_kept():
 
     assert out.result.get("conclusion_rejected") is True
     cu = out.context_updates
-    assert cu["bail_reason"].startswith("the conclusion named, again after being told")
     assert "GameEngine._dispatch_command" in cu["bail_reason"]
     assert cu["conclusion_rejected"] is True
     # The refuted target rides out for the attempt the sweep books.
@@ -671,7 +667,7 @@ async def test_a_contradiction_the_diagnosis_stood_by_rides_the_summary():
     rep = DirectiveReport(**out.context_updates["directive_report"])
     assert rep.contradiction == contradiction
     assert rep.summary.startswith("The hint nodes never name the Bishop.")
-    assert rep.summary.endswith(f"and the diagnosis stood by it: {contradiction}")
+    assert rep.summary.endswith(contradiction)
 
 
 # ── the sweep: a rejected round is an attempt ───────────────────────────
@@ -769,11 +765,21 @@ async def test_two_rejected_rounds_reach_the_stuck_goal_escalation():
 
 
 @pytest.mark.asyncio
-async def test_the_seed_says_no_edit_was_made_and_does_not_count_a_repeat_edit():
+@pytest.mark.parametrize(
+    "flow, edited",
+    [("diagnose_issue", False), ("file_ops", True)],
+    ids=["rejected-conclusion", "edit"],
+)
+async def test_the_seed_says_no_edit_was_made_and_does_not_count_a_repeat_edit(
+    flow, edited
+):
+    """A booked rejected conclusion edited nothing: the seed presents it so
+    (the step's `prior_attempts`), and two of them are not two failed edits
+    of one target. Two real edits of one target are."""
     attempt = {
         "target_file": "engine.py",
         "target_symbol": "GameEngine._dispatch_command",
-        "flow": "diagnose_issue",
+        "flow": flow,
         "reason": REJECTED,
         "diagnosis_summary": "",
         "pre_headline": "no weakness",
@@ -791,16 +797,16 @@ async def test_the_seed_says_no_edit_was_made_and_does_not_count_a_repeat_edit()
         )
     )
 
-    seed = _injections(out)
     assert (
-        "Attempt 1: no edit — the diagnosis concluded on "
-        "engine.py:GameEngine._dispatch_command, which the project does not hold"
-    ) in seed
-    assert "patched engine.py" not in seed
+        out.result["prior_attempts"]
+        == [{"target": "engine.py:GameEngine._dispatch_command", "edited": edited}] * 2
+    )
+    seed = _injections(out)
+    assert "engine.py:GameEngine._dispatch_command" in seed
     # Two rejections of one name are not two failed EDITS of it.
     assert (
-        repeat_target_warning("engine.py:GameEngine._dispatch_command", 2) not in seed
-    )
+        repeat_target_warning("engine.py:GameEngine._dispatch_command", 2) in seed
+    ) is edited
 
 
 # ── compiled flow graph ─────────────────────────────────────────────────

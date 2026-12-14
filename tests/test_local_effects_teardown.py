@@ -41,9 +41,9 @@ class _FakeInference:
 
 
 def _effects(tmp_path, inference):
-    fx = LocalEffects(working_directory=str(tmp_path))
-    fx._get_inference = lambda domain="": inference  # type: ignore[method-assign]
-    return fx
+    return LocalEffects(
+        working_directory=str(tmp_path), inference_factory=lambda **_: inference
+    )
 
 
 def _open(fx, *sids):
@@ -212,18 +212,22 @@ async def test_a_cancelled_end_leaves_the_sweep_the_sessions_host(tmp_path):
     hung, swept = asyncio.Event(), []
 
     class _Inf:
-        def __init__(self, domain):
-            self.domain = domain
+        def __init__(self, endpoint):
+            self.endpoint = endpoint
 
         async def end_session(self, sid):
             if not hung.is_set():
                 hung.set()
                 await asyncio.Event().wait()  # cancelled here
-            swept.append((sid, self.domain))
+            swept.append((sid, self.endpoint))
             return True
 
-    fx = LocalEffects(working_directory=str(tmp_path))
-    fx._get_inference = lambda domain="": _Inf(domain)  # type: ignore[method-assign]
+    mac = "http://mac:8008/graphql"
+    fx = LocalEffects(
+        working_directory=str(tmp_path),
+        llmvp_domains={"curate_remote": {"endpoint": mac}},
+        inference_factory=lambda endpoint, **_: _Inf(endpoint),
+    )
     _open(fx, "s-mac")
     fx._session_domain["s-mac"] = "curate_remote"
     task = asyncio.create_task(fx.end_inference_session("s-mac"))
@@ -232,4 +236,4 @@ async def test_a_cancelled_end_leaves_the_sweep_the_sessions_host(tmp_path):
     with pytest.raises(asyncio.CancelledError):
         await task
     assert await fx.end_open_inference_sessions() == 1
-    assert swept == [("s-mac", "curate_remote")]
+    assert swept == [("s-mac", mac)]

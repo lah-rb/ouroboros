@@ -1398,23 +1398,29 @@ def _entropy(img: Image.Image) -> float:
 
 def _collect_figures(
     src_dir: str, dest_dir: str, start: int = 0
-) -> tuple[int, int, dict]:
+) -> tuple[int, list[dict], dict]:
     """Dedup + filter figure crops from src into dest as fig_NN.png.
 
     ``start`` offsets the numbering (book-segment mode appends to a dir that
     already holds earlier segments' figures; full runs keep 0 so a retry
     overwrites rather than duplicates).
 
-    Returns (kept, dropped, rename_map src_basename -> dest_relpath).
+    Returns (kept, drops, rename_map src_basename -> dest_relpath). Each drop
+    is a record of why: {"crop", "reason": size | px_or_entropy | dhash |
+    error, and that reason's facts}. A dropped figure used to leave only a
+    counter, and then only a log line, so a wrongly-deduped panel or a
+    decoder failure was unreviewable from the report.
     """
     seen: list[tuple[int, str, Image.Image]] = []  # (dhash8, kept_name, image)
-    kept = dropped = 0
+    kept = 0
+    drops: list[dict] = []
     renames: dict[str, str] = {}
 
-    def _note(src: str, reason: str, detail: str = "") -> None:
-        """Record a drop on STDERR — stdout is the JSON report channel that
-        action_extract_pdf_batch parses line-by-line. A dropped figure used to
-        leave only a counter, so a wrongly-deduped panel was unreviewable."""
+    def _drop(src: str, reason: str, **facts) -> None:
+        """Record a drop, and say it on STDERR (stdout is the JSON report
+        channel action_extract_pdf_batch parses line by line)."""
+        drops.append({"crop": os.path.basename(src), "reason": reason, **facts})
+        detail = " ".join(f"{k}={v}" for k, v in facts.items())
         print(
             f"figdrop {os.path.basename(src)} reason={reason}"
             + (f" {detail}" if detail else ""),
@@ -1429,13 +1435,12 @@ def _collect_figures(
     for path in candidates:
         try:
             if os.path.getsize(path) < _MIN_FIG_BYTES:
-                dropped += 1
-                _note(path, "size", f"bytes={os.path.getsize(path)}")
+                _drop(path, "size", bytes=os.path.getsize(path))
                 continue
             img = Image.open(path)
             if min(img.size) < _MIN_FIG_PX or _entropy(img) < _MIN_ENTROPY:
-                dropped += 1
-                _note(path, "px_or_entropy", f"size={img.size} H={_entropy(img):.2f}")
+                _drop(path, "px_or_entropy", size=list(img.size),
+                      entropy=round(_entropy(img), 2))  # fmt: skip
                 continue
             h = _dhash(img)
             collision = None
@@ -1454,12 +1459,8 @@ def _collect_figures(
                     collision = (prev_name, d8, d16)
                     break
             if collision:
-                dropped += 1
-                _note(
-                    path,
-                    "dhash",
-                    f"matches={collision[0]} d8={collision[1]} d16={collision[2]}",
-                )
+                _drop(path, "dhash", matches=collision[0], d8=collision[1],
+                      d16=collision[2])  # fmt: skip
                 continue
             os.makedirs(dest_dir, exist_ok=True)
             name = f"fig_{start + kept:02d}.png"
@@ -1468,11 +1469,10 @@ def _collect_figures(
             renames[os.path.basename(path)] = name
             kept += 1
         except Exception as exc:  # noqa: BLE001 — one bad crop must not sink the paper
-            dropped += 1
-            # Errors used to be folded into the same counter as dedup drops,
-            # so a decoder failure was indistinguishable from a duplicate.
-            _note(path, f"error:{type(exc).__name__}", str(exc)[:120])
-    return kept, dropped, renames
+            # Its own reason: folded into the dedup counter, a decoder failure
+            # was indistinguishable from a duplicate.
+            _drop(path, "error", error_type=type(exc).__name__, error=str(exc)[:120])
+    return kept, drops, renames
 
 
 # ── Per-paper extraction ──────────────────────────────────────────────
@@ -1551,6 +1551,7 @@ def extract_paper(
         "largest_table_rows": 0,
         "figures_kept": 0,
         "figures_dropped": 0,
+        "figure_drops": [],  # why each was dropped (_collect_figures)
         "pages_page_mode": 0,
         "pages_region_mode": 0,
         "page_mode_fallbacks": 0,
@@ -1705,9 +1706,10 @@ def extract_paper(
                 if page_range and os.path.isdir(fig_dir)
                 else 0
             )
-            kept, droppedn, renames = _collect_figures(tmp, fig_dir, start=fig_start)
+            kept, drops, renames = _collect_figures(tmp, fig_dir, start=fig_start)
             report["figures_kept"] = kept
-            report["figures_dropped"] = droppedn
+            report["figures_dropped"] = len(drops)
+            report["figure_drops"] = drops
 
         doc.close()
         # A line of bare dashes INSIDE a page reads as the page separator

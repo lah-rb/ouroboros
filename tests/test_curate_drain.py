@@ -15,9 +15,11 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 
 from agent.actions.curation_actions import (
     _CURATE_BOOKED,
+    _PACK_PREFACE,
     _CURATE_BOOKED_SHADOW_S,
     action_curate_drain_batch,
     release_curate_keys,
@@ -37,6 +39,20 @@ from tests.conftest import (
     curate_paper,
     curate_step,
 )
+
+
+def _pack_line(section_id: str) -> str:
+    """A curator/pack_data section's first line that holds no reference, read
+    from the yaml: which section a pack prompt carries."""
+    path = Path(__file__).resolve().parents[1] / "prompts/curator/pack_data.yaml"
+    sections = yaml.safe_load(path.read_text())["sections"]
+    content = next(s["content"] for s in sections if s["id"] == section_id)
+    return next(x.strip() for x in content.splitlines() if x.strip() and "{" not in x)
+
+
+# The window preface's own text up to its first value, and up to its count.
+_PREFACE_HEAD = _PACK_PREFACE.split("{")[0]
+_PREFACE_PART = _PACK_PREFACE[: _PACK_PREFACE.index("{sections}")]
 
 
 def _with_spectra_charters(files: dict[str, str]) -> dict[str, str]:
@@ -1084,15 +1100,13 @@ async def test_a_small_paper_is_one_window_and_the_prompt_is_unchanged(monkeypat
     assert bank["p1"]["pack_status"] == "packed"
     q = bank["p1"]["pack_quality"]
     assert q["windows"] == 1 and q["windows_passed"] == 1
-    pack_prompts = [
-        p for p in seen if "curator packing raw data" in p or "RAW DATA" in p
-    ]
+    pack_prompts = [p for p in seen if _pack_line("system_role") in p]
     assert len(pack_prompts) == 1, "one window -> exactly one pack turn"
     assert not pack_prompts[0].startswith(
-        "[This is part "
+        _PREFACE_HEAD
     ), "no preface on a single window"
     assert (
-        "Keys ALREADY USED" not in pack_prompts[0]
+        _pack_line("prior_keys") not in pack_prompts[0]
     ), "no prior-keys block on a single window"
     assert doc.strip()[:40] in pack_prompts[0][:400], "the doc itself opens the prompt"
     clear_curate_state()
@@ -1152,19 +1166,17 @@ async def test_a_large_paper_packs_window_by_window_and_a_fabricating_window_cos
         465
     ], "only the grounded window's peaks merged"
     assert packed["sample_count"] == 3 and packed["accumulations"] == 10
-    prefaced = [p for p in seen if p.startswith("[This is part ")]
+    prefaced = [p for p in seen if p.startswith(_PREFACE_HEAD)]
     assert (
         len(prefaced) == 6
     ), "every pack turn on a multi-window doc carries its part-of-N preface"
-    assert "part 2 of 4" in prefaced[2]
-    # The ORIGINAL wording, restored 2026-09-04: the four-arm A/B showed the
-    # softened wording cost grounded values (289 -> 66, 403 -> 263) while the
-    # prior_keys block below is what buys them back.
-    assert "Pack ONLY values stated in THIS part" in prefaced[0]
+    assert prefaced[2].startswith(_PREFACE_PART.format(n=2, total=4))
+    # The preface's ORIGINAL wording (restored 2026-09-04 after a four-arm
+    # A/B) is an earned rule, watched in tests/test_earned_prompt_rules.py.
     # Later windows see the paper's own vocabulary so far; the first does not.
-    assert "Keys ALREADY USED" not in prefaced[0]
+    assert _pack_line("prior_keys") not in prefaced[0]
     assert (
-        "Keys ALREADY USED" in prefaced[5] and "laser_nm" in prefaced[5]
+        _pack_line("prior_keys") in prefaced[5] and "laser_nm" in prefaced[5]
     ), "the last window must be handed the keys earlier windows packed"
     clear_curate_state()
 

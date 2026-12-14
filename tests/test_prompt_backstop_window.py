@@ -116,7 +116,6 @@ async def test_local_effects_passes_session_occupancy_and_records_the_row(tmp_pa
     from agent.effects.local import LocalEffects
     from agent.effects.protocol import InferenceResult
 
-    fx = LocalEffects(str(tmp_path), history_mode="off")
     seen: dict = {}
 
     class _Fake(_Served):
@@ -128,13 +127,14 @@ async def test_local_effects_passes_session_occupancy_and_records_the_row(tmp_pa
             return InferenceResult(text="ok", tokens_generated=1)
 
     fake = _Fake(32768)
-    fake.on_backstop = fx._record_backstop
+    fx = LocalEffects(
+        str(tmp_path), history_mode="off", inference_factory=lambda **_: fake
+    )
     events: list = []
 
     async def _emit(ev):
         events.append(ev)
 
-    fx._inference = fake
     fx.emit_trace = _emit
     fx._session_tokens["s9"] = 30_000
     await fx.session_inference("s9", "q" * 20_000)

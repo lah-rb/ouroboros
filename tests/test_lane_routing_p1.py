@@ -150,9 +150,14 @@ class _Client:
 @pytest.mark.asyncio
 async def test_a_session_stays_on_the_server_it_was_opened_on(tmp_path):
     (tmp_path / ".agent").mkdir()
-    eff = LocalEffects(str(tmp_path), llmvp_domains=ROUTES)
     clients = {"": _Client("local"), "mac": _Client("mac")}
-    eff._get_inference = lambda domain="": clients[domain or ""]  # type: ignore[method-assign]
+    eff = LocalEffects(
+        str(tmp_path),
+        llmvp_domains=ROUTES,
+        inference_factory=lambda endpoint, **_: clients[
+            "mac" if endpoint == MAC["endpoint"] else ""
+        ],
+    )
     sid = await ChildEffects(
         eff, "curate_r1", inference_domain="mac"
     ).start_inference_session()

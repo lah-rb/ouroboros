@@ -48,8 +48,14 @@ def _mission(web_research=True) -> MissionState:
     )
 
 
+def _exa_envelope(hits: list[dict]) -> dict:
+    """Exa's answer as the MCP client returns it: one text envelope."""
+    return {"content": "\n\n---\n\n".join(
+        f"Title: {h['title']}\nURL: {h['url']}\nHighlights:\n{h['content']}" for h in hits)}  # fmt: skip
+
+
 def _exa(fx: MockEffects, hits: list[dict]) -> None:
-    fx._state["mcp_tool_responses"] = {"web_search_exa": {"results": hits}}
+    fx._state["mcp_tool_responses"] = {"web_search_exa": _exa_envelope(hits)}
 
 
 _HITS = [

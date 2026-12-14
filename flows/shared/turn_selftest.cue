@@ -62,23 +62,24 @@ _test_menu_compound: #Turn & {
 
 // ── json_document with shared schema ─────────────────────────────────
 
+// (set_env's detect_tooling; schema_id names a schema schemas/ registers.)
 _test_json_document: #Turn & {
 	response_shape: "json_document"
 	sections: [
-		{type: "role", template: "personas/architect"},
-		{type: "problem", ref: {$ref: "input.mission_objective"}},
-		{type: "context_files", ref: {$ref: "context.project_manifest"}},
-		{type: "instruction", template: "design_and_plan/design_architecture"},
+		{type: "role", template: "personas/env_detector"},
+		{type: "evidence", template: "set_env/project_scan"},
+		{type: "problem", ref: {$ref: "input.target_file_path"}, title: "Target file"},
+		{type: "instruction", template: "set_env/detect_tooling_rules"},
 		{type: "envelope"},
 	]
 	response: {
-		schema_id: "architecture_plan"
+		schema_id: "validation_env_config"
 	}
 	transitions: {
-		default:   "parse_architecture"
-		no_answer: "design_failed"
+		default:   "persist_env"
+		no_answer: "failed"
 	}
-	config: {temperature: "t*0.3"}
+	config: {temperature: "t*0.0"}
 }
 
 // ── code with required python fence ──────────────────────────────────

@@ -20,7 +20,6 @@ from agent.persistence.models import (
     FailedAttempt,
     FieldSetOp,
     GoalRecord,
-    GoalStatusOp,
     LedgerAppendOp,
     MissionConfig,
     MissionState,
@@ -145,29 +144,14 @@ def test_ops_apply_on_doc(tmp_path):
         [
             CounterIncOp(field="cycles_consumed", n=3),
             NoteAppendOp(entry=NoteRecord(content="n2").model_dump()),
-            GoalStatusOp(goal_id="g1", status="complete"),
             FieldSetOp(key="pending_directive", value="next"),
         ]
     )
     view = doc.to_mission_state()
     assert view.cycles_consumed == 10
     assert [n.content for n in view.notes] == ["n1", "n2"]
-    assert view.goals[0].status == "complete"
-    assert view.goals[1].status == "complete"
+    assert [g.status for g in view.goals] == ["incomplete", "complete"]
     assert view.pending_directive == "next"
-
-
-def test_unknown_goal_and_bad_counter_are_skipped(tmp_path):
-    doc = LoroMissionDoc.bootstrap(_mission(tmp_path))
-    doc.apply(
-        [
-            GoalStatusOp(goal_id="nope", status="complete"),
-            CounterIncOp(field="objective", n=1),  # not a counter
-        ]
-    )
-    view = doc.to_mission_state()
-    assert view.goals[0].status == "incomplete"
-    assert view.objective == "test the doc"
 
 
 # ── manager integration ───────────────────────────────────────────────
@@ -272,8 +256,9 @@ def test_corrupt_journal_falls_back_to_view(tmp_path):
 
 
 #: Every kind of op, and the ops both interpreters refuse: a counter moves only
-#: by counter_inc, a plan section only by plan_replace, the logs and the goals
-#: only by their own ops, and field_set is for the mission's other fields.
+#: by counter_inc, a plan section only by plan_replace, the logs only by their
+#: own ops, the goals by no op at all, and field_set is for the mission's other
+#: fields.
 #: (case, ops, whether the mission changes)
 PARITY = [
     ("note_append", [NoteAppendOp(entry=NoteRecord(content="n2").model_dump())], True),
@@ -281,14 +266,12 @@ PARITY = [
     ("ledger_append", [LedgerAppendOp(entry=WorkspaceLedgerEntry(kind="check").model_dump())], True),
     ("warning_append", [WarningAppendOp(entry=WarningRecord(kind="k").model_dump())], True),
     ("counter_inc", [CounterIncOp(field="cycles_consumed", n=3)], True),
-    ("goal_status", [GoalStatusOp(goal_id="g1", status="complete")], True),
     ("mission_status", [MissionStatusOp(status="paused")], True),
     ("field_set", [FieldSetOp(key="pending_directive", value="next")], True),
     ("plan_replace", [PlanReplaceOp(section="architecture", value={"run_command": "go"})], True),
     ("the budget park", [MissionStatusOp(status="paused"),
                          FieldSetOp(key="pending_return", value={"last_goal_id": "g1"}),
                          CounterIncOp(field="cycles_consumed", n=2)], True),
-    ("goal_status, an unknown goal", [GoalStatusOp(goal_id="nope", status="complete")], False),
     ("counter_inc, an int that is not a counter", [CounterIncOp(field="polish_entries")], False),
     ("counter_inc, a text field", [CounterIncOp(field="objective")], False),
     ("field_set, a counter", [FieldSetOp(key="cycles_consumed", value=5)], False),
@@ -321,7 +304,6 @@ def test_the_two_op_interpreters_agree(tmp_path, ops, changes):
 
 REFUSED_VALUES = [
     ("mission_status", [MissionStatusOp(status="finished")]),
-    ("goal_status", [GoalStatusOp(goal_id="g1", status="done")]),
     ("field_set", [FieldSetOp(key="environment_verified", value="maybe")]),
     ("plan_replace", [PlanReplaceOp(section="architecture", value="a sketch")]),
 ]  # fmt: skip
@@ -388,6 +370,29 @@ def test_an_op_the_mission_refuses_leaves_mission_json_as_it_was(tmp_path):
         )
     assert (tmp_path / ".agent" / "mission.json").read_text() == before
     assert PersistenceManager(str(tmp_path)).load_mission().status == "active"
+
+
+def test_a_refused_op_leaves_no_trace_in_the_processs_journal(tmp_path, monkeypatch):
+    """The document had already taken the refused op in memory, so the same
+    process's next op failed in the document and went through the direct
+    interpreter (the 2026-12-13 audit). A refused op is rolled back."""
+    from pydantic import ValidationError
+
+    pm = _manager(tmp_path)
+    pm.save_mission(_mission(tmp_path))
+    with pytest.raises(ValidationError):
+        pm.apply_ops([MissionStatusOp(status="finished")])
+
+    direct: list = []
+    monkeypatch.setattr(
+        PersistenceManager,
+        "_apply_ops_direct",
+        staticmethod(lambda s, o: direct.append(o)),
+    )
+    out = pm.apply_ops([CounterIncOp(field="cycles_consumed", n=1)])
+    assert direct == [], "the next op went through the fallback"
+    assert (out.status, out.cycles_consumed) == ("active", 8)
+    assert PersistenceManager(str(tmp_path)).load_mission().cycles_consumed == 8
 
 
 def test_a_corrupt_mission_json_is_refused_by_name(tmp_path):

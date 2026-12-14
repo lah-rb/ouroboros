@@ -112,29 +112,14 @@ class FleetSupervisor:
     # -- swaps -----------------------------------------------------------------
 
     def _client(self, host: str):
-        """An inference client on `host`'s endpoint (its route key, or one
-        registered for it)."""
+        """An inference client on `host`'s endpoint (LocalEffects.inference_client;
+        "" is the local server), or None when the effects reach no host."""
         fleet = getattr(self.effects, "_fleet", None) or {}
         h = (fleet.get("hosts") or {}).get(host) or {}
-        endpoint = str(h.get("endpoint") or "")
-        domains = getattr(self.effects, "_llmvp_domains", None)
-        if isinstance(domains, dict):
-            key = next(
-                (
-                    k
-                    for k, r in domains.items()
-                    if (r or {}).get("endpoint") == endpoint
-                ),
-                "",
-            )
-            if not key:
-                key = host
-                domains[key] = {
-                    "endpoint": endpoint,
-                    "model": str(h.get("model") or ""),
-                }
-            return self.effects._get_inference(key)
-        return None
+        client_of = getattr(self.effects, "inference_client", None)
+        if client_of is None:
+            return None
+        return client_of(str(h.get("endpoint") or ""), str(h.get("model") or ""))
 
     async def live_model(self, host: str) -> Optional[str]:
         client = self._client(host)

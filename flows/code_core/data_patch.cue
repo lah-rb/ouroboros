@@ -31,17 +31,19 @@ data_patch: #FlowDefinition & {
 	returns: {
 		files_changed: {type: "list",   from: "context.files_changed", optional: true}
 		edit_summary:  {type: "string", from: "context.edit_summary",  optional: true}
-		// ALIASES of the two returns above, for callers that must not let
-		// this sub-flow's publish REPLACE their own accumulated keys —
-		// patch's cross-file walk already carries files_changed for the
-		// code files it edited, so its data hop publishes these aliases
-		// and finalize_edit_session merges them in.
-		// Published by the steps under these same names (2026-11-18): they
-		// were aliases of the two returns above, and a parent step only
-		// receives keys found in the sub-flow's CONTEXT — an alias exists
-		// only under `_returns`, so the walk never received either one.
-		data_files_changed: {type: "list",   from: "context.data_files_changed", optional: true}
-		data_edit_summary:  {type: "string", from: "context.data_edit_summary",  optional: true}
+		// The hop's own keys, for callers that must not let this sub-flow's
+		// publish REPLACE their own accumulated keys — patch's cross-file
+		// walk already carries files_changed for the code files it edited,
+		// so its data hop publishes these and finalize_edit_session merges
+		// them in: data_files_changed (the file, when written) and data_edit
+		// (what the hop did to its file, typed: DataEdit in
+		// agent/actions/data_ops_actions.py, changed / no_change / not_done).
+		// Published by the steps under these same names (2026-11-18): as
+		// aliases of the two returns above they existed only under
+		// `_returns`, and a parent step only receives keys found in the
+		// sub-flow's CONTEXT, so the walk never received either one.
+		data_files_changed: {type: "list", from: "context.data_files_changed", optional: true}
+		data_edit:          {type: "dict", from: "context.data_edit",          optional: true}
 	}
 
 	input: {
@@ -72,7 +74,7 @@ data_patch: #FlowDefinition & {
 					{condition: "true", transition:                     "request_rewrite"},
 				]
 			}
-			publishes: ["data_patched_text", "data_ops_summary", "data_ops_authored", "data_edit_summary"]
+			publishes: ["data_patched_text", "data_ops_summary", "data_ops_authored", "data_edit"]
 		}
 
 		apply_ops: #StepDefinition & {
@@ -97,7 +99,7 @@ data_patch: #FlowDefinition & {
 					{condition: "true", transition:                       "request_rewrite"},
 				]
 			}
-			publishes: ["files_changed", "edit_summary", "data_files_changed", "data_edit_summary"]
+			publishes: ["files_changed", "edit_summary", "data_files_changed", "data_edit"]
 		}
 
 		finalize: #StepDefinition & _templates.terminal_success & {

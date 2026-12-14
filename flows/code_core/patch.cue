@@ -274,12 +274,12 @@ patch: #FlowDefinition & {
 			action:      "load_next_file"
 			description: "Load the next file in the cross-file batch (re-read + re-extract)"
 			// data_*: the hop that just ran (patch_data_file always returns
-			// here). Each hop REPLACES data_files_changed / data_edit_summary,
-			// so this step folds them into data_hop_files / data_hop_notes and
-			// clears them — a walk with two data files keeps both.
+			// here). Each hop REPLACES data_files_changed / data_edit, so this
+			// step folds them into data_hop_files / data_hop_edits and clears
+			// them — a walk with two data files keeps both.
 			context: optional: [
 				"cross_file_queue", "unresolved_symbols", "working_directory",
-				"data_files_changed", "data_edit_summary", "data_hop_files", "data_hop_notes",
+				"data_files_changed", "data_edit", "data_hop_files", "data_hop_edits",
 			]
 			resolver: {
 				type: "rule"
@@ -298,7 +298,7 @@ patch: #FlowDefinition & {
 				"current_symbol", "rewrite_queue", "cross_file_queue",
 				"file_path", "file_content", "file_content_updated",
 				"symbol_table", "unresolved_symbols", "data_sections",
-				"data_files_changed", "data_edit_summary", "data_hop_files", "data_hop_notes",
+				"data_files_changed", "data_edit", "data_hop_files", "data_hop_edits",
 			]
 		}
 
@@ -324,11 +324,11 @@ patch: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				// Rejoin the walk whatever happened — data_patch books its
-				// outcome into data_edit_summary either way, and the walk may
-				// still hold code files that must not be abandoned.
+				// outcome into data_edit either way, and the walk may still
+				// hold code files that must not be abandoned.
 				rules: [{condition: "true", transition: "advance_file"}]
 			}
-			publishes: ["data_files_changed", "data_edit_summary"]
+			publishes: ["data_files_changed", "data_edit"]
 		}
 
 		finalize: #StepDefinition & {
@@ -336,15 +336,15 @@ patch: #FlowDefinition & {
 			description: "Close session; assemble batch edit_summary (writes happened per file)"
 			context: {
 				required: ["edit_session_id"]
-				// data_files_changed / data_edit_summary are LOAD-BEARING
+				// data_files_changed / data_edit are LOAD-BEARING
 				// declarations, not documentation: _build_step_input filters
 				// context to what a step declares, so without them a data
 				// hop's results silently vanish before the merge — the exact
 				// silent-wire class as meta.attempt and workspace_snapshot.
 				optional: [
 					"files_changed", "edit_summary_parts", "unresolved_symbols",
-					"data_files_changed", "data_edit_summary",
-					"data_hop_files", "data_hop_notes",
+					"data_files_changed", "data_edit",
+					"data_hop_files", "data_hop_edits",
 					// change_spec: quoted into the unresolved-edit-target
 					// warning's evidence so the diverted diagnosis sees WHAT
 					// was prescribed, not just which ref was dropped.

@@ -5549,9 +5549,9 @@
         "from": "context.data_files_changed",
         "optional": true
       },
-      "data_edit_summary": {
-        "type": "string",
-        "from": "context.data_edit_summary",
+      "data_edit": {
+        "type": "dict",
+        "from": "context.data_edit",
         "optional": true
       }
     },
@@ -5622,7 +5622,7 @@
           "data_patched_text",
           "data_ops_summary",
           "data_ops_authored",
-          "data_edit_summary"
+          "data_edit"
         ],
         "terminal": false
       },
@@ -5661,7 +5661,7 @@
           "files_changed",
           "edit_summary",
           "data_files_changed",
-          "data_edit_summary"
+          "data_edit"
         ],
         "terminal": false
       },
@@ -12267,9 +12267,9 @@
             "unresolved_symbols",
             "working_directory",
             "data_files_changed",
-            "data_edit_summary",
+            "data_edit",
             "data_hop_files",
-            "data_hop_notes"
+            "data_hop_edits"
           ]
         },
         "params": {},
@@ -12302,9 +12302,9 @@
           "unresolved_symbols",
           "data_sections",
           "data_files_changed",
-          "data_edit_summary",
+          "data_edit",
           "data_hop_files",
-          "data_hop_notes"
+          "data_hop_edits"
         ],
         "terminal": false
       },
@@ -12334,7 +12334,7 @@
         },
         "publishes": [
           "data_files_changed",
-          "data_edit_summary"
+          "data_edit"
         ],
         "terminal": false,
         "flow": "data_patch",
@@ -12370,9 +12370,9 @@
             "edit_summary_parts",
             "unresolved_symbols",
             "data_files_changed",
-            "data_edit_summary",
+            "data_edit",
             "data_hop_files",
-            "data_hop_notes",
+            "data_hop_edits",
             "change_spec",
             "dropped_rewrites"
           ]

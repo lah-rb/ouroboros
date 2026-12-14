@@ -366,6 +366,12 @@ class PersistenceManager:
                     "interpretation",
                     e,
                 )
+                # ROLL BACK: the document took the ops in memory. Kept, a
+                # refused op failed every later apply_ops of this process in
+                # the document; dropped, the next _get_doc reads mission.loro
+                # (or the view) again.
+                self._mission_doc = None
+                self._doc_synced_stat = None
         self._apply_ops_direct(state, ops)
         self.save_mission(state)
         return state
@@ -406,13 +412,6 @@ class PersistenceManager:
                 getattr(state, field).append(model.model_validate(op.entry))
             elif kind == "counter_inc":
                 setattr(state, op.field, int(getattr(state, op.field, 0)) + op.n)
-            elif kind == "goal_status":
-                for g in state.goals:
-                    if g.id == op.goal_id:
-                        assign(g, "status", op.status)
-                        break
-                else:
-                    logger.warning("goal_status: unknown goal %r skipped", op.goal_id)
             elif kind == "mission_status":
                 assign(state, "status", op.status)
             elif kind == "field_set":

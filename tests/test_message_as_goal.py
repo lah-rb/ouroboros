@@ -88,6 +88,23 @@ def test_a_duplicate_goal_message_records_only_the_note():
     assert len(m.goals) == 1, "re-sending the directive must not fork the goal"
 
 
+def test_a_note_that_already_carries_the_events_id_is_not_written_again():
+    """`mission message` writes its own note, carrying the event's id, before
+    it queues the event: applying the event adds no second note."""
+    from agent.persistence.models import NoteRecord
+
+    m = _mission()
+    ev = Event(type="user_message", payload={"message": "just fyi"})
+    m.notes.append(
+        NoteRecord(content="just fyi", source_flow="user_message", event_id=ev.id)
+    )
+    _handle(m, [ev])
+    assert [n.content for n in m.notes] == ["just fyi"]
+    # another event with the same words is another message
+    _handle(m, [Event(type="user_message", payload={"message": "just fyi"})])
+    assert [n.content for n in m.notes] == ["just fyi", "just fyi"]
+
+
 def test_goal_messages_coexist_with_pause_handling():
     """The goal append must not disturb the existing abort/pause contract."""
     m = _mission()
@@ -244,4 +261,32 @@ def test_a_stop_between_the_save_and_the_ack_applies_the_events_once_next_cycle(
     after = PersistenceManager(str(tmp_path))
     m = after.load_mission()
     assert m.status == "paused" and [g.description for g in m.goals] == [DIRECTIVE]
+    assert [n.content for n in m.notes if n.source_flow == "user_message"] == [
+        DIRECTIVE
+    ], "the replayed event adds no second note"
     assert after.read_events() == []
+
+
+def test_a_message_sent_while_no_agent_runs_is_one_note(tmp_path):
+    """`mission message` writes the note at once and queues the event; the
+    next cycle's handle_events finds the note by the event's id (the
+    2026-12-13 audit: every message was recorded twice)."""
+    import argparse
+
+    import ouroboros
+
+    pm = PersistenceManager(str(tmp_path))
+    pm.init_agent_dir()
+    pm.save_mission(
+        MissionState(
+            objective="t",
+            status="active",
+            config=MissionConfig(working_directory=str(tmp_path)),
+        )
+    )
+    ouroboros.cmd_mission_message(
+        argparse.Namespace(working_dir=str(tmp_path), message="fyi", as_goal=False)
+    )
+    asyncio.run(_cycle(LocalEffects(str(tmp_path), history_mode="off")))
+    m = PersistenceManager(str(tmp_path)).load_mission()
+    assert [n.content for n in m.notes if n.source_flow == "user_message"] == ["fyi"]

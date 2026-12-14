@@ -8,6 +8,7 @@ import pytest
 
 from agent import databank as db
 from agent.effects.mock import MockEffects
+from agent.effects.protocol import WriteResult
 
 
 def _rows(fx, path):
@@ -62,7 +63,9 @@ async def test_an_update_carries_the_current_row_and_changes_only_its_fields():
     ],
     ids=["sidecar", "papers"],
 )
-async def test_an_update_whose_read_fails_still_books_its_fields(update, path, field):
+async def test_an_update_whose_read_fails_books_nothing(update, path, field):
+    """A row of the changed fields alone would REPLACE the paper's whole row,
+    so an update that cannot read the current one stops, naming the file."""
     booked = []
 
     class Unreadable:
@@ -71,10 +74,45 @@ async def test_an_update_whose_read_fails_still_books_its_fields(update, path, f
 
         async def append_file(self, path, content):
             booked.append((path, json.loads(content)))
+            return WriteResult(success=True, path=path)
 
-    row = await update(Unreadable(), "k", **{field: "x"})
-    assert row == {"paper_key": "k", field: "x"}
-    assert booked[0][0] == path and booked[0][1][field] == "x"
+    with pytest.raises(db.DatabankReadError, match="locked") as raised:
+        await update(Unreadable(), "k", **{field: "x"})
+    assert raised.value.path == path
+    assert booked == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "write, path",
+    [
+        (lambda fx: db.append_records(fx, [{"paper_key": "k"}]), db.DATABANK_PATH),
+        (
+            lambda fx: db.update_extraction_row(fx, "k", extraction_status="x"),
+            db.EXTRACTION_PATH,
+        ),
+        (
+            lambda fx: db.write_text(fx, "databank/dataset/k.json", "{}"),
+            "databank/dataset/k.json",
+        ),
+    ],
+    ids=["append", "update", "whole_file"],
+)
+async def test_a_write_the_effects_did_not_land_stops_the_booking_naming_the_file(
+    tmp_path, write, path
+):
+    """LocalEffects reports a failed write as a value, not an exception; the
+    databank's writers raise it, so no booking goes on past a write that did
+    not land (the 2026-12-13 audit: append_text ignored the result)."""
+    from agent.effects.local import LocalEffects
+
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_text("")
+    target.chmod(0o444)
+    with pytest.raises(db.DatabankWriteError, match=path):
+        await write(LocalEffects(str(tmp_path)))
+    assert target.read_text() == ""
 
 
 # ══════════════════════════════════════════════════════════════════════

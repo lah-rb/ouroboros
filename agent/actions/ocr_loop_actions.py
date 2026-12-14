@@ -339,11 +339,11 @@ def furniture_pages(read: set[int], n_pages: int) -> set[int]:
 
 
 def full_retranslation_plan(new: str, why: str) -> dict | None:
-    """A re-bank with nothing carried: the repaired source chunked as the drain chunks it, every chunk owed."""
-    from agent.actions.translation_actions import chunk_markdown
-    from agent.translation_rebank import plan_fits
+    """A re-bank with nothing carried: the repaired source chunked as the drain chunks it (plan_chunks: an
+    empty paragraph where a cut fell is not a chunk of its own), every chunk owed."""
+    from agent.translation_rebank import plan_chunks, plan_fits
 
-    plan = [len(c) for c in chunk_markdown(new)]
+    plan = plan_chunks(new)
     if not plan_fits(new, plan):
         return None
     return {

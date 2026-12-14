@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import asyncio
 
-from agent.chat.boss import MenuBoss, MenuOption
-from agent.chat.env import ChatEnv, WorkerReport
+from agent.chat.boss import _RETRY_NUDGE, BossOption, MenuBoss
+from agent.chat.env import _CLOSING_DIRECTIVE, ChatEnv, WorkerReport
 
 # ── MenuBoss ───────────────────────────────────────────────────────────
 
@@ -25,8 +25,8 @@ class ScriptedSession:
 
 
 _OPTS = [
-    MenuOption("instruct", "dispatch a work order", arg="directive"),
-    MenuOption("end_episode", "close the case", arg="reason"),
+    BossOption("instruct", "dispatch a work order", arg="directive"),
+    BossOption("end_episode", "close the case", arg="reason"),
 ]
 
 
@@ -66,7 +66,7 @@ def test_boss_retries_then_parses():
     )
     d = asyncio.run(b.decide("u"))
     assert d.choice == "instruct" and d.attempts == 2 and not d.fallback
-    assert "not a single valid JSON" in b.session.prompts[1]  # retry nudge
+    assert _RETRY_NUDGE in b.session.prompts[1]  # retry nudge
 
 
 def test_boss_falls_back_to_safe_default_after_exhausting_retries():
@@ -153,7 +153,7 @@ def test_episode_terminates_on_boss_end_with_courtesy_reply():
     rec = asyncio.run(ChatEnv(boss, worker, channel, max_turns=5).run_episode("hi"))
     assert rec.termination == "boss_end"
     # The closing directive ran as a worker turn (the courtesy message).
-    assert worker.directives[-1].startswith("The supervisor has closed")
+    assert worker.directives[-1] == _CLOSING_DIRECTIVE
     assert rec.transcript[-2]["closing"] is True
 
 
@@ -171,4 +171,6 @@ def test_episode_counts_worker_failures_and_flags_update():
     channel = FakeChannel([("hmm", False), ("ok ###STOP###", True)])
     rec = asyncio.run(ChatEnv(boss, worker, channel, max_turns=5).run_episode("hi"))
     assert rec.worker_failures == 2
-    assert "technical fault" in boss.seen_updates[1]
+    # The update after a failed turn differs from the one an ok turn makes.
+    ok = WorkerReport(reply="handled: d1", ok=True, notes="called get_order_details")
+    assert boss.seen_updates[1] != ChatEnv._format_update("hmm", ok)

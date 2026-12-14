@@ -153,6 +153,99 @@ def test_a_page_count_change_is_refused():
     assert "error" in plan_rebank(old, new, units_from_bank(old, {}))
 
 
+# Empty pages and blank lines at a page's edge (2026-12-14). An empty page is a
+# point and a blank line between two units can hold a page's first or last
+# character; the planner missed both, and these papers were refused (the first
+# two found by lane r-corpus's fuzz, the rest by lane r-follow's). Each is
+# planned now, by the same rules: what is carried is a unit's exact source,
+# touching no changed page, and the plan tiles the new source.
+
+
+def _small_units(old: str, target: int) -> list:
+    """units_from_bank's units at a small chunk size: every chunk with
+    English but an empty one (the drain banks no empty text)."""
+    units, o = [], 0
+    for i, c in enumerate(chunk_markdown(old, target)):
+        units.append((o, o + len(c), f"EN{i}" if c else None))
+        o += len(c) + 2
+    return units
+
+
+@pytest.mark.parametrize(
+    "old_pages, new_pages, target, units_at",
+    [
+        (["\n\n gamma gamma\n\n \n\n\n ", "alpha "],
+         ["\n\n gamma gamma\n\n \n\n\n ", "alpha \n\nqq"], 12, None),
+        (["x |a|b| \n \n\n x", "|a|b|beta \n\n\n\n\n gamma---x \n ", "beta ---|a|b|", ""],
+         ["x |a|b| \n \n\n x", "|a|b|beta \n\n\n\n\n gamma---x \n ", "beta ---|a|b|", "\n"], 12, None),
+        (["", "\n------", "gamma|a|b|\n\nbeta\n", "gamma ---alpha---gamma"],
+         ["", "\n------", "---|a|b|beta", "gamma ---alpha---gamma"], 8, 8),
+        (["x\n gamma ", "\n\n\n\n\n\nbeta"], ["", "\n\n\n\n\n\nbeta"], 12, 12),
+        (["|a|b| ", "gamma\n", "x", "--- "], ["|a|b| ", "", "x", "--- "], 8, 8),
+        (["intro text", "more text", "the end"], ["intro text", "more text", ""], 4, 4),
+        (["text", "beta \n\n"], ["text more", "beta \n\n"], 4, 4),
+        (["text", "", "beta"], ["text", "\n", "beta"], 6, 6),
+    ],
+    ids=[
+        "an-empty-paragraph-where-the-recut-falls",
+        "an-empty-last-page-the-new-source-fills",
+        "a-blank-line-holding-a-changed-pages-last-character",
+        "a-page-emptied",
+        "two-blank-lines-meeting-where-a-page-emptied",
+        "the-last-page-emptied",
+        "an-empty-chunk-in-the-old-cut",
+        "an-empty-page-filled-between-two-units",
+    ],
+)  # fmt: skip
+def test_empty_pages_and_blank_lines_at_a_page_edge_are_planned(
+    old_pages, new_pages, target, units_at
+):
+    old, new = PAGE_SEP.join(old_pages), PAGE_SEP.join(new_pages)
+    units = (
+        units_from_bank(old, {0: "EN0"})
+        if units_at is None
+        else _small_units(old, units_at)
+    )
+    res = plan_rebank(old, new, units, target_chars=target)
+    assert "error" not in res, res
+    chunks = chunks_from_plan(new, res["plan"])
+    assert "\n\n".join(chunks) == new and all(chunks)
+    changed = [i for i, (a, b) in enumerate(zip(old_pages, new_pages)) if a != b]
+    page_spans, o = [], 0
+    for page in old_pages:
+        page_spans.append((o, o + len(page)))
+        o += len(page) + len(PAGE_SEP)
+    for i, en in res["parts"].items():
+        s, e = next((s, e) for s, e, t in units if t == en)
+        assert chunks[i] == old[s:e]  # a carried chunk is its unit's source
+        assert not any(a <= e and s <= b for a, b in (page_spans[p] for p in changed))
+
+
+def test_what_an_empty_page_beside_it_does_not_touch_is_still_carried():
+    pages = [rebank_page(i, 110) for i in range(4)] + [""]
+    old = PAGE_SEP.join(pages)
+    parts = {i: rebank_english(c) for i, c in enumerate(chunk_markdown(old))}
+    new = PAGE_SEP.join(pages[:4] + ["a page the repair found"])
+    res = plan_rebank(old, new, units_from_bank(old, parts))
+    chunks = chunks_from_plan(new, res["plan"])
+    assert "\n\n".join(chunks) == new
+    assert res["carried"] == len(parts) - 1  # the unit holding the empty page goes
+    assert "a page the repair found" not in "".join(chunks[i] for i in res["parts"])
+
+
+def test_a_whole_retranslation_plan_never_holds_an_empty_chunk():
+    """The OCR-loop lane's fallback when no English can be carried: an empty
+    paragraph where chunk_markdown's cut fell made an empty chunk, no plan
+    fitted, and the repair was not released (rebank_failed)."""
+    from agent.actions.ocr_loop_actions import full_retranslation_plan
+
+    new = "|a|" * 4_000 + "\n\n\n\n" + "|b|" * 4_000  # two full-chunk tables
+    assert "" in chunk_markdown(new)
+    plan = full_retranslation_plan(new, "no alignment")
+    assert plan is not None and plan_fits(new, plan["plan"])
+    assert plan["parts"] == {} and plan["dirty_chunks"] == len(plan["plan"])
+
+
 # ── the drain ─────────────────────────────────────────────────────────────
 
 

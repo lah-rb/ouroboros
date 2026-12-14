@@ -124,9 +124,12 @@ class _Recording:
                 self.events.append(event)
                 await super().emit_trace(event)
 
-        fx = Recorded(working_directory=str(tmp_path), history_mode="off")
+        fx = Recorded(
+            working_directory=str(tmp_path),
+            history_mode="off",
+            inference_factory=lambda **_: client,
+        )
         fx.events = []
-        fx._get_inference = lambda domain="": client
         return fx
 
 

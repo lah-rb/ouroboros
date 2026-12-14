@@ -219,6 +219,27 @@ def test_an_archive_that_cannot_be_written_trims_nothing(tmp_path, what):
     assert mission.model_dump() == before
 
 
+@pytest.mark.parametrize("what", ["goal", "notes", "dispatch"])
+def test_the_real_effects_sweep_relocates_the_overflow(tmp_path, what):
+    """LocalEffects.archive_overflow logs a failure and never raises (by
+    design: the records stay in mission.json), so only what it leaves shows
+    that the sweep ran: the overflow is in the archive and out of the mission."""
+    import asyncio
+
+    from agent.effects.local import LocalEffects
+
+    (tmp_path / ".agent").mkdir()
+    mission = _overflowing(what)
+    asyncio.run(LocalEffects(str(tmp_path)).archive_overflow(mission))
+    assert (
+        mission.notes_archived
+        + mission.dispatch_archived
+        + sum(g.reports_archived for g in mission.goals)
+        == {"goal": 1, "notes": 2, "dispatch": 2}[what]
+    )
+    assert list(iter_archive(str(tmp_path / ".agent")))
+
+
 def test_archive_lines_are_plain_jq_able(tmp_path):
     agent_dir = str(tmp_path / ".agent")
     append_goal_records(agent_dir, "g1", [_report(0)], [])

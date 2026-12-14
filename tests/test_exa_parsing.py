@@ -10,8 +10,9 @@ than the structured ``{"results": [...]}`` or
 ``{"content": [{"type": "text", "text": "<json>"}]}`` shapes the
 parser had been written for. Every call silently dropped all hits.
 
-These tests lock in parsing for Exa's current text format while
-preserving the legacy shape fallbacks.
+These tests lock in parsing for Exa's text format, the only shape it sends
+(the readers of the older shapes went, 2026-12-14: every recorded call in the
+history stores was this envelope).
 """
 
 from __future__ import annotations
@@ -109,64 +110,16 @@ def test_exa_text_envelope_preserves_content_whitespace():
     assert "```python" in hits[0]["content"]
 
 
-# ── Legacy / defensive shapes ───────────────────────────────────────
-
-
-def test_exa_structured_results_list():
-    """Backcompat: structured ``{"results": [...]}`` still works."""
-    payload = {
-        "results": [
-            {"url": "u1", "title": "t1", "text": "content1"},
-            {"url": "u2", "title": "t2", "content": "content2"},
-        ]
-    }
-    hits = extract_exa_hits(payload)
-    assert len(hits) == 2
-    assert hits[0]["content"] == "content1"
-    assert hits[1]["content"] == "content2"
-
-
-def test_exa_mcp_content_blocks_with_json():
-    """Backcompat: MCP envelope with content blocks containing
-    JSON-serialized payload."""
-    import json as _json
-
-    payload = {
-        "content": [
-            {
-                "type": "text",
-                "text": _json.dumps(
-                    {"results": [{"url": "u", "title": "t", "text": "body"}]}
-                ),
-            }
-        ]
-    }
-    hits = extract_exa_hits(payload)
-    assert len(hits) == 1
-    assert hits[0]["title"] == "t"
-    assert hits[0]["content"] == "body"
-
-
-def test_exa_bare_list():
-    """Defensive: if the server returns a list directly, we handle it."""
-    payload = [
-        {"url": "u1", "title": "t1", "content": "c1"},
-        {"url": "u2", "title": "t2", "content": "c2"},
-    ]
-    hits = extract_exa_hits(payload)
-    assert len(hits) == 2
-
-
 # ── Edge cases ──────────────────────────────────────────────────────
 
 
 def test_exa_empty_response_shapes():
-    """Empty/null inputs return [] without raising."""
+    """Empty/null inputs, and any shape but the text envelope, hold no hits."""
     assert extract_exa_hits(None) == []
     assert extract_exa_hits({}) == []
     assert extract_exa_hits({"content": ""}) == []
-    assert extract_exa_hits({"results": []}) == []
-    assert extract_exa_hits([]) == []
+    assert extract_exa_hits({"results": [{"url": "u", "title": "t"}]}) == []
+    assert extract_exa_hits([{"url": "u", "title": "t"}]) == []
     assert extract_exa_hits("just a string") == []
 
 

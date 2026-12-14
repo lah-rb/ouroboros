@@ -1,6 +1,6 @@
 """Batch structural creation: slice, gate, and book-keep a one-shot build.
 
-The parallel structural mode generates EVERY architecture file in a
+The batch structural mode generates EVERY architecture file in a
 single completion (shared context → cross-file coherence), then this
 module takes over deterministically:
 

@@ -59,7 +59,8 @@ and the curator correctly denied the battery text.
 
 WRITES (only with --apply). Every row goes through the agent's own appenders
 and is the key's last row plus changes (last-row-replaces). The safe side is
-written first, the activating side last.
+written first (a replacement's reset row before any file moves), the
+activating side last.
 
 Papers side:
 - access_status oa_pdf + pdf_path. A full-text HTML page instead gets
@@ -135,7 +136,6 @@ BUNDLE = Path(os.path.expanduser("~/Downloads/paper_bundle"))
 TIERS = ((0.75, "high"), (0.60, "good"), (0.45, "fair"), (0.0, "low"))
 #: Tiers on EXPECTED YIELD = p(accept) x p(fetch) (operator, 2026-10-08).
 YIELD_TIERS = ((0.60, "high"), (0.45, "good"), (0.30, "fair"), (0.0, "low"))
-OA_META_DB = OPENALEX_META_DB
 DOMAIN_TERMS = re.compile(
     r"raman|laser[- ]induced breakdown|\blibs\b|spectroscop|spectrometr|spectra\b|spectrum|"
     r"x-ray diffraction|\bxrd\b|x-ray fluorescence|\bxrf\b|\bftir\b|infrared|reflectance|mineral|"
@@ -400,7 +400,7 @@ _REPO_HOSTS = (
 )  # fmt: skip
 
 
-def oa_statuses(dois: list[str], db: Path = OA_META_DB) -> dict[str, str]:
+def oa_statuses(dois: list[str], db: Path) -> dict[str, str]:
     """DOI -> OpenAlex oa_status from the local mirror ({} when unavailable)."""
     try:
         import duckdb
@@ -546,7 +546,7 @@ _PMC = re.compile(
 )
 
 
-def read_priority_labels(path: Path = PRIORITY_LABELS) -> dict[str, dict]:
+def read_priority_labels(path: Path) -> dict[str, dict]:
     """paper_key -> its latest relevance label row."""
     out: dict[str, dict] = {}
     if path.exists():
@@ -560,7 +560,7 @@ def read_priority_labels(path: Path = PRIORITY_LABELS) -> dict[str, dict]:
     return out
 
 
-def read_impact(path: Path = IMPACT) -> dict[str, dict]:
+def read_impact(path: Path) -> dict[str, dict]:
     """DOI -> {fwci, cnp, top10, cites} from the snapshot ({} when absent)."""
     try:
         return dict(json.load(open(path)).get("works") or {})
@@ -753,11 +753,12 @@ def cmd_export(args) -> int:
         sorted(
             {normalized_doi(r.get("doi")) for r, _ in samples}
             | {normalized_doi(r.get("doi")) for r in pool}
-        )
+        ),
+        args.openalex_db,
     )
     fetch, fetch_fit = fit_fetch_model(samples, oa)
-    labels = {} if args.order == "yield" else read_priority_labels()
-    impact = read_impact() if labels else {}
+    labels = {} if args.order == "yield" else read_priority_labels(args.priority_labels)
+    impact = read_impact(args.impact) if labels else {}
     items, fit = rank_pool(
         papers,
         pool,
@@ -1566,7 +1567,7 @@ def cmd_labels_prep(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     papers = jsonl_rows(DATABANK / "papers.jsonl", required=True)
     missed = missed_keys(read_ledger())
-    have = read_priority_labels()
+    have = read_priority_labels(PRIORITY_LABELS)
     pool = sorted(
         k
         for k, r in papers.items()
@@ -1831,10 +1832,21 @@ def apply_ingest(book, papers, ext, batch, misses, n_hit, through, hits) -> int:
     stamp = dt.datetime.now().strftime("%Y%m%dT%H%M%S")
     received = INTAKE / "received"
     received.mkdir(parents=True, exist_ok=True)
-    safe_ext, safe_papers, act_ext, act_papers = [], [], [], []
+    safe_papers, act_ext, act_papers = [], [], []
+    resets = [
+        p["key"] for p in book if p["action"].startswith("REPLACE") or p["key"] in ext
+    ]
+    # THE SAFE ROW BEFORE ANY FILE MOVES, as identity routing writes its own.
+    # Booked after the moves, a stop between them left the record `extracted`
+    # over markdown already in quarantine, and a re-run skipped it ("record
+    # already holds this paper"). Reset, the paper is owed OCR again.
+    if resets:
+        asyncio.run(
+            append_extraction_records(fx, [extraction_reset_row(k) for k in resets])
+        )
     for p in book:
         key, rec = p["key"], papers[p["key"]]
-        if p["action"].startswith("REPLACE") or key in ext:
+        if key in resets:
             moved = derived_paths(key, {**rec, **ext.get(key, {})})
             if moved:
                 q = INTAKE / "quarantine" / key / stamp
@@ -1867,9 +1879,6 @@ def apply_ingest(book, papers, ext, batch, misses, n_hit, through, hits) -> int:
                     ),
                     encoding="utf-8",
                 )
-            safe_ext.append(
-                extraction_reset_row(key)
-            )  # SAFE: nothing downstream selects an empty extraction
         shutil.copy2(p["file"], received / f"{key}{p['file'].suffix.lower()}")
         if p["kind"] == "pdf":
             shutil.copy2(p["file"], CORPUS / "pdfs" / f"{key}.pdf")
@@ -1895,8 +1904,6 @@ def apply_ingest(book, papers, ext, batch, misses, n_hit, through, hits) -> int:
             act_ext.append(
                 extraction_html_row(key, rep)
             )  # ACTIVATES figtext + curation
-    if safe_ext:
-        asyncio.run(append_extraction_records(fx, safe_ext))
     if safe_papers:
         asyncio.run(append_records(fx, safe_papers))
     if act_papers:
@@ -2070,6 +2077,25 @@ def main() -> int:
         default="operator",
         help="whose list: the operator's manual fetches, or tools/browser_fetch.py's "
         "(agent/acquisition_routes.py decides which papers are whose)",
+    )
+    # what the ranking reads besides the databank (the operator's files)
+    e.add_argument(
+        "--openalex-db",
+        type=Path,
+        default=OPENALEX_META_DB,
+        help="the local OpenAlex mirror: oa_status for the fetch odds (default %(default)s)",
+    )
+    e.add_argument(
+        "--priority-labels",
+        type=Path,
+        default=PRIORITY_LABELS,
+        help="the relevance labels labels-merge books (default %(default)s)",
+    )
+    e.add_argument(
+        "--impact",
+        type=Path,
+        default=IMPACT,
+        help="the OpenAlex impact snapshot: the density proxy (default %(default)s)",
     )
     i = sub.add_parser("ingest", help="match downloaded files to records and book them")
     i.add_argument("--list", help="the fetch list the files answer (positions, misses)")

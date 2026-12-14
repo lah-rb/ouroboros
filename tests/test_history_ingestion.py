@@ -34,9 +34,8 @@ from tests.conftest import FakeInferenceClient
 
 def _effects(tmp_path, **kw) -> LocalEffects:
     (tmp_path / ".agent").mkdir(exist_ok=True)
-    eff = LocalEffects(str(tmp_path), **kw)
     fake = FakeInferenceClient()
-    eff._get_inference = lambda domain="": fake  # type: ignore[method-assign]
+    eff = LocalEffects(str(tmp_path), inference_factory=lambda **_: fake, **kw)
     eff._fake = fake  # type: ignore[attr-defined]
 
     async def _no_health():

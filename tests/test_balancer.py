@@ -584,11 +584,15 @@ async def test_a_disabled_balancer_learns_but_never_acts(tmp_path, monkeypatch):
     fx = _Fx(f, tmp_path)
     bal = B.Balancer(_Sup(_Pool([]), fx))
 
-    async def queues(effects):
-        raise AssertionError("a disabled balancer reads no queues")
+    read = []
+
+    async def queues(effects):  # observed, not raised: cycle() holds on any error
+        read.append(effects)
+        return {}
 
     monkeypatch.setattr(B, "measure_queues", queues)
     assert await bal.cycle() is None and fx.events == []
+    assert read == [], "a disabled balancer reads no queues"
 
 
 # ── the CLI ───────────────────────────────────────────────────────────

@@ -187,6 +187,8 @@ def _session_class(log, *, handshake_error=None, answer=None):
             return False
 
         async def initialize(self):
+            if handshake_error == "hang":
+                await asyncio.Event().wait()
             if handshake_error is not None:
                 raise handshake_error
             from types import SimpleNamespace
@@ -203,13 +205,14 @@ def _session_class(log, *, handshake_error=None, answer=None):
     return _Session
 
 
-async def _connected(monkeypatch, log, **session_kw):
+async def _connected(monkeypatch, log, timeout=None, **session_kw):
     import agent.mcp_client as mc
 
     monkeypatch.setattr(mc, "stdio_client", lambda params, errlog=None: _Transport(log))
     monkeypatch.setattr(mc, "ClientSession", _session_class(log, **session_kw))
     client = MCPClient()
-    return client, await client.connect(["mcp-server"], server_name="terminal")
+    bound = {} if timeout is None else {"timeout": timeout}
+    return client, await client.connect(["mcp-server"], server_name="terminal", **bound)
 
 
 @pytest.mark.asyncio
@@ -219,6 +222,23 @@ async def test_a_failed_handshake_takes_its_server_down_and_says_so(monkeypatch)
     log: list[str] = []
     with pytest.raises(MCPClientError, match="terminal"):
         await _connected(monkeypatch, log, handshake_error=OSError("server died"))
+    assert log == ["transport up", "session down", "transport down"]
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_never_answers_the_handshake_is_given_up_on(monkeypatch):
+    """A server that starts and never answers the handshake held the step
+    forever: the wait has the client's request bound, and the refusal names the
+    server and the bound, after taking the server down."""
+    import inspect
+
+    from agent.mcp_client import REQUEST_TIMEOUT_S, MCPClientError
+
+    bound = inspect.signature(MCPClient.connect).parameters["timeout"].default
+    assert bound == REQUEST_TIMEOUT_S
+    log: list[str] = []
+    with pytest.raises(MCPClientError, match=r"'terminal'.*within 0\.05s"):
+        await _connected(monkeypatch, log, timeout=0.05, handshake_error="hang")
     assert log == ["transport up", "session down", "transport down"]
 
 

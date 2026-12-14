@@ -11,16 +11,16 @@ Worker executes, a UserChannel carries the conversation. τ binds them in
 adapters/tau/episode.py.
 """
 
-from agent.chat.boss import Decision, MenuBoss, MenuOption
+from agent.chat.boss import BossOption, Decision, MenuBoss
 from agent.chat.env import ChatEnv, EpisodeRecord, WorkerReport
 from agent.chat.session import PersonaSession
 
 __all__ = [
+    "BossOption",
     "ChatEnv",
     "Decision",
     "EpisodeRecord",
     "MenuBoss",
-    "MenuOption",
     "PersonaSession",
     "WorkerReport",
 ]

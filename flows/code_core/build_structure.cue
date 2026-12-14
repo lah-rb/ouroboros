@@ -1,6 +1,6 @@
-// build_structure.cue — Parallel Batch Structural Creation (v1)
+// build_structure.cue — Batch Structural Creation (v1)
 //
-// The parallel structural mode: generate EVERY architecture file in a
+// The batch structural mode: generate EVERY architecture file in a
 // single completion (shared context → cross-file coherence — the serial
 // sweep's dominant failure class was file N inheriting contract drift
 // from files 1..N-1), then deterministically slice on `# === FILE:`
@@ -24,7 +24,7 @@
 // Rung 2 discards its attempt BEFORE writing, so a resample can never
 // splice two independent generations into one tree. Files that fail
 // their gate keep an incomplete goal carrying a failed report — the
-// sweep routes them to repair (diagnose-first in parallel mode).
+// sweep routes them to repair (diagnose-first in batch mode).
 //
 // Dispatched from mission_control (dispatch_batch_create) with
 // last_goal_id deliberately empty: this flow books per-goal reports

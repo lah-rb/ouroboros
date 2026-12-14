@@ -10,6 +10,11 @@ not to add — findings that could never be resolved, which is how a real
 signal decays into noise. `output_contract: free_text` lets the prompt
 state its own contract; undeclared defaults to parsed, so a new prompt
 earns its exemption rather than getting one by omission.
+
+The rule reports a missing example as an ERROR, and
+tests/test_flow_lint_dead_channels.py::test_the_repository_lints_with_no_error_and_no_warning
+runs it over every template prompt the compiled flows name; this file tests the
+rule itself.
 """
 
 from __future__ import annotations
@@ -22,46 +27,6 @@ from tests.conftest import compiled_flows
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = ROOT / "prompts"
-
-# Machine-parsed: a parser reads the result, so examples are mandatory.
-PARSED = [
-    "ops/judge_task_completion",
-    "ops/plan_provision",
-    "ops/generate_property_test",
-    "ops/check_sanity_plausibility",
-    "ops/verify_completion",
-]
-
-# Free-text: published as prose, nothing parses it.
-FREE_TEXT = [
-    "escalate/boss_consult",
-    "ops/charter_accomplish",
-    "quality_gate/evaluate_ux_session",
-    "quality_gate/charter_explore",
-]
-
-
-def _text(tid: str) -> str:
-    return (PROMPTS / f"{tid}.yaml").read_text()
-
-
-@pytest.mark.parametrize("tid", PARSED)
-def test_parsed_prompts_show_both_examples(tid):
-    text = _text(tid)
-    assert "✅" in text or "CORRECT" in text, f"{tid} has no ✅ example"
-    assert "❌" in text or "WRONG" in text, f"{tid} has no ❌ example"
-
-
-@pytest.mark.parametrize("tid", PARSED)
-def test_parsed_prompts_do_not_claim_the_exemption(tid):
-    assert "output_contract: free_text" not in _text(
-        tid
-    ), f"{tid} output is parsed — it needs the examples, not the exemption"
-
-
-@pytest.mark.parametrize("tid", FREE_TEXT)
-def test_free_text_prompts_declare_their_contract(tid):
-    assert "output_contract: free_text" in _text(tid)
 
 
 def _template_prompts() -> list[str]:
@@ -116,9 +81,9 @@ class TestTheCheckHonoursTheDeclaration:
 
         with tempfile.TemporaryDirectory() as d:
             res = self._check(Path(d), "id: t/p\nsections:\n- id: a\n  content: hi\n")
-        assert {r.check for r in res} == {
-            "prompt_missing_correct_example",
-            "prompt_missing_wrong_example",
+        assert {(r.level, r.check) for r in res} == {
+            ("ERROR", "prompt_missing_correct_example"),
+            ("ERROR", "prompt_missing_wrong_example"),
         }
 
     def test_a_declared_prompt_is_exempt(self):

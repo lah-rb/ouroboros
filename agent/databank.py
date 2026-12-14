@@ -11,7 +11,11 @@ it onto papers.jsonl, so callers see ONE merged view.
 THE LAST ROW REPLACES. Within each file the last row for a key replaces every
 earlier one wholesale, so every write appends the key's FULL record; a row of
 just the changed fields erases the rest (update_extraction_row /
-update_papers_row read the current row and change only what they own).
+update_papers_row read the current row and change only what they own, and
+write nothing when that read fails).
+
+A file the databank cannot write, or an update whose current row it cannot
+read, raises a DatabankError naming the file: the booking stops there.
 """
 
 from __future__ import annotations
@@ -403,8 +407,50 @@ async def _append_jsonl(effects: Any, path: str, records: list[dict]) -> None:
     await append_text(effects, path, payload)
 
 
+class DatabankError(RuntimeError):
+    """A databank file the agent could not write, or could not read for an
+    update; ``path`` names it. The booking it belongs to stops."""
+
+    def __init__(self, path: str, message: str) -> None:
+        super().__init__(message)
+        self.path = path
+
+
+class DatabankWriteError(DatabankError):
+    """A databank write the effects did not land, naming the file.
+
+    The effects report a failed write as a value (WriteResult.success False:
+    LocalEffects turns an OSError into one); the databank's two writers below
+    turn it into this, so a booking stops at the write that failed. Write
+    order is the databank's crash rule (the safe side first): a failed first
+    write that went unnoticed let the second land, which is the very hybrid
+    the order exists to prevent."""
+
+    def __init__(self, path: str, error: str | None) -> None:
+        super().__init__(path, f"databank write to {path} failed: {error or 'unknown'}")
+
+
+class DatabankReadError(DatabankError):
+    """The current row an update starts from could not be read, so the update
+    is not written: a row without the fields it would have carried REPLACES
+    the whole row (THE LAST ROW REPLACES)."""
+
+    def __init__(self, path: str, error: BaseException) -> None:
+        super().__init__(
+            path,
+            f"databank read of {path} failed ({type(error).__name__}: {error}); "
+            f"the update was not written",
+        )
+
+
+def _landed(result: Any, path: str) -> None:
+    if not result.success:
+        raise DatabankWriteError(path, result.error)
+
+
 async def append_text(effects: Any, path: str, payload: str) -> None:
-    """Append `payload` to the workspace file `path`.
+    """Append `payload` to the workspace file `path`; DatabankWriteError when
+    it does not land.
 
     A true append (O_APPEND + per-path lock) wherever the effects offer one:
     concurrent bookers can never drop each other's records. The
@@ -414,13 +460,21 @@ async def append_text(effects: Any, path: str, payload: str) -> None:
     """
     appender = getattr(effects, "append_file", None)
     if appender is not None:
-        await appender(path, payload)
+        _landed(await appender(path, payload), path)
         return
     fc = await effects.read_file(path)
     existing = fc.content if getattr(fc, "exists", False) else ""
     if existing and not existing.endswith("\n"):
         existing += "\n"
-    await effects.write_file(path, existing + payload)
+    _landed(await effects.write_file(path, existing + payload), path)
+
+
+async def write_text(effects: Any, path: str, content: str) -> None:
+    """Write the whole databank file `path` (a dataset, an English markdown, a
+    sidecar); DatabankWriteError when it does not land. A write that comes
+    first in a booking (the data before the record that points at it) must
+    stop the booking when it fails."""
+    _landed(await effects.write_file(path, content), path)
 
 
 async def current_row(effects: Any, path: str, key: str) -> dict:
@@ -430,20 +484,25 @@ async def current_row(effects: Any, path: str, key: str) -> dict:
     return dict((await _read_jsonl_records(effects, path)).get(key) or {})
 
 
+async def _row_to_update(effects: Any, path: str, key: str) -> dict:
+    """`key`'s current row in `path`, the base of an update; DatabankReadError
+    when it cannot be read."""
+    try:
+        return await current_row(effects, path, key)
+    except Exception as e:  # noqa: BLE001 -- any failed read stops the update
+        raise DatabankReadError(path, e) from e
+
+
 async def update_extraction_row(effects: Any, key: str, **fields: Any) -> dict:
     """Book `fields` on `key`'s FULL current extraction row and return it.
 
     FULL ROW, NOT A STUB: the sidecar is last-row-wins, so a row carrying only
     the changed fields shadowed md_path, figure_count, extraction_quality (and
     translated/md_en_path on translated papers) for every paper it touched
-    (2026-08-22, 2026-09-06). A read that fails books the fields alone: the
-    current row is enrichment, and the update must still land. Booking errors
-    propagate.
+    (2026-08-22, 2026-09-06). So a read that fails books nothing
+    (DatabankReadError); a write that fails raises DatabankWriteError.
     """
-    try:
-        row = await current_row(effects, EXTRACTION_PATH, key)
-    except Exception:  # noqa: BLE001 -- enrichment only; the update must land
-        row = {}
+    row = await _row_to_update(effects, EXTRACTION_PATH, key)
     row.update(paper_key=key, **fields)
     await append_extraction_records(effects, [row])
     return row
@@ -451,10 +510,7 @@ async def update_extraction_row(effects: Any, key: str, **fields: Any) -> dict:
 
 async def update_papers_row(effects: Any, key: str, **fields: Any) -> dict:
     """update_extraction_row for the scraper's file (papers.jsonl)."""
-    try:
-        row = await current_row(effects, DATABANK_PATH, key)
-    except Exception:  # noqa: BLE001 -- enrichment only; the update must land
-        row = {}
+    row = await _row_to_update(effects, DATABANK_PATH, key)
     row.update(paper_key=key, **fields)
     await append_records(effects, [row])
     return row

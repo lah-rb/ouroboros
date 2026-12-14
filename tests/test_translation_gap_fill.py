@@ -33,17 +33,18 @@ RETIRED = {
 }
 
 
-def _ws(tmp_path: Path, rec: dict | None = None) -> Path:
+def _ws(tmp_path: Path, rec: dict | None = None, chunks: list[str] = CHUNKS) -> Path:
     from agent.databank import EXTRACTION_OWNED_FIELDS, _JSONL_INDEX
 
     _JSONL_INDEX.clear()
+    src = "\n\n".join(chunks)
     db = tmp_path / "databank"
     (db / "markdown").mkdir(parents=True)
     (db / "translations").mkdir()
-    (db / "markdown" / "k.md").write_text(SRC, encoding="utf-8")
+    (db / "markdown" / "k.md").write_text(src, encoding="utf-8")
     (db / "markdown" / "k.en.md").write_text("English.", encoding="utf-8")
-    bank = [{"plan": [len(c) for c in CHUNKS], "src_len": len(SRC)},
-            {"idx": 0, "n": 4, "src_len": len(SRC), "attempt": EPOCH,
+    bank = [{"plan": [len(c) for c in chunks], "src_len": len(src)},
+            {"idx": 0, "n": len(chunks), "src_len": len(src), "attempt": EPOCH,
              "text": "Sample 1 was measured at 25 °C, band 1086 cm-1."}]  # fmt: skip
     (db / "translations" / "k.parts.jsonl").write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in bank)
@@ -109,7 +110,7 @@ def test_list_shows_the_gaps_and_calls_nothing(tmp_path, reader):
     ws = _ws(tmp_path)
     res = asyncio.run(TR.fill_gaps(_fx(ws), "k", _rec(ws), apply=False, listing=True))
     assert res == {"key": "k", "chunks": 4, "epoch": EPOCH, "ride": [3],
-                   "missing": {1: len(CHUNKS[1]), 2: len(CHUNKS[2])}}  # fmt: skip
+                   "missing": {1: len(CHUNKS[1]), 2: len(CHUNKS[2])}, "bank_complete": False}  # fmt: skip
     assert reader["calls"] == []
 
 
@@ -131,7 +132,7 @@ def test_passing_chunks_are_banked_and_the_patch_re_armed(tmp_path, reader):
     rec = _rec(ws)
     assert rec["retranslate"] is True and rec["retranslate_failed"] == ""
     gap = rec["retranslate_info"]["gap_fill"]
-    assert (gap["banked"], gap["reference_ride"], gap["refused"]) == ([1], [3], [2])
+    assert (gap["banked"], gap["ride"], gap["refused"]) == ([1], [3], [2])
     assert gap["retired_as"] == "3 of 4 chunks would be gaps"
     assert rec["retranslate_info"]["mode"] == "ocr_loop_repair", "the record is kept"
     assert "retired_on" not in rec["retranslate_info"], "re-armed, not retired"
@@ -149,6 +150,22 @@ def test_passing_chunks_are_banked_and_the_patch_re_armed(tmp_path, reader):
         (ws / ".agent" / "translation_gaps" / "results.jsonl").read_text().splitlines()
     )
     assert json.loads(log)["banked"] == [1]
+
+
+def test_a_chunk_with_no_text_is_never_asked_and_rides_through(tmp_path, reader):
+    """fill-gaps decides what rides by the drain's ride_through_indices: a
+    whitespace chunk (a retired patch's gap before 2026-12-14) is not missing,
+    the reader never sees it, and the bank keeps no part without text."""
+    ws = _ws(tmp_path, chunks=[CHUNKS[0], CHUNKS[1], " ", CHUNKS[3]])
+    res = asyncio.run(TR.fill_gaps(_fx(ws), "k", _rec(ws), apply=False, listing=True))
+    assert (res["missing"], res["ride"]) == ({1: len(CHUNKS[1])}, [2, 3])
+    reader["reply"] = REPLY.split("<<<CHUNK 2>>>")[0]
+    res = asyncio.run(TR.fill_gaps(_fx(ws), "k", _rec(ws), apply=True))
+    assert (res["banked"], res["ride"], res["rearmed"]) == ([1], [2, 3], True)
+    stage = ws / ".agent" / "translation_gaps" / "k"
+    assert "chunk_1.md." in (stage / "BRIEF.md").read_text()
+    assert not (stage / "chunk_2.md").exists(), "the reader was given the blank"
+    assert [r["idx"] for r in _bank(ws) if "idx" in r] == [0, 1, 3]
 
 
 def test_without_apply_nothing_is_banked(tmp_path, reader):
@@ -270,6 +287,36 @@ def test_a_stop_before_the_re_arm_leaves_a_retired_patch_no_lane_takes(
     assert not _retranslation_pending(rec), "the drain does not owe it"
     assert (ws / "databank" / "markdown" / "k.en.md").read_text() == "English."
     assert sorted(r["idx"] for r in _bank(ws) if "idx" in r) == [0, 1, 3]
+
+
+def test_a_patch_stopped_before_its_re_arm_with_a_complete_bank_is_re_armed_next_run(
+    tmp_path, reader
+):
+    """Every missing chunk banked, then a stop before the re-arm: the next run
+    finds nothing missing and re-arms the patch without calling the reader
+    (it used to skip it, and the paper stayed retired with a complete bank)."""
+    from agent.actions.translation_actions import _retranslation_pending
+
+    ws = _ws(tmp_path)
+    reader["reply"] = REPLY.replace(
+        CHUNKS[2], "Dolomite shows a band at 1097 cm-1 and 728 cm-1."
+    )
+    with pytest.raises(WriteCrash):
+        asyncio.run(
+            TR.fill_gaps(RecordingEffects(_fx(ws), crash_at=3), "k", _rec(ws), True)
+        )
+    assert sorted(r["idx"] for r in _bank(ws) if "idx" in r) == [0, 1, 2, 3]
+    assert not _retranslation_pending(_rec(ws))
+
+    asked = len(reader["calls"])
+    listed = asyncio.run(TR.fill_gaps(_fx(ws), "k", _rec(ws), False, listing=True))
+    assert listed["missing"] == {} and listed["bank_complete"] is True
+    res = asyncio.run(TR.fill_gaps(_fx(ws), "k", _rec(ws), apply=True))
+    assert res["rearmed"] is True and len(reader["calls"]) == asked
+    rec = _rec(ws)
+    assert _retranslation_pending(rec) and rec["retranslate_failed"] == ""
+    assert "retired_on" not in rec["retranslate_info"]
+    assert rec["retranslate_info"]["gap_fill"]["bank_complete"] is True
 
 
 def test_fill_gaps_without_spend_lists_the_gaps_and_the_calls(

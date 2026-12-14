@@ -601,6 +601,8 @@ def _extraction_pending(record: dict) -> bool:
         # paper with no text layer produces the same unverifiable output and
         # the same refusal — it needs a human, not another pass.
         and record.get("extraction_status") not in _TERMINAL_EXTRACTION
+        # a duplicate held for a ruling keeps its PDF path until it is jailed
+        and ocr_loops.lane_may_take(record)
     )
 
 

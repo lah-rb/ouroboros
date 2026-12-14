@@ -164,8 +164,10 @@ class _FleetEff:
         self.host = _Host(live)
         self.client = _Client(self.host)
         self.events = []
+        self.clients_asked: list[tuple[str, str]] = []
 
-    def _get_inference(self, key):
+    def inference_client(self, endpoint="", model=""):
+        self.clients_asked.append((endpoint, model))
         return self.client
 
     async def push_event(self, event):
@@ -222,9 +224,17 @@ async def test_a_swap_drains_swaps_and_rebuilds_the_hosts_lanes():
         eff._fleet, {"op": "set_model", "host": "mac", "model": QWEN}
     )
     eff._fleet_swaps = {swap}
+    routes = dict(eff._llmvp_domains)
     await sup.tick()
     assert eff.host.model == QWEN
     assert any("swapModel" in q for q in eff.client.calls)
+    # Each host is reached by its own endpoint and model; no route is made up.
+    hosts = eff._fleet["hosts"]
+    assert (hosts["mac"]["endpoint"], QWEN) in eff.clients_asked
+    assert set(eff.clients_asked) <= {
+        (h.get("endpoint", ""), h.get("model", "")) for h in hosts.values()
+    }
+    assert set(eff._llmvp_domains) == set(routes)
     assert "curate_r1" in _names(pool) and "translate_r1" not in _names(pool)
     await pool.stop()
 

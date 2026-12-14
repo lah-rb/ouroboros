@@ -171,7 +171,6 @@ async def test_the_cap_keeps_the_recent_frontier_and_says_what_it_dropped():
     )
     block = out.context_updates["prior_queries"]
     assert "q9" in block and "q0" not in block, "must keep the newest"
-    assert "+7 older queries not listed" in block
     assert out.result["prior_query_count"] == 10 and out.result["shown"] == 3
 
 

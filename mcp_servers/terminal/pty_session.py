@@ -34,9 +34,23 @@ import pyte
 from ptyprocess import PtyProcess
 from ptyprocess.ptyprocess import PtyProcessError
 
+from agent.persistence.manager import agent_dir_path
 from mcp_servers.terminal.ansi import strip_ansi
 
 logger = logging.getLogger(__name__)
+
+# Where a session's shell keeps its command history: a file in the agent
+# directory of the workspace the shell starts in. An interactive bash saves its
+# history on exit and on the SIGHUP close_session sends; left to its default
+# ($HOME/.bash_history) it would write the agent's commands into the
+# operator's own history.
+SHELL_HISTORY_FILE = "shell_history"
+
+
+def shell_history_path(working_directory: str) -> str:
+    """The history file of the shells started in ``working_directory``."""
+    return os.path.join(agent_dir_path(working_directory), SHELL_HISTORY_FILE)
+
 
 # Default settle: how long (ms) output must be silent before we return
 DEFAULT_SETTLE_MS = 500
@@ -606,8 +620,13 @@ class PTYSessionManager:
 
         Args:
             command: Command to run (default: bash).
-            working_directory: Working directory for the session.
-            env: Additional environment variables.
+            working_directory: Working directory for the session: the
+                workspace, whose agent directory keeps the shell's history
+                (``shell_history_path``; the directory is created if it is
+                missing). With none given, the server's own working
+                directory, which it inherits from the agent process.
+            env: Additional environment variables. ``HISTFILE`` is always
+                the workspace's history file.
             expected_prompt: The prompt character the interactive program
                 displays when waiting for input (e.g. "> ", ">>> ").
                 Used for positive prompt detection in settle logic.
@@ -630,6 +649,10 @@ class PTYSessionManager:
         child_env["LINES"] = str(SCREEN_ROWS)
         if env:
             child_env.update(env)
+        # Set last, so no inherited or passed value sends the history elsewhere.
+        history_file = shell_history_path(cwd)
+        os.makedirs(os.path.dirname(history_file), exist_ok=True)
+        child_env["HISTFILE"] = history_file
 
         # Spawn the child under a PTY via ptyprocess. This replaces a hand-rolled
         # openpty + fork + setsid + dup2 + execvpe. ptyprocess gives the child a

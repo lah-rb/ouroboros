@@ -301,15 +301,15 @@ class _StubMcp:
 
 class _TracedLocal(LocalEffects):
     def __init__(self, workspace, *, mcp_fails: bool = False) -> None:
-        super().__init__(working_directory=str(workspace))
+        super().__init__(
+            working_directory=str(workspace),
+            inference_factory=lambda **_: _StubSessions(),
+        )
         self.events: list = []
         self._mcp_client = _StubMcp(fail=mcp_fails)
 
     async def emit_trace(self, event) -> None:
         self.events.append(event)
-
-    def _get_inference(self, domain: str = ""):
-        return _StubSessions()
 
     def of(self, kind) -> list:
         return [e for e in self.events if isinstance(e, kind)]

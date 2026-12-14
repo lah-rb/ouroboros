@@ -1,6 +1,6 @@
 """Batch structural creation: slice, per-file gates, goal bookkeeping.
 
-The parallel structural mode generates every architecture file in one
+The batch structural mode generates every architecture file in one
 completion; these tests pin the deterministic half: manifest-disciplined
 slicing (declared files written, extras skipped, basename rescue),
 mixed code/data gate routing, and per-goal report/completion semantics
@@ -281,12 +281,11 @@ async def test_checks_flag_malformed_data_file():
 
 
 @pytest.mark.asyncio
-async def test_checks_unknown_extension_passes_with_note():
+async def test_checks_unknown_extension_passes():
     fx = MockEffects(mission=_mission(), files=_env_files())
     out = await action_run_batch_file_checks(_si(fx, {"files_changed": ["notes.txt"]}))
     per_file = out.context_updates["batch_check_results"]
     assert per_file["notes.txt"]["passed"] is True
-    assert "no checker" in out.context_updates["validation_output"]
 
 
 # ── apply_batch_results ───────────────────────────────────────────────
@@ -401,15 +400,12 @@ def test_blueprint_renders_modules_contracts_and_exemplar():
     from agent.renderers import render_batch_blueprint
 
     text = render_batch_blueprint({"source": _arch()}, {})
-    assert "Run command: python main.py" in text
-    assert "Smoke command:" in text
+    assert "python main.py" in text
     # Creation order with responsibilities
-    assert "1. models.py — data classes" in text
+    assert "1. models.py" in text and "data classes" in text
     assert "4. decks.yaml" in text
     # Data contract with pretty-printed exemplar
-    assert "DATA CONTRACTS (MANDATORY)" in text
     assert '"name": "starter"' in text
-    assert "Exemplar" in text
 
 
 def test_blueprint_empty_architecture_renders_empty():

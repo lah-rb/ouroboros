@@ -80,6 +80,7 @@ from agent.databank import (
     read_databank,
     read_json_object,
     update_papers_row,
+    write_text,
 )
 from agent.loader import load_prompt_text
 
@@ -1005,8 +1006,8 @@ async def fold_pack_into_registry(
                 if paper_key not in (e.get("papers") or []):
                     e["count"] = int(e.get("count") or 0) + 1
                     e.setdefault("papers", []).append(paper_key)
-        await effects.write_file(
-            KEY_QUARANTINE_PATH, json.dumps(q, indent=1, ensure_ascii=False)
+        await write_text(
+            effects, KEY_QUARANTINE_PATH, json.dumps(q, indent=1, ensure_ascii=False)
         )
         logger.warning(
             "coinage guard: %s held %d new keys out of the registry (%s)",
@@ -1333,8 +1334,8 @@ async def _load_registry(effects) -> dict:
 
 
 async def _save_registry(effects, registry: dict) -> None:
-    await effects.write_file(
-        KEY_REGISTRY_PATH, json.dumps(registry, indent=1, ensure_ascii=False)
+    await write_text(
+        effects, KEY_REGISTRY_PATH, json.dumps(registry, indent=1, ensure_ascii=False)
     )
 
 
@@ -3591,8 +3592,10 @@ async def _persist_repack_declines(effects, databank: dict) -> None:
             "doc": list(cd.doc_fingerprint(databank.get(key) or {})),
         }
         _REPACK_DECLINES_PENDING.pop(key, None)
-    await effects.write_file(
-        REPACK_DECLINES_PATH, json.dumps(declines, indent=1, ensure_ascii=False)
+    await write_text(
+        effects,
+        REPACK_DECLINES_PATH,
+        json.dumps(declines, indent=1, ensure_ascii=False),
     )
 
 
@@ -3715,7 +3718,6 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
 
     from agent.actions.pack_windows import (
         MergeReport,
-        bibliography_windows,
         merge_packs,
         window_sections,
     )
@@ -3782,20 +3784,16 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
         _WINDOW_REPAIR_DECLINED.add(paper_key)
         return {**result, "outcome": "declined: stored pack unreadable", "work": False}
 
-    # An owed REFERENCE LIST is resolved here, without a turn: it holds
-    # nothing to pack (pack_windows.is_bibliography). Partial packs booked
-    # before 2026-10-03 owe theirs; 24 of 60 owed nothing else.
-    bib_idx = bibliography_windows(doc, windows)
-    bib = {w.index for w in windows if w.index in owed and w.index in bib_idx}
+    # (A reference list is never owed: the pack skips it when it packs,
+    # pack_windows.bibliography_windows. The packs booked before that skip,
+    # 2026-10-03, have all been repaired.)
     seat = cd.lane_seat_tokens(effects)
     todo = [
         w
         for w in windows
-        if w.index in owed
-        and w.index not in bib
-        and w.tokens + CURATE_TURN_OVERHEAD_TOKENS <= seat
+        if w.index in owed and w.tokens + CURATE_TURN_OVERHEAD_TOKENS <= seat
     ]
-    if not todo and not bib:
+    if not todo:
         _WINDOW_REPAIR_DECLINED.add(paper_key)
         return {
             **result,
@@ -3822,7 +3820,7 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
                 decimal_comma=comma,
             )
         except _CurateTransportFault as e:
-            if not rounds and not bib:
+            if not rounds:
                 raise
             fault = str(e)[:160]
             break
@@ -3894,8 +3892,10 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
         envelope["provenance"] = prov
         # The dataset first, the record second: a reader that sees the record
         # say "repaired" always finds the repaired data behind it.
-        await effects.write_file(
-            rec["dataset_path"], json.dumps(envelope, indent=1, ensure_ascii=False)
+        await write_text(
+            effects,
+            rec["dataset_path"],
+            json.dumps(envelope, indent=1, ensure_ascii=False),
         )
         delta = {k: combined[k] for k in combined if k not in stored}
         if delta:
@@ -3906,12 +3906,6 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     by_window = {r["window"]: r for r in rounds}
     outcomes = []
     for o in q.get("window_outcomes") or []:
-        if isinstance(o, dict) and o.get("window") in bib:
-            outcomes.append(
-                {**o, "passed": True, "skipped": "bibliography", "feedback": "",
-                 "resolved_at": stamp}  # fmt: skip
-            )
-            continue
         r = by_window.get(o.get("window")) if isinstance(o, dict) else None
         if r is None:
             outcomes.append(o)
@@ -3945,8 +3939,8 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
         outcomes.append(o)
     q["window_outcomes"] = outcomes
     q["window_repairs"] = list(q.get("window_repairs") or []) + rounds
-    if bib or no_data:
-        n = len(bib) + len(no_data)
+    if no_data:
+        n = len(no_data)
         q["windows_passed"] = int(q.get("windows_passed") or 0) + n
         q["windows_skipped"] = int(q.get("windows_skipped") or 0) + n
     if merged_ok:
@@ -3976,8 +3970,6 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     )
     if no_data:
         outcome += f"; {len(no_data)} window(s) resolved as no data"
-    if bib:
-        outcome += f"; {len(bib)} reference-list window(s) resolved as nothing to pack"
     if fault:
         outcome += f"; transport fault after {len(rounds)} ({fault})"
     return {
@@ -4202,8 +4194,10 @@ async def resolve_ambiguous_values(effects, paper_key: str) -> dict:
             {"model": model, "at": stamp, "graded": len(resolved), "changed": changed}
         ]
         envelope["provenance"] = prov
-        await effects.write_file(
-            rec["dataset_path"], json.dumps(envelope, indent=1, ensure_ascii=False)
+        await write_text(
+            effects,
+            rec["dataset_path"],
+            json.dumps(envelope, indent=1, ensure_ascii=False),
         )
     rec = (await read_databank(effects)).get(paper_key) or rec
     q = dict(rec.get("pack_quality") or {})
@@ -5259,8 +5253,10 @@ async def action_curate_book_result(step_input):
                 outcome = "pack_failed (envelope)"
             else:
                 dataset_path = f"{DATASET_DIR}/{paper_key}.json"
-                await effects.write_file(
-                    dataset_path, json.dumps(envelope, indent=1, ensure_ascii=False)
+                await write_text(
+                    effects,
+                    dataset_path,
+                    json.dumps(envelope, indent=1, ensure_ascii=False),
                 )
                 registry = await _load_registry(effects)
                 coinage = await fold_pack_into_registry(
@@ -5433,8 +5429,10 @@ async def action_build_corpus_dataset(step_input):
             ),
         },
     }
-    await effects.write_file(
-        f"{DATASET_DIR}/corpus.json", json.dumps(corpus, indent=1, ensure_ascii=False)
+    await write_text(
+        effects,
+        f"{DATASET_DIR}/corpus.json",
+        json.dumps(corpus, indent=1, ensure_ascii=False),
     )
     return StepOutput(
         result={"built": True, "papers": len(papers)},

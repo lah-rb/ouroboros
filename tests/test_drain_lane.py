@@ -18,6 +18,7 @@ from agent.actions.drain_lane import (
     select_cost_bounded,
     server_alive,
 )
+from agent.effects.mock import MockEffects
 
 # ── decline ──────────────────────────────────────────────────────────
 
@@ -197,7 +198,7 @@ async def test_park_books_status_and_reason_and_evicts_caches(monkeypatch):
 
     monkeypatch.setattr("agent.databank.append_extraction_records", fake_append)
     cache = {"k": "doc"}
-    await park(object(), "k", "extract_oversize", "too big", evict=(cache,))
+    await park(MockEffects(), "k", "extract_oversize", "too big", evict=(cache,))
     assert booked == [
         {
             "paper_key": "k",
@@ -210,11 +211,15 @@ async def test_park_books_status_and_reason_and_evicts_caches(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_failed_park_never_breaks_the_lane(monkeypatch):
+    reached = []
+
     async def boom(effects, records):
+        reached.append(records)
         raise RuntimeError("sidecar locked")
 
     monkeypatch.setattr("agent.databank.append_extraction_records", boom)
-    await park(object(), "k", "extract_oversize", "too big")  # must not raise
+    await park(MockEffects(), "k", "extract_oversize", "too big")  # must not raise
+    assert reached  # the failure was the booking's own, not an earlier one
 
 
 @pytest.mark.asyncio

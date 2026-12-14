@@ -500,16 +500,18 @@ async def fill_gaps(
     # the drain's cleaning: what it prompts with and checks against
     chunks = [strip_table_decoration(T.collapse_source_loops(c)[0]) for c in raw]
     done = await T._load_parts(fx, key, n, len(src), epoch)
-    ref = T.reference_chunk_indices(src, raw)
+    riding = T.ride_through_indices(src, raw)
     # A REFERENCE LIST RIDES THROUGH UNTRANSLATED, as the drain does: copied, never sent to a model (a
-    # chapter's list after a page break was missed by the drain's detector until 2026-10-16).
-    ride = {i: chunks[i] for i in sorted(ref) if i not in done}
-    missing = [i for i in range(n) if i not in done and i not in ref]
-    if not missing and not ride:
-        return {"key": key, "skip": "no chunk is missing"}
+    # chapter's list after a page break was missed by the drain's detector until 2026-10-16); so does a
+    # chunk with no text.
+    ride = {i: chunks[i] for i in sorted(riding) if i not in done}
+    missing = [i for i in range(n) if i not in done and i not in riding]
+    # A COMPLETE BANK IS RE-ARMED AS IT IS: a run stopped after banking the last chunks and before its
+    # re-arm finds nothing missing, and the patch would stay retired with every chunk banked.
+    complete = not missing and not ride
     if listing:
         return {"key": key, "chunks": n, "epoch": epoch, "ride": sorted(ride),
-                "missing": {i: len(chunks[i]) for i in missing}}  # fmt: skip
+                "missing": {i: len(chunks[i]) for i in missing}, "bank_complete": complete}  # fmt: skip
     stage = ws / GAP_FILL_DIR / key[:120]
     stage.mkdir(parents=True, exist_ok=True)
     groups = _gap_groups({i: len(chunks[i]) for i in missing})
@@ -577,7 +579,7 @@ async def fill_gaps(
         "refused": refused,
         "notes": notes,
     }
-    if apply and (banked or ride):
+    if apply and (banked or ride or complete):
         # BANK FIRST, RE-ARM LAST: no lane sees the patch owed before its chunks are on disk.
         await T._append_parts(
             fx, key, banked, n, len(src), epoch, {"filled_by": by, "at": now}
@@ -586,8 +588,9 @@ async def fill_gaps(
         info = dict(rec.get("retranslate_info") or {})
         # re-armed: no longer retired
         info.pop("retired_on", None)
-        info["gap_fill"] = {"by": by, "at": now, "banked": sorted(banked), "reference_ride": sorted(ride),
-                            "refused": sorted(refused), "retired_as": rec.get("retranslate_failed", "")}  # fmt: skip
+        info["gap_fill"] = {"by": by, "at": now, "banked": sorted(banked), "ride": sorted(ride),
+                            "refused": sorted(refused), "retired_as": rec.get("retranslate_failed", ""),
+                            "bank_complete": complete}  # fmt: skip
         await append_extraction_records(
             fx,
             [

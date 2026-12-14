@@ -390,14 +390,14 @@ def test_a_class_defined_in_two_agent_modules_is_flagged(tmp_path):
     assert "class 'FlowError' defined in 2 files: a.py, sub/b.py" in res[0].message
 
 
-def test_the_repository_lints_with_no_error(monkeypatch):
+def test_the_repository_lints_with_no_error_and_no_warning(monkeypatch):
     """The `ouroboros.py lint-flows` fence, run by the suite: every rule of
     `lint()` over this repository's compiled flows, actions and prompts
-    reports no ERROR. Before this, the fence was a manual step, and a CUE
-    edit that left a required key unpublished on some path
-    (`required_key_no_publisher`, `required_key_not_reachable`) passed the
-    whole suite. The run also proves the duplicate-class rule is wired into
-    it, over agent/."""
+    reports no ERROR and no WARNING (AGENT.md: new warnings are defects).
+    Before this, the fence was a manual step, and a CUE edit that left a
+    required key unpublished on some path (`required_key_no_publisher`,
+    `required_key_not_reachable`) passed the whole suite. The run also proves
+    the duplicate-class rule is wired into it, over agent/."""
     import agent.flow_lint as fl
 
     real = fl.check_duplicate_class_defs
@@ -408,5 +408,5 @@ def test_the_repository_lints_with_no_error(monkeypatch):
     results = fl.lint()
 
     assert [p.name for p in seen] == ["agent"]
-    errors = [str(r) for r in results if r.level == "ERROR"]
-    assert errors == [], "\n".join(errors)
+    findings = [str(r) for r in results if r.level in ("ERROR", "WARNING")]
+    assert findings == [], "\n".join(findings)

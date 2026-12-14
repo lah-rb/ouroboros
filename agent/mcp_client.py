@@ -35,6 +35,11 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 logger = logging.getLogger(__name__)
 
+#: How long the client waits for a server's answer to one request: a tool
+#: call's default, and the handshake that opens a connection (a server that
+#: starts and never answers would otherwise hold the step forever).
+REQUEST_TIMEOUT_S = 60.0
+
 
 class _BenignAsyncgenCloseFilter(logging.Filter):
     """Drop the benign anyio cross-task async-generator-close error.
@@ -115,6 +120,7 @@ class MCPClient:
         server_name: str = "",
         env: dict[str, str] | None = None,
         cwd: str | None = None,
+        timeout: float = REQUEST_TIMEOUT_S,
     ) -> str:
         """Launch an MCP server subprocess and establish a connection.
 
@@ -124,12 +130,14 @@ class MCPClient:
             server_name: Human-readable name for logging.
             env: Additional environment variables for the server process.
             cwd: Working directory for the server process.
+            timeout: Seconds to wait for the server's answer to the handshake.
 
         Returns:
             A connection_id for subsequent operations.
 
         Raises:
-            MCPClientError: If connection fails.
+            MCPClientError: If connection fails, or the server does not
+                answer the handshake within ``timeout``.
         """
         connection_id = uuid4().hex[:12]
         name = server_name or server_command[0]
@@ -165,7 +173,14 @@ class MCPClient:
             conn.session = await session_cm
 
             # Initialize the connection (MCP handshake)
-            init_result = await conn.session.initialize()
+            try:
+                init_result = await asyncio.wait_for(
+                    conn.session.initialize(), timeout=timeout
+                )
+            except asyncio.TimeoutError:
+                raise MCPClientError(
+                    f"no answer to the handshake within {timeout:g}s"
+                ) from None
 
             logger.info(
                 "MCP connection %s established: server=%s, protocol=%s",
@@ -189,7 +204,7 @@ class MCPClient:
         connection_id: str,
         tool_name: str,
         arguments: dict[str, Any] | None = None,
-        timeout: float = 60.0,
+        timeout: float = REQUEST_TIMEOUT_S,
     ) -> dict[str, Any]:
         """Call a tool on a connected MCP server.
 

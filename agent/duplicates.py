@@ -309,19 +309,15 @@ def flag_row(rec: dict, keeper: str, why: str, by: str, now: str) -> dict:
     }
 
 
-def jail_files(
-    root: str | Path, key: str, rec: dict, keeper: str, keeper_rec: dict, why: dict
-) -> tuple[Path | None, int]:
-    """Move everything derived from the copy's document to quarantine/duplicate/<key>/<stamp>/ -- never a
-    file the keeper's own record points at (a shared PDF stays with the keeper)."""
+def jail_paths(
+    root: str | Path, key: str, rec: dict, keeper: str, keeper_rec: dict
+) -> list[Path]:
+    """Everything derived from the copy's document that a jail moves -- never a file the keeper's own record
+    points at (a shared PDF stays with the keeper). The pointers an earlier jail cleared count too (its
+    `prior`): a jail stopped before its move finds its files again."""
     ours = set(I.derived_paths(root, keeper, keeper_rec))
-    moved = [p for p in I.derived_paths(root, key, rec) if p not in ours]
-    if not moved:
-        return None, 0
-    q = I.quarantine(
-        root, key, rec, {"keeper": keeper, **why}, kind="duplicate", only=moved
-    )
-    return q, len(moved)
+    pointers = (rec.get("duplicate_jail") or {}).get("prior") or {}
+    return [p for p in I.derived_paths(root, key, {**rec, **pointers}) if p not in ours]
 
 
 def jail_rows(
@@ -351,11 +347,13 @@ async def apply(
     effects: Any, root: str, databank: dict, items: list[dict], by: str
 ) -> dict:
     """Flag what `plan` says to flag, then jail every flagged copy that still holds files. Rows go in the
-    safe order: the flag first, the files, then the papers row, then the extraction row. The flag keeps
-    the copy from the lanes that read it, but OCR reads only the PDF path and a terminal status: the
-    papers row clears the path and records what the jail moved (a release reads it there), so a crash
-    before the extraction row leaves a copy no lane takes and a release can restore. The other order
-    left the copy's PDF path beside the non-terminal `duplicate` status, and OCR took it.
+    safe order: the flag first, then the papers row (the pointers cleared, the jail's directory on record),
+    then the files move, then the extraction row. The jail is on record before a file moves, so a stop
+    anywhere leaves nothing in quarantine that a release cannot find: a release restores what each recorded
+    jail in fact holds, and the next sweep moves what a stopped jail left behind. The flag keeps the copy
+    from every lane; the papers row also clears the PDF path. (The extraction row first left the copy's PDF
+    path beside the non-terminal `duplicate` status, and OCR took it; the move first left files in
+    quarantine with no row naming them.)
     """
     from agent.databank import append_extraction_records, append_records
 
@@ -372,16 +370,28 @@ async def apply(
             await append_records(effects, [rec])
             databank[key] = rec
             report["flagged"].append(it)
-        q, n = jail_files(root, key, rec, keeper, databank.get(keeper) or {},
-                          {"why": rec.get("duplicate_flag", {}).get("why") or it.get("why", ""), "by": by, "at": now})  # fmt: skip
-        if q is None:
+        moved = jail_paths(root, key, rec, keeper, databank.get(keeper) or {})
+        if not moved:
             continue
-        ext, papers = jail_rows(rec, keeper, os.path.relpath(q, root), n, now)
+        q = I.quarantine_dir(root, key, kind="duplicate")
+        q_rel, n = os.path.relpath(q, root), len(moved)
+        ext, papers = jail_rows(rec, keeper, q_rel, n, now)
+        # the jail on record before a file moves
         await append_records(effects, [papers])
+        why = rec.get("duplicate_flag", {}).get("why") or it.get("why", "")
+        I.quarantine(
+            root,
+            key,
+            rec,
+            {"keeper": keeper, "why": why, "by": by, "at": now},
+            kind="duplicate",
+            only=moved,
+            into=q,
+        )
         await append_extraction_records(effects, [ext])
         databank[key] = {**papers, **{f: ext[f] for f in EXTRACTION_POINTERS}}
         report["jailed"].append(
-            {"key": key, "keeper": keeper, "path": os.path.relpath(q, root), "files": n}
+            {"key": key, "keeper": keeper, "path": q_rel, "files": n}
         )
         report["files"] += n
     return report
@@ -409,8 +419,9 @@ async def sweep(effects: Any, databank: dict, by: str) -> dict:
 
 
 async def release(effects: Any, key: str, by: str) -> dict:
-    """Undo a wrong flag: move every jailed file back, restore the pointers, drop the flag, and record the
-    pair as distinct so no sweep joins them again. Refuses (changes nothing) when a destination exists.
+    """Undo a wrong flag: move back what each recorded jail in fact holds (a jail stopped before its move
+    holds nothing: its files never left), restore the pointers, drop the flag, and record the pair as
+    distinct so no sweep joins them again. Refuses (changes nothing) when a destination exists.
     """
     from agent.databank import append_extraction_records, append_records, read_databank
 

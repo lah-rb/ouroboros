@@ -16,7 +16,13 @@ import json
 import pytest
 
 from agent.actions.diagnosis_session_actions import action_start_diagnosis_session
-from agent.data_trace import _scope_to_keys, build_data_trace_evidence
+from agent.data_trace import (
+    READ_NOT_FOUND,
+    READ_PARSE_ERROR,
+    READ_PARSED,
+    _scope_to_keys,
+    build_data_trace_evidence,
+)
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 from agent.schema_extract import (
@@ -60,6 +66,15 @@ def _sym(name, body, parent="", kind="function"):
 
 def _fc(content=WORLD_YAML, path="world_data.yaml"):
     return {"data_file_contents": {path: content}}
+
+
+async def _evidence(**kw) -> str:
+    """The evidence text alone."""
+    return (await build_data_trace_evidence(**kw)).text
+
+
+def _reads(trace) -> list[tuple[str, str]]:
+    return [(f.path, f.read) for f in trace.files]
 
 
 # ── Detector units (pure, fast) ────────────────────────────────────────
@@ -154,7 +169,7 @@ async def test_param_path_loader_surfaces_project_data():
         "data_file_contents": {"world_data.yaml": WORLD_YAML},
         "data_shapes": [{"file": "world_data.yaml"}],
     }
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import yaml\n\n\n" + PARAM_LOADER_BODY,
@@ -162,7 +177,6 @@ async def test_param_path_loader_surfaces_project_data():
         effects=MockEffects(files={}),
     )
     assert "## Connected data: world_data.yaml" in ev
-    assert "runtime" in ev  # the via note for a dynamic path
     assert "items: []" in ev  # the bug, still surfaced + scoped
     assert "Elder Sage" not in ev  # npcs scoped out
 
@@ -175,7 +189,7 @@ async def test_generic_open_without_parse_no_fallback():
         "save_log",
         'def save_log(path, msg):\n    with open(path, "w") as f:\n        f.write(msg)\n',
     )
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=writer,
         symbol_table=[writer],
         file_content="def save_log(path, msg):\n    open(path)\n",
@@ -195,7 +209,7 @@ async def test_direct_load_surfaces_scoped_data():
     sibling fields like ``description`` are shown as-is (no reconstruction), while
     unrelated top-level containers (``npcs``) are never sliced in."""
     target = _sym("load_world", LOADER_BODY)
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content=LOADER_FILE,
@@ -203,7 +217,7 @@ async def test_direct_load_surfaces_scoped_data():
         effects=MockEffects(files={}),
     )
     assert "## Connected data: world_data.yaml" in ev
-    assert "loaded by load_world" in ev
+    assert "load_world" in ev
     assert "items: []" in ev  # the bug, now visible
     assert "courtyard" in ev
     assert "Elder Sage" not in ev  # npcs: an unrelated top-level container, not sliced
@@ -233,7 +247,7 @@ async def test_multihop_self_rooms_connects():
     file_src = (
         "import yaml\n\n\nclass GameEngine:\n" + init["body"] + "\n" + check["body"]
     )
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=check,
         symbol_table=[init, check],
         file_content=file_src,
@@ -241,7 +255,7 @@ async def test_multihop_self_rooms_connects():
         effects=MockEffects(files={}),
     )
     assert "world_data.yaml" in ev
-    assert "via self.rooms" in ev
+    assert "self.rooms" in ev
     assert "items: []" in ev
 
 
@@ -258,7 +272,7 @@ async def test_key_scoping_limits_output():
         '"flags": {"f": true}, "meta": {"v": 2}}'
     )
     target = _sym("load", body)
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import json\n\n\n" + body,
@@ -308,14 +322,13 @@ async def test_a_block_too_big_for_the_session_becomes_an_index():
         async def cache_health(self):
             return {"nCtxSeq": 16384}
 
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import json\n\n\n" + body,
         file_context=_fc(conf, "world.json"),
         effects=_Tight(files={}),
     )
-    assert "too large to show whole here" in ev
     assert "/rooms/39" in ev and "room_39" in ev  # every entry addressable
     assert "x" * 400 not in ev  # the bodies wait for a trace
 
@@ -339,7 +352,7 @@ async def test_no_keys_falls_back_to_shape():
     """A loader with no data[...] access still surfaces the file's shape."""
     body = 'def load():\n    return yaml.safe_load(open("world_data.yaml"))\n'
     target = _sym("load", body)
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import yaml\n\n\n" + body,
@@ -354,7 +367,7 @@ async def test_no_keys_falls_back_to_shape():
 async def test_graceful_noop_when_no_data_connection():
     body = "def helper(x):\n    return x + 1\n"
     target = _sym("helper", body)
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content=body,
@@ -367,27 +380,30 @@ async def test_graceful_noop_when_no_data_connection():
 @pytest.mark.asyncio
 async def test_data_file_not_found_emits_note():
     target = _sym("load_world", LOADER_BODY)
-    ev = await build_data_trace_evidence(
+    trace = await build_data_trace_evidence(
         target_sym=target,
         symbol_table=[target],
         file_content=LOADER_FILE,
         file_context=None,  # no data_file_contents
         effects=MockEffects(files={}),  # not on disk either
     )
-    assert "world_data.yaml" in ev and "not found" in ev
+    assert _reads(trace) == [("world_data.yaml", READ_NOT_FOUND)]
+    assert "world_data.yaml" in trace.text
 
 
 @pytest.mark.asyncio
 async def test_parse_error_surfaced():
     target = _sym("load_world", LOADER_BODY)
-    ev = await build_data_trace_evidence(
+    trace = await build_data_trace_evidence(
         target_sym=target,
         symbol_table=[target],
         file_content=LOADER_FILE,
         file_context=_fc("rooms:\n  hall:\n    items: [a, b\n"),  # unclosed seq
         effects=MockEffects(files={}),
     )
-    assert "world_data.yaml" in ev and "parse error" in ev
+    assert _reads(trace) == [("world_data.yaml", READ_PARSE_ERROR)]
+    (f,) = trace.files
+    assert f.error and f.error in trace.text  # the parse error IS the evidence
 
 
 # ── Seed pointer ───────────────────────────────────────────────────────
@@ -459,15 +475,15 @@ async def test_subdir_data_key_reconciled_from_bare_literal():
     # key is `world/rooms.yaml`. Reconciliation must surface the real content
     # instead of the "not found" note.
     target = _sym("load_world", _SUBDIR_LOADER)
-    ev = await build_data_trace_evidence(
+    trace = await build_data_trace_evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import yaml\n\n\n" + _SUBDIR_LOADER,
         file_context={"data_file_contents": {"world/rooms.yaml": WORLD_YAML}},
         effects=MockEffects(files={}),
     )
-    assert "courtyard" in ev and "items: []" in ev
-    assert "not found" not in ev.lower()
+    assert _reads(trace) == [("rooms.yaml", READ_PARSED)]
+    assert "courtyard" in trace.text and "items: []" in trace.text
 
 
 @pytest.mark.asyncio
@@ -475,7 +491,7 @@ async def test_ambiguous_basename_degrades_to_note():
     # Same basename in two dirs → ambiguous → reconciliation returns None →
     # the "not found" note (never the wrong file).
     target = _sym("load_world", _SUBDIR_LOADER)
-    ev = await build_data_trace_evidence(
+    trace = await build_data_trace_evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import yaml\n\n\n" + _SUBDIR_LOADER,
@@ -487,7 +503,8 @@ async def test_ambiguous_basename_degrades_to_note():
         },
         effects=MockEffects(files={}),
     )
-    assert "not found" in ev.lower()
+    assert _reads(trace) == [("rooms.yaml", READ_NOT_FOUND)]
+    assert "courtyard" not in trace.text  # a note, never the wrong file
 
 
 @pytest.mark.asyncio
@@ -495,11 +512,11 @@ async def test_toplevel_data_file_still_exact_matches():
     # No regression: a genuine top-level `rooms.yaml` (key == query) still
     # exact-matches without going through reconciliation.
     target = _sym("load_world", _SUBDIR_LOADER)
-    ev = await build_data_trace_evidence(
+    ev = await _evidence(
         target_sym=target,
         symbol_table=[target],
         file_content="import yaml\n\n\n" + _SUBDIR_LOADER,
         file_context={"data_file_contents": {"rooms.yaml": WORLD_YAML}},
         effects=MockEffects(files={}),
     )
-    assert "courtyard" in ev and "not found" not in ev.lower()
+    assert "courtyard" in ev

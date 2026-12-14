@@ -68,8 +68,8 @@ def op_skip_reason(op: Any) -> str:
     applies. Stated once so the two cannot disagree on the routing: a
     counter moves only by counter_inc, a plan section only by plan_replace,
     the logs and the goals only through their own containers, and field_set
-    is for the mission's other fields. (An unknown goal id is the one skip
-    that depends on the state; each interpreter checks it.)"""
+    is for the mission's other fields. (A goal changes only through a whole
+    mission save, the owner write.)"""
     kind = op.op
     if kind == "counter_inc" and op.field not in COUNTER_FIELDS:
         return f"counter_inc on non-counter {op.field!r}"
@@ -175,8 +175,9 @@ class LoroMissionDoc:
     # ── typed ops (the migrated path) ─────────────────────────────────
 
     def apply(self, ops: list) -> None:
-        """Apply MissionOps and commit once. Unknown goal ids are logged
-        and skipped — an op must never corrupt the document."""
+        """Apply MissionOps and commit once. An op either interpreter skips
+        (op_skip_reason) is logged and skipped — an op must never corrupt the
+        document."""
         for op in ops:
             kind = op.op
             why = op_skip_reason(op)
@@ -187,15 +188,6 @@ class LoroMissionDoc:
                 self._doc.get_list(_APPEND_OPS[kind]).push(op.entry)
             elif kind == "counter_inc":
                 self._doc.get_counter(op.field).increment(int(op.n))
-            elif kind == "goal_status":
-                goals = self._doc.get_map("goals")
-                cur = (self._doc.get_deep_value() or {}).get("goals") or {}
-                if op.goal_id not in cur:
-                    logger.warning("goal_status: unknown goal %r skipped", op.goal_id)
-                    continue
-                goals.get_or_create_container(op.goal_id, self._loro.LoroMap()).insert(
-                    "status", op.status
-                )
             elif kind == "mission_status":
                 self._doc.get_map("meta").insert("status", op.status)
             elif kind == "field_set":

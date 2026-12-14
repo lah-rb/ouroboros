@@ -63,6 +63,7 @@ from agent.databank import (
     md_rel,
     read_databank,
     read_json_object,
+    write_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,8 @@ async def load_sidecar(effects, paper_key: str) -> dict:
 
 
 async def _save_sidecar(effects, paper_key: str, sidecar: dict) -> None:
-    await effects.write_file(
+    await write_text(
+        effects,
         f"{SIDECAR_DIR}/{paper_key}.json",
         json.dumps(sidecar, indent=1, ensure_ascii=False),
     )

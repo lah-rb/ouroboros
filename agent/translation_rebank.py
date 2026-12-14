@@ -49,6 +49,7 @@ from collections import Counter
 
 from agent.bibliography import bibliography_spans
 from agent.actions.translation_actions import (
+    _CHUNK_CHARS,
     _IMG_TAG_RE,
     _NUM_RE,
     _output_language_problem,
@@ -295,12 +296,30 @@ class _Pages:
         return s, e
 
 
+def plan_chunks(text: str, target_chars: int = _CHUNK_CHARS) -> list[int]:
+    """Chunk lengths for text that is translated whole: chunk_markdown's cut,
+    with an empty chunk (an empty paragraph where a cut fell) joined to the
+    chunk after it, or to the one before it at the end, since a plan chunk is
+    never empty (plan_fits). [] for text with no chunk at all ("")."""
+    lens: list[int] = []
+    held = 0  # empty chunks waiting for the next chunk, with their blank lines
+    for chunk in chunk_markdown(text, target_chars):
+        if not chunk:
+            held += len(BLOCK_SEP)
+            continue
+        lens.append(held + len(chunk))
+        held = 0
+    if held and lens:
+        lens[-1] += held
+    return lens
+
+
 def plan_rebank(
     old_src: str,
     new_src: str,
     units: list[tuple[int, int, str | None]],
     *,
-    target_chars: int = 12_000,
+    target_chars: int = _CHUNK_CHARS,
 ) -> dict:
     """Carry translated units from ``old_src`` onto ``new_src``.
 
@@ -309,8 +328,16 @@ def plan_rebank(
     unit with nothing to carry (or not trusted). Pages are compared one by
     one, so both sources must have the same page count.
 
+    A unit is carried when it has English, touches no changed page (an empty
+    page is a point, held by the unit that starts or ends on it), and its
+    source and the blank line before it are the same in the new source;
+    every stretch between carried units is re-cut (plan_chunks) for the drain
+    to translate. Until 2026-12-14 empty pages and blank lines at a page's
+    edge were missed, and such papers were refused (lane r-follow's fuzz).
+
     Returns {"plan": [chunk lengths], "parts": {chunk idx: english},
-    "carried", "dirty_chunks", "changed_pages"} — or {"error": ...}.
+    "carried", "dirty_chunks", "changed_pages"} — or {"error": ...} (a page
+    count that changed; a new source with no chunk to plan).
     """
     old, new = _Pages(old_src), _Pages(new_src)
     if old.n_pages != new.n_pages:
@@ -334,52 +361,84 @@ def plan_rebank(
         return None
 
     def pages_of(s: int, e: int) -> set:
+        """The pages the span [s, e] touches, its ends included: an empty
+        page is a point, and a span that starts or ends on it holds it."""
         return {
             p
             for p in range(old.n_pages)
-            if old.start[p] < e and s < old.start[p] + old.length[p] + 1
+            if old.start[p] <= e and s <= old.start[p] + old.length[p]
         }
 
-    def clean(u) -> bool:
-        return u[2] is not None and not (pages_of(u[0], u[1]) & changed)
+    # Units re-translated because the region beside them came out empty.
+    forced: set[int] = set()
 
-    plan: list[int] = []
-    parts: dict[int, str] = {}
-    carried = dirty_chunks = 0
-    i = 0
-    while i < len(units):
-        s, e, en = units[i]
+    def carry(j: int) -> tuple[int, int] | None:
+        """Unit j's span in the new source when it is carried: it has English,
+        touches no changed page, and its source and the blank line before it
+        are the same there (that blank line can hold the last character of
+        the page before it; the one after it holds only its own page's or the
+        page separator's). None: it is re-translated."""
+        s, e, en = units[j]
+        if en is None or j in forced or pages_of(s, e) & changed:
+            return None
         ns, ne = map_pos(s), map_pos(e)
-        if clean(units[i]) and ns is not None and ne is not None:
-            if old_src[s:e] != new_src[ns:ne]:
-                return {"error": f"carried unit at {s} differs from its old source"}
-            plan.append(ne - ns)
-            parts[len(plan) - 1] = en
-            carried += 1
-            i += 1
-            continue
-        # DIRTY run: grow until the next unit is clean and starts mappably.
-        k = i + 1
-        while k < len(units) and not (
-            clean(units[k]) and map_pos(units[k][0]) is not None
-        ):
-            k += 1
-        ds, de = map_pos(units[i][0]), map_pos(units[k - 1][1])
-        if ds is None or de is None:
-            return {"error": "dirty region does not end on a mappable boundary"}
-        for chunk in chunk_markdown(new_src[ds:de], target_chars):
-            plan.append(len(chunk))
-            dirty_chunks += 1
-        i = k
-    if not plan_fits(new_src, plan):
-        return {"error": "plan does not tile the new source"}
-    return {
-        "plan": plan,
-        "parts": parts,
-        "carried": carried,
-        "dirty_chunks": dirty_chunks,
-        "changed_pages": sorted(changed),
-    }
+        if ns is None or ne is None or old_src[s:e] != new_src[ns:ne]:
+            return None
+        if ns and new_src[ns - len(BLOCK_SEP) : ns] != BLOCK_SEP:
+            return None
+        return ns, ne
+
+    def tile() -> dict | int:
+        """The plan; or the index of a unit to re-translate as well, when a
+        dirty region leaves no room for a chunk in the new source (a page
+        emptied, an empty chunk of the old cut): a carried chunk's source
+        stays its old unit's exactly, so the unit after the region (at the
+        document's end, the one before it) goes with it."""
+        plan: list[int] = []
+        parts: dict[int, str] = {}
+        carried: list[int] = []
+        dirty_chunks = 0
+        end = -len(BLOCK_SEP)  # where the last piece of the plan ends
+        i = 0
+        while i < len(units):
+            span = carry(i)
+            if span is not None:
+                plan.append(span[1] - span[0])
+                parts[len(plan) - 1] = units[i][2]
+                carried.append(i)
+                end = span[1]
+                i += 1
+                continue
+            # DIRTY run: every unit up to the next carried one, re-cut over
+            # the new source between the carried pieces around it.
+            k = i + 1
+            while k < len(units) and carry(k) is None:
+                k += 1
+            ds = end + len(BLOCK_SEP)
+            de = carry(k)[0] - len(BLOCK_SEP) if k < len(units) else len(new_src)
+            if ds - len(BLOCK_SEP) < de <= ds:  # no room for a chunk, nor none
+                if k < len(units):
+                    return k
+                if carried and carried[-1] == i - 1:
+                    return i - 1
+            for n in plan_chunks(new_src[ds:de], target_chars):
+                plan.append(n)
+                dirty_chunks += 1
+            end = max(end, de)
+            i = k
+        if not plan_fits(new_src, plan):
+            return {"error": "plan does not tile the new source"}
+        return {
+            "plan": plan,
+            "parts": parts,
+            "carried": len(carried),
+            "dirty_chunks": dirty_chunks,
+            "changed_pages": sorted(changed),
+        }
+
+    while isinstance(planned := tile(), int):
+        forced.add(planned)
+    return planned
 
 
 def tables_only(src: str, en: str, *, in_references: bool = False) -> str:

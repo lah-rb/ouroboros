@@ -26,8 +26,9 @@ from mcp_servers.terminal.pty_session import PTYSessionManager
 def _a_shell_of_its_own(tmp_path, monkeypatch):
     """The sessions run an interactive bash with the parent's environment:
     give it a home of its own, so it reads no rc file of the operator's and
-    leaves nothing in the operator's home (with tests/conftest.py's
-    HISTFILE, which keeps these commands out of ~/.bash_history)."""
+    leaves nothing in the operator's home (the server points HISTFILE at the
+    workspace's agent directory; tests/conftest.py's HISTFILE guards every
+    other shell)."""
     monkeypatch.setenv("HOME", str(tmp_path))
 
 
@@ -297,6 +298,33 @@ async def test_exit_is_reported_on_the_SAME_call_that_causes_it(tmp_path):
         assert result.interactive_child_running is False
     finally:
         await mgr.close_session(sid)
+
+
+async def test_a_sessions_commands_are_kept_in_its_workspace_not_in_the_home(
+    tmp_path, monkeypatch
+):
+    """The shell's history goes to the workspace's agent directory: bash saves
+    it on the SIGHUP that close_session sends, and with HISTFILE left to bash
+    that is $HOME/.bash_history, the operator's own. The suite's HISTFILE
+    (tests/conftest.py) is in the environment too: the server's file wins."""
+    from mcp_servers.terminal.pty_session import shell_history_path
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    workspace = tmp_path / "workspace"
+
+    mgr = PTYSessionManager()
+    sid = await mgr.create_session(working_directory=str(workspace))
+    try:
+        await mgr.send_input(sid, "echo kept-in-the-workspace\n", timeout_ms=5000)
+    finally:
+        await mgr.close_session(sid)
+
+    history = workspace / ".agent" / "shell_history"
+    assert shell_history_path(str(workspace)) == str(history)
+    assert "echo kept-in-the-workspace" in history.read_text()
+    assert not (home / ".bash_history").exists()
 
 
 async def test_a_plain_shell_command_still_settles(tmp_path):

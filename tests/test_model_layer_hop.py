@@ -155,13 +155,15 @@ async def test_attr_access_handler_surfaces_dialogue_tree():
     """Tracing `_handle_talk` (pure model-attribute access) must surface
     world.yaml's dialogue subtree — the exact data the gpt-oss diagnosis was
     blind to."""
-    ev = await build_data_trace_evidence(
-        target_sym=_talk_sym(),
-        symbol_table=[_talk_sym(), _loader_sym()],
-        file_content=ENGINE_SRC,
-        file_context=_file_context(),
-        effects=_effects(),
-    )
+    ev = (
+        await build_data_trace_evidence(
+            target_sym=_talk_sym(),
+            symbol_table=[_talk_sym(), _loader_sym()],
+            file_content=ENGINE_SRC,
+            file_context=_file_context(),
+            effects=_effects(),
+        )
+    ).text
     assert ev, "model-layer hop produced no evidence"
     assert "world.yaml" in ev
     # The payoff: the gated node + the choice that reaches it are now visible.
@@ -182,13 +184,15 @@ async def test_non_model_handler_no_false_positive():
         "    def _tick(self):\n        self.turns += 1\n        return self.turns\n",
         parent="GameEngine",
     )
-    ev = await build_data_trace_evidence(
-        target_sym=sym,
-        symbol_table=[sym, _loader_sym()],
-        file_content=ENGINE_SRC,
-        file_context=_file_context(),
-        effects=_effects(),
-    )
+    ev = (
+        await build_data_trace_evidence(
+            target_sym=sym,
+            symbol_table=[sym, _loader_sym()],
+            file_content=ENGINE_SRC,
+            file_context=_file_context(),
+            effects=_effects(),
+        )
+    ).text
     assert ev == ""
 
 

@@ -103,6 +103,21 @@ def test_a_released_pair_is_never_joined_again():
     assert D.plan(bank) == []
 
 
+@pytest.mark.parametrize(
+    "flag, taken",
+    [({}, True), ({"duplicate_of": "k"}, False)],
+    ids=["unflagged", "flagged"],
+)
+def test_the_ocr_lane_never_takes_a_flagged_copy(flag, taken):
+    """A copy flagged and held for a ruling keeps its PDF (nothing moves until
+    the jail), so the flag alone must keep the OCR lane off it, as it keeps
+    every other lane (the 2026-12-13 audit: OCR's selection never read it)."""
+    from agent.actions.extraction_actions import _extraction_pending
+
+    rec = _rec("c", access_status="oa_pdf", pdf_path="pdfs/c.pdf", **flag)
+    assert _extraction_pending(rec) is taken
+
+
 # ── intake ────────────────────────────────────────────────────────────
 
 

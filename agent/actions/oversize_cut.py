@@ -22,7 +22,8 @@ WHAT IT BOOKS (`oversize_cut` on the paper's sidecar row, with every verdict):
   * cut / unsure -> chapter_cut.apply_plan: reduced markdown in place, original and provenance kept,
     figures of cut units moved aside (figtext never reads them), dataset units and tables staged. The
     curator then reviews the reduced document; an unsure call is the curator's to make on it.
-  * deny, CONFIDENCE high -> a corpus_fit denial in the curator's fields, judged by the reader.
+  * deny, CONFIDENCE high -> a corpus_fit denial in the curator's fields, judged by the reader (a stop
+    between its two rows is finished by the next round, from the booked verdict).
     A less certain deny books nothing but the attempt: doubt never removes.
   * wrong_document -> the identity route (a collection or another work under this record), no salvage.
   * an unparsed or invalid plan books an attempt; after MAX_ATTEMPTS the paper waits as before (a large
@@ -218,7 +219,7 @@ def eligible(key: str, rec: dict) -> bool:
         return False
     oc = rec.get("oversize_cut") or {}
     return (
-        oc.get("outcome") not in ("cut", "denied", "routed")
+        oc.get("outcome") not in ("cut", "denied")
         and int(oc.get("attempts") or 0) < MAX_ATTEMPTS
     )
 
@@ -303,9 +304,9 @@ async def cut_one(effects, key: str, rec: dict, *, budget_chars: int) -> dict:
             return await book_attempt(
                 "deny_unconfirmed", "a deny short of high confidence removes nothing"
             )
-        return await _book_denial(effects, base, plan, verdict)
+        return await _book_denial(effects, base, verdict)
     if v == "wrong_document":
-        return await _route(effects, base, plan, verdict)
+        return await _route(effects, base, plan)
     full = {**plan, "paper_key": key, "md_sha256": sha, "by": _judge(effects)}
     verdict["outcome"] = "cut"
     res = await cc.apply_plan(
@@ -321,23 +322,55 @@ async def cut_one(effects, key: str, rec: dict, *, budget_chars: int) -> dict:
             "kept": res.get("kept"), "figures_moved": res.get("figures_moved")}  # fmt: skip
 
 
-async def _book_denial(effects, base: dict, plan: dict, verdict: dict) -> dict:
-    """The sidecar verdict first, the activating papers row last (the databank two-file rule)."""
-    verdict["outcome"] = "denied"
-    await append_extraction_records(effects, [{**base, "oversize_cut": verdict}])
+def _denial_row(base: dict, verdict: dict) -> dict:
+    """The papers row of a denial, made from its booked verdict alone (the plan's fields ride on it)."""
     row = {k: v for k, v in base.items() if k != "oversize_cut"}
     row.update(
         review_status="denied", deny_category="corpus_fit", curation_method="boss_oversize_cut",
-        review_summary=(f"OVERSIZE CUT ({_judge(effects)}): nothing in it is corpus material. {plan['what_it_is']}. "
-                        f"{plan['notes']}")[:1500],
-        review_issues=[f"role: {plan['role']}; best charter: {plan['charter'] or 'none'}"[:300]],
+        review_summary=(f"OVERSIZE CUT ({verdict['judge']}): nothing in it is corpus material. "
+                        f"{verdict['what_it_is']}. {verdict['notes']}")[:1500],
+        review_issues=[f"role: {verdict['role']}; best charter: {verdict['charter'] or 'none'}"[:300]],
         updated_at=verdict["at"],
     )  # fmt: skip
-    await append_records(effects, [row])
+    return row
+
+
+async def _book_denial(effects, base: dict, verdict: dict) -> dict:
+    """The sidecar verdict first, the activating papers row last (the databank two-file rule). A stop between
+    them is finished by the lane's next round (unfinished_denial)."""
+    verdict["outcome"] = "denied"
+    await append_extraction_records(effects, [{**base, "oversize_cut": verdict}])
+    await append_records(effects, [_denial_row(base, verdict)])
     logger.info(
-        "✂️  oversize cut: %s denied -- %s", base["paper_key"], plan["what_it_is"][:120]
+        "✂️  oversize cut: %s denied -- %s",
+        base["paper_key"],
+        verdict["what_it_is"][:120],
     )
-    return {"outcome": "denied", "what_it_is": plan["what_it_is"]}
+    return {"outcome": "denied", "what_it_is": verdict["what_it_is"]}
+
+
+def unfinished_denial(rec: dict) -> bool:
+    """A denial whose verdict is booked and whose papers row is not: a stop came between _book_denial's two
+    writes. The cut lane never plans such a paper again (eligible), and the curator sees only an undecided
+    paper over its seat, so the lane's next round books the papers row from the verdict (no reader call).
+    """
+    return (rec.get("oversize_cut") or {}).get("outcome") == "denied" and not rec.get(
+        "review_status"
+    )
+
+
+async def _finish_denials(effects, databank: dict, claims) -> list[dict]:
+    """Book the papers row of every unfinished denial no curate lane holds."""
+    done = []
+    for key, rec in databank.items():
+        if key in claims or not unfinished_denial(rec):
+            continue
+        verdict = rec["oversize_cut"]
+        await append_records(effects, [_denial_row({**rec, "paper_key": key}, verdict)])
+        logger.warning("✂️  oversize cut: %s -- an unfinished denial finished", key)
+        done.append({"paper_key": key, "outcome": "denied", "finished": True,
+                     "what_it_is": verdict["what_it_is"]})  # fmt: skip
+    return done
 
 
 _WHOLE = (
@@ -352,15 +385,17 @@ _WHOLE = (
 )
 
 
-async def _route(effects, base: dict, plan: dict, verdict: dict) -> dict:
+async def _route(effects, base: dict, plan: dict) -> dict:
+    """A wrong document goes the identity route. No `oversize_cut` verdict is booked: the routed extraction
+    row is the identity's reset row (and its status takes the paper out of eligible()).
+    """
     from agent import identity as I
     from agent.actions.identity_actions import route_wrong_document
 
     what = plan["what_it_is"]
     kind = I.COLLECTION if any(w in what.lower() for w in _WHOLE) else I.WRONG_DOCUMENT
-    verdict["outcome"] = "routed"
     await route_wrong_document(
-        effects, {**base, "oversize_cut": verdict},
+        effects, base,
         {"verdict": kind, "observed_title": what[:120], "layer": 3,
          "signals": {"screen": "oversize_cut", "notes": plan["notes"][:300]}},
         _judge(effects), salvage=False,
@@ -393,9 +428,10 @@ async def action_oversize_cut_batch(step_input):
     if not knob("OUROBOROS_OVERSIZE_CUT"):
         return _out([], "disabled (OUROBOROS_OVERSIZE_CUT=0)")
     databank = await read_databank(effects)
+    finished = await _finish_denials(effects, databank, cd.CURATE_CLAIMS)
     key, floor, budget = await select(effects, databank, cd.CURATE_CLAIMS)
     if not key:
-        return _out([], "no undecided document over the local seat")
+        return _out(finished, "no undecided document over the local seat")
     cd.CURATE_CLAIMS.add(
         key
     )  # no curate lane reviews it while the markdown is rewritten
@@ -403,17 +439,18 @@ async def action_oversize_cut_batch(step_input):
         res = await cut_one(effects, key, databank[key], budget_chars=budget)
     except Exception:  # noqa: BLE001 -- a code fault books nothing
         logger.exception("oversize cut errored on %s", key)
-        return _out([], "internal error (see log)")
+        return _out(finished, "internal error (see log)")
     finally:
         cd.CURATE_CLAIMS.discard(key)
     if res["outcome"] == "limited":
-        return _out([], f"provider limit: {res.get('why', '')}")
+        return _out(finished, f"provider limit: {res.get('why', '')}")
     return _out(
         [
+            *finished,
             {
                 "paper_key": key,
                 "floor_tokens": int(floor / cd.CHARS_PER_TOKEN),
                 **res,
-            }
+            },
         ]
     )

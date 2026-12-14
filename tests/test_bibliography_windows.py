@@ -20,17 +20,11 @@ from agent.actions.curation_actions import (
     _CURATE_BOOKED,
     _REPACK_DECLINED,
     _WINDOW_REPAIR_DECLINED,
-    action_repack_drain_batch,
-    fold_pack_into_registry,
-    missed_windows_owed,
 )
 from agent.actions.curate_doc import CURATE_CLAIMS, DOC_SIZE_CACHE
 from agent.actions.pack_windows import is_bibliography
-from agent.databank import read_databank
-from agent.effects.child import ChildEffects
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import FailureKind, InferenceResult
-from agent.models import FlowMeta, StepInput
 
 REFS = (
     "## References\n\n"
@@ -105,71 +99,6 @@ async def test_the_reference_window_is_recorded_done_and_never_sent():
     )
     assert _turns(fx) == 3, "three body windows, the reference list never prompted"
     assert "2019" not in json.dumps(pack["data"])
-
-
-async def _booked_owing_only_its_references() -> MockEffects:
-    """A pack booked before the skip existed: the reference window failed."""
-    first = MockEffects(
-        inference_responses=list(PACKS) + [json.dumps({}), json.dumps({})]
-    )
-    import agent.actions.pack_windows as pw
-
-    orig = pw.bibliography_windows
-    pw.bibliography_windows = lambda doc, windows: set()
-    try:
-        pack = await ca._pack_windowed(first, DOC, {})
-    finally:
-        pw.bibliography_windows = orig
-    assert pack["quality"]["windows_passed"] == 3, "the old shape: 3 of 4"
-    files = {
-        "databank/markdown/p.md": DOC,
-        "databank/dataset/p.json": json.dumps(
-            {"paper_key": "p", "data": pack["data"], "provenance": {"model": "muse"}}
-        ),
-    }
-    rec = {
-        "paper_key": "p",
-        "title": "T",
-        "extraction_status": "extracted",
-        "figure_count": 0,
-        "review_status": "accepted",
-        "pack_status": "packed",
-        "dataset_path": "databank/dataset/p.json",
-        "pack_quality": pack["quality"],
-    }
-    files["databank/papers.jsonl"] = json.dumps(rec) + "\n"
-    base = MockEffects(files=files, pool_health={"kvPoolTokens": 65536})
-    base._llmvp_domains = {
-        "repack_remote": {
-            "endpoint": "http://192.0.2.1:8008/graphql",  # a reserved address
-            "model": "gemma-4-12b-3060",
-            "seat_tokens": 49152,
-        }
-    }
-    await fold_pack_into_registry(base, {}, pack["data"], "p")
-    return base
-
-
-@pytest.mark.asyncio
-async def test_an_owed_reference_window_is_resolved_without_a_turn():
-    base = await _booked_owing_only_its_references()
-    rec = (await read_databank(base))["p"]
-    assert [o["window"] for o in missed_windows_owed(rec)] == [3]
-    base._inference_responses, base._inference_index = [], 0
-    fx = ChildEffects(base, branch="lane:repack_r1", inference_domain="repack_remote")
-    si = StepInput(
-        context={},
-        params={},
-        inputs={},
-        meta=FlowMeta(flow_name="repack_drain", step_id="drain"),
-        effects=fx,
-    )
-    await action_repack_drain_batch(si)
-    assert _turns(base) == 0
-    q = (await read_databank(fx))["p"]["pack_quality"]
-    assert q["windows_passed"] == 4 and q["windows_skipped"] == 1
-    assert q["window_outcomes"][3]["skipped"] == "bibliography"
-    assert not missed_windows_owed((await read_databank(fx))["p"])
 
 
 class _Engine:

@@ -952,6 +952,59 @@ def test_replace_quarantines_the_wrong_document_and_resets_its_extraction(
     assert row["manual_intake"]["replaced_wrong_document"] is True
 
 
+@pytest.mark.parametrize("stop", ["first_row", "new_pdf"])
+def test_a_stopped_replace_never_leaves_the_record_extracted_and_a_rerun_finishes(
+    held_corpus, monkeypatch, stop
+):
+    """The reset row is the first write, before a file moves (identity routing
+    writes its safe row first too). Stopped after the moves, the record was
+    left `extracted` over markdown already in quarantine, and a re-run found
+    the new PDF in place and skipped it (the 2026-12-13 audit)."""
+    import shutil
+
+    import agent.databank as databank
+    from agent.actions.extraction_actions import _extraction_pending
+    from agent.databank import overlay_extraction
+
+    corpus, upload = held_corpus
+    db = corpus / "databank"
+
+    class Stop(Exception):
+        pass
+
+    def refuse(*a, **k):
+        raise Stop(stop)
+
+    with monkeypatch.context() as m:
+        if stop == "first_row":
+            m.setattr(databank, "append_extraction_records", refuse)
+        else:  # the new PDF on its way into pdfs/
+            real_copy = shutil.copy2
+            m.setattr(
+                shutil,
+                "copy2",
+                lambda s, d, **k: (
+                    refuse() if Path(d).parent.name == "pdfs" else real_copy(s, d, **k)
+                ),
+            )
+        with pytest.raises(Stop):
+            _ingest(upload, replace_mismatched=True)
+
+    rec = overlay_extraction(intake.jsonl_rows(db / "papers.jsonl"),
+                             intake.jsonl_rows(db / "extraction.jsonl"))[_HELD_KEY]  # fmt: skip
+    md = rec.get("md_path")
+    assert not md or (corpus / md).exists(), "booked over markdown that is gone"
+    if stop == "new_pdf":
+        assert rec["extraction_status"] == "" and _extraction_pending(rec)
+
+    assert _ingest(upload, replace_mismatched=True) == 0
+    assert (corpus / "pdfs" / f"{_HELD_KEY}.pdf").read_bytes() == upload.read_bytes()
+    ext = _rows(db / "extraction.jsonl")[-1]
+    assert ext["extraction_status"] == "" and ext["md_path"] == ""
+    row = _rows(db / "papers.jsonl")[-1]
+    assert row["pdf_path"] == f"pdfs/{_HELD_KEY}.pdf" and row["manual_intake"]
+
+
 def test_a_record_already_holding_its_paper_is_never_replaced(held_corpus):
     corpus, upload = held_corpus
     _pdf(corpus / "pdfs" / f"{_HELD_KEY}.pdf", _HELD_TITLE, "Smith J.")
@@ -983,11 +1036,17 @@ def test_ingest_refuses_a_databank_with_a_torn_tail(held_corpus, tail):
 # ── export: which papers reach the operator's list ────────────────────
 
 
-def _export_args(**kw):
+def _export_args(corpus: Path, **kw):
+    """export's arguments, its three side files inside the test's corpus (the
+    OpenAlex mirror absent): never the operator's."""
     import argparse
 
+    intake_dir = corpus / "manual_intake"
     base = dict(force=False, n=80, pool="unresolved", retry_missed=False, preview=False,
-                label=None, density_weight=0.0, order="yield", route="operator")  # fmt: skip
+                label=None, density_weight=0.0, order="yield", route="operator",
+                openalex_db=corpus / "openalex_meta.duckdb",
+                priority_labels=intake_dir / "priority_labels.jsonl",
+                impact=intake_dir / "openalex_impact.json")  # fmt: skip
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -999,9 +1058,6 @@ def _export_corpus(tmp_path, monkeypatch):
     monkeypatch.setattr(intake, "INTAKE", corpus / "manual_intake")
     monkeypatch.setattr(intake, "LISTS", corpus / "manual_intake" / "lists")
     monkeypatch.setattr(intake, "LEDGER", corpus / "manual_intake" / "ledger.jsonl")
-    monkeypatch.setattr(
-        intake, "oa_statuses", lambda dois: {}
-    )  # the operator's OpenAlex mirror
     return corpus
 
 
@@ -1031,14 +1087,39 @@ def test_the_operator_list_carries_only_the_operators_papers(tmp_path, monkeypat
         [{"event": "miss", "key": "missed", "list": "fetch_x.md", "pos": 1}]
     )
 
-    assert intake.cmd_export(_export_args()) == 0
+    assert intake.cmd_export(_export_args(corpus)) == 0
     (listed,) = (corpus / "manual_intake" / "lists").iterdir()
     assert [k for _, k in intake.parse_list(listed)] == ["op"]
 
     (corpus / ".agent").mkdir()
     (corpus / ".agent" / "intake_hold.json").write_text('{"lanes": {}, "at": "t"}')
-    assert intake.cmd_export(_export_args()) == 2
+    assert intake.cmd_export(_export_args(corpus)) == 2
     assert len(list((corpus / "manual_intake" / "lists").iterdir())) == 1
+
+
+def test_export_ranks_by_the_side_files_it_is_given(tmp_path, monkeypatch):
+    """The mirror, the labels and the impact snapshot are export's arguments
+    (their defaults the operator's files): a labels file passed in decides a
+    --label list, and with none passed the list is refused."""
+    corpus = _export_corpus(tmp_path, monkeypatch)
+    unresolved = {"access_status": "oa_unresolved", "year": 2019}
+    rows = [
+        {**unresolved, "paper_key": "op", "doi": "10.9999/op", "title": "Raman spectra of calcite in shells"},
+        {**unresolved, "paper_key": "op2", "doi": "10.9999/op2", "title": "Raman spectra of siderite"},
+        {"paper_key": "a1", "access_status": "oa_pdf", "title": "Raman of quartz", "review_status": "accepted"},
+        {"paper_key": "d1", "access_status": "oa_pdf", "title": "Cattle breeding", "review_status": "denied"},
+    ]  # fmt: skip
+    (corpus / "databank" / "papers.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows)
+    )
+    args = _export_args(corpus, order="priority", label=["core"])
+    assert intake.cmd_export(args) == 2, "no labels at the path given"
+    labels = tmp_path / "labels.jsonl"
+    labels.write_text(json.dumps({"key": "op2", "label": "core"}) + "\n")
+    assert intake.cmd_export(_export_args(corpus, order="priority", label=["core"],
+                                          priority_labels=labels)) == 0  # fmt: skip
+    (listed,) = (corpus / "manual_intake" / "lists").iterdir()
+    assert [k for _, k in intake.parse_list(listed)] == ["op2"]
 
 
 def test_an_export_with_no_reviewed_paper_refuses_plainly(
@@ -1051,6 +1132,6 @@ def test_an_export_with_no_reviewed_paper_refuses_plainly(
     row = {"paper_key": "op", "access_status": "oa_unresolved", "doi": "10.9999/op",
            "title": "Raman spectra of calcite in shells", "year": 2019}  # fmt: skip
     (corpus / "databank" / "papers.jsonl").write_text(json.dumps(row) + "\n")
-    assert intake.cmd_export(_export_args(force=True)) == 2
+    assert intake.cmd_export(_export_args(corpus, force=True)) == 2
     assert capsys.readouterr().out.startswith("REFUSED")
     assert not (corpus / "manual_intake").exists()

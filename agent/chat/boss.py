@@ -23,7 +23,11 @@ _RETRY_NUDGE = (
 
 
 @dataclass(frozen=True)
-class MenuOption:
+class BossOption:
+    """One option of the boss's menu. Narrower than a flow turn's
+    ``agent.models.MenuOption``: the argument is a name only, and a reply that
+    leaves it out reads as the empty string (MenuBoss.decide)."""
+
     key: str
     description: str
     arg: Optional[str] = None  # name of the argument this option carries
@@ -44,7 +48,7 @@ class MenuBoss:
     def __init__(
         self,
         session: Any,  # PersonaSession (duck-typed for tests)
-        options: List[MenuOption],
+        options: List[BossOption],
         *,
         briefing: str = "",
         default_choice: Optional[str] = None,

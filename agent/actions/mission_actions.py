@@ -12,6 +12,7 @@ import logging
 import os
 import re
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any
 
 from agent import check_policy, languages, pytest_output
@@ -244,7 +245,9 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
         elif event.type == "user_message":
             msg = event.payload.get("message", "")
             if msg:
-                user_messages.append((msg, bool(event.payload.get("as_goal"))))
+                user_messages.append(
+                    (event.id, msg, bool(event.payload.get("as_goal")))
+                )
 
     # Append user messages as notes; goal-bearing messages (mission message
     # --as-goal) ALSO append a directive-origin functional goal. This is the
@@ -259,14 +262,20 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
         from agent.persistence.models import NoteRecord
 
         existing_descs = {g.description.strip().lower() for g in mission.goals}
-        for msg, as_goal in user_messages:
-            mission.notes.append(
-                NoteRecord(
-                    content=msg,
-                    category="general",
-                    source_flow="user_message",
+        # One note per event, by its id: the CLI's own note carries it, and so
+        # does the note of an event applied again after a stop (see below).
+        noted = {n.event_id for n in mission.notes if n.event_id}
+        for event_id, msg, as_goal in user_messages:
+            if event_id not in noted:
+                mission.notes.append(
+                    NoteRecord(
+                        content=msg,
+                        category="general",
+                        source_flow="user_message",
+                        event_id=event_id,
+                    )
                 )
-            )
+                noted.add(event_id)
             if not as_goal:
                 continue
             if msg.strip().lower() in existing_descs:
@@ -284,9 +293,10 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
     # Save the mission these events changed FIRST, then remove the processed
     # events only (one pushed since load_mission_state read the queue stays
     # for the next cycle). A stop between the two writes leaves the events
-    # queued, to be applied again next cycle (a goal is deduplicated above, a
-    # pause is a status); the other order lost an operator's pause or goal
-    # with the queue already emptied (2026-12-13 audit).
+    # queued, to be applied again next cycle (a note and a goal are
+    # deduplicated above, a pause is a status); the other order lost an
+    # operator's pause or goal with the queue already emptied (2026-12-13
+    # audit).
     await effects.save_mission(mission)
     await effects.ack_events({e.id for e in events})
 
@@ -1971,8 +1981,6 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         str(getattr(getattr(mission, "config", None), "structural_mode", "") or "")
         or "serial"
     )
-    if mode == "parallel":  # legacy alias, renamed 2026-07-23 (true
-        mode = "batch"  # parallelism now means the swarm/batched paths)
 
     # ── Batch mode: one-shot batch creation ───────────────────────
     # Dispatch build_structure exactly once, on a virgin structural
@@ -2586,6 +2594,20 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
 
 _SEAM_GATE_MAX_ATTEMPTS = 3
 
+
+@dataclass(frozen=True)
+class _Seam:
+    """One finding of the seam gate in one file: ``text`` is what the notes
+    and the fix directive show; the gate decides on the typed fields.
+    ``member``: a member the receiver's class does not define (the
+    typecheck's finding names it). ``regression``: a symbol an edit cut off
+    from its last caller (§18)."""
+
+    text: str
+    member: str = ""
+    regression: bool = False
+
+
 # ── §18/§19 seam-gate run memory (process-local, per mission) ────────
 # Keyed by mission id. Holds the previous gate run's symbol snapshot (for the
 # live→dead REGRESSION check), the fileset hash (cadence throttle: re-gate
@@ -2701,7 +2723,7 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
     from agent.actions.contract_swarm_actions import action_run_contract_typecheck
     from agent.models import FlowMeta as _FlowMeta
     from agent.models import StepInput as _StepInput
-    from agent.persistence.models import NoteRecord
+    from agent.persistence.models import CheckFinding, NoteRecord
 
     if effects is None or mission is None:
         return None
@@ -2736,9 +2758,9 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         )
         return None
 
-    problems: dict[str, list[str]] = {}
+    problems: dict[str, list[_Seam]] = {}
     for f, vs in _transfer_shape_violations(sources).items():
-        problems.setdefault(f, []).extend(vs)
+        problems.setdefault(f, []).extend(_Seam(v) for v in vs)
 
     tc_out = await action_run_contract_typecheck(
         _StepInput(
@@ -2749,12 +2771,16 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
             ),
         )
     )
+    # One seam per typecheck finding: each is decided on its own member, so
+    # a dead use and a live one in the same file are told apart.
     for f, entry in (
         (tc_out.context_updates or {}).get("batch_check_results", {}) or {}
     ).items():
-        if not entry.get("passed", True):
-            out = entry.get("output") or "typecheck failed"
-            problems.setdefault(f, []).append(out)
+        for fd in entry.get("findings") or []:
+            finding = CheckFinding(**fd)
+            problems.setdefault(f, []).append(
+                _Seam(f"{f}: {finding.message}", member=finding.member)
+            )
 
     # ── reachability split ────────────────────────────────────────────
     # A seam every one of whose access sites is unreachable cannot affect the
@@ -2789,20 +2815,15 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
     # It clears only by being called again or by its definition being deleted.
     memo["dead"] = set(_dead) - {q for qs in regressed_by_file.values() for q in qs}
 
-    def _missing_attr(v: str) -> str:
-        m = re.search(r"has no attribute/method '([A-Za-z_]\w*)'", v)
-        return m.group(1) if m else ""
-
-    blocking: dict[str, list[str]] = {}
+    blocking: dict[str, list[_Seam]] = {}
     unreachable: list[str] = []
     for f, vs in problems.items():
         for v in vs:
-            attr = _missing_attr(v)
-            holders = _sites.get(attr) or set()
+            holders = _sites.get(v.member) or set()
             # Only suppress when we positively know every access site AND all
             # of them are dead. No sites found = keep it blocking.
-            if attr and holders and holders <= _dead:
-                unreachable.append(v)
+            if v.member and holders and holders <= _dead:
+                unreachable.append(v.text)
             else:
                 blocking.setdefault(f, []).append(v)
 
@@ -2840,8 +2861,11 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
         tgt = f if f in sources else sorted(sources)[0]
         regressed_in.setdefault(tgt, []).extend(qs)
         blocking.setdefault(tgt, []).extend(
-            f"REGRESSION: {q} was reachable at the previous seam check and "
-            f"now has no callers — an edit removed the last call to it"
+            _Seam(
+                f"REGRESSION: {q} was reachable at the previous seam check and "
+                f"now has no callers — an edit removed the last call to it",
+                regression=True,
+            )
             for q in qs
         )
 
@@ -2914,17 +2938,11 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
 
     # This file's findings, whole (2026-09-26: no truncation). Regressions
     # lead — they are the highest-signal entries — then everything else.
-    _ordered = sorted(
-        problems[target], key=lambda v: 0 if v.startswith("REGRESSION:") else 1
-    )
-    seams = "\n".join(_ordered)
-    all_seams = "\n".join(
-        v
-        for f in [target, *queue[1:], *spent]
-        for v in sorted(
-            problems[f], key=lambda v: 0 if v.startswith("REGRESSION:") else 1
-        )
-    )
+    def _ordered(f: str) -> list[str]:
+        return [v.text for v in sorted(problems[f], key=lambda v: not v.regression)]
+
+    seams = "\n".join(_ordered(target))
+    all_seams = "\n".join(t for f in [target, *queue[1:], *spent] for t in _ordered(f))
     # A member that does not resolve is a MISMATCH with two sides: the use
     # may misname a member the class has, or the class may lack it. The
     # directive states the mismatch and leaves the side to the model: a
@@ -2932,7 +2950,7 @@ async def _phase_exit_seam_gate(mission: Any, effects: Any) -> StepOutput | None
     # 3 identical attempts), and the call site can be the defect (MiMo arm 1,
     # cycle 3: `self.nnpcs`, a typo for `npcs`; told the call sites were
     # correct, the model added an alias attribute instead of fixing it).
-    missing = sorted({a for a in (_missing_attr(v) for v in problems[target]) if a})
+    missing = sorted({v.member for v in problems[target] if v.member})
     goal = next(
         (
             g

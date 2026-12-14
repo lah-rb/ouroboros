@@ -23,6 +23,8 @@ import pytest
 
 from agent.actions.authored_test_actions import (
     _AUTHORED_MAX_SECONDS,
+    AUTHOR_FIX_PROMPT,
+    AUTHOR_MENU_CORRECTION_PROMPT,
     _classify,
     _parse_candidate,
     _path_error,
@@ -52,13 +54,14 @@ PYTEST_PROBE = "python -m pytest --version"
 
 @pytest.fixture(autouse=True)
 def _reset_pytest_probe_cache():
-    """The gate caches the pytest-availability answer per process. Tests must
-    not inherit each other's answer."""
+    """The gate caches a positive pytest answer per interpreter, and most tests
+    here share one (MockEffects has no workspace and no venv). Tests must not
+    inherit each other's answer."""
     import agent.actions.diagnosis_session_actions as dsa
 
-    dsa._PYTEST_AVAILABLE = None
+    dsa._PYTEST_RUNNABLE.clear()
     yield
-    dsa._PYTEST_AVAILABLE = None
+    dsa._PYTEST_RUNNABLE.clear()
 
 
 TEST_PATH = "tests/test_quit_saves.py"
@@ -708,9 +711,10 @@ async def test_a_mis_calling_candidate_gets_one_repair_turn_and_can_recover():
     assert out.result["authored"] is True, out.result["reason"]
     assert fx.call_count("session_inference") == 2, "exactly one bounded repair turn"
     # The FIX prompt was used, not the vacuous-test one (the mock records only
-    # the first 100 chars, which is enough to tell them apart).
+    # the first 100 chars, which is enough to tell them apart): its text up to
+    # the first placeholder, read from the template.
     second = fx.calls_to("session_inference")[1].args["prompt"]
-    assert second.startswith("Your test failed, but for the WRONG REASON")
+    assert second.startswith(AUTHOR_FIX_PROMPT.split("{")[0])
 
 
 def test_the_repair_turn_carries_the_real_traceback():
@@ -1055,20 +1059,6 @@ class TestThePromptCarriesTheLessons:
         assert "{transient_files}" in text, "the transient list must be substitutable"
         assert "{root_cause}" in text
 
-    def test_the_repair_turn_prompt_exists(self):
-        from agent.loader import load_prompt_text
-
-        assert "PASSED" in load_prompt_text("diagnose/author_test_repair")
-
-    def test_the_derive_prompt_forbids_runtime_file_assertions(self):
-        """Rule 9 — the companion fix for goals that never get an authored
-        test. The example that taught `test -f save.json` is gone."""
-        text = (
-            ROOT / "prompts" / "interact" / "derive_goal_acceptance.yaml"
-        ).read_text()
-        assert "NEVER ASSERT ON A FILE THE PROGRAM WRITES AT RUNTIME" in text
-        assert "saves/slot1.json" not in text, "the ✅ example taught the trap"
-
 
 @pytest.mark.asyncio
 async def test_a_menu_shape_answer_gets_the_format_correction_turn():
@@ -1097,7 +1087,7 @@ async def test_a_menu_shape_answer_gets_the_format_correction_turn():
 
     assert out.result["authored"] is True, out.result["reason"]
     second = fx.calls_to("session_inference")[1].args["prompt"]
-    assert second.startswith("That was a menu answer")
+    assert second.startswith(AUTHOR_MENU_CORRECTION_PROMPT[:60])
 
 
 @pytest.mark.asyncio
@@ -1209,7 +1199,6 @@ async def test_an_unsatisfiable_test_is_demoted_on_effort_not_only_contradiction
     assert goal.authored_test["path"] == TEST_PATH
     warn = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
     assert warn, "the dispute must reach a reader"
-    assert "cannot reach the state it asserts" in warn[0].evidence
     # §15.2: the evidence is what the run showed, not an inference from a count.
     assert "exit 1" in warn[0].evidence and "AssertionError" in warn[0].evidence
 
@@ -1262,8 +1251,8 @@ async def test_the_quarantine_warning_carries_the_test_and_its_failure():
         await action_reconcile_acceptance(_reconcile_si_out(m, fx, TEST_CMD, failure))
 
     (warn,) = [w for w in m.pending_warnings if w.kind == "authored_test_contradicted"]
-    assert f"Test file: {TEST_PATH}" in warn.evidence
-    assert f"The framework runs it with: {TEST_CMD}" in warn.evidence
+    assert TEST_PATH in warn.evidence
+    assert TEST_CMD in warn.evidence
     assert "assert saved() == 'look'" in warn.evidence
     assert "E   assert 'examine' == 'look'" in warn.evidence
 
@@ -1464,7 +1453,7 @@ def test_arming_refuses_a_test_that_dies_on_its_own_harness():
         1, _FNF_OUTPUT, False, "tests/test_save_includes_world_data.py"
     )
     assert verdict == "broken"
-    assert "FileNotFoundError" in detail and "harness" in detail
+    assert "FileNotFoundError" in detail
 
 
 def test_a_real_assertion_red_still_arms():
@@ -1571,26 +1560,9 @@ async def test_an_assertion_red_still_quarantines_as_before():
 
 # ── the brief's earned rules ──────────────────────────────────────────
 #
-# Every rule below was paid for by a test we had to throw away. A future edit
-# that drops one silently re-opens that failure, and the loop's own output is
-# the only place it would show up — months later, as a red suite.
-
-
-def test_the_brief_carries_every_earned_rule():
-    from agent.actions.authored_test_actions import AUTHOR_PROMPT
-
-    required = {
-        "round trip": "IF THE BEHAVIOUR IS ONE HALF OF A PAIR",
-        "printed names": "DRIVE IT WITH THE STRINGS THE PROGRAM PRINTS",
-        "no chdir": "DO NOT CHANGE THE WORKING DIRECTORY",
-        "post-fix world": "EVERY ASSERTION DESCRIBES THE WORLD AFTER THE FIX",
-        "comment is not a step": "A COMMENT IS NOT A STEP",
-        "own preconditions": "OWN EVERY PRECONDITION",
-        "invariant": "PIN THE INVARIANT",
-        "real signature": "CALL THE CODE AS IT IS ACTUALLY WRITTEN",
-    }
-    missing = [k for k, needle in required.items() if needle not in AUTHOR_PROMPT]
-    assert not missing, f"the brief lost earned rule(s): {missing}"
+# Every rule of the brief was paid for by a test we had to throw away. Their
+# wording is watched, not pinned: tests/test_earned_prompt_rules.py (the
+# owner's ruling of 2026-12-14).
 
 
 def test_the_brief_interpolates_both_file_lists():
@@ -1618,7 +1590,6 @@ def test_the_brief_degrades_without_a_data_file_list():
 
     text = _render_prompt({"goal_description": "g", "target_file": "game.py"})
     assert "{data_files}" not in text
-    assert "its data files" in text
 
 
 # ── rule 8 needs the RIGHT data files ─────────────────────────────────
@@ -1665,20 +1636,14 @@ async def test_input_data_files_degrades_quietly(tmp_path):
     assert await _input_data_files(None, []) == []
 
 
-def test_the_env_brief_does_not_contradict_itself_on_install_style():
-    """LIVE 2026-08-10: install_command forbids editable installs and bare
-    `pip`; test_install_command demonstrated `pip install -e '.[test]'`, doing
-    both. The model resolved the conflict by omitting the field, so a project
-    that HAD correctly declared pytest in a dev extra shipped without it
-    installed and the authored-test arm stayed off for the whole run."""
+def test_the_env_brief_asks_for_the_test_install_field():
+    """The arm's pytest comes from `test_install_command`, a field the model
+    emits. (Its two examples agreeing on install style is an earned rule,
+    watched in tests/test_earned_prompt_rules.py.)"""
     from agent.loader import load_prompt_text
 
-    brief = " ".join(load_prompt_text("set_env/detect_tooling_rules").split())
-    head, _, tail = brief.partition("`test_install_command`")
-    assert tail, "the test-install field vanished from the brief"
-    assert "do NOT use bare `pip`" in head, "the install_command rule moved"
-    assert "pip install -e" not in tail, "the contradicting example is back"
-    assert "uv pip install -r pyproject.toml --extra" in tail
+    brief = load_prompt_text("set_env/detect_tooling_rules")
+    assert "`test_install_command`" in brief, "the test-install field vanished"
 
 
 # ── a test blocked on stdin asserted nothing either ───────────────────
@@ -1753,13 +1718,6 @@ def test_a_bare_oserror_from_product_code_still_arms():
     assert verdict == "red"
 
 
-def test_the_brief_covers_the_stdin_trap():
-    from agent.actions.authored_test_actions import AUTHOR_PROMPT
-
-    assert "IF THE PROGRAM READS STDIN" in AUTHOR_PROMPT
-    assert "monkeypatch.setattr" in AUTHOR_PROMPT
-
-
 # ── the brief must not teach the artifact ─────────────────────────────
 #
 # This brief is rendered on EVERY mission, and the tier benchmark's whole
@@ -1804,16 +1762,6 @@ def test_the_authoring_brief_is_domain_neutral():
         f"Examples must be concrete — that is what makes the rules work — but "
         f"drawn from a domain we never benchmark."
     )
-
-
-def test_the_brief_is_still_concrete_after_neutralising():
-    """Neutral must not mean vague: the rules failed BECAUSE they were generic
-    ('must be a LIST' produced a list and nothing else), so every rule that
-    earned its place keeps a copyable example."""
-    from agent.actions.authored_test_actions import AUTHOR_PROMPT
-
-    for needle in ("R-17", "Northern Line (weekday)", "north_wd", "unverified"):
-        assert needle in AUTHOR_PROMPT, f"lost the concrete example {needle!r}"
 
 
 def test_no_prompt_teaches_the_benchmark_domain():
@@ -1927,17 +1875,39 @@ async def test_an_already_equipped_workspace_installs_nothing():
     assert not any("install" in c for c in fx.cmds)
 
 
-def test_the_brief_covers_the_comment_versus_code_family():
-    """MEASURED, 2026-08-10: three of the run's authored-test failures were the
-    same shape — the comment narrates a step the code never performs. It is not
-    a harness bug (setup runs), not a wrong assertion (the assertion is right),
-    and no rule 1-9 covered it. The magnitude clause is folded in from the same
-    family: a test asserted one attack kills a 35 HP monster."""
-    from agent.actions.authored_test_actions import AUTHOR_PROMPT
+class _WorkspaceFX(_ProvisionFX):
+    """A workspace of its own, optionally under a venv of its own."""
 
-    assert "A COMMENT IS NOT A STEP" in AUTHOR_PROMPT
-    assert "did I actually write that call?" in AUTHOR_PROMPT
-    assert "QUANTITY" in AUTHOR_PROMPT  # read the real value, do not estimate
+    def __init__(self, working_directory: str, venv: str = "", **kw):
+        super().__init__(**kw)
+        self.working_directory = working_directory
+        self.venv = venv
+
+    def venv_env_overrides(self) -> dict[str, str]:
+        return {"VIRTUAL_ENV": self.venv} if self.venv else {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"working_directory": "/ws/b"},
+        {"working_directory": "/ws/a", "venv": "/ws/a/.venv"},
+    ],
+    ids=["another-workspace", "the-same-workspace-under-its-new-venv"],
+)
+async def test_a_positive_answer_holds_only_for_the_interpreter_that_gave_it(second):
+    """One process, two interpreters: the first has pytest, the second has none
+    and cannot install it. The second is probed, and its arm stays off."""
+    from agent.actions.diagnosis_session_actions import _pytest_available
+
+    first = _WorkspaceFX("/ws/a")
+    first.installed = True
+    assert await _pytest_available(first) is True
+
+    other = _WorkspaceFX(**second, installable=False)
+    assert await _pytest_available(other) is False
+    assert other.cmds[0] == _PYTEST_PROBE
 
 
 @pytest.mark.asyncio

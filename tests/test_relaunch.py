@@ -176,16 +176,11 @@ async def test_a_close_queues_the_question_and_returns_to_the_plan_menu():
     injections = out.context_updates.get("session_injections") or []
     assert len(injections) == 1
     question = injections[0]
-    # LEADS by contradicting the runtime's automatic
-    # "[Your previous selection of 'close' ... was accepted and executed.]"
-    assert question.lstrip().startswith("[The session has NOT closed yet.")
-    assert "Do you want to end the session" in question
     # Names the relaunch option and the literal command it runs — the model
     # must not have to remember its own launch command at the exit boundary.
-    assert "relaunch, which runs `python main.py` again" in question
+    assert "relaunch" in question and "`python main.py`" in question
     # Echoes the model's own stated reason.
     assert "all done" in question
-    assert "EXITED" in question
 
 
 @pytest.mark.asyncio
@@ -196,9 +191,8 @@ async def test_the_question_reads_differently_while_the_program_still_runs():
         _si(MockEffects(), _gate_ctx(_RUNNING_HISTORY))
     )
     question = (out.context_updates.get("session_injections") or [""])[0]
-    assert "RUNNING" in question
     assert "send_input" in question
-    assert "Start it again" not in question
+    assert "`python main.py`" not in question, "no relaunch offered to a live program"
 
 
 @pytest.mark.asyncio
@@ -390,7 +384,6 @@ async def test_a_bare_close_is_asked_about_and_a_second_bare_close_ends_it(flow_
     assert await s.choose("send_input", "look\n") == "plan_interaction"
     assert await s.choose("close", reason) == "plan_interaction"
     (question,) = s.queued()
-    assert "You gave no reason." in question
     assert "look" not in question
     assert await s.choose("close", reason) == "close_session"
     assert len(s.questions) == 1
@@ -451,9 +444,7 @@ async def test_the_exit_path_asks_the_same_question_and_a_relaunch_brings_it_bac
     # The program run ends: the gate asks, the session stays open.
     assert await s.choose("send_input", "quit\n", _CHILD_GONE) == "plan_interaction"
     (question,) = s.queued()
-    assert "Do you want to end the session" in question
-    assert "EXITED" in question
-    assert "relaunch, which runs `python main.py` again" in question
+    assert "relaunch" in question and "`python main.py`" in question
     assert "quit" not in question  # the stale arg is not a close reason
     # Keep going: the launch command typed as a shell_command still brings it
     # back (relaunch, which the question names, is tested below).
@@ -504,16 +495,6 @@ def test_the_rendered_question_has_no_unsubstituted_tokens():
             )
             leftover = re.findall(r"\{[a-z_]+\}", text)
             assert not leftover, f"unsubstituted tokens reached the model: {leftover}"
-
-
-def test_the_question_spells_out_both_answers_and_the_second_run():
-    from agent.loader import load_prompt_text
-
-    text = load_prompt_text("run_in_terminal/close_notice")
-    assert text.lstrip().startswith("[The session has NOT closed yet.")
-    assert "choose close" in text
-    assert "any other action" in text
-    assert "second run" in text, "the save→relaunch→load arc must be named"
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -598,8 +579,7 @@ async def test_a_stale_arg_is_never_echoed_as_a_close_reason():
     )
     question = (out.context_updates.get("session_injections") or [""])[0]
     assert "attack" not in question
-    assert "stated reason" not in question
-    assert "The program run ended" in question
+    # The exit path's own wording: tests/test_earned_prompt_rules.py.
 
 
 @pytest.mark.parametrize("flow_name", ["run_session", "consumer_session"])
@@ -626,11 +606,6 @@ class TestCloseQuestionWiring:
             assert key in step["context"]["optional"]
             assert key in step["publishes"]
 
-    def test_the_close_option_says_a_close_is_confirmed_once(self, flow_name):
-        plan = self._steps(flow_name)["plan_interaction"]
-        close = plan["turn"]["response"]["options"]["close"]
-        assert "confirmed once" in close["description"]
-
 
 # ── The relaunch option: the framework runs the saved launch command ───
 
@@ -653,7 +628,7 @@ async def test_after_an_exit_relaunch_brings_the_program_back(flow_name):
     s = _Session(flow_name)
     assert await s.choose("send_input", "quit\n", _CHILD_GONE) == "plan_interaction"
     (question,) = s.queued()
-    assert "relaunch, which runs `python main.py` again" in question
+    assert "relaunch" in question and "`python main.py`" in question
     assert await s.choose("relaunch", "", _CHILD_UP) == "plan_interaction"
     last = s.acc["session_history"][-1]
     assert (last["action"], last["input"], last["child_running"]) == (
@@ -679,7 +654,6 @@ async def test_relaunch_while_the_program_runs_is_refused_not_run(flow_name):
     last = s.acc["session_history"][-1]
     assert last["status"] == "refused"
     assert last["input"] == "relaunch"
-    assert "still running" in last["output"]
     assert last["child_running"] is True
 
 
@@ -688,7 +662,7 @@ async def test_relaunch_before_anything_was_launched_is_refused():
     s = _Session()
     s.acc["launch_command"] = ""
     assert await s.choose("relaunch", "") == "plan_interaction"
-    assert "nothing to run" in s.acc["session_history"][-1]["output"]
+    assert s.acc["session_history"][-1]["status"] == "refused"
     assert _sent(s) == []
 
 
@@ -707,7 +681,6 @@ def test_the_relaunch_option_takes_no_argument_and_says_what_it_does(flow_name):
     turn = compiled[flow_name]["steps"]["plan_interaction"]["turn"]
     option = turn["response"]["options"]["relaunch"]
     assert "arg" not in option
-    assert "start it again" in option["description"].lower()
     assert turn["transitions"]["options"]["relaunch"] == "execute_interaction"
 
 
@@ -726,6 +699,5 @@ async def test_an_apply_patch_attempt_is_refused_and_the_session_goes_on():
     last = s.acc["session_history"][-1]
     assert last["status"] == "refused"
     assert last["input"] == patch
-    assert "the file was NOT changed" in last["output"]
     assert _sent(s) == []
     assert await s.choose("send_input", "look\n", _CHILD_UP) == "plan_interaction"

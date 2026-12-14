@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel
 
 from agent.data_ops import DataOp, detect_fmt, patch_text
 from agent.llm_json import parse_llm_json
@@ -74,16 +76,40 @@ def _coerce_ops(parsed: Any) -> list[DataOp]:
 # until now learned NOTHING from the hop: the outcome was returned through
 # aliased `returns` the runtime never unpacked for a parent, so even a hop
 # that wrote the file was missing from the patch's files and summary, and one
-# that did nothing vanished. Every outcome is now published under
-# `data_edit_summary` (and `data_files_changed` when the file was written),
-# keys only the walk reads, so file_ops' own edit_summary is never touched by
-# a hop the rewrite then supersedes.
+# that did nothing vanished. Every outcome is now published as `data_edit`, a
+# DataEdit (and `data_files_changed` when the file was written), keys only the
+# walk reads, so file_ops' own edit_summary is never touched by a hop the
+# rewrite then supersedes.
+class DataEdit(BaseModel):
+    """What one data_patch run did to its file (the context key ``data_edit``):
+    ``changed`` it (``detail``: the ops applied), found ``no_change`` needed
+    in it, or left it ``not_done`` (``detail``: the reason, in both)."""
+
+    file: str
+    outcome: Literal["changed", "no_change", "not_done"]
+    detail: str
+
+    def text(self) -> str:
+        """The hop as the patch walk's edit_summary states it."""
+        if self.outcome == "changed":
+            return f"{self.detail} on {self.file}"
+        if self.outcome == "no_change":
+            return f"no change needed in {self.file} — {self.detail}"
+        return f"NOT DONE on {self.file} — {self.detail}"
+
+
 def _defer(reason: str, path: str = "") -> StepOutput:
     return StepOutput(
         result={"status": "full_rewrite_requested"},
         observations=f"data_patch deferring to rewrite: {reason}",
         context_updates=(
-            {"data_edit_summary": f"NOT DONE on {path} — {reason}"} if path else {}
+            {
+                "data_edit": DataEdit(
+                    file=path, outcome="not_done", detail=reason
+                ).model_dump()
+            }
+            if path
+            else {}
         ),
     )
 
@@ -183,7 +209,9 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
             result={"status": "no_change"},
             observations=f"data_patch: no change needed in {path} — {reason}",
             context_updates={
-                "data_edit_summary": f"no change needed in {path} — {reason}"
+                "data_edit": DataEdit(
+                    file=path, outcome="no_change", detail=reason
+                ).model_dump()
             },
         )
     if not ops:
@@ -281,6 +309,8 @@ async def action_apply_data_ops(step_input: StepInput) -> StepOutput:
             "files_changed": [path],
             "edit_summary": f"data_ops: {summary} on {path}",
             "data_files_changed": [path],
-            "data_edit_summary": f"{summary} on {path}",
+            "data_edit": DataEdit(
+                file=path, outcome="changed", detail=summary
+            ).model_dump(),
         },
     )

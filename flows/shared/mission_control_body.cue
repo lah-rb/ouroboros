@@ -313,7 +313,7 @@ _mission_control: {
 		}
 
 		// Dynamic target (mirror of dispatch_quality_fix): serial mode
-		// always names file_ops; parallel mode's diagnose-first repair
+		// always names file_ops; batch mode's diagnose-first repair
 		// names diagnose_issue for a fresh gate failure, then file_ops
 		// (with the diagnosis's structured fields) once diagnosed.
 		dispatch_structural_fix: #StepDefinition & {

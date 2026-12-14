@@ -54,6 +54,7 @@ from agent.actions import cloud_escalation
 from agent.actions.cloud_limits import is_provider_limit
 from agent.actions.drain_lane import server_alive
 from agent.actions.synth_gate import bank_row, validate_template
+from agent.databank import append_text, write_text
 from agent.llm_json import parse_llm_json
 from agent.models import StepInput, StepOutput
 
@@ -187,8 +188,10 @@ async def _carry_former_latch(effects: Any, st: dict[str, Any]) -> None:
 
 
 async def _write_state(effects: Any, state: dict[str, Any]) -> None:
+    """Write synth/state.json (the round count that ends the loop);
+    DatabankWriteError when the write does not land."""
     state["updated_at"] = _now()
-    await effects.write_file(STATE_PATH, json.dumps(state, indent=1) + "\n")
+    await write_text(effects, STATE_PATH, json.dumps(state, indent=1) + "\n")
 
 
 # ── cells and deficits ───────────────────────────────────────────────
@@ -639,13 +642,17 @@ async def action_synth_generate_round(step_input: StepInput) -> StepOutput:
         rejected_rows.extend(res["rejected"])
         summary["by_cell"][key] = cell_summary
 
+    # The databank's writers: a bank row or a reject that does not land stops
+    # the round (DatabankWriteError), so nothing after it is written.
     if accepted_rows:
-        await effects.append_file(
+        await append_text(
+            effects,
             BANK_PATH,
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in accepted_rows),
         )
     if rejected_rows:
-        await effects.append_file(
+        await append_text(
+            effects,
             REJECTS_PATH,
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rejected_rows),
         )

@@ -480,9 +480,10 @@ def cmd_mission_message(args: argparse.Namespace) -> None:
     # Also add as a note to mission state. NOTE: against a LIVE agent this
     # direct save is advisory only — the running process holds mission state
     # in memory and its next save wins. The event is the reliable carrier;
-    # handle_events re-appends the note (and the goal, for --as-goal) inside
-    # the process at the next cycle boundary.
-    note = NoteRecord(content=message, source_flow="user_message")
+    # handle_events appends the note (and the goal, for --as-goal) inside the
+    # process at the next cycle boundary, unless a note already carries the
+    # event's id (this one, when no agent was running): one message, one note.
+    note = NoteRecord(content=message, source_flow="user_message", event_id=event.id)
     mission.notes.append(note)
     pm.save_mission(mission)
 

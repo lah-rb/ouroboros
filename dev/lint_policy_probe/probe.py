@@ -257,7 +257,12 @@ class ProbeEffects(LocalEffects):
     def __init__(
         self, root: Path, endpoint: str, case: Case, canned: CannedServer | None
     ):
-        super().__init__(str(root), llmvp_endpoint=endpoint)
+        super().__init__(
+            str(root),
+            llmvp_endpoint=endpoint,
+            # every client is the canned server when there is one
+            inference_factory=(lambda **_: canned) if canned is not None else None,
+        )
         self.root = root
         self.case = case
         self.canned = canned
@@ -265,11 +270,6 @@ class ProbeEffects(LocalEffects):
         self.flows: list[str] = []
         self.writers: list[str] = []
         self.after_cycle: list[dict] = []
-
-    def _get_inference(self, domain: str = ""):
-        if self.canned is not None:
-            return self.canned
-        return super()._get_inference(domain)
 
     async def emit_trace(self, event) -> None:
         kind = getattr(event, "event_type", "")

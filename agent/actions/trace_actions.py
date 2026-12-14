@@ -15,10 +15,11 @@ Design rationale:
     the target symbol, what it calls, and what data it touches
 
 References are found by:
-  1. Name-matching the body text against the symbol_table (same-file defs)
-  2. Scanning for self.X patterns where X is not a known method →
-     extracting the assignment from class-body interstitial regions
-  3. Matching import names against architecture interfaces (cross-file)
+  1. Name-matching the body text against the symbol_table (same-file defs,
+     class attributes and module constants included: `self.X` finds the
+     class's `X` entry)
+  2. Matching import names against architecture interfaces (cross-file)
+  3. The file_context's reverse dependencies (upward callers)
 """
 
 from __future__ import annotations
@@ -148,19 +149,15 @@ async def trace_function(step_input: StepInput) -> StepOutput:
         )
 
     # ── 2. Find same-file symbol references ──────────────────────
+    # Class data included: class attributes and module constants are
+    # symbols of their own, so `self.MAX_HP` brings `Engine.MAX_HP`'s
+    # assignment here.
     same_file_refs = _find_same_file_refs(target_body, target_sym, symbol_table)
 
-    # ── 3. Find class-level data references (self.X assignments) ─
-    class_data_refs = []
-    if file_content and target_sym.get("parent"):
-        class_data_refs = _find_class_data_refs(
-            target_body, target_sym, symbol_table, file_content
-        )
-
-    # ── 4. Find cross-file references ────────────────────────────
+    # ── 3. Find cross-file references ────────────────────────────
     cross_file_refs = _find_cross_file_refs(target_body, file_context, file_content)
 
-    # ── 5. Find upward callers (f3d round) ───────────────────────
+    # ── 4. Find upward callers (f3d round) ───────────────────────
     # Reverse-deps in file_context list which OTHER files import
     # symbols from THIS file, with attached call_sites that show
     # exactly where those imports are invoked. Filter to the rows
@@ -179,23 +176,16 @@ async def trace_function(step_input: StepInput) -> StepOutput:
         target_sym=target_sym,
         file_path=file_path,
         same_file_refs=same_file_refs,
-        class_data_refs=class_data_refs,
         cross_file_refs=cross_file_refs,
         upward_callers=upward_callers,
     )
 
-    total_refs = (
-        len(same_file_refs)
-        + len(class_data_refs)
-        + len(cross_file_refs)
-        + len(upward_callers)
-    )
+    total_refs = len(same_file_refs) + len(cross_file_refs) + len(upward_callers)
 
     return StepOutput(
         result={"traced": True, "symbol_count": total_refs + 1},
         observations=(
             f"Traced {symbol_name}: {len(same_file_refs)} same-file refs, "
-            f"{len(class_data_refs)} class data refs, "
             f"{len(cross_file_refs)} cross-file refs"
         ),
         context_updates={
@@ -281,113 +271,6 @@ def _find_same_file_refs(
         )
 
     return refs
-
-
-def _find_class_data_refs(
-    body: str,
-    target_sym: dict,
-    symbol_table: list[dict],
-    file_content: str,
-) -> list[dict]:
-    """Find class-level data (self.X assignments) referenced in the body.
-
-    When the body contains self.X and X is not a known method in the
-    symbol table, search the class body's interstitial regions (code
-    between named methods) for assignments to X.
-
-    Returns dicts with 'name', 'content' (the assignment region).
-    """
-    # Collect all self.X references
-    self_refs = set(re.findall(r"self\.([a-zA-Z_][a-zA-Z_0-9]*)", body))
-
-    # Remove known methods/functions from the set
-    known_symbols = set()
-    for sym in symbol_table:
-        sym_name = sym.get("name", "")
-        bare = sym_name.rsplit(".", 1)[-1] if "." in sym_name else sym_name
-        known_symbols.add(bare)
-
-    unknown_attrs = self_refs - known_symbols
-    if not unknown_attrs:
-        return []
-
-    # Also check for class-level (no self.) references like _dispatch
-    # used via self._dispatch but defined as a class variable
-    class_level_refs = (
-        set(re.findall(r"(?<![a-zA-Z_])([a-zA-Z_][a-zA-Z_0-9]*)\s*[=:]", body))
-        - known_symbols
-    )
-
-    # Find the parent class boundaries
-    parent_class = target_sym.get("parent", "")
-    if not parent_class:
-        return []
-
-    class_sym = None
-    for sym in symbol_table:
-        if sym.get("kind") == "class" and (
-            sym.get("name") == parent_class
-            or sym.get("name", "").rsplit(".", 1)[-1] == parent_class
-        ):
-            class_sym = sym
-            break
-
-    if not class_sym:
-        return []
-
-    # Build a map of method line ranges within the class
-    class_start = class_sym.get("line", 0)
-    content_lines = file_content.splitlines()
-
-    method_ranges = []
-    for sym in symbol_table:
-        if sym.get("parent") == parent_class and sym.get("kind") in (
-            "method",
-            "function",
-        ):
-            method_ranges.append((sym.get("line", 0), sym.get("end_line", 0)))
-    method_ranges.sort()
-
-    # Extract interstitial regions (class body between methods)
-    interstitial_regions = []
-
-    # Region before first method (after class def line)
-    if method_ranges:
-        first_method_start = method_ranges[0][0]
-        if first_method_start > class_start + 1:
-            region = "\n".join(content_lines[class_start : first_method_start - 1])
-            interstitial_regions.append(
-                (class_start + 1, first_method_start - 1, region)
-            )
-
-        # Regions between methods
-        for i in range(len(method_ranges) - 1):
-            gap_start = method_ranges[i][1]
-            gap_end = method_ranges[i + 1][0]
-            if gap_end > gap_start + 1:
-                region = "\n".join(content_lines[gap_start : gap_end - 1])
-                interstitial_regions.append((gap_start + 1, gap_end - 1, region))
-
-    # Search interstitial regions for assignments to unknown attrs
-    results = []
-    all_targets = unknown_attrs | class_level_refs
-    for attr_name in all_targets:
-        for start_line, end_line, region in interstitial_regions:
-            # Look for assignment patterns: attr_name = ... or
-            # attr_name: Type = ...
-            pattern = r"(?:^|\n)\s*" + re.escape(attr_name) + r"\s*[=:]"
-            if re.search(pattern, region):
-                results.append(
-                    {
-                        "name": attr_name,
-                        "line": start_line,
-                        "end_line": end_line,
-                        "content": region.strip(),
-                    }
-                )
-                break  # found it, stop searching regions
-
-    return results
 
 
 def _find_cross_file_refs(
@@ -507,7 +390,6 @@ def _format_traced_context(
     target_sym: dict,
     file_path: str,
     same_file_refs: list[dict],
-    class_data_refs: list[dict],
     cross_file_refs: list[dict],
     upward_callers: list[dict] | None = None,
 ) -> str:
@@ -565,15 +447,6 @@ def _format_traced_context(
                     lines.append(f"  {bline}")
             else:
                 lines.append(f"  {ref_name} ({ref_kind}): {ref['signature']}")
-
-    # Class-level data references
-    if class_data_refs:
-        lines.append("")
-        lines.append("--- Class-level data ---")
-        for ref in class_data_refs:
-            lines.append(f"\n  {ref['name']}:")
-            for cline in ref["content"].splitlines():
-                lines.append(f"  {cline}")
 
     # Cross-file references
     if cross_file_refs:

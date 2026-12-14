@@ -17,12 +17,59 @@ from agent.effects.local import LocalEffects
 MAC = "http://192.168.1.209:8008/graphql"
 
 
-def _fx(tmp_path, domains=None):
+LOCAL = "http://localhost:8008/graphql"
+
+
+def _fx(tmp_path, domains=None, factory=None):
     return LocalEffects(
         working_directory=str(tmp_path),
-        llmvp_endpoint="http://localhost:8008/graphql",
+        llmvp_endpoint=LOCAL,
         llmvp_domains=domains,
+        inference_factory=factory,
     )
+
+
+def test_a_given_factory_builds_each_endpoints_client_once(tmp_path):
+    """The public way to give LocalEffects its inference clients: the factory
+    is called once per endpoint and model, with what InferenceEffect takes,
+    and the client it returns gets the prompt backstop's hook."""
+    built = []
+
+    class _Client:
+        pass
+
+    def factory(**kw):
+        built.append(kw)
+        return _Client()
+
+    fx = _fx(tmp_path, {"curate": {"endpoint": MAC, "model": "m"}}, factory)
+    default, routed = fx._get_inference(""), fx._get_inference("curate")
+    assert fx._get_inference("") is default and fx._get_inference("curate") is routed
+    assert built == [
+        {"endpoint": LOCAL, "model_default_temperature": 0.7, "model": None},
+        {"endpoint": MAC, "model_default_temperature": 0.7, "model": "m"},
+    ]
+    assert default.on_backstop == routed.on_backstop == fx._record_backstop
+
+
+def test_a_hosts_client_is_the_one_its_routes_share(tmp_path):
+    """inference_client: what reaches a host without an inference domain (the
+    fleet supervisor's model check and swap). One client per endpoint and
+    model, the same one a domain routed there gets; "" is the mission's
+    endpoint. It routes nothing: the domain map is unchanged."""
+
+    class _Client:
+        def __init__(self, **kw):
+            self.kw = kw
+
+    fx = _fx(tmp_path, {"curate": {"endpoint": MAC, "model": "m"}}, _Client)
+    assert fx.inference_client(MAC, "m") is fx._get_inference("curate")
+    assert fx.inference_client(MAC, "m") is fx.inference_client(MAC, "m")
+    other = fx.inference_client(MAC, "n")
+    assert other is not fx.inference_client(MAC, "m") and other.kw["model"] == "n"
+    assert fx.inference_client().kw["endpoint"] == LOCAL
+    assert fx.inference_client(MAC).kw["model"] is None
+    assert list(fx._llmvp_domains) == ["curate"]
 
 
 def test_a_mapped_domain_routes_to_its_own_endpoint_and_model(tmp_path):
@@ -67,7 +114,6 @@ def test_domain_is_consumed_and_never_sent_to_the_model(tmp_path, monkeypatch):
     under them."""
     import asyncio
 
-    fx = _fx(tmp_path, {"curate": {"endpoint": MAC}})
     seen = {}
 
     class _Stub:
@@ -83,7 +129,7 @@ def test_domain_is_consumed_and_never_sent_to_the_model(tmp_path, monkeypatch):
 
             return R()
 
-    monkeypatch.setattr(fx, "_get_inference", lambda domain="": _Stub())
+    fx = _fx(tmp_path, {"curate": {"endpoint": MAC}}, factory=lambda **_: _Stub())
     monkeypatch.setattr(fx, "_maybe_sample_server_health", lambda: _noop())
 
     async def _noop():

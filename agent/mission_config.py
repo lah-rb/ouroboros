@@ -115,14 +115,11 @@ class MissionYAMLConfig(BaseModel):
     # round ceiling. Read by agent/actions/synth_actions._synth_cfg with
     # defaults, so an empty block is a working configuration.
     synth: dict = Field(default_factory=dict)
-    # "batch" was named "parallel" until 2026-07-23 — renamed because true
-    # parallelism now means the swarm/batched-engine paths; this mode is one
-    # batched GENERATION, not concurrent workers. "parallel" is still read
-    # (mission.json files carry it) and normalized at the read site
-    # (structural_sweep_next).
+    # "batch": one batched GENERATION of every file, not concurrent workers
+    # (named "parallel" until 2026-07-23; a mission YAML must say "batch").
     # "session": one file per turn in ONE inference session, with a
     # deterministic cross-file check between turns. See MissionConfig for why.
-    structural_mode: Literal["batch", "parallel", "serial", "session"] = "batch"
+    structural_mode: Literal["batch", "serial", "session"] = "batch"
     # Stackable-phase ceiling (a rung of flow_sets.TOP_PHASES): highest phase
     # to pursue before 'complete'. Default = the full pipeline through quality.
     top_phase: str = DEFAULT_TOP_PHASE

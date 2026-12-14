@@ -45,6 +45,7 @@ from agent.markdown_fence import extract_code
 from agent.llm_json import parse_llm_json
 from agent.markdown_fence import parse_file_blocks, unwrap_fence
 from agent.models import StepInput, StepOutput
+from agent.persistence.models import CheckFinding
 from agent.effects.protocol import command_output
 from agent.loader import load_prompt_text
 
@@ -1360,8 +1361,11 @@ def _arity_error(name: str, args: Any, call: stdlib_ast.Call) -> str | None:
 
 def _check_module(
     path: str, src: str, ifaces: dict[str, dict[str, Any]], import_map: dict[str, str]
-) -> list[str]:
-    """High-confidence cross-module usage mismatches in one module.
+) -> list[CheckFinding]:
+    """High-confidence cross-module usage mismatches in one module, one typed
+    finding each (kind ``typecheck``, ``file`` = ``path``, ``message`` = the
+    problem). A use of a member the receiver's class does not define also
+    names that member in ``member``: the seam gate decides on it.
 
     import_map: local name -> stem of a KNOWN module (from this module's
     imports). ifaces: the full interface map. Only flags when the callee/
@@ -1393,7 +1397,12 @@ def _check_module(
     def _iface_of(stem_mod: str, cname: str) -> _ClassIface | None:
         return ifaces.get(stem_mod, {}).get("classes", {}).get(cname)
 
-    problems: list[str] = []
+    problems: list[CheckFinding] = []
+
+    def _problem(message: str, member: str = "") -> None:
+        problems.append(
+            CheckFinding(kind="typecheck", file=path, message=message, member=member)
+        )
 
     def _resolve_type(node: Any, local_env: dict) -> tuple | None:
         # returns ("class", stem, ClassName) for a value known to be an instance
@@ -1443,12 +1452,12 @@ def _check_module(
                         if ci is not None and not ci.dynamic:
                             err = _arity_error(b[2], ci.init_params, node)
                             if err:
-                                problems.append(err)
+                                _problem(err)
                     else:  # free function
                         fargs = ifaces.get(b[1], {}).get("funcs", {}).get(b[2])
                         err = _arity_error(b[2], fargs, node)
                         if err:
-                            problems.append(err)
+                            _problem(err)
             # typed_receiver.member
             if isinstance(node, stdlib_ast.Attribute) and isinstance(
                 node.value, stdlib_ast.Name
@@ -1461,10 +1470,11 @@ def _check_module(
                         and not ci.dynamic
                         and node.attr not in ci.members
                     ):
-                        problems.append(
+                        _problem(
                             f"{t[2]}.{node.attr} — '{t[2]}' has no attribute/method "
                             f"'{node.attr}' (declared: "
-                            f"{', '.join(sorted(ci.members)) or 'none'})"
+                            f"{', '.join(sorted(ci.members)) or 'none'})",
+                            member=node.attr,
                         )
 
     for node in tree.body:
@@ -1482,8 +1492,8 @@ def _check_module(
     seen: set = set()
     uniq = []
     for p in problems:
-        if p not in seen:
-            seen.add(p)
+        if p.message not in seen:
+            seen.add(p.message)
             uniq.append(p)
     return uniq
 
@@ -1524,6 +1534,8 @@ async def action_run_contract_typecheck(step_input: StepInput) -> StepOutput:
     per-symbol doctests can't see and the fail-open reviewer misses. A
     flagged file's check fails → apply_batch_results leaves its goal
     incomplete → repair. Conservative by design (see the section header).
+    A flagged file's entry carries one ``typecheck`` finding per problem
+    (:func:`_check_module`) and the problems as text in ``output``.
     """
     effects = step_input.effects
     ctx = step_input.context
@@ -1562,9 +1574,9 @@ async def action_run_contract_typecheck(step_input: StepInput) -> StepOutput:
                 f"typecheck: {f}"
             ]
             entry["findings"] = list(entry.get("findings") or []) + [
-                {"kind": "typecheck", "file": f}
+                p.model_dump() for p in probs
             ]
-            detail = "\n".join(f"  - {p}" for p in probs)
+            detail = "\n".join(f"  - {p.message}" for p in probs)
             entry["output"] = (
                 entry.get("output") or ""
             ) + f"\n[FAIL] typecheck: {f}\n{detail}"

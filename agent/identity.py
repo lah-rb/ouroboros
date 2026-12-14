@@ -359,6 +359,23 @@ def extraction_reset_row(key: str) -> dict:
     }  # fmt: skip
 
 
+def quarantine_dir(root: str | Path, key: str, kind: str = "identity") -> Path:
+    """A new, empty <root>/quarantine/<kind>/<key>/<stamp>/, created so the name is taken. A caller that
+    records where the files go before it moves them (agent/duplicates.py's jail) takes it first.
+    """
+    q = (
+        Path(root)
+        / "quarantine"
+        / kind
+        / key
+        / datetime.now().strftime("%Y%m%dT%H%M%S")
+    )
+    if q.exists():  # a second quarantine of the same record within the second
+        q = q.with_name(q.name + datetime.now().strftime("%f"))
+    q.mkdir(parents=True, exist_ok=True)
+    return q
+
+
 def quarantine(
     root: str | Path,
     key: str,
@@ -367,11 +384,13 @@ def quarantine(
     keep: tuple[str, ...] = (),
     kind: str = "identity",
     only: list[Path] | None = None,
+    into: Path | None = None,
 ) -> Path | None:
     """MOVE the document and its derived artifacts to <root>/quarantine/<kind>/<key>/<stamp>/ (corpus-relative
     paths kept: figtext/ and figdata/ share file names), with why.json. `keep` names files to COPY instead (a
     PDF salvaged for another record is copied out first); `only` narrows the move to these paths (a jailed
-    duplicate never takes a file its keeper points at -- agent/duplicates.py). None when nothing was stored.
+    duplicate never takes a file its keeper points at -- agent/duplicates.py); `into` is a directory
+    quarantine_dir gave out (already on record). None when nothing was stored.
     """
     root = Path(root)
     moved = (
@@ -381,10 +400,7 @@ def quarantine(
     )
     if not moved:
         return None
-    q = root / "quarantine" / kind / key / datetime.now().strftime("%Y%m%dT%H%M%S")
-    if q.exists():  # a second jail of the same record within the second
-        q = q.with_name(q.name + datetime.now().strftime("%f"))
-    q.mkdir(parents=True, exist_ok=True)
+    q = into or quarantine_dir(root, key, kind)
     for src in moved:
         dst = q / src.relative_to(root)
         dst.parent.mkdir(parents=True, exist_ok=True)

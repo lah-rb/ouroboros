@@ -1,8 +1,8 @@
 # Ouroboros Blueprint
 
-Generated: 2026-12-12T02:33:41.954360+00:00
-Source Hash: `a3635968ab50…`
-Flows: **63** | Actions: **212** | Context Keys: **268**
+Generated: 2026-12-14T19:02:54.857982+00:00
+Source Hash: `3745b95a87fc…`
+Flows: **63** | Actions: **210** | Context Keys: **274**
 
 ## Legend
 
@@ -306,7 +306,6 @@ flowchart TD
     file_ops ==>|↳ run_data_patch| data_patch
     file_ops ==>|↳ run_rewrite| rewrite
     file_ops ==>|↳ run_set_env| set_env
-    file_ops ==>|↳ self_correct| escalate
     file_ops ==>|↳ escalate_diagnose| diagnose_issue
     ingest_workspace -.->|⟲ handoff| mission_control
     ingest_workspace ==>|↳ domain_research| research
@@ -531,7 +530,7 @@ explicit config skips it.*
 **Terminal:** ◆ failed
 **Publishes:** ● mission · ● inference_session_id · ● router_session_id · ● router_turn · ● router_corrections · ● router_choice · ● routed_flow_set · ● routed_profile · ● router_findings
 **Tail-calls:** ⟲ ingest_workspace · ⟲ ops_control
-**Effects:** end_inference_session · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission · session_inference · start_inference_session · 𓉗 file write
+**Effects:** end_inference_session · ⟶ inference · →𓇴 load mission · →𓇴 read events · 𓇴→ save mission · session_inference · start_inference_session · 𓉗 file write
 **Stats:** 12 steps · ▷ 1 inference · 8 ⑂ rule
 
 **Prompts:**
@@ -603,9 +602,9 @@ is needed (drift detected), or goals can be derived directly.*
 
 **Prompts:**
 - **design_initial** ▷ (t*0.2): Design project architecture from scratch
-  Injects: {← context.mission_objective}, {← context.repo_map_formatted}, {← context.project_file_list}, {← context.existing_architecture}, {← context.design_gate_feedback} (+1 more)
+  Injects: {← context.mission_objective}, {← context.repo_map_formatted}, {← context.project_file_list}, {← context.design_gate_feedback}, {← context.research_summary}
 - **design_reconcile** ▷ (t*0.2): Reconcile architecture with drifted codebase
-  Injects: {← context.mission_objective}, {← context.repo_map_formatted}, {← context.project_file_list}, {← context.existing_architecture}, {← context.design_gate_feedback} (+1 more)
+  Injects: {← context.mission_objective}, {← context.repo_map_formatted}, {← context.project_file_list}, {← context.design_gate_feedback}, {← context.research_summary} (+1 more)
 - **design_gate_critique** ▷ (t*0.1): Adversarially critique the blueprint for internal coherence
   Injects: {← context.blueprint_summary}, {← context.mission_objective}, {← context.tooling_convention}, {← context.drift_facts_rendered}, {← context.prior_rejection}
 
@@ -1149,7 +1148,7 @@ corpus dataset is built.*
 **Publishes:** ● mission · ● events · ● dispatch_config · ● gate_results
 **Sub-flows:** ↳ curate_gate
 **Tail-calls:** ⟲ curate_control · ⟲ curate_paper · ⟲ fig_review
-**Effects:** archive_overflow · clear_events · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 14 steps · 9 ⑂ rule
 
 ```mermaid
@@ -1229,7 +1228,7 @@ deterministic extraction gate passes.*
 **Publishes:** ● mission · ● events · ● dispatch_config · ● gate_results
 **Sub-flows:** ↳ extract_gate
 **Tail-calls:** ⟲ extract_control · ⟲ extract_pdfs
-**Effects:** archive_overflow · clear_events · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 12 steps · 8 ⑂ rule
 
 ```mermaid
@@ -1300,7 +1299,7 @@ Phases: plan → structural sweep → environment → functional sweep → quali
 **Publishes:** ● mission · ● events · ● dispatch_config · ● selected_fix_target · ● quality_results · ● gate_failure_reason · ● polish_findings · ● consumer_report · ● experience_summary · ● triaged_findings (+6 more)
 **Sub-flows:** ↳ quality_gate · ↳ polish_gate · ↳ escalate
 **Tail-calls:** ⟲ $ref:context.dispatch_config.flow · ⟲ build_structure · ⟲ build_structure_session · ⟲ create_content_batch · ⟲ design_and_plan · ⟲ diagnose_batch · ⟲ diagnose_issue · ⟲ file_ops · ⟲ interact · ⟲ mission_control · ⟲ project_ops · ⟲ replan
-**Effects:** archive_overflow · clear_events · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 36 steps · ▷ 1 inference · 18 ⑂ rule
 
 **Prompts:**
@@ -1474,7 +1473,7 @@ Phases: plan → structural sweep → environment → functional sweep → quali
 **Publishes:** ● mission · ● events · ● dispatch_config · ● selected_fix_target · ● quality_results · ● gate_failure_reason · ● polish_findings · ● consumer_report · ● experience_summary · ● triaged_findings (+6 more)
 **Sub-flows:** ↳ quality_gate · ↳ polish_gate · ↳ escalate
 **Tail-calls:** ⟲ $ref:context.dispatch_config.flow · ⟲ build_structure_contracted · ⟲ create_content_batch · ⟲ design_and_plan · ⟲ diagnose_batch · ⟲ diagnose_issue · ⟲ file_ops · ⟲ interact · ⟲ mission_control · ⟲ mission_control_contracted · ⟲ project_ops · ⟲ replan
-**Effects:** archive_overflow · clear_events · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 35 steps · ▷ 1 inference · 18 ⑂ rule
 
 **Prompts:**
@@ -1643,7 +1642,7 @@ Phases: plan → structural sweep → environment → functional sweep → quali
 **Publishes:** ● mission · ● events · ● dispatch_config · ● selected_fix_target · ● quality_results · ● gate_failure_reason · ● polish_findings · ● consumer_report · ● experience_summary · ● triaged_findings (+6 more)
 **Sub-flows:** ↳ quality_gate · ↳ polish_gate · ↳ escalate
 **Tail-calls:** ⟲ $ref:context.dispatch_config.flow · ⟲ build_structure_integrated · ⟲ create_content_batch · ⟲ design_and_plan · ⟲ diagnose_batch · ⟲ diagnose_issue · ⟲ file_ops · ⟲ interact · ⟲ mission_control · ⟲ mission_control_integrated · ⟲ project_ops · ⟲ replan
-**Effects:** archive_overflow · clear_events · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 35 steps · ▷ 1 inference · 18 ⑂ rule
 
 **Prompts:**
@@ -1812,7 +1811,7 @@ Phases: plan → structural sweep → environment → functional sweep → quali
 **Publishes:** ● mission · ● events · ● dispatch_config · ● selected_fix_target · ● quality_results · ● gate_failure_reason · ● polish_findings · ● consumer_report · ● experience_summary · ● triaged_findings (+6 more)
 **Sub-flows:** ↳ quality_gate · ↳ polish_gate · ↳ escalate
 **Tail-calls:** ⟲ $ref:context.dispatch_config.flow · ⟲ build_contracts · ⟲ create_content_batch · ⟲ design_and_plan · ⟲ diagnose_batch · ⟲ diagnose_issue · ⟲ file_ops · ⟲ interact · ⟲ mission_control · ⟲ mission_control_swarm · ⟲ project_ops · ⟲ replan
-**Effects:** archive_overflow · clear_events · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · ⟶ inference · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 35 steps · ▷ 1 inference · 18 ⑂ rule
 
 **Prompts:**
@@ -1981,7 +1980,7 @@ until the task is complete.*
 **Terminal:** ◆ completed · ◆ aborted
 **Publishes:** ● mission · ● events
 **Tail-calls:** ⟲ ops_control · ⟲ ops_task
-**Effects:** archive_overflow · clear_events · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · →𓇴 load mission · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 9 steps · 5 ⑂ rule
 
 ```mermaid
@@ -2171,7 +2170,7 @@ milestone is met and nothing is owed downstream.*
 **Publishes:** ● mission · ● events · ● gate_results
 **Sub-flows:** ↳ research_gate
 **Tail-calls:** ⟲ plan_research · ⟲ research_control_v3
-**Effects:** archive_overflow · clear_events · →𓇴 load mission · push_note · →𓇴 read events · ⌘ command · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · →𓇴 load mission · push_note · →𓇴 read events · ⌘ command · 𓇴→ save mission
 **Stats:** 12 steps · 7 ⑂ rule
 
 ```mermaid
@@ -2212,6 +2211,7 @@ flowchart TD
     process_events -->|⑂ result.pause_requested == true| idle
     process_events -->|⑂ always| check_phase
     check_phase -->|⑂ result.phase == 'plan'| dispatch_planning
+    check_phase -->|⑂ result.phase == 'supervise'| supervise
     check_phase -->|⑂ always| supervise
     tc_dispatch_planning(("⟲ plan_research"))
     style tc_dispatch_planning fill:#f0e6f6,stroke:#663399
@@ -2244,7 +2244,7 @@ appends the survivors to the bank; loops until the bank is complete.*
 **Terminal:** ◆ completed · ◆ aborted
 **Publishes:** ● mission · ● events · ● synth_units · ● synth_summary
 **Tail-calls:** ⟲ synth_control
-**Effects:** append_file · archive_overflow · clear_events · →𓇴 load mission · →𓇴 read events · 𓇴→ save mission
+**Effects:** ack_events · archive_overflow · →𓇴 load mission · →𓇴 read events · 𓇴→ save mission
 **Stats:** 9 steps · 5 ⑂ rule
 
 ```mermaid
@@ -2737,7 +2737,7 @@ behind deterministic gates. Ingest once, snapshot, branch.*
 **Inputs:** ○ mission_id · ○ goal_id · ○ flow_directive · ○ paper_key · ○ working_directory
 **Publishes:** ● curate_state · ● directive_report
 **Tail-calls:** ⟲ curate_control
-**Effects:** end_inference_session · purge_inference_snapshot · session_inference · session_snapshot · start_inference_session · 𓉗 file write
+**Effects:** end_inference_session · purge_inference_snapshot · session_inference · session_snapshot · start_inference_session
 **Stats:** 5 steps · 3 ⑂ rule
 
 ```mermaid
@@ -2827,7 +2827,7 @@ conclude; otherwise the flow auto-concludes after 8 turns.*
 
 **Tier:** `flow_directive` · **Returns:** `root_cause`, `fix_task_created`, `directive_report`
 **Inputs:** ○ mission_id · ○ goal_id · ○ flow_directive · ◑ goal_description · ◑ target_file_path · ◑ error_description · ◑ error_output · ◑ what_happened · ◑ error_headline · ◑ file_context · ◑ failed_attempts_context
-**Publishes:** ● mission · ● search_brief · ● expected_outcome · ● force_consult · ● escalation_prior · ● escalation_summary · ● escalation_started · ● diagnosis_session_id · ● inference_session_id · ● investigation_turn (+26 more)
+**Publishes:** ● mission · ● search_brief · ● expected_outcome · ● force_consult · ● escalation_prior · ● escalation_summary · ● escalation_started · ● diagnosis_session_id · ● inference_session_id · ● investigation_turn (+27 more)
 **Sub-flows:** ↳ escalate
 **Tail-calls:** ⟲ mission_control
 **Effects:** end_inference_session · ⟶ inference · 𓉗 list dir · →𓇴 load mission · push_note · 𓉗 file read · 𓇴→ save mission · session_inference · start_inference_session
@@ -2884,6 +2884,7 @@ flowchart TD
     check_budget -->|⑂ context.investigation_turn + context.get⟮'trace_corrections', 0⟯ ›= 55| conclude
     check_budget -->|⑂ always| investigate
     conclude -->|⑂ result.conclusion_rejected == true| end_session_failure
+    conclude -->|⑂ result.conclusion_empty == true| end_session_failure
     conclude -->|⑂ result.conclusion_refuted == true| check_budget
     conclude -->|⑂ result.payload_incomplete == true| investigate
     conclude -->|⑂ always| systemic_scan
@@ -2918,7 +2919,7 @@ update databank records by quality policy.*
 **Inputs:** ○ mission_id · ○ goal_id · ○ flow_directive · ○ paper_keys · ○ working_directory
 **Publishes:** ● directive_report
 **Tail-calls:** ⟲ extract_control
-**Effects:** ⌘ command
+**Effects:** →𓇴 load mission · ⌘ command
 **Stats:** 3 steps · 1 ⑂ rule
 
 ```mermaid
@@ -2992,15 +2993,15 @@ flowchart TD
 
 #### file_ops (v3)
 *File operations lifecycle. Routes to create/patch/rewrite,
-validates output, self-corrects on failure, reports to
+validates output, diagnoses a failed check, reports to
 mission_control via structured returns.*
 
 **Tier:** `flow_directive` · **Returns:** `target_file`, `files_changed`, `write_action`, `edit_summary`, `validation`, `bail_reason`
-**Inputs:** ○ mission_id · ○ goal_id · ○ target_file_path · ○ flow_directive · ◑ working_directory · ◑ file_context · ◑ mode · ◑ prompt_variant · ◑ target_symbol · ◑ change_spec · ◑ diagnosis_kind · ◑ module_statement · ◑ related_symbols
-**Publishes:** ● files_changed · ● target_file · ● module_statement · ● module_directive · ● module_fix_symbol_continue · ● edit_summary · ● symbol_table · ● localized_symbol · ● localized_change_spec · ● bail_reason (+6 more)
-**Sub-flows:** ↳ create · ↳ patch_module · ↳ patch · ↳ add_symbol · ↳ data_patch · ↳ rewrite · ↳ set_env · ↳ escalate · ↳ diagnose_issue
+**Inputs:** ○ mission_id · ○ goal_id · ○ target_file_path · ○ flow_directive · ◑ working_directory · ◑ file_context · ◑ mode · ◑ prompt_variant · ◑ target_symbol · ◑ change_spec · ◑ diagnosis_kind · ◑ module_statement · ◑ module_operation · ◑ related_symbols
+**Publishes:** ● files_changed · ● target_file · ● module_statement · ● module_directive · ● module_fix_symbol_continue · ● edit_summary · ● module_frame_edited · ● symbol_table · ● localized_symbol · ● localized_change_spec (+10 more)
+**Sub-flows:** ↳ create · ↳ patch_module · ↳ patch · ↳ add_symbol · ↳ patch_module · ↳ data_patch · ↳ rewrite · ↳ set_env · ↳ diagnose_issue
 **Tail-calls:** ⟲ mission_control
-**Effects:** →𓇴 load mission · push_note · 𓉗 file read · ⌘ command · ⟶ inference
+**Effects:** →𓇴 load mission · push_note · 𓉗 file read · ⌘ command · ⟶ inference · 𓇴→ save mission · 𓇴→ write state
 **Stats:** 28 steps · 24 ⑂ rule
 
 ```mermaid
@@ -3025,14 +3026,14 @@ flowchart TD
     run_localize["□ run_localize ⑂"]
     run_patch[["↳ run_patch ⑂"]]
     run_add_symbol[["↳ run_add_symbol ⑂"]]
+    next_import_fix["□ next_import_fix ⑂"]
+    run_import_frame_edit[["↳ run_import_frame_edit ⑂"]]
     run_data_patch[["↳ run_data_patch ⑂"]]
     run_rewrite[["↳ run_rewrite ⑂"]]
     lookup_env["□ lookup_env ⑂"]
     run_data_check["□ run_data_check ⑂"]
     run_set_env[["↳ run_set_env ⑂"]]
     run_checks["□ run_checks ⑂"]
-    check_retry(["∅ check_retry ⑂"])
-    self_correct[["↳ self_correct ⑂"]]
     check_diagnose_budget(["∅ check_diagnose_budget ⑂"])
     escalate_diagnose[["↳ escalate_diagnose ⑂"]]
     log_and_report_success["□ log_and_report_success ⑂"]
@@ -3053,6 +3054,7 @@ flowchart TD
     run_create -->|⑂ always| compile_report_failure
     read_target -->|⑂ result.file_found == true| check_module_fix
     read_target -->|⑂ always| compile_report_failure
+    check_module_fix -->|⑂ result.is_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true| run_rewrite
     check_module_fix -->|⑂ result.is_module_fix == true| run_module_frame_edit
     check_module_fix -->|⑂ always| extract_symbols
     run_module_frame_edit -->|⑂ result.status == 'success' and context.module_fix_symbol_continue == true| reread_after_module_fix
@@ -3061,21 +3063,28 @@ flowchart TD
     run_module_frame_edit -->|⑂ always| compile_report_failure
     reread_after_module_fix -->|⑂ result.file_found == true| extract_symbols
     reread_after_module_fix -->|⑂ always| lookup_env
+    extract_symbols -->|⑂ context.module_frame_edited == true and result.target_is_plain_symbol != true| lookup_env
+    extract_symbols -->|⑂ result.target_symbol_named == true and result.target_symbol_is_identifier == false and result.symbols_extracted › 0| run_localize
+    extract_symbols -->|⑂ result.target_symbol_named == true and result.target_symbol_redefined == true and result.symbols_extracted › 0| run_rewrite
+    extract_symbols -->|⑂ result.target_symbol_named == true and result.target_name_bound == true and result.symbols_extracted › 0| run_localize
     extract_symbols -->|⑂ result.target_symbol_named == true and result.target_symbol_in_ast == false and result.symbols_extracted › 0| run_add_symbol
     extract_symbols -->|⑂ result.target_symbol_named == true and result.symbols_extracted › 0| run_patch
     extract_symbols -->|⑂ result.data_patch_eligible == true| run_data_patch
     extract_symbols -->|⑂ result.symbols_extracted › 0| run_localize
     extract_symbols -->|⑂ always| run_rewrite
     run_localize -->|⑂ result.localized_symbol_in_ast == true| run_patch
+    run_localize -->|⑂ result.localized_module_fix == true and result.module_operation != 'add' and result.module_line_top_level == true| run_rewrite
     run_localize -->|⑂ result.localized_module_fix == true| run_module_frame_edit
     run_localize -->|⑂ always| run_rewrite
-    run_patch -->|⑂ result.status == 'success'| lookup_env
-    run_patch -->|⑂ result.status == 'full_rewrite_requested'| run_rewrite
-    run_patch -->|⑂ result.status == 'unchanged'| compile_report_bail
+    run_patch -->|⑂ result.status == 'success'| next_import_fix
     run_patch -->|⑂ result.status == 'bail'| compile_report_bail
     run_patch -->|⑂ always| compile_report_failure
-    run_add_symbol -->|⑂ result.status == 'success'| lookup_env
+    run_add_symbol -->|⑂ result.status == 'success'| next_import_fix
     run_add_symbol -->|⑂ always| compile_report_failure
+    next_import_fix -->|⑂ result.has_import_fix == true| run_import_frame_edit
+    next_import_fix -->|⑂ always| lookup_env
+    run_import_frame_edit -->|⑂ result.status == 'success'| next_import_fix
+    run_import_frame_edit -->|⑂ always| compile_report_failure
     run_data_patch -->|⑂ result.status == 'success'| lookup_env
     run_data_patch -->|⑂ result.status == 'full_rewrite_requested'| run_rewrite
     run_data_patch -->|⑂ result.status == 'no_change'| run_rewrite
@@ -3087,24 +3096,18 @@ flowchart TD
     lookup_env -->|⑂ result.skip_validation == true| compile_report_success
     lookup_env -->|⑂ always| run_set_env
     run_data_check -->|⑂ result.all_passing == true| compile_report_success
-    run_data_check -->|⑂ result.syntax_failed == true| check_retry
+    run_data_check -->|⑂ result.syntax_failed == true| check_diagnose_budget
     run_data_check -->|⑂ always| compile_report_success
     run_set_env -->|⑂ result.status == 'success' and meta.attempt ‹= 1| lookup_env
     run_set_env -->|⑂ always| compile_report_success
     run_checks -->|⑂ result.all_passing == true| compile_report_success
-    run_checks -->|⑂ result.syntax_failed == true and result.oversized_symbol_fix == true| check_diagnose_budget
-    run_checks -->|⑂ result.syntax_failed == true| check_retry
-    run_checks -->|⑂ result.smoke_failed == true and result.oversized_symbol_fix == true| check_diagnose_budget
-    run_checks -->|⑂ result.smoke_failed == true| check_retry
-    run_checks -->|⑂ result.block_reason != '' and result.block_reason != 'syntax'| check_retry
+    run_checks -->|⑂ result.syntax_failed == true| check_diagnose_budget
+    run_checks -->|⑂ result.smoke_failed == true| check_diagnose_budget
+    run_checks -->|⑂ result.block_reason != '' and result.block_reason != 'syntax'| check_diagnose_budget
     run_checks -->|⑂ result.has_issues == true| log_and_report_success
-    check_retry -->|⑂ meta.attempt ‹= 2| self_correct
-    check_retry -->|⑂ always| check_diagnose_budget
-    self_correct -->|⑂ result.status == 'resolved'| lookup_env
-    self_correct -->|⑂ always| check_diagnose_budget
     check_diagnose_budget -->|⑂ meta.attempt ‹= 1| escalate_diagnose
     check_diagnose_budget -->|⑂ always| compile_report_failure
-    escalate_diagnose -->|⑂ result.status == 'success'| report_diagnosed
+    escalate_diagnose -->|⑂ result.status == 'diagnosed'| report_diagnosed
     escalate_diagnose -->|⑂ always| compile_report_failure
     log_and_report_success -->|⑂ always| compile_report_success
     compile_report_success -->|⑂ always| report_success
@@ -3248,7 +3251,7 @@ flowchart TD
 directories, installs dependencies, and detects validation tooling.*
 
 **Tier:** `flow_directive` · **Returns:** `files_changed`, `env_detected`, `directive_report`
-**Inputs:** ○ mission_id · ○ goal_id · ○ flow_directive · ◑ working_directory · ◑ project_setup_context · ◑ setup_focus
+**Inputs:** ○ mission_id · ○ goal_id · ○ flow_directive · ○ working_directory · ◑ project_setup_context · ◑ setup_focus
 **Publishes:** ● project_manifest · ● repo_map_formatted · ● inference_response · ● install_commands · ● all_passed · ● terminal_output · ● test_install_commands · ● directive_report
 **Sub-flows:** ↳ prepare_context · ↳ set_env · ↳ run_commands · ↳ escalate · ↳ run_commands
 **Tail-calls:** ⟲ mission_control
@@ -3331,11 +3334,11 @@ goes into parent class; top-level function goes end of file).
 Produces a single-symbol-shaped inference call — never a full
 file rewrite.*
 
-**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`
+**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`, `needed_imports`
 **Inputs:** ○ file_path · ○ file_content · ○ symbol_table · ○ flow_directive · ○ target_symbol · ◑ change_spec · ◑ mode · ◑ file_context · ◑ working_directory · ◑ validation_errors
 **Terminal:** ◆ success · ◆ failed
-**Publishes:** ● current_symbol · ● inference_response · ● files_changed · ● edit_summary
-**Effects:** ⟶ inference · 𓉗 file write
+**Publishes:** ● current_symbol · ● inference_response · ● files_changed · ● edit_summary · ● needed_imports
+**Effects:** ⟶ inference
 **Stats:** 6 steps · ▷ 1 inference · 2 ⑂ rule
 
 **Prompts:**
@@ -3516,7 +3519,7 @@ can put the questionnaire to the same consumer.*
 **Tier:** `session_task` · **Returns:** `terminal_output`, `inference_session_id`, `launch_command`
 **Inputs:** ○ execution_persona · ○ working_directory · ○ launch_command · ◑ environment_vars · ◑ expected_prompt
 **Terminal:** ◆ success · ◆ failed
-**Publishes:** ● mcp_connection_id · ● mcp_session_id · ● inference_session_id · ● session_history · ● launch_command · ● inference_response · ● planned_action · ● close_confirmations · ● terminal_output
+**Publishes:** ● mcp_connection_id · ● mcp_session_id · ● inference_session_id · ● session_history · ● launch_command · ● inference_response · ● planned_action · ● close_question_pending · ● close_questions · ● terminal_output
 **Effects:** end_inference_session · ⟶ inference · mcp_call_tool · mcp_connect · start_inference_session · venv_env_overrides
 **Stats:** 6 steps · ▷ 1 inference · 3 ⑂ rule
 
@@ -3550,8 +3553,9 @@ flowchart TD
     execute_interaction -->|⑂ result.stuck_detected == true| close_session
     execute_interaction -->|⑂ result.process_exited == true| confirm_close
     execute_interaction -->|⑂ result.command_sent == true| plan_interaction
+    execute_interaction -->|⑂ result.refused == true| plan_interaction
     execute_interaction -->|⑂ always| close_failure
-    confirm_close -->|⑂ result.should_notice == true| plan_interaction
+    confirm_close -->|⑂ result.question_asked == true| plan_interaction
     confirm_close -->|⑂ always| close_session
 
     style close_session fill:#c8e6c9,stroke:#2d5a27
@@ -3610,7 +3614,7 @@ flowchart TD
 gates on an idle batched text seat. Runs as a worker-pool lane;
 mission-clean; returns an attempt summary.*
 
-**Tier:** `session_task` · **Returns:** `curate_drain_summary`
+**Tier:** `session_task` · **Returns:** `work_units`, `curate_drain_summary`
 **Inputs:** ○ working_directory
 **Terminal:** ◆ success
 **Publishes:** ● curate_drain_summary
@@ -3646,7 +3650,7 @@ stage's input contract; zero silent inclusions by construction.*
 **Tier:** `session_task` · **Returns:** `gate_passed`
 **Inputs:** ○ mission_id · ○ working_directory
 **Terminal:** ◆ success · ◆ failed
-**Effects:** 𓉗 file read · 𓉗 file write
+**Effects:** 𓉗 file read
 **Stats:** 4 steps · 2 ⑂ rule
 
 ```mermaid
@@ -3683,11 +3687,11 @@ the prose change_spec into structured operations (set/add/remove/move at
 RFC-6901 pointers), dry-runs them, and writes the result — preserving
 comments and key order. Falls back to full rewrite on any miss.*
 
-**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`, `data_files_changed`, `data_edit_summary`
+**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`, `data_files_changed`, `data_edit`
 **Inputs:** ○ target_file_path · ○ file_content · ○ flow_directive · ◑ change_spec · ◑ file_context
 **Terminal:** ◆ success · ◆ no_change · ◆ full_rewrite_requested
-**Publishes:** ● data_patched_text · ● data_ops_summary · ● data_edit_summary · ● files_changed · ● edit_summary · ● data_files_changed
-**Effects:** 𓉗 file read · ⟶ inference · 𓉗 file write
+**Publishes:** ● data_patched_text · ● data_ops_summary · ● data_ops_authored · ● data_edit · ● files_changed · ● edit_summary · ● data_files_changed
+**Effects:** 𓉗 file read · ⟶ inference
 **Stats:** 5 steps · 2 ⑂ rule
 
 ```mermaid
@@ -3923,7 +3927,7 @@ deferred (invoker's failure path). The shared escalation primitive.*
 **Terminal:** ◆ resolved · ◆ deferred
 **Publishes:** ● inference_session_id · ● escalation_session_id · ● escalation_started · ● escalation_turn · ● escalation_corrections · ● escalation_choice_arg · ● escalation_choice · ● escalation_last_exit · ● escalation_proposals · ● research_summary (+2 more)
 **Sub-flows:** ↳ deep_search
-**Effects:** end_inference_session · ⟶ inference · ⌘ command · session_inference · start_inference_session
+**Effects:** end_inference_session · ⟶ inference · 𓉗 file read · session_inference · start_inference_session
 **Stats:** 16 steps · ▷ 2 inference · 12 ⑂ rule
 
 **Prompts:**
@@ -4021,7 +4025,7 @@ flowchart TD
 the fig_review pipeline on muse's vision contexts. Runs as a
 worker-pool lane; mission-clean; returns an attempt summary.*
 
-**Tier:** `session_task` · **Returns:** `figtext_summary`
+**Tier:** `session_task` · **Returns:** `work_units`, `figtext_summary`
 **Inputs:** ○ working_directory
 **Terminal:** ◆ success
 **Publishes:** ● figtext_summary
@@ -4088,7 +4092,7 @@ flowchart TD
 resident paddle model. Runs as a worker-pool lane;
 mission-clean; returns an attempt summary.*
 
-**Tier:** `session_task` · **Returns:** `ocr_summary`
+**Tier:** `session_task` · **Returns:** `work_units`, `ocr_summary`
 **Inputs:** ○ working_directory
 **Terminal:** ◆ success
 **Publishes:** ● ocr_summary
@@ -4190,12 +4194,12 @@ places each at AST-computed line offsets; each file is written
 once as its queue drains. Relies on diagnose naming the exact
 target_symbol and file_ops routing guaranteeing AST presence.*
 
-**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`, `bail_reason`
+**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`, `bail_reason`, `needed_imports`
 **Inputs:** ○ file_path · ○ file_content · ○ symbol_table · ○ target_symbol · ○ flow_directive · ◑ mode · ◑ file_context · ◑ working_directory · ◑ validation_errors · ◑ change_spec · ◑ related_symbols
 **Terminal:** ◆ success · ◆ bail · ◆ failed
-**Publishes:** ● edit_session_id · ● file_content · ● file_path · ● mode · ● rewrite_queue · ● current_symbol · ● cross_file_queue · ● unresolved_symbols · ● files_changed · ● call_graph_block (+12 more)
+**Publishes:** ● edit_session_id · ● file_content · ● file_path · ● mode · ● rewrite_queue · ● current_symbol · ● cross_file_queue · ● unresolved_symbols · ● files_changed · ● call_graph_block (+13 more)
 **Sub-flows:** ↳ data_patch
-**Effects:** end_inference_session · →𓇴 load mission · 𓉗 file read · 𓇴→ save mission · session_inference · start_inference_session · 𓉗 file write
+**Effects:** end_inference_session · →𓇴 load mission · 𓉗 file read · 𓇴→ save mission · session_inference · start_inference_session
 **Stats:** 11 steps · 8 ⑂ rule
 
 ```mermaid
@@ -4250,11 +4254,11 @@ bodies are preserved and spliced back deterministically. Fired for
 import-class fixes the symbol patch can't express. Any splice
 mismatch → full_rewrite_requested (file_ops falls back to rewrite).*
 
-**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`
-**Inputs:** ○ target_file_path · ○ file_content · ○ flow_directive · ◑ module_directive · ◑ change_spec · ◑ root_cause
+**Tier:** `session_task` · **Returns:** `files_changed`, `edit_summary`, `module_frame_edited`
+**Inputs:** ○ target_file_path · ○ file_content · ○ flow_directive · ◑ module_directive · ◑ module_statement · ◑ change_spec · ◑ root_cause
 **Terminal:** ◆ success · ◆ full_rewrite_requested · ◆ failed
-**Publishes:** ● frame_text · ● preserved_bodies · ● model_frame · ● files_changed · ● edit_summary
-**Effects:** ⟶ inference · 𓉗 file write
+**Publishes:** ● frame_text · ● preserved_bodies · ● model_frame · ● files_changed · ● edit_summary · ● module_frame_edited
+**Effects:** ⟶ inference
 **Stats:** 6 steps · 3 ⑂ rule
 
 ```mermaid
@@ -4337,7 +4341,7 @@ for the muse lanes. With none owed, re-pack one booked partial pack's
 missed windows and merge the passes. Mission-clean; returns an
 attempt summary.*
 
-**Tier:** `session_task` · **Returns:** `repack_drain_summary`
+**Tier:** `session_task` · **Returns:** `work_units`, `repack_drain_summary`
 **Inputs:** ○ working_directory
 **Terminal:** ◆ success
 **Publishes:** ● repack_drain_summary
@@ -4416,7 +4420,7 @@ Uses file_context projection for target content and dependency
 context. Generates a complete replacement and writes to disk.*
 
 **Tier:** `session_task` · **Returns:** `files_changed`, `headline`, `edit_refused`
-**Inputs:** ○ mission_id · ○ goal_id · ○ target_file_path · ○ flow_directive · ◑ working_directory · ◑ file_context · ◑ validation_errors
+**Inputs:** ○ mission_id · ○ goal_id · ○ target_file_path · ○ flow_directive · ◑ working_directory · ◑ file_context · ◑ validation_errors · ◑ change_spec · ◑ module_directive
 **Terminal:** ◆ failed · ◆ success
 **Publishes:** ● target_file · ● headline · ● edit_refused · ● project_manifest · ● repo_map_formatted · ● context_request · ● drilldown_bodies · ● drilldown_picks · ● drilldown_feedback · ● drilldown_corrections (+1 more)
 **Sub-flows:** ↳ prepare_context
@@ -4454,6 +4458,7 @@ flowchart TD
     read_target -->|⑂ result.get⟮'whole_rewrite_fits', True⟯ == False| too_large
     read_target -->|⑂ always| gather_context
     gather_context -->|⑂ always| offer_context_menu
+    fetch_symbol -->|⑂ result.refused_again == true| generate_rewrite
     fetch_symbol -->|⑂ always| offer_context_menu
     write_file -->|⑂ result.files_written › 0| done
     write_file -->|⑂ always| failed
@@ -4515,12 +4520,12 @@ The caller is responsible for ending the inference session.*
 **Tier:** `session_task` · **Returns:** `terminal_output`, `commands_run`, `inference_session_id`, `launch_command`
 **Inputs:** ○ execution_persona · ○ working_directory · ◑ environment_vars · ◑ expected_prompt
 **Terminal:** ◆ success · ◆ failed
-**Publishes:** ● mcp_connection_id · ● mcp_session_id · ● inference_session_id · ● session_history · ● inference_response · ● planned_action · ● launch_command · ● close_confirmations · ● terminal_output
+**Publishes:** ● mcp_connection_id · ● mcp_session_id · ● inference_session_id · ● session_history · ● inference_response · ● planned_action · ● launch_command · ● close_question_pending · ● close_questions · ● terminal_output
 **Effects:** end_inference_session · ⟶ inference · mcp_call_tool · mcp_connect · start_inference_session · venv_env_overrides
 **Stats:** 6 steps · ▷ 1 inference · 3 ⑂ rule
 
 **Prompts:**
-- **plan_interaction** ▷ (): Model decides what to do next — shell command, send input, or close
+- **plan_interaction** ▷ (): Model decides what to do next — shell command, send input, relaunch, or close
 
 ```mermaid
 flowchart TD
@@ -4549,8 +4554,9 @@ flowchart TD
     execute_interaction -->|⑂ result.stuck_detected == true| close_session
     execute_interaction -->|⑂ result.process_exited == true| confirm_close
     execute_interaction -->|⑂ result.command_sent == true| plan_interaction
+    execute_interaction -->|⑂ result.refused == true| plan_interaction
     execute_interaction -->|⑂ always| close_failure
-    confirm_close -->|⑂ result.should_notice == true| plan_interaction
+    confirm_close -->|⑂ result.question_asked == true| plan_interaction
     confirm_close -->|⑂ always| close_session
 
     style close_session fill:#c8e6c9,stroke:#2d5a27
@@ -4606,7 +4612,7 @@ their pages on muse's vision path, keep the corrections the gate
 accepts in the paper's sidecar, and release the paper's pack when
 every table has an outcome. Mission-clean; returns an attempt summary.*
 
-**Tier:** `session_task` · **Returns:** `table_triage_summary`
+**Tier:** `session_task` · **Returns:** `work_units`, `table_triage_summary`
 **Inputs:** ○ working_directory
 **Terminal:** ◆ success
 **Publishes:** ● table_triage_summary
@@ -4639,11 +4645,11 @@ flowchart TD
 text seats, verify with the deterministic gate, and book it back
 as extracted (md_en_path) or translate_failed with reasons.*
 
-**Tier:** `session_task` · **Returns:** `translate_summary`
+**Tier:** `session_task` · **Returns:** `work_units`, `translate_summary`
 **Inputs:** ○ working_directory
 **Terminal:** ◆ success
 **Publishes:** ● translate_summary
-**Effects:** 𓉗 file read · ⟶ inference · 𓉗 file write
+**Effects:** 𓉗 file read · ⟶ inference
 **Stats:** 2 steps · 1 ⑂ rule
 
 ```mermaid
@@ -4695,7 +4701,8 @@ flowchart TD
 | `change_spec` | `diagnose_issue.conclude`, `diagnose_issue.systemic_scan` | `add_symbol.generate_new_symbol`, `diagnose_issue.systemic_scan`, `diagnose_issue.author_test_gate` (+3) | 6 | — |
 | `chat_choice` | `chat_control.decide` | `chat_control.compose_answer` | 1 | single_consumer |
 | `chat_choice_arg` |  | `chat_control.run_search`, `chat_control.compose_answer` | 2 | — |
-| `close_confirmations` | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.execute_interaction` (+1) | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.execute_interaction` (+1) | 4 | — |
+| `close_question_pending` | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.execute_interaction` (+1) | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.execute_interaction` (+1) | 4 | — |
+| `close_questions` | `consumer_session.confirm_close`, `run_session.confirm_close` | `consumer_session.confirm_close`, `run_session.confirm_close` | 2 | — |
 | `conclusion_refuted` | `diagnose_issue.conclude` | `diagnose_issue.conclude` | 1 | single_consumer |
 | `conclusion_rejected` | `diagnose_issue.conclude` | `diagnose_issue.compile_report_failure` | 1 | single_consumer |
 | `condense_unavailable` | `deep_search.condense` | `deep_search.condense` | 1 | single_consumer |
@@ -4713,10 +4720,11 @@ flowchart TD
 | `curate_state` | `curate_paper.ingest_review`, `curate_paper.pack_data` | `curate_paper.pack_data`, `curate_paper.book_result` | 2 | single_consumer |
 | `current_file` | `build_structure_session.next_file` | `build_structure_session.generate_file`, `build_structure_session.write_file`, `build_structure_session.check_file` (+2) | 5 | single_consumer |
 | `current_symbol` | `add_symbol.prepare`, `patch.begin_rewrite`, `patch.rewrite_symbol` (+1) | `add_symbol.generate_new_symbol`, `patch.build_call_graph`, `patch.rewrite_symbol` (+1) | 4 | — |
-| `data_edit_summary` | `data_patch.translate_ops`, `data_patch.apply_ops`, `patch.advance_file` (+1) | `patch.advance_file`, `patch.finalize` | 2 | single_consumer |
+| `data_edit` | `data_patch.translate_ops`, `data_patch.apply_ops`, `patch.advance_file` (+1) | `patch.advance_file`, `patch.finalize` | 2 | single_consumer |
 | `data_files_changed` | `data_patch.apply_ops`, `patch.advance_file`, `patch.patch_data_file` | `patch.advance_file`, `patch.finalize` | 2 | single_consumer |
+| `data_hop_edits` | `patch.advance_file` | `patch.advance_file`, `patch.finalize` | 2 | single_consumer |
 | `data_hop_files` | `patch.advance_file` | `patch.advance_file`, `patch.finalize` | 2 | single_consumer |
-| `data_hop_notes` | `patch.advance_file` | `patch.advance_file`, `patch.finalize` | 2 | single_consumer |
+| `data_ops_authored` | `data_patch.translate_ops` | `data_patch.apply_ops` | 1 | single_consumer |
 | `data_ops_summary` | `data_patch.translate_ops` | `data_patch.apply_ops` | 1 | single_consumer |
 | `data_patched_text` | `data_patch.translate_ops` | `data_patch.apply_ops` | 1 | single_consumer |
 | `data_registry` | `build_contracts.store_data_registry`, `build_structure_contracted.store_data_registry`, `build_structure_integrated.store_data_registry` | `build_structure_session.next_file`, `build_structure_session.check_file`, `build_contracts.parse_contracts` (+2) | 5 | — |
@@ -4732,7 +4740,7 @@ flowchart TD
 | `diagnosis_kind` | `diagnose_issue.conclude` | `diagnose_issue.systemic_scan`, `diagnose_issue.author_test_gate`, `diagnose_issue.compile_diagnosis` | 3 | single_consumer |
 | `diagnosis_session_id` | `diagnose_issue.start_session` | `diagnose_issue.investigate`, `diagnose_issue.execute_trace`, `diagnose_issue.conclude` (+4) | 7 | single_consumer |
 | `diagnosis_text` | `diagnose_issue.conclude` | `diagnose_issue.compile_diagnosis`, `diagnose_issue.compile_report_done`, `diagnose_issue.compile_report_failure` | 3 | single_consumer |
-| `directive_report` | `create_content_batch.fan_out_content`, `build_structure.apply_results`, `build_structure_session.apply_results` (+18) | `diagnose_issue.done`, `diagnose_issue.failed`, `file_ops.report_success` (+8) | 11 | — |
+| `directive_report` | `create_content_batch.fan_out_content`, `build_structure.apply_results`, `build_structure_session.apply_results` (+19) | `diagnose_issue.done`, `diagnose_issue.failed`, `file_ops.report_success` (+9) | 12 | — |
 | `discover_summary` | `discover_drain.record` | `discover_drain.done` | 1 | single_consumer |
 | `discover_target` | `discover_drain.select` | `discover_drain.round`, `discover_drain.record` | 2 | single_consumer |
 | `discovery_stats` | `discover_drain.round`, `discover_round.merge` | `discover_drain.record`, `discover_round.done` | 2 | — |
@@ -4740,7 +4748,7 @@ flowchart TD
 | `drift_facts` | `design_and_plan.design_gate_facts` | `design_and_plan.design_gate_critique` | 1 | single_consumer |
 | `drilldown_bodies` | `rewrite.fetch_symbol` | `rewrite.offer_context_menu`, `rewrite.fetch_symbol`, `rewrite.generate_rewrite` | 3 | single_consumer |
 | `drilldown_corrections` | `rewrite.fetch_symbol` | `rewrite.offer_context_menu`, `rewrite.fetch_symbol` | 2 | single_consumer |
-| `drilldown_feedback` | `rewrite.fetch_symbol` | `rewrite.offer_context_menu` | 1 | single_consumer |
+| `drilldown_feedback` | `rewrite.fetch_symbol` | `rewrite.offer_context_menu`, `rewrite.fetch_symbol` | 2 | single_consumer |
 | `drilldown_picks` | `rewrite.fetch_symbol` | `rewrite.offer_context_menu`, `rewrite.fetch_symbol` | 2 | single_consumer |
 | `dropped_rewrites` | `patch.rewrite_symbol` | `patch.rewrite_symbol`, `patch.finalize` | 2 | single_consumer |
 | `edit_refused` | `file_ops.run_rewrite`, `rewrite.too_large` | `file_ops.compile_report_failure` | 1 | single_consumer |
@@ -4782,7 +4790,7 @@ flowchart TD
 | `fix_task_created` | `diagnose_issue.create_fix_task` | `diagnose_issue.compile_report_done` | 1 | single_consumer |
 | `flow_directive` |  | `add_symbol.generate_new_symbol`, `diagnose_issue.start_session`, `patch.start_session` (+1) | 4 | — |
 | `force_consult` | `diagnose_issue.search_gate` | `diagnose_issue.do_escalate` | 1 | single_consumer |
-| `frame_text` | `patch_module.prepare_frame` | `patch_module.rewrite_frame` | 1 | single_consumer |
+| `frame_text` | `patch_module.prepare_frame` | `patch_module.rewrite_frame`, `patch_module.splice` | 2 | single_consumer |
 | `gate_failure_reason` | `mission_control.dispatch_quality_gate`, `quality_gate.parse_dep_result`, `mission_control_contracted.dispatch_quality_gate` (+2) | `mission_control.harvest_quality_findings`, `mission_control_contracted.harvest_quality_findings`, `mission_control_integrated.harvest_quality_findings` (+1) | 4 | — |
 | `gate_results` | `curate_control.dispatch_curate_gate`, `extract_control.dispatch_extract_gate`, `research_control_v3.dispatch_research_gate` (+1) | `curate_control.completed`, `extract_control.completed`, `research_control_v3.harvest_findings` (+1) | 4 | — |
 | `gate_terminal_output` | `quality_gate.prepare_finding_verification` | `quality_gate.apply_verification_results` | 1 | single_consumer |
@@ -4793,6 +4801,8 @@ flowchart TD
 | `grounding_queue` | `research_gate.prepare_grounding`, `research_gate.record_grounding` | `research_gate.record_grounding` | 1 | single_consumer |
 | `headline` | `file_ops.run_rewrite`, `interact.evaluate_deterministic`, `interact.parse_evaluation` (+1) | `file_ops.compile_report_success`, `file_ops.compile_report_failure`, `interact.compile_report_success` (+1) | 4 | — |
 | `hypotheses` | `diagnose_issue.conclude` | `diagnose_issue.compile_diagnosis` | 1 | single_consumer |
+| `import_fix_content` | `file_ops.next_import_fix` | `file_ops.run_import_frame_edit` | 1 | single_consumer |
+| `import_fix_file` | `file_ops.next_import_fix` | `file_ops.run_import_frame_edit` | 1 | single_consumer |
 | `inference_degenerate` |  | `build_structure.slice_and_write`, `build_structure_contracted.slice_and_write`, `build_structure_integrated.slice_and_write` | 3 | — |
 | `inference_error` |  | `chat_control.no_answer`, `interact.compile_report_failure`, `mission_control.record_unresolved_fix_target` (+4) | 7 | — |
 | `inference_request_id` |  | `build_structure.slice_and_write`, `build_structure_contracted.slice_and_write`, `build_structure_integrated.slice_and_write` | 3 | — |
@@ -4801,7 +4811,6 @@ flowchart TD
 | `inference_session_turn_id` |  | `build_structure_session.rewind_failed_file` | 1 | — |
 | `inference_tokens_generated` | `build_contracts.fan_out_workers`, `build_structure_integrated.fan_out_workers` | `build_structure.slice_and_write`, `build_structure.apply_results`, `build_contracts.parse_contracts` (+7) | 10 | — |
 | `inference_truncated` |  | `build_structure.slice_and_write`, `build_structure_session.write_file`, `build_structure_contracted.slice_and_write` (+1) | 4 | — |
-| `inference_turn_committed` |  | `build_structure_session.rewind_failed_file` | 1 | — |
 | `install_commands` | `project_ops.collect_installs` | `project_ops.escalate_env` | 1 | single_consumer |
 | `interaction_context_view` | `interact.size_world` | `interact.offer_world_menu`, `interact.plan_interaction`, `interact.plan_interaction_explore` | 3 | single_consumer |
 | `investigation_choice` | `diagnose_issue.investigate`, `diagnose_issue.author_prepare` |  | 0 | never_consumed |
@@ -4822,9 +4831,12 @@ flowchart TD
 | `mission_objective` |  | `quality_gate.probe_gate`, `ops_task.probe_gate` | 2 | — |
 | `mode` | `patch.start_session` | `add_symbol.generate_new_symbol`, `patch.start_session`, `patch.rewrite_symbol` (+1) | 4 | — |
 | `model_frame` | `patch_module.rewrite_frame` | `patch_module.splice` | 1 | single_consumer |
-| `module_directive` | `file_ops.check_module_fix`, `file_ops.run_localize` | `patch_module.rewrite_frame` | 1 | single_consumer |
+| `module_directive` | `file_ops.check_module_fix`, `file_ops.run_localize`, `file_ops.next_import_fix` | `file_ops.run_import_frame_edit`, `patch_module.rewrite_frame` | 2 | — |
 | `module_fix_symbol_continue` | `file_ops.check_module_fix` |  | 0 | never_consumed |
-| `module_statement` | `diagnose_issue.conclude`, `file_ops.check_module_fix`, `file_ops.run_localize` | `diagnose_issue.compile_diagnosis` | 1 | single_consumer |
+| `module_frame_edited` | `file_ops.run_module_frame_edit`, `patch_module.splice` | `file_ops.extract_symbols` | 1 | single_consumer |
+| `module_operation` | `diagnose_issue.conclude` | `diagnose_issue.compile_diagnosis` | 1 | single_consumer |
+| `module_statement` | `diagnose_issue.conclude`, `file_ops.check_module_fix`, `file_ops.run_localize` (+1) | `diagnose_issue.compile_diagnosis`, `file_ops.run_import_frame_edit`, `patch_module.splice` | 3 | — |
+| `needed_imports` | `add_symbol.insert_and_write`, `file_ops.run_patch`, `file_ops.run_add_symbol` (+2) | `file_ops.next_import_fix`, `patch.rewrite_symbol` | 2 | — |
 | `ocr_loop_summary` | `ocr_loop_drain.drain` | `ocr_loop_drain.done` | 1 | single_consumer |
 | `ocr_summary` | `ocr_drain.drain` | `ocr_drain.done` | 1 | single_consumer |
 | `oversize_cut_summary` | `oversize_cut_drain.drain` | `oversize_cut_drain.done` | 1 | single_consumer |
@@ -4906,7 +4918,7 @@ flowchart TD
 | `synth_summary` | `synth_control.generate_round` | `synth_control.check_done` | 1 | single_consumer |
 | `synth_units` | `synth_control.plan_round` | `synth_control.generate_round` | 1 | single_consumer |
 | `table_triage_summary` | `table_triage_drain.drain` | `table_triage_drain.done` | 1 | single_consumer |
-| `target_file` | `diagnose_issue.conclude`, `file_ops.read_target`, `file_ops.reread_after_module_fix` (+1) | `diagnose_issue.systemic_scan`, `diagnose_issue.author_test_gate`, `diagnose_issue.compile_diagnosis` (+6) | 9 | — |
+| `target_file` | `diagnose_issue.conclude`, `file_ops.read_target`, `file_ops.reread_after_module_fix` (+1) | `diagnose_issue.systemic_scan`, `diagnose_issue.author_test_gate`, `diagnose_issue.compile_diagnosis` (+7) | 10 | — |
 | `target_file_path` |  | `design_and_plan.build_repomap`, `diagnose_issue.create_fix_task`, `file_ops.log_and_report_success` (+5) | 8 | — |
 | `target_kind` |  | `add_symbol.prepare` | 1 | — |
 | `target_symbol` | `diagnose_issue.conclude` | `add_symbol.prepare`, `add_symbol.generate_new_symbol`, `add_symbol.insert_and_write` (+6) | 9 | — |
@@ -4924,7 +4936,7 @@ flowchart TD
 | `ux_session_assessment` | `quality_gate.evaluate_ux_stateless`, `quality_gate.evaluate_ux_session`, `quality_gate.check_ux_assessment` | `quality_gate.check_ux_assessment`, `quality_gate.summarize` | 2 | single_consumer |
 | `validation_commands` | `file_ops.lookup_env` | `file_ops.run_checks` | 1 | single_consumer |
 | `validation_errors` |  | `add_symbol.generate_new_symbol`, `patch.start_session` | 2 | — |
-| `validation_output` | `file_ops.run_data_check`, `file_ops.run_checks` | `file_ops.self_correct`, `file_ops.escalate_diagnose` | 2 | single_consumer |
+| `validation_output` | `file_ops.run_data_check`, `file_ops.run_checks` | `file_ops.escalate_diagnose` | 1 | single_consumer |
 | `validation_results` | `file_ops.run_data_check`, `file_ops.run_checks`, `interact.run_acceptance_checks` (+9) | `file_ops.escalate_diagnose`, `file_ops.log_and_report_success`, `file_ops.compile_report_success` (+17) | 20 | — |
 | `validation_strategy` |  | `interact.run_acceptance_checks`, `ops_task.run_checks` | 2 | — |
 | `vbh_transcript` | `ops_task.reprobe_completion` | `ops_task.verify_completion` | 1 | single_consumer |
@@ -4950,7 +4962,7 @@ flowchart TD
 | `apply_acceptance_verdict` | `agent.actions.pipeline_actions` | — | `interact.acceptance_verdict` |
 | `apply_batch_results` | `agent.actions.batch_structural_actions` | load_mission, save_mission | `build_structure.apply_results`, `build_structure_session.apply_results`, `build_contracts.apply_results` (+2) |
 | `apply_contract_review` | `agent.actions.contract_swarm_actions` | — | `build_contracts.apply_review`, `build_structure_integrated.apply_review` |
-| `apply_data_ops` | `agent.actions.data_ops_actions` | read_file, write_file | `data_patch.apply_ops` |
+| `apply_data_ops` | `agent.actions.data_ops_actions` | read_file | `data_patch.apply_ops` |
 | `apply_fix_target` | `agent.actions.mission_actions` | save_mission | `mission_control.apply_fix_target`, `mission_control_contracted.apply_fix_target`, `mission_control_integrated.apply_fix_target` (+1) |
 | `apply_multi_file_changes` | `agent.actions.file_ops_actions` | read_file | `create.write_files`, `project_ops.write_files`, `rewrite.write_file` |
 | `apply_paper_tags` | `agent.actions.scholarly_actions` | — | `catalog_drain.apply_tags` |
@@ -4963,13 +4975,12 @@ flowchart TD
 | `biblio_snowball` | `agent.actions.scholarly_actions` | — | `biblio_drain.walk` |
 | `build_and_query_repomap` | `agent.actions.research_actions` | list_directory, read_file | `design_and_plan.build_repomap`, `ingest_workspace.build_repomap`, `prepare_context.build_repomap` (+1) |
 | `build_call_graph` | `agent.actions.ast_actions` | — | `patch.build_call_graph` |
-| `build_corpus_dataset` | `agent.actions.curation_actions` | read_file, write_file | `curate_gate.build_corpus` |
+| `build_corpus_dataset` | `agent.actions.curation_actions` | read_file | `curate_gate.build_corpus` |
 | `build_directive_report` | `agent.actions.reporting_actions` | — | `project_ops.build_report_success`, `project_ops.build_report_failure` |
 | `capture_bail_turn` | `agent.actions.ast_actions` | session_inference | `patch.capture_bail_reason` |
 | `catalog_batch_next` | `agent.actions.scholarly_actions` | — | `catalog_drain.load_batch` |
 | `catalog_lane_release` | `agent.actions.intake_actions` | — | `catalog_drain.release` |
 | `catalog_lane_select` | `agent.actions.intake_actions` | — | `catalog_drain.select` |
-| `catalog_sweep_next` | `agent.actions.research_plan_actions` | read_state | — |
 | `check_artifact_oracles` | `agent.actions.oracle_actions` | — | `ops_task.artifact_oracle` |
 | `check_aspect_coverage` | `agent.actions.research_gate_actions` | — | `research_gate.coverage_check` |
 | `check_boot_liveness` | `agent.actions.oracle_actions` | — | `quality_gate.check_boot_liveness` |
@@ -4977,7 +4988,6 @@ flowchart TD
 | `check_data_file` | `agent.actions.pipeline_actions` | read_file | `file_ops.run_data_check` |
 | `check_declared_dependencies` | `agent.actions.pipeline_actions` | read_file, load_mission, save_mission | `project_ops.check_declared_deps` |
 | `check_dependency_coverage` | `agent.actions.pipeline_actions` | read_file | `quality_gate.gather_dep_info` |
-| `check_drain_backlog` | `agent.actions.curation_actions` | — | — |
 | `check_extraction_complete` | `agent.actions.extraction_actions` | — | `extract_gate.check` |
 | `check_module_fix` | `agent.actions.frame_actions` | — | `file_ops.check_module_fix` |
 | `check_pipeline_phase` | `agent.actions.mission_actions` | — | `mission_control.check_phase`, `mission_control_contracted.check_phase`, `mission_control_integrated.check_phase` (+5) |
@@ -4995,7 +5005,7 @@ flowchart TD
 | `condense_results` | `agent.actions.deep_search_actions` | start_inference_session, session_inference, end_inference_session | `deep_search.condense` |
 | `confirm_close_gate` | `agent.actions.interactive_actions` | — | `consumer_session.confirm_close`, `run_session.confirm_close` |
 | `create_fix_task_from_diagnosis` | `agent.actions.diagnostic_actions` | push_note | `diagnose_issue.create_fix_task` |
-| `curate_book_result` | `agent.actions.curation_actions` | end_inference_session, purge_inference_snapshot, write_file | `curate_paper.book_result` |
+| `curate_book_result` | `agent.actions.curation_actions` | end_inference_session, purge_inference_snapshot | `curate_paper.book_result` |
 | `curate_drain_batch` | `agent.actions.curation_actions` | — | `curate_drain.drain` |
 | `curate_ingest_review` | `agent.actions.curation_actions` | purge_inference_snapshot, start_inference_session, session_inference, session_snapshot | `curate_paper.ingest_review` |
 | `curate_pack_data` | `agent.actions.curation_actions` | session_inference, end_inference_session, start_inference_session | `curate_paper.pack_data` |
@@ -5010,21 +5020,20 @@ flowchart TD
 | `detect_solver_task` | `agent.actions.operations_actions` | — | `quality_gate.probe_gate`, `ops_task.probe_gate` |
 | `discover_lane_record` | `agent.actions.intake_actions` | — | `discover_drain.record` |
 | `discover_lane_select` | `agent.actions.intake_actions` | — | `discover_drain.select` |
-| `discovery_sweep_next` | `agent.actions.research_plan_actions` | save_mission | — |
 | `end_inference_session` | `agent.actions.interactive_actions` | end_inference_session | `classify.end_router_session`, `deep_search.end_session`, `escalate.end_session_resolved` (+13) |
 | `enter_idle` | `agent.actions.mission_actions` | — | `mission_control.idle`, `mission_control_contracted.idle`, `mission_control_integrated.idle` (+6) |
 | `escalation_fold_consult` | `agent.actions.escalation_actions` | — | `escalate.fold_consult` |
 | `escalation_fold_search` | `agent.actions.escalation_actions` | — | `escalate.fold_search` |
-| `escalation_propose` | `agent.actions.escalation_actions` | — | `escalate.do_propose` |
+| `escalation_propose` | `agent.actions.escalation_actions` | read_file | `escalate.do_propose` |
 | `escalation_read` | `agent.actions.escalation_actions` | — | `escalate.do_read` |
-| `escalation_run` | `agent.actions.escalation_actions` | run_command | `escalate.do_run` |
+| `escalation_run` | `agent.actions.escalation_actions` | — | `escalate.do_run` |
 | `evaluate_deterministic_result` | `agent.actions.pipeline_actions` | load_mission | `interact.evaluate_deterministic` |
 | `exa_probe_gate` | `agent.actions.operations_actions` | — | `ops_task.exa_probe_gate` |
 | `exa_search` | `agent.actions.refinement_actions` | mcp_connect | `chat_control.run_search`, `research.search`, `ops_task.exa_search` |
 | `execute_commands_batch` | `agent.actions.interactive_actions` | — | `run_commands.execute_commands` |
 | `execute_project_setup` | `agent.actions.refinement_actions` | file_exists, run_command, write_file | `ops_task.run_provision` |
 | `execute_symbol_trace` | `agent.actions.diagnosis_session_actions` | read_file | `diagnose_issue.execute_trace`, `diagnose_issue.author_trace` |
-| `extract_pdf_batch` | `agent.actions.extraction_actions` | run_command | `extract_pdfs.extract` |
+| `extract_pdf_batch` | `agent.actions.extraction_actions` | run_command, load_mission | `extract_pdfs.extract` |
 | `extract_search_queries` | `agent.actions.refinement_actions` | — | `research.extract_queries`, `discover_round.extract_queries` |
 | `extract_symbol_bodies` | `agent.actions.ast_actions` | — | `file_ops.extract_symbols` |
 | `fetch_symbol_body` | `agent.actions.ast_actions` | read_file | `rewrite.fetch_symbol` |
@@ -5045,11 +5054,11 @@ flowchart TD
 | `generate_content_batch` | `agent.actions.contract_swarm_actions` | run_inference, save_mission | `create_content_batch.fan_out_content` |
 | `goal_search_gate` | `agent.actions.diagnosis_session_actions` | load_mission, save_mission | `diagnose_issue.search_gate` |
 | `ground_design_gate_verdict` | `agent.actions.mission_actions` | save_mission | `design_and_plan.design_gate_ground` |
-| `handle_events` | `agent.actions.mission_actions` | clear_events, save_mission | `mission_control.process_events`, `mission_control_contracted.process_events`, `mission_control_integrated.process_events` (+6) |
+| `handle_events` | `agent.actions.mission_actions` | save_mission, ack_events | `mission_control.process_events`, `mission_control_contracted.process_events`, `mission_control_integrated.process_events` (+6) |
 | `harvest_polish_findings` | `agent.actions.polish_actions` | — | `mission_control.harvest_polish_findings`, `mission_control_contracted.harvest_polish_findings`, `mission_control_integrated.harvest_polish_findings` (+1) |
 | `harvest_quality_findings` | `agent.actions.mission_actions` | load_mission, save_mission | `mission_control.harvest_quality_findings`, `mission_control_contracted.harvest_quality_findings`, `mission_control_integrated.harvest_quality_findings` (+1) |
 | `harvest_research_findings` | `agent.actions.research_plan_actions` | load_mission, push_note, save_mission | `research_control_v3.harvest_findings` |
-| `insert_new_symbol` | `agent.actions.ast_actions` | write_file | `add_symbol.insert_and_write` |
+| `insert_new_symbol` | `agent.actions.ast_actions` | — | `add_symbol.insert_and_write` |
 | `judge_task_completion` | `agent.actions.operations_actions` | save_mission | `ops_task.decide` |
 | `load_mission_state` | `agent.actions.mission_actions` | load_mission, read_events | `classify.load_mission`, `create_content_batch.load_state`, `build_structure.load_state` (+22) |
 | `load_next_file` | `agent.actions.ast_actions` | read_file | `patch.advance_file` |
@@ -5061,6 +5070,7 @@ flowchart TD
 | `mark_quality_verified` | `agent.actions.polish_actions` | — | `mission_control.mark_quality_verified`, `mission_control_contracted.mark_quality_verified`, `mission_control_integrated.mark_quality_verified` (+1) |
 | `merge_candidates` | `agent.actions.scholarly_actions` | — | `discover_round.merge` |
 | `mine_bibliographies` | `agent.actions.scholarly_actions` | read_file | `biblio_drain.mine` |
+| `next_import_fix` | `agent.actions.frame_actions` | read_file | `file_ops.next_import_fix` |
 | `noop` | `agent.actions.registry` | — | — |
 | `note_lost_ux_assessment` | `agent.actions.interactive_actions` | — | `quality_gate.check_ux_assessment` |
 | `ocr_drain_batch` | `agent.actions.extraction_actions` | — | `ocr_drain.drain` |
@@ -5113,14 +5123,14 @@ flowchart TD
 | `rewrite_symbol_turn` | `agent.actions.ast_actions` | session_inference | `patch.rewrite_symbol` |
 | `route_polish_findings` | `agent.actions.polish_actions` | — | `polish_gate.route_findings` |
 | `router_read` | `agent.actions.router_actions` | — | `classify.do_read` |
-| `router_run` | `agent.actions.router_actions` | run_command | `classify.do_run` |
+| `router_run` | `agent.actions.router_actions` | — | `classify.do_run` |
 | `run_batch_file_checks` | `agent.actions.batch_structural_actions` | read_file | `build_structure.run_batch_checks`, `build_contracts.run_batch_checks`, `build_structure_contracted.run_batch_checks` (+1) |
 | `run_contract_doctests` | `agent.actions.contract_swarm_actions` | run_command | `build_contracts.run_doctests`, `build_structure_integrated.run_doctests` |
 | `run_contract_typecheck` | `agent.actions.contract_swarm_actions` | read_file | `build_structure.run_type_check`, `build_contracts.run_type_check`, `build_structure_contracted.run_type_check` (+1) |
 | `run_property_probe` | `agent.actions.operations_actions` | write_file, run_command | `quality_gate.probe_run`, `ops_task.probe_run` |
 | `run_test_suite_gate` | `agent.actions.mission_actions` | run_command, save_mission | `mission_control.dispatch_test_gate`, `mission_control_contracted.dispatch_test_gate`, `mission_control_integrated.dispatch_test_gate` (+1) |
 | `run_validation_checks` | `agent.actions.refinement_actions` | run_command | `interact.run_acceptance_checks`, `quality_gate.execute_checks`, `ops_task.run_checks` |
-| `run_validation_checks_from_env` | `agent.actions.pipeline_actions` | run_command, load_mission, read_file | `file_ops.run_checks` |
+| `run_validation_checks_from_env` | `agent.actions.pipeline_actions` | run_command, load_mission, write_state, save_mission | `file_ops.run_checks` |
 | `scan_project` | `agent.actions.refinement_actions` | list_directory, read_file, load_mission | `design_and_plan.scan_workspace`, `ingest_workspace.scan_workspace`, `polish_gate.scan_project` (+5) |
 | `scholarly_search` | `agent.actions.scholarly_actions` | — | `discover_round.search` |
 | `search_run` | `agent.actions.deep_search_actions` | mcp_connect | `deep_search.do_search` |
@@ -5130,7 +5140,7 @@ flowchart TD
 | `slice_batch_files` | `agent.actions.batch_structural_actions` | fetch_runaway_capture | `build_structure.slice_and_write`, `build_structure_contracted.slice_and_write`, `build_structure_integrated.slice_and_write` |
 | `snapshot_workspace` | `agent.actions.interactive_actions` | load_mission, list_directory | `interact.snapshot_workspace` |
 | `snowball_expand` | `agent.actions.scholarly_actions` | — | `discover_round.snowball` |
-| `splice_frame` | `agent.actions.frame_actions` | write_file | `patch_module.splice` |
+| `splice_frame` | `agent.actions.frame_actions` | — | `patch_module.splice` |
 | `split_consumer_brief` | `agent.actions.polish_actions` | — | `polish_gate.split_brief` |
 | `start_diagnosis_session` | `agent.actions.diagnosis_session_actions` | start_inference_session, list_directory, load_mission | `diagnose_issue.start_session` |
 | `start_edit_session` | `agent.actions.ast_actions` | start_inference_session | `patch.start_session` |
@@ -5147,16 +5157,16 @@ flowchart TD
 | `swarm_diagnose_batch` | `agent.actions.contract_swarm_actions` | read_file, run_inference, save_mission | `diagnose_batch.fan_out_triage` |
 | `swarm_generate_symbols` | `agent.actions.contract_swarm_actions` | run_inference | `build_contracts.fan_out_workers`, `build_structure_integrated.fan_out_workers` |
 | `synth_check_done` | `agent.actions.synth_actions` | — | `synth_control.check_done` |
-| `synth_generate_round` | `agent.actions.synth_actions` | append_file | `synth_control.generate_round` |
+| `synth_generate_round` | `agent.actions.synth_actions` | — | `synth_control.generate_round` |
 | `synth_plan_round` | `agent.actions.synth_actions` | — | `synth_control.plan_round` |
 | `systemic_scan` | `agent.actions.diagnosis_session_actions` | session_inference | `diagnose_issue.systemic_scan` |
 | `table_triage_drain_batch` | `agent.actions.table_triage_actions` | — | `table_triage_drain.drain` |
 | `translate_data_ops_turn` | `agent.actions.data_ops_actions` | read_file, run_inference | `data_patch.translate_ops` |
-| `translate_drain_batch` | `agent.actions.translation_actions` | read_file, run_inference, write_file | `translate_drain.drain` |
+| `translate_drain_batch` | `agent.actions.translation_actions` | read_file, run_inference | `translate_drain.drain` |
 | `validate_cross_file_consistency` | `agent.actions.research_actions` | list_directory, read_file | `quality_gate.cross_file_check` |
 | `verify_project_env` | `agent.actions.pipeline_actions` | file_exists, read_file, run_command | `project_ops.verify_env`, `project_ops.verify_env_after_escalation` |
 | `warning_sweep_next` | `agent.actions.mission_actions` | save_mission | `mission_control.warning_sweep_next`, `mission_control_contracted.warning_sweep_next`, `mission_control_integrated.warning_sweep_next` (+1) |
-| `write_patched_file` | `agent.actions.ast_actions` | write_file | `patch.write_file` |
+| `write_patched_file` | `agent.actions.ast_actions` | — | `patch.write_file` |
 | `write_session_file` | `agent.actions.session_structural_actions` | — | `build_structure_session.write_file` |
 
 ## Step Templates

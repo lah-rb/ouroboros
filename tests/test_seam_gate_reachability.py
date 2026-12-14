@@ -255,3 +255,37 @@ async def test_a_seam_with_one_live_caller_blocks_though_a_dead_one_shares_it(
     dc = out.context_updates["dispatch_config"]
     assert dc["target_file_path"] == "engine.py"
     assert "_handle_flee" in dc["error_output"]
+
+
+@pytest.mark.asyncio
+async def test_a_dead_use_does_not_hide_a_live_one_in_the_same_file(tmp_path):
+    """Each missing member is decided on its own. Until 2026-12-14 the gate
+    took a file's whole typecheck output as one seam and read the FIRST
+    member in it: a dead function's use, listed first, sent the whole file
+    (with the live `main`'s use) to the advisory note, and the phase closed
+    over a reachable AttributeError."""
+    from agent.actions.mission_actions import action_structural_sweep_next
+
+    mission, si = _sweep_input(
+        tmp_path,
+        {
+            "foo.py": (
+                "class Foo:\n    def __init__(self):\n        self.x = 1\n\n"
+                "    def real(self):\n        return self.x\n"
+            ),
+            "user.py": (
+                "from foo import Foo\n\n\n"
+                "def old_handler():\n    f = Foo()\n    return f.gone\n\n\n"
+                "def main():\n    f = Foo()\n    return f.missing\n"
+            ),
+        },
+    )
+    out = await action_structural_sweep_next(si)
+    assert out.result.get("sweep_complete") is False
+    dc = out.context_updates["dispatch_config"]
+    assert dc["target_file_path"] == "user.py"
+    assert "Foo.missing" in dc["error_output"]
+    assert "Foo.gone" not in dc["error_output"]
+    (advisory,) = _tagged(mission, "seam_gate_advisory")
+    assert "Foo.gone" in advisory.content
+    assert "Foo.missing" not in advisory.content

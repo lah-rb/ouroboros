@@ -73,7 +73,13 @@ from agent.language import (
 from agent.actions.drain_lane import decline
 from agent.knobs import knob
 from agent.markdown_fence import unwrap_fence
-from agent.databank import append_extraction_records, append_records, read_databank
+from agent.databank import (
+    append_extraction_records,
+    append_records,
+    append_text,
+    read_databank,
+    write_text,
+)
 from agent.fsio import atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -522,6 +528,25 @@ async def span_budgets(effects, spans: list[str], hint: str) -> list[tuple[int, 
     return out
 
 
+def nothing_to_translate(span: str) -> bool:
+    """A span with no text (whitespace only: an empty paragraph where a cut
+    fell, in chunk_markdown's cut, a salvage's pieces or a re-bank's plan)
+    has nothing to translate. Its translation is the span itself, with no
+    model call, and it is never a gap: sent, the translator answered
+    nothing, the span failed as an empty translation and ended a gap."""
+    return not span.strip()
+
+
+def ride_through_indices(src: str, chunks: list[str]) -> set[int]:
+    """The chunks that are their own translation: copied, never sent to a
+    model, never a gap. A chunk with no text (nothing_to_translate) and a
+    chunk wholly inside the reference section (reference_chunk_indices).
+    The drain and fill-gaps both decide by this; ``chunks`` are the
+    ORIGINAL chunks, slices of ``src``."""
+    blank = {i for i, c in enumerate(chunks) if nothing_to_translate(c)}
+    return blank | reference_chunk_indices(src, chunks)
+
+
 def reference_chunk_indices(src: str, chunks: list[str]) -> set[int]:
     """Chunks lying wholly inside the source's reference section(s)
     (agent/bibliography.py's spans). Located in order on the ORIGINAL
@@ -748,7 +773,8 @@ async def _append_parts(
     extra: dict | None = None,
 ) -> None:
     """Append part rows {idx, n, src_len, attempt, text} (+ `extra`'s fields,
-    e.g. who filled a gap) to the paper's bank, in idx order."""
+    e.g. who filled a gap) to the paper's bank, in idx order. A part with no
+    text is not a part (_load_parts reads none back): it is not written."""
     lines = "".join(
         json.dumps(
             {
@@ -763,9 +789,10 @@ async def _append_parts(
         )
         + "\n"
         for i, t in sorted(new.items())
+        if t.strip()
     )
     if lines:
-        await effects.append_file(_parts_path(key), lines)
+        await append_text(effects, _parts_path(key), lines)
 
 
 def translation_epoch(rec: dict) -> int:
@@ -888,7 +915,7 @@ async def _append_failure(
         )
         + "\n"
     )
-    await effects.append_file(_parts_path(key), line)
+    await append_text(effects, _parts_path(key), line)
 
 
 def _tag_priority(record: dict) -> int:
@@ -993,11 +1020,20 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
     databank = await read_databank(effects)
     # An unreadable paper is set aside and the round moves to the next one
     # (see _TRANSLATE_UNREADABLE): declining on it would hand the same head
-    # to the next lane, and the one after that.
+    # to the next lane, and the one after that. The round bounds itself: a
+    # paper selected twice means the selection stopped skipping what the round
+    # set aside, and nothing else would end the loop.
+    taken: set[str] = set()
     while True:
         key = select_translation_paper(databank)
         if key is None:
             return _decline("nothing unclaimed pending")
+        if key in taken:
+            raise RuntimeError(
+                f"translate: {key} selected twice in one round; "
+                "select_translation_paper no longer skips a paper set aside"
+            )
+        taken.add(key)
         rec = dict(databank[key])
         md_rel = str(rec.get("md_path") or "")
         fc = await effects.read_file(md_rel)
@@ -1033,7 +1069,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
     # (see _CELL_STYLE_RE): the prompt, the span checks, the salvage pieces
     # and the paper gate all see the cleaned chunk; n and len(src) — the
     # parts-file binding — stay on the original.
-    ref_chunks = reference_chunk_indices(src, chunks)
+    riding = ride_through_indices(src, chunks)
     source_collapsed = {"words": 0, "chars": 0}
     for _i, _c in enumerate(chunks):
         _c2, _rep = collapse_source_loops(_c)
@@ -1121,7 +1157,9 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         # and the paper gate strip references anyway, and the gap audit found
         # reference chunks among the empty answers, the token-budget cuts and
         # the "not English" verdicts (a bibliography is names and titles).
-        ride = {i: chunks[i] for i in ref_chunks if i not in done}
+        # A chunk with no text rides the same way (nothing_to_translate); the
+        # bank keeps no part without text, so it rides again every round.
+        ride = {i: chunks[i] for i in riding if i not in done}
         if ride:
             done.update(ride)
             await _append_parts(effects, key, ride, n, len(src), epoch)
@@ -1416,6 +1454,10 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             salvage_err = ""
             piece_budgets = await span_budgets(effects, pieces, hint)
             for piece, (p_budget, p_ceiling) in zip(pieces, piece_budgets):
+                if nothing_to_translate(piece):
+                    # a chunk with no text rides; one of its pieces may have none
+                    out_pieces.append(piece)
+                    continue
                 try:
                     out_pieces.append(await translate_text(piece, p_budget, p_ceiling))
                 except _ServerFault as exc:
@@ -1481,8 +1523,9 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 )
                 for i in range(n)
             )
-            # copied reference chunks are source by construction, like gaps
-            judged = [i for i in translated_idx if i not in ref_chunks]
+            # copied chunks (ride_through_indices) are source by construction,
+            # like gaps
+            judged = [i for i in translated_idx if i not in riding]
             verdict = translation_gate(
                 "\n\n".join(chunks[i] for i in judged),
                 "\n\n".join(parts_map[i] for i in judged),
@@ -1536,6 +1579,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
 
         rec["translate_attempts"] = attempts + 1  # an assembly is an attempt
         rec["translate_epoch"] = epoch
+        reclaim = False
         if patch and (len(gaps) > _PATCH_MAX_GAPS or not gate["passed"]):
             # A patch gets one assembly: its carried parts are bound to this
             # epoch, and the warmer retry would re-translate the whole paper.
@@ -1554,7 +1598,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             en_rel = (
                 md_rel[:-3] + ".en.md" if md_rel.endswith(".md") else md_rel + ".en"
             )
-            await effects.write_file(en_rel, out_md)
+            await write_text(effects, en_rel, out_md)
             rec["extraction_status"] = "extracted"
             rec["md_en_path"] = en_rel
             rec["translated"] = True
@@ -1567,9 +1611,9 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             }
             rec["failure_reason"] = ""
             status = "translated"
-            if not gaps:
-                # Nothing left to repair: reclaim the bank.
-                await effects.write_file(_parts_path(key), "")
+            # Nothing left to repair: the bank is reclaimed once the rows
+            # below have booked (after the extraction row, at the end).
+            reclaim = not gaps
             if patch:
                 # The pack was cut from the English this replaces; whether
                 # any of its values moved is a separate, targeted check —
@@ -1648,6 +1692,14 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             )
             status = "retry"
         await append_extraction_records(effects, [rec])
+        if reclaim:
+            # LAST, after the row that retires the bank's work: a booking that
+            # stopped after an earlier reclaim left the paper owed with an
+            # empty bank, so the next round re-translated the whole paper (a
+            # first translation) or found no plan and retired the patch until
+            # a hand re-bank. A stop here leaves a booked paper with its bank,
+            # as a paper booked with gaps keeps it.
+            await write_text(effects, _parts_path(key), "")
     finally:
         release_translation_keys([key])
 
@@ -1687,60 +1739,58 @@ async def _book_pack_state_after_translation(
                      an original-language pack already cut must not stay
                      `packed`, which is what the export reads.
 
-    Never raises -- a booking failure must not undo a translation.
+    This row is the first of the verdict's two, so a write that fails raises
+    (DatabankWriteError) and the extraction row is never booked without it:
+    swallowed, the paper was retired beside an original-language pack still
+    `packed`. Nothing is undone by the raise: the bank keeps the round's
+    chunks, and the next round reaches the verdict again from it.
     """
-
-    try:
-        # A pack VERIFIED ENGLISH stands either way (2026-10-03): papers whose
-        # translation failed were packed from the original text straight into
-        # English (dev/pack_failed_sonnet.py), so neither a later translation
-        # nor a failed one says anything about the pack's language.
-        # ...unless the English it was cut from was made from a DAMAGED source
-        # (`repack`: an OCR-loop repair re-banked the translation, and this
-        # patch is the repaired English).
-        if (
-            not repack
-            and rec.get("pack_language") == "en"
-            and rec.get("pack_status") == "packed"
-        ):
-            return
-        # A SUPPLEMENT CHILD is never packed alone (pack_skipped_supplement, for
-        # good): its translation says nothing about a pack. Two English children
-        # mis-tagged fr/es were booked pack_failed here (2026-10-15).
-        if rec.get("record_kind") == "supplement":
-            return
-        # A prior pack_failed booked by a translation that later completed
-        # (the bank-and-repair policy re-arms such papers) re-enters the pack
-        # queue the same way a stale original-language pack does.
-        if outcome == "translated" and rec.get("pack_status") in (
-            "packed",
-            "pack_failed",
-        ):
-            await append_records(
-                effects,
-                [{**rec, "pack_status": "needs_repack", "failure_reason": ""}],
-            )
-        elif outcome == "failed" and rec.get("review_status") == "accepted":
-            prior = rec.get("pack_status") or ""
-            note = (
-                "translation did not converge; the existing pack was cut from "
-                "original-language text and must not stand"
-                if prior == "packed"
-                else "translation did not converge, so there is no English text to pack"
-            )
-            await append_records(
-                effects,
-                [
-                    {
-                        **rec,
-                        "pack_status": "pack_failed",
-                        "failure_reason": f"{why[:160]} | {note}",
-                    }
-                ],
-            )
-    except Exception:  # noqa: BLE001 -- see docstring
-        logger.exception(
-            "pack-state booking after translation failed for %s", rec.get("paper_key")
+    # A pack VERIFIED ENGLISH stands either way (2026-10-03): papers whose
+    # translation failed were packed from the original text straight into
+    # English (dev/pack_failed_sonnet.py), so neither a later translation
+    # nor a failed one says anything about the pack's language.
+    # ...unless the English it was cut from was made from a DAMAGED source
+    # (`repack`: an OCR-loop repair re-banked the translation, and this
+    # patch is the repaired English).
+    if (
+        not repack
+        and rec.get("pack_language") == "en"
+        and rec.get("pack_status") == "packed"
+    ):
+        return
+    # A SUPPLEMENT CHILD is never packed alone (pack_skipped_supplement, for
+    # good): its translation says nothing about a pack. Two English children
+    # mis-tagged fr/es were booked pack_failed here (2026-10-15).
+    if rec.get("record_kind") == "supplement":
+        return
+    # A prior pack_failed booked by a translation that later completed
+    # (the bank-and-repair policy re-arms such papers) re-enters the pack
+    # queue the same way a stale original-language pack does.
+    if outcome == "translated" and rec.get("pack_status") in (
+        "packed",
+        "pack_failed",
+    ):
+        await append_records(
+            effects,
+            [{**rec, "pack_status": "needs_repack", "failure_reason": ""}],
+        )
+    elif outcome == "failed" and rec.get("review_status") == "accepted":
+        prior = rec.get("pack_status") or ""
+        note = (
+            "translation did not converge; the existing pack was cut from "
+            "original-language text and must not stand"
+            if prior == "packed"
+            else "translation did not converge, so there is no English text to pack"
+        )
+        await append_records(
+            effects,
+            [
+                {
+                    **rec,
+                    "pack_status": "pack_failed",
+                    "failure_reason": f"{why[:160]} | {note}",
+                }
+            ],
         )
 
 
