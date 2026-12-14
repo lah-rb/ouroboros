@@ -277,7 +277,9 @@ resources:
 # scorecard. Record: dev/blind_panel/records/flight_20260921_apex_vs_frontier.md
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-09-24"  # tier_20260924-191710 arm01 (ladder row 2)
+  run_minutes: 12593
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; dev/cache_compat_matrix.py) ──
 # Depth 16, ~900 tok/turn — the same workload as the rest of the fleet, so

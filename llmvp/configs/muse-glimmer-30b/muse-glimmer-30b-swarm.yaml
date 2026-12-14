@@ -172,4 +172,5 @@ resources:
 # reasoning live in muse-glimmer-30b.yaml; this is a serving variant.
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: expected  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-15"  # the one arm that flew: tier_20260815-115356 arm02 (GUARDIAN: won 4-0 / 5-1); the three muse configs share this record

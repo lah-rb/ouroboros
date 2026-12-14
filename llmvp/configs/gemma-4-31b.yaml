@@ -212,7 +212,10 @@ resources:
 # the run before the number enters the ledger.
 tier:
   league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-02"  # the ladder row's arm, tier_20260802-043526 arm01 (v2.0, five axes: GUARDIAN lost 0-5, FLOOR lost 3-2)
+  # flown twice more: tier_20260803-200050 arm02 on 08-05 (v2.1: beat the GUARDIAN 3-1 / 4-2, three coin-flips)
+  # and the gate probe tier_20260822-125650 on 08-22 (Delivery 2-2, Character lost 1-5).
 # ── LEAGUE RE-MEASURED contemplator -> grinder (operator, 2026-08-22) ──
 # The contemplator label came from the 2026-08-02 arm (13.4 cyc/h, 36
 # thought emissions) and was WRONG for this checkpoint by the time it was

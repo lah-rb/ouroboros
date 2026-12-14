@@ -15,4 +15,6 @@ knowledge:
   tokens_bin: "./data/deepseek-v4.1-flash-flat90.tokens.bin"
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league (does not follow extends)
-  status: not_yet_run
+  status: dnf  # examined, not flown: dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-05.md
+  run_date: "2026-12-04"  # tier_20261204-233840
+  run_minutes: 490

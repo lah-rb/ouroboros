@@ -128,4 +128,5 @@ resources:
 # configs/archive/laguna-xs-2.1-apex.yaml. This config scores the BF16.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-08-03"  # tier_20260803-200050 arm06 (GUARDIAN: lost 0-4 / 2-4)

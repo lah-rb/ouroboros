@@ -10,6 +10,13 @@ reference, not ladder members.
 
 ## Changelog
 
+- **v2.1 §rulings (2026-12-13) — `dnf` joins the status words, ruled by the
+  operator.** *"we should add DNF to the vocab to describe deepseek. I am
+  pretty sure this class will appear on other models later."* An arm that ran
+  its time and left no artifact fit to fly is examined and not judged; its
+  config's `tier:` stub says `status: dnf` with the run's date and minutes and
+  names the exam document. It has no flight and takes no place on the ladder.
+  No version bump: the instrument is unchanged.
 - **v2.1 §rulings (2026-12-12) — the wall is an inspection point, not a kill,
   ruled by the operator.** *"This was extended for Mimo pro which is our
   slowest class. With the peek funcrionality the protocol should shift from a

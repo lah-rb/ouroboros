@@ -36,6 +36,12 @@ silent-default trap the `tier extend` verdict ladder was built to avoid
 
 `tier.status` stays because it is the at-a-glance "has this been judged" flag
 the scheduler and the batch composer both want without opening this file.
+One status is not a judgement: **`dnf`** (did not finish; operator, 2026-12-13:
+"we should add DNF to the vocab to describe deepseek. I am pretty sure this
+class will appear on other models later"). The arm ran its time and left no
+artifact fit to fly, so it was examined and not judged; its exam document is
+the record (the stub's comment names it). First use: the two
+DeepSeek-V4.1-Flash arms of 2026-12-04/05, 490 minutes each.
 `run_date` and `run_minutes` (TIER_RUBRIC v2 §2) say when that run was made,
 under the hard wall (before 2026-12-12) or under inspection, and how much time
 the model was given.
