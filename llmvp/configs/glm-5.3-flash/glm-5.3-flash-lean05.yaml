@@ -20,3 +20,4 @@ tier:
   status: recorded  # DROPPED 2026-12-07, weights deleted. Repeat arm cut short at 192 min (the retest stall, since traced to the routing wording)
   run_date: "2026-12-07"  # tier_20261207-050639
   run_minutes: 192
+  machine: "the rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # in words, before the typed field. Operator 2026-12-15: the arm ran on the rig; two cards per glm-5.3-flash.yaml's header ("on the box's two 3090s", split_mode tensor, tensor_split [1.0, 1.0])

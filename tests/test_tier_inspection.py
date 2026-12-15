@@ -429,11 +429,29 @@ class TestTheWallInspects:
 
 
 class TestTheRecord:
-    def _run_arm(self, tmp_path, monkeypatch, ended_by, judgements):
+    def _run_arm(
+        self,
+        tmp_path,
+        monkeypatch,
+        ended_by,
+        judgements,
+        *,
+        machine=("rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)", ""),
+        prior=None,
+        control=None,
+    ):
+        """One arm through _run_arm. ``machine`` is what the booted server
+        reports (machine_label's pair); ``prior`` is the arm's row from its
+        earlier legs, which makes this leg a resume of its parked workspace."""
         monkeypatch.setattr(runner, "TIER_WORK_ROOT", tmp_path / "tier_work")
         base = tmp_path / "tier_run"
         base.mkdir()
         run = TierRun(arms=["slow[c]"], base=base)
+        resume = None
+        if prior is not None:
+            run.results = [prior]
+            (runner.TIER_WORK_ROOT / "slow[c]" / ".agent").mkdir(parents=True)
+            resume = {"config": "slow[c]", "consumed_s": 600.0}
         argv_seen: list = []
 
         class Proc:
@@ -460,7 +478,13 @@ class TestTheRecord:
             return ""
 
         monkeypatch.setattr(run, "_boot_server", boot)
-        monkeypatch.setattr(run, "_stage", lambda work, slot, config, minutes: None)
+        monkeypatch.setattr(run, "_read_machine", lambda: machine)
+        staged: list = []
+        monkeypatch.setattr(
+            run,
+            "_stage",
+            lambda work, slot, config, minutes, machines: staged.append(machines),
+        )
         monkeypatch.setattr(run, "_snapshot_agent", lambda work, config: None)
 
         def watched(idx, watch, proc, work, slog, rlog):
@@ -470,10 +494,11 @@ class TestTheRecord:
                 {"n": 2, "arm_min": 280, "jammed": ended_by == "jammed"},
             ]
             watch.judgements += judgements
-            return None, ended_by
+            return control, ended_by
 
         monkeypatch.setattr(run, "_watch_arm", watched)
-        res, control = run._run_arm(1, "slow[c]")
+        res, _ = run._run_arm(1, "slow[c]", resume=resume)
+        self.staged, self.log = staged, (base / "batch.log").read_text()
         return res, argv_seen[0]
 
     def test_the_agent_gets_no_wall_clock(self, tmp_path, monkeypatch):
@@ -502,6 +527,63 @@ class TestTheRecord:
         res, _ = self._run_arm(tmp_path, monkeypatch, "jammed", [])
         assert res.status == "jammed"
         assert "no answer x2" in res.detail and "jam bound" in res.detail
+
+    # ── the machine (operator ruling, 2026-12-15) ─────────────────────
+
+    RIG2 = "rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)"
+    RIG1 = "rig: 1x NVIDIA GeForce RTX 3090 (24 GiB)"
+
+    @pytest.mark.parametrize(
+        "control, status", [(None, "completed"), ("pause", "paused")]
+    )
+    def test_the_row_names_the_machine_its_server_reported(
+        self, tmp_path, monkeypatch, control, status
+    ):
+        """Both rows an arm that ran writes: the finished one (staged with
+        it) and the paused one `tier resume` continues."""
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], control=control)
+        assert res.status == status and res.machines == [self.RIG2]
+        assert f"  machine: {self.RIG2}" in self.log
+        assert self.staged == ([[self.RIG2]] if status == "completed" else [])
+
+    def test_a_machine_that_cannot_be_read_is_written_unknown_and_warned(
+        self, tmp_path, monkeypatch
+    ):
+        why = "the server did not answer (ConnectError: refused)"
+        res, _ = self._run_arm(
+            tmp_path, monkeypatch, None, [], machine=(runner.MACHINE_UNKNOWN, why)
+        )
+        assert res.machines == ["unknown"] and self.staged == [["unknown"]]
+        assert f"!! MACHINE UNKNOWN — {why}; the record says 'unknown'" in self.log
+
+    def test_a_resume_on_the_same_machine_names_it_once(self, tmp_path, monkeypatch):
+        prior = runner.ArmResult("slow[c]", "paused", minutes=10, machines=[self.RIG2])
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], prior=prior)
+        assert res.machines == [self.RIG2]
+        assert "MACHINE CHANGED" not in self.log
+
+    def test_a_resume_on_another_machine_keeps_both(self, tmp_path, monkeypatch):
+        """The rig lost a card between the legs: the record keeps the two
+        machines in the order run, and the log says so. Never the last leg's
+        machine alone, which would pass the arm off as a one-card run."""
+        prior = runner.ArmResult("slow[c]", "paused", minutes=10, machines=[self.RIG2])
+        res, _ = self._run_arm(
+            tmp_path, monkeypatch, None, [], prior=prior, machine=(self.RIG1, "")
+        )
+        assert res.machines == [self.RIG2, self.RIG1]
+        assert self.staged == [[self.RIG2, self.RIG1]]
+        assert (
+            f"!! MACHINE CHANGED — the arm's earlier legs ran on {self.RIG2}; "
+            f"this leg runs on {self.RIG1}." in self.log
+        )
+
+    def test_a_resume_of_a_row_from_before_the_field(self, tmp_path, monkeypatch):
+        """Its earlier legs' machine was never recorded: unknown, not this
+        leg's."""
+        prior = runner.ArmResult("slow[c]", "paused", minutes=10)
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], prior=prior)
+        assert res.machines == ["unknown", self.RIG2]
+        assert "MACHINE CHANGED" in self.log
 
     def test_an_old_wall_killed_row_is_kept_as_written(self, tmp_path):
         """STATE.json files of finished runs are records: a pre-2026-12-12 row

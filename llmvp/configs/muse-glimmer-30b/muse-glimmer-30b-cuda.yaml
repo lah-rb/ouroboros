@@ -274,3 +274,12 @@ resources:
   # not the cells, were the limit: 12 local lanes queued for 8 ('All inference instances are busy').
   # 12 seats = the balancer's local lane total; ~100 MB of VRAM (n_seq_max 18).
   max_concurrent_requests: 12
+
+# The model's tier record, repeated here because agent/tier/runner.py:config_league reads THIS file (it does not
+# follow extends) and this is the config that flew it.
+tier:
+  league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league; the base config's stub says why grinder
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-12-15"  # tier_20261215-113115 arm01, flown as muse-glimmer-30b-cuda on the tree at f6166f35: GUARDIAN won 4-0 / 5-1, FRONTIER lost 0-4 / 1-5 (dev/blind_panel/records/flight_20261215_muse_rig_vs_*.md). It replaces the 2026-08-15 record (tier_20260815-115356 arm02, the Mac, no working drafter, GUARDIAN won 4-0 / 5-1) on the operator's word, 2026-12-15; the muse configs share this record
+  run_minutes: 88  # the mission completed on its own inside the 2 h wall
+  machine: "Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # the form the runner writes, read from the server on these cards the same day (health { machine }); the arm itself ran hours before the field existed. DFlash drafter on

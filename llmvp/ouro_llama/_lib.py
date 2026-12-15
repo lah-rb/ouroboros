@@ -302,6 +302,8 @@ GGML_DEVICE_SIGNATURES: dict[str, tuple] = {
     "ggml_backend_dev_count": (c_size_t, []),
     "ggml_backend_dev_get": (c_void_p, [c_size_t]),
     "ggml_backend_dev_name": (c_char_p, [c_void_p]),
+    # the product ("NVIDIA GeForce RTX 3090", "Apple M1 Ultra"): names the machine in a tier record (2026-12-15)
+    "ggml_backend_dev_description": (c_char_p, [c_void_p]),
     "ggml_backend_dev_type": (c_int32, [c_void_p]),
     "ggml_backend_dev_memory": (None, [c_void_p, c_size_p, c_size_p]),
 }
@@ -390,8 +392,10 @@ class Bundle:
 
     def gpu_devices(self) -> list[dict]:
         """Every GPU ggml sees, in its enumeration order, which is what llama.cpp's ``main_gpu`` indexes:
-        ``{"index", "name", "free_bytes", "total_bytes"}`` each, the memory as ggml_backend_dev_memory reports it
-        now. Raises OuroError for a bundle without libllama to ask through."""
+        ``{"index", "name", "description", "free_bytes", "total_bytes"}`` each: ``name`` is ggml's (CUDA0, MTL0),
+        ``description`` the product ("" if ggml gives none: a None must not empty the table the governor sizes
+        against), the memory as ggml_backend_dev_memory reports it now. Raises OuroError for a bundle without
+        libllama to ask through."""
         lib = self._ggml
         if lib is None:
             raise OuroError(
@@ -414,6 +418,9 @@ class Bundle:
                 {
                     "index": len(out),
                     "name": lib.ggml_backend_dev_name(dev).decode(errors="replace"),
+                    "description": (
+                        lib.ggml_backend_dev_description(dev) or b""
+                    ).decode(errors="replace"),
                     "free_bytes": int(free.value),
                     "total_bytes": int(total.value),
                 }

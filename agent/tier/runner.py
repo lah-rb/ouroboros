@@ -259,8 +259,9 @@ def snapshot_mission_id(base: Path, label: str) -> str:
 
 def manifest_rows(base: Path) -> list[tuple[str, str, str]]:
     """(dest, config, status) per MANIFEST.txt row, in file order. A row is
-    ``dest  config  [run_date  minutes]  status``: the status is always the
-    last column (rows written before 2026-12-12 have no run columns)."""
+    ``dest  config  [run_date  minutes  [machine]]  status``: the status is
+    always the last column (rows written before 2026-12-12 have no run
+    columns, rows written before 2026-12-15 no machine)."""
     out: list[tuple[str, str, str]] = []
     try:
         text = (base / "MANIFEST.txt").read_text()
@@ -268,7 +269,7 @@ def manifest_rows(base: Path) -> list[tuple[str, str, str]]:
         return out
     for line in text.splitlines():
         parts = re.split(r"\s{2,}", line.strip())
-        if len(parts) in (3, 5):
+        if len(parts) in (3, 5, 6):
             out.append((parts[0], parts[1], parts[-1]))
     return out
 
@@ -556,6 +557,80 @@ def _past_wall_record(watch: "ArmWatch", status: str) -> str:
     )
 
 
+# ── the machine an arm ran on (operator ruling, 2026-12-15) ──────────
+# "It probably means that tiers now need the machine noted in the recorded
+# write up." An arm runs for a wall of time, so the machine decides how much
+# work a model gets done: records made on different machines are not like for
+# like (TIER_RUBRIC v2 §2). Every row of an arm that reached a server names
+# the machine that server reported (LLMVP `health { machine }`,
+# core/resident_models.machine_report), in the one form machine_label writes.
+# The server is asked, not this host: it sees the cards it was given, so the
+# rig with one 3090 (CUDA_VISIBLE_DEVICES, a dropped card) reads as one.
+
+#: A row's machine when the server could not say. Written out, never "".
+MACHINE_UNKNOWN = "unknown"
+MACHINE_QUERY = (
+    "{ health { machine { host unifiedMemory hostMemoryMib"
+    " gpus { description totalMib } } } }"
+)
+
+
+def _gib(mib: Any) -> int:
+    return round(int(mib or 0) / 1024)
+
+
+def machine_label(machine: Any) -> tuple[str, str]:
+    """(the record's machine, "") from the server's ``health { machine }``, or
+    (MACHINE_UNKNOWN, why it is unknown).
+
+    THE FORM, stated once (TIER_RUBRIC v2 §2):
+
+      discrete cards   ``<host>: 2x NVIDIA GeForce RTX 3090 (24 GiB)``; cards
+                       that differ are each counted, in ggml's order:
+                       ``<host>: 1x A (24 GiB) + 1x B (12 GiB)``
+      unified memory   ``<host>: Apple M1 Ultra, 128 GiB unified``, the HOST's
+                       memory: the pool the GPU shares (Metal's own figure is
+                       the working-set ceiling that iogpu.wired_limit_mb moves)
+
+    GiB to the nearest whole (a 3090 reports ~23.7). A table with no GPU is
+    unknown: a host name alone cannot tell the rig with two 3090s from the rig
+    with one."""
+    if not isinstance(machine, dict):
+        return MACHINE_UNKNOWN, "the server reported no machine"
+    # Whitespace collapsed throughout: MANIFEST.txt splits on two spaces.
+    host = " ".join(str(machine.get("host") or "").split())
+    if not host:
+        return MACHINE_UNKNOWN, "the server reported no host name"
+    gpus = machine.get("gpus") or []
+    if not gpus:
+        return MACHINE_UNKNOWN, (
+            f"{host} reported no GPU (its bundle could not enumerate them; "
+            f"see the server log)"
+        )
+    counts: dict[tuple[str, int], int] = {}
+    for g in gpus:
+        name = " ".join(str(g.get("description") or "").split()) or "unnamed GPU"
+        key = (name, _gib(g.get("totalMib")))
+        counts[key] = counts.get(key, 0) + 1
+    if machine.get("unifiedMemory"):
+        chips = " + ".join(d if n == 1 else f"{n}x {d}" for (d, _), n in counts.items())
+        return f"{host}: {chips}, {_gib(machine.get('hostMemoryMib'))} GiB unified", ""
+    cards = " + ".join(f"{n}x {d} ({gib} GiB)" for (d, gib), n in counts.items())
+    return f"{host}: {cards}", ""
+
+
+def machine_text(machines: list) -> str:
+    """An arm's machines as one column, in the order its legs ran ("-" for a
+    row that never reached a server)."""
+    return " then ".join(machines) or "-"
+
+
+def with_leg(earlier: list, machine: str) -> list:
+    """An arm's machines with this leg's added: once per change of machine, in
+    the order the legs ran."""
+    return list(earlier) if earlier and earlier[-1] == machine else [*earlier, machine]
+
+
 CONTROL_WORDS = ("skip", "stop", "force-stop", "pause")
 # Verbs that end the CHAIN, not merely the current arm.
 CHAIN_ENDING = ("stop", "force-stop", "pause")
@@ -591,6 +666,14 @@ class ArmResult:
     id, so it tells which protocol the arm ran under; ``minutes`` is how long
     the arm ran, every leg included. A model config's ``tier:`` stub copies
     the two as ``run_date`` and ``run_minutes`` (TIER_RUBRIC v2 §2).
+
+    ``machines`` (since 2026-12-15) is every machine the arm ran on, in
+    machine_label's form, once per change, in the order its legs ran: one
+    entry for an arm that ran on one machine, two for one resumed or extended
+    on another (the record keeps both and is like for like with neither).
+    ``MACHINE_UNKNOWN`` where the server could not say; empty only for a row
+    whose arm never reached a server (or a row written before the field). A
+    config's stub copies it as ``machine`` (TIER_RUBRIC v2 §2).
     """
 
     config: str
@@ -625,6 +708,7 @@ class ArmResult:
     wall: str = ""
     inspections: list = field(default_factory=list)
     judgements: list = field(default_factory=list)
+    machines: list = field(default_factory=list)
 
 
 @dataclass
@@ -643,6 +727,8 @@ class ArmWatch:
     prior_elapsed_s: float = 0.0
     inspections: list = field(default_factory=list)
     judgements: list = field(default_factory=list)
+    # The machines the arm has run on, this leg's last (ArmResult.machines).
+    machines: list = field(default_factory=list)
     # Jam evidence carried between inspections (inspection.tracks), and the
     # degeneration count at the last one.
     tracks: dict = field(default_factory=dict)
@@ -885,6 +971,28 @@ class TierRun:
             return False
         return ((env.get("data") or {}).get("health") or {}).get("status") == "ok"
 
+    @staticmethod
+    def _read_machine() -> tuple[str, str]:
+        """The machine the booted server serves on, as a row records it, and
+        why it is unknown ("" when it is known): machine_label of the server's
+        ``health { machine }``. A server that does not answer, or refuses the
+        query (one from before the field), is unknown with its reason."""
+        from agent.effects.inference import _join_errors, graphql_sync
+
+        try:
+            env = graphql_sync(ENDPOINT, MACHINE_QUERY, timeout=30)
+        except Exception as exc:  # noqa: BLE001 — unknown, with the reason
+            return MACHINE_UNKNOWN, (
+                f"the server did not answer ({type(exc).__name__}: {exc})"[:200]
+            )
+        if env.get("errors"):
+            return MACHINE_UNKNOWN, (
+                f"the server refused the query: {_join_errors(env['errors'])}"[:200]
+            )
+        return machine_label(
+            ((env.get("data") or {}).get("health") or {}).get("machine")
+        )
+
     def _stop_server(self) -> bool:
         pids = self._server_pids()
         if not pids:
@@ -953,7 +1061,9 @@ class TierRun:
             and p.name != "OUTCOME"
         ]
 
-    def _stage(self, work: Path, slot: int, config: str, minutes: int) -> Optional[str]:
+    def _stage(
+        self, work: Path, slot: int, config: str, minutes: int, machines: list
+    ) -> Optional[str]:
         """Strip, blind-scan, and copy somewhere /tmp cannot eat — immediately,
         so judging can begin while the next arm boots. The directory is an index,
         never the model name, and the map lives outside the staged tree.
@@ -962,7 +1072,7 @@ class TierRun:
         """
         if not self._authored(work):
             self.log("  no authored files — nothing to stage (tier 3 candidate)")
-            self._manifest("-", config, "NO_ARTIFACT", minutes)
+            self._manifest("-", config, "NO_ARTIFACT", minutes, machines)
             return None
         dest = self.base / "staged" / f"arm{slot:02d}"
         replacing = dest.is_dir()
@@ -995,7 +1105,7 @@ class TierRun:
             ).returncode
         if rc != 0:
             self.log(f"  STAGE FAILED — see {slog}")
-            self._manifest("-", config, "STAGE_FAILED", minutes)
+            self._manifest("-", config, "STAGE_FAILED", minutes, machines)
             return None
         (dest / "KEY.json").unlink(
             missing_ok=True
@@ -1040,15 +1150,19 @@ class TierRun:
                 else ("staged_extended" if replacing else "staged")
             ),
             minutes,
+            machines,
         )
         return str(dest)
 
-    def _manifest(self, dest: str, config: str, status: str, minutes: int) -> None:
+    def _manifest(
+        self, dest: str, config: str, status: str, minutes: int, machines: list
+    ) -> None:
         """One MANIFEST row: where the artifact went, the arm, the batch's run
-        date and the arm's minutes, and the status (always last)."""
+        date, the arm's minutes and machines, and the status (always last)."""
         with open(self.base / "MANIFEST.txt", "a") as fh:
             fh.write(
-                f"{dest}  {config}  {self.run_date or '-'}  {minutes}min  {status}\n"
+                f"{dest}  {config}  {self.run_date or '-'}  {minutes}min  "
+                f"{machine_text(machines)}  {status}\n"
             )
 
     # ── one arm ───────────────────────────────────────────────────
@@ -1306,7 +1420,7 @@ class TierRun:
                 why = VERDICT_HELP["no_config"]
                 self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
                 self.log(f"  UNSUPPORTED — {why}")
-                self._manifest("-", config, "UNSUPPORTED", 0)
+                self._manifest("-", config, "UNSUPPORTED", 0, [])
                 return ArmResult(config, "unsupported", detail=why), None
             subprocess.run(["rm", "-rf", str(work)])
             work.mkdir(parents=True, exist_ok=True)
@@ -1355,11 +1469,35 @@ class TierRun:
         if failed:
             why = f"{failed}; see {slog.name}"
             self.log(f"  UNSUPPORTED — {why[:120]}")
-            self._manifest("-", config, "UNSUPPORTED", 0)
+            self._manifest("-", config, "UNSUPPORTED", 0, [])
             return ArmResult(config, "unsupported", detail=why[:200]), None
         if "Could not load static tokens" in slog.read_text(errors="ignore"):
             self.log("  !! static tokens FAILED — no system block this arm")
         self.log("  server up")
+        machine, unknown_why = self._read_machine()
+        if unknown_why:
+            self.log(
+                f"  !! MACHINE UNKNOWN — {unknown_why}; the record says "
+                f"{MACHINE_UNKNOWN!r}"
+            )
+        else:
+            self.log(f"  machine: {machine}")
+        # A resumed or extended arm continues its row: its earlier legs'
+        # machines, and this leg's when it differs. A row written before
+        # 2026-12-15 names none, so its legs' machine is unknown.
+        prior = (
+            next((r for r in self.results if r.config == config), None)
+            if resume is not None
+            else None
+        )
+        earlier = (prior.machines or [MACHINE_UNKNOWN]) if prior is not None else []
+        machines = with_leg(earlier, machine)
+        if earlier and earlier[-1] != machine:
+            self.log(
+                f"  !! MACHINE CHANGED — the arm's earlier legs ran on "
+                f"{machine_text(earlier)}; this leg runs on {machine}. The record "
+                f"keeps both and is like for like with neither (TIER_RUBRIC v2 §2)"
+            )
 
         consumed = float(resume["consumed_s"]) if resume else 0.0
         # Elapsed the RECORD should show, kept separate from the leg clock the
@@ -1389,9 +1527,14 @@ class TierRun:
             )
             if create.returncode != 0:
                 self.log("  TIER 3 (create) — mission create failed")
-                self._manifest("-", config, "TIER3_CREATE", 0)
+                self._manifest("-", config, "TIER3_CREATE", 0, machines)
                 return (
-                    ArmResult(config, "create_failed", detail=create.stderr[-300:]),
+                    ArmResult(
+                        config,
+                        "create_failed",
+                        detail=create.stderr[-300:],
+                        machines=machines,
+                    ),
                     None,
                 )
         else:
@@ -1424,15 +1567,14 @@ class TierRun:
             wall=wall,
             started=self.clock.time() - consumed,
             prior_elapsed_s=prior_elapsed,
+            machines=machines,
             clock=self.clock,
         )
-        if resume is not None:
+        if prior is not None:
             # The arm's earlier legs: their inspections and answers stay in
             # its record (the re-entry result replaces the earlier one).
-            prior = next((r for r in self.results if r.config == config), None)
-            if prior is not None:
-                watch.inspections = list(prior.inspections)
-                watch.judgements = list(prior.judgements)
+            watch.inspections = list(prior.inspections)
+            watch.judgements = list(prior.judgements)
         due = next_inspection_s(consumed, watch.wall_s)
         cap = (
             f", {remaining_cycles}/{self.cyc_cap} cycles left"
@@ -1502,6 +1644,7 @@ class TierRun:
                     wall=wall,
                     inspections=watch.inspections,
                     judgements=watch.judgements,
+                    machines=watch.machines,
                 ),
                 control,
             )
@@ -1513,6 +1656,7 @@ class TierRun:
         res.wall = wall
         res.inspections = watch.inspections
         res.judgements = watch.judgements
+        res.machines = watch.machines
         res.detail = _past_wall_record(watch, res.status)
         res.league = league
         res.cycles = cycles_consumed(work)
@@ -1538,7 +1682,9 @@ class TierRun:
                 f"     ouroboros.py tier extend --run {self.base.name} "
                 f"--arm {config}"
             )
-        res.staged = self._stage(work, self._slot_for(idx, config), config, res.minutes)
+        res.staged = self._stage(
+            work, self._slot_for(idx, config), config, res.minutes, res.machines
+        )
         self._snapshot_agent(work, config)
         return res, control
 
@@ -1652,6 +1798,7 @@ class TierRun:
         body = (
             f"arm            : {idx}/{len(self.arms)}  {watch.config}\n"
             f"run_date       : {self.run_date or '-'}\n"
+            f"machine        : {machine_text(watch.machines)}\n"
             f"elapsed_min    : {watch.arm_min(leg)}   (wall {watch.wall}; next "
             f"inspection at {watch.arm_min(due_s)}min)\n"
             f"authored_files : {len(files)}  "
@@ -1670,6 +1817,7 @@ class TierRun:
             files=len(files),
             degenerations=degen,
             arm_wall=watch.wall,
+            arm_machines=watch.machines,
             next_inspection_min=watch.arm_min(due_s),
             next_inspection_at=inspection.stamp(self.clock.time() + due_s - leg),
             inspection=latest,
@@ -1775,7 +1923,7 @@ class TierRun:
             self.log(
                 f"  {r.config:<30} {r.status:<24} {r.minutes:>3}min "
                 f"files={r.files:<3} py_fail={r.py_fail} degen={r.degenerations} "
-                f"cyc={r.cycles:<3} {rate:>5} cyc/h "
+                f"cyc={r.cycles:<3} {rate:>5} cyc/h on {machine_text(r.machines)} "
                 f"{'-> ' + r.staged if r.staged else ''}"
             )
         self.log(

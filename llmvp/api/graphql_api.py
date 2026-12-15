@@ -57,6 +57,28 @@ log = logging.getLogger("llm-mvp")
 
 
 @strawberry.type
+class MachineGpu:
+    """One GPU the server serves on, as ggml enumerates it."""
+
+    name: str  # ggml's device name (CUDA0, MTL0): what main_gpu indexes
+    description: str  # the product: "NVIDIA GeForce RTX 3090", "Apple M1 Ultra"
+    total_mib: int  # its memory as ggml reports it (MiB: GraphQL's Int is 32-bit)
+
+
+@strawberry.type
+class Machine:
+    """The machine this server serves on (resident_models.machine_report).
+    A tier arm's record names it (2026-12-15, TIER_RUBRIC v2 §2). An empty
+    ``gpus`` means the bundle could not enumerate, never that there is no GPU.
+    """
+
+    host: str
+    unified_memory: bool
+    host_memory_mib: int
+    gpus: List[MachineGpu]
+
+
+@strawberry.type
 class HealthStatus:
     """Health check response type."""
 
@@ -199,6 +221,29 @@ class HealthStatus:
     # FITS right now. Optional so a client written against a newer schema
     # degrades to the flat fields above rather than erroring.
     capacity: Optional["Capacity"] = None
+
+    @strawberry.field
+    def machine(self) -> Machine:
+        """The machine this server serves on (2026-12-15: a tier arm's record
+        names it). A resolver, so it runs only when a query names the field:
+        it reads the GPU table, and the health polls never ask for it. A
+        failure is the query's error, never a made-up machine."""
+        from core import resident_models
+
+        report = resident_models.machine_report()
+        return Machine(
+            host=report["host"],
+            unified_memory=report["unified_memory"],
+            host_memory_mib=report["host_memory_bytes"] // 2**20,
+            gpus=[
+                MachineGpu(
+                    name=g["name"],
+                    description=g["description"],
+                    total_mib=g["total_bytes"] // 2**20,
+                )
+                for g in report["gpus"]
+            ],
+        )
 
 
 @strawberry.type

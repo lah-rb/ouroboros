@@ -26,6 +26,7 @@ tier:
   status: recorded       # judgement history: llmvp/configs/archive/TIER_JUDGEMENTS.md
   run_date: "2026-08-03" # the run its status refers to: the date in its run id
   run_minutes: 173       # how long that arm ran (left out where the record gives no figure)
+  machine: "<host>: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # where that arm ran (left out where never recorded)
 ```
 
 `tier.league` is **not documentation**. `config_league()` reads it and silently
@@ -46,7 +47,24 @@ in `configs/archive/deepseek-v4.1-flash/` since the configs were archived on
 2026-12-14).
 `run_date` and `run_minutes` (TIER_RUBRIC v2 §2) say when that run was made,
 under the hard wall (before 2026-12-12) or under inspection, and how much time
-the model was given.
+the model was given. `machine` (TIER_RUBRIC v2 §2) says what that time
+bought: the machine the arm ran on, copied from the run's result row
+(`machines` in STATE.json, the machine column of MANIFEST.txt). An arm whose
+legs ran on two machines names both, in order. A stub without the key has no
+recorded machine: check the run before comparing it with another. The
+operator's ruling, whole (2026-12-15; the rubric quotes its last two sentences,
+because the rubric reaches judges and the first names a model): *"that speed is
+much faster than the first run muse ran on the mac (dflash did not work their
+originally and this machine only had one 3090). It probably means that tiers
+now need the machine noted in the recorded write up. Ideally, models that fit
+should probably be tested on this machine unless the Mac is the specific target
+to keep in the spirit of giving the models the best possible circumstance."*
+Six stubs carry it in words, from that account: the December MiMo-V2.6-Pro,
+GLM-5.3-Flash and GLM-5.3 arms (the rig). The muse-glimmer-30b configs carried
+their 2026-08-15 record's machine in words too (the Mac, with no working
+drafter) until that record was replaced the same day by a rig one, which names
+its machine in the runner's form (the 2026-12-15 entry at the end of this
+file).
 
 ## What this file does not replace
 
@@ -5916,3 +5934,69 @@ things that do not exist; the "defeated!" line prints twice; the weakness is che
 - Across flights 7 and 8 the artifact loses on the same defect and wins the same two axes (A3, B8) from both
   opponents; B9 it took from MiMo and lost narrowly here. One arm, one artifact: the model's design and its code
   are clean, and its one seam is in the save.
+
+## 2026-12-15 — RIG RECORD: muse-glimmer-30b on the session-history build beats the GUARDIAN 4–0 / 5–1 and loses to the FRONTIER 0–4 / 1–5; it replaces the 2026-08-15 Mac record as the standing one
+
+**The operator, in order:** "Once a machine is free that fits muse, go ahead and run the A/B tier arms for it. I image
+it will beat its first result anyway." Then, on the arms' speed: "that speed is much faster than the first run muse
+ran on the mac (dflash did not work their originally and this machine only had one 3090)", with the ruling that a
+record names its machine and a model that fits the rig is flown on the rig (the head of this file). Then: "Go ahead
+and have muse's artifact judged against the guardian, then tentatively, the frontier artifact." And on the result: "Go
+ahead and take today's updates to muse's tier performance."
+
+**The arm.** `muse-glimmer-30b-cuda`, grinder league, `game_challenge_tier`, the tree at `f6166f35` (a session holds
+its template's history and closes a turn with `<|eot|>`), batch `tier_20261215-113115` arm01, artifact "Sunken City
+of Aelindra". **Machine:** `Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB)`, the DFlash drafter on, twelve
+seats, bundle `fork-b11372`. The mission ran its functional sweep, test gate and quality gate and ended "mission
+complete at ceiling" in 88 minutes of the 2-hour wall, 36 of 36 goals: the operator's note, "this is the first time
+any model has completed the functional phase with in the grinder time limit". From its trace summary: decode 77.3
+tok/s, 315,582 tokens generated, 90.9 % of the wall in inference, one degenerate abort (a loop inside the reasoning
+of a diagnosis). Nothing courtesy-fixed.
+
+**The same day's A/B** (`dev/blind_panel/records/flight_20261215_muse_history_ab.md`). The arm above was the "after"
+side of a pair; the "before" side ran the tree at `f6d6f6d5` (a session keeps every turn as decoded, turns close
+with a newline) on the same machine and was stopped at its first inspection: 123 minutes, 37 of 39 goals, 483,167
+tokens generated at 82.5 tok/s, eight degenerate aborts, every one an answer message closed with `<|eom|>` and
+repeated. Four judges compared the two artifacts (flight 9, then a panel of three on its CLOSE flag with the sides
+flipped): the before arm 3–1, four CLOSE flags of four, the overall turning on which of two comparable defects a
+judge met. The operator: "This looks like luck of the draw on the design end to me." No tier was at stake. The
+build shows in how the arms ran, not in this pair of artifacts.
+
+**Smoke** (`~/tmp/editing_pass/gpu/ab/SMOKE.md`, unblind): starts clean, all 8 rooms reachable, winnable, own tests
+5 of 5, save and load restore everything including monster health. Defects: in a fight `use` consumes any item by
+its internal id and refuses every printed name; Ctrl-C tracebacks at all four prompts; end of input at the dialogue
+prompt tracebacks.
+
+**GUARDIAN flight (flight 11, one judge, `claude-opus-5-5`):** the candidate, Delivery 4–0 · Character 5–1, no PANEL
+SPLIT, no CLOSE flag. The candidate WON (twice, with and without its weakness item), 47/47 NEAR-FULL; the GUARDIAN is
+UNWINNABLE, 41/47 SIGNIFICANTLY-DEVIATED on the core-loop trigger. The one axis lost: B8 craft (the GUARDIAN's
+surface outside combat is the more tolerant). Record: `dev/blind_panel/records/flight_20261215_muse_rig_vs_guardian.md`.
+
+**FRONTIER flight (flight 12, one judge):** the FRONTIER, Delivery 4–0 · Character 5–1, no PANEL SPLIT, no CLOSE
+flag. Both WON, both 47/47. The one axis taken: B9 workability (a data-driven world behind a loader that checks it,
+five passing tests, against content in code and no tests). Record:
+`dev/blind_panel/records/flight_20261215_muse_rig_vs_frontier.md`.
+
+**Expectation outcomes** (each written into its record before dispatch):
+- Flight 9 (the A/B): overall and Delivery to the after arm, Character undecided. **MISSED**: Delivery went to the
+  before arm 3–1, the overall with it, Character to the after arm 4–2; a PANEL SPLIT and a CLOSE flag.
+- The panel: Delivery to the before arm in two of three: HIT. Character to the after arm in two of three: MISSED
+  (before 4–2, level, level). Overall 2–1 either way: HIT (2–1 to the before arm).
+- Flight 11: the candidate clearly, Delivery 3–1 or 4–0, no CLOSE: HIT (4–0 / 5–1). The axis I named as the one it
+  might lose was robustness; it lost craft instead.
+- Flight 12: the FRONTIER, Delivery 3–1 or 4–0, Character by a majority with workability or craft the candidate's
+  likeliest axis: HIT (4–0 / 5–1, workability).
+
+**Against the 2026-08-15 record** (the Mac, no working drafter; `tier_20260815-115356` arm02): the same tallies
+against both anchors (GUARDIAN won 4–0 / 5–1, FRONTIER lost 0–4 / 1–5). What differs: conformance 47/47 against
+44/47, and an arm that completed its mission inside the wall.
+
+**Standing.** Tier 1, on the rig record. The four muse configs' `tier:` stubs (`muse-glimmer-30b`, `-mac`, `-swarm`,
+and `-cuda`, which flew it and had no stub) now carry run_date 2026-12-15, run_minutes 88 and the machine above. The
+2026-08-15 entries in this file stand as written. No league-top flight was flown: nothing put league-top standing at
+stake.
+
+**The artifact's one seam, for the record:** `combat.py:78` looks item names up through a `GameState.items` that
+`models.py` does not define, so mid-fight healing is closed to a player; the fallback beside it heals a flat 20 for
+any internal id and consumes the item, the vault key and the weakness shard included; the shipped test types the id
+and passes. Six judges and the smoke found it independently.

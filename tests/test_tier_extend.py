@@ -177,11 +177,160 @@ class TestTheRunDateAndMinutes:
         base.mkdir()
         run = _run(base, ["b"])
         run.run_date = "2026-12-12"
-        run._manifest(f"{base}/staged/arm02", "b", "staged", 73)
+        run._manifest(f"{base}/staged/arm02", "b", "staged", 73, [RIG2])
         row = (base / "MANIFEST.txt").read_text()
-        assert row == f"{base}/staged/arm02  b  2026-12-12  73min  staged\n"
+        assert row == f"{base}/staged/arm02  b  2026-12-12  73min  {RIG2}  staged\n"
         assert tr.manifest_rows(base) == [(f"{base}/staged/arm02", "b", "staged")]
         assert tr.arm_slot(base, "b") == 2
+
+
+#: The server's `health { machine }` for the rig (two 3090s, then one) and
+#: the Mac, as the runner's query reads it, and the record each one writes.
+RIG_CARD = {"description": "NVIDIA GeForce RTX 3090", "totalMib": 24259}
+RIG_HEALTH = {"host": "rig", "unifiedMemory": False, "hostMemoryMib": 128_000}
+MAC_HEALTH = {
+    "host": "mac",
+    "unifiedMemory": True,
+    "hostMemoryMib": 131_072,
+    "gpus": [{"description": "Apple M1 Ultra", "totalMib": 116_000}],
+}
+RIG2 = "rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)"
+RIG1 = "rig: 1x NVIDIA GeForce RTX 3090 (24 GiB)"
+MAC = "mac: Apple M1 Ultra, 128 GiB unified"
+
+
+class TestTheMachine:
+    """Every record of an arm names the machine it ran on (operator,
+    2026-12-15): a fixed wall means the machine decides how much work a model
+    gets done, so the rig with two 3090s, the rig with one and the Mac must
+    each read as themselves (TIER_RUBRIC v2 §2)."""
+
+    def test_two_cards_one_card_and_the_mac_each_read_as_themselves(self):
+        assert tr.machine_label({**RIG_HEALTH, "gpus": [RIG_CARD] * 2}) == (RIG2, "")
+        assert tr.machine_label({**RIG_HEALTH, "gpus": [RIG_CARD]}) == (RIG1, "")
+        assert tr.machine_label(MAC_HEALTH) == (MAC, "")
+
+    def test_cards_that_differ_are_each_counted_in_order(self):
+        small = {"description": "NVIDIA  GeForce RTX 3060 ", "totalMib": 12_036}
+        label, why = tr.machine_label({**RIG_HEALTH, "gpus": [RIG_CARD, small]})
+        assert why == ""
+        assert label == (
+            "rig: 1x NVIDIA GeForce RTX 3090 (24 GiB) + "
+            "1x NVIDIA GeForce RTX 3060 (12 GiB)"
+        ), "whitespace collapsed: MANIFEST.txt splits on two spaces"
+
+    @pytest.mark.parametrize(
+        "machine, why",
+        [
+            (None, "no machine"),
+            ({**RIG_HEALTH, "host": ""}, "no host name"),
+            ({**RIG_HEALTH, "gpus": []}, "rig reported no GPU"),
+        ],
+        ids=["no-machine", "no-host", "no-gpu"],
+    )
+    def test_what_cannot_be_read_is_unknown_with_its_reason(self, machine, why):
+        """A host name alone cannot tell the rig with two cards from the rig
+        with one: no GPU table is unknown, never a guess and never ""."""
+        label, reason = tr.machine_label(machine)
+        assert label == tr.MACHINE_UNKNOWN == "unknown"
+        assert why in reason
+
+    @pytest.mark.parametrize(
+        "answer, why",
+        [
+            (ConnectionError("refused"), "did not answer (ConnectionError: refused)"),
+            (
+                {"errors": [{"message": "Cannot query field 'machine'"}]},
+                "refused the query: Cannot query field 'machine'",
+            ),
+            ({"data": {"health": {"machine": MAC_HEALTH}}}, ""),
+        ],
+        ids=["no-server", "older-server", "answered"],
+    )
+    def test_the_runner_asks_the_server_it_booted(self, monkeypatch, answer, why):
+        import agent.effects.inference as inference
+
+        asked: list = []
+
+        def graphql_sync(endpoint, query, *a, **k):
+            asked.append((endpoint, query))
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(inference, "graphql_sync", graphql_sync)
+        label, reason = TierRun._read_machine()
+        assert asked == [(tr.ENDPOINT, tr.MACHINE_QUERY)]
+        if why:
+            assert label == tr.MACHINE_UNKNOWN and why in reason
+        else:
+            assert (label, reason) == (MAC, "")
+
+    def test_state_carries_it_and_a_reentry_adopts_it(self, tmp_path):
+        run = _run(tmp_path / "r", ["a", "b"])
+        run.base.mkdir()
+        run._record(ArmResult("a", "paused", minutes=40, machines=[RIG2]))
+        run._record(ArmResult("b", "unsupported"))
+        run._write_state(finished=False, paused=True)
+        data = json.loads((run.base / "STATE.json").read_text())
+        assert [r["machines"] for r in data["results"]] == [[RIG2], []]
+        again = _run(run.base, ["a"])
+        again._adopt_prior_state()
+        assert [r.machines for r in again.results] == [[RIG2], []]
+
+    def test_the_manifest_row_names_every_machine_and_still_reads_back(self, tmp_path):
+        base = tmp_path / "r"
+        base.mkdir()
+        # rows written before the machine column, then three rows with it
+        base.joinpath("MANIFEST.txt").write_text(
+            f"{base}/staged/arm01  old  staged\n"
+            f"{base}/staged/arm02  older  2026-12-13  90min  staged\n"
+        )
+        run = _run(base, ["a", "b", "c"])
+        run.run_date = "2026-12-15"
+        run._manifest(f"{base}/staged/arm03", "a", "staged", 95, [RIG2, MAC])
+        run._manifest("-", "b", "UNSUPPORTED", 0, [])
+        run._manifest("-", "c", "NO_ARTIFACT", 30, [tr.MACHINE_UNKNOWN])
+        rows = (base / "MANIFEST.txt").read_text().splitlines()[2:]
+        assert rows == [
+            f"{base}/staged/arm03  a  2026-12-15  95min  {RIG2} then {MAC}  staged",
+            "-  b  2026-12-15  0min  -  UNSUPPORTED",
+            "-  c  2026-12-15  30min  unknown  NO_ARTIFACT",
+        ]
+        assert [(c, s) for _d, c, s in tr.manifest_rows(base)] == [
+            ("old", "staged"),
+            ("older", "staged"),
+            ("a", "staged"),
+            ("b", "UNSUPPORTED"),
+            ("c", "NO_ARTIFACT"),
+        ]
+        assert tr.arm_slot(base, "a") == 3
+
+    def test_the_heartbeat_and_the_summary_name_it(self, tmp_path, monkeypatch):
+        from agent.tier.runner import ArmWatch
+
+        base = tmp_path / "r"
+        base.mkdir()
+        run = _run(base, ["a"])
+        monkeypatch.setattr(TierRun, "_healthy", staticmethod(lambda: True))
+        watch = ArmWatch(
+            config="a", league="grinder", wall="2h", started=0.0, machines=[RIG2]
+        )
+        work = tmp_path / "w"
+        work.mkdir()
+        run._heartbeat(1, watch, work, base / "s.log", base / "r.log", 7200)
+        assert f"machine        : {RIG2}\n" in (base / "HEARTBEAT.txt").read_text()
+        state = json.loads((base / "STATE.json").read_text())
+        assert state["arm_machines"] == [RIG2]
+
+        monkeypatch.setattr(tr, "ROOT", tmp_path)
+        (tmp_path / "llmvp").mkdir()
+        monkeypatch.setattr(run, "_stop_server", lambda: True)
+        run.production_config = "prod"
+        run.results = [ArmResult("a", "completed", minutes=60, machines=[RIG2, MAC])]
+        run._finish()
+        summary = (base / "batch.log").read_text().split("=== SUMMARY ===")[1]
+        assert f"on {RIG2} then {MAC}" in summary
 
 
 class TestTheStagedSlot:

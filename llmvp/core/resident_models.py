@@ -147,6 +147,30 @@ def gpu_devices() -> list[dict]:
         return []
 
 
+def machine_report() -> dict:
+    """The machine this server serves on: its host name, whether its memory is
+    unified, the host's memory, and every GPU ggml sees (gpu_devices: name,
+    product, memory).
+
+    For the record, not for sizing (2026-12-15): a tier arm runs for a fixed
+    wall, so the machine decides how much work a model gets done, and each
+    arm's result names the machine its server reported (TIER_RUBRIC v2 §2).
+    The SERVER is asked because it sees the cards it was given (a card hidden
+    by CUDA_VISIBLE_DEVICES or dropped by the driver is not in its table), so
+    the rig with one 3090 reads differently from the rig with two. An empty
+    GPU table means "could not enumerate", never "no GPU"."""
+    import socket
+
+    import psutil
+
+    return {
+        "host": socket.gethostname(),
+        "unified_memory": is_unified_memory(),
+        "host_memory_bytes": int(psutil.virtual_memory().total),
+        "gpus": gpu_devices(),
+    }
+
+
 def headroom_bytes(device: int = 0) -> int:
     """Memory the governor refuses to spend on ``device``.
 

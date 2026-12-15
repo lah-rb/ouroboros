@@ -10,6 +10,24 @@ reference, not ladder members.
 
 ## Changelog
 
+- **v2.1 §rulings (2026-12-15) — a record names its machine, and a model that
+  fits the rig runs on the rig, ruled by the operator.** *"It probably means
+  that tiers now need the machine noted in the recorded write up. Ideally,
+  models that fit should probably be tested on this machine unless the Mac is
+  the specific target to keep in the spirit of giving the models the best
+  possible circumstance."* The occasion: a model's arms on the rig ran much
+  faster than its standing record, which was made on the Mac with no working
+  drafter while the rig had one 3090 (the full quote names the model and is
+  kept in TIER_JUDGEMENTS). An arm runs for a wall of time, so the machine
+  decides how much work a model gets done in it. Two halves. **A record names
+  its machine**: every result row carries the machine the arm's server
+  reported, a config's `tier:` stub copies it as `machine`, and a write-up
+  names the machine of each arm it cites (§2). **A model that fits the rig
+  runs its arm on the rig** unless the Mac is the specific target, so each
+  model has its best circumstance. Older records stand as written; one without
+  a machine has none recorded, and a reader checks its machine before
+  comparing it with another (§2). No version bump: the instrument is
+  unchanged.
 - **v2.1 §rulings (2026-12-13) — `dnf` joins the status words, ruled by the
   operator.** *"we should add DNF to the vocab to describe deepseek. I am
   pretty sure this class will appear on other models later."* An arm that ran
@@ -208,9 +226,32 @@ Arms that parked at the wall read `completed`. Contemplator walls longer than
 off-protocol overrides and are cited as such.
 
 **A model config's `tier:` stub carries the run its status refers to** as
-`run_date` (the day its batch began, the date in the run id) and `run_minutes`
-(how long the arm ran), so a reader sees whether the record was made under the
-hard wall or under inspection and how much time the model was given.
+`run_date` (the day its batch began, the date in the run id), `run_minutes`
+(how long the arm ran) and `machine` (where it ran), so a reader sees whether
+the record was made under the hard wall or under inspection, how much time the
+model was given, and what that time could buy.
+
+**The machine (operator ruling, 2026-12-15).** A wall of time on the rig's two
+3090s, on the rig with one, and on the Mac are three different budgets.
+
+- **A record names its machine.** The runner asks the server each arm booted
+  (`health { machine }`) and writes one form on every result row (`machines`
+  in STATE.json, MANIFEST.txt's machine column, the batch log):
+  `<host>: 2x NVIDIA GeForce RTX 3090 (24 GiB)` for discrete cards (cards
+  that differ are each counted, joined by `+`), `<host>: Apple M1 Ultra,
+  128 GiB unified` for unified memory. A machine the server cannot report is
+  written `unknown`, and the batch log says why. An arm resumed or extended on
+  another machine names both, in the order its legs ran (`A then B`); it is
+  like for like with neither. A write-up (a flight record's key, an entry in
+  TIER_JUDGEMENTS) names the machine of each arm it cites.
+- **A model that fits the rig runs its arm on the rig**, unless the Mac is the
+  specific target, so each model has its best circumstance.
+- **Older records.** Records made before this ruling name no machine, except
+  six stubs that carry it in words from the operator's account (all six on the
+  rig; TIER_JUDGEMENTS names them). A stub without `machine`
+  has none recorded, which never means "the rig". Check a record's machine
+  before comparing it with another: records made on different machines are
+  not like for like, and neither is one whose machine was never recorded.
 
 ## 3. Stage 0 — the smoke (unblind mini-judge)
 

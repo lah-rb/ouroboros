@@ -194,7 +194,7 @@ class TestTheRunnerStagesThroughTheScript:
             (work / name).write_text(text)
         base = tmp_path / "batch"
         base.mkdir()
-        dest = TierRun(arms=[config], base=base)._stage(work, 1, config, 0)
+        dest = TierRun(arms=[config], base=base)._stage(work, 1, config, 0, [])
         return dest, (base / "MANIFEST.txt").read_text()
 
     def test_a_clean_arm_is_staged(self, tmp_path):

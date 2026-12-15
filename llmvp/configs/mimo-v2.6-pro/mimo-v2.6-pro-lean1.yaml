@@ -15,3 +15,4 @@ tier:
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
   run_date: "2026-12-02"  # tier_20261202-111805, the [c] arm carried forward
   run_minutes: 370
+  machine: "the rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # in words, before the typed field. Operator 2026-12-15: the arm ran on the rig; two cards per mimo-v2.6-pro.yaml's header ("on the box's two 3090s", split_mode tensor, tensor_split [1.0, 1.0])
