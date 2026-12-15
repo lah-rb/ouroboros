@@ -115,6 +115,43 @@ class TestAuthoredFileCounting:
         assert run._authored(work) == []
 
 
+class TestTally:
+    """An arm's result row carries each count in its own field. From 72b9ccef
+    (2026-12-13, which put ``run_date`` fourth in ArmResult) to 2026-12-15 the
+    tally and the pause passed their counts by position, one field off: the
+    muse arm of 2026-12-15 recorded run_date 17 (its files), files 8 (its
+    compiling .py), py_fail its goals line, and 0 degenerations for 8."""
+
+    def test_counts_land_in_their_own_fields(
+        self, run: TierRun, tmp_path: Path, monkeypatch
+    ):
+        work = tmp_path / "work"
+        work.mkdir()
+        (work / "good.py").write_text("x = 1\n")
+        (work / "also_good.py").write_text("y = 2\n")
+        (work / "broken.py").write_text("def (:\n")
+        (work / "world.yaml").write_text("rooms: []\n")
+        rlog = tmp_path / "run.log"
+        rlog.write_text(f"{DEGEN_MARKER} one\n{DEGEN_MARKER} two\n")
+        monkeypatch.setattr(
+            runner.subprocess,
+            "run",
+            lambda *a, **k: SimpleNamespace(
+                stdout="Status: paused\nGoals (3/5 complete):\n", stderr=""
+            ),
+        )
+        res = run._tally("some-config", work, rlog, 123)
+        assert (res.status, res.minutes) == ("completed", 123)
+        assert (res.files, res.py_ok, res.py_fail) == (4, 2, 1)
+        assert res.goals == "Status: paused Goals (3/5 complete):"
+        assert res.degenerations == 2
+        assert res.run_date == ""  # the batch's date, stamped by _record
+
+    def test_counts_cannot_be_passed_by_position(self):
+        with pytest.raises(TypeError):
+            runner.ArmResult("c", "completed", 5)
+
+
 class TestRunDiscovery:
     def test_run_dirs_excludes_sidecar_logs(self, tmp_path: Path, monkeypatch):
         # `tier_*` also matches `tier_driver_<stamp>.log`; without an is_dir

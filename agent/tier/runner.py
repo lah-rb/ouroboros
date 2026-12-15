@@ -87,7 +87,7 @@ import signal
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
@@ -595,6 +595,12 @@ class ArmResult:
 
     config: str
     status: str
+    # Everything below by keyword only: the tally and the pause passed their
+    # counts by position, and from 72b9ccef (2026-12-13, ``run_date`` placed
+    # fourth) to 2026-12-15 every row carried them one field off (run_date =
+    # the file count, files = the compiling .py, py_fail = the goals line,
+    # degenerations 0).
+    _: KW_ONLY
     minutes: int = 0
     run_date: str = ""
     files: int = 0
@@ -1491,8 +1497,8 @@ class TierRun:
                 ArmResult(
                     config,
                     "paused",
-                    int(elapsed_s / 60),
-                    len(self._authored(work)),
+                    minutes=int(elapsed_s / 60),
+                    files=len(self._authored(work)),
                     wall=wall,
                     inspections=watch.inspections,
                     judgements=watch.judgements,
@@ -1609,7 +1615,14 @@ class TierRun:
             goals = "(status unavailable)"
         degen = _degen_count(rlog)
         return ArmResult(
-            config, "completed", minutes, len(files), ok, bad, goals, degen
+            config,
+            "completed",
+            minutes=minutes,
+            files=len(files),
+            py_ok=ok,
+            py_fail=bad,
+            goals=goals,
+            degenerations=degen,
         )
 
     def _heartbeat(
