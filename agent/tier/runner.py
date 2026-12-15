@@ -1290,6 +1290,18 @@ class TierRun:
         cfg, league = arm_league(config)
         work = tier_work_dir(config, for_create=resume is None)
         if resume is None:
+            if llmvp_config_file(cfg) is None:
+                # BEFORE the delete below. A fresh arm's first act is to
+                # remove the label's last workspace, and a name the server
+                # cannot resolve boots nothing: the old workspace would be
+                # gone for an arm that never ran (found 2026-12-14, when the
+                # DeepSeek configs were archived with their workspaces still
+                # on disk).
+                why = VERDICT_HELP["no_config"]
+                self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
+                self.log(f"  UNSUPPORTED — {why}")
+                self._manifest("-", config, "UNSUPPORTED", 0)
+                return ArmResult(config, "unsupported", detail=why), None
             subprocess.run(["rm", "-rf", str(work)])
             work.mkdir(parents=True, exist_ok=True)
         elif not (work / ".agent").is_dir():

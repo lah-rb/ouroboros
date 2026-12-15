@@ -452,6 +452,8 @@ class TestTheRecord:
         monkeypatch.setattr(runner.subprocess, "Popen", popen)
         monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: Done())
         monkeypatch.setattr(run, "_stop_server", lambda: True)
+        # "slow" is no real config: the lookup a fresh arm makes finds one
+        monkeypatch.setattr(runner, "llmvp_config_file", lambda cfg: tmp_path / cfg)
 
         def boot(cfg, slog):
             slog.write_text("up\n")

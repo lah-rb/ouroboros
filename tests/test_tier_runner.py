@@ -27,6 +27,31 @@ def run(tmp_path: Path) -> TierRun:
     return TierRun(arms=["a", "b"], base=base)
 
 
+def test_a_fresh_arm_with_no_config_leaves_the_last_workspace(tmp_path, monkeypatch):
+    """A fresh arm's first act is to delete its label's last workspace. For a
+    name the server cannot resolve (a config renamed or archived) that
+    deleted the workspace and then failed at the boot: the arm never ran and
+    the last run's artifact was gone. Found 2026-12-14, when the DeepSeek
+    configs were archived with their workspaces still on disk."""
+    monkeypatch.setattr(runner, "TIER_WORK_ROOT", tmp_path / "tier_work")
+    base = tmp_path / "tier_run"
+    base.mkdir()
+    work = runner.tier_work_dir("no-such-config", for_create=True)
+    (work / ".agent").mkdir(parents=True)
+    (work / "artifact.py").write_text("kept\n")
+    arm = TierRun(arms=["no-such-config"], base=base)
+
+    def untouched(*a, **k):
+        raise AssertionError("an arm with no config must not stop or boot the server")
+
+    monkeypatch.setattr(arm, "_stop_server", untouched)
+    monkeypatch.setattr(arm, "_boot_server", untouched)
+    res, control = arm._run_arm(1, "no-such-config")
+    assert (res.status, control) == ("unsupported", None)
+    assert res.detail == runner.VERDICT_HELP["no_config"]
+    assert (work / "artifact.py").read_text() == "kept\n"
+
+
 class TestControl:
     """A control word must fire ONCE."""
 
