@@ -256,6 +256,29 @@ def test_the_archive_holds_a_record_refused_for_the_fork():
         _load(path)
 
 
+def test_every_config_a_name_reaches_has_its_familys_format():
+    """A format family is retired by deleting its yaml (deepseek4, 2026-12-14)
+    and archiving its configs. The loader lets a family with no format through
+    (the boot names it: "No format schema for family ..."), so a config left
+    behind would read as servable until a boot. archive/ never resolves by name,
+    and its records may keep a retired family."""
+    families = set(available_families())
+    orphans = []
+    for path in _model_configs():
+        if _archived(path):
+            continue
+        raw, _base, _ovr = C._resolve_raw_config(
+            path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
+        )
+        if "provider" in raw:
+            continue
+        if raw["model"]["family"] not in families:
+            orphans.append(
+                f"{path.relative_to(C.CONFIGS_DIR)}: {raw['model']['family']}"
+            )
+    assert not orphans, orphans
+
+
 def test_documentation_keys_are_not_configuration():
     raw = _raw(
         tier={"status": "provisional", "stars": 3},

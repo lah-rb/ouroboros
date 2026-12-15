@@ -2,6 +2,13 @@
 # on no machine; archived rather than migrated to batched unverified. As
 # archived: decode_mode pool, measured on the Mac in pool.
 #
+# ── FAMILY RETIRED 2026-12-14 ── owner ("Yes retire"): formats/deepseek4.yaml,
+# its banked template and its golden tests are deleted; `git show
+# 5ce9d33d:llmvp/formats/deepseek4.yaml` (and the fixture beside it) has them.
+# The loader still refuses this record for the pool-mode keys it states,
+# before the family is read (a boot would stop at "No format schema for
+# family 'deepseek4'").
+#
 # DeepSeek-V4-Flash-0731 — unsloth UD-IQ3_XXS. INTAKE 2026-08-03.
 #
 # The largest weights the fleet has ever carried (104.2 GB across 4 shards)

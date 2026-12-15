@@ -942,6 +942,10 @@ class LlamaCppBackend:
     # and each one costs a full set of that architecture's caches. Measured
     # 2026-12-04 on DeepSeek-V4.1 (window 128, a ~4,900-token persona -> ~38
     # reserve ids): ~5.5 GB a card more than llama.cpp's own tool at 64k.
+    # These are GGUF general.architecture names, the two llama.cpp builds the
+    # dsv4 cache for (llama-model.cpp's is_dsv4), not format families: the
+    # deepseek4 FORMAT was retired on 2026-12-14, and a deepseek4 GGUF still
+    # gets this cache from llama.cpp.
     _PER_SEQ_WINDOW_STREAM_ARCHS = frozenset({"deepseek4", "deepseek41"})
 
     def _header_arch(self) -> str:

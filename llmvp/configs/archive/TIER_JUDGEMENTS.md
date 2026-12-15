@@ -41,7 +41,9 @@ One status is not a judgement: **`dnf`** (did not finish; operator, 2026-12-13:
 class will appear on other models later"). The arm ran its time and left no
 artifact fit to fly, so it was examined and not judged; its exam document is
 the record (the stub's comment names it). First use: the two
-DeepSeek-V4.1-Flash arms of 2026-12-04/05, 490 minutes each.
+DeepSeek-V4.1-Flash arms of 2026-12-04/05, 490 minutes each (their stubs are
+in `configs/archive/deepseek-v4.1-flash/` since the configs were archived on
+2026-12-14).
 `run_date` and `run_minutes` (TIER_RUBRIC v2 §2) say when that run was made,
 under the hard wall (before 2026-12-12) or under inspection, and how much time
 the model was given.

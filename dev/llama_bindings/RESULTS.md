@@ -741,7 +741,7 @@ The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 1
 The operator (2026-12-04): "Go ahead and remove the leftovers then start onboarding the streaming model." The
 comparison target for MiMo-V2.6-Pro in the contemplator league (2026-12-03). Records are in
 `dev/moe_stream/results/ds41_onboarding_20261204/`; the port of the streaming patch is in `dev/moe_stream/ds41_port/`;
-the config is `configs/deepseek-v4.1-flash`.
+the config is `configs/deepseek-v4.1-flash` (in `configs/archive/deepseek-v4.1-flash/` since 2026-12-14).
 
 | step | result |
 |---|---|

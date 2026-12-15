@@ -365,7 +365,7 @@ At flat 50 on this mission, the model plans faster than at 90, but it stalls at 
 - **Two serving-side factors are untested.**
   1. **Sampling.**
      - Every authoring turn ran at temperature 0.07–0.42 (creates at 0.28), with top_p 1.0, top_k 0, min_p 0, no repeat penalty, no temperature floor, no penalty window and no degenerate retry. Both arms ran this way.
-     - The GGUF's own sampling metadata is temp 1.0, top_p 1.0 (server.log:103–104). The base config notes the model card's 1.0 (`llmvp/configs/deepseek-v4.1-flash/deepseek-v4.1-flash.yaml`, generation block), but the flows' per-step temperatures override it.
+     - The GGUF's own sampling metadata is temp 1.0, top_p 1.0 (server.log:103–104). The base config notes the model card's 1.0 (`llmvp/configs/archive/deepseek-v4.1-flash/deepseek-v4.1-flash.yaml` since its archiving on 2026-12-14, generation block), but the flows' per-step temperatures override it.
      - Verbatim cycles of up to 8.7 KB repeating 14–21 times are what near-greedy decoding does once a loop has formed. This would not explain why the model starts circling, but it may explain why it never leaves.
      - LLMVP's reference notes (`llmvp/configs/reference.yaml`, temperature floors) say floors stop token-level collapse but not paragraph-scale orbits, so a floor alone may not be enough.
   2. **The attention path.**

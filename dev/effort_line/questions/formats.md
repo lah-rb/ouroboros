@@ -38,7 +38,8 @@ closes the gate on chatml (entry 1, which restores the pre-wave-1 behavior) and 
 
 - **What:** points `0` off (line `""`), `75` the template's `high` paragraph, `100` its `max` paragraph.
   0–37 off, 38–87 HIGH, 88–100 MAX.
-- **Where:** `formats/deepseek4.yaml:141` (comment `:112-140`).
+- **Where:** `formats/deepseek4.yaml:141` (comment `:112-140`; the family was retired on 2026-12-14:
+  `git show 5ce9d33d:llmvp/formats/deepseek4.yaml`).
 - **Proposal:** keep.
 - **Why:** V4.1's template maps high to 75 and max to 100, and the engine placed deepseek41 there (75 = the
   template's default, 100 = max, per the operator). Placing V4 the same way makes one number mean the same on
@@ -161,7 +162,8 @@ closes the gate on chatml (entry 1, which restores the pre-wave-1 behavior) and 
 ### 11. MAP — DeepSeek configs: `default_effort` left unset (the operator's call)
 
 - **What:** neither `configs/deepseek-v4.1-flash/deepseek-v4.1-flash.yaml` nor `configs/deepseek-v4-flash.yaml`
-  (the Mac's deepseek4) sets `default_effort`. Only their comments now speak effort.
+  (the Mac's deepseek4) sets `default_effort`. Only their comments now speak effort. (Both configs are in
+  `configs/archive/` since 2026-12-11 and 2026-12-14.)
 - **Where:** `deepseek-v4.1-flash.yaml:88-90`, `deepseek-v4-flash.yaml:169-180`.
 - **Options (V4.1):** the effort line lives only in the cached head (engine.md entry 4).
   - **unset** (today): every thinking turn serves "effort unstated", which is off-template.

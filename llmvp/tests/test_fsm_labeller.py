@@ -872,7 +872,6 @@ _ROLE_TOKEN_FRAMED = [
 def test_the_role_token_framed_families_are_the_ones_known():
     """The table below must not shrink to nothing unnoticed."""
     assert set(_ROLE_TOKEN_FRAMED) >= {
-        "deepseek4",
         "deepseek41",
         "hunyuan3",
         "glm4",

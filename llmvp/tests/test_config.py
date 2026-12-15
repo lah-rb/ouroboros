@@ -1233,130 +1233,6 @@ def test_genprompt_newline_audit_families():
         assert get_renderer("glm4").render_generation_prompt().endswith("</think>")
 
 
-# ── DeepSeek-V4 golden test vs the GGUF-embedded template ─────────────
-#
-# INTAKE 2026-08-03. Every prior family that shipped broken did so because
-# nobody rendered it against its own template: tekken's `thinking: true`
-# lied for weeks, gemma served <|think|> as literal bytes on every run, hy3
-# served the undefined-effort branch with no BOS. This test renders the
-# real template and asserts ours matches byte-for-byte at every level.
-#
-# It already earned its place: it caught the generation prompt rendering
-# '<｜assistant｜>' where the template says '<｜Assistant｜>' — the family's
-# roles were spelled lower-case, producing an off-distribution token
-# sequence that no log would have shown.
-
-
-def _deepseek4_official(**kw):
-    """Render the banked GGUF template (a tracked fixture: missing fails)."""
-    import re
-    from pathlib import Path
-
-    import jinja2
-
-    tpl_path = Path(__file__).parent / "fixtures" / "deepseek4_chat_template.jinja"
-    src = re.sub(r"\{%-?\s*(end)?generation\s*-?%\}", "", tpl_path.read_text())
-    env = jinja2.Environment(keep_trailing_newline=True)
-    env.globals["strftime_now"] = lambda f: "2026-08-03"
-    return env.from_string(src).render(
-        messages=[
-            {"role": "system", "content": "SYS"},
-            {"role": "user", "content": "Q?"},
-        ],
-        add_generation_prompt=True,
-        **kw,
-    )
-
-
-def _deepseek4_renderer(monkeypatch, policy="per_request"):
-    from types import SimpleNamespace
-
-    import core.config as ccfg
-    from formats.registry import clear_cache, get_renderer
-
-    cfg = schema_config(
-        model=SimpleNamespace(
-            thinking=policy, thinking_available=True, family="deepseek4"
-        )
-    )
-    monkeypatch.setattr(ccfg, "get_config", lambda: cfg)
-    clear_cache()
-    return get_renderer("deepseek4")
-
-
-def test_deepseek4_rendering_matches_official_template(monkeypatch):
-    """The whole render at every point, the effort paragraph included: until
-    2026-12-13 this compared the last 40 characters, which hid a missing
-    newline between the paragraph and the system content since intake."""
-    r = _deepseek4_renderer(monkeypatch)
-    # The template supplies no BOS and the GGUF sets add_bos_token=false, so
-    # we DECLARE one (see formats/deepseek4.yaml). Compare on the remainder.
-    bos = "<｜begin▁of▁sentence｜>"
-    # 0 (and 10, and None: no default_effort) is chat mode; 75 the template's
-    # "high" paragraph, 100 its "max".
-    for level, kw in (
-        (None, dict(thinking=False)),
-        (0, dict(thinking=False)),
-        (10, dict(thinking=False)),
-        (75, dict(thinking=True, reasoning_effort="high")),
-        (100, dict(thinking=True, reasoning_effort="max")),
-    ):
-        ours = r.render_system(persona="SYS", effort=level) + r.render_user("Q?")
-        ours += r.render_generation_prompt(level)
-        assert ours == bos + _deepseek4_official(**kw), f"level {level}: {ours!r}"
-
-
-def test_deepseek4_thinking_dial_is_close_only_when_off(monkeypatch):
-    """Laguna's third suppression form: the disabled branch prefills the
-    CLOSE tag ALONE — no opener — and the enabled branch prefills the
-    opener. Getting this backwards is silent thinking-OFF."""
-    r = _deepseek4_renderer(monkeypatch)
-    off = r.render_generation_prompt(0)
-    on = r.render_generation_prompt(100)
-    assert off == "<｜Assistant｜></think>", repr(off)
-    assert on == "<｜Assistant｜><think>", repr(on)
-    assert "<think>" not in off.replace("</think>", ""), "opener leaked into OFF"
-
-
-def test_deepseek4_role_casing_is_exact(monkeypatch):
-    """CASE IS LOAD-BEARING — '<｜Assistant｜>', never '<｜assistant｜>'."""
-    r = _deepseek4_renderer(monkeypatch)
-    assert r.render_user("x") == "<｜User｜>x"
-    assert r.render_generation_prompt(None).startswith("<｜Assistant｜>")
-
-
-def test_deepseek4_ternary_depth_dial(monkeypatch):
-    """OPERATOR WIRING 2026-08-03: the model is effectively TERNARY —
-    off / high / max — because the template has a reasoning_effort branch
-    for 'high' and 'max' and nothing else. Canonical levels compressed:
-    none/low -> no thinking, medium -> HIGH directive, high -> MAX
-    directive; on the effort line those are 0, 75 and 100 (DeepSeek's own
-    high and max, as on deepseek41). Both HALVES must agree: the structural
-    prefill (opener vs close-only) AND the prose directive prepended to the
-    system block. Wiring one half only is how gemma shipped a dead dial."""
-    r = _deepseek4_renderer(monkeypatch)
-
-    for level in (None, 0, 10, 37):
-        assert r.render_generation_prompt(level).endswith("</think>")
-        body = r.render_system(persona="P", effort=level)
-        assert "Reasoning Effort" not in body, f"{level} must add no directive"
-
-    med = r.render_system(persona="P", effort=75)
-    high = r.render_system(persona="P", effort=100)
-    assert r.render_generation_prompt(75).endswith("<think>")
-    assert r.render_generation_prompt(100).endswith("<think>")
-    # the legacy medium (50) lands on the HIGH paragraph, as it rendered
-    assert r.render_system(persona="P", effort=50) == med
-    assert med.count("Reasoning Effort") == 1 and high.count("Reasoning Effort") == 1
-    # medium -> the template's HIGH paragraph; high -> its MAX paragraph.
-    assert "Absolute maximum with no shortcuts" in med, med[:80]
-    assert "Beyond maximum" in high, high[:80]
-    # The em-dash survived extraction (a naive unescape mangles it, and a
-    # directive off by one character is off-distribution).
-    assert "—" in high, "max directive lost its em-dash"
-    assert med != high, "medium and high must not collapse to one directive"
-
-
 class TestNemotronRendering:
     """Byte-parity with the official nemotron_h_moe template (2026-08-22).
 
@@ -1404,10 +1280,11 @@ class TestNemotronRendering:
 #
 # INTAKE 2026-12-04 (DeepSeek-V4.1-Flash-1017). The template is unsloth's
 # port of the official encoding.py, banked at tests/fixtures/deepseek41_chat_template.jinja.
-# Three things V4's family cannot express, each pinned here: the <｜System｜>
-# opener, the numeric effort line written in thinking mode only (even with no
-# system message, and never as an empty <｜System｜> in chat mode), and past
-# turns rendered close-tag-only with their reasoning dropped.
+# Three things V4's family (deepseek4, retired 2026-12-14) could not express,
+# each pinned here: the <｜System｜> opener, the numeric effort line written in
+# thinking mode only (even with no system message, and never as an empty
+# <｜System｜> in chat mode), and past turns rendered close-tag-only with their
+# reasoning dropped.
 
 
 def _deepseek41_template():
@@ -1442,7 +1319,7 @@ def _deepseek41_renderer(monkeypatch, policy="per_request"):
 
 
 # effort -> the template's own kwargs. The first four are the old levels at
-# the efforts that correspond to them (the operator's deepseek4 wiring: none/
+# the efforts that correspond to them (the operator's 2026-08-03 wiring of V4: none/
 # low chat mode = 0, medium the template's "high" = 75, high its "max" = 100);
 # the rest are NATIVE values inside the 1-100 range, which the template takes
 # as an integer reasoning_effort.

@@ -299,8 +299,6 @@ def test_reference_family_points_match_the_design_table():
 # template tests pin those bytes).
 _QWEN38_LOW = "Reasoning effort is set to low."
 _QWEN38_XHIGH = "Reasoning effort is set to xhigh."
-_DS4_HIGH = "Reasoning Effort: Absolute maximum with no shortcuts permitted."
-_DS4_MAX = "Reasoning Effort: Beyond maximum"
 
 _WAVE2_POINTS = {
     # binary: 0 off / 100 on, no reasoning slot (lines empty)
@@ -316,8 +314,6 @@ _WAVE2_POINTS = {
         (50, True, "medium"),
         (100, True, "high"),
     ],
-    # off, then DeepSeek's own high (75) and max (100) paragraphs
-    "deepseek4": [(0, False, ""), (75, True, _DS4_HIGH), (100, True, _DS4_MAX)],
     # each setting by its own name
     "hunyuan3": [(0, False, "no_think"), (10, True, "low"), (100, True, "high")],
     # the card's four strengths, padded; no off setting
@@ -408,11 +404,6 @@ _OLD_LEVELS = {
         "low": (10, True, "low"),
         "medium": (50, True, "medium"),
         "high": (100, True, "high"),
-    },
-    "deepseek4": {
-        "low": (0, False, ""),
-        "medium": (75, True, _DS4_HIGH),
-        "high": (100, True, _DS4_MAX),
     },
     "hunyuan3": {
         "low": (0, False, "no_think"),

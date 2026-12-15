@@ -227,7 +227,7 @@ class TestGateRankOrdering:
     high) on every family's declared points.
     """
 
-    GATE_FAMILIES = ("deepseek4", "gemma", "qwen", "hunyuan3", "laguna", "glm4")
+    GATE_FAMILIES = ("gemma", "qwen", "hunyuan3", "laguna", "glm4")
 
     def _cfg(self):
         from types import SimpleNamespace

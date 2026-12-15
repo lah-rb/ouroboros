@@ -8,6 +8,8 @@
 # GGUF's.
 #
 # ── WHY THIS IS NOT deepseek4 ────────────────────────────────────────
+# (deepseek4, V4's family, was retired on 2026-12-14 with its golden tests;
+# `git show 5ce9d33d:llmvp/formats/deepseek4.yaml` has it.)
 # Same role tokens and the same close-only thinking dial as V4, but three
 # structural differences, each of which would be off-distribution:
 #   1. The system block has its own opener, <｜System｜> (V4: raw).

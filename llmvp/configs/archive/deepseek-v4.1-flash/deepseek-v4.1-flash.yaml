@@ -3,6 +3,12 @@
 # (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-06.md, addendum). Neither model.path nor the pack exists
 # any more; this config and its flat-50 / flat-90 arms stay as the record of the onboarding.
 #
+# ARCHIVED 2026-12-14 (owner: "Yes retire"): the three configs moved from configs/deepseek-v4.1-flash/ to
+# configs/archive/deepseek-v4.1-flash/, so no servable name points at weights that are gone. Their cached heads
+# (data/deepseek-v4.1-flash*.tokens.bin) were moved to ~/tmp/dev_cleanup_removed_2026-12-10/llmvp/data/ on the box.
+# The family stays: formats/deepseek41.yaml, its golden, and the backend's dsv4 handling. The tier stubs below
+# are kept as they ran; config_league no longer reads them (archive/ never resolves by name).
+#
 # DeepSeek-V4.1-Flash-1017 (DeepSeek; arch deepseek41: 40 MoE layers × 384 experts, 6 used, with Engram
 # n-gram tables and hyper-connections) STREAMED from NVMe on the box's two 3090s. Onboarded 2026-12-04 with
 # reference.yaml's streamed-model procedure (operator: "Go ahead and remove the leftovers then start
