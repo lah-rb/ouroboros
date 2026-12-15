@@ -6,7 +6,6 @@
 
 id: polish_gate/summarize_experience
 description: "The consumer reflects on the whole experience"
-output_contract: free_text
 
 sections:
 - id: framing

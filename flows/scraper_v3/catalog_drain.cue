@@ -115,6 +115,7 @@ catalog_drain: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "scraper/tag_paper"
+				output: "parsed"
 				context_keys: ["aspects_block", "papers_block"]
 				input_keys: []
 			}

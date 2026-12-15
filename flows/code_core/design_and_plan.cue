@@ -227,6 +227,7 @@ design_and_plan: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "design_and_plan/design_architecture"
+				output: "parsed"
 				input_keys: []
 			}
 			config: temperature: "t*0.2"
@@ -375,6 +376,7 @@ design_and_plan: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "design_and_plan/critique_coherence"
+				output: "parsed"
 				context_keys: [
 					"blueprint_summary", "mission_objective",
 					"tooling_convention", "drift_facts_rendered", "prior_rejection",

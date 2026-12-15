@@ -133,6 +133,7 @@ ops_task: #FlowDefinition & {
 			context: required: ["mission"]
 			prompt_template: {
 				template: "ops/plan_provision"
+				output: "parsed"
 				context_keys: ["task_spec", "workspace_ledger", "feedback_block"]
 				input_keys: []
 			}
@@ -181,6 +182,9 @@ ops_task: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "ops/charter_accomplish"
+				// A CHARTER for a human-style terminal operator: run_terminal takes it
+				// as prose and nothing parses it (PROMPTING_CONVENTIONS.md §5).
+				output: "free_text"
 				context_keys: ["task_spec", "workspace_context", "search_findings_block", "workspace_ledger", "feedback_block", "router_findings"]
 				input_keys: []
 			}
@@ -258,6 +262,7 @@ ops_task: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "ops/reground_completion_criteria"
+				output: "parsed"
 				context_keys: ["task_spec", "working_directory", "workspace_context", "session_tail"]
 				input_keys: []
 			}
@@ -350,6 +355,7 @@ ops_task: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "ops/reground_output_format"
+				output: "parsed"
 				context_keys: ["task_spec", "working_directory", "workspace_context", "session_tail"]
 				input_keys: []
 			}
@@ -422,6 +428,7 @@ ops_task: #FlowDefinition & {
 			context: required: ["mission", "sanity_artifact_excerpt"]
 			prompt_template: {
 				template: "ops/check_sanity_plausibility"
+				output: "parsed"
 				context_keys: ["task_spec", "sanity_artifact_excerpt"]
 				input_keys: []
 			}
@@ -487,6 +494,7 @@ ops_task: #FlowDefinition & {
 			context: required: ["mission"]
 			prompt_template: {
 				template: "ops/generate_property_test"
+				output: "parsed"
 				context_keys: ["task_spec"]
 				input_keys: []
 			}
@@ -538,6 +546,7 @@ ops_task: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "ops/judge_task_completion"
+				output: "parsed"
 				context_keys: ["task_spec", "validation_summary", "session_tail"]
 				input_keys: []
 			}
@@ -591,6 +600,7 @@ ops_task: #FlowDefinition & {
 			context: required: ["mission", "vbh_transcript"]
 			prompt_template: {
 				template: "ops/verify_completion"
+				output: "parsed"
 				context_keys: ["task_spec", "vbh_transcript"]
 				input_keys: []
 			}

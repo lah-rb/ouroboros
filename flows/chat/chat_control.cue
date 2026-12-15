@@ -146,6 +146,7 @@ chat_control: #FlowDefinition & {
 			]
 			prompt_template: {
 				template:     "chat/compose_answer"
+				output:       "free_text"
 				context_keys: ["search_block"]
 				input_keys:   ["message", "charter"]
 			}

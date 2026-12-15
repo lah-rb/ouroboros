@@ -49,6 +49,7 @@ plan_research: #FlowDefinition & {
 			context: required: ["mission"]
 			prompt_template: {
 				template: "scraper/plan_research"
+				output: "parsed"
 				context_keys: ["mission_objective"]
 				input_keys: []
 			}

@@ -334,6 +334,9 @@ escalate: #FlowDefinition & {
 			context: optional: ["escalation_choice_arg"]
 			prompt_template: {
 				template:     "escalate/boss_consult"
+				// A CONSULT: fold_consult folds the reply into the escalation session
+				// as advice, unparsed; examples would shape the advice (§5).
+				output:       "free_text"
 				context_keys: ["escalation_choice_arg"]
 				input_keys: ["failure_evidence", "expected_outcome"]
 			}

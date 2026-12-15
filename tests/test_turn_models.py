@@ -215,7 +215,7 @@ _CONSTRUCTION = [
         {
             "action": "inference",
             "description": "old-style",
-            "prompt_template": {"template": "some/template"},
+            "prompt_template": {"template": "some/template", "output": "parsed"},
         },
         {"turn": None, "prompt_template": PRESENT},
         id="step_without_turn_still_valid",
@@ -281,6 +281,24 @@ _REJECTIONS = [
         ("this_field_does_not_exist",),
         "extra_forbidden",
         id="step_rejects_unknown_field",
+    ),
+    # Whether a prompt step's output is parsed is stated on every step.
+    pytest.param(
+        StepDefinition,
+        {"action": "inference", "prompt_template": {"template": "some/template"}},
+        ("prompt_template", "output"),
+        "missing",
+        id="prompt_template_requires_output",
+    ),
+    pytest.param(
+        StepDefinition,
+        {
+            "action": "inference",
+            "prompt_template": {"template": "some/template", "output": "prose"},
+        },
+        ("prompt_template", "output"),
+        "literal_error",
+        id="prompt_template_output_is_parsed_or_free_text",
     ),
 ]
 

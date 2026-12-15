@@ -1079,15 +1079,20 @@ def check_unused_optional_inputs(
 
 
 def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]:
-    """Refuse inference prompts with machine-parsed output that lack their
-    ✅/❌ output examples.
+    """Refuse a parsed step's prompt without its ✅/❌ output examples, and a
+    prompt that two steps declare differently.
 
+    Whether a step's output is parsed is the step's own declaration,
+    ``prompt_template.output`` (flows/shared/flow.cue #PromptTemplate).
     PROMPTING_CONVENTIONS.md §2 requires a ✅ CORRECT and a ❌ WRONG example
-    in every prompt whose output a parser reads (ERROR); a prompt declaring
-    `output_contract: free_text` is exempt (§5). A missing template file is a
-    WARNING.
+    in every prompt whose output a parser reads (ERROR); free text is exempt
+    (§5), since examples would shape the analysis itself. A prompt named by
+    steps that declare different outputs is an ERROR at each of them: one
+    prompt cannot be both. A missing template file is a WARNING.
     """
     results = []
+    # template -> output -> the (flow, step)s that declare it
+    declared: dict[str, dict[str, list[tuple[str, str]]]] = {}
 
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
@@ -1098,6 +1103,10 @@ def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]
             template_path = pt.get("template", "")
             if not template_path:
                 continue
+            output = pt["output"]
+            declared.setdefault(template_path, {}).setdefault(output, []).append(
+                (flow_name, step_name)
+            )
 
             prompt_file = prompts_dir / f"{template_path}.yaml"
             if not prompt_file.exists():
@@ -1115,19 +1124,10 @@ def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]
                 )
                 continue
 
-            prompt_text = prompt_file.read_text()
-
-            # PROMPTING_CONVENTIONS.md \u00a72/\u00a75: \u2705/\u274c examples are REQUIRED for
-            # machine-parsed output and explicitly OPTIONAL for free-text
-            # (analysis, charters, consults), where the doc warns that
-            # "constraining the shape of analysis constrains the analysis
-            # itself". A prompt that declares `output_contract: free_text`
-            # has made that call deliberately, so asking it for examples is
-            # asking it to get worse. Anything undeclared defaults to
-            # parsed, which is the stricter reading.
-            if re.search(r"^output_contract:\s*free_text\s*$", prompt_text, re.M):
+            if output == "free_text":
                 continue
 
+            prompt_text = prompt_file.read_text()
             has_correct = "\u2705" in prompt_text or "CORRECT" in prompt_text
             has_wrong = "\u274c" in prompt_text or "WRONG" in prompt_text
 
@@ -1155,6 +1155,29 @@ def check_prompt_conventions(flows: dict, prompts_dir: Path) -> list[LintResult]
                         message=(
                             f"prompt '{template_path}' missing "
                             f"\u274c WRONG output example"
+                        ),
+                    )
+                )
+
+    for template_path, by_output in declared.items():
+        if len(by_output) < 2:
+            continue
+        for output, places in by_output.items():
+            others = "; ".join(
+                f"'{o}' at " + ", ".join(f"{f}.{s}" for f, s in where)
+                for o, where in by_output.items()
+                if o != output
+            )
+            for flow_name, step_name in places:
+                results.append(
+                    LintResult(
+                        level="ERROR",
+                        flow=flow_name,
+                        step=step_name,
+                        check="prompt_output_conflict",
+                        message=(
+                            f"prompt '{template_path}' is declared output "
+                            f"'{output}' here and {others}"
                         ),
                     )
                 )

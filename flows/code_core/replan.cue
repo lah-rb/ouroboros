@@ -118,6 +118,7 @@ replan: #FlowDefinition & {
 			]
 			prompt_template: {
 				template: "replan/decompose_directive"
+				output: "parsed"
 				context_keys: [
 					"mission_objective", "pending_directive",
 					"existing_architecture", "existing_goals",
@@ -176,6 +177,7 @@ replan: #FlowDefinition & {
 			]
 			prompt_template: {
 				template: "replan/decompose_directive_repair"
+				output: "parsed"
 				context_keys: [
 					"mission_objective", "pending_directive",
 					"existing_architecture", "existing_goals",

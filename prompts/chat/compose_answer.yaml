@@ -8,7 +8,6 @@
 # directly.
 
 id: chat/compose_answer
-output_contract: free_text
 description: "Compose the middle manager's Markdown answer to the user"
 
 sections:

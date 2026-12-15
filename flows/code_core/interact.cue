@@ -725,6 +725,7 @@ interact: #FlowDefinition & {
 			context: optional: ["terminal_output"]
 			prompt_template: {
 				template: "interact/derive_goal_acceptance"
+				output: "parsed"
 				context_keys: ["session_tail"]
 				input_keys: ["flow_directive"]
 			}

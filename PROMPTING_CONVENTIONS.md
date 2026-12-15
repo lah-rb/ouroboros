@@ -118,18 +118,19 @@ For free-text prompts (analysis, reflections, directives) where output is not ma
 
 ### Declaring a free-text contract
 
-`check_prompt_conventions` enforces the ✅/❌ rule above, and it cannot tell by reading a prompt whether its output gets parsed. Left to guess, it asked every free-text prompt for examples the paragraph above says not to add — so those findings sat unresolved and unresolvable, which is how a real signal becomes noise.
+`check_prompt_conventions` enforces the ✅/❌ rule above, and it cannot tell by reading a prompt whether its output gets parsed. Whether it is parsed is decided by the action that reads the step's output, so the STEP declares it: every `prompt_template` carries a required `output` (flows/shared/flow.cue `#PromptTemplate`):
 
-A prompt whose output is genuinely free-text declares it, as a top-level key beside `id:`:
-
-```yaml
-id: quality_gate/evaluate_ux_session
-# output_contract: free_text — a UX ASSESSMENT published verbatim as
-# ux_session_assessment. Judgement prose; §5's warning applies directly.
-output_contract: free_text
+```cue
+prompt_template: {
+	template:     "quality_gate/evaluate_ux_session"
+	// A UX ASSESSMENT published verbatim as ux_session_assessment:
+	// judgement prose, which examples would constrain (§5).
+	output:       "free_text"
+	context_keys: [...]
+}
 ```
 
-The key is read by the linter only — no loader or renderer touches it, so it is inert at runtime. **Undeclared defaults to parsed**, the stricter reading: a new prompt must earn its exemption rather than get one by omission. Declare it only when nothing regex- or JSON-parses the output; if a parser reads the result, the prompt needs the examples, not the exemption.
+`"parsed"` when the reader parses the output (JSON, a fenced code block, marked sections); `"free_text"` when it passes the output on or stores it as prose. A parsed step's prompt without ✅/❌ examples is a lint ERROR; a prompt that two steps declare differently is an ERROR (one prompt cannot be both). Declare `free_text` only when nothing regex- or JSON-parses the output; if a parser reads the result, the prompt needs the examples, not the exemption.
 
 ---
 

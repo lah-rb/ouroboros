@@ -173,7 +173,8 @@
           "input_keys": [
             "message",
             "charter"
-          ]
+          ],
+          "output": "free_text"
         },
         "pre_compute": [
           {
@@ -2135,7 +2136,8 @@
           "input_keys": [
             "failure_evidence",
             "expected_outcome"
-          ]
+          ],
+          "output": "free_text"
         },
         "config": {
           "effort": 90,
@@ -6026,7 +6028,8 @@
             "design_gate_feedback",
             "research_summary"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -6100,7 +6103,8 @@
             "research_summary",
             "existing_architecture"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -6266,7 +6270,8 @@
             "drift_facts_rendered",
             "prior_rejection"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -8921,7 +8926,8 @@
             "repo_map_formatted",
             "project_file_list"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -10180,7 +10186,8 @@
           ],
           "input_keys": [
             "flow_directive"
-          ]
+          ],
+          "output": "parsed"
         },
         "fit": {
           "session_tail": "tail"
@@ -12776,7 +12783,8 @@
           ],
           "input_keys": [
             "architecture_run_command"
-          ]
+          ],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -12933,7 +12941,8 @@
           "context_keys": [
             "question_current"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "free_text"
         },
         "config": {
           "temperature": "t*1.0",
@@ -13000,7 +13009,8 @@
         "prompt_template": {
           "template": "polish_gate/summarize_experience",
           "context_keys": [],
-          "input_keys": []
+          "input_keys": [],
+          "output": "free_text"
         },
         "config": {
           "temperature": "t*0.5",
@@ -13061,7 +13071,8 @@
             "questionnaire_report",
             "experience_summary"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -13113,7 +13124,8 @@
             "verified_behaviours",
             "project_listing"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -14216,7 +14228,8 @@
           ],
           "input_keys": [
             "working_directory"
-          ]
+          ],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -14351,7 +14364,8 @@
           "context_keys": [
             "task_spec"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "config": {
           "temperature": "t*0.2",
@@ -14454,7 +14468,8 @@
             "dep_check_imports",
             "dep_check_manifest"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "config": {
           "temperature": "t*0.0",
@@ -14626,7 +14641,8 @@
           "input_keys": [
             "mission_objective",
             "architecture_run_command"
-          ]
+          ],
+          "output": "free_text"
         },
         "pre_compute": [
           {
@@ -14764,7 +14780,8 @@
           ],
           "input_keys": [
             "mission_objective"
-          ]
+          ],
+          "output": "free_text"
         },
         "fit": {
           "ux_transcript": "tail"
@@ -14813,7 +14830,8 @@
           "context_keys": [],
           "input_keys": [
             "mission_objective"
-          ]
+          ],
+          "output": "free_text"
         },
         "fit": {
           "terminal_output": "tail"
@@ -14937,7 +14955,8 @@
             "mission_objective",
             "mode",
             "architecture"
-          ]
+          ],
+          "output": "parsed"
         },
         "fit": {
           "validation_summary": "tail",
@@ -15160,7 +15179,8 @@
             "probe_launch",
             "terminal_output"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "fit": {
           "terminal_output": "tail"
@@ -15589,7 +15609,8 @@
             "router_findings",
             "modality_sidecars"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -15698,7 +15719,8 @@
             "router_findings",
             "modality_sidecars"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -25075,7 +25097,8 @@
             "workspace_ledger",
             "feedback_block"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -25176,7 +25199,8 @@
             "feedback_block",
             "router_findings"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "free_text"
         },
         "pre_compute": [
           {
@@ -25339,7 +25363,8 @@
             "workspace_context",
             "session_tail"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "fit": {
           "session_tail": "tail"
@@ -25521,7 +25546,8 @@
             "workspace_context",
             "session_tail"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "fit": {
           "session_tail": "tail"
@@ -25664,7 +25690,8 @@
             "task_spec",
             "sanity_artifact_excerpt"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "fit": {
           "sanity_artifact_excerpt": "tail"
@@ -25772,7 +25799,8 @@
           "context_keys": [
             "task_spec"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -25859,7 +25887,8 @@
             "validation_summary",
             "session_tail"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "fit": {
           "validation_summary": "tail",
@@ -25962,7 +25991,8 @@
             "task_spec",
             "vbh_transcript"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "fit": {
           "vbh_transcript": "tail"
@@ -26423,7 +26453,8 @@
             "aspects_block",
             "papers_block"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -26903,7 +26934,8 @@
             "coverage_target",
             "have_count",
             "corpus_languages"
-          ]
+          ],
+          "output": "parsed"
         },
         "config": {
           "temperature": "t*0.5",
@@ -27547,7 +27579,8 @@
           "context_keys": [
             "mission_objective"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "pre_compute": [
           {
@@ -28296,7 +28329,8 @@
             "probe_abstract",
             "probe_tags"
           ],
-          "input_keys": []
+          "input_keys": [],
+          "output": "parsed"
         },
         "config": {
           "temperature": "t*0.2",

@@ -93,6 +93,7 @@ research_gate: #FlowDefinition & {
 			context: optional: ["probe_abstract", "probe_tags", "probe_paper_key"]
 			prompt_template: {
 				template: "scraper/judge_grounding"
+				output: "parsed"
 				context_keys: ["probe_abstract", "probe_tags"]
 				input_keys: []
 			}

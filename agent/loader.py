@@ -299,8 +299,7 @@ class PromptRenderer:
       cache      ``true`` on the leading sections marks the static head that
                  render_with_cache_split returns separately
 
-    Other top-level keys (id, description, output_contract) are not read
-    here; flow_lint reads ``output_contract``.
+    Other top-level keys (id, description) are not read here.
     """
 
     def __init__(self, prompts_dir: str | Path):

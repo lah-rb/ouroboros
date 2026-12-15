@@ -109,6 +109,7 @@ ingest_workspace: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "design_and_plan/extract_architecture"
+				output: "parsed"
 				context_keys: [
 					"mission_objective", "repo_map_formatted", "project_file_list",
 				]

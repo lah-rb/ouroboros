@@ -10,7 +10,6 @@
 
 id: polish_gate/ask_question
 description: "Put one questionnaire question to the consumer who just used the product"
-output_contract: free_text
 
 sections:
 - id: framing

@@ -141,6 +141,14 @@ import "list"
 	// Input keys the template will reference. The linter verifies
 	// these are declared in the flow's input.required or input.optional.
 	input_keys: [...string] | *[]
+
+	// Whether the step's output is parsed: "parsed" when the action that
+	// reads it parses it (JSON, a code block, marked sections), "free_text"
+	// when it is passed on or stored as prose (a charter, a consult, an
+	// answer). Required, so every step states it. flow_lint asks a parsed
+	// step's prompt for its ✅/❌ output examples (PROMPTING_CONVENTIONS.md
+	// §2) and refuses a prompt that two steps declare differently.
+	output: "parsed" | "free_text"
 }
 
 // ── Flow Returns ────────────────────────────────────────────────────

@@ -8,7 +8,6 @@
 
 id: polish_gate/write_brief
 description: "Write the consumer's orientation and the questionnaire they will answer"
-output_contract: free_text
 
 sections:
 - id: system_role
@@ -50,7 +49,9 @@ sections:
 - id: output_format
   content: |
     Respond with the orientation first, then the questionnaire, using these
-    two markers exactly:
+    two markers exactly.
+
+    ✅ CORRECT:
 
     ---ORIENTATION---
     (the text the user reads before starting)
@@ -66,6 +67,12 @@ sections:
     }
     ```
     ---END QUESTIONNAIRE---
+
+    ❌ WRONG — no markers, and the questions as a list instead of JSON:
+
+    Orientation: this is a calculator you run in a terminal.
+    Questions:
+    1. Was anything unclear?
   cache: true
 - id: listing
   content: |

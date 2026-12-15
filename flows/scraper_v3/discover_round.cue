@@ -65,6 +65,7 @@ discover_round: #FlowDefinition & {
 			context: optional: ["prior_queries"]
 			prompt_template: {
 				template: "scraper/refine_queries"
+				output: "parsed"
 				context_keys: ["prior_queries"]
 				input_keys: [
 					"aspect_name", "aspect_description", "seed_queries",

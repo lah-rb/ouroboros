@@ -106,6 +106,7 @@ quality_gate: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "quality_gate/plan_checks"
+				output: "parsed"
 				context_keys: ["project_listing"]
 				input_keys: ["working_directory"]
 			}
@@ -188,6 +189,7 @@ quality_gate: #FlowDefinition & {
 			context: optional: ["task_spec"]
 			prompt_template: {
 				template: "ops/generate_property_test"
+				output: "parsed"
 				context_keys: ["task_spec"]
 				input_keys: []
 			}
@@ -246,6 +248,7 @@ quality_gate: #FlowDefinition & {
 			context: required: ["dep_check_imports", "dep_check_manifest"]
 			prompt_template: {
 				template: "quality_gate/check_deps"
+				output: "parsed"
 				context_keys: ["dep_check_imports", "dep_check_manifest"]
 				input_keys: []
 			}
@@ -384,6 +387,9 @@ quality_gate: #FlowDefinition & {
 			}
 			prompt_template: {
 				template: "quality_gate/charter_explore"
+				// An EXPLORE charter published as execution_persona for the
+				// verification operator: prose, unparsed (§5).
+				output: "free_text"
 				context_keys: ["project_listing"]
 				input_keys: ["mission_objective", "architecture_run_command"]
 			}
@@ -472,6 +478,9 @@ quality_gate: #FlowDefinition & {
 			context: optional: ["terminal_output"]
 			prompt_template: {
 				template: "quality_gate/evaluate_ux_session"
+				// A UX ASSESSMENT published verbatim as ux_session_assessment:
+				// judgement prose, which examples would constrain (§5).
+				output: "free_text"
 				context_keys: ["ux_transcript"]
 				input_keys: ["mission_objective"]
 			}
@@ -499,6 +508,9 @@ quality_gate: #FlowDefinition & {
 			context: optional: ["inference_session_id", "terminal_output"]
 			prompt_template: {
 				template: "quality_gate/evaluate_ux_session"
+				// A UX ASSESSMENT published verbatim as ux_session_assessment:
+				// judgement prose, which examples would constrain (§5).
+				output: "free_text"
 				context_keys: []
 				input_keys: ["mission_objective"]
 			}
@@ -556,6 +568,7 @@ quality_gate: #FlowDefinition & {
 			]
 			prompt_template: {
 				template: "quality_gate/summarize"
+				output: "parsed"
 				context_keys: [
 					"validation_summary", "project_file_list",
 					"cross_file_summary", "terminal_output",
@@ -733,6 +746,7 @@ quality_gate: #FlowDefinition & {
 			]
 			prompt_template: {
 				template: "quality_gate/judge_finding"
+				output: "parsed"
 				context_keys: [
 					"probe_claim", "probe_expected", "probe_repro_block",
 					"probe_launch", "terminal_output",

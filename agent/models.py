@@ -141,6 +141,9 @@ class PromptTemplateRef(BaseModel):
     template: str
     context_keys: list[str] = Field(default_factory=list)
     input_keys: list[str] = Field(default_factory=list)
+    # Whether the step's output is parsed (flows/shared/flow.cue
+    # #PromptTemplate); flow_lint reads it.
+    output: Literal["parsed", "free_text"]
 
 
 class PreComputeStep(BaseModel):

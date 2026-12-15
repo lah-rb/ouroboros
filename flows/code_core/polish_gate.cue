@@ -78,6 +78,7 @@ polish_gate: #FlowDefinition & {
 			context: required: ["project_manifest"]
 			prompt_template: {
 				template:     "polish_gate/write_brief"
+				output:       "parsed"
 				context_keys: ["project_listing", "project_docs"]
 				input_keys:   ["architecture_run_command"]
 			}
@@ -177,6 +178,7 @@ polish_gate: #FlowDefinition & {
 			}
 			prompt_template: {
 				template:     "polish_gate/ask_question"
+				output:       "free_text"
 				context_keys: ["question_current"]
 				input_keys: []
 			}
@@ -222,6 +224,7 @@ polish_gate: #FlowDefinition & {
 			context: optional: ["inference_session_id"]
 			prompt_template: {
 				template:     "polish_gate/summarize_experience"
+				output:       "free_text"
 				context_keys: []
 				input_keys: []
 			}
@@ -262,6 +265,7 @@ polish_gate: #FlowDefinition & {
 			}
 			prompt_template: {
 				template:     "polish_gate/conclude"
+				output:       "parsed"
 				context_keys: ["questionnaire_report", "experience_summary"]
 				input_keys: []
 			}
@@ -302,6 +306,7 @@ polish_gate: #FlowDefinition & {
 			}
 			prompt_template: {
 				template:     "polish_gate/triage"
+				output:       "parsed"
 				context_keys: ["consumer_findings", "existing_architecture", "verified_behaviours", "project_listing"]
 				input_keys: []
 			}
