@@ -27,14 +27,14 @@ first 32 MB of the file on Hugging Face, since no machine holds those weights). 
 by each family's own golden (test_config.py, test_*_template_golden.py).
 
 NORMALISED, and nothing else (each is pinned below, so that fixing one breaks the test that normalises it):
-  * the transition deviations of design s-rollback Q8, fixed separately family-wide: qwen-shaped families write a
-    bare ``<|im_end|>`` where the template has ``<|im_end|>\\n`` (formats/qwen*.yaml turn_transition; olmo and
-    chatml write every closer bare, formats/olmo.yaml); harmony writes ``<|end|>\\n`` where its template has
-    ``<|end|>``; and two of the same class the banked templates showed (2026-12-14), in families with no live
-    config: deepseek41's transition writes nothing where its template writes ``<｜end▁of▁sentence｜>``, and glm4's
-    writes ``<|endoftext|>`` where GLM-4.7-Flash's template writes nothing (the next role token ends a turn, as in
-    glm5). (Q8's third, muse-glimmer's ``\\n`` where its template has ``<|eot|>``, is fixed: compared strictly
-    since 2026-12-14, test_muses_session_is_its_templates_with_nothing_normalised.)
+  * two turn-boundary deviations of the class of design s-rollback Q8 that the banked templates showed
+    (2026-12-14), in families with no live config: deepseek41's transition writes nothing where its template writes
+    ``<｜end▁of▁sentence｜>``, and glm4's writes ``<|endoftext|>`` where GLM-4.7-Flash's template writes nothing (the
+    next role token ends a turn, as in glm5). Q8's three are fixed and compared strictly: muse-glimmer's ``\\n``
+    for ``<|eot|>`` (2026-12-14, test_muses_session_is_its_templates_with_nothing_normalised); the qwen-shaped
+    families' bare ``<|im_end|>`` for ``<|im_end|>\\n`` (qwen, qwen38, qwen4, nemotron transitions, and every
+    olmo and chatml closer) and harmony's ``<|end|>\\n`` for ``<|end|>`` (2026-12-15,
+    test_each_boundary_is_the_templates_with_nothing_normalised);
   * inkling's template has no generation prompt: ours prefills the one token every answer of the template starts
     with (formats/inkling.yaml, "THE GENERATION PROMPT PREFILLS ONE TOKEN").
 
@@ -239,16 +239,13 @@ TEMPLATES = [
 ]
 IDS = [t.id for t in TEMPLATES]
 
-#: Families that write a bare <|im_end|> where the template has <|im_end|>\n
-#: (design s-rollback Q8's first deviation).
-IM_END_BARE = {"qwen", "qwen38", "qwen4", "nemotron", "olmo", "chatml"}
 #: family -> (our turn transition, what the template writes at the same
-#: boundary): design s-rollback Q8's harmony, and two more of the same class
-#: the banked templates showed (2026-12-14; neither family has a live config).
-#: (muse-glimmer's "\n" for <|eot|> was Q8's third: its transition writes the
-#: template's <|eot|> since 2026-12-14, and its session is compared strictly.)
+#: boundary): two of design s-rollback Q8's class the banked templates showed
+#: (2026-12-14; neither family has a live config). Q8's own three are fixed:
+#: muse-glimmer's "\n" for <|eot|> (2026-12-14), the qwen-shaped families'
+#: bare <|im_end|> for <|im_end|>\n and harmony's <|end|>\n for <|end|>
+#: (2026-12-15).
 TRANSITION_DEVIATIONS = {
-    "harmony": ("<|end|>\n", "<|end|>"),
     # the transition writes nothing: the end-of-sentence the template writes
     # after every earlier answer is missing from a session
     "deepseek41": ("", "<｜end▁of▁sentence｜>"),
@@ -378,9 +375,6 @@ def _norm(r, ours: str, official: str, last_effort: int) -> tuple:
     family = r.s.family
     user = _frame_text(r, "user", 0)
     ours, official = ours[ours.index(user) :], official[official.index(user) :]
-    if family in IM_END_BARE:
-        ours = ours.replace("<|im_end|>\n", "<|im_end|>")
-        official = official.replace("<|im_end|>\n", "<|im_end|>")
     if family in NO_TEMPLATE_GENERATION_PROMPT:
         prompt = r.render_generation_prompt(last_effort)
         assert prompt and ours.endswith(prompt)
@@ -566,7 +560,7 @@ def test_the_chat_paths_earlier_answers_are_the_templates(t):
 
 @pytest.mark.parametrize(
     "t",
-    [t for t in TEMPLATES if t.family in IM_END_BARE | set(TRANSITION_DEVIATIONS)],
+    [t for t in TEMPLATES if t.family in TRANSITION_DEVIATIONS],
     ids=lambda t: t.id,
 )
 def test_each_boundary_normalisation_is_still_a_real_difference(t):
@@ -600,6 +594,44 @@ def test_muses_session_is_its_templates_with_nothing_normalised():
     assert join_segments(r.prior_answer_segments("A")).endswith("<|message|>A")
     boundary = "<|message|>first answer<|eot|><|start|>user<|message|>second ask"
     assert boundary in ours
+
+
+#: family -> the closer its template writes after an earlier answer, before
+#: the next message opens (2026-12-15: until then the session wrote the bare
+#: <|im_end|>, and harmony <|end|>\n).
+TEMPLATE_CLOSERS = {
+    "qwen": "<|im_end|>\n",
+    "qwen38": "<|im_end|>\n",
+    "qwen4": "<|im_end|>\n",
+    "nemotron": "<|im_end|>\n",
+    "olmo": "<|im_end|>\n",
+    "chatml": "<|im_end|>\n",
+    "harmony": "<|end|>",
+}
+
+
+@pytest.mark.parametrize(
+    "t", [t for t in TEMPLATES if t.family in TEMPLATE_CLOSERS], ids=lambda t: t.id
+)
+def test_each_boundary_is_the_templates_with_nothing_normalised(t):
+    """The qwen-shaped families and harmony write the template's closer at a
+    turn boundary (2026-12-15). The stream from the first user turn equals the
+    template's conversation with nothing normalised; the transition is that
+    closer as one framing segment, the put-back answer leaves no closer part
+    before it, and the next user turn opens right after it."""
+    r = _renderer(t)
+    closer = TEMPLATE_CLOSERS[t.family]
+    keep = r.s.thinking.history == "keep"
+    msgs = _messages(r, MIXED, with_reasoning=keep, key=t.reasoning_key)
+    official = _official(t, msgs, ON)
+    user = _frame_text(r, "user", 0)
+    ours = _session(r, MIXED, official)
+    assert ours[ours.index(user) :] == official[official.index(user) :]
+    assert r.render_turn_transition_segments() == [(closer, True)]
+    answer = r.prior_answer_segments(ANSWERS[0])
+    assert answer[-1] == (ANSWERS[0], False)  # no closer part: the stop is all of it
+    if not keep:
+        assert ANSWERS[0] + closer + user + ASKS[1] in ours
 
 
 def test_inklings_template_has_no_generation_prompt():

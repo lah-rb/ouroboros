@@ -59,7 +59,24 @@ traits:
 
 turn_transition:
   needs_close: true
-  after_generation: "<|end|>\n"
+  # What the template writes after an earlier answer: its final message's
+  # '<|end|>', the next '<|start|>' directly (tests/fixtures/
+  # gpt_oss_chat_template.jinja:328, :342). The model's own '<|return|>' is
+  # its stop and never fed; this writes the history form (tokens.
+  # history_close) as one framing segment, one control token. Until
+  # 2026-12-15 it was '<|end|>\n', with no recorded reason (since 3aa48639):
+  # a '\n' the template never writes, at every boundary of a session (the
+  # class of muse-glimmer's '\n' for '<|eot|>', fixed 2026-12-14). Not
+  # measured on gpt-oss's vocabulary on the box: none is there (the GGUF named
+  # in configs/gpt-oss-120b-a5).
+  # MEASURED 2026-12-15 on the Mac, gpt-oss-120b. Teacher-forced over twelve
+  # answered turns: with this form the model puts 1.0 on '<|start|>' after
+  # every '<|end|>' but the first (0.71 there, on both forms); with the old
+  # '<|end|>\n' that falls to 0.004 / 0.13 / 0.02 / 0.0 / 0.0 at boundaries 7
+  # to 11 as the newline it has been shown takes up to 0.89. Scripted 24-turn
+  # sessions at effort 50, three runs a side: nothing separates the two forms
+  # (every session finished and recalled its planted facts; 58.5-58.9 tok/s).
+  after_generation: "<|end|>"
 
 # ── THE DEPTH DIAL ───────────────────────────────────────────────────
 # Harmony's `Reasoning: low|medium|high` line in the system message (the

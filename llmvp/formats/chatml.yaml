@@ -17,9 +17,11 @@ display_name: "ChatML (Qwen/DeepSeek)"
 tokens:
   msg_open: "<|im_start|>"
   msg_content: "\n"
-  msg_close: "<|im_end|>"
+  # '<|im_end|>\n' after every message, as the template writes it (see
+  # turn_transition); gen_stop stays the bare token (a stop SEQUENCE).
+  msg_close: "<|im_end|>\n"
   gen_stop: "<|im_end|>"
-  history_close: "<|im_end|>"
+  history_close: "<|im_end|>\n"
 
 roles:
   system: "system"
@@ -78,13 +80,36 @@ turn_transition:
   # turns run straight into <|im_start|>user with no close and the model
   # loses the turn boundary after a few turns.
   #
-  # NO trailing newline: framing is tokenized as plain text (not special
-  # tokens), and ">\n" merges into a single token (397) whereas the bare
-  # ">" is token 29. The canonical multi-turn boundary the model expects is
-  # "<|im_end|><|im_start|>" (">" == 29). Appending "\n" produces "...|>\n"
-  # which the model cannot cleanly reproduce/stop on, causing it to emit
-  # "<|im_end|" forever (runaway). Match the canonical boundary exactly.
-  after_generation: "<|im_end|>"
+  # WHAT THE TEMPLATE WRITES: '<|im_end|>\n' after every message, the next
+  # '<|im_start|>' straight after the newline (tests/fixtures/
+  # qwen3_next_chat_template.jinja:24, :46; Step-3.7's is not banked). As a
+  # framing segment (special tokens parsed) that is the '<|im_end|>' control
+  # token and '\n' on its own: [151645, 198] on the Qwen2-family vocabulary,
+  # the split llama.cpp makes of the template's text.
+  # UNTIL 2026-12-15 every closer here was the bare '<|im_end|>', on this
+  # note: "framing is tokenized as plain text (not special tokens), and '>\n'
+  # merges into a single token (397) whereas the bare '>' is token 29 ...
+  # Appending '\n' produces '...|>\n' which the model cannot cleanly
+  # reproduce/stop on, causing it to emit '<|im_end|' forever (runaway)".
+  # TESTED 2026-12-15, CPU only, llama.cpp's own tokenizer (the default
+  # bundle) on the model vocabularies: as PLAIN text '>\n' does merge on the
+  # Qwen2-family vocabulary (397, Qwen2.5-7B-Instruct standing in for
+  # Qwen3-Next's) and on OLMo's (397), never on Qwen 3.5's or 3.8's
+  # ([29, 198]). But framing is not tokenized as plain text: a transition is a
+  # framing segment, special tokens parsed, so no '>' of '<|im_end|>' is ever
+  # text, and nothing merges. With the newline, a session's tokens equal
+  # llama.cpp's tokenization of the template's text token for token; the bare
+  # form is one '\n' (198) short at every boundary.
+  # MEASURED 2026-12-15. On Qwen3.5-9B (3060) and Qwen3.8-27B (Mac), the two
+  # served models that speak this framing: qwen.yaml's note at the same key.
+  # For this family, whose configured models are on no machine: the
+  # teacher-forced measure on Qwen2.5-7B-Instruct (ChatML on the Qwen 2
+  # vocabulary, CPU, twelve answered turns). With every closer as the
+  # template writes it the model puts 0.98 on '\n' after its closer (0.82 at
+  # the least); with every closer bare, 0.0 on '\n' and 0.25 on
+  # '<|im_start|>'. It closes its answers with probability 1.0 either way.
+  # No session was run on a model of this family.
+  after_generation: "<|im_end|>\n"
 
 # THE DEPTH DIAL ON THE EFFORT LINE (2026-12-04). Step's own vocabulary is
 # the template's `Reasoning: <reasoning_effort>` line; its documented values

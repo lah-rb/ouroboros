@@ -131,10 +131,17 @@ traits:
 
 turn_transition:
   needs_close: true
-  # Bare token, matching qwen.yaml: the session path tokenizes this as plain
-  # text, where ">\n" merges into a different token and caused the measured
-  # runaway. See chatml.yaml's note.
-  after_generation: "<|im_end|>"
+  # What the template writes after an answer: '<|im_end|>\n', then the next
+  # '<|im_start|>' (tests/fixtures/qwen38_chat_template.jinja:158). A framing
+  # segment: [248046, 198] on Qwen3.8-27B's vocabulary, which equals
+  # llama.cpp's tokenization of the template's text. It was the bare token
+  # until 2026-12-15, on chatml.yaml's note (a plain-text '>\n' merge and a
+  # measured runaway); tested 2026-12-15 (see there): framing is
+  # special-parsed, nothing merges, and on this vocabulary '>\n' is two
+  # tokens even as plain text.
+  # MEASURED 2026-12-15 on Qwen3.5-9B (3060) and Qwen3.8-27B (Mac): qwen.yaml's
+  # note at the same key has the figures.
+  after_generation: "<|im_end|>\n"
 
 # THE DIAL ON THE EFFORT LINE (2026-12-04) — the operator's own example
 # ("Qwen 3.8: 0||10||50||75||100"):

@@ -198,8 +198,9 @@ def test_format_renderer_harmony():
     # Delimiter pattern
     assert r.delimiter_pattern() == "<|channel|>final*<|message|>"
 
-    # Turn transition
-    assert r.render_turn_transition() == "<|end|>\n"
+    # Turn transition: the template's history form, <|end|> (2026-12-15;
+    # it was <|end|>\n, a newline the template never writes)
+    assert r.render_turn_transition() == "<|end|>"
 
     # Developer override
     dev = r.render_developer("Reasoning: low")
@@ -220,7 +221,7 @@ def test_format_renderer_chatml():
     assert "developer" not in output
 
     # User
-    assert r.render_user("Hi") == "<|im_start|>user\nHi<|im_end|>"
+    assert r.render_user("Hi") == "<|im_start|>user\nHi<|im_end|>\n"
 
     # Generation prompt includes <think> tag at a THINKING effort (high is
     # Step's top, 100). (An unrouted request takes default_effort, and the
@@ -845,20 +846,19 @@ def test_olmo_rendering_matches_gguf_template():
         system = "".join(s[0] if isinstance(s, tuple) else str(s) for s in segs)
         ours = system + r.render_user("Hello") + r.render_generation_prompt()
 
-    # Three pinned deviations (see formats/olmo.yaml header):
-    #  1. identity line — our system template prefixes the generic identity
-    #     before the persona; official passes system content through as-is.
-    #  2. message boundaries — bare <|im_end|> without the trailing newline
-    #     (chatml tokenization-boundary rationale).
-    #  (A third pinned deviation — "<think>\n" with an appended newline —
-    #  was REMOVED 2026-08-03: the fleet audit set open_tag_newline: false,
-    #  so ours now ends at bare "<think>" exactly as the official template
-    #  does.)
+    # One pinned deviation (see formats/olmo.yaml header): the identity
+    # line — our system template prefixes the generic identity before the
+    # persona; official passes system content through as-is.
+    #  (Two more were REMOVED: "<think>\n" with an appended newline on
+    #  2026-08-03, when the fleet audit set open_tag_newline: false; and the
+    #  bare <|im_end|> message boundaries on 2026-12-15, when chatml.yaml's
+    #  tokenization-boundary rationale was tested: every closer is the
+    #  template's '<|im_end|>\n' now.)
     expected = official.replace(
         "<|im_start|>system\nPERSONA",
         "<|im_start|>system\nYou are a helpful assistant.\nPERSONA",
         1,
-    ).replace("<|im_end|>\n", "<|im_end|>")
+    )
     assert ours == expected, f"\nexpected: {expected!r}\nours    : {ours!r}"
     # The load-bearing details, asserted directly so a template rewrite
     # cannot silently drop them:

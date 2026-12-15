@@ -33,9 +33,8 @@ tokens:
   msg_content: "\n"
   # Official template's inter-turn boundary is '<|im_end|>\n' (newline
   # AFTER the close, before the next opener) — byte-pinned by the golden.
-  # gen_stop stays the bare token (it is a stop SEQUENCE), and the session
-  # path's after_generation stays bare per the measured ">\n"-merge runaway
-  # note in chatml.yaml.
+  # gen_stop stays the bare token (it is a stop SEQUENCE); the session's
+  # turn transition writes the template's '<|im_end|>\n' (turn_transition).
   msg_close: "<|im_end|>\n"
   gen_stop: "<|im_end|>"
   history_close: "<|im_end|>\n"
@@ -77,10 +76,27 @@ system_block:
 
 turn_transition:
   needs_close: true
-  # Bare token deliberately (NOT the template's "<|im_end|>\n"): the session
-  # path tokenizes this as plain text, where ">\n" merges into a different
-  # token and caused the measured runaway — see chatml.yaml's note.
-  after_generation: "<|im_end|>"
+  # What the template writes after an answer: '<|im_end|>\n', then the next
+  # '<|im_start|>' (tests/fixtures/qwen35_chat_template.jinja:131; qwen36's
+  # the same). A framing segment: [248046, 198] on Qwen3.5-9B's and 0.8B's
+  # vocabularies, which equals llama.cpp's tokenization of the template's
+  # text. It was the bare token until 2026-12-15, on chatml.yaml's note (a
+  # plain-text '>\n' merge and a measured runaway); tested 2026-12-15 (see
+  # there): framing is special-parsed, nothing merges, and on this vocabulary
+  # '>\n' is two tokens even as plain text.
+  # MEASURED 2026-12-15, the bare closer against this, same commit otherwise.
+  # Teacher-forced over twelve answered turns: after its closer the model
+  # puts 0.9999 on '\n' on Qwen3.5-9B and 1.0 on Qwen3.8-27B (under 1e-9 on
+  # '<|im_start|>', which is what the bare form fed it at every boundary).
+  # Scripted 24-turn sessions, three runs a side: on the 3060 (Qwen3.5-9B,
+  # thinking off and on) and on the Mac (Qwen3.8-27B, thinking on) every
+  # session finished, recalled its planted facts, and ended no turn on the
+  # repetition guard, with either form; turns ending on the 8,192 cap are the
+  # script's heavy tasks on both sides. Qwen3.8-27B with thinking off on the
+  # Mac cuts answers short mid-sentence in some sessions; that shows with
+  # either form and with the drafter off (bare 4 of 8 sessions, this 2 of 7),
+  # so it is not this boundary's. Records: ~/tmp/test_audit/ROUND4_RESULTS.md.
+  after_generation: "<|im_end|>\n"
 
 # THE DIAL ON THE EFFORT LINE (2026-12-04): binary on/off, the template's
 # enable_thinking. 0 = the pre-closed literal, 100 = the opener. A request

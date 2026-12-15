@@ -56,7 +56,16 @@ traits:
 
 turn_transition:
   needs_close: true
-  after_generation: "<|im_end|>"
+  # What the template writes after an answer: '<|im_end|>' at the end of the
+  # generation block, then '\n', then the next '<|im_start|>'
+  # (tests/fixtures/qwen4_chat_template.jinja:205-207). A framing segment, as
+  # every family's transition (special tokens parsed). It was the bare token
+  # until 2026-12-15, after qwen38's; chatml.yaml's note, which that rested
+  # on, was tested 2026-12-15 (see there). Not measured on Qwen 4's own
+  # vocabulary: none is on the box (the GGUF named in configs/qwen4-35b-a3).
+  # MEASURED 2026-12-15 on Qwen3.5-9B (3060) and Qwen3.8-27B (Mac): qwen.yaml's
+  # note at the same key has the figures. Qwen 4 itself was NOT run.
+  after_generation: "<|im_end|>\n"
 
 # THE EFFORT LINE (2026-12-07, the sync with the box's line). Written on the
 # Mac as a level map (`reasoning.levels`: none / low / medium / high / xhigh);

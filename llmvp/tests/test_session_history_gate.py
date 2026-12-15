@@ -421,19 +421,20 @@ def test_an_undocumented_transition_fails():
 
 
 def test_a_documented_deviation_away_from_a_message_boundary_fails():
-    """qwen's ("", "\\n") forgiven after <|im_end|>, where the next message opens; the same missing "\\n" after
-    the user role's name, before the ask, is a real difference."""
+    """glm4's ("<|endoftext|>", "") forgiven after an answer, where the next message opens; the same
+    <|endoftext|> after the user role's token, before the ask, is a real difference. (qwen's ("", "\\n") made
+    this case until its closer became the template's, 2026-12-15.)"""
     res = _compare(
-        "qwen35",
+        "glm47_flash",
         FakeVocab(),
         mangle=lambda t: t.replace(
-            "<|im_start|>user\n" + gate.SESSION_ASKS[1],
-            "<|im_start|>user" + gate.SESSION_ASKS[1],
+            "<|user|>" + gate.SESSION_ASKS[1],
+            "<|user|><|endoftext|>" + gate.SESSION_ASKS[1],
         ),
     )
     assert not res["equal"]
     (d,) = res["differences"]
-    assert (d["session"], d["template"]) == ("", "\n")
+    assert (d["session"], d["template"]) == ("<|endoftext|>", "")
     assert d["why"] == "a documented deviation away from a message boundary"
 
 

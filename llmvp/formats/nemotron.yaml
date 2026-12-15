@@ -47,8 +47,8 @@ tokens:
   msg_open: "<|im_start|>"
   msg_content: "\n"
   # Inter-turn boundary is '<|im_end|>\n' (newline AFTER the close), matching
-  # the template's turn loop. gen_stop stays the bare token — it is a stop
-  # SEQUENCE, not a boundary.
+  # the template's turn loop, and so is the session's turn transition. gen_stop
+  # stays the bare token — it is a stop SEQUENCE, not a boundary.
   msg_close: "<|im_end|>\n"
   gen_stop: "<|im_end|>"
   history_close: "<|im_end|>\n"
@@ -89,10 +89,13 @@ system_block:
 
 turn_transition:
   needs_close: true
-  # Bare token deliberately (NOT '<|im_end|>\n'): the session path tokenizes
-  # this as plain text, where '>\n' merges into a different token and caused
-  # the measured runaway — see chatml.yaml's note.
-  after_generation: "<|im_end|>"
+  # What the template writes after an answer: '<|im_end|>\n', then the next
+  # '<|im_start|>' (tests/fixtures/nemotron35_chat_template.jinja:149, :157).
+  # A framing segment (special tokens parsed). It was the bare token until
+  # 2026-12-15, on chatml.yaml's note, tested 2026-12-15 (see there). Not
+  # measured on Nemotron's own vocabulary: none is on the box (the GGUF named
+  # in configs/archive/nemotron-3.5-lightning-30b-a3b.yaml).
+  after_generation: "<|im_end|>\n"
 
 # THE DIAL ON THE EFFORT LINE (2026-12-04): binary `enable_thinking`.
 # 0 = the disabled literal, 100 = the opener. A request resolves to the

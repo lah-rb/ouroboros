@@ -625,16 +625,9 @@ def verdict_arm(
 #: stream arm forgives a span only when it is one of these AND sits where the template's next text opens a message
 #: or the text ends.
 DOCUMENTED_DEVIATIONS = {
-    # qwen-shaped families write a bare <|im_end|> where the template writes <|im_end|>\n (olmo and chatml every
-    # closer)
-    "qwen": {("", "\n")},
-    "qwen38": {("", "\n")},
-    "qwen4": {("", "\n")},
-    "nemotron": {("", "\n")},
-    "olmo": {("", "\n")},
-    "chatml": {("", "\n")},
-    "harmony": {("\n", "")},  # <|end|>\n where the template writes <|end|>
-    # (muse-glimmer's "\n" for <|eot|> was fixed on 2026-12-14: its sessions are compared strictly)
+    # (fixed and compared strictly: muse-glimmer's "\n" for <|eot|> on 2026-12-14; on 2026-12-15 the qwen-shaped
+    # families' bare <|im_end|> for <|im_end|>\n (qwen, qwen38, qwen4, nemotron, and every olmo and chatml closer)
+    # and harmony's <|end|>\n for <|end|>)
     "deepseek41": {("", "<｜end▁of▁sentence｜>")},
     "glm4": {("<|endoftext|>", "")},
     # the template has no generation prompt; ours prefills the one token every answer of it starts with

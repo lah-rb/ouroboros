@@ -22,12 +22,13 @@
 #     inline-tags opener injection with thinking enabled.
 #   - AI2 model-card sampling: temperature 0.6, top_p 0.95 (matches below).
 #
-# Pinned deviations from the official template (see golden test):
-#   - Message boundaries use bare <|im_end|> (no trailing newline) — the
-#     chatml tokenization-boundary rationale (see chatml.yaml
-#     turn_transition); the official template writes '<|im_end|>\n'.
+# Pinned deviation from the official template (see golden test):
 #   - The default Olmo identity/cutoff line is replaced by our persona
 #     (standard across all families).
+# (Until 2026-12-15 message boundaries were a bare <|im_end|> on chatml.yaml's
+# tokenization-boundary rationale, where the template writes '<|im_end|>\n';
+# that rationale was tested on 2026-12-15 and the boundaries are the
+# template's since: see turn_transition.)
 
 family: olmo
 display_name: "AI2 OLMo 3 (chatml + functions declaration)"
@@ -35,9 +36,11 @@ display_name: "AI2 OLMo 3 (chatml + functions declaration)"
 tokens:
   msg_open: "<|im_start|>"
   msg_content: "\n"
-  msg_close: "<|im_end|>"
+  # '<|im_end|>\n' after every message, as the template writes it (see
+  # turn_transition); gen_stop stays the bare token (a stop SEQUENCE).
+  msg_close: "<|im_end|>\n"
   gen_stop: "<|im_end|>"
-  history_close: "<|im_end|>"
+  history_close: "<|im_end|>\n"
 
 roles:
   system: "system"
@@ -71,9 +74,17 @@ system_block:
 
 turn_transition:
   needs_close: true
-  # Same rationale as chatml: re-insert the close broken on EOG, canonical
-  # "<|im_end|><|im_start|>" boundary without a trailing newline.
-  after_generation: "<|im_end|>"
+  # Re-insert the close broken on EOG, as the template writes it after an
+  # earlier answer: '<|im_end|>\n' (tests/fixtures/olmo31_chat_template.jinja:12;
+  # user and system messages close the same way, :3-10). A framing segment:
+  # with special tokens parsed, [100265, 198] on OLMo's vocabulary (the
+  # tokenizer.json of OLMo-3-1025-7B, the same vocabulary and merges as
+  # OLMo 3.1's; read with the tokenizers library, since no OLMo GGUF on the
+  # box loads: the rock_olmo files are another architecture). Until
+  # 2026-12-15 every closer was the bare token, on chatml.yaml's note; tested
+  # then (see there): as plain text '>\n' merges here (397), but framing is
+  # special-parsed and nothing merges.
+  after_generation: "<|im_end|>\n"
 
 # ── THE DIAL ON THE EFFORT LINE (2026-12-04): there is none ──────────
 # OLMo-3.1-Think's template ALWAYS opens the think block ('assistant\n<think>')
