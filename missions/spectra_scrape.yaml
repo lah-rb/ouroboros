@@ -21,6 +21,18 @@
 #     OUROBOROS_CONTACT_EMAIL): the polite API pools throttle the placeholder
 #   uv run ouroboros.py mission create --mission_config spectra_scrape
 #   uv run ouroboros.py start --working-dir ~/corpora/ouroboros-spectra
+#
+# BEFORE THE CORPUS EXPANSION STARTS AGAIN, do this first, with the mission
+# stopped (operator, 2026-12-14): re-cut the chapter-cut documents that were
+# cut before the cut was fixed.
+#   uv run tools/chapter_cut.py recut --workspace ~/corpora/ouroboros-spectra          # lists, changes nothing
+#   uv run tools/chapter_cut.py recut --workspace ~/corpora/ouroboros-spectra --apply  # writes
+# As listed on 2026-12-14, of the corpus's 80 cut documents: 52 need nothing;
+# 5 are re-cut and then owe a repack; 6 are refused as translated from the
+# damaged text (re-cut, re-bank, repack); 17 are refused because the live
+# copy carries OCR-loop repairs the saved original lacks (carry the repairs
+# into the original first). When all are done, `chapter_cut.recut` and
+# `_legacy_moved_ids` can go, with their tests.
 # version: 1
 
 objective: >
