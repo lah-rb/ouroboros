@@ -240,10 +240,6 @@ class MenuResponseContract(BaseModel):
     options_from: OptionSource | None = None
     options: dict[str, MenuOption] | None = None
     publish_selection: str | None = None
-    # The turn expects a long reply and so states no max_tokens
-    # (flows/shared/turn.cue #MenuResponse.long_reply). None: not stated;
-    # flow_lint refuses a menu turn that states neither this nor a limit.
-    long_reply: Literal[True] | None = None
 
 
 class JsonDocumentResponseContract(BaseModel):

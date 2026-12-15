@@ -334,6 +334,8 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
       {"action": "read_output"}
       {"action": "close", "reason": "goal achieved"}
       {"action": "relaunch"}   (the session's launch command, after an exit)
+      {"action": "write_file", "path": "run.sh"}   (its text: compose_file's
+          reply, the turn after the pick; written through effects.write_file)
 
     Dispatches to the appropriate MCP tool, appends to session_history.
     """
@@ -376,13 +378,12 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     if planned_action:
         action_data = {"choice": planned_action}
         if planned_action_arg is not None:
-            # For the three canonical actions, the arg is the option's
-            # declared `arg.name` from the schema — "command", "text",
-            # or "reason". Hydrate under all three names so the branch
-            # logic below (which reads by specific key) finds the value
-            # regardless of which action fired. The branches are
-            # mutually exclusive, so double-writing is safe.
-            for arg_key in ("command", "text", "reason"):
+            # The arg is the option's declared `arg.name` from the schema —
+            # "command", "text", "reason" or "path". Hydrate under every
+            # name so the branch logic below (which reads by specific key)
+            # finds the value regardless of which action fired. The branches
+            # are mutually exclusive, so double-writing is safe.
+            for arg_key in ("command", "text", "reason", "path"):
                 action_data[arg_key] = planned_action_arg
 
     # Still may need to parse raw for read_output timing extras (settle_ms,
@@ -564,6 +565,10 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     # flows route it to the plan menu). Being a recorded turn, a refusal the
     # model keeps choosing meets the stuck detector like any repetition.
     refusal = ""
+    # A write_file's text, from compose_file (None for every other action),
+    # and the files its reply gave blocks for besides the picked one.
+    content: str | None = None
+    unwritten: list[str] = []
     if action_type == "shell_command":
         text = action_data.get("command", "")
         # apply_patch guard: `apply_patch` is a codex-harness verb, NOT a shell
@@ -583,6 +588,17 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
             )
         elif text and not text.endswith("\n"):
             text += "\n"
+    elif action_type == "write_file":
+        # The pick named the file; compose_file, the turn after it, gave its
+        # text (inference_response). Nothing goes to the terminal: the file
+        # is written through the effects (in the task container on the tb
+        # and swe sessions).
+        text = str(action_data.get("path") or "").strip()
+        content, refusal, unwritten = _file_to_write(
+            text,
+            str(inference_response or ""),
+            truncated=bool(step_input.context.get("inference_truncated")),
+        )
     elif action_type == "relaunch":
         # The session's saved launch command, run again: how a session goes
         # on after the program has exited (a save -> quit -> relaunch -> load
@@ -644,13 +660,12 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     # like circling, not productive terminal time." Repeated input whose
     # output changes is progress; the orbit check below and the tier
     # runner's wall bound the rest.
+    # What this turn sends, compared as _exchange compares a recorded turn.
+    sent = (text.strip(), content or "")
     if len(session_history) >= _STUCK_IDENTICAL_RUNS:
         tail = session_history[-_STUCK_IDENTICAL_RUNS:]
         outputs = {(e.get("output", "") or "").strip() for e in tail}
-        same_run = (
-            all((e.get("input", "") or "").strip() == text.strip() for e in tail)
-            and len(outputs) == 1
-        )
+        same_run = all(_exchange(e) == sent for e in tail) and len(outputs) == 1
         if text.strip() and same_run:
             return StepOutput(
                 result={
@@ -695,20 +710,14 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
         if len(session_history) < _need:
             continue
         _tail = session_history[-_need:]
-        _pairs = [
-            (
-                (e.get("input", "") or "").strip(),
-                (e.get("output", "") or "").strip(),
-            )
-            for e in _tail
-        ]
+        _pairs = [(_exchange(e), (e.get("output", "") or "").strip()) for e in _tail]
         _periodic = all(
             _pairs[i] == _pairs[i + _period] for i in range(_need - _period)
         )
-        _continues = text.strip() == _pairs[-_period][0]
+        _continues = sent == _pairs[-_period][0]
         _distinct_inputs = len({p_[0] for p_ in _pairs[:_period]}) > 1
         if _periodic and _continues and _distinct_inputs and text.strip():
-            _cycle = " -> ".join(p_[0][:30] for p_ in _pairs[:_period])
+            _cycle = " -> ".join(p_[0][0][:30] for p_ in _pairs[:_period])
             return StepOutput(
                 result={
                     "command_sent": False,
@@ -727,12 +736,13 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
             )
 
     if refusal:
+        not_done = "not written" if action_type == "write_file" else "not run"
         session_history.append(
             {
                 "turn": len(session_history),
                 "action": action_type,
                 "input": text.strip(),
-                "output": f"[not run: {refusal}]",
+                "output": f"[{not_done}: {refusal}]",
                 "status": "refused",
                 "child_running": _last_child_running(session_history),
             }
@@ -748,6 +758,17 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
                 "session_history": session_history,
                 **question_answered,
             },
+        )
+
+    if action_type == "write_file":
+        return await _write_file_turn(
+            effects,
+            text,
+            content or "",
+            session_id,
+            session_history,
+            question_answered,
+            unwritten=unwritten,
         )
 
     # ── Send via MCP ───────────────────────────────────────────
@@ -934,6 +955,102 @@ async def action_send_interaction(step_input: StepInput) -> StepOutput:
     )
 
 
+def _exchange(entry: dict) -> tuple[str, str]:
+    """What a recorded turn sent, for the repetition checks: its input, and a
+    write_file's text beside its path (the same path written with other text
+    is progress, not a repeat)."""
+    return ((entry.get("input", "") or "").strip(), entry.get("content") or "")
+
+
+def _file_to_write(
+    path: str, raw: str, *, truncated: bool
+) -> tuple[str | None, str, list[str]]:
+    """The text compose_file gave for the file a write_file pick named, or
+    why nothing is written: ``(content, "", others)`` or ``(None, reason,
+    others)``, ``others`` the files the reply gave blocks for besides it.
+
+    The pick owns the path (``block_for_path``): an unmarked fence is the
+    picked file's, a block for another file is not, prose is never a file.
+    A text cut at the server's window is never written (AGENT.md: truncated
+    output is not parsed): its unclosed fence would parse as a shorter file.
+    """
+    from agent.markdown_fence import block_for_path
+
+    if truncated:
+        reason = (
+            f"your content for {path} was cut off before it was complete, so "
+            "nothing was written."
+        )
+        return None, reason, []
+    body, others = block_for_path(raw, path)
+    if body is None:
+        seen = f" (it had blocks for {', '.join(others[:4])})" if others else ""
+        reason = (
+            "your reply after choosing write_file had no fenced code block with "
+            f"the content of {path}{seen}, so nothing was written."
+        )
+        return None, reason, others
+    return body, "", others
+
+
+async def _write_file_turn(
+    effects,
+    path: str,
+    content: str,
+    session_id: str,
+    session_history: list,
+    question_answered: dict,
+    *,
+    unwritten: list[str],
+) -> StepOutput:
+    """Write a write_file pick's text through the effects (the task container
+    on the tb and swe sessions) and record it as the session's turn: the path
+    as its input, the text beside it (the transcript shows what was written,
+    as it showed a heredoc's), the write's outcome as its output. The
+    terminal is not touched, so whether a program owns it carries over."""
+    try:
+        written = await effects.write_file(path, content)
+        ok, error = bool(written.success), str(written.error or "")
+        size = int(written.bytes_written or 0)
+    except Exception as e:  # noqa: BLE001 — recorded as the turn's outcome
+        logger.error("write_file failed: %s", e)
+        ok, error, size = False, f"{type(e).__name__}: {e}", 0
+    if ok:
+        output = f"[wrote {size} bytes to {path}]"
+        if unwritten:
+            output += (
+                f" [not written: your blocks for {', '.join(unwritten[:4])}; "
+                "write_file writes the one file you named]"
+            )
+    else:
+        output = f"[not written: {error or 'the write failed'}]"
+    entry = {
+        "turn": len(session_history),
+        "action": "write_file",
+        "input": path,
+        "content": content,
+        "output": output,
+        "status": "written" if ok else "error",
+        "child_running": _last_child_running(session_history),
+    }
+    session_history.append(entry)
+    logger.info("Turn %d: write_file %s — %s", entry["turn"], path, output)
+    return StepOutput(
+        result={
+            "command_sent": True,
+            "status": entry["status"],
+            "process_exited": False,
+            "stuck_detected": False,
+        },
+        observations=f"Turn {entry['turn']}: write_file {path} → {entry['status']}",
+        context_updates={
+            "mcp_session_id": session_id,
+            "session_history": session_history,
+            **question_answered,
+        },
+    )
+
+
 def _parse_interaction_action(raw: str) -> dict | None:
     """Extract a structured interaction action from model response.
 
@@ -1010,6 +1127,10 @@ async def action_close_interactive_session(step_input: StepInput) -> StepOutput:
             transcript_parts.append(f"[Turn {turn}] ({action})")
             if inp:
                 transcript_parts.append(f"  > {inp}")
+            # A write_file turn's text: what was written, as a heredoc's
+            # command showed it.
+            if entry.get("content") is not None:
+                transcript_parts.append(entry["content"])
             if output:
                 transcript_parts.append(output)
     terminal_output = "\n".join(transcript_parts) if transcript_parts else ""

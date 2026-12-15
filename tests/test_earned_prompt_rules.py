@@ -278,10 +278,8 @@ def _data_contracts() -> str:
 
 
 def _escalation_proposal_note() -> str:
-    raw = (
-        '{"choice": "propose_fix", "path": "ui.py"}\n'
-        '```python\n# === FILE: ui.py ===\nprint("ok")\n```\n'
-    )
+    # draft_proposal's reply, after the propose_fix pick named ui.py.
+    raw = '```python\n# === FILE: ui.py ===\nprint("ok")\n```\n'
     out = _run(
         action_escalation_propose,
         {"inference_response": raw, "escalation_choice_arg": "ui.py"},

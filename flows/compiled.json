@@ -853,7 +853,8 @@
             "planned_action",
             "planned_action_arg",
             "launch_command",
-            "close_question_pending"
+            "close_question_pending",
+            "inference_truncated"
           ]
         },
         "params": {},
@@ -1901,7 +1902,7 @@
             "options": {
               "read_file": "do_read",
               "run_command": "do_run",
-              "propose_fix": "do_propose",
+              "propose_fix": "draft_proposal",
               "web_search": "do_web_search",
               "consult_boss": "do_consult",
               "conclude": "conclude"
@@ -1909,6 +1910,7 @@
           },
           "config": {
             "temperature": "t*0.3",
+            "max_tokens": 32768,
             "effort": 50
           },
           "retries": 3,
@@ -1933,7 +1935,7 @@
               },
               "propose_fix": {
                 "key": "propose_fix",
-                "description": "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file \u2014 it is NOT written to disk.",
+                "description": "Propose the fix as an ADVISORY example: name the file here, and the next turn asks for its complete proposed content. It is recorded for the flow that owns the file \u2014 it is NOT written to disk.",
                 "arg": {
                   "name": "path",
                   "description": "workspace-relative file path the proposal is about"
@@ -1960,12 +1962,66 @@
                 "description": "Finish: report resolved (outcome holds) or deferred (cannot hold from here)"
               }
             },
-            "publish_selection": "escalation_choice",
-            "long_reply": true
+            "publish_selection": "escalation_choice"
           }
         },
         "config": {},
         "publishes": [],
+        "terminal": false
+      },
+      "draft_proposal": {
+        "action": "inference",
+        "description": "Write the complete proposed file for the propose_fix pick (recorded, never written)",
+        "context": {
+          "required": [
+            "escalation_session_id",
+            "escalation_choice_arg"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "code",
+          "sections": [
+            {
+              "type": "instruction",
+              "template": "escalate/propose_fix_instruction",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "do_propose",
+            "no_answer": "do_propose"
+          },
+          "config": {
+            "temperature": "t*0.3",
+            "effort": 50
+          },
+          "retries": 3,
+          "rewind_on_retry": true,
+          "response": {
+            "language": "python"
+          }
+        },
+        "pre_compute": [
+          {
+            "formatter": "value_text",
+            "output_key": "target_file_path",
+            "params": {
+              "source": {
+                "$ref": "context.escalation_choice_arg"
+              }
+            }
+          }
+        ],
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
         "terminal": false
       },
       "do_read": {
@@ -2031,7 +2087,7 @@
       },
       "do_propose": {
         "action": "escalation_propose",
-        "description": "Record the fenced body as an advisory proposal \u2014 never written to disk",
+        "description": "Record draft_proposal's block for the picked file as an advisory proposal \u2014 never written to disk",
         "context": {
           "required": [
             "escalation_session_id",
@@ -2041,7 +2097,8 @@
             "escalation_choice_arg",
             "escalation_turn",
             "escalation_corrections",
-            "escalation_proposals"
+            "escalation_proposals",
+            "inference_truncated"
           ]
         },
         "params": {},
@@ -2605,7 +2662,7 @@
       },
       "plan_interaction": {
         "action": "inference",
-        "description": "Model decides what to do next \u2014 shell command, send input, relaunch, or close",
+        "description": "Model decides what to do next \u2014 shell command, write a file, send input, relaunch, or close",
         "context": {
           "required": [
             "mcp_session_id",
@@ -2647,6 +2704,7 @@
             "no_answer": "close_session",
             "options": {
               "shell_command": "execute_interaction",
+              "write_file": "compose_file",
               "send_input": "execute_interaction",
               "relaunch": "execute_interaction",
               "close": "confirm_close"
@@ -2654,6 +2712,7 @@
           },
           "config": {
             "temperature": "t*0.6",
+            "max_tokens": 8192,
             "effort": 10
           },
           "retries": 3,
@@ -2666,6 +2725,14 @@
                 "arg": {
                   "name": "command",
                   "description": "The full bash command to execute"
+                }
+              },
+              "write_file": {
+                "key": "write_file",
+                "description": "Create or replace a file (a script, a config, an output your brief asks for). Name the file here; your next reply gives its complete content, which is written exactly as given. Use this, not a shell heredoc, to write a file.",
+                "arg": {
+                  "name": "path",
+                  "description": "The file to write: relative to the directory the session started in, or absolute"
                 }
               },
               "send_input": {
@@ -2690,8 +2757,7 @@
                 }
               }
             },
-            "publish_selection": "planned_action",
-            "long_reply": true
+            "publish_selection": "planned_action"
           }
         },
         "pre_compute": [
@@ -2720,6 +2786,62 @@
         ],
         "terminal": false
       },
+      "compose_file": {
+        "action": "inference",
+        "description": "Write the complete content of the file the write_file pick named",
+        "context": {
+          "required": [
+            "planned_action_arg"
+          ],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "code",
+          "sections": [
+            {
+              "type": "instruction",
+              "template": "run_in_terminal/write_file_instruction",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "transitions": {
+            "default": "execute_interaction",
+            "no_answer": "execute_interaction"
+          },
+          "config": {
+            "temperature": "t*0.6",
+            "effort": 10
+          },
+          "retries": 3,
+          "rewind_on_retry": true,
+          "response": {
+            "language": "sh"
+          }
+        },
+        "pre_compute": [
+          {
+            "formatter": "value_text",
+            "output_key": "target_file_path",
+            "params": {
+              "source": {
+                "$ref": "context.planned_action_arg"
+              }
+            }
+          }
+        ],
+        "config": {},
+        "publishes": [
+          "inference_response"
+        ],
+        "terminal": false
+      },
       "execute_interaction": {
         "action": "send_interaction",
         "description": "Dispatch the model's structured action to MCP terminal",
@@ -2734,7 +2856,8 @@
             "planned_action",
             "planned_action_arg",
             "launch_command",
-            "close_question_pending"
+            "close_question_pending",
+            "inference_truncated"
           ]
         },
         "params": {},

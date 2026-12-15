@@ -300,18 +300,6 @@ _REJECTIONS = [
         "literal_error",
         id="prompt_template_output_is_parsed_or_free_text",
     ),
-    # A menu states that a long reply is expected as `long_reply: true`;
-    # leaving it out is "not stated" (flow_lint then wants a max_tokens).
-    pytest.param(
-        TurnDefinition,
-        _turn(
-            "menu_single",
-            {"options_from": {"source": "embedded"}, "long_reply": False},
-        ),
-        ("long_reply",),
-        "literal_error",
-        id="menu_long_reply_is_only_true",
-    ),
 ]
 
 

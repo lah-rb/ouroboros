@@ -245,7 +245,7 @@ async def action_escalation_run(step_input: StepInput) -> StepOutput:
 
 
 async def action_escalation_propose(step_input: StepInput) -> StepOutput:
-    """propose_fix tool: record the model's fenced body as ADVISORY ONLY.
+    """propose_fix tool: record the proposed file as ADVISORY ONLY.
 
     ESCALATION IS READ-ONLY (operator ruling, 2026-08-11). Escalation once
     wrote through guarded_write_file, and that is how a working 17-method
@@ -259,66 +259,80 @@ async def action_escalation_propose(step_input: StepInput) -> StepOutput:
     of their review, and it opened exactly the hole it was meant to patch. So
     the proposal is recorded and handed back; the owning flow decides.
 
-    Elision is refused here rather than recorded, because an abbreviated body
-    is worse than no proposal: it reads as a complete file to whoever applies
-    it. The ``code_author`` persona forbids placeholders; the check is the
-    write path's own (``file_ops_actions.elision_marker``, case-insensitive).
+    The work menu's propose_fix pick names the file; the next turn,
+    draft_proposal, gives its text (operator, 2026-12-14: "split the menu and
+    the file"). The pick owns the path: only the block for it is recorded
+    (``block_for_path``). A proposal that is missing, cut at the server's
+    window or abbreviated is refused as a correction rather than recorded,
+    because an incomplete body is worse than no proposal: it reads as a
+    complete file to whoever applies it. The ``code_author`` persona forbids
+    placeholders; the check is the write path's own
+    (``file_ops_actions.elision_marker``, case-insensitive).
 
-    Context: inference_response (raw turn text), escalation_choice_arg (path),
+    Context: inference_response (draft_proposal's reply), inference_truncated
+             (that reply was cut), escalation_choice_arg (the picked path),
              escalation_proposals, counters.
     """
     from agent.actions.file_ops_actions import elision_marker
-    from agent.markdown_fence import parse_file_blocks
+    from agent.markdown_fence import block_for_path
 
     raw = str(step_input.context.get("inference_response", "") or "")
-    fallback = str(step_input.context.get("escalation_choice_arg", "") or "").strip()
-    blocks = [(p, c) for p, c in parse_file_blocks(raw, fallback_path=fallback) if p]
-    if not blocks:
+    path = str(step_input.context.get("escalation_choice_arg", "") or "").strip()
+    # A cut text is never read as the file (AGENT.md: truncated output is not
+    # parsed); its unclosed fence would parse as a shorter file.
+    if step_input.context.get("inference_truncated"):
         return _correction(
             step_input,
-            "propose_fix needs the proposed file content in a fenced code block "
-            "(first line `# === FILE: path ===`) in the SAME response as the "
-            "JSON action.",
+            f"your proposal for {path} was cut off before it was complete, so "
+            "nothing was recorded. Propose the file again, or a smaller change.",
+        )
+    body, others = block_for_path(raw, path)
+    if body is None:
+        seen = f" (it had blocks for {', '.join(others[:4])})" if others else ""
+        return _correction(
+            step_input,
+            f"propose_fix recorded nothing: your reply had no fenced code block "
+            f"with the complete content of {path}{seen}.",
         )
 
     # A marker on a line the file already holds is its code (elision_marker),
     # so the file is read for a proposal that holds a marker.
-    elided = []
-    for p, c in blocks:
-        if not elision_marker(c, ""):
-            continue
-        fc = await step_input.effects.read_file(p) if step_input.effects else None
+    if elision_marker(body, ""):
+        fc = await step_input.effects.read_file(path) if step_input.effects else None
         on_disk = (fc.content or "") if getattr(fc, "exists", False) else ""
-        if m := elision_marker(c, on_disk):
-            elided.append((p, m))
-    if elided:
-        path, marker = elided[0]
-        return _correction(
-            step_input,
-            f"proposal for {path} is ABBREVIATED — it contains {marker!r}. "
-            "A partial body is worse than none: whoever applies it cannot tell "
-            "what you left out. Either propose the COMPLETE file, or propose a "
-            "single named symbol and say which one.",
-        )
+        if marker := elision_marker(body, on_disk):
+            return _correction(
+                step_input,
+                f"proposal for {path} is ABBREVIATED — it contains {marker!r}. "
+                "A partial body is worse than none: whoever applies it cannot "
+                "tell what you left out. Either propose the COMPLETE file, or "
+                "propose a single named symbol and say which one.",
+            )
 
     proposals = list(step_input.context.get("escalation_proposals", []) or [])
-    for path, content in blocks:
-        proposals.append({"path": path, "content": content})
-    names = ", ".join(p for p, _ in blocks)
+    proposals.append({"path": path, "content": body})
     # Queued into the session like every other observation. It used to be
     # only a log line, so the model's next turn heard nothing but the
     # runtime's "[... was accepted and executed.]" and could read its proposal
     # as applied. (It also overwrote the corrections COUNTER with a list,
     # which raised on the next proposal after any correction.)
+    # Blocks for other files are not recorded: the pick names the file.
+    unrecorded = (
+        f" Your blocks for {', '.join(others[:4])} were not recorded: a "
+        "proposal is for the one file you named, so choose propose_fix again "
+        "for another file."
+        if others
+        else ""
+    )
     out = _observe(
         step_input,
-        f"Observation: recorded your proposal for {names} as ADVISORY "
-        f"({sum(len(c) for _, c in blocks)} chars). Nothing was written — "
+        f"Observation: recorded your proposal for {path} as ADVISORY "
+        f"({len(body)} chars). Nothing was written — "
         "escalation is read-only, so the file is unchanged; the flow that "
-        "owns it decides whether to apply it.",
+        "owns it decides whether to apply it." + unrecorded,
         extra={"escalation_proposals": proposals},
     )
-    out.result["proposed"] = [p for p, _ in blocks]
+    out.result["proposed"] = [path]
     return out
 
 

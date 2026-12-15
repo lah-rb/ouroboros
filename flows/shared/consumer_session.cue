@@ -177,6 +177,9 @@ consumer_session: #FlowDefinition & {
 					"planned_action", "planned_action_arg", "launch_command",
 					// Cleared by any input: the consumer chose to keep going.
 					"close_question_pending",
+					// send_interaction reads it for a write_file (run_session's
+					// menu); this menu offers none.
+					"inference_truncated",
 				]
 			}
 			resolver: {

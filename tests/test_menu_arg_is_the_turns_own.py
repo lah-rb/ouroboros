@@ -210,11 +210,14 @@ OPTIONAL_ARGS = {
 
 
 # The sessions' send_input carries its text: a reply without it resent the
-# previous turn's input (lane h1), so the option must keep declaring it.
+# previous turn's input (lane h1), so the option must keep declaring it. A
+# pick that names a file whose text the next turn gives (propose_fix,
+# write_file) carries the path: the text is recorded or written under it.
 REQUIRED_ARGS = {
     ("run_session", "plan_interaction", "send_input"): "text",
     ("consumer_session", "plan_interaction", "send_input"): "text",
     ("escalate", "work", "propose_fix"): "path",
+    ("run_session", "plan_interaction", "write_file"): "path",
 }
 
 

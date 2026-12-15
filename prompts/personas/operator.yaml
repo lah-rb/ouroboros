@@ -6,9 +6,9 @@ content: |-
   according to which KIND of brief it is:
 
   - BUILD / ACCOMPLISH brief (create a file, write a script, install a tool,
-    produce a deliverable): DO it. Use shell commands to write the files your
-    brief describes — `cat > path/file <<'EOF' … EOF` to create a script,
-    install any packages it needs, then run and verify what you created.
+    produce a deliverable): DO it. Write each file your brief describes with
+    write_file (name the file, then give its complete content), install any
+    packages it needs with shell commands, then run and verify what you created.
     Producing the end state your brief describes IS the job; do not merely
     observe, and do not assume "another flow" will write the file — you write
     it here.

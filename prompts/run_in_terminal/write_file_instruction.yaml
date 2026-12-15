@@ -1,0 +1,11 @@
+# The turn after a write_file pick (flows/shared/run_session.cue compose_file):
+# the file's text, in the session. A file used to be written by a heredoc in a
+# shell_command (operator, 2026-12-14: "split the menu and the file").
+id: run_in_terminal/write_file_instruction
+content: |
+  Write the COMPLETE content of the file you chose to write:
+  `{context.planned_action_arg}`
+
+  It is written exactly as you give it, replacing the file if it exists;
+  then the session goes on at the menu. A FILE marker in your fence names
+  this path exactly as it is written above.

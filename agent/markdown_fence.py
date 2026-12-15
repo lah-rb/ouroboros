@@ -10,7 +10,8 @@ Blocks are found by a CommonMark parse (markdown-it-py), which handles:
 Where a caller needs something other than CommonMark's blocks, the
 difference is a named function here: ``unwrap_fence`` (a reply wrapped whole
 in one fence, inner fences kept), ``text_outside_fences``,
-``ends_inside_fence``, and the FILE-marker recoveries of ``parse_file_blocks``.
+``ends_inside_fence``, the FILE-marker recoveries of ``parse_file_blocks``,
+and ``block_for_path`` (the one file a turn writes, its path the flow's).
 """
 
 from __future__ import annotations
@@ -707,6 +708,31 @@ def parse_file_blocks(text: str, fallback_path: str = "") -> list[tuple[str, str
                 blocks = [(fallback_path, content)]
 
     return blocks
+
+
+def block_for_path(text: str, path: str) -> tuple[str | None, list[str]]:
+    """The content a reply gives for ``path``, the one file its turn writes,
+    and the other paths it gives blocks for.
+
+    For a turn whose file is named by the flow (a walk's current file, a
+    menu pick's path), not by the model: a fence without a FILE marker is
+    that file's, and a block marked for another file is not. A reply with no
+    fence at all is prose (a refusal, an apology), never the file:
+    ``parse_file_blocks``' last fallback would take bare text for it. Paths
+    compare without leading ``./`` and ``/``. The content is None when the
+    reply has no block for ``path``; "" is a block that is empty.
+    """
+    blocks = parse_file_blocks(text, fallback_path=path if mentions_fence(text) else "")
+    want = path.lstrip("./")
+    body: str | None = None
+    others: list[str] = []
+    for block_path, content in blocks:
+        norm = str(block_path or "").lstrip("./")
+        if norm == want and not body:
+            body = content
+        else:
+            others.append(norm)
+    return body, others
 
 
 # ── Text content extraction ──────────────────────────────────────

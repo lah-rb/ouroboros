@@ -34,8 +34,7 @@ by ``lint()``:
       set's phase rules never return (ERROR).
   12. Sub-flow statuses: a route on a status the child flow never returns
       (ERROR).
-  13. Menu reply limits: a menu turn that states neither its
-      ``config.max_tokens`` nor ``response.long_reply: true``, or both
+  13. Menu reply limits: a menu turn that states no ``config.max_tokens``
       (ERROR).
 
 Usage:
@@ -1403,34 +1402,19 @@ def check_subflow_status_routes(flows: dict) -> list[LintResult]:
 
 
 def check_menu_reply_limits(flows: dict) -> list[LintResult]:
-    """Every menu turn states its reply's limit (operator, 2026-12-14): its
-    own ``config.max_tokens``, or ``response.long_reply: true`` where a long
-    reply is expected by design (flows/shared/turn.cue #MenuResponse). A menu
-    that stated neither ran at the server's default limit, the whole window
-    (113k to 393k tokens), so one runaway reply cost that much per attempt.
-    Neither, or both, is an ERROR."""
+    """Every menu turn states its reply's limit, ``config.max_tokens``
+    (operator, 2026-12-14). A menu reply is a pick with at most a short
+    argument: a file's text comes from a following code turn, never from the
+    menu (flows/shared/turn.cue #MenuResponse). A menu that stated no limit
+    ran at the server's default, the whole window (113k to 393k tokens), so
+    one runaway reply cost that much per attempt. No limit is an ERROR."""
     results = []
     for flow_name, flow_def in _iter_flows(flows):
         for step_name, step_def in flow_def["steps"].items():
             turn = step_def.get("turn")
             if not turn or turn.get("response_shape") not in MENU_SHAPES:
                 continue
-            limited = "max_tokens" in (turn.get("config") or {})
-            long_reply = (turn.get("response") or {}).get("long_reply") is True
-            if limited and long_reply:
-                message = (
-                    "menu turn states both config.max_tokens and "
-                    "response.long_reply: a long reply has no limit of its own, "
-                    "so state one of them"
-                )
-            elif not limited and not long_reply:
-                message = (
-                    "menu turn states no reply limit: set config.max_tokens "
-                    "well above its longest reply, or response.long_reply: true "
-                    "where a long reply is expected (flows/shared/turn.cue "
-                    "#MenuResponse)"
-                )
-            else:
+            if "max_tokens" in (turn.get("config") or {}):
                 continue
             results.append(
                 LintResult(
@@ -1438,7 +1422,11 @@ def check_menu_reply_limits(flows: dict) -> list[LintResult]:
                     flow=flow_name,
                     step=step_name,
                     check="menu_reply_limit",
-                    message=message,
+                    message=(
+                        "menu turn states no reply limit: set config.max_tokens "
+                        "well above its longest reply (flows/shared/turn.cue "
+                        "#MenuResponse)"
+                    ),
                 )
             )
     return results

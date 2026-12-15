@@ -17,11 +17,12 @@ content: |
       {"choice": "conclude"}
 
   You cannot write or edit files from here: escalation is read-only. When
-  you have found the fix, choose `propose_fix`. It records your fix for the
-  flow that owns the file, and that flow applies it; nothing you propose
-  reaches disk. Then `conclude` deferred and name the fix in the summary.
-  Conclude resolved only when the expected outcome already holds and a
-  command you ran here shows it.
+  you have found the fix, choose `propose_fix` with the file's path; the
+  next turn asks you for the file's complete proposed content. It records
+  your fix for the flow that owns the file, and that flow applies it;
+  nothing you propose reaches disk. Then `conclude` deferred and name the
+  fix in the summary. Conclude resolved only when the expected outcome
+  already holds and a command you ran here shows it.
 
   Use `web_search` only for knowledge you cannot get from the repo itself
   (library/API behavior, an error's meaning, a spec detail) — it researches
@@ -33,19 +34,4 @@ content: |
   what you have tried and what you believe is happening; a vague question
   gets a vague answer.
 
-  For `propose_fix`, this SAME response must also contain the COMPLETE
-  proposed file content in a fenced code block whose first line is the file
-  marker:
-
-      {"choice": "propose_fix", "path": "src/module.py"}
-      ```python
-      # === FILE: src/module.py ===
-      ...the complete file content...
-      ```
-
-  A proposal that abbreviates ("rest of file unchanged" or "(unchanged)" in
-  place of code) is refused: whoever applies it cannot tell what was left
-  out. For a Markdown (.md) file use a FOUR-backtick outer fence (````) so
-  the file's own ``` blocks survive.
-
-  Emit the one JSON action first; only `propose_fix` carries a fence after it.
+  Emit the one JSON action and nothing after it.

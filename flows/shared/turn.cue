@@ -257,16 +257,16 @@ package ouroboros
 	// (i.e., when the default transition covers "any of these").
 	publish_selection?: string & =~"^[a-z][a-z0-9_]*$"
 
-	// A menu reply has a limit (operator, 2026-12-14): every menu turn
-	// states either its `config: max_tokens` — set well above the longest
-	// reply seen, since the reasoning's length varies — or, where a long
-	// reply is expected by design (an option's argument or the reply's
-	// payload is a file's text), `long_reply: true`, and then no
-	// max_tokens: the server's window is its limit. flow_lint refuses a
-	// menu turn that states neither, or both. A reply cut at the limit
-	// is resent once with a note saying so; a second cut takes no_answer
+	// A menu reply is a pick with at most a short argument, so it has a
+	// limit (operator, 2026-12-14): every menu turn states its
+	// `config: max_tokens`, set well above the longest reply seen, since
+	// the reasoning's length varies; flow_lint refuses a menu turn that
+	// states none. A file's text is never a menu argument: the option
+	// names the file and a following `code` turn gives its text (operator,
+	// 2026-12-14: "split the menu and the file"; escalate's propose_fix,
+	// run_session's write_file). A reply cut at the limit is resent once
+	// with a note saying so; a second cut takes no_answer
 	// (agent/runtime.py _execute_turn_inference).
-	long_reply?: true
 })
 
 #JsonDocumentResponse: close({
@@ -384,13 +384,14 @@ package ouroboros
 
 	// Generation config. Keep minimal — project policy is to not pass
 	// max_tokens except at bounded-output sites where the cap is the
-	// intent (e.g. bail-reason capture at ~300 tokens). A menu is such a
-	// site unless its response says `long_reply: true` (#MenuResponse).
+	// intent (e.g. bail-reason capture at ~300 tokens). Every menu is
+	// such a site (#MenuResponse).
 	config: {
 		temperature?: #Temperature
 		max_tokens?:  int & >0 // Used only when the output
-		// shape is inherently bounded: every menu that does not expect a
-		// long reply, and a few other bounded sites.
+		// shape is inherently bounded: every menu, and a few other bounded
+		// sites. Never on a turn whose reply is parsed whole (a code turn's
+		// file text: AGENT.md, "Never truncate or cap LLM output").
 		// How much reasoning this turn asks for, 0–100 — see #Effort in
 		// flow.cue for what the numbers mean. This is where a turn step's
 		// effort is read (the runtime merges flow defaults under turn.config).

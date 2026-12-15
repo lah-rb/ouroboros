@@ -26,8 +26,8 @@ _test_menu_single: #Turn & {
 		default:   "examine_selected_file"
 		no_answer: "bail_no_answer"
 	}
-	// A menu states its reply limit, or that a long reply is expected
-	// (#MenuResponse.long_reply; flow_lint refuses neither).
+	// A menu states its reply limit (#MenuResponse; flow_lint refuses a
+	// menu without one).
 	config: {temperature: "t*0.5", max_tokens: 8192}
 }
 
@@ -52,7 +52,6 @@ _test_menu_compound: #Turn & {
 				description: "I have enough information to produce a result"
 			}
 		}
-		long_reply: true
 	}
 	transitions: {
 		default:   "dispatch_investigation"
@@ -61,6 +60,7 @@ _test_menu_compound: #Turn & {
 			conclude: "compile_diagnosis"
 		}
 	}
+	config: max_tokens: 8192
 }
 
 // ── json_document with shared schema ─────────────────────────────────

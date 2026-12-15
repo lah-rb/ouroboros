@@ -46,11 +46,12 @@ sections:
       step depends on a previous result, say so. If the prior-attempt feedback
       (below) points at a failure, fix that first.
       If the task requires producing a file that does not exist yet (a script, a
-      config, an output), a step MUST CREATE it — e.g. `cat > file <<'EOF' … EOF`
-      with the full contents — before any step that runs it. Don't describe the
-      file as if it already exists; write it. But only create the DELIVERABLE the
-      task asks for — NEVER overwrite or recreate input/data files that are
-      already present (read and use them as they are).
+      config, an output), a step MUST CREATE it — write the whole file with the
+      operator's write_file action (its full contents, never a shell heredoc) —
+      before any step that runs it. Don't describe the file as if it already
+      exists; write it. But only create the DELIVERABLE the task asks for —
+      NEVER overwrite or recreate input/data files that are already present
+      (read and use them as they are).
 
       ## DONE WHEN
       One or two sentences: the observable end state that means the task is
@@ -62,10 +63,9 @@ sections:
       feedback loop, not an afterthought. READ the failing test's source and
       match the exact call signature it uses (argument count, keyword names,
       return shape); a fix that changes a signature the test doesn't expect
-      fails even when the logic is right. Edit code by rewriting the COMPLETE
-      function via a quoted heredoc (`cat > file <<'EOF' … EOF` or a Python
-      rewrite); never hand-escape a `sed -i` regex — the backslash-escaping
-      spiral corrupts the file and wastes the session.
+      fails even when the logic is right. Edit code by writing the COMPLETE
+      file again with the change in it; never hand-escape a `sed -i` regex —
+      the backslash-escaping spiral corrupts the file and wastes the session.
 
       The task is solvable as posed — if the inputs look intractable, reframe
       the approach in the brief rather than concede; never write a brief that

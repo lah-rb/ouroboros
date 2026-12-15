@@ -520,17 +520,18 @@ def test_lint_flags_a_route_on_a_status_the_child_never_returns():
     assert "'success'" in results[0].message
 
 
-def test_lint_refuses_a_menu_turn_that_states_no_reply_limit_or_both(tmp_path):
-    """A menu reply has a limit unless a long one is expected (operator,
-    2026-12-14): every menu turn states its config.max_tokens or
-    response.long_reply. One that states neither ran at the server's whole
-    window (113k to 393k tokens a reply); one that states both says two
-    things. Seeded into the real compiled flows and run through lint()."""
+def test_lint_refuses_a_menu_turn_that_states_no_reply_limit(tmp_path):
+    """A menu reply is a pick with at most a short argument, so every menu
+    turn states its config.max_tokens (operator, 2026-12-14). One that stated
+    none ran at the server's whole window (113k to 393k tokens a reply).
+    escalate's work was the long-reply exception until its file text moved to
+    a turn of its own. Seeded into the real compiled flows and run through
+    lint()."""
     from agent.flow_lint import lint
 
     data = _compiled_dict()
     del data["rewrite"]["steps"]["offer_context_menu"]["turn"]["config"]["max_tokens"]
-    data["escalate"]["steps"]["work"]["turn"]["config"]["max_tokens"] = 8192
+    del data["escalate"]["steps"]["work"]["turn"]["config"]["max_tokens"]
     seeded = tmp_path / "compiled.json"
     seeded.write_text(json.dumps(data))
 
@@ -542,24 +543,6 @@ def test_lint_refuses_a_menu_turn_that_states_no_reply_limit_or_both(tmp_path):
         ("ERROR", "escalate", "work"),
         ("ERROR", "rewrite", "offer_context_menu"),
     ]
-
-
-_MENU_PROBE = """
-probe_menu: #Turn & {
-	response_shape: "menu_single"
-	response: {options_from: {source: "projection", projection: "p"}, long_reply: %s}
-	sections: [{type: "options"}, {type: "envelope"}]
-	transitions: {default: "a", no_answer: "b"}
-}
-"""
-
-
-@pytest.mark.parametrize("value, ok", [("true", True), ("false", False)])
-def test_cue_states_a_long_menu_reply_only_as_true(tmp_path, value, ok):
-    """long_reply is a statement, true or absent: false would be a second
-    way to say what its absence says."""
-    proc = _vet(tmp_path, _MENU_PROBE % value)
-    assert (proc.returncode == 0) is ok, proc.stderr[-2000:]
 
 
 def test_compile_refuses_a_flow_set_whose_entry_is_not_a_flow():

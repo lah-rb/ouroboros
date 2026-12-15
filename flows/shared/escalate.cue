@@ -27,7 +27,9 @@
 // write is a SECOND authoring path around the flows that own file edits, with
 // none of their review. So escalation now proposes and the owning flow
 // decides. `propose_fix` records an advisory example the caller can act on;
-// nothing here reaches disk.
+// nothing here reaches disk. The pick names the file and the next turn,
+// draft_proposal, gives its text (operator, 2026-12-14: "split the menu and
+// the file"; a menu reply is a pick with at most a short argument).
 //
 // v1 non-goals (see dev/ESCALATION_PRIMITIVE.md): web search, consult,
 // amended(restart), additional adoption sites.
@@ -165,10 +167,10 @@ escalate: #FlowDefinition & {
 						// the owning flow decides.
 						propose_fix: #MenuOption & {
 							key:         "propose_fix"
-							description: "Propose the fix as an ADVISORY example (fenced block in this same response). It is recorded for the flow that owns the file — it is NOT written to disk."
-							// Required (operator, 2026-12-13). The fenced block's
-							// `# === FILE: path ===` marker names the file where it is
-							// present; this path names it for a block without one
+							description: "Propose the fix as an ADVISORY example: name the file here, and the next turn asks for its complete proposed content. It is recorded for the flow that owns the file — it is NOT written to disk."
+							// Required (operator, 2026-12-13): the file the proposal
+							// is about. Its text comes from the next turn,
+							// draft_proposal, and is recorded under this path
 							// (action_escalation_propose).
 							arg: {
 								name:        "path"
@@ -197,19 +199,12 @@ escalate: #FlowDefinition & {
 						}
 					}
 					publish_selection: "escalation_choice"
-					// A LONG REPLY IS EXPECTED: propose_fix carries the proposed
-					// fix as a fenced block in this reply, up to a whole file's
-					// text, so the turn has no max_tokens and the server's window
-					// is its limit (operator, 2026-12-14: a menu has a limit unless
-					// a long reply is expected). Longest recorded reply: 5,513
-					// tokens (155 replies, none cut).
-					long_reply: true
 				}
 				transitions: {
 					options: {
 						read_file:    "do_read"
 						run_command:  "do_run"
-						propose_fix:  "do_propose"
+						propose_fix:  "draft_proposal"
 						web_search:   "do_web_search"
 						consult_boss: "do_consult"
 						conclude:     "conclude"
@@ -220,13 +215,67 @@ escalate: #FlowDefinition & {
 				// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
 				// the same REACT shape as diagnose_issue investigate (medium,
 				// operator 2026-08-22) — it decides what evidence to gather and
-				// when it is sufficient, reached only after a step failed, and
-				// propose_fix writes code inline. Undeclared, it served
-				// default_effort.
+				// when it is sufficient, reached only after a step failed.
+				// Undeclared, it served default_effort. (propose_fix wrote its
+				// code in this reply until 2026-12-14; draft_proposal writes it
+				// now, at the same effort.)
+				config: effort:      50
+				config: temperature: "t*0.3"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit, well
+				// above the longest reply seen): the deliberating-menu class
+				// (effort 50), 4.7x the longest such reply on record (7,007
+				// tokens, diagnose_issue investigate, 385 replies). This turn's
+				// own longest is 5,513 (155 replies, none cut), recorded while
+				// propose_fix still carried the file's text in the reply.
+				config: max_tokens: 32768
+				retries: 3
+			}
+		}
+
+		// The proposal's text, for the file the propose_fix pick named: a
+		// code turn IN the escalation session (the runtime routes on the
+		// ambient inference_session_id), so the model writes it with all the
+		// loop has read and run in its context, as when the text rode in the
+		// work reply.
+		draft_proposal: #StepDefinition & {
+			action:      "inference"
+			description: "Write the complete proposed file for the propose_fix pick (recorded, never written)"
+			context: {
+				// The picked path (propose_fix's required argument).
+				required: ["escalation_session_id", "escalation_choice_arg"]
+			}
+			turn: #Turn & {
+				response_shape: "code"
+				sections: [
+					{type: "instruction", template: "escalate/propose_fix_instruction"},
+					{type: "envelope"},
+				]
+				// The fence's default; the envelope takes the picked file's
+				// own format from target_file_path (pre_compute below).
+				response: language: "python"
+				transitions: {
+					// do_propose records the block for the picked file, or makes
+					// a missing, cut or abbreviated one a correction, as it did a
+					// propose_fix reply without its block.
+					default:   "do_propose"
+					no_answer: "do_propose"
+				}
+				// The settings this text was written under in the work reply
+				// (effort 50, t*0.3, retries 3). No max_tokens: the text is
+				// parsed whole (AGENT.md, "Never truncate or cap LLM output");
+				// one cut at the server's window is refused by do_propose.
 				config: effort:      50
 				config: temperature: "t*0.3"
 				retries: 3
+				// An empty attempt is taken back before the retry, as the
+				// session code turns of build_structure_session do.
+				rewind_on_retry: true
 			}
+			pre_compute: [
+				{formatter: "value_text", output_key: "target_file_path"
+					params: source: {$ref: "context.escalation_choice_arg"}},
+			]
+			publishes: ["inference_response"]
 		}
 
 		// Tool executors: observations queue into the session (next work turn
@@ -275,14 +324,17 @@ escalate: #FlowDefinition & {
 
 		do_propose: #StepDefinition & {
 			action:      "escalation_propose"
-			description: "Record the fenced body as an advisory proposal — never written to disk"
+			description: "Record draft_proposal's block for the picked file as an advisory proposal — never written to disk"
 			context: {
 				required: ["escalation_session_id", "inference_response"]
 				// escalation_proposals must be DECLARED or _build_step_input
 				// filters it out and each proposal overwrites the last.
+				// inference_truncated: draft_proposal's text was cut at the
+				// server's window, and a cut text is never recorded.
 				optional: [
 					"escalation_choice_arg", "escalation_turn",
 					"escalation_corrections", "escalation_proposals",
+					"inference_truncated",
 				]
 			}
 			resolver: {

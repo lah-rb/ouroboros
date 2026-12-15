@@ -1,7 +1,7 @@
 # Ouroboros Blueprint
 
-Generated: 2026-12-15T01:50:06.057412+00:00
-Source Hash: `675d79a71c17…`
+Generated: 2026-12-15T04:31:19.472016+00:00
+Source Hash: `e10db79e310b…`
 Flows: **63** | Actions: **210** | Context Keys: **274**
 
 ## Legend
@@ -245,7 +245,7 @@ flowchart TD
     diagnose_issue["diagnose_issue\n22 steps ▷2"]
     discover_drain["discover_drain\n5 steps"]
     discover_round["discover_round\n7 steps ▷1"]
-    escalate["escalate\n16 steps ▷2"]
+    escalate["escalate\n17 steps ▷3"]
     extract_control["extract_control\n12 steps"]
     extract_gate["extract_gate\n3 steps"]
     extract_pdfs["extract_pdfs\n3 steps"]
@@ -278,7 +278,7 @@ flowchart TD
     research_gate["research_gate\n9 steps ▷1"]
     rewrite["rewrite\n9 steps ▷2"]
     run_commands["run_commands\n4 steps"]
-    run_session["run_session\n6 steps ▷1"]
+    run_session["run_session\n7 steps ▷2"]
     set_env["set_env\n5 steps ▷1"]
     synth_control["synth_control\n9 steps"]
     table_triage_drain["table_triage_drain\n2 steps"]
@@ -3925,13 +3925,14 @@ deferred (invoker's failure path). The shared escalation primitive.*
 **Tier:** `session_task` · **Returns:** `escalation_summary`, `escalation_started`
 **Inputs:** ○ failure_evidence · ○ expected_outcome · ◑ target_file_path · ◑ invoking_flow · ◑ force_consult
 **Terminal:** ◆ resolved · ◆ deferred
-**Publishes:** ● inference_session_id · ● escalation_session_id · ● escalation_started · ● escalation_turn · ● escalation_corrections · ● escalation_choice_arg · ● escalation_choice · ● escalation_last_exit · ● escalation_proposals · ● research_summary (+2 more)
+**Publishes:** ● inference_session_id · ● escalation_session_id · ● escalation_started · ● escalation_turn · ● escalation_corrections · ● escalation_choice_arg · ● escalation_choice · ● inference_response · ● escalation_last_exit · ● escalation_proposals (+2 more)
 **Sub-flows:** ↳ deep_search
 **Effects:** end_inference_session · ⟶ inference · 𓉗 file read · session_inference · start_inference_session
-**Stats:** 16 steps · ▷ 2 inference · 12 ⑂ rule
+**Stats:** 17 steps · ▷ 3 inference · 12 ⑂ rule
 
 **Prompts:**
 - **work** ▷ (): Pick one action: read a file, run a command, propose a fix, research, consult, or conclude
+- **draft_proposal** ▷ (): Write the complete proposed file for the propose_fix pick (recorded, never written)
 - **do_consult** ▷ (0.4): Put the situation + question to the supervising boss model
   Injects: {← context.escalation_choice_arg}, {← input.failure_evidence}, {← input.expected_outcome}
 
@@ -3949,6 +3950,7 @@ flowchart TD
 
     start_session["□ start_session ⑂"]
     work{{"▷ work"}}
+    draft_proposal{{"▷ draft_proposal"}}
     do_read["□ do_read ⑂"]
     do_run["□ do_run ⑂"]
     do_propose["□ do_propose ⑂"]
@@ -4522,10 +4524,11 @@ The caller is responsible for ending the inference session.*
 **Terminal:** ◆ success · ◆ failed
 **Publishes:** ● mcp_connection_id · ● mcp_session_id · ● inference_session_id · ● session_history · ● inference_response · ● planned_action · ● launch_command · ● close_question_pending · ● close_questions · ● terminal_output
 **Effects:** end_inference_session · ⟶ inference · mcp_call_tool · mcp_connect · start_inference_session · venv_env_overrides
-**Stats:** 6 steps · ▷ 1 inference · 3 ⑂ rule
+**Stats:** 7 steps · ▷ 2 inference · 3 ⑂ rule
 
 **Prompts:**
-- **plan_interaction** ▷ (): Model decides what to do next — shell command, send input, relaunch, or close
+- **plan_interaction** ▷ (): Model decides what to do next — shell command, write a file, send input, relaunch, or close
+- **compose_file** ▷ (): Write the complete content of the file the write_file pick named
 
 ```mermaid
 flowchart TD
@@ -4541,6 +4544,7 @@ flowchart TD
 
     start_session["□ start_session ⑂"]
     plan_interaction{{"▷ plan_interaction"}}
+    compose_file{{"▷ compose_file"}}
     execute_interaction["□ execute_interaction ⑂"]
     confirm_close["□ confirm_close ⑂"]
     close_session(["◆ □ close_session"])
@@ -4765,12 +4769,12 @@ flowchart TD
 | `error_headline` |  | `diagnose_issue.search_gate`, `diagnose_issue.start_session` | 2 | — |
 | `error_output` |  | `diagnose_issue.start_session` | 1 | — |
 | `escalation_choice` | `escalate.work` |  | 0 | never_consumed |
-| `escalation_choice_arg` | `escalate.start_session` | `escalate.do_read`, `escalate.do_run`, `escalate.do_propose` (+2) | 5 | single_consumer |
+| `escalation_choice_arg` | `escalate.start_session` | `escalate.draft_proposal`, `escalate.do_read`, `escalate.do_run` (+3) | 6 | single_consumer |
 | `escalation_corrections` | `escalate.start_session`, `escalate.do_read`, `escalate.do_run` (+3) | `escalate.start_session`, `escalate.do_read`, `escalate.do_run` (+4) | 7 | single_consumer |
 | `escalation_last_exit` | `escalate.do_run` | `escalate.conclude` | 1 | single_consumer |
 | `escalation_prior` | `diagnose_issue.search_gate` | `diagnose_issue.store_search_findings` | 1 | single_consumer |
 | `escalation_proposals` | `escalate.do_propose` | `escalate.do_propose`, `escalate.conclude` | 2 | single_consumer |
-| `escalation_session_id` | `escalate.start_session` | `escalate.work`, `escalate.do_read`, `escalate.do_run` (+4) | 7 | single_consumer |
+| `escalation_session_id` | `escalate.start_session` | `escalate.work`, `escalate.draft_proposal`, `escalate.do_read` (+5) | 8 | single_consumer |
 | `escalation_started` | `escalate.start_session`, `diagnose_issue.do_escalate`, `mission_control.dispatch_env_escalation` (+3) | `diagnose_issue.store_search_findings`, `mission_control.store_env_escalation`, `mission_control_contracted.store_env_escalation` (+2) | 5 | — |
 | `escalation_summary` | `escalate.conclude`, `escalate.resolved`, `escalate.deferred` (+5) | `escalate.resolved`, `escalate.deferred`, `diagnose_issue.store_search_findings` (+4) | 7 | — |
 | `escalation_turn` | `escalate.start_session`, `escalate.do_read`, `escalate.do_run` (+3) | `escalate.start_session`, `escalate.work`, `escalate.do_read` (+5) | 8 | single_consumer |
@@ -4806,11 +4810,11 @@ flowchart TD
 | `inference_degenerate` |  | `build_structure.slice_and_write`, `build_structure_contracted.slice_and_write`, `build_structure_integrated.slice_and_write` | 3 | — |
 | `inference_error` |  | `chat_control.no_answer`, `interact.compile_report_failure`, `mission_control.record_unresolved_fix_target` (+4) | 7 | — |
 | `inference_request_id` |  | `build_structure.slice_and_write`, `build_structure_contracted.slice_and_write`, `build_structure_integrated.slice_and_write` | 3 | — |
-| `inference_response` | `consumer_session.plan_interaction`, `escalate.do_consult`, `run_session.plan_interaction` (+50) | `consumer_session.execute_interaction`, `escalate.do_propose`, `escalate.fold_consult` (+52) | 55 | — |
-| `inference_session_id` | `classify.open_router_session`, `consumer_session.start_session`, `consumer_session.close_session` (+12) | `classify.end_router_session`, `consumer_session.plan_interaction`, `consumer_session.confirm_close` (+30) | 33 | — |
+| `inference_response` | `consumer_session.plan_interaction`, `escalate.draft_proposal`, `escalate.do_consult` (+52) | `consumer_session.execute_interaction`, `escalate.do_propose`, `escalate.fold_consult` (+52) | 55 | — |
+| `inference_session_id` | `classify.open_router_session`, `consumer_session.start_session`, `consumer_session.close_session` (+12) | `classify.end_router_session`, `consumer_session.plan_interaction`, `consumer_session.confirm_close` (+31) | 34 | — |
 | `inference_session_turn_id` |  | `build_structure_session.rewind_failed_file` | 1 | — |
 | `inference_tokens_generated` | `build_contracts.fan_out_workers`, `build_structure_integrated.fan_out_workers` | `build_structure.slice_and_write`, `build_structure.apply_results`, `build_contracts.parse_contracts` (+7) | 10 | — |
-| `inference_truncated` |  | `build_structure.slice_and_write`, `build_structure_session.write_file`, `build_structure_contracted.slice_and_write` (+1) | 4 | — |
+| `inference_truncated` |  | `consumer_session.execute_interaction`, `escalate.do_propose`, `run_session.execute_interaction` (+4) | 7 | — |
 | `install_commands` | `project_ops.collect_installs` | `project_ops.escalate_env` | 1 | single_consumer |
 | `interaction_context_view` | `interact.size_world` | `interact.offer_world_menu`, `interact.plan_interaction`, `interact.plan_interaction_explore` | 3 | single_consumer |
 | `investigation_choice` | `diagnose_issue.investigate`, `diagnose_issue.author_prepare` |  | 0 | never_consumed |
@@ -4843,7 +4847,7 @@ flowchart TD
 | `passthrough_tasks` | `quality_gate.prepare_finding_verification` | `quality_gate.apply_verification_results` | 1 | single_consumer |
 | `pending_files` | `build_structure_session.next_file` | `build_structure_session.next_file`, `build_structure_session.check_file` | 2 | single_consumer |
 | `planned_action` | `consumer_session.plan_interaction`, `run_session.plan_interaction` | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.execute_interaction` (+1) | 4 | — |
-| `planned_action_arg` |  | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.execute_interaction` (+1) | 4 | — |
+| `planned_action_arg` |  | `consumer_session.execute_interaction`, `consumer_session.confirm_close`, `run_session.compose_file` (+2) | 5 | — |
 | `polish_findings` | `mission_control.dispatch_polish_gate`, `polish_gate.conclude`, `mission_control_contracted.dispatch_polish_gate` (+2) | `mission_control.harvest_polish_findings`, `polish_gate.triage_findings`, `mission_control_contracted.harvest_polish_findings` (+2) | 5 | — |
 | `preserved_bodies` | `patch_module.prepare_frame` | `patch_module.splice` | 1 | single_consumer |
 | `primary_code_file` | `build_structure.slice_and_write`, `build_contracts.parse_contracts`, `build_contracts.fan_out_workers` (+7) | `build_structure.lookup_env`, `build_structure.run_set_env`, `build_contracts.lookup_env` (+5) | 8 | — |

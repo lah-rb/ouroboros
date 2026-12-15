@@ -488,7 +488,7 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
     Result: write_success.
     """
     from agent.actions.file_ops_actions import guarded_write_file
-    from agent.markdown_fence import mentions_fence, parse_file_blocks
+    from agent.markdown_fence import block_for_path
 
     effects = step_input.effects
     ctx = step_input.context
@@ -514,27 +514,15 @@ async def action_write_session_file(step_input: StepInput) -> StepOutput:
             context_updates=bookkeeping,
         )
 
-    # fallback_path makes this a single-file site, which it is by contract —
-    # the walk owns the path, not the model. Without it, a fence missing its
-    # FILE marker (muse put the marker ABOVE the fence, 2026-08-14) parses to
-    # [] and the file is silently lost; the len(blocks)==1 rescue below can
-    # never fire on an empty list, so its own comment described a dead branch.
-    # FENCED turns only: parse_file_blocks' final fallback also wraps BARE
-    # text as the file, and a fence-less turn here is prose (a refusal, an
-    # apology), not code — that must keep failing cleanly so the serial path
-    # rebuilds the file instead of shipping "sorry, no." as ledger.py.
-    blocks = parse_file_blocks(
-        raw, fallback_path=current if mentions_fence(raw) else ""
-    )
-    body = ""
-    extra: list[str] = []
-    for path, content in blocks:
-        norm = str(path or "").lstrip("./")
-        if norm == current.lstrip("./") and not body:
-            body = content
-        else:
-            extra.append(norm)
-    # An unlabelled fence is the current file's (fallback_path above). A turn
+    # A single-file site by contract — the walk owns the path, not the model
+    # (block_for_path). An unmarked fence is the current file's: without that,
+    # a fence missing its FILE marker (muse put the marker ABOVE the fence,
+    # 2026-08-14) parsed to nothing and the file was silently lost. A
+    # fence-less turn is prose (a refusal, an apology), not code — that must
+    # keep failing cleanly so the serial path rebuilds the file instead of
+    # shipping "sorry, no." as ledger.py.
+    body, extra = block_for_path(raw, current)
+    # An unlabelled fence is the current file's (block_for_path). A turn
     # whose only block names another file is refused, never written under
     # this file's name: one file's code saved as another's (audit 2026-12-13).
     if not body:

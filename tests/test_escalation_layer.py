@@ -4,10 +4,12 @@ Pins: the session opens with a fact-only seed; tool executors queue
 observations and spend the turn budget while corrections (missing file,
 refused proposal) spend only the corrections counter; escalation is
 read-only (propose_fix records, nothing reaches disk) and every prompt says
-so; conclude is fail-safe (unparseable → deferred) and defers a "resolved"
-the loop cannot back; a rejected menu choice is taken back and re-asked
-with a note, never re-sent identically; escalate's compiled loop; and
-file_ops' nested diagnosis reaching the goal as a diagnosis.
+so; propose_fix is a pick that names the file and the next turn, in the same
+session, gives its text (operator, 2026-12-14: "split the menu and the
+file"); conclude is fail-safe (unparseable → deferred) and defers a
+"resolved" the loop cannot back; a rejected menu choice is taken back and
+re-asked with a note, never re-sent identically; escalate's compiled loop;
+and file_ops' nested diagnosis reaching the goal as a diagnosis.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from agent.actions.escalation_actions import (
 )
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult, InferenceResult
+from agent.languages import fence_for_ext
 from agent.loader import load_prompt_text
 from agent.models import FlowMeta, StepInput
 
@@ -143,13 +146,11 @@ async def test_a_correction_bumps_the_counter_the_gate_reads():
 # ══════════════════════════════════════════════════════════════════════
 
 
+# draft_proposal's reply: the proposed file, after the propose_fix pick.
 @pytest.mark.asyncio
 async def test_propose_records_an_advisory_and_writes_nothing():
     fx = MockEffects(files={})
-    raw = (
-        '{"choice": "propose_fix", "path": "src/x.py"}\n'
-        "```python\n# === FILE: src/x.py ===\ndef f():\n    return 2\n```\n"
-    )
+    raw = "```python\n# === FILE: src/x.py ===\ndef f():\n    return 2\n```\n"
     out = await action_escalation_propose(
         _si(
             fx,
@@ -170,7 +171,6 @@ async def test_propose_refuses_an_abbreviated_body():
     omits. Worse than no proposal: whoever applies it cannot tell."""
     fx = MockEffects(files={})
     raw = (
-        '{"choice": "propose_fix", "path": "engine.py"}\n'
         "```python\n# === FILE: engine.py ===\nclass GameEngine:\n"
         "    def _handle_move(self, d):\n        ...\n\n"
         "        (rest of file unchanged)\n```\n"
@@ -184,16 +184,71 @@ async def test_propose_refuses_an_abbreviated_body():
 
 
 @pytest.mark.asyncio
-async def test_propose_without_fence_is_correction():
+@pytest.mark.parametrize(
+    "reply",
+    ["", "I would move the import above the class.", "Use the new path:\nimport y"],
+    ids=["empty", "prose", "prose-lines"],
+)
+async def test_a_reply_with_no_block_is_a_correction_never_the_file(reply):
+    """The pick names the file, so a reply without a fenced block is not taken
+    for it: parse_file_blocks' bare-text fallback would have recorded the
+    prose as x.py's whole content."""
+    out = await action_escalation_propose(
+        _si(MockEffects(), inference_response=reply, escalation_choice_arg="x.py")
+    )
+    assert out.result["action_ok"] is False
+    assert out.context_updates["escalation_corrections"] == 1
+    assert "escalation_proposals" not in out.context_updates
+    assert "x.py" in _queued(out)
+
+
+@pytest.mark.asyncio
+async def test_a_cut_proposal_is_a_correction_not_a_record():
+    """A text cut at the server's window is never recorded: its unclosed fence
+    parses as a shorter file that reads as complete (AGENT.md: truncated
+    output is not parsed)."""
+    raw = "```python\n# === FILE: x.py ===\ndef f():\n    return 2\n"
     out = await action_escalation_propose(
         _si(
             MockEffects(),
-            inference_response='{"choice": "propose_fix", "path": "x.py"}',
-            escalation_choice_arg="",
+            inference_response=raw,
+            inference_truncated=True,
+            escalation_choice_arg="x.py",
+            escalation_turn=1,
         )
     )
     assert out.result["action_ok"] is False
     assert out.context_updates["escalation_corrections"] == 1
+    assert "escalation_proposals" not in out.context_updates
+    assert "escalation_turn" not in out.context_updates  # a correction, not a turn
+
+
+@pytest.mark.asyncio
+async def test_only_the_picked_files_block_is_recorded_and_the_rest_named():
+    """The pick names the file: a block for another file is not recorded
+    under the proposal, and the observation says which were left out."""
+    raw = (
+        "```python\n# === FILE: x.py ===\nX = 1\n```\n"
+        "```python\n# === FILE: y.py ===\nY = 1\n```\n"
+    )
+    out = await action_escalation_propose(
+        _si(MockEffects(files={}), inference_response=raw, escalation_choice_arg="x.py")
+    )
+    props = out.context_updates["escalation_proposals"]
+    assert props == [{"path": "x.py", "content": "X = 1\n"}]
+    assert out.result["proposed"] == ["x.py"]
+    assert "y.py" in _queued(out)
+
+
+@pytest.mark.asyncio
+async def test_a_block_only_for_another_file_is_a_correction():
+    raw = "```python\n# === FILE: y.py ===\nY = 1\n```\n"
+    out = await action_escalation_propose(
+        _si(MockEffects(), inference_response=raw, escalation_choice_arg="x.py")
+    )
+    assert out.result["action_ok"] is False
+    assert "escalation_proposals" not in out.context_updates
+    assert "y.py" in _queued(out)
 
 
 @pytest.mark.asyncio
@@ -236,12 +291,17 @@ def test_escalate_flow_wiring():
     assert opts == {
         "read_file": "do_read",
         "run_command": "do_run",
-        "propose_fix": "do_propose",
+        "propose_fix": "draft_proposal",
         "web_search": "do_web_search",
         "consult_boss": "do_consult",
         "conclude": "conclude",
     }
     assert steps["work"]["turn"]["transitions"]["no_answer"] == "conclude"
+    # propose_fix's text comes from a code turn, and every outcome of it
+    # reaches do_propose, which records or corrects
+    draft = steps["draft_proposal"]["turn"]
+    assert draft["response_shape"] == "code"
+    assert draft["transitions"] == {"default": "do_propose", "no_answer": "do_propose"}
     # ONE gate holds both limits, and it is the number the seed states
     # (no 8-vs-10 drift): tool_loop_gate in templates.cue.
     budget = steps["start_session"]["params"]["tool_budget"]
@@ -460,10 +520,7 @@ _WRITE = (
     '{"choice": "write_file", "path": "ui.py"}\n'
     '```python\n# === FILE: ui.py ===\nprint("ok")\n```\n'
 )
-_PROPOSE = (
-    '{"choice": "propose_fix", "path": "ui.py"}\n'
-    '```python\n# === FILE: ui.py ===\nprint("ok")\n```\n'
-)
+_PROPOSE = '{"choice": "propose_fix", "path": "ui.py"}'
 _VALID = "read_file, run_command, propose_fix, web_search, consult_boss, conclude"
 
 
@@ -712,10 +769,7 @@ async def test_propose_tells_the_session_nothing_was_written():
     """The proposal's observation reaches the next turn (it used to be a log
     line only, beside the runtime's "accepted and executed"), and the
     corrections counter survives a proposal made after a correction."""
-    raw = (
-        '{"choice": "propose_fix", "path": "ui.py"}\n'
-        '```python\n# === FILE: ui.py ===\nprint("ok")\n```\n'
-    )
+    raw = '```python\n# === FILE: ui.py ===\nprint("ok")\n```\n'
     out = await action_escalation_propose(
         _si(
             MockEffects(files={}),
@@ -729,3 +783,148 @@ async def test_propose_tells_the_session_nothing_was_written():
     assert out.context_updates["escalation_turn"] == 3
     assert "escalation_corrections" not in out.context_updates
     assert "ui.py" in _queued(out)
+
+
+# ── 4. propose_fix: the pick names the file, the next turn gives its text ──
+#
+# Operator, 2026-12-14: "I would split the menu and the file." The work menu's
+# reply is a pick with a short argument (and has a reply limit); the proposal's
+# text comes from draft_proposal, a code turn in the same session.
+
+
+class _Numbered(MockEffects):
+    """MockEffects whose session turns carry ids, as LLMVP's do (so a turn can
+    be taken back), and whose turn number ``cut_turn`` ends at the token
+    limit, as the server reports a reply cut at its window."""
+
+    def __init__(self, cut_turn: int = 0, **kw) -> None:
+        super().__init__(**kw)
+        self._cut_turn = cut_turn
+        self._turns = 0
+
+    async def session_inference(self, session_id, prompt, config_overrides=None):
+        result = await super().session_inference(session_id, prompt, config_overrides)
+        self._turns += 1
+        result.session_turn_id = self._turns
+        if self._turns == self._cut_turn:
+            result.truncated = True
+            result.finished = False
+        return result
+
+
+async def _run_escalation(fx):
+    from agent.actions.registry import build_action_registry
+    from agent.runtime import execute_flow
+    from tests.conftest import load_compiled_flow
+
+    return await execute_flow(
+        flow_def=load_compiled_flow("escalate"),
+        inputs={
+            "failure_evidence": "[FAIL] syntax: ui.py — SyntaxError line 3",
+            "expected_outcome": "The validation checks pass for ui.py.",
+        },
+        action_registry=build_action_registry(),
+        effects=fx,
+        max_steps=40,
+    )
+
+
+_CONCLUDE_DEFERRED = '```json\n{"outcome": "deferred", "summary": "proposed", "key_change": "ui.py"}\n```'
+
+
+_TOML = '[project]\nname = "ui"\nversion = "0.1"\n'
+
+
+@pytest.mark.asyncio
+async def test_a_propose_fix_pick_takes_its_text_from_the_next_turn_in_the_session():
+    fx = _Numbered(
+        files={"pyproject.toml": '[project\nname = "ui"\n'},
+        inference_responses=[
+            '{"choice": "propose_fix", "path": "pyproject.toml"}',
+            f"```toml\n# === FILE: pyproject.toml ===\n{_TOML}```\n",
+            '{"choice": "conclude"}',
+            _CONCLUDE_DEFERRED,
+        ],
+    )
+    result = await _run_escalation(fx)
+
+    assert result.steps_executed[:6] == [
+        "start_session",
+        "work",
+        "draft_proposal",
+        "do_propose",
+        "check_budget",
+        "work",
+    ]
+    assert result.context["escalation_proposals"] == [
+        {"path": "pyproject.toml", "content": _TOML}
+    ]
+    assert fx._files["pyproject.toml"] == '[project\nname = "ui"\n', "writes nothing"
+    # every turn, the text's included, ran in the one escalation session
+    sessions = {c.args["session_id"] for c in fx.calls_to("session_inference")}
+    assert sessions == {result.context["escalation_session_id"]}
+    work, draft = fx._mock_sessions[sessions.pop()][:2]
+    # the menu states its reply limit; the file's text is never capped
+    assert work["config"]["max_tokens"] == 32768
+    assert "max_tokens" not in draft["config"]
+    # the text turn is a code turn about the picked file, in its format
+    assert "=== CODE EDITOR ===" in draft["prompt"]
+    assert "`pyproject.toml`" in draft["prompt"]
+    assert f"```{fence_for_ext('toml')}\n" in draft["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_proposal_turn_is_taken_back_and_made_a_correction():
+    """No text after the pick (every attempt empty): each empty attempt is
+    taken back before the retry, and the pick ends as a correction, as a
+    propose_fix reply without its block did; the loop goes on."""
+    fx = _Numbered(
+        files={},
+        inference_responses=[
+            '{"choice": "propose_fix", "path": "ui.py"}',
+            *[""] * 4,  # draft_proposal: retries 3
+            '{"choice": "conclude"}',
+            _CONCLUDE_DEFERRED,
+        ],
+    )
+    result = await _run_escalation(fx)
+
+    assert result.steps_executed[2:6] == [
+        "draft_proposal",
+        "do_propose",
+        "check_budget",
+        "work",
+    ]
+    assert result.context["escalation_corrections"] == 1
+    assert not result.context.get("escalation_proposals")
+    assert [
+        c.args["turn_id"] for c in fx.calls_to("rewind_inference_session_turn")
+    ] == [
+        2,
+        3,
+        4,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_proposal_cut_at_the_window_is_a_correction_and_the_loop_goes_on():
+    fx = _Numbered(
+        cut_turn=2,
+        files={},
+        inference_responses=[
+            '{"choice": "propose_fix", "path": "ui.py"}',
+            '```python\n# === FILE: ui.py ===\nprint("ok")\n',
+            '{"choice": "conclude"}',
+            _CONCLUDE_DEFERRED,
+        ],
+    )
+    result = await _run_escalation(fx)
+
+    assert result.steps_executed[2:6] == [
+        "draft_proposal",
+        "do_propose",
+        "check_budget",
+        "work",
+    ]
+    assert not result.context.get("escalation_proposals")
+    assert result.context["escalation_corrections"] == 1

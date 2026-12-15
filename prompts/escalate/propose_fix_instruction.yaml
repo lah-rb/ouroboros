@@ -1,0 +1,16 @@
+# The turn after a propose_fix pick (flows/shared/escalate.cue draft_proposal):
+# the proposal's text, in the escalation session. It rode in the work reply as
+# a fenced block until 2026-12-14 (operator: "split the menu and the file").
+id: escalate/propose_fix_instruction
+content: |
+  Write your proposed fix as the COMPLETE file, as it should read with the
+  fix: `{context.escalation_choice_arg}`
+
+  It is recorded for the flow that owns the file; nothing is written to disk
+  from here. A FILE marker in your fence names this path exactly as it is
+  written above.
+
+  A proposal that abbreviates ("rest of file unchanged" or "(unchanged)" in
+  place of code) is refused: whoever applies it cannot tell what was left
+  out. For a Markdown (.md) file use a FOUR-backtick outer fence (````) so
+  the file's own ``` blocks survive.

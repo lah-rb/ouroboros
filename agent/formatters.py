@@ -702,9 +702,18 @@ def _bound_output(output: str, limit: int, saved_path: str | None = None) -> str
 _RECENT_TURNS_FULL = 6
 
 
+def _turn_label(entry: dict) -> str:
+    """What a prior turn did, as the session's history names it: the command
+    it ran (`$ cmd`), or the file a write_file turn wrote — its text is the
+    model's own previous reply, so the history names the file only."""
+    cmd = entry.get("command") or entry.get("input", "")
+    if entry.get("action") == "write_file":
+        return f"write_file {cmd}"
+    return f"$ {cmd}"
+
+
 def _ledger_line(entry: dict) -> str:
     """A compact one-line summary of a prior turn — what ran + the outcome."""
-    cmd = entry.get("command") or entry.get("input", "")
     if entry.get("timed_out"):
         outcome = "TIMED OUT"
     elif entry.get("return_code", 0) != 0:
@@ -715,7 +724,7 @@ def _ledger_line(entry: dict) -> str:
         outcome = f"ok — {first}" if first else "ok"
     saved = entry.get("output_file")
     tail = f"  [full: {saved}]" if saved else ""
-    return f"[Turn {entry.get('turn', '?')}] $ {cmd}  → {outcome}{tail}"
+    return f"[Turn {entry.get('turn', '?')}] {_turn_label(entry)}  → {outcome}{tail}"
 
 
 def format_session_history(params: dict, namespaces: dict) -> str:
@@ -736,8 +745,7 @@ def format_session_history(params: dict, namespaces: dict) -> str:
             lines.append(_ledger_line(entry))
             continue
         # Support both run_commands ('command') and interactive ('input') entries.
-        cmd = entry.get("command") or entry.get("input", "")
-        lines.append(f"[Turn {entry.get('turn','?')}] $ {cmd}")
+        lines.append(f"[Turn {entry.get('turn','?')}] {_turn_label(entry)}")
         if entry.get("output"):
             lines.append(
                 _bound_output(
@@ -794,6 +802,8 @@ def format_last_turn(params: dict, namespaces: dict) -> str:
         header = f"Output after sending `{cmd_one}` to the program (Turn {turn}):"
     elif action == "read_output":
         header = f"Latest output read from the program (Turn {turn}):"
+    elif action == "write_file":
+        header = f"Result of writing `{cmd_one}` (Turn {turn}):"
     elif cmd_one:
         header = f"Output of your command `{cmd_one}` (Turn {turn}):"
     else:
@@ -807,6 +817,15 @@ def format_last_turn(params: dict, namespaces: dict) -> str:
     lines.append("")
     lines.append("(end of output)")
     return "\n".join(lines)
+
+
+def value_text(params: dict, namespaces: dict) -> str:
+    """``source`` as text, under the name its reader looks it up by: the
+    code turn after a menu pick that names a file states that file as
+    ``target_file_path``, the key the code envelope takes the file's format
+    from (agent/turn_renderer.py ``_target_extension``)."""
+    source = params.get("source")
+    return "" if source is None else str(source)
 
 
 def extract_field(params: dict, namespaces: dict) -> str:
@@ -1322,6 +1341,7 @@ PRE_COMPUTE_FORMATTERS: dict[str, Any] = {
     "format_session_history": format_session_history,
     "format_last_turn": format_last_turn,
     "extract_field": extract_field,
+    "value_text": value_text,
     # Structural context formatters (Phase B — patch redesign)
     "format_file_outline": _format_file_outline,
     # Multi-symbol patching (505 round): renders the other symbols

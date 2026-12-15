@@ -9,7 +9,11 @@
 // commands and interactive programs (games, REPLs, CLI tools).
 //
 // Each turn: plan interaction (inference) → execute via MCP terminal →
-// evaluate (LLM menu) → loop or close.
+// evaluate (LLM menu) → loop or close. Writing a file is a pick that names
+// it (write_file) followed by a code turn that gives its text (compose_file);
+// execute_interaction writes it through effects.write_file, which the
+// container sessions (tb, swe: adapters/tb/container_effects.py) route into
+// the task container (operator, 2026-12-14: "split the menu and the file").
 //
 // Uses PTY-based terminal via MCP server — interactive programs that
 // read from stdin (input(), readline) work naturally without piping.
@@ -86,7 +90,7 @@ run_session: #FlowDefinition & {
 
 		plan_interaction: #StepDefinition & {
 			action:      "inference"
-			description: "Model decides what to do next — shell command, send input, relaunch, or close"
+			description: "Model decides what to do next — shell command, write a file, send input, relaunch, or close"
 			context: {
 				required: ["mcp_session_id", "session_history"]
 				optional: ["inference_session_id"]
@@ -112,6 +116,12 @@ run_session: #FlowDefinition & {
 							description: "Run a bash command. Use when at a shell prompt ($ or #) — launch programs, check files, or run one-off commands."
 							arg: {name:  "command", description: "The full bash command to execute"}
 						}
+						// The pick names the file; compose_file asks for its text.
+						write_file: #MenuOption & {
+							key:         "write_file"
+							description: "Create or replace a file (a script, a config, an output your brief asks for). Name the file here; your next reply gives its complete content, which is written exactly as given. Use this, not a shell heredoc, to write a file."
+							arg: {name:  "path", description: "The file to write: relative to the directory the session started in, or absolute"}
+						}
 						send_input: #MenuOption & {
 							key:         "send_input"
 							description: "Send input to a running interactive program. Use when the program is waiting at a prompt like '> ' or '? '. Include \\n at the end; \\n alone presses Enter on an empty line."
@@ -132,20 +142,11 @@ run_session: #FlowDefinition & {
 						}
 					}
 					publish_selection: "planned_action"
-					// A LONG REPLY IS EXPECTED: in ops this turn writes the
-					// commands that solve the task, and the operator brief has a
-					// file the task needs created in one shell_command
-					// (`cat > file <<'EOF' … EOF`, prompts/ops/charter_accomplish),
-					// so the argument can be a whole script. No max_tokens: the
-					// server's window is the limit (operator, 2026-12-14: a menu
-					// has a limit unless a long reply is expected). Longest
-					// recorded reply: 789 tokens (250 replies, code_core only, none
-					// cut; no ops run is on record).
-					long_reply: true
 				}
 				transitions: {
 					options: {
 						shell_command: "execute_interaction"
+						write_file:    "compose_file"
 						send_input:    "execute_interaction"
 						relaunch:      "execute_interaction"
 						// NOT close_session: the gate asks once whether the
@@ -178,6 +179,14 @@ run_session: #FlowDefinition & {
 				// against router-low 24.7 on this step (confounded).
 				config: effort:      10
 				config: temperature: "t*0.6"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit, well
+				// above the longest reply seen): a key and a command, typed
+				// text or a path at effort 10, the short-pick class, 4.6x its
+				// longest reply on record (1,771 tokens, rewrite
+				// offer_context_menu, 362 replies). This turn's own longest is
+				// 789 (250 replies, code_core only, none cut). A file's text is
+				// compose_file's, not this reply's.
+				config: max_tokens: 8192
 				retries: 3
 			}
 			pre_compute: [
@@ -207,6 +216,52 @@ run_session: #FlowDefinition & {
 			publishes: ["inference_response"]
 		}
 
+		// The text of the file the write_file pick named: a code turn IN the
+		// session (the runtime routes on the ambient inference_session_id),
+		// so the model writes it with the whole session in its context, as
+		// when the file rode in a shell_command's heredoc.
+		compose_file: #StepDefinition & {
+			action:      "inference"
+			description: "Write the complete content of the file the write_file pick named"
+			context: {
+				// The picked path (write_file's required argument).
+				required: ["planned_action_arg"]
+				optional: ["inference_session_id"]
+			}
+			turn: #Turn & {
+				response_shape: "code"
+				sections: [
+					{type: "instruction", template: "run_in_terminal/write_file_instruction"},
+					{type: "envelope"},
+				]
+				// The fence's default; the envelope takes the picked file's
+				// own format from target_file_path (pre_compute below).
+				response: language: "sh"
+				transitions: {
+					// execute_interaction writes the block for the picked file,
+					// or records a refusal (no block, a block for another file,
+					// a text cut at the server's window) and the session goes
+					// on, as for any choice it does not carry out.
+					default:   "execute_interaction"
+					no_answer: "execute_interaction"
+				}
+				// The settings this text was written under in plan_interaction
+				// (effort 10, t*0.6, retries 3). No max_tokens: the text is
+				// parsed whole (AGENT.md, "Never truncate or cap LLM output").
+				config: effort:      10
+				config: temperature: "t*0.6"
+				retries: 3
+				// An empty attempt is taken back before the retry, as the
+				// session code turns of build_structure_session do.
+				rewind_on_retry: true
+			}
+			pre_compute: [
+				{formatter: "value_text", output_key: "target_file_path"
+					params: source: {$ref: "context.planned_action_arg"}},
+			]
+			publishes: ["inference_response"]
+		}
+
 		execute_interaction: #StepDefinition & {
 			action:      "send_interaction"
 			description: "Dispatch the model's structured action to MCP terminal"
@@ -226,9 +281,11 @@ run_session: #FlowDefinition & {
 				// clears it (the model chose to keep going). The step context
 				// is a FILTER: an undeclared key is not absent-with-default,
 				// it is invisible.
+				// inference_truncated: on a write_file, compose_file's text was
+				// cut at the server's window, and a cut text is never written.
 				optional: [
 					"planned_action", "planned_action_arg", "launch_command",
-					"close_question_pending",
+					"close_question_pending", "inference_truncated",
 				]
 			}
 			resolver: {
