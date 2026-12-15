@@ -1,7 +1,7 @@
 # Ouroboros Blueprint
 
-Generated: 2026-12-14T19:02:54.857982+00:00
-Source Hash: `3745b95a87fc…`
+Generated: 2026-12-15T01:50:06.057412+00:00
+Source Hash: `675d79a71c17…`
 Flows: **63** | Actions: **210** | Context Keys: **274**
 
 ## Legend

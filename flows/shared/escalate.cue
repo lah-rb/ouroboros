@@ -197,6 +197,13 @@ escalate: #FlowDefinition & {
 						}
 					}
 					publish_selection: "escalation_choice"
+					// A LONG REPLY IS EXPECTED: propose_fix carries the proposed
+					// fix as a fenced block in this reply, up to a whole file's
+					// text, so the turn has no max_tokens and the server's window
+					// is its limit (operator, 2026-12-14: a menu has a limit unless
+					// a long reply is expected). Longest recorded reply: 5,513
+					// tokens (155 replies, none cut).
+					long_reply: true
 				}
 				transitions: {
 					options: {

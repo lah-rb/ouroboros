@@ -132,6 +132,12 @@ classify: #FlowDefinition & {
 					no_answer: "conclude_route"
 				}
 				config: temperature: "t*0.3"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): a key
+				// and a scout command or path at effort 0, 4.6x the longest reply
+				// of such menus (1,771 tokens, rewrite offer_context_menu, 362
+				// replies). None recorded for this turn.
+				config: max_tokens: 8192
 				retries: 3
 			}
 		}

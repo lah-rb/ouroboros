@@ -306,6 +306,12 @@ diagnose_issue: #FlowDefinition & {
 				// (19d61d2) shipped inert and had to be caught in a live arm.
 				config: effort:      50
 				config: temperature: "t*0.3"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): a
+				// trace, or conclude with the diagnosis's short fields inline
+				// (no file text). 4.7x the longest of 385 recorded replies (7,007
+				// tokens; median 369, none cut).
+				config: max_tokens: 32768
 				retries: 3
 			}
 			// The full response object (choice + inline diagnosis fields)
@@ -655,6 +661,12 @@ diagnose_issue: #FlowDefinition & {
 				// EFFORT 10: which symbol to read, or go on — a menu pick.
 				config: effort:      10
 				config: temperature: "t*0.3"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): a key
+				// and one symbol ref at effort 10, 4.6x the longest reply of such
+				// menus (1,771 tokens, rewrite offer_context_menu, 362 replies).
+				// None recorded for this turn.
+				config: max_tokens: 8192
 				retries: 2
 			}
 		}

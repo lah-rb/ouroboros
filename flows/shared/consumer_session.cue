@@ -138,6 +138,12 @@ consumer_session: #FlowDefinition & {
 				// OFF; 0 asks that of every family that can switch it off.
 				config: effort:      0
 				config: temperature: "t*1.0"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): a key
+				// and what a user types, at effort 0, 4.6x the longest reply of
+				// such menus (1,771 tokens, rewrite offer_context_menu, 362
+				// replies). None recorded for this turn.
+				config: max_tokens: 8192
 				retries: 3
 			}
 			pre_compute: [

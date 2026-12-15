@@ -421,3 +421,309 @@ async def test_inference_traced_when_session_id_set_but_no_session_inference(
     # invisible because the guard was `not session_id`). Exactly one event.
     assert len(inf) == 1, "fallthrough inference must be traced exactly once"
     assert inf[0].purpose == "step_inference"
+
+
+# ──────────────────────────────────────────────────────────────────────
+# A menu reply cut at its token limit (operator, 2026-12-14: one resend
+# with a note saying it was cut, a warning on the first cut, a second cut
+# stops the turn)
+# ──────────────────────────────────────────────────────────────────────
+
+
+class _NotingEffects(ScriptedInferenceEffects):
+    """The scripted stub plus the mission-note channel the token-limit
+    warning uses."""
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.notes: list[dict] = []
+
+    async def push_note(self, content, category="general", tags=None, source_flow=""):
+        self.notes.append({"content": content, "tags": list(tags or [])})
+        return True
+
+
+class _NotingSessionEffects(_NotingEffects):
+    """A memoryful session: each turn gets an id, a rejected one is taken
+    back before the retry."""
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.rewound: list[int] = []
+
+    async def session_inference(self, session_id, prompt, config_overrides=None):
+        result = await self.run_inference(prompt, config_overrides)
+        result.session_turn_id = self.calls_made
+        return result
+
+    async def rewind_inference_session_turn(self, session_id, turn_id):
+        self.rewound.append(turn_id)
+        return {"ok": True, "reason": "rolled_back"}
+
+
+def _cut(text: str, tokens: int = 4096) -> InferenceResult:
+    """A reply whose generation stopped at its token limit."""
+    return InferenceResult(
+        text=text, tokens_generated=tokens, generated_tokens=tokens, truncated=True
+    )
+
+
+_CUT_TEXT = "Weighing the two files: file_a.py holds the parser, and"
+_ITEMS = {
+    "menu_items": [
+        {"id": "file_a.py", "description": "A"},
+        {"id": "file_b.py", "description": "B"},
+    ]
+}
+
+
+def _limited_menu(retries: int = 3) -> FlowDefinition:
+    turn_dict = _menu_turn_with_projection().model_dump()
+    turn_dict["retries"] = retries
+    turn_dict["config"] = {"max_tokens": 4096}
+    return _wrap_in_flow(TurnDefinition.model_validate(turn_dict))
+
+
+async def _pick(flow, effects, context: dict | None = None):
+    return await _execute_turn_inference(
+        step_def=flow.steps["pick"],
+        step_input=_make_step_input(context),
+        flow_def=flow,
+        inputs=_ITEMS,
+        effects=effects,
+        _step_name="pick",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_cut_menu_reply_is_resent_once_with_the_cut_note_and_warned(
+    runtime_prompts_root, caplog
+) -> None:
+    """The first cut reply without a valid choice is resent with the note
+    that names the cut and the tokens it had (not the note for a reply that
+    named no choice), and the operator hears of it as of a capped empty
+    reply: one WARNING, one mission note tagged token_limit."""
+    from agent.runtime import (
+        _cut_menu_reply_warning,
+        _menu_rejection_note,
+        _namespaces,
+        _with_turn_feedback,
+    )
+
+    flow = _limited_menu()
+    effects = _NotingEffects(
+        [
+            _cut(_CUT_TEXT),
+            InferenceResult(text='{"choice": "file_b.py"}', tokens_generated=6),
+        ]
+    )
+
+    with caplog.at_level("WARNING", logger="agent.runtime"):
+        out = await _pick(flow, effects)
+
+    assert out.result["turn_outcome"] == "option:file_b.py"
+    assert effects.calls_made == 2
+    first, resend = effects.prompts_seen
+    ns = _namespaces(_ITEMS, {}, "t", "pick")
+    turn = flow.steps["pick"].turn
+    assert resend == _with_turn_feedback(
+        first, _menu_rejection_note(turn, ns, _CUT_TEXT, 1, retry=True, cut_after=4096)
+    )
+    assert resend != _with_turn_feedback(
+        first, _menu_rejection_note(turn, ns, _CUT_TEXT, 1, retry=True)
+    )
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [_cut_menu_reply_warning("t", "pick", 4096, 4096, resent=True)]
+    assert [n["tags"] for n in effects.notes] == [["token_limit", "t", "pick"]]
+    assert effects.notes[0]["content"] == warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_a_second_cut_menu_reply_stops_the_turn(runtime_prompts_root) -> None:
+    """A second cut takes no_answer at once, with attempts left: the third
+    scripted reply is never asked for. The operator was warned at the first
+    cut, so the second adds no note."""
+    from agent.runtime import _second_cut_observation
+
+    flow = _limited_menu(retries=3)
+    effects = _NotingEffects(
+        [
+            _cut(_CUT_TEXT),
+            _cut('{"choice": "file_', tokens=4096),
+            InferenceResult(text='{"choice": "file_a.py"}', tokens_generated=6),
+        ]
+    )
+
+    out = await _pick(flow, effects)
+
+    assert effects.calls_made == 2
+    assert out.result["turn_outcome"] == "no_answer"
+    assert _resolve_turn_transition(flow.steps["pick"].turn, out) == "recheck"
+    assert out.observations == _second_cut_observation("t", "pick", 4096, 4096)
+    assert len(effects.notes) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_cut_reply_between_other_rejections_still_counts_as_one_cut(
+    runtime_prompts_root,
+) -> None:
+    """Cuts are counted per turn, not in a row: a cut, an ordinary rejection
+    and a second cut stop the turn at the third attempt."""
+    flow = _limited_menu(retries=3)
+    effects = _NotingEffects(
+        [
+            _cut(_CUT_TEXT),
+            InferenceResult(text='{"choice": "file_c.py"}', tokens_generated=6),
+            _cut(_CUT_TEXT),
+            InferenceResult(text='{"choice": "file_a.py"}', tokens_generated=6),
+        ]
+    )
+
+    out = await _pick(flow, effects)
+
+    assert effects.calls_made == 3
+    assert out.result["turn_outcome"] == "no_answer"
+
+
+@pytest.mark.asyncio
+async def test_a_cut_on_the_last_attempt_is_warned_without_a_promised_resend(
+    runtime_prompts_root, caplog
+) -> None:
+    """With no attempt left the warning does not say the reply is resent."""
+    from agent.runtime import _cut_menu_reply_warning
+
+    flow = _limited_menu(retries=0)
+    effects = _NotingEffects([_cut(_CUT_TEXT)])
+
+    with caplog.at_level("WARNING", logger="agent.runtime"):
+        out = await _pick(flow, effects)
+
+    assert out.result["turn_outcome"] == "no_answer"
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [_cut_menu_reply_warning("t", "pick", 4096, 4096, resent=False)]
+
+
+@pytest.mark.asyncio
+async def test_a_session_turn_stopped_by_a_second_cut_tells_the_next_turn(
+    runtime_prompts_root,
+) -> None:
+    """On a session turn the first cut reply is taken back before the
+    resend; the second stays in the session, so the note queued for the
+    session's next turn is the cut note, never one asking for a choice."""
+    from agent.runtime import _menu_rejection_note, _namespaces
+
+    flow = _limited_menu(retries=3)
+    effects = _NotingSessionEffects([_cut(_CUT_TEXT), _cut(_CUT_TEXT, tokens=3900)])
+    context = {"inference_session_id": "s1"}
+
+    out = await _pick(flow, effects, context)
+
+    assert out.result["turn_outcome"] == "no_answer"
+    assert effects.rewound == [1]
+    ns = _namespaces(_ITEMS, context, "t", "pick")
+    assert out.context_updates["session_injections"] == [
+        _menu_rejection_note(
+            flow.steps["pick"].turn, ns, _CUT_TEXT, 2, retry=False, cut_after=3900
+        )
+    ]
+
+
+def test_the_cut_note_does_not_ask_for_the_argument_the_cut_left_out() -> None:
+    """A menu_compound reply cut before its argument: the note names the cut
+    and the tokens, lists the options, and does not ask for the missing
+    field by name (the cut, not the model, left it out)."""
+    from agent.runtime import _menu_rejection_note
+
+    turn = TurnDefinition.model_validate(
+        {
+            "response_shape": "menu_compound",
+            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "transitions": {"default": "a", "no_answer": "b"},
+            "response": {
+                "options": {
+                    "run_command": {
+                        "key": "run_command",
+                        "description": "Run a command",
+                        "arg": {"name": "command", "description": "the command"},
+                    },
+                    "conclude": {"key": "conclude", "description": "Done"},
+                }
+            },
+        }
+    )
+    text = '{"choice": "run_command"'
+    plain = _menu_rejection_note(turn, {}, text, 1, retry=True, missing_arg="command")
+    cut = _menu_rejection_note(
+        turn, {}, text, 1, retry=True, missing_arg="command", cut_after=8192
+    )
+
+    assert '"command"' in plain and "8192" not in plain
+    assert '"command"' not in cut and "'command'" not in cut
+    assert "8192" in cut
+    assert "run_command" in cut and "conclude" in cut
+
+
+def _compound_flow(retries: int) -> FlowDefinition:
+    turn = TurnDefinition.model_validate(
+        {
+            "response_shape": "menu_compound",
+            "sections": [{"type": "options"}, {"type": "envelope"}],
+            "transitions": {"default": "act", "no_answer": "recheck"},
+            "response": {
+                "options": {
+                    "run_command": {
+                        "key": "run_command",
+                        "description": "Run a command",
+                        "arg": {"name": "command", "description": "the command"},
+                    },
+                    "conclude": {"key": "conclude", "description": "Done"},
+                },
+                "publish_selection": "selected",
+            },
+            "config": {"max_tokens": 4096},
+            "retries": retries,
+        }
+    )
+    return _wrap_in_flow(turn)
+
+
+@pytest.mark.asyncio
+async def test_a_reply_cut_inside_its_argument_is_never_run_as_the_argument(
+    runtime_prompts_root,
+) -> None:
+    """The lenient JSON parser closes a reply cut inside its argument, so it
+    would read as a valid choice carrying the cut-off text. A cut reply is
+    not parsed (AGENT.md: truncated output is never parsed): it is resent,
+    and the argument published is the complete one."""
+    flow = _compound_flow(retries=3)
+    effects = _NotingEffects(
+        [
+            _cut(
+                '{"choice": "run_command", "command": "cat > a.py <<\'EOF\'\nimport os'
+            ),
+            InferenceResult(
+                text='{"choice": "run_command", "command": "ls"}', tokens_generated=12
+            ),
+        ]
+    )
+
+    out = await _pick(flow, effects)
+
+    assert effects.calls_made == 2
+    assert out.result["turn_outcome"] == "option:run_command"
+    assert out.context_updates["selected_arg"] == "ls"
+
+
+@pytest.mark.asyncio
+async def test_a_cut_reply_on_the_last_attempt_is_not_taken_as_a_choice(
+    runtime_prompts_root,
+) -> None:
+    """The choice is read once more after the attempts; a cut reply is not
+    read there either, so it never routes or publishes a selection."""
+    flow = _compound_flow(retries=0)
+    effects = _NotingEffects([_cut('{"choice": "conclude"}\nAnd to explain why, ')])
+
+    out = await _pick(flow, effects)
+
+    assert out.result["turn_outcome"] == "no_answer"
+    assert "selected" not in out.context_updates

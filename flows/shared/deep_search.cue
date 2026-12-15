@@ -125,6 +125,12 @@ deep_search: #FlowDefinition & {
 				// gemma-4-31b, 75 on deepseek-v4.1).
 				config: effort:      10
 				config: temperature: "t*0.4"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): a key
+				// and one query at effort 10, 4.6x the longest reply of such menus
+				// (1,771 tokens, rewrite offer_context_menu, 362 replies; 789 at
+				// effort 10, run_session plan_interaction). None recorded here.
+				config: max_tokens: 8192
 				retries: 3
 			}
 		}

@@ -251,7 +251,7 @@ answer = result.text.strip()
 # use `answer`
 ```
 
-**2. Select — menu selection with a bounded choice.** The caller needs one of a small enumerated set of outcomes. The response format is structured (JSON object or named token) and naturally self-terminating — the model writes `}` and stops. Menu selection is a specialization of "ask" that never needs a `max_tokens` cap because the format bounds the response.
+**2. Select — menu selection with a bounded choice.** The caller needs one of a small enumerated set of outcomes. The response format is structured (JSON object or named token) and naturally self-terminating — the model writes `}` and stops. Menu selection is a specialization of "ask". The format bounds the answer but not the reasoning before it, so a menu turn states a reply limit well above its longest recorded reply (`config: max_tokens`), or `long_reply: true` where a long reply is expected (owner, 2026-12-14; `flows/shared/turn.cue` `#MenuResponse`); `flow_lint` refuses a menu that states neither. A reply cut at the limit is never parsed: it is resent once with a note that says it was cut, and a second cut ends the turn.
 
 ```python
 from agent.menu_choice import extract_choice

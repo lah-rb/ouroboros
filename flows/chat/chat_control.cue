@@ -103,6 +103,13 @@ chat_control: #FlowDefinition & {
 					no_answer: "compose_answer"
 				}
 				config: temperature: "t*0.4"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen). A key
+				// or a short query, but no effort is stated, so the serving
+				// config's default_effort applies (100 on gemma-4-31b): sized as
+				// the effort-50 menus, 4.7x their longest recorded reply (7,007
+				// tokens, diagnose_issue investigate). None recorded for this turn.
+				config: max_tokens: 32768
 				retries: 3
 			}
 		}

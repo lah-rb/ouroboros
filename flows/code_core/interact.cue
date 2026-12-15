@@ -238,6 +238,12 @@ interact: #FlowDefinition & {
 				// OFF; 0 asks that of every family that can switch it off.
 				config: effort: 0
 				config: temperature: "t*0.3"
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): the
+				// same shape as rewrite's offer_context_menu (a key and one
+				// pointer, effort 0), 4.6x its longest reply (1,771 tokens, 362
+				// replies). None recorded for this turn.
+				config: max_tokens: 8192
 				retries: 2
 			}
 			pre_compute: [

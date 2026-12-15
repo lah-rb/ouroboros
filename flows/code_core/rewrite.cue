@@ -184,8 +184,13 @@ rewrite: #FlowDefinition & {
 				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
 				// think" (a context-selection menu) — the gate families already served it as thinking
 				// OFF; 0 asks that of every family that can switch it off.
-				config: effort:      0
-				config: {temperature: "t*0.3", max_tokens: 4096}
+				config: effort: 0
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): 4.6x
+				// the longest of 362 recorded replies (1,771 tokens, 1,755 of them
+				// reasoning, which effort 0 does not switch off on every model;
+				// median 284, none cut). 4,096 until then: 2.3x.
+				config: {temperature: "t*0.3", max_tokens: 8192}
 				retries: 2
 			}
 			pre_compute: [

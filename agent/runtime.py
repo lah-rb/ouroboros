@@ -1227,6 +1227,20 @@ async def _rewind_failed_attempt(
 _TOKEN_LIMIT_TAG: OperatorWarningTag = "token_limit"
 
 
+def _token_limit(max_tokens: Any) -> str:
+    """The limit a reply ran into, as the token-limit warnings name it."""
+    return (
+        f"max_tokens {int(max_tokens)}"
+        if max_tokens is not None
+        else "the server's default max_tokens"
+    )
+
+
+def _generated_tokens(result: Any) -> int:
+    """The tokens a call generated, its reasoning included."""
+    return int(getattr(result, "generated_tokens", 0) or result.tokens_generated or 0)
+
+
 async def _warn_capped_empty_reply(
     effects: Any, *, flow: str, step: str, max_tokens: Any, generated: int
 ) -> str:
@@ -1235,20 +1249,63 @@ async def _warn_capped_empty_reply(
 
     The same request at the same limit ends the same way, so the turn is not
     resent; the cause is a limit too small for the step (or a model that
-    spends it all reasoning), which only the operator can change. The fact
-    goes out twice: a WARNING in the run log, and a mission note tagged
-    ``token_limit`` (``effects.push_note``, the channel run-level warnings
-    such as the intake controller's already use)."""
-    limit = (
-        f"max_tokens {int(max_tokens)}"
-        if max_tokens is not None
-        else "the server's default max_tokens"
+    spends it all reasoning), which only the operator can change."""
+    return await _warn_token_limit(
+        effects,
+        flow=flow,
+        step=step,
+        message=(
+            f"Turn {flow}/{step}: empty reply, generation stopped at the token "
+            f"limit ({_token_limit(max_tokens)}) after {generated} tokens. Not "
+            f"resent; the step takes its no-answer route. Raise the step's "
+            f"max_tokens or lower its effort."
+        ),
     )
-    message = (
-        f"Turn {flow}/{step}: empty reply, generation stopped at the token limit "
-        f"({limit}) after {generated} tokens. Not resent; the step takes its "
-        f"no-answer route. Raise the step's max_tokens or lower its effort."
+
+
+def _cut_menu_reply_warning(
+    flow: str, step: str, max_tokens: Any, generated: int, *, resent: bool
+) -> str:
+    """The operator's warning for the first menu reply of a turn that
+    generation cut at its token limit (a cut reply is never read as a
+    choice: the lenient parser would close what the cut left open).
+
+    Unlike an empty reply, a cut one is resent once: the cut may come from
+    sampling (a runaway, prose before the JSON), and the resend's note says
+    the reply was cut. A second cut stops the turn (_second_cut_observation).
+    The operator hears of the first either way, since the step's limit may
+    be the cause."""
+    then = (
+        "Resent once with a note that it was cut; a second cut takes the "
+        "step's no-answer route."
+        if resent
+        else "No attempt is left; the step takes its no-answer route."
     )
+    return (
+        f"Turn {flow}/{step}: menu reply cut at the token limit "
+        f"({_token_limit(max_tokens)}) after {generated} tokens; a cut reply is "
+        f"not taken as a choice. {then} Raise the step's max_tokens or lower its "
+        f"effort."
+    )
+
+
+def _second_cut_observation(
+    flow: str, step: str, max_tokens: Any, generated: int
+) -> str:
+    """The observation of a turn stopped by its second menu reply cut at the
+    token limit (the operator was warned at the first)."""
+    return (
+        f"Turn {flow}/{step}: a second menu reply cut at the token limit "
+        f"({_token_limit(max_tokens)}) after {generated} tokens. Not resent; "
+        f"the step takes its no-answer route."
+    )
+
+
+async def _warn_token_limit(effects: Any, *, flow: str, step: str, message: str) -> str:
+    """Send one token-limit warning and return it. The fact goes out twice: a
+    WARNING in the run log, and a mission note tagged ``token_limit``
+    (``effects.push_note``, the channel run-level warnings such as the intake
+    controller's already use)."""
     logger.warning("%s", message)
     push_note = getattr(effects, "push_note", None)
     if push_note is not None:
@@ -1291,15 +1348,24 @@ def _menu_rejection_note(
     *,
     retry: bool,
     missing_arg: str | None = None,
+    cut_after: int | None = None,
 ) -> str:
-    """Why a menu reply was rejected, as one bracketed note: the choice it
-    named (or that it named none, or the argument it left out), that nothing
-    was done, and — for a retry — the options it may pick from."""
+    """Why a menu reply was rejected, as one bracketed note: that it was cut
+    at the token limit (``cut_after``: the tokens it had), else the choice it
+    named (or that it named none, or the argument it left out); that nothing
+    was done; and — for a retry — the options it may pick from."""
     from agent.llm_json import parse_llm_json
 
-    data = parse_llm_json(response_text)
+    # A cut reply is not parsed: what the cut text named or left out is not
+    # the model's answer, so the note names the cut and asks for no field.
+    data = parse_llm_json(response_text) if cut_after is None else None
     choice = data.get("choice") if isinstance(data, dict) else None
-    if choice and missing_arg:
+    if cut_after is not None:
+        why = (
+            f"was cut off at the token limit after {cut_after} tokens, before it "
+            f"was complete"
+        )
+    elif choice and missing_arg:
         why = (
             f"chose {str(choice).strip()[:60]!r} without its "
             f"{missing_arg!r} argument"
@@ -1313,7 +1379,7 @@ def _menu_rejection_note(
     else:
         head = f"Your last reply to this menu was rejected: it {why}"
     note = f"[{head}, so nothing was done."
-    if retry and missing_arg:
+    if retry and missing_arg and cut_after is None:
         note += (
             f' Answer again with the "{missing_arg}" field beside "choice" (an '
             f"empty string is a value), or choose another option."
@@ -1325,10 +1391,17 @@ def _menu_rejection_note(
             ]
         except Exception:  # noqa: BLE001 — the note degrades, the retry still runs
             keys = []
+        shorter = ", in a shorter reply" if cut_after is not None else ""
         if keys and len(keys) <= _REJECTION_NOTE_MAX_KEYS:
-            note += f" Valid options: {', '.join(keys)}. Answer again with exactly one of them."
+            note += (
+                f" Valid options: {', '.join(keys)}. Answer again with exactly "
+                f"one of them{shorter}."
+            )
         else:
-            note += " Answer again with exactly one of the valid keys listed above."
+            note += (
+                f" Answer again with exactly one of the valid keys listed "
+                f"above{shorter}."
+            )
     return note + "]"
 
 
@@ -1553,7 +1626,9 @@ async def _execute_turn_inference(
        A menu reply naming no valid option is retried too, but never
        identically: the retry takes the rejected reply back (session
        turns) and carries a note naming what was wrong and the valid
-       options (_menu_rejection_note).
+       options (_menu_rejection_note). One cut at the token limit is
+       resent with a note saying it was cut, and the operator is warned
+       (_cut_menu_reply_warning); a second cut takes no_answer.
     """
     assert step_def.turn is not None  # dispatched only when turn present
     turn = step_def.turn
@@ -1641,6 +1716,12 @@ async def _execute_turn_inference(
     menu_rejections = 0
     # An empty reply whose generation ended at the token limit.
     capped_empty = False
+    # A menu reply cut at the token limit (never read as a choice):
+    # the first is resent with a note saying so (and the operator warned),
+    # a second stops the turn. cut_after: the latest rejected reply's
+    # tokens, when it was cut.
+    menu_cuts = 0
+    cut_after: int | None = None
 
     for attempt in range(max_attempts):
         attempts_made = attempt + 1
@@ -1701,18 +1782,48 @@ async def _execute_turn_inference(
             # retried — same as if it were empty — because a menu that
             # can't yield a choice is indistinguishable from no answer.
             if turn.is_menu:
-                menu_choice = _extract_menu_choice(turn, namespaces, response_text)
-                # A menu_compound reply that leaves out its option's required
-                # argument is rejected like one that names no option: the
-                # previous turn's argument must never stand in for it.
-                missing_arg = _missing_menu_arg(
-                    turn, menu_choice, response_text, namespaces
+                # A reply cut at the token limit is never parsed: the lenient
+                # parser would close what the cut left open and hand on a
+                # cut argument as the model's (AGENT.md: truncated output is
+                # not parsed). It is rejected as cut.
+                cut_after = (
+                    _generated_tokens(result)
+                    if getattr(result, "truncated", False)
+                    else None
                 )
-                if menu_choice is not None and missing_arg is None:
-                    last_error = None
-                    break
+                menu_choice = None
+                missing_arg = None
+                if cut_after is None:
+                    menu_choice = _extract_menu_choice(turn, namespaces, response_text)
+                    # A menu_compound reply that leaves out its option's
+                    # required argument is rejected like one that names no
+                    # option: the previous turn's argument must never stand
+                    # in for it.
+                    missing_arg = _missing_menu_arg(
+                        turn, menu_choice, response_text, namespaces
+                    )
+                    if menu_choice is not None and missing_arg is None:
+                        last_error = None
+                        break
                 menu_rejected = True
                 menu_rejections += 1
+                if cut_after is not None:
+                    menu_cuts += 1
+                    if menu_cuts > 1:
+                        break
+                    step_id = _step_name or step_input.meta.step_id
+                    await _warn_token_limit(
+                        effects,
+                        flow=flow_def.flow,
+                        step=step_id,
+                        message=_cut_menu_reply_warning(
+                            flow_def.flow,
+                            step_id,
+                            config_overrides.get("max_tokens"),
+                            cut_after,
+                            resent=attempt + 1 < max_attempts,
+                        ),
+                    )
                 attempt_prompt = _with_turn_feedback(
                     rendered_prompt,
                     _menu_rejection_note(
@@ -1722,6 +1833,7 @@ async def _execute_turn_inference(
                         menu_rejections,
                         retry=True,
                         missing_arg=missing_arg,
+                        cut_after=cut_after,
                     ),
                 )
                 logger.info(
@@ -1761,10 +1873,11 @@ async def _execute_turn_inference(
     # Menu shapes: attempt one last parse to know whether we have a
     # valid choice or not. If we broke out of the loop on a successful
     # parse, this re-runs cheaply; if we exhausted retries without a
-    # parse, this returns None and we classify as no_answer.
+    # parse, this returns None and we classify as no_answer. A reply cut at
+    # the token limit is never parsed (see the loop).
     menu_choice: str | None = None
     missing_arg: str | None = None
-    if turn.is_menu and non_empty:
+    if turn.is_menu and non_empty and not getattr(result, "truncated", False):
         menu_choice = _extract_menu_choice(turn, namespaces, response_text)
         missing_arg = _missing_menu_arg(turn, menu_choice, response_text, namespaces)
         if missing_arg is not None:
@@ -1782,10 +1895,18 @@ async def _execute_turn_inference(
             flow=flow_def.flow,
             step=_step_name or step_input.meta.step_id,
             max_tokens=config_overrides.get("max_tokens"),
-            generated=int(
-                getattr(result, "generated_tokens", 0) or result.tokens_generated or 0
-            ),
+            generated=_generated_tokens(result),
         )
+    elif menu_cuts > 1:
+        # The operator was warned at the first cut; this one ends the turn.
+        turn_outcome = "no_answer"
+        observations = _second_cut_observation(
+            flow_def.flow,
+            _step_name or step_input.meta.step_id,
+            config_overrides.get("max_tokens"),
+            int(cut_after or 0),
+        )
+        logger.warning("%s", observations)
     elif turn.is_menu:
         if menu_choice is not None:
             turn_outcome = f"option:{menu_choice}"
@@ -1864,6 +1985,7 @@ async def _execute_turn_inference(
                 menu_rejections,
                 retry=False,
                 missing_arg=missing_arg,
+                cut_after=cut_after,
             ),
         )
     for key in step_def.publishes:

@@ -429,12 +429,19 @@ _mission_control: {
 				// makes the next pass a re-diagnosis, so the loop exits.
 				//
 				// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a menu
-				// pick under a 4,096-token cap that cannot afford thinking. Undeclared
+				// pick under a token cap that cannot afford thinking. Undeclared
 				// it was served default_effort (100 on gemma-4-31b).
+				//
+				// REPLY LIMIT (operator, 2026-12-14: a menu has a limit unless a
+				// long reply is expected, well above the longest one seen): one
+				// key at effort 0, 4.6x the longest reply of such menus (1,771
+				// tokens, rewrite offer_context_menu, 362 replies, most of it
+				// reasoning that effort 0 does not switch off on every model).
+				// None recorded for this turn. 4,096 until then: 2.3x.
 				config: {
 					effort:      0
 					temperature: "t*0.3"
-					max_tokens:  4096
+					max_tokens:  8192
 				}
 				retries: 3
 			}

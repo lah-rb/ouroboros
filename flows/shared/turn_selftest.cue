@@ -26,7 +26,9 @@ _test_menu_single: #Turn & {
 		default:   "examine_selected_file"
 		no_answer: "bail_no_answer"
 	}
-	config: {temperature: "t*0.5"}
+	// A menu states its reply limit, or that a long reply is expected
+	// (#MenuResponse.long_reply; flow_lint refuses neither).
+	config: {temperature: "t*0.5", max_tokens: 8192}
 }
 
 // ── menu_compound — an option with an argument ──────────────────────
@@ -50,6 +52,7 @@ _test_menu_compound: #Turn & {
 				description: "I have enough information to produce a result"
 			}
 		}
+		long_reply: true
 	}
 	transitions: {
 		default:   "dispatch_investigation"

@@ -132,6 +132,16 @@ run_session: #FlowDefinition & {
 						}
 					}
 					publish_selection: "planned_action"
+					// A LONG REPLY IS EXPECTED: in ops this turn writes the
+					// commands that solve the task, and the operator brief has a
+					// file the task needs created in one shell_command
+					// (`cat > file <<'EOF' … EOF`, prompts/ops/charter_accomplish),
+					// so the argument can be a whole script. No max_tokens: the
+					// server's window is the limit (operator, 2026-12-14: a menu
+					// has a limit unless a long reply is expected). Longest
+					// recorded reply: 789 tokens (250 replies, code_core only, none
+					// cut; no ops run is on record).
+					long_reply: true
 				}
 				transitions: {
 					options: {
