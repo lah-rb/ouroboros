@@ -51,6 +51,17 @@ thinking:
   channel_token: " to="
   channel_name: "self"
   content_channel: "user"
+  # EARLIER REASONING: DROPPED (step 3c). The template leaves it to the
+  # caller: it writes a turn's reasoning only when passed back, with no
+  # last-user gate (tests/fixtures/muse_glimmer_chat_template.jinja, one line):
+  #   {%- elif role == 'assistant' -%}
+  #   {%- if message.get('reasoning_content') -%}{{- '<|start|>assistant to=self<|message|>' + message['reasoning_content'] + '<|eom|>' -}}
+  # The lab's word decides then, and the lab is silent: the card
+  # (meta-models/Muse-Glimmer-30B, read 2026-12-14) says nothing about
+  # earlier reasoning in a conversation's history. So step 3: stripped. The
+  # 2026-08-15 FILE-marker drift (configs/reference.yaml step 3c) is what
+  # keeping it cost this model.
+  history: drop
 
 # The card sets reasoning effort with a `Reasoning strength: <level>` line
 # inside the system block, and recommends high/xhigh for agentic work —
@@ -125,4 +136,20 @@ traits:
 
 turn_transition:
   needs_close: true
-  after_generation: "\n"
+  # WHAT THE TEMPLATE WRITES (2026-12-14). It closes an assistant answer with
+  # <|eot|> and opens the next message directly
+  # (tests/fixtures/muse_glimmer_chat_template.jinja, the assistant branch:
+  # render_content(message['content']) then ('<|eot|>' if end_turn else
+  # '<|eom|>'), and the next '<|start|>' follows). The model's own <|eot|> is
+  # its stop and is never fed to the cache, so this transition is the only
+  # thing that closes an earlier answer in a session. Framing: one control
+  # token (200008), as in the template.
+  # It was "\n" from the family's first commit (09c5cb08, no recorded reason)
+  # until 2026-12-14, and that cost the loops: with earlier reasoning kept the
+  # model at least saw <|eom|> close its thoughts, but with it dropped (the
+  # template's history, thinking.history drop) no earlier answer in its
+  # context was ever closed. On the build (GPU, a scripted 24-turn session on
+  # muse-glimmer-30b-cuda) four of six sessions ended on the repetition guard
+  # (turns 7, 17, 8 and 14), each writing its answer and never <|eot|>, and
+  # others ran an answer to the token limit (8,189 answer tokens in one turn).
+  after_generation: "<|eot|>"

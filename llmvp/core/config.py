@@ -421,6 +421,16 @@ class ModelConfig(_StrictSection):
     # on evidence — suspected llama.cpp arch-level BOS handling difference.
     # Verify per model with a trivial prompt; do not assume.
     template_bos: Optional[bool] = None
+    # Whether THIS model's chat template writes its family's post_system line
+    # (2026-12-14, the owner: "Give the family a switch for the line"). Stated
+    # by every config whose family marks the line per model
+    # (formats/<family>.yaml system_block.post_system_per_model: tekken's
+    # [MODEL_SETTINGS]{"reasoning_effort": ...}[/MODEL_SETTINGS], which
+    # Mistral-Medium-3.5's template writes and Devstral-Small-2's does not);
+    # refused for any other family. Read from the template, as the family's
+    # other facts are. false: the line is never written (formats/effort.py
+    # resolves an empty line).
+    post_system_line: Optional[bool] = None
 
     # Per-flow static-prefix KV cache (OPT-IN, default off). A request carrying
     # a flow_cache_key + its static prefix (persona + fixed instructions) gets
@@ -783,6 +793,55 @@ class ModelConfig(_StrictSection):
                 )
         return self
 
+    @model_validator(mode="after")
+    def _post_system_line_fits_the_family(self):
+        """``post_system_line`` is stated exactly by the configs of a family
+        whose post_system line is per model (formats/<family>.yaml
+        system_block.post_system_per_model). A family with no format yaml is
+        the boot's error to report, as in the check above."""
+        from formats.registry import load_schema
+
+        try:
+            schema = load_schema(self.family)
+        except FileNotFoundError:
+            return self
+        per_model = bool(schema.system_block.post_system_per_model)
+        if per_model and self.post_system_line is None:
+            raise ValueError(
+                f"model.post_system_line is required for family {self.family!r}: "
+                "state whether this model's chat template writes the family's "
+                f"post_system line (formats/{self.family}.yaml); read it from "
+                "the template in the GGUF's header"
+            )
+        if not per_model and self.post_system_line is not None:
+            raise ValueError(
+                f"model.post_system_line is stated, but family {self.family!r} "
+                "has no per-model post_system line "
+                "(system_block.post_system_per_model): remove it"
+            )
+        return self
+
+
+def drops_prior_reasoning(model_cfg: ModelConfig) -> bool:
+    """Whether a session on this model puts each turn back to its template's
+    history form (the turn rollback, design s-rollback 2026-12-14): true when
+    the model can think (``thinking_available``) and its family's template
+    writes an earlier answer without its reasoning (formats/<family>.yaml
+    ``thinking.history: drop``). Thinking-off turns count: the generation
+    prompt's closed form is not what such a template writes in history.
+
+    The ONE resolver: the engine (spare sequences) and the session manager
+    read this, never the family's field. There is no config override; the
+    template rules (owner, 2026-12-14), and the session-history gate
+    (``llmvp.py --session-history-gate``) measures it on the model.
+    ``model_cfg`` is a config's ``model`` block. A family with no format yaml
+    raises FileNotFoundError, as every render of it would."""
+    if not model_cfg.thinking_available:
+        return False
+    from formats.registry import load_schema
+
+    return load_schema(model_cfg.family).thinking.history == "drop"
+
 
 class PromptConfig(_StrictSection):
     """Configuration for prompt formatting.
@@ -1099,13 +1158,19 @@ REMOVALS: Dict[str, tuple] = {
 # (section, key) -> the equivalent, or None where there is none; "personas.*"
 # is any entry of the personas map.
 _DFLASH = "model.speculative_type: dflash (the batched engine's drafter)"
+# The prior-turn reasoning strip's successor (2026-12-14): a session follows
+# its family's template, stated once in the format spec (drops_prior_reasoning).
+_HISTORY = (
+    "the family's thinking.history (formats/<family>.yaml): its chat template "
+    "decides, and no config key overrides it"
+)
 REMOVED_POOL_KEYS: Dict[tuple, Optional[str]] = {
     ("model", "speculative"): _DFLASH,
     ("model", "speculative_ngram_size"): _DFLASH,
     ("model", "speculative_num_pred"): "model.speculative_n_max (with " + _DFLASH + ")",
     ("model", "resident_session_flow_fork"): None,
-    ("model", "resident_strip_reasoning"): None,
-    ("model", "strip_prior_reasoning"): None,
+    ("model", "resident_strip_reasoning"): _HISTORY,
+    ("model", "strip_prior_reasoning"): _HISTORY,
     ("model", "drop_answerless_turns"): None,
     ("model", "session_full_replay"): None,
     ("resources", "decode_mode"): None,

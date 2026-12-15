@@ -197,9 +197,10 @@ model:
   # shape, so a resident session keeping raw `to=self` spans live is out
   # of distribution. Measured 2026-08-15 (tier session walk): ~34% of
   # session KV was CoT, and the FILE-marker echo drift tracked visibility
-  # of its own prior raw turns. VERIFY ON NEXT BOOT before a session run:
-  # reasoning_span's replayed turn must match the template's
-  # `<|start|>assistant to=user<|message|>…<|eot|>` rendering exactly.
+  # of its own prior raw turns. formats/muse-glimmer.yaml states it
+  # (thinking.history: drop), and since 2026-12-14 a session puts each turn
+  # back to the template's `<|start|>assistant to=user<|message|>…` form; the
+  # session-history gate measures it on the model before a session run.
   # Per-request reasoning HEAD-SWAP (ported 2026-08-16). This family is the
   # textbook fit: its dial is a `Reasoning strength:` line in the cached
   # system head — the exact slot harmony swaps — and the backend gate was

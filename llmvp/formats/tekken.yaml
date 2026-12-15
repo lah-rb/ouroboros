@@ -6,7 +6,9 @@
 #
 # Thinking: Mistral Small 4 supports hybrid reasoning via [THINK]/[/THINK]
 # control tokens (inline_tags style). Devstral 2 and Mistral Small 3.x
-# do not produce thinking — set reasoning_effort="none" for those.
+# do not produce thinking: their configs set thinking_available false, and
+# Devstral-Small-2's template writes no [MODEL_SETTINGS] line
+# (model.post_system_line false; see system_block).
 #
 # Reference: https://huggingface.co/mistralai/Mistral-Small-4-119B-2603
 # Reference: https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503
@@ -69,6 +71,22 @@ thinking:
   style: inline_tags
   open_tag: "[THINK]"
   close_tag: "[/THINK]"
+  # EARLIER REASONING: DROPPED (step 3c). Mistral-Medium-3.5's template writes
+  # a turn's thinking chunk only when the caller passes reasoning back, with
+  # no last-user gate (tests/fixtures/mistral_medium35_chat_template.jinja,
+  # from unsloth/Mistral-Medium-3.5-128B-GGUF, IQ4_XS):
+  #   :101-103  {%- set reasoning = msg.get('reasoning_content', msg.get('reasoning', none)) %}
+  #             {%- if reasoning is not none and reasoning != '' %} ... {'type': 'thinking', ...}
+  #   :235-236  {{- '[THINK]' + block['thinking'] }}
+  # and an answer without one follows [/INST] directly (:229-230). Devstral-
+  # Small-2's template (devstral2_chat_template.jinja) has no thinking at all
+  # and writes the same answer form (:86-87). The two templates agree here.
+  # The template leaves it to the caller, so the lab's word decides, and the
+  # lab is silent: the card (mistralai/Mistral-Medium-3.5-128B, read
+  # 2026-12-14) says nothing about earlier reasoning in a conversation's
+  # history. So step 3: stripped.
+  history: drop
+  history_empty: ""
 
 system_block:
   identity: "You are a helpful assistant."
@@ -78,11 +96,22 @@ system_block:
   # model.default_effort.) Every effort point's line MUST be none|high — the
   # official template raises on anything else.
   #
-  # Always emitted by the official template, between [/SYSTEM_PROMPT] and
-  # the first [INST]. reasoning_effort is BINARY (none|high) and both values
-  # tokenize to 12 tokens, so the effort points below are a same-width
-  # value swap — head-swap ready with no padding.
+  # Emitted by Mistral-Medium-3.5's template, between [/SYSTEM_PROMPT] and
+  # the first [INST] (mistral_medium35_chat_template.jinja:88, written at
+  # :195-197 before the first user message; [MODEL_SETTINGS] and
+  # [/MODEL_SETTINGS] are control tokens 36 and 37 of its vocabulary).
+  # reasoning_effort is BINARY (none|high) and both values tokenize to 12
+  # tokens, so the effort points below are a same-width value swap —
+  # head-swap ready with no padding.
   post_system: '[MODEL_SETTINGS]{{"reasoning_effort": "{reasoning}"}}[/MODEL_SETTINGS]'
+  # PER MODEL (2026-12-14, the owner: "Give the family a switch for the
+  # line"). Devstral-Small-2's template writes no such line
+  # (devstral2_chat_template.jinja, nothing between [/SYSTEM_PROMPT] and the
+  # first [INST]) and its vocabulary has no [MODEL_SETTINGS] token. Each
+  # config states its model's fact: model.post_system_line (mistral-medium
+  # true, devstral false). Without the line a model has no effort slot: every
+  # point renders the same head (formats/effort.py resolves an empty line).
+  post_system_per_model: true
   channel_directive: ""
   template: "{identity}\n{persona}"
 
@@ -109,7 +138,10 @@ turn_transition:
 # turn has no framing, so the prompt is empty and the model writes [THINK]
 # itself). A `think: false` point would make tekken a GATE family (points
 # disagreeing on `think`), and gate families stand the session head-swap
-# down — the actuator mistral-medium-3.5-128b serves its dial with.
+# down — the actuator mistral-medium-3.5-128b serves its dial with. Only a
+# model whose template writes the line has the switch
+# (model.post_system_line true); for one without it these points resolve an
+# empty line, every head is the same, and nothing is pinned or swapped.
 effort:
   points:
     - at: 0

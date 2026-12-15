@@ -120,11 +120,12 @@ model:
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = laguna's top, what "on" served before
   swa_full: true
   flow_kv_cache: false
-  # DELIBERATELY FALSE — do not "fix" in a conformance sweep. poolside's
-  # card says the OPPOSITE of most makers: keep reasoning_content in
-  # history; the model "reasons less thoroughly on later turns if earlier
-  # thinking blocks are stripped" (huggingface.co/poolside/Laguna-S-2.1,
-  # read 2026-08-15). Raw resident CoT is CONFORMANT for this family.
+  # Earlier reasoning KEPT: poolside's card says the OPPOSITE of most
+  # makers: keep reasoning_content in history; the model "reasons less
+  # thoroughly on later turns if earlier thinking blocks are stripped"
+  # (huggingface.co/poolside/Laguna-S-2.1, read 2026-08-15), and the
+  # template writes it for every turn while the request thinks.
+  # formats/laguna.yaml states it (thinking.history: keep, 2026-12-14).
   context_refresh_drain_s: 300
 prompt:
   persona_file: ./knowledge/SOUL.md

@@ -170,9 +170,13 @@ model:
   thinking_available: true
   thinking: "on"
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
-  # THE STRIP BELOW WENT WITH POOL MODE ON 2026-12-11 (its key and the turn
-  # rollback it ran on are gone): this config's sessions keep every turn's
-  # reasoning now, the template's vendor default. The record of why it was on:
+  # EARLIER REASONING KEPT: THE TEMPLATE RULES (2026-12-14, the owner). The
+  # family's spec states the template's verdict (formats/qwen38.yaml
+  # thinking.history: keep), no config key overrides it, and the onboarding's
+  # session-history gate measures it on the model. So this config's sessions
+  # keep every turn's reasoning, the template's vendor default. The strip
+  # below, an override of that, went with pool mode on 2026-12-11 (its key
+  # and the turn rollback it ran on are gone). The record of why it was on:
   # STRIP ON — an OPERATOR OVERRIDE of the template (step 3c), recorded as one.
   # The template's assistant-history branch keeps prior reasoning by default:
   #     {%- if preserve_thinking is undefined or preserve_thinking is true

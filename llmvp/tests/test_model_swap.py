@@ -35,6 +35,8 @@ def _config_dict(name: str, family: str = "chatml", gguf: str = "/tmp/x.gguf"):
             "verbose": False,
             # what cache_strategy batched needs on the model
             "swa_full": True,
+            # tekken states its per-model [MODEL_SETTINGS] line
+            **({"post_system_line": True} if family == "tekken" else {}),
         },
         "prompt": {},
         "generation": {"max_tokens_default": 111 if family == "chatml" else 222},

@@ -60,6 +60,8 @@ def _backend_with_family(
         effort_points=effort_points,
         thinking=thinking,
         thinking_available=True,
+        # tekken's [MODEL_SETTINGS] line is per model; a model that writes it
+        post_system_line=True if family == "tekken" else None,
     )
     # the full profile asks for the resident cache, the restricted one never
     backend.config.cache_strategy = "batched" if resident else "hybrid_batched"

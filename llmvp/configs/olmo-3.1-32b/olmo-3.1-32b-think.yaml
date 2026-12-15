@@ -25,10 +25,11 @@ model:
   # scaling past the trained limit, and THAT would need a real probe, because
   # measured KV/token has run up to 4x the formula on other models.
   probe_verified_weights_bytes: 26448495872
-  # Set per reference.yaml step 3c (conformance audit 2026-08-15). Olmo's
-  # chat_template has NO reasoning/reasoning_content handling at all — an
-  # assistant history turn is its content and nothing else — so a
-  # reasoning-free history is the only shape the model was trained on.
+  # Step 3c (conformance audit 2026-08-15). Olmo's chat_template has NO
+  # reasoning/reasoning_content handling at all — an assistant history turn
+  # is its content and nothing else — so a reasoning-free history is the
+  # only shape the model was trained on (formats/olmo.yaml
+  # thinking.history: drop; sessions follow it since 2026-12-14).
   # dedicated think variant — dial-less, always thinks
   thinking_available: true
   thinking: "on"

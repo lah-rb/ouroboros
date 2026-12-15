@@ -294,10 +294,12 @@ class FormatRenderer:
 
         # Post-system control block (tekken's [MODEL_SETTINGS]) — outside the
         # system message, before the first user turn. Gated on the resolved
-        # line: thinking_available:false resolves it to "" (see above), and
-        # a control block with an EMPTY effort is off-template
-        # for everyone — devstral's template has no MODEL_SETTINGS at all,
-        # and mistral's raises on efforts outside none|high.
+        # line, which is "" for a model that writes no such line
+        # (model.post_system_line false: Devstral's template has no
+        # MODEL_SETTINGS at all) and under thinking_available false (see
+        # above): a control block with an EMPTY effort is off-template for
+        # everyone, and mistral's template raises on efforts outside
+        # none|high.
         if self.s.system_block.post_system and reasoning_value:
             segments = segments + [
                 (
@@ -673,16 +675,40 @@ class FormatRenderer:
             return None
         return (t.close_tag, t.open_tag)
 
+    def _answer_frame(self) -> tuple:
+        """(pre, post) framing of an earlier answer that carries no reasoning,
+        as the family's template writes it: the assistant frame (a channel
+        family's answer channel header), then ``thinking.history_empty`` for
+        an inline_tags family (qwen3.8's empty pair, deepseek41's close tag,
+        nothing for qwen 3.5). Both lists are framing segments."""
+        t = self.s.thinking
+        if t.style == "channel":
+            return self._message_frame("assistant", channel=t.content_channel)
+        pre, post = self._message_frame("assistant")
+        if t.style == "inline_tags" and t.history_empty:
+            pre = pre + [(t.history_empty, True)]
+        return pre, post
+
     def render_assistant_history_segments(
         self,
         content: str,
         thinking: str | None = None,
     ) -> list:
-        """Segments for a previous assistant turn. Content/thinking are
-        is_framing=False; channel headers and <think> tags are framing."""
-        if thinking and self.s.thinking.style == "channel":
+        """Segments for a previous assistant turn, whole (its closer included):
+        the stateless chat path's rendering of an earlier answer.
+        Content/thinking are is_framing=False; channel headers and <think>
+        tags are framing.
+
+        ``thinking`` (reasoning the caller passes back) is rendered only for a
+        family whose template keeps it (``thinking.history: keep``); a drop
+        family's template writes the answer without it, so it is not written
+        (2026-12-14: until then any reasoning passed was written, and hy3,
+        nemotron, qwen3.8, qwen4 and laguna rendered a bare answer where
+        their templates write an empty pair)."""
+        t = self.s.thinking
+        if thinking and t.history == "keep" and t.style == "channel":
             think_segs = self.render_message_segments(
-                "assistant", thinking, channel=self.s.thinking.channel_name
+                "assistant", thinking, channel=t.channel_name
             )
             # Families whose reasoning block closes with its own token (see
             # TokenSpec.thinking_close) swap only the trailing framing part.
@@ -698,38 +724,43 @@ class FormatRenderer:
             ):
                 think_segs = think_segs[:-1] + [(close, True)]
             return think_segs + self.render_message_segments(
-                "assistant", content, channel=self.s.thinking.content_channel
+                "assistant", content, channel=t.content_channel
             )
 
-        if (
-            self.s.thinking.style == "inline_tags"
-            and self.s.thinking.history_close_only
-        ):
-            # DeepSeek-V4.1: past reasoning is dropped; the close tag alone
-            # precedes the answer, in both modes
-            pre, post = self._message_frame("assistant")
-            return pre + [(self.s.thinking.close_tag, True), (content, False)] + post
-
-        if self.s.thinking.style == "inline_tags" and (
-            thinking or self.s.thinking.history_always_think
-        ):
+        if thinking and t.history == "keep" and t.style == "inline_tags":
             pre, post = self._message_frame("assistant")
             return (
                 pre
                 + [
-                    (self.s.thinking.open_tag, True),
-                    (thinking or "", False),
-                    (self.s.thinking.close_tag, True),
+                    (t.open_tag, True),
+                    (thinking, False),
+                    (t.close_tag, True),
                     (content, False),
                 ]
                 + post
             )
 
-        if self.s.thinking.style == "channel":
-            return self.render_message_segments(
-                "assistant", content, channel=self.s.thinking.content_channel
-            )
-        return self.render_message_segments("assistant", content)
+        pre, post = self._answer_frame()
+        return pre + [(content, False)] + post
+
+    def prior_answer_segments(self, content: str) -> list:
+        """The history form of an earlier answer, for a session that puts its
+        turn back to the template's form (design s-rollback 3.2): the answer
+        frame with the family's empty form (``_answer_frame``), the content,
+        and of the closer only the part the model writes BEFORE its stop token
+        (``msg_close`` cut at ``gen_stop``; inkling's ``<|end_message|>``,
+        nothing for every other family). The next turn's transition writes the
+        rest, exactly as it does after a turn whose tokens stay.
+
+        The content is the one non-framing segment, so tokenized it is plain
+        text (tokenize_segments) and the frame tokenizes as it does in every
+        other render: tokens(prior_answer_segments(c)) is the frame's tokens,
+        then c's plain tokens, then the closer part's."""
+        pre, post = self._answer_frame()
+        close = "".join(text for text, _ in post)
+        stop = self.s.tokens.gen_stop
+        part = close.split(stop)[0] if stop and stop in close else ""
+        return pre + [(content, False)] + ([(part, True)] if part else [])
 
     def render_assistant_history(
         self,

@@ -69,10 +69,11 @@ model:
   # sizes: 3.51s/call = 49% of prefill (glm pilot; gpt-oss prefill is
   # faster so the absolute saving is smaller, the fraction similar).
   flow_kv_cache: true
-  # Set per reference.yaml step 3c (fleet conformance audit 2026-08-15):
-  # harmony's own docs say prior CoT is DROPPED after a final-channel
-  # message — the convention this strip was BUILT for, yet this config ran
-  # resident sessions with raw CoT kept. Conformant now.
+  # Step 3c (fleet conformance audit 2026-08-15): harmony's own docs say
+  # prior CoT is DROPPED after a final-channel message, and the template
+  # writes earlier turns as their final message alone. formats/harmony.yaml
+  # states it (thinking.history: drop) and sessions follow it (2026-12-14;
+  # pool mode's strip key went 2026-12-11 and never ran on batched seats).
   # Per-request reasoning HEAD-SWAP: pin low/high system heads (medium=SEQ_STATIC)
   # and fork the requested level onto the live seq at turn 0. Lets deep_search
   # condense run at LOW reasoning without a restart. Gated on resident + harmony.

@@ -125,6 +125,14 @@ thinking:
   # high) prefill the opener — the official template's own gate, keyed the
   # same way. Until 2026-12-04 this was gate_levels ["medium", "high"]
   # (canonical low -> no_think closed it).
+  # EARLIER REASONING: DROPPED (step 3c), the empty block written in its place
+  # (tests/fixtures/hy3_chat_template.jinja):
+  #   :29-31    preserved_thinking is false when the caller passes no tools
+  #   :147      {%- if ((preserved_thinking is defined and preserved_thinking) or loop.index0 > ns.last_user_index) %}
+  #   :160-161  {%- else %} {%- set content = think_begin_token + think_end_token + visible_text(message['content']) %}
+  # The stateless chat path rendered a bare answer here until 2026-12-14.
+  history: drop
+  history_empty: "<think:opensource></think:opensource>"
 
 system_block:
   identity: "You are a helpful assistant."
@@ -182,6 +190,9 @@ system_block:
   # they measured the model's reflex to "no instruction", not the dial. The
   # empty think block it emitted unprompted is its trained no_think shape.
   post_system: "<｜reasoning_mode:opensource｜>reasoning_effort:{reasoning}"
+  # The template appends the line for every model of the family
+  # (hy3_chat_template.jinja:86-87; :40-41, an undefined effort is no_think).
+  post_system_per_model: false
 
 # Hunyuan's template accepts ONLY no_think | low | high and RAISES on anything
 # else.

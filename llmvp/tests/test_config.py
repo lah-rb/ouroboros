@@ -388,23 +388,42 @@ def test_tekken_reasoning_mode_inert():
 
 
 def test_format_renderer_assistant_history():
-    """Test multi-turn assistant history rendering."""
-    from formats.registry import get_renderer, clear_cache
+    """An earlier answer is rendered as its family's template writes it
+    (2026-12-14): reasoning a caller passes back is written only for a family
+    whose template keeps it (thinking.history keep), and the answer without
+    it is the frame, the family's empty form, the content and the closer."""
+    from formats.registry import available_families, get_renderer, clear_cache
 
     clear_cache()
-    r = get_renderer("harmony")
+    for family in available_families():
+        r = get_renderer(family)
+        t = r.s.thinking
+        with_reasoning = r.render_assistant_history("Answer", thinking="Reasoning...")
+        assert ("Reasoning..." in with_reasoning) == (t.history == "keep"), family
+        if t.history != "keep":
+            assert with_reasoning == r.render_assistant_history("Answer"), family
 
-    # With thinking — should produce two channel blocks
-    history = r.render_assistant_history("Answer", thinking="Reasoning...")
-    assert "<|channel|>analysis" in history
-    assert "<|channel|>final" in history
-    assert "Reasoning..." in history
-    assert "Answer" in history
+    harmony = get_renderer("harmony")
+    assert harmony.render_assistant_history("Answer", thinking="Reasoning...") == (
+        "<|start|>assistant<|channel|>final<|message|>Answer<|end|>"
+    )
+    # a channel family that kept reasoning would write it as its own message
+    keep = harmony.s.model_copy(
+        update={"thinking": harmony.s.thinking.model_copy(update={"history": "keep"})}
+    )
+    from formats.renderer import FormatRenderer
 
-    # Without thinking — single final channel block
-    history = r.render_assistant_history("Answer")
-    assert "<|channel|>final" in history
-    assert "<|channel|>analysis" not in history
+    assert FormatRenderer(keep).render_assistant_history(
+        "Answer", thinking="Reasoning..."
+    ) == (
+        "<|start|>assistant<|channel|>analysis<|message|>Reasoning...<|end|>"
+        "<|start|>assistant<|channel|>final<|message|>Answer<|end|>"
+    )
+    # an inline keep family: the pair around the reasoning, and the empty form
+    qwen38 = get_renderer("qwen38")
+    assert qwen38.render_assistant_history("Answer") == (
+        "<|im_start|>assistant\n<think>\n\n</think>\n\nAnswer<|im_end|>\n"
+    )
 
 
 # ── per-family reasoning settings on the effort line ───────────────────
@@ -453,7 +472,12 @@ def test_effort_points_substitute_family_text():
                 "history_close": "</s>",
             },
             "roles": {"system": "system", "user": "user", "assistant": "model"},
-            "thinking": {"style": "inline_tags"},
+            # a probe family: its history verdict is not under test
+            "thinking": {
+                "style": "inline_tags",
+                "history": "drop",
+                "history_empty": "",
+            },
             "system_block": {
                 "template": "{reasoning_prefix}{persona}",
                 "reasoning_prefix": "[{reasoning}]",
@@ -503,7 +527,12 @@ def test_no_request_renders_a_name_literally():
                 "history_close": "</s>",
             },
             "roles": {"system": "system", "user": "user", "assistant": "model"},
-            "thinking": {"style": "inline_tags"},
+            # a probe family: its history verdict is not under test
+            "thinking": {
+                "style": "inline_tags",
+                "history": "drop",
+                "history_empty": "",
+            },
             "system_block": {
                 "template": "{reasoning_prefix}{persona}",
                 "reasoning_prefix": "[{reasoning}]",
@@ -648,7 +677,12 @@ def test_reasoning_prefix_survives_edge_trim():
                 "history_close": "</s>",
             },
             "roles": {"system": "system", "user": "user", "assistant": "model"},
-            "thinking": {"style": "inline_tags"},
+            # a probe family: its history verdict is not under test
+            "thinking": {
+                "style": "inline_tags",
+                "history": "drop",
+                "history_empty": "",
+            },
             "system_block": {
                 "template": "{reasoning_prefix}{persona}",
                 "reasoning_prefix": "{reasoning}\n",
@@ -742,7 +776,11 @@ def test_tekken_post_system_emits_valid_reasoning_effort():
     r = get_renderer("tekken")
     cfg = schema_config(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, default_effort=None
+            thinking="per_request",
+            thinking_available=True,
+            default_effort=None,
+            # a model whose template writes the line (Mistral-Medium-3.5)
+            post_system_line=True,
         )
     )
     cases = (
@@ -1544,9 +1582,10 @@ def test_reasoning_block_sep_defaults_off():
     assert SystemBlockSpec(template="{persona}").reasoning_block_sep == ""
 
 
-def test_omit_empty_system_and_history_close_only_default_off():
-    """The two new switches are opt-in: every other family renders as before."""
-    from formats.schema import ThinkingSpec, TraitsSpec
+def test_omit_empty_system_defaults_off():
+    """The switch is opt-in: every other family renders as before. (Its twin
+    history_close_only became deepseek41's thinking.history drop with
+    history_empty "</think>" on 2026-12-14.)"""
+    from formats.schema import TraitsSpec
 
     assert TraitsSpec().omit_empty_system is False
-    assert ThinkingSpec(style="inline_tags").history_close_only is False

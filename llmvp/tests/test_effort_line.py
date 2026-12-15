@@ -41,6 +41,15 @@ def _mcfg(**kw):
     return ModelConfig.model_construct(**base)
 
 
+def _model_of(schema, **kw):
+    """_mcfg for a model of ``schema``'s family whose template writes the
+    family's per-model post_system line, where it has one (tekken: as
+    Mistral-Medium-3.5's does; model.post_system_line)."""
+    if schema.system_block.post_system_per_model:
+        kw.setdefault("post_system_line", True)
+    return _mcfg(**kw)
+
+
 def _probe_schema(**extra) -> FormatSchema:
     raw = {
         "family": "probe",
@@ -52,7 +61,14 @@ def _probe_schema(**extra) -> FormatSchema:
             "history_close": "</s>",
         },
         "roles": {"system": "system", "user": "user", "assistant": "model"},
-        "thinking": {"style": "inline_tags", "open_tag": "<t>", "close_tag": "</t>"},
+        "thinking": {
+            "style": "inline_tags",
+            "open_tag": "<t>",
+            "close_tag": "</t>",
+            # what the probe's template does with earlier reasoning (required)
+            "history": "drop",
+            "history_empty": "",
+        },
         "system_block": {
             "template": "{reasoning_prefix}{persona}",
             "reasoning_prefix": "[{reasoning}]",
@@ -253,13 +269,13 @@ def test_every_effort_resolves_to_one_of_the_familys_own_lines(family):
     s = load_schema(family)
     allowed = {p.line for p in s.effort.points}
     for effort in range(0, 101):
-        r = resolve_effort(s, effort, model_cfg=_mcfg())
+        r = resolve_effort(s, effort, model_cfg=_model_of(s))
         if r.native:
             assert r.line == s.effort.range.render(effort)
         else:
             assert r.line in allowed, (family, effort, r.line)
     for name in LEGACY_NAMES:
-        r = resolve_effort(s, name, model_cfg=_mcfg())
+        r = resolve_effort(s, name, model_cfg=_model_of(s))
         assert r.line in allowed or r.native, (family, name)
         # the old failure: a name with no entry rendered AS the name
         if name not in allowed:
@@ -435,7 +451,7 @@ _OLD_LEVELS = {
 def test_old_levels_render_as_before_at_their_efforts(family):
     s = load_schema(family)
     for level, want in _OLD_LEVELS[family].items():
-        r = resolve_effort(s, want[0], model_cfg=_mcfg())
+        r = resolve_effort(s, want[0], model_cfg=_model_of(s))
         assert (r.at, r.think) == want[:2], (family, level)
         if len(want) == 3:
             line = want[2]

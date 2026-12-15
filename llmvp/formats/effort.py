@@ -251,6 +251,22 @@ def resolve_effort(
         at, think, line, native = p.at, p.think, p.line, False
     if mode == "off":
         think = False
+    # A remote provider's spec (inference/providers/native_effort.py) carries
+    # its effort points alone, no system block.
+    block = getattr(schema, "system_block", None)
+    if (
+        block is not None
+        and block.post_system_per_model
+        and getattr(mcfg, "post_system_line", None) is not True
+    ):
+        # The family's line is written only by a model whose own template
+        # writes it, and that config says so (model.post_system_line; tekken:
+        # Mistral-Medium-3.5 yes, Devstral-Small-2 no). The line is the
+        # family's only effort slot (FormatSchema refuses another beside a
+        # per-model line), so a model without it has no text for the slot.
+        # A loaded config always states the switch; an unbound render with no
+        # config writes no line.
+        line = ""
     return ResolvedEffort(
         available=True,
         mode=mode,

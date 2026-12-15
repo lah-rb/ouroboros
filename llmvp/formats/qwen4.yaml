@@ -35,6 +35,13 @@ thinking:
   close_tag: "</think>"
   open_tag_newline: false
   prefill_closed_literal: "<think></think>"
+  # EARLIER REASONING: KEPT (step 3c), and the empty pair when there is none
+  # (tests/fixtures/qwen4_chat_template.jinja, read from the same GGUF):
+  #   :115      {%- set preserve_thinking = preserve_thinking | default(true) -%}
+  #   :189-190  {%- if not preserve_thinking and loop.index0 < ns.last_user -%} {%- set reasoning = '' -%}
+  #   :201      {{- '<think>' + reasoning + '</think>' + content -}}
+  history: keep
+  history_empty: "<think></think>"
 
 system_block:
   identity: ""

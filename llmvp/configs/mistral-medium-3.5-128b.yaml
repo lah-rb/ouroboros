@@ -66,10 +66,12 @@ model:
   # 75-100 swap to the pinned 'high' head.
   default_effort: 10
   reasoning_head_swap: true
-  # Set per reference.yaml step 3c (conformance audit 2026-08-15). Mistral's
-  # chat_template converts reasoning to a leading thinking chunk ONLY when the
-  # caller passes `reasoning_content`/`reasoning` back on the message, so
-  # thinking-free history is the default shape (same contract as muse).
+  # Step 3c (conformance audit 2026-08-15). Mistral's chat_template converts
+  # reasoning to a leading thinking chunk ONLY when the caller passes
+  # `reasoning_content`/`reasoning` back on the message, so thinking-free
+  # history is the canonical shape (same contract as muse). Since 2026-12-14
+  # the family's spec states it (formats/tekken.yaml thinking.history: drop)
+  # and sessions follow it; the onboarding's session-history gate measures it.
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state
@@ -82,6 +84,13 @@ model:
   # Verified live 2026-07-22 on a trivial prompt. REQUIRES BOS: character salad without it, correct with it.
   # Both official templates specify <s>; this follows the evidence.
   template_bos: true
+  # This model's template writes the family's [MODEL_SETTINGS] line
+  # (tests/fixtures/mistral_medium35_chat_template.jinja:88, read from
+  # unsloth/Mistral-Medium-3.5-128B-GGUF IQ4_XS: model_settings =
+  # '[MODEL_SETTINGS]{"reasoning_effort": "' + reasoning_effort + '"}[/MODEL_SETTINGS]',
+  # written before the first user message), and its vocabulary has both
+  # tokens (ids 36, 37, control). It is this model's reasoning switch.
+  post_system_line: true
 
 prompt:
   persona_file: "./knowledge/SOUL.md"

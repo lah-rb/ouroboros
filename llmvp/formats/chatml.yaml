@@ -45,6 +45,18 @@ thinking:
   # gate_levels ["low", "medium", "high"]; on the effort line low is still
   # step-low (10, thinks) and the omit-the-opener off state is ALSO the
   # 0 point, so a caller can ask for "no thinking" explicitly.
+  # EARLIER REASONING: DROPPED (step 3c). The family's banked template is
+  # Qwen3-Next-80B-A3B-Instruct's (tests/fixtures/qwen3_next_chat_template.jinja,
+  # from unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF, UD-Q4_K_XL), which has no
+  # reasoning field and writes the content verbatim:
+  #   :25-26  {%- elif message.role == "assistant" %} {{- '<|im_start|>' + message.role + '\n' + content }}
+  # The template leaves reasoning to the caller; the repository has no record
+  # of a card's word on earlier reasoning, so the verdict is the default,
+  # stripped. Step-3.7's template is not banked (no live config uses it);
+  # qwen3-next cannot think (thinking_available false), so nothing is
+  # dropped today.
+  history: drop
+  history_empty: ""
 
 system_block:
   identity: "You are a helpful assistant."

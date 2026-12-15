@@ -153,6 +153,16 @@ thinking:
   # stream, the renderer reports it (prefilled_content_header) and the
   # extraction puts it back before reading the stream.
   prefill_closed_literal: "<|content_thinking|><|end_message|><|message_model|><|content_text|>"
+  # EARLIER REASONING: DROPPED (step 3c). The template leaves it to the
+  # caller: it writes a turn's reasoning message only when passed back, with
+  # no last-user gate (tests/fixtures/inkling2_chat_template.jinja, from
+  # mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf):
+  #   :71-72  {%- if message.role == "assistant" and message.reasoning_content is defined and message.reasoning_content -%}
+  #               {{- rtok ~ "<|content_thinking|>" ~ message.reasoning_content ~ "<|end_message|>" -}}
+  # The lab's word would decide then, and neither card asks to keep it
+  # (configs/inkling-2-mini-26b-a3, 3c, read 2026-11-22): the default,
+  # stripped.
+  history: drop
 
 system_block:
   # The template has no default system message.
@@ -160,6 +170,9 @@ system_block:
   channel_directive: ""
   template: "{persona}"
   post_system: "<|message_system|><|content_text|>Thinking effort level: {reasoning}<|end_message|>"
+  # The template always writes the effort message (inkling2_chat_template.jinja:45-47,
+  # emit_thinking_effort before the first non-system message).
+  post_system_per_model: false
 
 turn_transition:
   # Generation stops ON the end token without ingesting it; the next turn

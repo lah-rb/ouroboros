@@ -22,9 +22,9 @@
 #   2. No off form. glm4 closes the gate with a bare </think>; glm5's
 #      generation prompt always opens <think>.
 #   3. History: '<think>' + reasoning + '</think>' before EVERY past answer,
-#      the empty pair when the caller passes no reasoning (history_always_think,
-#      as mimo2). clear_thinking defaults to false, so reasoning the caller
-#      does pass back is kept for all turns.
+#      the empty pair when the caller passes no reasoning (thinking.history
+#      keep, as mimo2). clear_thinking defaults to false, so reasoning the
+#      caller does pass back is kept for all turns. glm4 drops it.
 #   4. No turn closer. The next role token ends a turn; glm4.yaml closes
 #      assistant turns with <|endoftext|>, which this template never writes.
 #
@@ -87,8 +87,16 @@ thinking:
   # '<|assistant|><think>': no newline after the opener.
   open_tag_newline: false
   open_tag_prefill_when_enabled: true
-  # '<think></think>' before a past answer that carries no reasoning.
-  history_always_think: true
+  # EARLIER REASONING: KEPT (step 3c), '<think></think>' before a past answer
+  # that carries none. Both templates of the family (glm5_chat_template.jinja
+  # and glm_dsa_chat_template.jinja, the same lines):
+  #   :4        clear_thinking defaults to false
+  #   :149-152 (glm_dsa :143-146)
+  #     {%- if (not clear_thinking or loop.index0 > ns.last_user_index) and reasoning_content is defined -%}
+  #     {{ '<think>' + reasoning_content +  '</think>'}} {%- else -%} {{ '<think></think>' }}
+  # (history_always_think: true until 2026-12-14.)
+  history: keep
+  history_empty: "<think></think>"
 
 system_block:
   identity: ""

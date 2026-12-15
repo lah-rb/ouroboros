@@ -50,6 +50,16 @@ thinking:
   close_tag: "</think>"
   # AUDIT 2026-08-03: olmo-think official genprompt is 'assistant\n<think>' — NO trailing newline (template 0c4c4e49)
   open_tag_newline: false
+  # EARLIER REASONING: DROPPED (step 3c). The template has no reasoning field:
+  # it writes an earlier answer's content verbatim, so reasoning is there only
+  # if the caller puts it there (tests/fixtures/olmo31_chat_template.jinja:11-12):
+  #   {% elif message['role'] == 'assistant' %}{{ '<|im_start|>assistant\n' }}
+  #   {% if message.get('content', none) is not none %}{{ message['content'] }}{% endif %}
+  # The lab's word decides then, and the lab is silent: the cards
+  # (allenai/Olmo-3.1-32B-Think and -Instruct, read 2026-12-14) say nothing
+  # about earlier reasoning in a conversation's history. So step 3: stripped.
+  history: drop
+  history_empty: ""
 
 system_block:
   identity: "You are a helpful assistant."

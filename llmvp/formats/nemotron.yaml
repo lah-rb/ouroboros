@@ -69,6 +69,16 @@ thinking:
   # Binary family: the effort block's 0 point = suppressed (the literal
   # above); 100 = the opener. Same shape as qwen 3.5/3.6. Until 2026-12-04
   # this was gate_levels ["medium", "high"] (canonical low suppressed).
+  # EARLIER REASONING: DROPPED (step 3c), the empty pair in its place
+  # (tests/fixtures/nemotron35_chat_template.jinja, from
+  # Myric/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-APEX-GGUF, i-quality):
+  #   :13       truncate_history_thinking defaults to True
+  #   :104-105  an answer with no tags becomes "<think></think>" ~ content
+  #   :151-157  before the last user: c = "<think></think>" ~ c.split('</think>')[-1]
+  #             {{- '<|im_start|>assistant\n' ~ c ~ '<|im_end|>\n' }}
+  # The stateless chat path rendered a bare answer here until 2026-12-14.
+  history: drop
+  history_empty: "<think></think>"
 
 system_block:
   identity: "You are a helpful assistant."

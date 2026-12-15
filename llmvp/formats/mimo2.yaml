@@ -33,7 +33,22 @@ thinking:
   open_tag_prefill_when_enabled: false
   open_tag_newline: false
   prefill_closed_literal: "<think></think>"
-  history_always_think: true
+  # EARLIER REASONING: KEPT (step 3c), the empty pair when there is none, for
+  # every previous answer (tests/fixtures/mimo2_chat_template.jinja:62-63):
+  #   {%- set reasoning = message.reasoning_content if message.reasoning_content is string else '' -%}
+  #   {{- '<|im_start|>assistant\n<think>' ~ reasoning ~ '</think>' ~ content -}}
+  # (history_always_think: true until 2026-12-14.) No gate and no switch: the
+  # template writes whatever reasoning the caller passes, so by step 3c's rule
+  # the lab's word decides. The card (XiaomiMiMo/MiMo-V2.6-Pro-RL, read
+  # 2026-12-14) says nothing about earlier reasoning in a conversation's
+  # history, so step 3 of the rule would make this family DROP. The owner
+  # ruled it stays KEEP (2026-12-14): "I think Mimo expects to see its prior
+  # reasoning, so flipping it would require back to back testing runs asking
+  # it for real code and evaluating compentancy between the 2. Mimo should
+  # hold off until we have a full performance picture." A flip is this one
+  # line (history_empty unchanged), and only after those runs.
+  history: keep
+  history_empty: "<think></think>"
   # The template's two branches are the per-turn dial (the effort block's `think`,
   # bottom of file): 100 gets the bare (enabled) generation prompt, and 0 -- every
   # request without an effort under thinking: per_request when the config sets no

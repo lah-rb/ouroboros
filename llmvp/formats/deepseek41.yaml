@@ -73,9 +73,14 @@ thinking:
   prefill_closed_when_disabled: true
   prefill_closed_close_only: true
   open_tag_prefill_when_enabled: true
-  # Past reasoning is dropped (the template's drop_thinking) and the close
-  # tag alone precedes every previous answer, in both modes.
-  history_close_only: true
+  # EARLIER REASONING: DROPPED (step 3c), the close tag alone before every
+  # previous answer, in both modes (tests/fixtures/deepseek41_chat_template.jinja):
+  #   :17       drop_thinking defaults to true
+  #   :255-258  reasoning only when {%- if is_thinking and ... (not effective_drop or idx > state.last_user) -%}
+  #   :288      {{- "<｜Assistant｜>" ~ ("<think>" if is_thinking and (not effective_drop or idx >= state.last_user) else "</think>") -}}
+  # (history_close_only: true until 2026-12-14.)
+  history: drop
+  history_empty: "</think>"
   # The think GATE is the effort block's `think` (below): 0 is chat mode,
   # 1-100 thinking. Until 2026-12-04 it was gate_levels ["medium", "high"]
   # (low, and an unrouted request, which resolved to low, were chat mode).

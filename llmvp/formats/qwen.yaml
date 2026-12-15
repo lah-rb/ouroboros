@@ -56,6 +56,16 @@ thinking:
   # The effort block's 0 point = suppressed (the literal above); 100 = the
   # opener. Until 2026-12-04: gate_levels ["medium", "high"] (canonical low
   # suppressed).
+  # EARLIER REASONING: DROPPED (step 3c). Both templates write it only for an
+  # answer after the last real user query:
+  #   tests/fixtures/qwen35_chat_template.jinja:100-104
+  #     {%- if loop.index0 > ns.last_query_index %} ... '\n<think>\n' + reasoning_content + ...
+  #     {%- else %} {{- '<|im_start|>' + message.role + '\n' + content }}
+  #   tests/fixtures/qwen36_chat_template.jinja:103-107, the same unless the
+  #     caller sets preserve_thinking (undefined by default).
+  # An earlier answer follows the header directly: no empty pair.
+  history: drop
+  history_empty: ""
 
 system_block:
   identity: "You are a helpful assistant."

@@ -129,12 +129,11 @@ model:
   #   3.8:  preserve_thinking is undefined or ... is true or ...
   #                                                 -> ALL turns, by default
   # So 3.8 is trained to SEE its own prior reasoning: the canonical history
-  # keeps it, and stripping would put a resident session out of distribution —
-  # the inverse of the muse-glimmer verdict. The flag is NOT inert on replay
-  # any more (2026-09-22): a hybrid's replay sessions strip by turn rollback
-  # (reference.yaml step 3c), so FALSE here is the live template verdict. The
-  # APEX flash-next config overrides the same template for cost; flip this
-  # one only on an A/B of its own.
+  # keeps it, and stripping would put a session out of distribution — the
+  # inverse of the muse-glimmer verdict. formats/qwen38.yaml states it
+  # (thinking.history: keep), so sessions keep every turn as the model wrote
+  # it; no config overrides the family (2026-12-14: the template rules, and
+  # the session-history gate measures it on the model).
   # (It renders '<think>\n\n</think>\n\n' for a turn with no reasoning, i.e.
   # the same empty-block shape as the thinking-off prefill — consistent.)
   # MTP present and bound, but unmeasured through our backend. See OWED PROBES.

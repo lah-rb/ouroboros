@@ -149,17 +149,26 @@ class ThinkingSpec(_StrictSpec):
     # immediate <channel|> close on every turn — silent thinking-OFF across
     # two full tier runs. False = enabled turns get a bare generation prompt.
     open_tag_prefill_when_enabled: bool = True
-    # MiMo-V2 (2026-12-01): the template writes '<think>' ~ reasoning ~
-    # '</think>' before EVERY previous assistant answer, the empty pair when
-    # there is no reasoning; without this a re-rendered history (full-replay
-    # sessions) drops the pair and the stream leaves the template.
-    history_always_think: bool = False
-    # DeepSeek-V4.1 (2026-12-04): the template drops past reasoning
-    # (drop_thinking) and writes the CLOSE tag alone before every previous
-    # answer — '<｜Assistant｜></think>A1<｜end▁of▁sentence｜>' in both modes.
-    # History renders close tag + answer (any thinking passed is dropped),
-    # and the session strip replays the close tag before the clean answer.
-    history_close_only: bool = False
+    # WHAT THE FAMILY'S CHAT TEMPLATE DOES, BY DEFAULT, WITH THE REASONING OF
+    # AN ASSISTANT TURN BEFORE THE LAST USER TURN (configs/reference.yaml step
+    # 3c; 2026-12-14). "keep" writes it back; "drop" writes the answer without
+    # it. Three steps (reference.yaml step 3c): the template's
+    # assistant-history branch where it decides (a last-user gate, or a
+    # switch's default); where it writes reasoning only when the caller
+    # passes it back, the lab's card (flint: keep); where the lab is silent,
+    # "drop": stripped history is canonical. The template line read (and the
+    # card's words) sit beside the value in each family yaml, and
+    # tests/test_strip_template_golden.py renders a session against the
+    # template. Required unless style is "none" (FormatSchema refuses a
+    # missing or misplaced field). Replaces history_always_think (mimo2,
+    # glm5: keep + "<think></think>") and history_close_only (deepseek41:
+    # drop + "</think>"), both removed 2026-12-14.
+    history: Optional[Literal["keep", "drop"]] = None
+    # inline_tags only, and required there: the exact text the template writes
+    # between the assistant header and an earlier answer that carries no
+    # reasoning (dropped, or never had any). "" = the answer follows the
+    # header directly. Rendered as framing (renderer.prior_answer_segments).
+    history_empty: Optional[str] = None
     # THINK-HOLD (laguna, 2026-08-02): ban the close tag for the first N
     # generated tokens whenever the generation prompt prefills the opener.
     # For families that treat the prefilled opener as ADVISORY and decide
@@ -231,6 +240,17 @@ class SystemBlockSpec(_StrictSpec):
     # `line` (it was the retired reasoning.levels map's text until 2026-12-04) —
     # so it doubles as the adaptive-thinking actuator.
     post_system: str = ""
+    # Whether post_system is written for EVERY model of the family (false) or
+    # only for a model whose own template writes it (true: each config states
+    # model.post_system_line, required at load). Required when post_system is
+    # set, refused when it is not (FormatSchema). tekken (2026-12-14):
+    # Mistral-Medium-3.5's template writes [MODEL_SETTINGS], Devstral-Small-2's
+    # does not; the owner keeps both maintained ("Give the family a switch for
+    # the line"). A per-model line must be the family's only effort slot (no
+    # reasoning_prefix, no {reasoning} in the template): a model without the
+    # line then resolves an empty line (formats/effort.py), and that empty
+    # line must not silence another slot.
+    post_system_per_model: Optional[bool] = None
 
 
 # ── The effort line (2026-12-04, dev/effort_line/DESIGN.md) ─────────────
@@ -427,6 +447,78 @@ class FormatSchema(_StrictSpec):
                 "(dev/effort_line/DESIGN.md)"
             )
         return data
+
+    @model_validator(mode="after")
+    def _history_verdict_is_stated_where_it_applies(self):
+        """thinking.history and thinking.history_empty (2026-12-14): a family
+        that can reason states what its template does with an earlier turn's
+        reasoning; there is no default that hides the choice. style none
+        states neither, channel states history alone (the answer channel's
+        header is the empty form), inline_tags both."""
+        t = self.thinking
+        where = f"{self.family}: thinking"
+        if t.style == "none":
+            stated = [
+                k for k in ("history", "history_empty") if getattr(t, k) is not None
+            ]
+            if stated:
+                raise ValueError(
+                    f"{where}.{', '.join(stated)} stated for a family with no "
+                    "thinking channel (style none): there is no reasoning to "
+                    "keep or drop; remove it"
+                )
+            return self
+        if t.history is None:
+            raise ValueError(
+                f"{where}.history is required (keep | drop): what the family's "
+                "chat template does with the reasoning of an assistant turn "
+                "before the last user turn, read from its assistant-history "
+                "branch (configs/reference.yaml step 3c)"
+            )
+        if t.style == "channel" and t.history_empty is not None:
+            raise ValueError(
+                f"{where}.history_empty is for inline_tags families; a channel "
+                "family's earlier answer opens with its answer channel's header "
+                "(thinking.content_channel): remove it"
+            )
+        if t.style == "inline_tags" and t.history_empty is None:
+            raise ValueError(
+                f"{where}.history_empty is required for an inline_tags family: "
+                "the exact text the template writes between the assistant "
+                'header and an earlier answer with no reasoning ("" = nothing)'
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _post_system_scope_is_stated(self):
+        """system_block.post_system_per_model (2026-12-14): stated exactly when
+        the family has a post_system line, and a per-model line is the
+        family's only effort slot."""
+        sb = self.system_block
+        where = f"{self.family}: system_block"
+        if not sb.post_system:
+            if sb.post_system_per_model is not None:
+                raise ValueError(
+                    f"{where}.post_system_per_model stated for a family with no "
+                    "post_system line: remove it"
+                )
+            return self
+        if sb.post_system_per_model is None:
+            raise ValueError(
+                f"{where}.post_system_per_model is required with a post_system "
+                "line: false if every model of the family writes the line, true "
+                "if each model's config states whether its template does "
+                "(model.post_system_line)"
+            )
+        if sb.post_system_per_model and (
+            sb.reasoning_prefix or "{reasoning}" in sb.template
+        ):
+            raise ValueError(
+                f"{where}.post_system_per_model is true, but the family has "
+                "another effort slot (reasoning_prefix or {reasoning} in the "
+                "template), which a model without the line would lose too"
+            )
+        return self
 
     @property
     def effort_slot(self) -> bool:

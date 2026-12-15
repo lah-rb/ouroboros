@@ -127,6 +127,9 @@ def _backend(
             effort_points=effort_points,
             thinking=thinking,
             thinking_available=True,
+            # tekken's [MODEL_SETTINGS] line is per model; these doubles are
+            # a model that writes it (Mistral-Medium-3.5)
+            post_system_line=True if family == "tekken" else None,
         ),
         generation=_GENERATION,
     )

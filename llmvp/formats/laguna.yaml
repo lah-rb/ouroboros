@@ -90,6 +90,22 @@ thinking:
   # correct answer where the un-held run was wrong. Applies only when the
   # genprompt prefills the opener (thinking enabled + the 100 point).
   force_open_hold_tokens: 10
+  # EARLIER REASONING: KEPT under thinking (step 3c; poolside's card asks for
+  # it too). Both templates write every earlier turn's reasoning while the
+  # CURRENT request thinks, and only the close tag when it does not:
+  #   tests/fixtures/laguna_s_chat_template.jinja:55-58  (Laguna-S-2.1 APEX)
+  #   tests/fixtures/laguna_xs_chat_template.jinja:54-57 (Laguna-XS-2.1, the same without preserve_thinking)
+  #     {%- if enable_thinking [or preserve_thinking] -%} {{- '<think>' + reasoning_content + '</think>' -}}
+  #     {%- else -%} {{- '</think>' -}}
+  # So the declaration is the thinking form: keep, the empty pair. It holds
+  # for a session that thinks every turn (laguna-s-2.1, thinking on) and for
+  # one that never does (laguna-s-2.1-apex, thinking off: the session holds
+  # '</think>' + answer, which is that template's form). A session that mixes
+  # efforts (laguna-xs-2.1, per_request) is off-template at the turns whose
+  # effort differs from the current one, whichever value is declared here:
+  # one keep/drop cannot state a history that follows the current request.
+  history: keep
+  history_empty: "<think></think>"
 
 system_block:
   identity: "You are a helpful assistant."

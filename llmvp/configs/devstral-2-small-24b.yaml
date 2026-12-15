@@ -30,6 +30,14 @@ model:
   # operator: thinking_available false
   thinking_available: false
   thinking: "off"
+  # This model's template writes NO [MODEL_SETTINGS] line (tests/fixtures/
+  # devstral2_chat_template.jinja, read from byteshape/Devstral-Small-2-24B-
+  # Instruct-2512-GGUF IQ4_XS-4.04bpw: nothing between [/SYSTEM_PROMPT] and the
+  # first [INST], and no [THINK]), and its vocabulary has no such token. The
+  # owner keeps this config maintained (2026-12-14), so the family's line is
+  # switched off here rather than the config archived. (Its head carried no
+  # line before either: thinking_available false resolves an empty one.)
+  post_system_line: false
 
 prompt:
   persona_file: "./knowledge/SOUL.md"

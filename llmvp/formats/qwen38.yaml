@@ -98,6 +98,14 @@ thinking:
   # (NO gate_levels until 2026-12-04 — see the header: every level kept the
   # opener and the config flag alone decided off. The 0 point is the off
   # form now; 10-100 keep the opener.)
+  # EARLIER REASONING: KEPT (step 3c), and the empty pair when there is none:
+  #   tests/fixtures/qwen38_chat_template.jinja:119-120
+  #     {%- if preserve_thinking is undefined or preserve_thinking is true or loop.index0 > ns.last_query_index %}
+  #         {{- '<|im_start|>' + message.role + '\n<think>\n' + reasoning_content + '\n</think>\n\n' + content }}
+  # (reasoning_content is '' when the caller passes none). The same line is
+  # quoted from Qwen3.8-Flash-Next's template in its config.
+  history: keep
+  history_empty: "<think>\n\n</think>\n\n"
 
 system_block:
   identity: "You are a helpful assistant."

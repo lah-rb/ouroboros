@@ -141,8 +141,8 @@ model:
   # chat_template renders prior reasoning ONLY under `is_training`, or at
   # inference when `preserved_thinking` is set or the message sits after the
   # last user turn (the live tool chain) — so prior-turn CoT is DROPPED from
-  # normal history. Real (not inert) since reasoning_span became schema-derived
-  # for inline_tags families.
+  # normal history, the empty block in its place. formats/hunyuan3.yaml
+  # states it (thinking.history: drop) and sessions follow it (2026-12-14).
   # ADDED 2026-07-30: the stateless flow cache (M9 seq-ops band). Measured
   # on glm at realistic head sizes: HIT saves 3.51s/call = 49% of prefill
   # (corrected pilot, 11/11 hits). The 2026-06 ban hit the M8 save_state

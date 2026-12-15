@@ -136,9 +136,9 @@ model:
   # ARCHITECTURE-determined: sliding_window=2048. Required, or any pinned or
   # forked prefix corrupts at the window boundary.
   swa_full: true
-  # Set per reference.yaml step 3c — same evidence as the parent config
-  # (the chat template renders reasoning only on request); the flag was
-  # missed here when muse-glimmer-30b.yaml got it (2026-08-15 audit).
+  # Step 3c — same evidence as the parent config (the chat template renders
+  # reasoning only on request): the family's spec states it
+  # (formats/muse-glimmer.yaml thinking.history: drop), no key here.
   context_refresh_drain_s: 300
 
 prompt:

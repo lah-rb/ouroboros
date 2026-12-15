@@ -370,6 +370,69 @@ def test_every_format_yaml_is_strict_clean(family):
     FormatSchema.model_validate(raw)
 
 
+def _family_raw(family: str) -> dict:
+    return yaml.safe_load((_FORMATS_DIR / f"{family}.yaml").read_text())
+
+
+_THINKING_FAMILIES = [
+    f for f in available_families() if _family_raw(f)["thinking"]["style"] != "none"
+]
+
+
+@pytest.mark.parametrize("family", _THINKING_FAMILIES)
+def test_a_family_that_can_reason_states_its_history_verdict(family):
+    """thinking.history (2026-12-14): what the family's template does with an
+    earlier turn's reasoning has no default; a yaml without it is refused,
+    naming the field and the family."""
+    raw = _family_raw(family)
+    del raw["thinking"]["history"]
+    with pytest.raises(ValidationError, match=rf"{family}: thinking\.history is"):
+        FormatSchema.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    "family",
+    [
+        f
+        for f in _THINKING_FAMILIES
+        if _family_raw(f)["thinking"]["style"] == "inline_tags"
+    ],
+)
+def test_an_inline_tag_family_states_its_empty_form(family):
+    raw = _family_raw(family)
+    del raw["thinking"]["history_empty"]
+    with pytest.raises(ValidationError, match=r"thinking\.history_empty is required"):
+        FormatSchema.model_validate(raw)
+
+
+@pytest.mark.parametrize("family", ["harmony", "muse-glimmer", "inkling"])
+def test_a_channel_family_refuses_an_empty_form(family):
+    """A channel family's earlier answer opens with its answer channel's
+    header: there is no text between header and answer to state."""
+    raw = _family_raw(family)
+    raw["thinking"]["history_empty"] = ""
+    with pytest.raises(ValidationError, match=r"history_empty is for inline_tags"):
+        FormatSchema.model_validate(raw)
+
+
+@pytest.mark.parametrize("key", ["history", "history_empty"])
+def test_a_family_with_no_thinking_channel_refuses_a_verdict(key):
+    raw = _family_raw("paddleocr")
+    raw["thinking"][key] = "drop" if key == "history" else ""
+    with pytest.raises(ValidationError, match=rf"paddleocr: thinking\.{key} stated"):
+        FormatSchema.model_validate(raw)
+
+
+@pytest.mark.parametrize("old", ["history_always_think", "history_close_only"])
+def test_the_flags_the_verdict_replaced_are_unknown_keys(old):
+    """No reader for the old spelling (2026-12-14): a stale yaml fails as an
+    unknown key."""
+    raw = _family_raw("mimo2")
+    raw["thinking"][old] = True
+    with pytest.raises(ValidationError, match=old):
+        FormatSchema.model_validate(raw)
+
+
 @pytest.mark.parametrize(
     "where",
     [

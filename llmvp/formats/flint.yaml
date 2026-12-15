@@ -113,9 +113,9 @@ thinking:
   # What was measured instead: with an EMPTY CLOSED block prefilled —
   # `<|assistant|><think></think>` — the model answered the same question
   # directly in 66 tokens, with the same substance, and ended on <|user|>.
-  # That is the gemma/glm mechanic (declare the think block finished), and
-  # the closest form to the template's own history rendering of a turn
-  # whose reasoning is empty. It is one probe, not a study: treat a
+  # That is the gemma/glm mechanic (declare the think block finished); the
+  # template's own history writes nothing for a turn without reasoning
+  # (below). It is one probe, not a study: treat a
   # thinking-off Flint as an experiment and say so where it is used.
   prefill_closed_when_disabled: true
   # low -> the pre-closed form above; medium/high/xhigh -> the bare
@@ -124,6 +124,25 @@ thinking:
   # effort line it is the two points at the foot of this file (written as
   # `gate_levels: ["medium", "high"]` on the Mac's line until the 2026-12-07
   # sync).
+  # EARLIER REASONING: KEPT, ON THE LAB'S WORD (step 3c's rule, 2026-12-14:
+  # the template decides where it decides; where it only writes what the
+  # caller passes back, the lab's recommendation decides; only a silent lab
+  # leaves the repository's default, stripped). The template leaves it to the
+  # caller: no last-user gate, no switch (tests/fixtures/flint_chat_template.jinja,
+  # from RecursiveSI/flint-int4-gguf/flint-int4-q4_1.gguf):
+  #   :38-41  <|assistant|>
+  #           {%- if m.reasoning_content %}<think>{{ m.reasoning_content }}</think>{% endif -%}
+  #           {%- if m.content %}{{ m.content }}{% endif -%}
+  # and both of the lab's cards say keep it: "Use the checkpoint's chat
+  # template and preserve returned reasoning_content in conversation history"
+  # (base card) and "preserve reasoning_content when replaying conversation
+  # history" (GGUF card; configs/flint-40b-a2.5 records both).
+  # An answer with no reasoning follows the role token directly (the template
+  # writes no empty block), so a thinking-off turn's measured prefill
+  # (`<think></think>`, above) stays in a session's history as an empty block
+  # the template would not write: the off form is an experiment, as stated.
+  history: keep
+  history_empty: ""
 
 system_block:
   # The template has no default system message: what the caller supplies

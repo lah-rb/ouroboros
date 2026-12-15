@@ -59,15 +59,17 @@
 # The FSM returns T and C non-empty on it, and seals the answer when the
 # stream runs on past <|user|> (tests/test_fsm_labeller.py, the flint cases).
 #
-# ── 3c. PRIOR-TURN REASONING: KEPT ───────────────────────────────────
+# ── 3c. PRIOR-TURN REASONING: KEPT, ON THE LAB'S WORD ─────────────────
 # The template renders a prior turn's reasoning whenever the caller passes
-# it back (no last-turn gate), which by the procedure's reading alone would
-# mean "strip". The CARD overrides that reading, twice: "Use the checkpoint's
-# chat template and preserve returned reasoning_content in conversation
-# history" (base card) and "preserve reasoning_content when replaying
-# conversation history" (GGUF card). So strip_prior_reasoning is false, the
-# laguna case: the maker documents the opposite of what the template's shape
-# suggests.
+# it back (no last-turn gate), so the template leaves it to the caller. The
+# CARD decides then, and says keep, twice: "Use the checkpoint's chat
+# template and preserve returned reasoning_content in conversation history"
+# (base card) and "preserve reasoning_content when replaying conversation
+# history" (GGUF card). This config followed that word (strip_prior_reasoning
+# false, until the key went on 2026-12-11); since 2026-12-14 the family's spec states it
+# (formats/flint.yaml thinking.history: keep; reference.yaml step 3c's rule:
+# the template, then the lab, then stripped by default), and the
+# session-history gate measures it on the model.
 #
 # ── 3d. REASONING DIAL: THERE IS NONE ────────────────────────────────
 # No effort levels on the card, no enable_thinking in the template. The

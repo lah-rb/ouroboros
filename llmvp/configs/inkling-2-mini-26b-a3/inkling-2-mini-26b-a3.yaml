@@ -72,9 +72,10 @@
 # The template renders a prior turn's reasoning only when the caller passes
 # reasoning_content back, with no last-turn gate, and neither card asks for
 # it to be kept. By the procedure's reading that makes the stripped history
-# the canonical one (the muse-glimmer shape): strip_prior_reasoning true.
-# Inert since 2026-12-11: batched has no prior-reasoning strip (the boot
-# warns), so sessions keep prior reasoning.
+# the canonical one (the muse-glimmer shape). formats/inkling.yaml states it
+# (thinking.history: drop, 2026-12-14), and a session puts each turn back to
+# the template's form after it; the session-history gate measures it on the
+# model. (Pool mode's strip_prior_reasoning did this until 2026-12-11.)
 #
 # ── 3d. REASONING DIAL ───────────────────────────────────────────────
 # Six levels, all mapped in the format yaml (none 0 · minimal 0.1 · low 0.2

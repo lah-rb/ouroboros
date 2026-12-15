@@ -718,6 +718,16 @@ model:
   # Default: unset = the family schema decides.
   template_bos: null
 
+  # [M for a family whose post_system line is per model; refused for any other]
+  # Type: bool — whether THIS model's chat template writes its family's
+  # post_system line (formats/<family>.yaml system_block.post_system_per_model:
+  # true). Today that is tekken's [MODEL_SETTINGS]{"reasoning_effort": ...}
+  # [/MODEL_SETTINGS]: Mistral-Medium-3.5's template writes it, Devstral-
+  # Small-2's does not. Read it from the template in the GGUF's header (step 1).
+  # false: the line is never written, and the model has no effort slot. Not
+  # stated in this file: harmony's effort line is not per model.
+  #   post_system_line: true
+
   # ── KV / attention knobs ────────────────────────────────────────────────
   # [O] Type: bool — keep FULL KV for sliding-window-attention layers.
   # REQUIRED for any pinned/forked prefix reuse (the resident cache, the flow

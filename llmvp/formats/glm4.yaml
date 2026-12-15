@@ -111,6 +111,15 @@ thinking:
   # enabled opener. AND-gate semantics keep a thinking:false config pinned
   # off regardless of level. Since 2026-12-04 the gate is the effort
   # block's `think` (bottom of file); it was gate_levels ["medium", "high"].
+  # EARLIER REASONING: DROPPED (step 3c), the close tag alone in its place.
+  # GLM-4.7-Flash's template (tests/fixtures/glm47_flash_chat_template.jinja,
+  # from mudler/GLM-4.7-Flash-APEX-GGUF/GLM-4.7-Flash-APEX-I-Balanced.gguf):
+  #   :52-55  {%- if ((clear_thinking is defined and not clear_thinking) or loop.index0 > ns.last_user_index) and reasoning_content -%}
+  #           {{ '<think>' + reasoning_content.strip() +  '</think>'}} {%- else -%} {{ '</think>' }}
+  # (clear_thinking undefined by default: only the turn after the last user
+  # keeps its reasoning). GLM-5 flipped the default and keeps it.
+  history: drop
+  history_empty: "</think>"
 
 system_block:
   identity: "You are a helpful assistant."

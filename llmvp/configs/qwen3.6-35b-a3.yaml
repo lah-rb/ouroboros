@@ -65,14 +65,16 @@ model:
   thinking_available: true
   thinking: "on"
   default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen's top, what "on" served before
-  # STRIP ON — the template's own history shape (step 3c). The qwen3.6
+  # EARLIER REASONING DROPPED — the template's own history shape (step 3c;
+  # formats/qwen.yaml thinking.history: drop). The qwen3.6
   # assistant-history branch renders reasoning only for turns AFTER the last
   # user query (tests/fixtures/qwen36_chat_template.jinja), so a session
-  # history that keeps every turn's thinking was off-template for this model.
-  # On replay it runs by turn rollback (a per-turn recurrent checkpoint; the
-  # history is never re-prefilled) — gated 2026-09-22 on qwen3.8-27b (same GDN
-  # memory class): rollback + strip bit-identical to the inline path at
-  # 2k/30k/100k (not verified on this model).
+  # history that keeps every turn's thinking is off-template for this model.
+  # Since 2026-12-14 a session puts each turn back to the template's form
+  # after it, thinking-off turns included (core/config.py
+  # drops_prior_reasoning); the session-history gate measures it on the
+  # model. (Pool mode's strip did this on replay until 2026-12-11, gated
+  # 2026-09-22 on qwen3.8-27b, not on this model.)
 
 prompt:
   persona_file: "./knowledge/SOUL.md"

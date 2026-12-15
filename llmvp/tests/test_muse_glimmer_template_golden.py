@@ -60,7 +60,12 @@ def test_system_user_generation_at_each_effort_point(renderer, point):
     assert ours == _official(msgs, reasoning_strength=point.line)
 
 
-def test_history_carries_the_reasoning_to_self_and_the_answer_to_the_user(renderer):
+def test_history_carries_the_answer_to_the_user_and_drops_the_reasoning(renderer):
+    """An earlier answer is the template's content-only message (thinking.history
+    drop, 2026-12-14). The template writes a `to=self` reasoning message only
+    when the caller passes reasoning back, with no last-user gate, so by
+    configs/reference.yaml step 3c the stripped history is the canonical one:
+    reasoning passed to the renderer is not written."""
     top = POINTS[-1]
     ours = (
         renderer.render_system(persona="You are a mineralogist.", effort=top.at)
@@ -71,7 +76,11 @@ def test_history_carries_the_reasoning_to_self_and_the_answer_to_the_user(render
     )
     msgs = [{"role": "system", "content": "You are a mineralogist."},
             {"role": "user", "content": "first ask"},
-            {"role": "assistant", "content": "first answer",
-             "reasoning_content": "why"},
+            {"role": "assistant", "content": "first answer"},
             {"role": "user", "content": "second ask"}]  # fmt: skip
     assert ours == _official(msgs, reasoning_strength=top.line)
+    # the template itself writes whatever reasoning the caller passes
+    msgs[2] = {**msgs[2], "reasoning_content": "why"}
+    assert "<|start|>assistant to=self<|message|>why<|eom|>" in _official(
+        msgs, reasoning_strength=top.line
+    )

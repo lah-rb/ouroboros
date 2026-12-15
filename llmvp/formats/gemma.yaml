@@ -75,6 +75,16 @@ thinking:
   # made 26B-A4B close the channel immediately on every turn, 2026-08-03).
   # Same gate mechanism as Step-3.7: each effort point's `think` (below).
   # Until 2026-12-04 this was gate_levels ["medium", "high"] (low closed).
+  # EARLIER REASONING: DROPPED (step 3c). The thought channel is written only
+  # after the last user message (or with preserve_thinking, off by default,
+  # on a tool-call turn), and the answer's own thought channels are stripped:
+  #   tests/fixtures/gemma4_chat_template.jinja:240-243
+  #     {%- set thinking_gate = (loop.index0 > ns_turn.last_user_idx) or (preserve_thinking and message.get('tool_calls')) -%}
+  #     {%- if thinking_text and thinking_gate -%} {{- '<|channel>thought\n' + thinking_text + '\n<channel|>' -}}
+  #   :325-326  {{- strip_thinking(message['content']) -}}
+  # An earlier answer follows '<|turn>model\n' directly.
+  history: drop
+  history_empty: ""
 
 system_block:
   identity: ""

@@ -100,7 +100,9 @@ def test_the_bare_head_reads_no_persona_and_follows_the_models_template_bos(
 
     soul = Path(tmp_path, "SOUL.md")
     soul.write_text("PERSONA-MARKER")
-    cfg = make_config({"family": "tekken", "template_bos": False})
+    cfg = make_config(
+        {"family": "tekken", "template_bos": False, "post_system_line": True}
+    )
     cfg.prompt.persona_file = str(soul)
     seen = {}
 

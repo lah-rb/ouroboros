@@ -29,6 +29,13 @@ thinking:
   content_channel: "final"
   commentary_channel: "commentary"
   constrain_token: "<|constrain|>"
+  # EARLIER REASONING: DROPPED (step 3c). gpt-oss-120b's template
+  # (tests/fixtures/gpt_oss_chat_template.jinja, from
+  # unsloth/gpt-oss-120b-GGUF/gpt-oss-120b-F16.gguf):
+  #   :326-328  {#- CoT is dropped during all previous turns, so we never render it for inference #}
+  #             {{- "<|start|>assistant<|channel|>final<|message|>" + message.content + "<|end|>" }}
+  # (only a tool-call turn with no later final message keeps its analysis).
+  history: drop
 
 system_block:
   identity: "You are ChatGPT, a large language model trained by OpenAI."
