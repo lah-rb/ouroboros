@@ -71,6 +71,13 @@ MODEL_TOKENS = [
     "claude",
     "sonnet",
     "anthropic",
+    # 2026-12-15: the rubric's 2026-12-12 ruling names this model three times
+    # ("Mimo pro", "MiMo-V2.6-Pro's build turns", "the December MiMo arms") and
+    # the packets of flights 9 and 10 shipped them. A model the rubric cites
+    # goes on this list in the change that cites it
+    # (tests/test_judge_packet_redaction.py reads the shipped documents).
+    "mimo",
+    "xiaomi",
 ]
 # `apex` was here and was REMOVED (operator decision, 2026-07-31). It is an
 # ordinary English word, and on 2026-07-31 an arm named its game "Apex"
