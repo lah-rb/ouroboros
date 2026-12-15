@@ -72,13 +72,64 @@ measured. The code refuses the same operations on every hybrid either way.
 | The binding's `HybridCheckpointCache` (`ctx_checkpoints`) | no: it is keyed by prefix, so the changed line invalidates every checkpoint after it. It is also off (`llama_cpp_backend.py:70-73`) and was not ported to ouro (62ccd897) | — |
 | Prefix-pinned head creation (`head_cost_probe.py`) | creates a head for a new value exactly. It replaces the graft on hybrids. | box dev probe only |
 
-**Not found anywhere (an idea, untested):** a "stale-body" hybrid splice. It would need three steps:
-1. capture the body-end recurrent state with PARTIAL_ONLY;
-2. splice the head's attention KV;
-3. restore the captured state.
+**A "stale-body" hybrid splice: measured 2026-12-15 on one small GDN model, wired nowhere.** The idea: the hybrid
+counterpart of the attention splice's stale body. The attention half takes the new head's cells and keeps the body's
+(computed under the old head); the recurrent half keeps its state as it stands at the body's end, so it keeps reading
+the old line. It needs no state capture: two copies llama.cpp accepts build it,
+`seq_cp(new head -> fresh seat, whole)` then `seq_cp(old seat -> fresh seat, head_len, end)`, because a ranged copy
+gives the attention half the cells in the range and the recurrent half the source's tail state.
 
-That is the hybrid counterpart of the attention splice's stale body, built from turn_checkpoint's existing moves. The
-recurrent layers would keep reading the old line.
+Probe: `stale_body_probe.py` (CPU, teacher-forced, 8 threads; rows in `stale_body_probe/`). Two heads of equal token
+count that differ in one line the answer is read from ("reply with exactly: BLUE-17" / "RED-42"), the line at the
+head's end or start, a body of answered turns, then the trigger. Max |Δlogit| against an exact replay under the new
+head, over the answer's tokens (end / start):
+
+| way | Qwen3.5-0.8B (GDN hybrid), body 74 / 402 / 1,230 / 3,526 tokens | Qwen3-0.6B (plain transformer), same bodies |
+|---|---|---|
+| leave the old head | 10.1 / 9.6 / 9.6 / 9.4 (says BLUE-17) | 20.5 / 18.0 / 19.4 / 17.5 |
+| llama.cpp's splice (front `seq_rm` + whole `seq_cp`: §1's row) | 5.4 / 6.0 / 5.6 / 5.6 end; 3.7 / 4.2 / 4.1 / 4.1 start | 0.9 / 0.9 / 0.8 / 0.7 (on a plain transformer this IS the stale-body splice) |
+| stale-body splice | 1.4 / 0.7 / 0.6 / 0.6 end; 1.1 / 0.9 / 0.5 / 0.5 start (says RED-42) | 0.9 / 0.9 / 0.6 / 1.0 |
+| floor: the same two-copy assembly with the head unchanged | 0.34-0.53 | 0.60-0.89 |
+
+- On this model the stale-body splice is at the floor from a body of about 1,200 tokens and up to one logit above it
+  at 74: the recurrent state's reading of the old line fades as the body grows. It answers with the new head's value at
+  every size.
+- llama.cpp's own splice is wrong on the hybrid for the reason §1 gives (`pos_max` after it is the head's end), and
+  right on the plain transformer.
+- A second pair with a line the model does not obey ("Reasoning effort: low" / "high") moves the logits by about 1.0
+  between the two exact runs, so it cannot tell the ways apart; it shows only llama.cpp's splice (2.1-4.7).
+- A codeword is read out of the head by attention; a thinking level is a disposition, and part of it could live in
+  the recurrent state. The GDN qwens carry their level in the turn and cannot answer that. Inkling can: below.
+
+**The level itself, on Inkling 2 Mini 26B (Mac, Metal, the family's own heads; same day).** `--config
+inkling-2-mini-26b-a3 --efforts A,B --free 1200`: the heads are the renderer's at two points of the effort line (10 =
+"Thinking effort level: 0.2", 100 = "0.99"; 108 tokens each, the number at token 106), the body is answered turns in
+the family's history form, three reasoning asks, bodies of 407 and 3,025 tokens. Reasoning tokens each way wrote on
+its own (greedy, to the first thinking-close; `>1200` = still reasoning at the cap):
+
+| swap | ask, body | leave the old head | exact replay under the new head | stale-body splice |
+|---|---|---|---|---|
+| 10 → 100 | 1, 407 / 3,025 | 162 / 126 | 647 / 228 | 728 / 272 |
+| 10 → 100 | 2, 407 / 3,025 | 465 / 347 | 526 / 900 | 581 / 689 |
+| 10 → 100 | 3, 407 / 3,025 | 421 / 545 | >1200 / >1200 | >1200 / 1,016 |
+| 100 → 10 | 1, 407 / 3,025 | 647 / 228 | 162 / 126 | 169 / 167 |
+| 100 → 10 | 2, 407 / 3,025 | 526 / 900 | 465 / 347 | 365 / 478 |
+| 100 → 10 | 3, 407 / 3,025 | >1200 / >1200 | 421 / 545 | 463 / 481 |
+
+- **The level takes.** In all twelve cases the stale-body splice reasons on the new head's side of the old one, in
+  both directions: the recurrent state's reading of the old number does not hold the level back. (Inkling's
+  recurrent part is a short convolution; a GDN model's level in the head is still unmeasured, and no such family is
+  in the fleet.)
+- Against the exact replay, over 64 teacher-forced positions: the stale-body splice is 4.5-9.3 logits at most
+  (median 1.6-2.6); leaving the old head is 10.0-13.4 (median 2.7-4.1). The same two-copy assembly with the head
+  unchanged is itself 1.8-7.1 at most from a straight run on this backend, so the splice sits at about the
+  assembly's own floor there. (On the 0.8B GDN on CPU that floor was 0.34-0.53.)
+- **On this tree llama.cpp's own splice is refused, not silently wrong.** The Mac's bundle (fork-b12625) accepts the
+  front `seq_rm` and the whole `seq_cp`, and then refuses the next decode: "the tokens of sequence 0 in the input
+  batch have inconsistent sequence positions ... it is required that the sequence positions remain consecutive".
+  On the rig's fork-b11372 it warns and runs (§1's row).
+- One model, greedy, three asks. Nothing is wired: the restricted profile still pins no reasoning band and refuses
+  the splice.
 
 **What to use:** one pinned head per distinct line, a turn-0 install, a stateless install per request, and a replay
 (or option (b)'s keep-the-head) for mid-session changes. To make it reachable on S4, three changes are needed:

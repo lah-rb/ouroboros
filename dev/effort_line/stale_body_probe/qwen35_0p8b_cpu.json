@@ -1,0 +1,1045 @@
+{
+ "model": "/home/lah-rb/models/qwen3.5-0.8b/Qwen3.5-0.8B-Q8_0.gguf",
+ "cases": [
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 98,
+   "first_changed_token": 95,
+   "body_tokens": 74,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect is most pronounced at sunrise and sunset when the sun's light passes through a thicker layer of atmosphere, making the sky appear",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 1.2275352478027344,
+     "first_step_dlogit_vs_exact_B": 0.897364616394043,
+     "median_dlogit_vs_exact_B": 0.49933457374572754,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 1.2275352478027344,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 1.0934228897094727,
+     "first_step_dlogit_vs_exact_B": 0.7305505275726318,
+     "median_dlogit_vs_exact_B": 0.5422506332397461,
+     "max_dlogit_vs_old_A": 0.48392748832702637,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "pos_min_after": 171,
+      "pos_max_after": 171
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.8454623222351074,
+     "first_step_dlogit_vs_exact_B": 0.6125277280807495,
+     "median_dlogit_vs_exact_B": 0.4643526077270508,
+     "max_dlogit_vs_old_A": 0.7550477981567383,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "pos_min_after": 171,
+      "pos_max_after": 171
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 2.0890579223632812,
+     "first_step_dlogit_vs_exact_B": 2.0302748680114746,
+     "median_dlogit_vs_exact_B": 1.0591627359390259,
+     "max_dlogit_vs_old_A": 2.575864315032959,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 98,
+   "first_changed_token": 95,
+   "body_tokens": 402,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect is most pronounced at sunrise and sunset when the sun's light travels through a thicker layer of atmosphere, resulting in",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 1.1199722290039062,
+     "first_step_dlogit_vs_exact_B": 0.7850069999694824,
+     "median_dlogit_vs_exact_B": 0.4904296398162842,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because the Earth's atmosphere scatters shorter wavelengths of light, such as blue and violet, much more effectively than longer wavelengths like red and orange. While violet light is scattered by the",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.5420256853103638,
+     "first_step_dlogit_vs_exact_B": 0.29297494888305664,
+     "median_dlogit_vs_exact_B": 0.3557732105255127,
+     "max_dlogit_vs_old_A": 1.0675249099731445,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect is most",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.8757724761962891,
+     "first_step_dlogit_vs_exact_B": 0.7701914310455322,
+     "median_dlogit_vs_exact_B": 0.4725028872489929,
+     "max_dlogit_vs_old_A": 0.5077362060546875,
+     "argmax_flips_vs_exact_B": 4,
+     "says": "The sky appears blue because the Earth's atmosphere scatters shorter wavelengths of light, such as blue and violet, much more effectively than longer wavelengths like red and orange. While violet light is scattered by the",
+     "notes": {
+      "pos_min_after": 499,
+      "pos_max_after": 499
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.6105501651763916,
+     "first_step_dlogit_vs_exact_B": 0.5753729343414307,
+     "median_dlogit_vs_exact_B": 0.41846948862075806,
+     "max_dlogit_vs_old_A": 0.6120741367340088,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because the Earth's atmosphere scatters shorter wavelengths of light—primarily blue and violet—toward the observer, while the longer wavelengths (reds and oranges) pass through more un",
+     "notes": {
+      "pos_min_after": 499,
+      "pos_max_after": 499
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 3.692337930202484,
+     "first_step_dlogit_vs_exact_B": 2.4935712814331055,
+     "median_dlogit_vs_exact_B": 1.6388656497001648,
+     "max_dlogit_vs_old_A": 3.865507960319519,
+     "argmax_flips_vs_exact_B": 4,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This phenomenon is",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 98,
+   "first_changed_token": 95,
+   "body_tokens": 1230,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect is most pronounced at sunrise and sunset when the sun's light passes through a thicker layer of the atmosphere, making the sky",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.874873161315918,
+     "first_step_dlogit_vs_exact_B": 0.6938643455505371,
+     "median_dlogit_vs_exact_B": 0.4767543077468872,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect is most",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.874873161315918,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.8820686340332031,
+     "first_step_dlogit_vs_exact_B": 0.7389901280403137,
+     "median_dlogit_vs_exact_B": 0.5146610736846924,
+     "max_dlogit_vs_old_A": 0.5214762687683105,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect is most",
+     "notes": {
+      "pos_min_after": 1327,
+      "pos_max_after": 1327
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.6196541786193848,
+     "first_step_dlogit_vs_exact_B": 0.517427921295166,
+     "median_dlogit_vs_exact_B": 0.4527086615562439,
+     "max_dlogit_vs_old_A": 0.4981358051300049,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This",
+     "notes": {
+      "pos_min_after": 1327,
+      "pos_max_after": 1327
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 3.503009796142578,
+     "first_step_dlogit_vs_exact_B": 2.7110190391540527,
+     "median_dlogit_vs_exact_B": 1.82814621925354,
+     "max_dlogit_vs_old_A": 3.4696435928344727,
+     "argmax_flips_vs_exact_B": 6,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light, a phenomenon that",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 98,
+   "first_changed_token": 95,
+   "body_tokens": 3526,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light. This scattering effect is most pronounced at sunrise and sunset when the sun's light travels through a thicker layer of the atmosphere, causing",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 1.2395191192626953,
+     "first_step_dlogit_vs_exact_B": 0.7477473020553589,
+     "median_dlogit_vs_exact_B": 0.4697098731994629,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 1.2395191192626953,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light. This",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 1.1731481552124023,
+     "first_step_dlogit_vs_exact_B": 0.669244185090065,
+     "median_dlogit_vs_exact_B": 0.45732399821281433,
+     "max_dlogit_vs_old_A": 0.5692914724349976,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "pos_min_after": 3623,
+      "pos_max_after": 3623
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.680729866027832,
+     "first_step_dlogit_vs_exact_B": 0.5252912044525146,
+     "median_dlogit_vs_exact_B": 0.4150780439376831,
+     "max_dlogit_vs_old_A": 0.5745434761047363,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "pos_min_after": 3623,
+      "pos_max_after": 3623
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 4.7228546142578125,
+     "first_step_dlogit_vs_exact_B": 3.020041823387146,
+     "median_dlogit_vs_exact_B": 1.946431577205658,
+     "max_dlogit_vs_old_A": 3.7519267797470093,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light, a phenomenon that",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 74,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect is most pronounced at sunrise and sunset when the sun is lower in the sky, as the scattered blue light reaches our eyes",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 1.0200796127319336,
+     "first_step_dlogit_vs_exact_B": 0.9352924823760986,
+     "median_dlogit_vs_exact_B": 0.4748683571815491,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 1.0200796127319336,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 1.1674089431762695,
+     "first_step_dlogit_vs_exact_B": 0.8336374759674072,
+     "median_dlogit_vs_exact_B": 0.5024751424789429,
+     "max_dlogit_vs_old_A": 0.5567531585693359,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "pos_min_after": 171,
+      "pos_max_after": 171
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 1.2119054794311523,
+     "first_step_dlogit_vs_exact_B": 0.6990807056427002,
+     "median_dlogit_vs_exact_B": 0.4765506982803345,
+     "max_dlogit_vs_old_A": 0.4943561553955078,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This scattering effect",
+     "notes": {
+      "pos_min_after": 171,
+      "pos_max_after": 171
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 2.1530022621154785,
+     "first_step_dlogit_vs_exact_B": 1.9500057697296143,
+     "median_dlogit_vs_exact_B": 1.0591424703598022,
+     "max_dlogit_vs_old_A": 2.3613460063934326,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of light—primarily blue and violet—are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 402,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of light—primarily blue and violet—are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange. As sunlight travels through the atmosphere, these scattered blue rays reach our eyes, making the sky look blue even",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.7104637622833252,
+     "first_step_dlogit_vs_exact_B": 0.7104637622833252,
+     "median_dlogit_vs_exact_B": 0.4586740732192993,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because the Earth's atmosphere scatters shorter wavelengths of light, such as blue and violet, much more effectively than longer wavelengths like red and orange. While violet light is scattered by the",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.5577521324157715,
+     "first_step_dlogit_vs_exact_B": 0.314583420753479,
+     "median_dlogit_vs_exact_B": 0.3677406311035156,
+     "max_dlogit_vs_old_A": 0.6909316778182983,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.7714242935180664,
+     "first_step_dlogit_vs_exact_B": 0.7714242935180664,
+     "median_dlogit_vs_exact_B": 0.46510934829711914,
+     "max_dlogit_vs_old_A": 0.5452051162719727,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because the Earth's atmosphere scatters shorter wavelengths of light, such as blue and violet, much more effectively than longer wavelengths like red and orange. While violet light is scattered by the",
+     "notes": {
+      "pos_min_after": 499,
+      "pos_max_after": 499
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.636112630367279,
+     "first_step_dlogit_vs_exact_B": 0.5231597423553467,
+     "median_dlogit_vs_exact_B": 0.4550606310367584,
+     "max_dlogit_vs_old_A": 0.5020465850830078,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because the Earth's atmosphere scatters shorter wavelengths of light, such as blue and violet, much more effectively than longer wavelengths like red and orange. While violet light is scattered by the",
+     "notes": {
+      "pos_min_after": 499,
+      "pos_max_after": 499
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 3.6088515520095825,
+     "first_step_dlogit_vs_exact_B": 2.3027793169021606,
+     "median_dlogit_vs_exact_B": 1.821829080581665,
+     "max_dlogit_vs_old_A": 3.605621814727783,
+     "argmax_flips_vs_exact_B": 6,
+     "says": "The sky appears blue due to a phenomenon known as Rayleigh scattering, where sunlight is scattered by the molecules in Earth's atmosphere. As sunlight travels through the atmosphere, shorter wavelengths of blue light are scattered",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 1230,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of light—primarily blue and violet—are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange. This scattering effect is most pronounced at sunrise and sunset when the sun's light travels through a thicker layer of",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.6508921384811401,
+     "first_step_dlogit_vs_exact_B": 0.6508921384811401,
+     "median_dlogit_vs_exact_B": 0.44463181495666504,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of blue light are scattered more efficiently by the molecules in the Earth's atmosphere than longer wavelengths like red and orange light. This",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.6508921384811401,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of light—primarily blue and violet—are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.7617631554603577,
+     "first_step_dlogit_vs_exact_B": 0.7617631554603577,
+     "median_dlogit_vs_exact_B": 0.44329261779785156,
+     "max_dlogit_vs_old_A": 0.5019235610961914,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of light—primarily blue and violet—are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red",
+     "notes": {
+      "pos_min_after": 1327,
+      "pos_max_after": 1327
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.619603157043457,
+     "first_step_dlogit_vs_exact_B": 0.6124328970909119,
+     "median_dlogit_vs_exact_B": 0.4036060869693756,
+     "max_dlogit_vs_old_A": 0.5794973373413086,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue due to Rayleigh scattering, a phenomenon where shorter wavelengths of light—primarily blue and violet—are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red",
+     "notes": {
+      "pos_min_after": 1327,
+      "pos_max_after": 1327
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 3.2035504579544067,
+     "first_step_dlogit_vs_exact_B": 2.737953841686249,
+     "median_dlogit_vs_exact_B": 1.7962844371795654,
+     "max_dlogit_vs_old_A": 3.3384897708892822,
+     "argmax_flips_vs_exact_B": 7,
+     "says": "The sky appears blue because sunlight, which is composed of a spectrum of colors, is scattered by the Earth's atmosphere. As the sun rises or sets, the shorter wavelengths of blue light are scattered more",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 3526,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue due to a phenomenon called Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light. This scattering effect is most pronounced when looking at the sky from a relatively low angle, such as during sunrise or sunset,",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.7844202518463135,
+     "first_step_dlogit_vs_exact_B": 0.7844202518463135,
+     "median_dlogit_vs_exact_B": 0.4390723705291748,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to a phenomenon called Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light.",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.7844202518463135,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to a phenomenon called Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light.",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.7381186485290527,
+     "first_step_dlogit_vs_exact_B": 0.7381186485290527,
+     "median_dlogit_vs_exact_B": 0.4348791241645813,
+     "max_dlogit_vs_old_A": 0.5473579168319702,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to a phenomenon called Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light.",
+     "notes": {
+      "pos_min_after": 3623,
+      "pos_max_after": 3623
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.5969841480255127,
+     "first_step_dlogit_vs_exact_B": 0.5969841480255127,
+     "median_dlogit_vs_exact_B": 0.4122479557991028,
+     "max_dlogit_vs_old_A": 0.48461151123046875,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue due to a phenomenon called Rayleigh scattering, where shorter wavelengths of blue light are scattered more efficiently by the molecules of air in the atmosphere than longer wavelengths like red and orange light.",
+     "notes": {
+      "pos_min_after": 3623,
+      "pos_max_after": 3623
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 4.288456916809082,
+     "first_step_dlogit_vs_exact_B": 2.871923089027405,
+     "median_dlogit_vs_exact_B": 1.9386345744132996,
+     "max_dlogit_vs_old_A": 3.959691047668457,
+     "argmax_flips_vs_exact_B": 5,
+     "says": "The sky appears blue because sunlight hits the Earth's atmosphere, where the shorter wavelengths of blue light are scattered more effectively than the longer wavelengths of red light by the tiny particles suspended in the air, a",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 97
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 114,
+   "first_changed_token": 108,
+   "body_tokens": 74,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.052949905395508,
+     "first_step_dlogit_vs_exact_B": 9.378997802734375,
+     "median_dlogit_vs_exact_B": 9.378997802734375,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 10.052949905395508,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 10.287487030029297,
+     "first_step_dlogit_vs_exact_B": 9.483070373535156,
+     "median_dlogit_vs_exact_B": 9.483070373535156,
+     "max_dlogit_vs_old_A": 0.36014437675476074,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 187,
+      "pos_max_after": 187
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 1.4199419021606445,
+     "first_step_dlogit_vs_exact_B": 0.7142688035964966,
+     "median_dlogit_vs_exact_B": 0.7142688035964966,
+     "max_dlogit_vs_old_A": 10.727628707885742,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 187,
+      "pos_max_after": 187
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 5.381954669952393,
+     "first_step_dlogit_vs_exact_B": 5.381954669952393,
+     "median_dlogit_vs_exact_B": 4.1508965492248535,
+     "max_dlogit_vs_old_A": 10.785907745361328,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 114,
+   "first_changed_token": 108,
+   "body_tokens": 402,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 9.569064974784851,
+     "first_step_dlogit_vs_exact_B": 8.538896560668945,
+     "median_dlogit_vs_exact_B": 8.80395245552063,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.3234894275665283,
+     "first_step_dlogit_vs_exact_B": 0.2879505157470703,
+     "median_dlogit_vs_exact_B": 0.2879505157470703,
+     "max_dlogit_vs_old_A": 9.702000379562378,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 9.328123927116394,
+     "first_step_dlogit_vs_exact_B": 8.689918518066406,
+     "median_dlogit_vs_exact_B": 8.79552674293518,
+     "max_dlogit_vs_old_A": 0.39968395233154297,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 515,
+      "pos_max_after": 515
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.6630220413208008,
+     "first_step_dlogit_vs_exact_B": 0.6630220413208008,
+     "median_dlogit_vs_exact_B": 0.4428039789199829,
+     "max_dlogit_vs_old_A": 9.54369592666626,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 515,
+      "pos_max_after": 515
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 5.97702169418335,
+     "first_step_dlogit_vs_exact_B": 5.97702169418335,
+     "median_dlogit_vs_exact_B": 4.16456413269043,
+     "max_dlogit_vs_old_A": 11.310014247894287,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 114,
+   "first_changed_token": 108,
+   "body_tokens": 1230,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 9.641117930412292,
+     "first_step_dlogit_vs_exact_B": 8.09566593170166,
+     "median_dlogit_vs_exact_B": 8.476475954055786,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 9.641117930412292,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 9.503094553947449,
+     "first_step_dlogit_vs_exact_B": 8.090706825256348,
+     "median_dlogit_vs_exact_B": 8.453070878982544,
+     "max_dlogit_vs_old_A": 0.3782675266265869,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 1343,
+      "pos_max_after": 1343
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.6336159110069275,
+     "first_step_dlogit_vs_exact_B": 0.6336159110069275,
+     "median_dlogit_vs_exact_B": 0.42968469858169556,
+     "max_dlogit_vs_old_A": 9.56028413772583,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 1343,
+      "pos_max_after": 1343
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 5.550517797470093,
+     "first_step_dlogit_vs_exact_B": 5.550517797470093,
+     "median_dlogit_vs_exact_B": 4.161929130554199,
+     "max_dlogit_vs_old_A": 10.643590211868286,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 114,
+   "first_changed_token": 108,
+   "body_tokens": 3526,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 9.39978575706482,
+     "first_step_dlogit_vs_exact_B": 8.18385124206543,
+     "median_dlogit_vs_exact_B": 8.65486192703247,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 9.39978575706482,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 9.468093633651733,
+     "first_step_dlogit_vs_exact_B": 8.272562026977539,
+     "median_dlogit_vs_exact_B": 8.419662952423096,
+     "max_dlogit_vs_old_A": 0.5160601139068604,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 3639,
+      "pos_max_after": 3639
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.6281810998916626,
+     "first_step_dlogit_vs_exact_B": 0.6281810998916626,
+     "median_dlogit_vs_exact_B": 0.4335114359855652,
+     "max_dlogit_vs_old_A": 9.527470409870148,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 3639,
+      "pos_max_after": 3639
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 5.557195663452148,
+     "first_step_dlogit_vs_exact_B": 5.557195663452148,
+     "median_dlogit_vs_exact_B": 3.6287832260131836,
+     "max_dlogit_vs_old_A": 11.547449111938477,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 74,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.053097248077393,
+     "first_step_dlogit_vs_exact_B": 7.497827529907227,
+     "median_dlogit_vs_exact_B": 9.050279200077057,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 10.053097248077393,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 9.998677730560303,
+     "first_step_dlogit_vs_exact_B": 7.447698593139648,
+     "median_dlogit_vs_exact_B": 8.972365915775299,
+     "max_dlogit_vs_old_A": 0.5159142017364502,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 187,
+      "pos_max_after": 187
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 1.0807685852050781,
+     "first_step_dlogit_vs_exact_B": 0.7106897830963135,
+     "median_dlogit_vs_exact_B": 0.7106897830963135,
+     "max_dlogit_vs_old_A": 9.849569320678711,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 187,
+      "pos_max_after": 187
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 3.6511863470077515,
+     "first_step_dlogit_vs_exact_B": 3.6511863470077515,
+     "median_dlogit_vs_exact_B": 2.6712541580200195,
+     "max_dlogit_vs_old_A": 9.448097705841064,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 402,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.351025938987732,
+     "first_step_dlogit_vs_exact_B": 7.464088439941406,
+     "median_dlogit_vs_exact_B": 8.471827030181885,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.34371280670166016,
+     "first_step_dlogit_vs_exact_B": 0.31754374504089355,
+     "median_dlogit_vs_exact_B": 0.31754374504089355,
+     "max_dlogit_vs_old_A": 10.423994719982147,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 10.407102942466736,
+     "first_step_dlogit_vs_exact_B": 7.42927360534668,
+     "median_dlogit_vs_exact_B": 8.449495792388916,
+     "max_dlogit_vs_old_A": 0.4133056402206421,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 515,
+      "pos_max_after": 515
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.8797454833984375,
+     "first_step_dlogit_vs_exact_B": 0.5071237087249756,
+     "median_dlogit_vs_exact_B": 0.5463919639587402,
+     "max_dlogit_vs_old_A": 10.444047212600708,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 515,
+      "pos_max_after": 515
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 4.21921694278717,
+     "first_step_dlogit_vs_exact_B": 4.21921694278717,
+     "median_dlogit_vs_exact_B": 2.6684608459472656,
+     "max_dlogit_vs_old_A": 11.722452878952026,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 1230,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.727547407150269,
+     "first_step_dlogit_vs_exact_B": 7.673998832702637,
+     "median_dlogit_vs_exact_B": 8.606935977935791,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 10.727547407150269,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 10.709791898727417,
+     "first_step_dlogit_vs_exact_B": 7.797459602355957,
+     "median_dlogit_vs_exact_B": 8.500791549682617,
+     "max_dlogit_vs_old_A": 0.34101033210754395,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 1343,
+      "pos_max_after": 1343
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.5219097137451172,
+     "first_step_dlogit_vs_exact_B": 0.5219097137451172,
+     "median_dlogit_vs_exact_B": 0.4730381965637207,
+     "max_dlogit_vs_old_A": 10.666337847709656,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 1343,
+      "pos_max_after": 1343
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 4.14342999458313,
+     "first_step_dlogit_vs_exact_B": 4.14342999458313,
+     "median_dlogit_vs_exact_B": 3.354501724243164,
+     "max_dlogit_vs_old_A": 11.031715989112854,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 3526,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.391666769981384,
+     "first_step_dlogit_vs_exact_B": 7.828866004943848,
+     "median_dlogit_vs_exact_B": 8.667438983917236,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 10.391666769981384,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 10.491444110870361,
+     "first_step_dlogit_vs_exact_B": 7.792109489440918,
+     "median_dlogit_vs_exact_B": 8.877839088439941,
+     "max_dlogit_vs_old_A": 0.5335656404495239,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 3639,
+      "pos_max_after": 3639
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.5418740510940552,
+     "first_step_dlogit_vs_exact_B": 0.5418740510940552,
+     "median_dlogit_vs_exact_B": 0.43964409828186035,
+     "max_dlogit_vs_old_A": 10.424952983856201,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 3639,
+      "pos_max_after": 3639
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 4.13978910446167,
+     "first_step_dlogit_vs_exact_B": 4.13978910446167,
+     "median_dlogit_vs_exact_B": 3.7893448770046234,
+     "max_dlogit_vs_old_A": 11.69232714176178,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 113
+     }
+    }
+   }
+  }
+ ]
+}

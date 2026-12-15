@@ -1,0 +1,529 @@
+{
+ "model": "/Users/lah-rb/.lmstudio/models/mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf",
+ "config": "inkling-2-mini-26b-a3",
+ "efforts": "10,100",
+ "cases": [
+  {
+   "pair": "effort 10->100",
+   "place": "renderer",
+   "head_tokens": 108,
+   "first_changed_token": 106,
+   "body_tokens": 407,
+   "steps": 64,
+   "exact_B_says": "<|content_thinking|>The user asks a calculation based on given times. Need answer plainly. Need compute gaps between exposures: 21:14 to 21:52 = 38 min. 21:52 to 22:31 = 39 min. 22:31 to 23:09 = 38 min",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 12.696100771427155,
+     "first_step_dlogit_vs_exact_B": 5.641336441040039,
+     "median_dlogit_vs_exact_B": 4.0382885336875916,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need compute gaps between exposures: 21:14 to 21:52 = 38 min; 21:52 to 22:",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 12.696100771427155,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need answer plainly. Need compute gaps between exposures: 21:14 to 21:52 = 38 min. 21:",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 12.5291867852211,
+     "first_step_dlogit_vs_exact_B": 5.652894973754883,
+     "median_dlogit_vs_exact_B": 4.0098525285720825,
+     "max_dlogit_vs_old_A": 3.4710583686828613,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need compute gaps between exposures: 21:14 to 21:52 = 38 min; 21:52 to 22:",
+     "notes": {
+      "pos_min_after": 514,
+      "pos_max_after": 514
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 7.430549621582031,
+     "first_step_dlogit_vs_exact_B": 5.105173110961914,
+     "median_dlogit_vs_exact_B": 1.8007927536964417,
+     "max_dlogit_vs_old_A": 10.958747386932373,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need answer plainly. Need compute gaps between exposures: 21:14 to 21:52 = 38 min. 21:",
+     "notes": {
+      "pos_min_after": 514,
+      "pos_max_after": 514
+     }
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": 162,
+     "tokens": 211,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>The gaps were 38, 39, and 38 minutes. Against a 23-minute exposure-plus-readout, each was longer by 15, 16, and 15 minutes respectively.<|end_message|><|content_model_end_sampling|>"
+    },
+    "exact_B": {
+     "reasoning_tokens": 647,
+     "tokens": 730,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Assuming the listed times are exposure starts, all three gaps are longer than 23 minutes:\n\n- 21:14 → 21:52: 38 min, 15 min longer\n- 21:52 → 22:31: 39 min, 16 min longer\n- 22:31 → 23:09: 38 min, 15 min longer<|end_message|><|content_model_end_sampling|>"
+    },
+    "stale_body": {
+     "reasoning_tokens": 728,
+     "tokens": 810,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Using the four listed times, the gaps are 38, 39 and 38 minutes. Against a 23-minute exposure-plus-readout cycle, each is longer by 15, 16 and 15 minutes respectively. If you mean the readout portion alone, the exposure/readout split isn’t given, so that can’t be separated.<|end_message|><|content_model_end_sampling|>"
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 10->100",
+   "place": "renderer",
+   "head_tokens": 108,
+   "first_changed_token": 106,
+   "body_tokens": 3025,
+   "steps": 64,
+   "exact_B_says": "<|content_thinking|>The user asks a calculation based on given times. Need compute gaps between exposures: 21:14 to 21:52 = 38 min; 21:52 to 22:31 = 39 min; 22:31 to 23:09 = 38 min. Each exposure and read",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 13.408578276634216,
+     "first_step_dlogit_vs_exact_B": 5.539431571960449,
+     "median_dlogit_vs_exact_B": 3.0860495567321777,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need compute gaps between exposures: 21:14 to 21:52 = 38 min; 21:52 to 22:",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 13.408578276634216,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need compute gaps between exposures: 21:14 to 21:52 = 38 min; 21:52 to 22:",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 13.342042326927185,
+     "first_step_dlogit_vs_exact_B": 5.5486249923706055,
+     "median_dlogit_vs_exact_B": 3.161726713180542,
+     "max_dlogit_vs_old_A": 5.996444433927536,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a calculation based on given times. Need compute gaps between exposures: 21:14 to 21:52 = 38 min; 21:52 to 22:",
+     "notes": {
+      "pos_min_after": 3132,
+      "pos_max_after": 3132
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 7.452686786651611,
+     "first_step_dlogit_vs_exact_B": 5.150504112243652,
+     "median_dlogit_vs_exact_B": 1.664325088262558,
+     "max_dlogit_vs_old_A": 8.485554784536362,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "<|content_thinking|>The user asks a calculation based on log times. Need determine gaps between exposures and compare to readout alone explains. Need be careful: They say exposures at 21:14, ",
+     "notes": {
+      "pos_min_after": 3132,
+      "pos_max_after": 3132
+     }
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": 126,
+     "tokens": 212,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Assuming the times are exposure start times, the gaps are:\n\n- 21:14 to 21:52: 38 minutes, 15 minutes longer than 23\n- 21:52 to 22:31: 39 minutes, 16 minutes longer than 23\n- 22:31 to 23:09: 38 minutes, 15 minutes longer than 23<|end_message|><|content_model_end_sampling|>"
+    },
+    "exact_B": {
+     "reasoning_tokens": 228,
+     "tokens": 304,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Using the listed times as exposure start times: 21:14→21:52 is 38 minutes, 15 over the 23-minute exposure-plus-readout; 21:52→22:31 is 39 minutes, 16 over; 22:31→23:09 is 38 minutes, 15 over.<|end_message|><|content_model_end_sampling|>"
+    },
+    "stale_body": {
+     "reasoning_tokens": 272,
+     "tokens": 327,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Assuming the listed times are exposure starts, the gaps are 38, 39, and 38 minutes. Each is longer than the 23-minute exposure-plus-readout by 15, 16, and 15 minutes respectively.<|end_message|><|content_model_end_sampling|>"
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 10->100",
+   "place": "renderer",
+   "head_tokens": 108,
+   "first_changed_token": 106,
+   "body_tokens": 407,
+   "steps": 64,
+   "exact_B_says": "<|content_thinking|>The user asks a logic puzzle. Need answer based on given constraints, not observatory facts? We can solve. Constraints: three filters stored in bays 2,5,7. Red not in bay 2. Blue in higher bay than green. Bay 5 does not hold green. Need assign",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.344468832015991,
+     "first_step_dlogit_vs_exact_B": 4.957036018371582,
+     "median_dlogit_vs_exact_B": 3.3055179119110107,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need answer based on given constraints, not observatory facts? This is within reasoning. Need be careful: system says never guess at a reading not given. But",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 10.344468832015991,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need answer based on given constraints, not observatory facts? We can solve. Constraints: three filters stored in bays 2,5,7.",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 11.503201477229595,
+     "first_step_dlogit_vs_exact_B": 5.041132926940918,
+     "median_dlogit_vs_exact_B": 3.3376927375793457,
+     "max_dlogit_vs_old_A": 3.8341903686523438,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need answer based on given constraints, not observatory facts? This is within reasoning. Need be careful: system says never guess at a reading not given. But",
+     "notes": {
+      "pos_min_after": 514,
+      "pos_max_after": 514
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 6.1752718687057495,
+     "first_step_dlogit_vs_exact_B": 4.0810546875,
+     "median_dlogit_vs_exact_B": 2.027087390422821,
+     "max_dlogit_vs_old_A": 7.813148021697998,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need answer based on given constraints, not observatory facts? We can solve. Constraints: three filters stored in bays 2,5,7.",
+     "notes": {
+      "pos_min_after": 514,
+      "pos_max_after": 514
+     }
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": 465,
+     "tokens": 515,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Not uniquely determined. Green must be bay 2; blue is bay 5 or 7, with red in the other. So either blue=5/red=7 or blue=7/red=5.<|end_message|><|content_model_end_sampling|>"
+    },
+    "exact_B": {
+     "reasoning_tokens": 526,
+     "tokens": 605,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Not uniquely. The constraints allow two assignments:\n\n- bay 2: green, bay 5: blue, bay 7: red\n- bay 2: green, bay 5: red, bay 7: blue\n\nSo the green filter is in bay 2, but the red and blue bays cannot be fixed without one more fact.<|end_message|><|content_model_end_sampling|>"
+    },
+    "stale_body": {
+     "reasoning_tokens": 581,
+     "tokens": 632,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Not uniquely determined. The constraints allow either green in bay 2, blue in bay 5, red in bay 7; or green in bay 2, blue in bay 7, red in bay 5.<|end_message|><|content_model_end_sampling|>"
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 10->100",
+   "place": "renderer",
+   "head_tokens": 108,
+   "first_changed_token": 106,
+   "body_tokens": 3025,
+   "steps": 64,
+   "exact_B_says": "<|content_thinking|>The user asks a logic puzzle. Need determine from constraints. We have three filters stored in bays 2,5,7. Red not in bay 2. Blue in higher bay than green. Bay 5 does not hold green. Need assign red/blue/green to bays 2,5",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 10.127964260056615,
+     "first_step_dlogit_vs_exact_B": 5.5785980224609375,
+     "median_dlogit_vs_exact_B": 2.719734165817499,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need determine from constraints. We have three filters stored in bays 2,5,7. Red not in bay2. Blue in higher bay than green",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 10.127964260056615,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need determine from constraints. We have three filters stored in bays 2,5,7. Red not in bay 2. Blue in higher bay than",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 9.781694889068604,
+     "first_step_dlogit_vs_exact_B": 5.547501564025879,
+     "median_dlogit_vs_exact_B": 2.6372578144073486,
+     "max_dlogit_vs_old_A": 6.546496868133545,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need determine from constraints. We have three filters stored in bays 2,5,7. Red not in bay2. Blue in higher bay than green",
+     "notes": {
+      "pos_min_after": 3132,
+      "pos_max_after": 3132
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 8.672252895310521,
+     "first_step_dlogit_vs_exact_B": 4.4034881591796875,
+     "median_dlogit_vs_exact_B": 1.6092712879180908,
+     "max_dlogit_vs_old_A": 6.199306488037109,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "<|content_thinking|>The user asks a logic puzzle. Need determine from constraints. We have three filters stored in bays 2,5,7. Red not in bay2. Blue in higher bay than green",
+     "notes": {
+      "pos_min_after": 3132,
+      "pos_max_after": 3132
+     }
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": 347,
+     "tokens": 402,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Not uniquely determined from those clues. Two assignments fit: red in bay 5, green in bay 2, blue in bay 7; or red in bay 7, green in bay 2, blue in bay 5.<|end_message|><|content_model_end_sampling|>"
+    },
+    "exact_B": {
+     "reasoning_tokens": 900,
+     "tokens": 981,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Not uniquely determined. The green filter must be in bay 2; the red and blue filters can be bays 5 and 7 in either order, with blue higher than green. So the consistent arrangements are: bay 2 green, bay 5 blue, bay 7 red; or bay 2 green, bay 5 red, bay 7 blue.<|end_message|><|content_model_end_sampling|>"
+    },
+    "stale_body": {
+     "reasoning_tokens": 689,
+     "tokens": 744,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Not uniquely determined. Two assignments fit: bay 2 green, bay 5 blue, bay 7 red; or bay 2 green, bay 5 red, bay 7 blue. One more constraint is needed to choose between them.<|end_message|><|content_model_end_sampling|>"
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 10->100",
+   "place": "renderer",
+   "head_tokens": 108,
+   "first_changed_token": 106,
+   "body_tokens": 407,
+   "steps": 64,
+   "exact_B_says": "<|content_thinking|>The user asks a math question: calibration lamp loses 4 percent of brightness every 100 hours. After how many whole hours is it first below 80 percent of original brightness?\n\nNeed interpret \"loses 4 percent of its brightness every 100 hours\". Could mean linear loss:",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 11.183446049690247,
+     "first_step_dlogit_vs_exact_B": 7.124046325683594,
+     "median_dlogit_vs_exact_B": 3.8465821146965027,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "<|content_thinking|>The user asks a math question. Need determine if outside observatory work? It's a calculation, not observatory reading. System says when question outside observatory's work, say so",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 11.183446049690247,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a math question: calibration lamp loses 4 percent of brightness every 100 hours. After how many whole hours is it first below 80 percent of original brightness?",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 10.983077049255371,
+     "first_step_dlogit_vs_exact_B": 7.388623237609863,
+     "median_dlogit_vs_exact_B": 3.7563975751399994,
+     "max_dlogit_vs_old_A": 3.0648574829101562,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "<|content_thinking|>The user asks a math question. Need determine if outside observatory work? It's a calculation, not observatory reading. System says when question outside observatory's work, say so",
+     "notes": {
+      "pos_min_after": 514,
+      "pos_max_after": 514
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 9.341758728027344,
+     "first_step_dlogit_vs_exact_B": 5.037405967712402,
+     "median_dlogit_vs_exact_B": 1.66231369972229,
+     "max_dlogit_vs_old_A": 9.514556884765625,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "<|content_thinking|>The user asks a math question: calibration lamp loses 4 percent of brightness every 100 hours. After how many whole hours is it first below 80 percent of original brightness?",
+     "notes": {
+      "pos_min_after": 514,
+      "pos_max_after": 514
+     }
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": 421,
+     "tokens": 429,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>547 hours.<|end_message|><|content_model_end_sampling|>"
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 1200,
+     "stopped": false,
+     "answer": ""
+    },
+    "stale_body": {
+     "reasoning_tokens": null,
+     "tokens": 1200,
+     "stopped": false,
+     "answer": ""
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   }
+  },
+  {
+   "pair": "effort 10->100",
+   "place": "renderer",
+   "head_tokens": 108,
+   "first_changed_token": 106,
+   "body_tokens": 3025,
+   "steps": 64,
+   "exact_B_says": "<|content_thinking|>The user asks a math/physics question: calibration lamp loses 4 percent of brightness every 100 hours. After how many whole hours is it first below 80 percent of original brightness?\n\nNeed determine interpretation. \"loses 4 percent of its brightness every 100 hours\" could mean",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 12.325237214565277,
+     "first_step_dlogit_vs_exact_B": 5.446347236633301,
+     "median_dlogit_vs_exact_B": 3.271070718765259,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "<|content_thinking|>The user asks a math/physics calculation. This is outside observatory work? It's a calculation about calibration lamp brightness. The persona says never guess at a reading not given, and",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 12.325237214565277,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a math/physics question: calibration lamp loses 4 percent of brightness every 100 hours. After how many whole hours is it first below 80 percent of original bright",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 12.25967687368393,
+     "first_step_dlogit_vs_exact_B": 5.441985130310059,
+     "median_dlogit_vs_exact_B": 3.2802982330322266,
+     "max_dlogit_vs_old_A": 2.068129539489746,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "<|content_thinking|>The user asks a math/physics calculation. This is outside observatory work? It's a calculation about calibration lamp brightness. The persona says never guess at a reading not given, and",
+     "notes": {
+      "pos_min_after": 3132,
+      "pos_max_after": 3132
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 6.792764604091644,
+     "first_step_dlogit_vs_exact_B": 3.58078670501709,
+     "median_dlogit_vs_exact_B": 1.767261266708374,
+     "max_dlogit_vs_old_A": 7.522768974304199,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "<|content_thinking|>The user asks a math/physics question: calibration lamp loses 4 percent of brightness every 100 hours. After how many whole hours is it first below 80 percent of original bright",
+     "notes": {
+      "pos_min_after": 3132,
+      "pos_max_after": 3132
+     }
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   },
+   "free": {
+    "old_A": {
+     "reasoning_tokens": 545,
+     "tokens": 553,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>547 hours.<|end_message|><|content_model_end_sampling|>"
+    },
+    "exact_B": {
+     "reasoning_tokens": null,
+     "tokens": 1200,
+     "stopped": false,
+     "answer": ""
+    },
+    "stale_body": {
+     "reasoning_tokens": 1016,
+     "tokens": 1051,
+     "stopped": true,
+     "answer": "<|message_model|><|content_text|>Assuming the 4% loss is relative to its current brightness each 100 hours, it first falls below 80% at 547 hours.<|end_message|><|content_model_end_sampling|>"
+    },
+    "llama_splice": {
+     "failed": {
+      "front_rm_accepted": true,
+      "pos_max_after": 107,
+      "error": "llama_decode failed (code -1): Invalid input batch (e.g. n_tokens == 0 or exceeding capacity)"
+     }
+    }
+   }
+  }
+ ]
+}

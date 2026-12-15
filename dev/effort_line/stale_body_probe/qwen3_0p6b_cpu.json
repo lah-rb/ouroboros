@@ -1,0 +1,1045 @@
+{
+ "model": "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+ "cases": [
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 97,
+   "first_changed_token": 94,
+   "body_tokens": 74,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter wavelengths of light (like blue) to be scattered more than longer wavelengths (like red), resulting in the blue color we",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.9330165386199951,
+     "first_step_dlogit_vs_exact_B": 0.9330165386199951,
+     "median_dlogit_vs_exact_B": 0.5279295444488525,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.9330165386199951,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 1.0677967071533203,
+     "first_step_dlogit_vs_exact_B": 1.0677967071533203,
+     "median_dlogit_vs_exact_B": 0.5403902530670166,
+     "max_dlogit_vs_old_A": 0.7244791984558105,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 170
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7038904428482056,
+     "first_step_dlogit_vs_exact_B": 0.6604230403900146,
+     "median_dlogit_vs_exact_B": 0.550905704498291,
+     "max_dlogit_vs_old_A": 0.8048129081726074,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 170
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.7091248035430908,
+     "first_step_dlogit_vs_exact_B": 0.5246791839599609,
+     "median_dlogit_vs_exact_B": 0.5436367988586426,
+     "max_dlogit_vs_old_A": 0.8246183395385742,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 170
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 97,
+   "first_changed_token": 94,
+   "body_tokens": 402,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This type of light is scattered more efficiently by the Earth's atmosphere, making the sky appear blue. The longer wavelengths (red and orange) are scattered less, which makes the sky appear red or orange.",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.9752604961395264,
+     "first_step_dlogit_vs_exact_B": 0.9752604961395264,
+     "median_dlogit_vs_exact_B": 0.5622347593307495,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way sunlight interacts with the Earth's atmosphere. When sunlight passes through the atmosphere, it is scattered by molecules and particles in the air. This scattering causes the blue light",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.9323911666870117,
+     "first_step_dlogit_vs_exact_B": 0.5537567138671875,
+     "median_dlogit_vs_exact_B": 0.5135350227355957,
+     "max_dlogit_vs_old_A": 0.8493103981018066,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way sunlight interacts with the Earth's atmosphere. When sunlight passes through the atmosphere, it is scattered by molecules and particles in the air. This scattering causes the blue light",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.802548885345459,
+     "first_step_dlogit_vs_exact_B": 0.7609691619873047,
+     "median_dlogit_vs_exact_B": 0.5608986616134644,
+     "max_dlogit_vs_old_A": 0.8914992809295654,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the Earth's atmosphere. When sunlight passes through the atmosphere, it is scattered by molecules and particles in the air. This scattering causes the blue light",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 498
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 1.0012459754943848,
+     "first_step_dlogit_vs_exact_B": 0.5218906402587891,
+     "median_dlogit_vs_exact_B": 0.5112444162368774,
+     "max_dlogit_vs_old_A": 0.8206324577331543,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This type of light is scattered more efficiently by the Earth's atmosphere, making the sky",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 498
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.8748359680175781,
+     "first_step_dlogit_vs_exact_B": 0.8748359680175781,
+     "median_dlogit_vs_exact_B": 0.5539650917053223,
+     "max_dlogit_vs_old_A": 0.846282958984375,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red or violet light. This type of light is scattered more efficiently by the Earth's atmosphere, making",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 498
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 97,
+   "first_changed_token": 94,
+   "body_tokens": 1230,
+   "steps": 51,
+   "exact_B_says": "The sky appears blue because of Rayleigh scattering, where shorter wavelengths of light (like blue) are scattered more efficiently by the atmosphere than longer wavelengths (like red). This scattering causes the blue light to spread out more, making the sky appear blue.<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.9187973737716675,
+     "first_step_dlogit_vs_exact_B": 0.5394101142883301,
+     "median_dlogit_vs_exact_B": 0.5305323600769043,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process, known as",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.9187973737716675,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of Rayleigh scattering, where shorter wavelengths of light (like blue) are scattered more efficiently by the atmosphere than longer wavelengths (like red). This scattering causes the blue light to",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.9749141931533813,
+     "first_step_dlogit_vs_exact_B": 0.6283159255981445,
+     "median_dlogit_vs_exact_B": 0.5489625930786133,
+     "max_dlogit_vs_old_A": 0.8184089660644531,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes shorter wavelengths",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1326
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7808170318603516,
+     "first_step_dlogit_vs_exact_B": 0.47921133041381836,
+     "median_dlogit_vs_exact_B": 0.5692334175109863,
+     "max_dlogit_vs_old_A": 0.9744744300842285,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process, known as",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1326
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.8086740970611572,
+     "first_step_dlogit_vs_exact_B": 0.5068464279174805,
+     "median_dlogit_vs_exact_B": 0.5538759231567383,
+     "max_dlogit_vs_old_A": 0.9004616737365723,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes shorter wavelengths",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 1326
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "end",
+   "head_tokens": 97,
+   "first_changed_token": 94,
+   "body_tokens": 3526,
+   "steps": 63,
+   "exact_B_says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This means that blue light is absorbed less by the Earth's atmosphere, allowing it to reach us more directly. As a result, the blue light we see is what we perceive as the sky.<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.713653564453125,
+     "first_step_dlogit_vs_exact_B": 0.5784356594085693,
+     "median_dlogit_vs_exact_B": 0.49619197845458984,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the atmosphere, it is scattered by molecules and small particles in the air. This scattering causes the blue light to",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.713653564453125,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This means that blue light is absorbed less by the Earth's atmosphere, allowing it to",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.7285499572753906,
+     "first_step_dlogit_vs_exact_B": 0.5652432441711426,
+     "median_dlogit_vs_exact_B": 0.5107450485229492,
+     "max_dlogit_vs_old_A": 0.6496248245239258,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes the",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3622
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7599046230316162,
+     "first_step_dlogit_vs_exact_B": 0.672243595123291,
+     "median_dlogit_vs_exact_B": 0.5075457096099854,
+     "max_dlogit_vs_old_A": 0.7156527042388916,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes shorter wavelengths",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3622
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.7621622085571289,
+     "first_step_dlogit_vs_exact_B": 0.713223934173584,
+     "median_dlogit_vs_exact_B": 0.539825439453125,
+     "max_dlogit_vs_old_A": 0.7275829315185547,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of Rayleigh scattering, where shorter wavelengths of light (like blue) are scattered more efficiently by the atmosphere than longer wavelengths (like red). This scattering causes the blue light to",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 3622
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 74,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter wavelengths of light (like blue) to be scattered more than longer wavelengths (like red), resulting in the blue color we",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.7923173904418945,
+     "first_step_dlogit_vs_exact_B": 0.5652210712432861,
+     "median_dlogit_vs_exact_B": 0.5367428064346313,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue because it contains a substance called **molecular oxygen** (O₂) that absorbs most of the red and blue wavelengths of light. This means that the blue light is scattered more",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.7923173904418945,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.8282279968261719,
+     "first_step_dlogit_vs_exact_B": 0.5531644821166992,
+     "median_dlogit_vs_exact_B": 0.5319671630859375,
+     "max_dlogit_vs_old_A": 0.7377147674560547,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 171
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7229938507080078,
+     "first_step_dlogit_vs_exact_B": 0.46394920349121094,
+     "median_dlogit_vs_exact_B": 0.5327210426330566,
+     "max_dlogit_vs_old_A": 0.9198541641235352,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 171
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.7263011932373047,
+     "first_step_dlogit_vs_exact_B": 0.5778193473815918,
+     "median_dlogit_vs_exact_B": 0.5288922786712646,
+     "max_dlogit_vs_old_A": 0.8032150268554688,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by the molecules and particles in the air. This scattering process causes shorter",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 171
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 402,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This type of light is scattered more efficiently by the Earth's atmosphere, making the sky appear blue. The longer wavelengths (red and orange) are scattered less, which makes the sky appear red or orange.",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.6964712142944336,
+     "first_step_dlogit_vs_exact_B": 0.5622072219848633,
+     "median_dlogit_vs_exact_B": 0.5113272666931152,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This type of light is scattered more efficiently by the Earth's atmosphere, making the sky",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.7318792343139648,
+     "first_step_dlogit_vs_exact_B": 0.5471630096435547,
+     "median_dlogit_vs_exact_B": 0.5064363479614258,
+     "max_dlogit_vs_old_A": 0.6589255332946777,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red or violet light. This type of light is scattered more efficiently by the Earth's atmosphere, making",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.9066648483276367,
+     "first_step_dlogit_vs_exact_B": 0.642481803894043,
+     "median_dlogit_vs_exact_B": 0.5277066230773926,
+     "max_dlogit_vs_old_A": 0.8517036437988281,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This type of light is scattered more efficiently by the Earth's atmosphere, making the sky",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 499
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7682275772094727,
+     "first_step_dlogit_vs_exact_B": 0.6596899032592773,
+     "median_dlogit_vs_exact_B": 0.5440032482147217,
+     "max_dlogit_vs_old_A": 0.7128911018371582,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red or violet light. This type of light is scattered more efficiently by the Earth's atmosphere, making",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 499
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.7116200923919678,
+     "first_step_dlogit_vs_exact_B": 0.5530405044555664,
+     "median_dlogit_vs_exact_B": 0.5446512699127197,
+     "max_dlogit_vs_old_A": 0.7399706840515137,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight passes through the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes shorter",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 499
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 1230,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue because it contains a mixture of gases and particles that scatter incoming sunlight. This scattering effect, known as Rayleigh scattering, causes shorter wavelengths of light (like blue) to scatter more efficiently than longer wavelengths (like red). As a result, the blue light is scattered in all directions, making the sky",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.803025484085083,
+     "first_step_dlogit_vs_exact_B": 0.5664874315261841,
+     "median_dlogit_vs_exact_B": 0.5245059728622437,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue because of Rayleigh scattering, where shorter wavelengths of light (like blue) are scattered more efficiently by the atmosphere than longer wavelengths (like red). This scattering causes the blue light to",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.803025484085083,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because it contains a mixture of gases and particles that scatter incoming sunlight. This scattering effect, known as Rayleigh scattering, causes shorter wavelengths of light (like blue) to scatter more",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.7534656524658203,
+     "first_step_dlogit_vs_exact_B": 0.5410633087158203,
+     "median_dlogit_vs_exact_B": 0.532146692276001,
+     "max_dlogit_vs_old_A": 1.008880615234375,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes the shorter",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1327
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7782363891601562,
+     "first_step_dlogit_vs_exact_B": 0.5026202201843262,
+     "median_dlogit_vs_exact_B": 0.5273532867431641,
+     "max_dlogit_vs_old_A": 1.0605974197387695,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes shorter wavelengths",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1327
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.717771053314209,
+     "first_step_dlogit_vs_exact_B": 0.717771053314209,
+     "median_dlogit_vs_exact_B": 0.5213016867637634,
+     "max_dlogit_vs_old_A": 0.8246207237243652,
+     "argmax_flips_vs_exact_B": 2,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes shorter wavelengths",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 1327
+     }
+    }
+   }
+  },
+  {
+   "pair": "level",
+   "place": "start",
+   "head_tokens": 98,
+   "first_changed_token": 7,
+   "body_tokens": 3526,
+   "steps": 64,
+   "exact_B_says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes the shorter wavelengths of light (like blue) to be scattered more than longer wavelengths (like red), resulting in the blue color we",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 0.6955909729003906,
+     "first_step_dlogit_vs_exact_B": 0.6074905395507812,
+     "median_dlogit_vs_exact_B": 0.5455902814865112,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the Earth's atmosphere. When sunlight passes through the atmosphere, it is scattered by molecules and particles in the air. This scattering causes the blue light",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 0.6955909729003906,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "The sky appears blue because of the way light interacts with the atmosphere. When sunlight enters the Earth's atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes the shorter",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 0.9003357887268066,
+     "first_step_dlogit_vs_exact_B": 0.5773892402648926,
+     "median_dlogit_vs_exact_B": 0.530998706817627,
+     "max_dlogit_vs_old_A": 0.7990245819091797,
+     "argmax_flips_vs_exact_B": 1,
+     "says": "The sky appears blue because of the way light interacts with the Earth's atmosphere. When sunlight enters the atmosphere, it is scattered by molecules and small particles in the air. This scattering process causes the shorter",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3623
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7287216186523438,
+     "first_step_dlogit_vs_exact_B": 0.5417585372924805,
+     "median_dlogit_vs_exact_B": 0.5437102317810059,
+     "max_dlogit_vs_old_A": 0.6795802116394043,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because it contains a substance called **blue light**, which is shorter in wavelength than red light. This means that blue light is absorbed less by the Earth's atmosphere, allowing it to",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3623
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 1.070849895477295,
+     "first_step_dlogit_vs_exact_B": 0.726069450378418,
+     "median_dlogit_vs_exact_B": 0.5199732780456543,
+     "max_dlogit_vs_old_A": 0.9369645118713379,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "The sky appears blue because of Rayleigh scattering, where shorter wavelengths of light (like blue) are scattered more efficiently by the atmosphere than longer wavelengths (like red). This scattering causes the blue light to",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 3623
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 113,
+   "first_changed_token": 107,
+   "body_tokens": 74,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 20.45952606201172,
+     "first_step_dlogit_vs_exact_B": 13.417990922927856,
+     "median_dlogit_vs_exact_B": 13.417990922927856,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 20.45952606201172,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 20.441904067993164,
+     "first_step_dlogit_vs_exact_B": 13.234132051467896,
+     "median_dlogit_vs_exact_B": 13.234132051467896,
+     "max_dlogit_vs_old_A": 0.8141391277313232,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 186
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.9420676231384277,
+     "first_step_dlogit_vs_exact_B": 0.7722911834716797,
+     "median_dlogit_vs_exact_B": 0.7722911834716797,
+     "max_dlogit_vs_old_A": 20.046966552734375,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 186
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.9071140289306641,
+     "first_step_dlogit_vs_exact_B": 0.9071140289306641,
+     "median_dlogit_vs_exact_B": 0.848477840423584,
+     "max_dlogit_vs_old_A": 20.015506744384766,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 186
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 113,
+   "first_changed_token": 107,
+   "body_tokens": 402,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 17.989707946777344,
+     "first_step_dlogit_vs_exact_B": 13.190594673156738,
+     "median_dlogit_vs_exact_B": 13.190594673156738,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.6635828018188477,
+     "first_step_dlogit_vs_exact_B": 0.5403649806976318,
+     "median_dlogit_vs_exact_B": 0.39484500885009766,
+     "max_dlogit_vs_old_A": 18.003334045410156,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 18.09915542602539,
+     "first_step_dlogit_vs_exact_B": 13.04736042022705,
+     "median_dlogit_vs_exact_B": 13.04736042022705,
+     "max_dlogit_vs_old_A": 0.6004395484924316,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 514
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.8853981494903564,
+     "first_step_dlogit_vs_exact_B": 0.8853981494903564,
+     "median_dlogit_vs_exact_B": 0.4809107780456543,
+     "max_dlogit_vs_old_A": 18.12575912475586,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 514
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.9366970062255859,
+     "first_step_dlogit_vs_exact_B": 0.9366970062255859,
+     "median_dlogit_vs_exact_B": 0.5683081150054932,
+     "max_dlogit_vs_old_A": 18.060428619384766,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 514
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 113,
+   "first_changed_token": 107,
+   "body_tokens": 1230,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 19.365707397460938,
+     "first_step_dlogit_vs_exact_B": 14.901342391967773,
+     "median_dlogit_vs_exact_B": 14.901342391967773,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 19.365707397460938,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 19.248291015625,
+     "first_step_dlogit_vs_exact_B": 14.60873031616211,
+     "median_dlogit_vs_exact_B": 14.60873031616211,
+     "max_dlogit_vs_old_A": 0.7265024185180664,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1342
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.5906574726104736,
+     "first_step_dlogit_vs_exact_B": 0.5841159820556641,
+     "median_dlogit_vs_exact_B": 0.5414707660675049,
+     "max_dlogit_vs_old_A": 19.515228271484375,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1342
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.8357081413269043,
+     "first_step_dlogit_vs_exact_B": 0.6140429973602295,
+     "median_dlogit_vs_exact_B": 0.6140429973602295,
+     "max_dlogit_vs_old_A": 19.63707733154297,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 1342
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "end",
+   "head_tokens": 113,
+   "first_changed_token": 107,
+   "body_tokens": 3526,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 17.506046295166016,
+     "first_step_dlogit_vs_exact_B": 13.68909740447998,
+     "median_dlogit_vs_exact_B": 13.68909740447998,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 17.506046295166016,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 17.488040924072266,
+     "first_step_dlogit_vs_exact_B": 13.791945457458496,
+     "median_dlogit_vs_exact_B": 13.791945457458496,
+     "max_dlogit_vs_old_A": 0.8883323669433594,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3638
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 1.0383481979370117,
+     "first_step_dlogit_vs_exact_B": 0.9956779479980469,
+     "median_dlogit_vs_exact_B": 0.574465811252594,
+     "max_dlogit_vs_old_A": 17.479328155517578,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3638
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.6768527030944824,
+     "first_step_dlogit_vs_exact_B": 0.6768527030944824,
+     "median_dlogit_vs_exact_B": 0.6150569915771484,
+     "max_dlogit_vs_old_A": 17.654945373535156,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 3638
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 74,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 18.687088012695312,
+     "first_step_dlogit_vs_exact_B": 14.706706047058105,
+     "median_dlogit_vs_exact_B": 14.706706047058105,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 18.687088012695312,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 18.697891235351562,
+     "first_step_dlogit_vs_exact_B": 14.747912406921387,
+     "median_dlogit_vs_exact_B": 14.747912406921387,
+     "max_dlogit_vs_old_A": 0.6935470104217529,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 187
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.7977180480957031,
+     "first_step_dlogit_vs_exact_B": 0.7977180480957031,
+     "median_dlogit_vs_exact_B": 0.6345336437225342,
+     "max_dlogit_vs_old_A": 18.52996826171875,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 187
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.7363625764846802,
+     "first_step_dlogit_vs_exact_B": 0.7363625764846802,
+     "median_dlogit_vs_exact_B": 0.6174583435058594,
+     "max_dlogit_vs_old_A": 18.647628784179688,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 187
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 402,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 17.308347702026367,
+     "first_step_dlogit_vs_exact_B": 15.20917272567749,
+     "median_dlogit_vs_exact_B": 15.20917272567749,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.602374792098999,
+     "first_step_dlogit_vs_exact_B": 0.602374792098999,
+     "median_dlogit_vs_exact_B": 0.5019636154174805,
+     "max_dlogit_vs_old_A": 17.550710678100586,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 17.332168579101562,
+     "first_step_dlogit_vs_exact_B": 15.167343616485596,
+     "median_dlogit_vs_exact_B": 15.167343616485596,
+     "max_dlogit_vs_old_A": 0.634615421295166,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 515
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.8393499851226807,
+     "first_step_dlogit_vs_exact_B": 0.7731642723083496,
+     "median_dlogit_vs_exact_B": 0.6879181861877441,
+     "max_dlogit_vs_old_A": 17.419179916381836,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 515
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.7969396114349365,
+     "first_step_dlogit_vs_exact_B": 0.7969396114349365,
+     "median_dlogit_vs_exact_B": 0.6020474433898926,
+     "max_dlogit_vs_old_A": 17.3739070892334,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 515
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 1230,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 17.16136932373047,
+     "first_step_dlogit_vs_exact_B": 14.47718858718872,
+     "median_dlogit_vs_exact_B": 14.47718858718872,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 17.16136932373047,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 17.155200958251953,
+     "first_step_dlogit_vs_exact_B": 14.399262428283691,
+     "median_dlogit_vs_exact_B": 14.399262428283691,
+     "max_dlogit_vs_old_A": 0.669764518737793,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1343
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.8626694679260254,
+     "first_step_dlogit_vs_exact_B": 0.6774544715881348,
+     "median_dlogit_vs_exact_B": 0.6774544715881348,
+     "max_dlogit_vs_old_A": 17.468528747558594,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 1343
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 0.8114118576049805,
+     "first_step_dlogit_vs_exact_B": 0.8114118576049805,
+     "median_dlogit_vs_exact_B": 0.6887192726135254,
+     "max_dlogit_vs_old_A": 17.399402618408203,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 1343
+     }
+    }
+   }
+  },
+  {
+   "pair": "codeword",
+   "place": "start",
+   "head_tokens": 114,
+   "first_changed_token": 20,
+   "body_tokens": 3526,
+   "steps": 5,
+   "exact_B_says": "RED-42<|im_end|>",
+   "ways": {
+    "old_A": {
+     "max_dlogit_vs_exact_B": 15.624137878417969,
+     "first_step_dlogit_vs_exact_B": 12.92974853515625,
+     "median_dlogit_vs_exact_B": 13.754194259643555,
+     "max_dlogit_vs_old_A": 0.0,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": null
+    },
+    "noise_B": {
+     "max_dlogit_vs_exact_B": 0.0,
+     "first_step_dlogit_vs_exact_B": 0.0,
+     "median_dlogit_vs_exact_B": 0.0,
+     "max_dlogit_vs_old_A": 15.624137878417969,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": null
+    },
+    "check_AA": {
+     "max_dlogit_vs_exact_B": 15.729381561279297,
+     "first_step_dlogit_vs_exact_B": 13.303585052490234,
+     "median_dlogit_vs_exact_B": 13.811647415161133,
+     "max_dlogit_vs_old_A": 0.7606267929077148,
+     "argmax_flips_vs_exact_B": 3,
+     "says": "BLUE-17<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3639
+     }
+    },
+    "stale_body": {
+     "max_dlogit_vs_exact_B": 0.9565191268920898,
+     "first_step_dlogit_vs_exact_B": 0.9565191268920898,
+     "median_dlogit_vs_exact_B": 0.6831531524658203,
+     "max_dlogit_vs_old_A": 16.054553985595703,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "pos_min_after": 0,
+      "pos_max_after": 3639
+     }
+    },
+    "llama_splice": {
+     "max_dlogit_vs_exact_B": 1.0247972011566162,
+     "first_step_dlogit_vs_exact_B": 1.0247972011566162,
+     "median_dlogit_vs_exact_B": 0.6767177581787109,
+     "max_dlogit_vs_old_A": 16.214885711669922,
+     "argmax_flips_vs_exact_B": 0,
+     "says": "RED-42<|im_end|>",
+     "notes": {
+      "front_rm_accepted": true,
+      "pos_max_after": 3639
+     }
+    }
+   }
+  }
+ ]
+}
