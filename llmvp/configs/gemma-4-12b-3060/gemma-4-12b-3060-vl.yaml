@@ -1,6 +1,16 @@
-# Gemma 4 12B on the 3060 WITH its vision projector — the box's page-one
-# triage reader, and a candidate to replace gemma-4-12b-3060 for the whole
-# gemma phase if repack still fits beside it.
+# Gemma 4 12B on the 3060 WITH its vision projector — written as the box's
+# page-one triage reader, and a candidate to replace gemma-4-12b-3060 for the
+# whole gemma phase if repack still fits beside it.
+#
+# NEVER USED (checked 2026-12-15). The page-one triage that ran was
+# qwen3.5-9b-3060-vl's: 1,077 verdicts in the spectra corpus carry it as their
+# judge (October, and 34 rows in December), none carries this config, and the
+# 3060's server log (from 2026-10-10) shows this config loading only on
+# 2026-12-15, when the KV preflight refused it six times (9.7 GB against the
+# VM's 9.0 GB host budget; its figures were measured on the rig). Gemma 12's
+# part in the corpus work is text: the repack lane, and the triage judge's
+# bench on the opening's text. Operator, 2026-12-15: its image capabilities
+# are far below qwen's, muse's and probably inkling's.
 #
 # WHY (operator, 2026-10-04). Pre-OCR triage read page one with paddle, a
 # region recognizer driven off its lab prompts by a whole-page "transcribe"

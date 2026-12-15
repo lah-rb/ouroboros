@@ -636,9 +636,11 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
     load that cannot fit anywhere. On a single-GPU host — every Metal machine — there
     is one device, every term keys to 0, and the arithmetic below is
     byte-identical to what it replaced.
-    """
-    from inference.backends import factory
 
+    The two checks are cards_check's, which the primary's KV preflight runs
+    too (the backend's _kv_preflight, on discrete cards); this adds the split
+    refusal a secondary needs.
+    """
     name = config.model.name
     try:
         spread = split_shares(config) is not None
@@ -658,7 +660,34 @@ def admission_check(config: Any) -> tuple[bool, str, dict]:
             f"Pin it, or load it as the primary where no admission runs.",
             {},
         )
+    return cards_check(config)
 
+
+def host_side_bytes(config: Any) -> int:
+    """Bytes of ``config``'s priced footprint (footprint_by_device) that sit in
+    host RAM rather than on a card: a projector kept on the CPU
+    (``vision_projector_gpu: false``). Weights and KV are priced on the cards."""
+    return footprint_by_device(config).get(_CPU_DEVICE, 0)
+
+
+def cards_check(config: Any) -> tuple[bool, str, dict]:
+    """May ``config`` be loaded on its cards beside what is hot? The two checks
+    admission_check describes, per card: PRICED (what is hot by price plus
+    what ``config`` will claim, against the card's capacity less headroom) and
+    MEASURED (what ``config`` needs plus what loaded models still owe their
+    first vision requests, plus headroom, against the card's free memory now).
+
+    What is hot: the primary (``factory.get_backend()``) and every secondary.
+    At the primary's own load nothing is published yet (the factory publishes
+    the primary after its initialize returns, and a swap tears the old one
+    down first), so the primary is checked against the secondaries alone and
+    against what other processes hold, which free memory shows (the desktop
+    keeps a few hundred MiB of the rig's card 0). Every split mode is sized
+    here (split_shares); host RAM (a CPU projector) is reported, not gated.
+    Returns (ok, why, facts) as admission_check does."""
+    from inference.backends import factory
+
+    name = config.model.name
     try:
         want_by_dev = footprint_by_device(config)
     except ValueError as exc:

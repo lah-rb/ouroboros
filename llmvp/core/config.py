@@ -169,13 +169,20 @@ class ModelConfig(_StrictSection):
     # ignore_merges would take (0 of 7,889), so "qwen35" tokenizes the same.
     # Passed to every load of the model: the backend and the tokenizer.
     kv_overrides: Optional[Dict[str, Any]] = None
-    # Per-config ceiling (GB) for the swa_full KV preflight: weights + KV must
-    # fit under it or the load is refused BEFORE touching Metal. Default 100
-    # (see _kv_preflight). A model that legitimately sits above the default
-    # declares its own budget HERE rather than relying on an operator
+    # Per-config ceiling (GB) on a load's predicted HOST-RAM bytes, checked
+    # BEFORE anything is allocated (_kv_preflight): weights + KV on unified
+    # memory, and wherever layers stay on the CPU or the cards cannot be
+    # read; only the host-side bytes of a load whose layers all sit on
+    # discrete cards, where each card is checked against its own memory
+    # instead (_preflight_on_cards). Unset = 0.87 of physical memory, which
+    # is also the hard ceiling: a value here or in OURO_KV_PREFLIGHT_GB
+    # lowers the budget and never raises it past that. Read under swa_full
+    # only; a windowed load is held to the machine's ceiling. A model with
+    # its own budget declares it HERE rather than relying on an operator
     # remembering OURO_KV_PREFLIGHT_GB at launch — a launch-time ritual is a
     # landmine, and the requirement belongs with the config that has it.
-    # Precedence: OURO_KV_PREFLIGHT_GB (operator override) > this > 100.
+    # Precedence: OURO_KV_PREFLIGHT_GB (operator override) > this > the
+    # machine's ceiling.
     kv_preflight_gb: Optional[float] = None
     # Bytes of KV per token as MEASURED on this machine. Set only when the
     # header formula is known wrong for the architecture: it assumes swa_full
@@ -1871,9 +1878,10 @@ def _merge_over(
     That distinction is the whole design, because this schema encodes meaning in
     ``None`` and the meaning is NOT uniform: ``temperature_floor: null`` means
     disabled, the rope/yarn fields mean "do not pass this to llama.cpp at all",
-    ``kv_preflight_gb`` means 100. If merging compared values, a child could
-    never take a field BACK to its default once a base had set it, and which
-    behaviour it got instead would differ per field. Keying on presence makes
+    ``kv_preflight_gb`` means the machine's own ceiling. If merging compared
+    values, a child could never take a field BACK to its default once a base
+    had set it, and which behaviour it got instead would differ per field.
+    Keying on presence makes
     ``null`` mean exactly "reset this to its own default" for every field that
     takes null; a field that does not (a bool such as
     ``repetition_guard_enabled``) refuses a null, and a child states the value.

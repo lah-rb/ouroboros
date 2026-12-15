@@ -85,9 +85,9 @@ Boot logs what resolved, and you should read it rather than trust the file:
   This matters because the schema encodes meaning in `None` and the meaning is
   **not uniform** — `temperature_floor: null` is disabled,
   `repetition_guard_enabled: null` is ENABLED, the rope/yarn fields mean "don't
-  pass this to llama.cpp at all", `kv_preflight_gb: null` is 100. A value-based
-  merge could never take a field back to its default, and which behaviour you
-  got instead would differ per field.
+  pass this to llama.cpp at all", `kv_preflight_gb: null` is the machine's own
+  ceiling. A value-based merge could never take a field back to its default,
+  and which behaviour you got instead would differ per field.
 
 - **Sections merge; values replace.** `model:`, `generation:` and the other
   Pydantic sub-models merge key by key. Everything else replaces wholesale —

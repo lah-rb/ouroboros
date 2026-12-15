@@ -14,7 +14,16 @@ from core.config import drops_prior_reasoning, resolve_working_seats
 import os
 import time
 from collections import OrderedDict
-from typing import Any, AsyncGenerator, Dict, Iterator, List, Optional, Tuple
+from typing import (
+    Any,
+    AsyncGenerator,
+    Dict,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
 
 import anyio
 
@@ -97,6 +106,17 @@ _ggml_line_buf: dict = {"buf": ""}
 # generous by exactly the margin the probes then found: every opening rung
 # computed at 0.90 FAILED, on all four models, by 6-10%.
 _PHYSICAL_SAFETY_FRACTION = float(os.environ.get("OURO_PHYSICAL_SAFETY", "0.87"))
+
+
+class _Placement(NamedTuple):
+    """Where a load's bytes live, for the KV preflight
+    (LlamaCppBackend._preflight_placement). ``cards``: the discrete GPUs that
+    hold its layers (resident_models.gpu_devices entries), empty when every
+    byte is held to host RAM; ``note``: why it is, for a refusal (empty on
+    unified memory, where host RAM is what the GPU allocates from)."""
+
+    cards: tuple
+    note: str
 
 
 def _physical_memory_gb() -> float:
@@ -3103,25 +3123,28 @@ class LlamaCppBackend:
             raise
 
     def _stream_host_bytes(
-        self, m: Any, path: str, split_count: Any, kv_bytes: int, file_bytes: int
+        self,
+        m: Any,
+        path: str,
+        split_count: Any,
+        kv_bytes: int,
+        file_bytes: int,
+        on_host: bool,
     ) -> tuple:
         """(kv, weights) host bytes for an EXPERT-STREAMED model (M5, 2026-12-01).
 
         The routed experts never sit in host memory: they stream from disk into
         the cards' slot cache. The host holds the loader's RAM cache of expert
         slabs (LLAMA_MOE_STREAM_RAM_CACHE_GB in model.ouro_env). The always-
-        resident weights and the KV join it only where device memory IS host
-        memory (Apple's unified memory) or the model is not fully offloaded.
-        Counting the file refused MiMo-V2.6-Pro (554 GB) at 557 GB, where it
-        runs at ~100 GB of host memory on the box."""
-        import sys as _sys
-
+        resident weights and the KV join it when ``on_host``: the whole load is
+        held to host memory (_preflight_placement: unified memory, layers left
+        on the CPU, or cards that cannot be read). Counting the file refused
+        MiMo-V2.6-Pro (554 GB) at 557 GB, where it runs at ~100 GB of host
+        memory on the box."""
         env = dict(m.ouro_env)
         ram_cache = int(
             float(env.get("LLAMA_MOE_STREAM_RAM_CACHE_GB", 0) or 0) * 1024**3
         )
-        ngl = m.n_gpu_layers
-        on_host = _sys.platform == "darwin" or not (ngl < 0 or ngl >= 99)
         resident = 0
         if on_host:
             resident = file_bytes - gguf_sizes.streamed_expert_bytes(path, split_count)
@@ -3136,14 +3159,180 @@ class LlamaCppBackend:
         )
         return (kv_bytes if on_host else 0), ram_cache + resident
 
+    def _preflight_placement(self, facts: dict) -> _Placement:
+        """Where this load's bytes live, from typed facts (2026-12-15; the
+        owner: "we are not running off of gpu for these models, so host ram
+        probably should not factor in"):
+
+        - UNIFIED MEMORY (resident_models.is_unified_memory: Apple's Metal):
+          the GPU allocates from host RAM, so every byte is held to it, the
+          rule the Mac's reboots set. The cards are not read.
+        - LAYERS ON THE CPU (n_gpu_layers below the header's block_count + 1,
+          the output layer counted; negative means every layer): how llama.cpp
+          splits such a load between host and card is not priced anywhere, so
+          every byte is held to host RAM.
+        - DISCRETE CARDS HOLDING EVERY LAYER: the cards (gpu_devices, the
+          governor's reading of the bundle), each checked against its own
+          memory by the governor's check (resident_models.cards_check). Host
+          RAM keeps the host-side bytes: a projector on the CPU, an expert
+          loader's RAM cache. (llama.cpp keeps the token embedding on the CPU
+          too, read from the mapped file; the governor prices it on the cards,
+          an over-count there.)
+        - NO CARD CAN BE READ (the bundle enumerates no GPU, or a card reports
+          no memory: CUDA's memory query failed): every byte is held to host
+          RAM, with a warning, and a refusal says so. The load may be on cards
+          the preflight cannot see, and where it is unknown whether a byte
+          lands on a card it is counted in host memory: this guard exists
+          because machines rebooted.
+
+        ``note`` is what a host-RAM refusal adds to say why the whole load was
+        held there (empty on unified memory, where that is the machine)."""
+        from core.resident_models import gpu_devices, is_unified_memory
+
+        if is_unified_memory():
+            return _Placement(cards=(), note="")
+        m = self.config.model
+        ngl = int(m.n_gpu_layers)
+        n_layer = facts.get("block_count")
+        if ngl >= 0 and (n_layer is None or ngl <= int(n_layer)):
+            note = (
+                f" n_gpu_layers {ngl} leaves layers of this "
+                f"{n_layer if n_layer is not None else 'unknown'}-layer model on "
+                f"the CPU, so the whole load is held to host RAM."
+            )
+            log.info("🧮 KV preflight:%s", note)
+            return _Placement(cards=(), note=note)
+        cards = gpu_devices()
+        blind = [d["name"] for d in cards if int(d["total_bytes"]) <= 0]
+        if not cards or blind:
+            what = (
+                f"{', '.join(blind)} reported no memory"
+                if blind
+                else "the bundle enumerated no GPU"
+            )
+            note = (
+                f" The cards could not be read ({what}), so the whole load is "
+                f"held to host RAM; on a machine with cards, make them readable "
+                f"(resident_models.gpu_devices) before shrinking n_ctx."
+            )
+            log.warning("⚠️ KV preflight:%s", note)
+            return _Placement(cards=(), note=note)
+        return _Placement(cards=tuple(cards), note="")
+
+    def _preflight_on_cards(
+        self,
+        cards: tuple,
+        stream_host_bytes: int,
+        budget_gb: float,
+        physical_gb: float,
+        clamped: bool,
+        basis: str,
+        hint: str,
+    ) -> None:
+        """The KV preflight's checks for a load whose layers live on the discrete
+        ``cards`` (_preflight_placement). Each card by the memory governor's own
+        check (resident_models.cards_check): the priced footprint against the
+        card's capacity less DISCRETE_HEADROOM_BYTES, and what the load needs
+        plus that headroom against the card's free memory now. The load's
+        host-side bytes by the host rule (``budget_gb``, as on unified memory):
+        a projector on the CPU (resident_models.host_side_bytes), or for an
+        expert-streamed model ``stream_host_bytes`` (_stream_host_bytes: the
+        loader's RAM cache, and its vision path, if any, counted there too).
+
+        A CUDA allocation that does not fit fails with an error from
+        llama.cpp; it does not reboot the machine. So the card check is a
+        clear refusal before a long load, not the last line of defence the
+        host rule is on the Mac.
+
+        An expert-streamed model's cards are not checked: what it holds there
+        (its resident weights, KV and the loader's slot cache) is priced by
+        nothing, and the governor's price counts its whole file on the cards."""
+        from core import resident_models
+
+        m = self.config.model
+        if m.moe_stream:
+            host_bytes = stream_host_bytes
+            host_what = "the expert loader's RAM cache, LLAMA_MOE_STREAM_RAM_CACHE_GB"
+            card_line = (
+                "cards NOT checked (expert streaming: no price covers its slot "
+                "cache, and the governor's counts the whole file)"
+            )
+        else:
+            ok, why, facts = resident_models.cards_check(self.config)
+            if not ok:
+                stated = m.vision_first_request_bytes or {}
+                priced = [p for p in m.vision_paths if p not in stated]
+                unmeasured = (
+                    f" The first vision request on the {' and '.join(priced)} "
+                    f"path is PRICED, not measured (vision_first_request_bytes "
+                    f"unset: its projector copies plus "
+                    f"{resident_models.UNMEASURED_ENCODER_BYTES / 1024**3:.1f} "
+                    f"GiB of encoder allowance each, a guess from muse's "
+                    f"encoder); measuring it on this machine (reference.yaml) "
+                    f"replaces the price."
+                    if priced
+                    else ""
+                )
+                raise RuntimeError(
+                    f"KV preflight REFUSED on the cards: {why} KV computed from "
+                    f"{basis}.{hint}{unmeasured}"
+                )
+            host_bytes = resident_models.host_side_bytes(self.config)
+            host_what = (
+                "the projector on the CPU, vision_projector_gpu false"
+                if host_bytes
+                else "nothing priced there"
+            )
+            gib = 1024**3
+            names = {int(d["index"]): d["name"] for d in cards}
+            card_line = "; ".join(
+                f"{names.get(int(k), f'device {k}')} "
+                f"{v['requestedBytes'] / gib:.1f} of {v['budgetBytes'] / gib:.1f} "
+                f"GiB priced, {v['needBytes'] / gib:.1f} + "
+                f"{v['headroomBytes'] / gib:.1f} GiB headroom of "
+                + (
+                    "unread free memory"
+                    if v["freeBytes"] is None
+                    else f"{v['freeBytes'] / gib:.1f} GiB free"
+                )
+                for k, v in sorted(facts["perDevice"].items())
+                if k != "cpu"
+            )
+        host_gb = host_bytes / 1e9
+        if host_gb > budget_gb:
+            raise RuntimeError(
+                f"KV preflight REFUSED: n_ctx={m.n_ctx} keeps {host_gb:.1f}GB in "
+                f"host RAM ({host_what}) > {budget_gb:.1f}GB "
+                f"(physical {physical_gb:.1f}GB"
+                f"{', budget CLAMPED to the physical ceiling' if clamped else ''})"
+                f". Its layers are on the cards; this is what it holds in host "
+                f"RAM, so shrink that."
+            )
+        log.info(
+            "🧮 KV preflight: n_ctx=%d → %s; host RAM %.1fGB (%s; budget %.1fGB, "
+            "physical %.1fGB) — OK",
+            m.n_ctx,
+            card_line,
+            host_gb,
+            host_what,
+            budget_gb,
+            physical_gb,
+        )
+
     def _kv_preflight(self) -> None:
         """Refuse an arithmetically-impossible swa_full KV allocation BEFORE
         touching Metal. Three hard reboots (2026-07-24) were precomputable
         from the GGUF header; the memguard tripwire cannot outrace a
         hundreds-of-GB wiring burst, so the guard must run pre-allocation.
         Best-effort on header reads (never blocks a load on a read failure —
-        only refuses on a CONFIRMED oversize); swa_full-only (windowed-SWA
-        allocations are small by construction)."""
+        only refuses on a CONFIRMED oversize).
+
+        A load is checked against the memory its bytes live in
+        (_preflight_placement, 2026-12-15): on unified memory, and wherever
+        any layer stays on the CPU or no card can be read, the whole load
+        against host RAM (the rule below, unchanged); on discrete cards that
+        hold every layer, each card against its own memory and the host-side
+        bytes against host RAM (_preflight_on_cards)."""
         import os
 
         m = self.config.model
@@ -3193,12 +3382,21 @@ class LlamaCppBackend:
                 )
             split_count = facts["split_count"]
             weights_bytes = gguf_sizes.weights_bytes_total(path, split_count)
-            if m.moe_stream:
-                kv_bytes, weights_bytes = self._stream_host_bytes(
-                    m, path, split_count, kv_bytes, weights_bytes
-                )
         except Exception:  # noqa: BLE001 — preflight must never block a load
             return
+        placement = self._preflight_placement(facts)
+        if m.moe_stream:
+            try:
+                kv_bytes, weights_bytes = self._stream_host_bytes(
+                    m,
+                    path,
+                    split_count,
+                    kv_bytes,
+                    weights_bytes,
+                    on_host=not placement.cards,
+                )
+            except Exception:  # noqa: BLE001 — preflight must never block a load
+                return
         # ── THE HARD CEILING, WHICH NOTHING MAY RAISE ────────────────
         # Measured 2026-07-29: step-3.7 at n_ctx 262144 computed 143.7GB against
         # 137.4GB physical — 6.3GB over, 4.6% — and HARD-REBOOTED the machine
@@ -3289,20 +3487,31 @@ class LlamaCppBackend:
                 )
                 return
 
-        if total_gb > budget_gb:
-            measured = m.kv_bytes_per_token_measured
-            basis = "MEASURED bytes/token" if measured else "the header FORMULA"
-            hint = (
-                ""
-                if measured
-                else (
-                    " This estimate is the header formula, which has "
-                    "over-predicted by ~2x on interleaved-SWA and MLA "
-                    "architectures — if you have MEASURED this model's KV, set "
-                    "kv_bytes_per_token_measured and the guard re-arms against "
-                    "real geometry instead of being raised past it."
-                )
+        measured = m.kv_bytes_per_token_measured
+        basis = "MEASURED bytes/token" if measured else "the header FORMULA"
+        hint = (
+            ""
+            if measured
+            else (
+                " This estimate is the header formula, which has "
+                "over-predicted by ~2x on interleaved-SWA and MLA "
+                "architectures — if you have MEASURED this model's KV, set "
+                "kv_bytes_per_token_measured and the guard re-arms against "
+                "real geometry instead of being raised past it."
             )
+        )
+        if placement.cards:
+            self._preflight_on_cards(
+                placement.cards,
+                kv_bytes + weights_bytes + vision_bytes,
+                budget_gb,
+                physical_gb,
+                clamped,
+                basis,
+                hint,
+            )
+            return
+        if total_gb > budget_gb:
             raise RuntimeError(
                 f"KV preflight REFUSED: n_ctx={m.n_ctx} needs "
                 f"{kv_bytes / 1e9:.1f}GB KV + {weights_bytes / 1e9:.1f}GB "
@@ -3312,6 +3521,7 @@ class LlamaCppBackend:
                 f", computed from {basis}. An allocation past physical memory "
                 f"hard-reboots this machine before any error code is returned "
                 f"(measured 2026-07-29 at 4.6% over). Shrink n_ctx.{hint}"
+                f"{placement.note}"
             )
         log.info(
             "🧮 KV preflight: n_ctx=%d → %.1fGB KV + %.1fGB weights = %.1fGB "

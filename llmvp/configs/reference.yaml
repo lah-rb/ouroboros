@@ -479,9 +479,10 @@
 # • Every config, each variant included, carries its own `tier:` stub:
 #   config_league reads the file, not its `extends` parent.
 # • The KV preflight is streaming-aware: the host side is the loader's RAM
-#   cache, and resident weights + KV count only on unified memory or partial
-#   offload. Read `🧮 KV preflight … OK` at boot; before the fix it refused
-#   MiMo at 557 GB.
+#   cache, and resident weights + KV count only on unified memory, with
+#   layers on the CPU, or when the cards cannot be read. It does not check a
+#   streamed model's cards (nothing prices the slot cache). Read
+#   `🧮 KV preflight … OK` at boot; before the fix it refused MiMo at 557 GB.
 # • A streamed model HOLDS BOTH CARDS: nothing else may run on the GPUs.
 #   One bundle per process, so there is no swap_model to or from a config
 #   on another bundle.
@@ -703,9 +704,12 @@ model:
   # config declares n_ctx 589824 against model_max_context 131072, i.e. four
   # streams' worth). Default: unset = n_ctx.
   model_max_context: 131072
-  # [O] Type: float — refuse a load whose predicted weights+KV exceeds this,
-  # BEFORE Metal allocates. Set from the real usable budget, not from hope.
-  # Default: unset = derived from physical memory.
+  # [O] Type: float — refuse a load whose predicted HOST-RAM bytes exceed this,
+  # BEFORE Metal allocates: its weights+KV on unified memory (and wherever
+  # layers stay on the CPU or the cards cannot be read); only its host-side
+  # bytes on discrete cards that hold every layer, where each card is checked
+  # against its own memory instead. Set from the real usable budget, not from
+  # hope. Default: unset = derived from physical memory.
   kv_preflight_gb: 106
   # [O] Type: int — MEASURED bytes/token, overriding the header formula. The
   # formula over-predicts badly on interleaved-SWA and MLA (measured 1.00x to

@@ -493,33 +493,329 @@ GB = 1024**3
 
 
 @pytest.mark.parametrize(
-    "platform, ngl, want",
+    "on_host, want",
     [
-        ("linux", -1, (0, 30 * GB)),  # the box: the loader's RAM cache only
-        ("linux", 99, (0, 30 * GB)),
-        ("darwin", -1, (7 * GB, 30 * GB + 100 * GB)),  # unified memory
-        ("linux", 40, (7 * GB, 30 * GB + 100 * GB)),  # not fully offloaded
+        (False, (0, 30 * GB)),  # the box: the loader's RAM cache only
+        (True, (7 * GB, 30 * GB + 100 * GB)),  # unified, CPU layers, unread cards
     ],
-    ids=["box-full-offload", "box-ngl-99", "mac", "partial-offload"],
+    ids=["layers-on-the-cards", "whole-load-on-the-host"],
 )
 def test_a_streamed_model_is_priced_by_what_sits_in_host_memory(
-    monkeypatch, platform, ngl, want
+    monkeypatch, on_host, want
 ):
     """The routed experts stream from disk, so the host holds the loader's RAM
-    cache; the resident weights and the KV join it only where card memory is
-    host memory or the model is not fully offloaded. Counting the file
-    refused MiMo-V2.6-Pro (554 GB) at 557 GB; the opposite slip admits a
-    config past physical memory, the hard-reboot case the preflight exists
-    for."""
-    import sys
-
-    monkeypatch.setattr(sys, "platform", platform)
+    cache; the resident weights and the KV join it only where the whole load
+    is held to host memory (_preflight_placement). Counting the file refused
+    MiMo-V2.6-Pro (554 GB) at 557 GB; the opposite slip admits a config past
+    physical memory, the hard-reboot case the preflight exists for."""
     monkeypatch.setattr(
         gguf_sizes, "streamed_expert_bytes", lambda path, split: 454 * GB
     )
-    model = SimpleNamespace(
-        ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "30"}, n_gpu_layers=ngl
-    )
+    model = SimpleNamespace(ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "30"})
     be = _backend(_model_cfg(4096))
-    got = be._stream_host_bytes(model, "/m.gguf", 1, 7 * GB, 554 * GB)
+    got = be._stream_host_bytes(model, "/m.gguf", 1, 7 * GB, 554 * GB, on_host)
     assert got == want
+
+
+# ── a load is checked against the memory its bytes live in (2026-12-15) ──
+#
+# The owner's ruling: "My instinct says we are not running off of gpu for these
+# models, so host ram probably should not factor in." The 3060 box is a VM with
+# 10.4 GB of host RAM and a 12 GB card: gemma-4-12b-3060 at its true 47,104
+# B/token computes 9.3 GB, which the host rule (0.87 x 10.4 = 9.0 GB) refused,
+# though the card held it at 9,797 MiB with 2.4 GB to spare.
+
+# What a card machine's bundle enumerates (resident_models.gpu_devices):
+# (name, total GiB, free GiB).
+GIB = 1024**3
+THE_3060 = [("CUDA0", 11.75, 11.5)]
+TWO_3090S = [("CUDA0", 23.5, 23.0), ("CUDA1", 23.5, 23.5)]
+GEMMA_3060_WEIGHTS = 6_975_879_296  # gemma-4-12b-it-qat-q4_0.gguf
+
+
+def _machine(monkeypatch, *, physical_gb, cards=(), unified=False):
+    """The platform facts the preflight reads: host RAM (decimal GB), unified
+    memory or not, and the cards the bundle enumerates. Returns the list each
+    reading of the cards appends to. Nothing is hot (factory.get_backend):
+    the primary's own boot."""
+    from core import resident_models
+    from inference.backends import factory, llama_cpp_backend
+
+    table = [
+        {
+            "index": i,
+            "name": name,
+            "total_bytes": int(total * GIB),
+            "free_bytes": int(free * GIB),
+        }
+        for i, (name, total, free) in enumerate(cards)
+    ]
+    reads: list = []
+
+    def gpu_devices():
+        reads.append(len(table))
+        return [dict(d) for d in table]
+
+    monkeypatch.setattr(llama_cpp_backend, "_physical_memory_gb", lambda: physical_gb)
+    monkeypatch.setattr(resident_models, "is_unified_memory", lambda: unified)
+    monkeypatch.setattr(resident_models, "gpu_devices", gpu_devices)
+    monkeypatch.setattr(factory, "get_backend", lambda: None)
+    return reads
+
+
+def _card_backend(tmp_path, monkeypatch, *, weights, n_ctx, per_tok, **model):
+    """A backend whose model is ``weights`` bytes on disk (a sparse file), a
+    TWO_LAYERS header, ``per_tok`` measured KV bytes a token, every layer
+    offloaded (n_gpu_layers -1) on one card (split_mode none) unless
+    ``model`` says otherwise."""
+    path = tmp_path / "m.gguf"
+    with open(path, "wb") as f:
+        f.truncate(weights)
+    _stub_gguf(monkeypatch, TWO_LAYERS)
+    monkeypatch.delenv("OURO_KV_PREFLIGHT_GB", raising=False)
+    cfg = _model_cfg(n_ctx)
+    cfg.path = path
+    cfg.n_gpu_layers = -1
+    cfg.split_mode = "none"
+    cfg.kv_bytes_per_token_measured = per_tok
+    for key, value in model.items():
+        setattr(cfg, key, value)
+    be = _backend(cfg)
+    be.config.knowledge = SimpleNamespace(images=False)
+    return be
+
+
+def _gemma_3060(tmp_path, monkeypatch):
+    return _card_backend(
+        tmp_path,
+        monkeypatch,
+        weights=GEMMA_3060_WEIGHTS,
+        n_ctx=49152,
+        per_tok=47104,
+    )
+
+
+def test_a_load_that_fits_its_card_is_not_held_to_host_ram(tmp_path, monkeypatch):
+    """gemma-4-12b-3060 at its true figure: 6.98 GB of weights + 2.32 GB of KV
+    = 9.29 GB, over the VM's host budget (0.87 x 10.4 = 9.05 GB) and inside
+    the card (12 GB, 1 GiB of headroom). Its layers are on the card, so the
+    card decides and the load is admitted."""
+    be = _gemma_3060(tmp_path, monkeypatch)
+    _machine(monkeypatch, physical_gb=10.4, cards=THE_3060)
+    be._kv_preflight()
+
+
+@pytest.mark.parametrize("load", ["gemma-3060", "streamed"])
+def test_unified_memory_holds_the_whole_load_to_host_ram(tmp_path, monkeypatch, load):
+    """The Mac's rule does not change: on unified memory the GPU allocates
+    from host RAM, so the whole load is refused against host RAM, and the
+    cards are not read at all (an allocation past physical memory rebooted
+    the M1 four times, 2026-07-24 and 07-29). The gemma load that fits the
+    3060's card; a streamed model whose 20 GiB RAM cache fits a 137.4 GB host
+    but whose resident weights (the whole 200 GB file here: the stub header
+    has no tensor table) do not."""
+    if load == "gemma-3060":
+        be = _gemma_3060(tmp_path, monkeypatch)
+        physical_gb = 10.4
+    else:
+        be = _card_backend(
+            tmp_path,
+            monkeypatch,
+            weights=200 * 10**9,
+            n_ctx=4096,
+            per_tok=1024,
+            moe_stream=True,
+            ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "20"},
+        )
+        physical_gb = 137.4
+    reads = _machine(
+        monkeypatch, physical_gb=physical_gb, cards=TWO_3090S, unified=True
+    )
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
+        be._kv_preflight()
+    assert reads == []
+
+
+def test_a_load_that_does_not_fit_its_card_is_refused_naming_it(tmp_path, monkeypatch):
+    """12 GB of weights on a 12 GB card: host RAM (137.4 GB) has room, the
+    card does not, and the refusal names the card."""
+    be = _card_backend(
+        tmp_path, monkeypatch, weights=12 * 10**9, n_ctx=4096, per_tok=1024
+    )
+    _machine(monkeypatch, physical_gb=137.4, cards=THE_3060)
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
+        be._kv_preflight()
+    assert "CUDA0" in str(exc.value)
+
+
+def test_a_card_another_process_holds_is_checked_by_its_free_memory(
+    tmp_path, monkeypatch
+):
+    """The governor's measured check, the same for the primary as for a
+    secondary (resident_models.cards_check): 10 GB priced fits a 23.5 GiB
+    card's budget, but another process holds all but 5 GiB of it."""
+    be = _card_backend(
+        tmp_path, monkeypatch, weights=10 * 10**9, n_ctx=4096, per_tok=1024
+    )
+    _machine(monkeypatch, physical_gb=137.4, cards=[("CUDA0", 23.5, 5.0)])
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
+        be._kv_preflight()
+    assert "CUDA0" in str(exc.value)
+    _machine(monkeypatch, physical_gb=137.4, cards=[("CUDA0", 23.5, 23.0)])
+    be._kv_preflight()
+
+
+def test_a_measured_first_vision_request_replaces_its_price_on_the_card(
+    tmp_path, monkeypatch
+):
+    """paddle-ocr-vl-3060's shape: four projector copies (0.9 GB each), four
+    private contexts, no measured first-request figure, so the governor prices
+    each encoder with UNMEASURED_ENCODER_BYTES (1.5 GiB, muse's). On a card with
+    8 GiB free that price refuses, and the refusal names the figure that
+    replaces it; the measured figure (4 GiB here) is admitted."""
+    be = _card_backend(
+        tmp_path,
+        monkeypatch,
+        weights=5 * 10**8,
+        n_ctx=4096,
+        per_tok=1024,
+        vision_pool_size=4,
+        vision_encoders=4,
+        vision_n_ctx=1024,
+    )
+    mmproj = tmp_path / "mmproj.gguf"
+    with open(mmproj, "wb") as f:
+        f.truncate(9 * 10**8)
+    be.config.model.mmproj_path = mmproj
+    _machine(monkeypatch, physical_gb=10.4, cards=[("CUDA0", 11.75, 8.0)])
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
+        be._kv_preflight()
+    assert "vision_first_request_bytes" in str(exc.value)
+    be.config.model.vision_first_request_bytes = {"private": {0: 4 * GIB}}
+    be._kv_preflight()
+
+
+@pytest.mark.parametrize(
+    "tensor_split, refused",
+    [([1, 1], None), ([3, 1], "CUDA0"), ([1, 3], "CUDA1")],
+    ids=["even", "three-quarters-on-card-0", "three-quarters-on-card-1"],
+)
+def test_a_split_load_is_checked_card_by_card(
+    tmp_path, monkeypatch, tensor_split, refused
+):
+    """40 GB of weights over two 23.5 GiB cards: an even split fits both, and
+    three quarters on one card does not fit that card, though the two cards
+    together hold it."""
+    be = _card_backend(
+        tmp_path,
+        monkeypatch,
+        weights=40 * 10**9,
+        n_ctx=4096,
+        per_tok=1024,
+        split_mode="tensor",
+        tensor_split=tensor_split,
+    )
+    _machine(monkeypatch, physical_gb=137.4, cards=TWO_3090S)
+    if refused is None:
+        be._kv_preflight()
+        return
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED") as exc:
+        be._kv_preflight()
+    assert refused in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["cpu-layers", "streaming-ram-cache", "projector-on-the-cpu"],
+)
+def test_host_side_bytes_still_meet_the_host_rule(tmp_path, monkeypatch, case):
+    """Bytes that stay in host RAM are held to it while the cards have room:
+    a model with layers on the CPU (every byte, since how llama.cpp splits it
+    is priced nowhere), an expert loader's RAM cache, a projector kept on the
+    CPU. Each row is refused on a 10.4 GB host beside two empty 3090s, and
+    admitted with the same bytes on a 137.4 GB host."""
+    cards = TWO_3090S
+    if case == "cpu-layers":
+        # 8 GB + 4 GB of KV: the cards could hold it; layer 2 stays on the CPU
+        model = dict(weights=8 * 10**9, per_tok=1_000_000, n_gpu_layers=1)
+    elif case == "streaming-ram-cache":
+        # 200 GB file, experts streamed; the loader caches 20 GiB of them
+        model = dict(
+            weights=200 * 10**9,
+            per_tok=1024,
+            moe_stream=True,
+            ouro_env={"LLAMA_MOE_STREAM_RAM_CACHE_GB": "20"},
+        )
+    else:
+        model = dict(weights=10**9, per_tok=1024, vision_projector_gpu=False)
+    weights = model.pop("weights")
+    per_tok = model.pop("per_tok")
+    be = _card_backend(
+        tmp_path, monkeypatch, weights=weights, n_ctx=4096, per_tok=per_tok, **model
+    )
+    if case == "projector-on-the-cpu":
+        mmproj = tmp_path / "mmproj.gguf"
+        with open(mmproj, "wb") as f:
+            f.truncate(10 * 10**9)
+        be.config.model.mmproj_path = mmproj
+    _machine(monkeypatch, physical_gb=10.4, cards=cards)
+    with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
+        be._kv_preflight()
+    _machine(monkeypatch, physical_gb=137.4, cards=cards)
+    be._kv_preflight()
+
+
+@pytest.mark.parametrize(
+    "cards",
+    [[], [("CUDA0", 0, 0)]],
+    ids=["none-enumerated", "a-card-reports-no-memory"],
+)
+def test_cards_that_cannot_be_read_hold_the_load_to_host_ram(
+    tmp_path, monkeypatch, caplog, cards
+):
+    """A machine that is not unified, whose cards cannot be read (the bundle
+    enumerates none; CUDA's memory query failed, which ggml reports as 0/0):
+    where a byte lands is unknown, so the whole load is held to host RAM, said
+    with a warning. Not waved through, and the refusal says why."""
+    import logging
+
+    be = _gemma_3060(tmp_path, monkeypatch)
+    _machine(monkeypatch, physical_gb=10.4, cards=cards)
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(RuntimeError, match="KV preflight REFUSED"):
+            be._kv_preflight()
+    assert [r for r in caplog.records if r.levelno == logging.WARNING]
+    _machine(monkeypatch, physical_gb=137.4, cards=cards)
+    be._kv_preflight()
+
+
+@pytest.mark.parametrize(
+    "unified, ngl, cards, on_cards",
+    [
+        (True, -1, TWO_3090S, False),
+        (False, -1, TWO_3090S, True),
+        (False, 3, TWO_3090S, True),  # past block_count 2: the output layer too
+        (False, 2, TWO_3090S, False),  # the output layer stays on the CPU
+        (False, 0, TWO_3090S, False),
+        (False, -1, [], False),
+    ],
+    ids=[
+        "unified",
+        "all-layers",
+        "ngl-past-the-layers",
+        "ngl-equals-the-layers",
+        "ngl-0",
+        "no-cards",
+    ],
+)
+def test_where_a_loads_layers_live(
+    tmp_path, monkeypatch, unified, ngl, cards, on_cards
+):
+    """_preflight_placement by typed facts: unified memory, n_gpu_layers
+    against the header's block_count (TWO_LAYERS: 2), and the cards read."""
+    be = _card_backend(
+        tmp_path, monkeypatch, weights=1024, n_ctx=4096, per_tok=1024, n_gpu_layers=ngl
+    )
+    _machine(monkeypatch, physical_gb=137.4, cards=cards, unified=unified)
+    placement = be._preflight_placement(gguf_sizes.header(str(be.config.model.path)))
+    assert bool(placement.cards) is on_cards
