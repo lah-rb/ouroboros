@@ -41,6 +41,17 @@
 # Launch on the box: systemd user unit llmvp.service (the cuBLAS
 # LD_LIBRARY_PATH convention is in the unit). Weights are not in git:
 # google/gemma-4-12B-it-qat-q4_0-gguf, sha256 93567e57a8fe...
+#
+# SESSION HISTORY, MEASURED (reference.yaml step 3c; `llmvp.py --session-history-gate`): the family drops earlier
+# reasoning (formats/gemma.yaml). Gate on the 3060, 2026-12-15: self-test, verdict, stream and state PASSED, the
+# put-back bit-identical; parity with its rollback scenario PASSED.
+# Cost, one scripted 24-turn session against the tree before the put-back (f6d6f6d5), sampling on (this model does
+# not reason on these tasks; its answers are read twice):
+#   on the 3060 (one run a side): effort 100, depth 15,669 -> 11,895, decode 34.9 -> 33.2 tok/s; effort 0, the
+#     after-run ended at turn 10 on the model's own repetition abort (the before-run finished, depth 17,126)
+#   on the rig's 3090s (three runs a side): BEFORE, five of the six sessions ended on the repetition abort before
+#     turn 24; AFTER, all six ran their 24 turns (depth 10.5-16.4k); decode 77-79 -> 75-77 tok/s
+# NOT measured: the quality of work on real code with and without earlier reasoning in view.
 app:
   backend_timeout: 180
 
@@ -77,6 +88,13 @@ model:
   # 1,120 MiB (+640 MiB). (768 + 1,120) MiB / 49,152 = 40,277 B/token; rounded UP.
   # Process VRAM at boot: 9,354 MiB windowed batched vs 8,714 MiB on the old replay
   # profile. dev/llama_bindings/RESULTS.md, M3d.
+  # 2026-12-15, measured on the 3060: the turn checkpoint's spare sequence is a fourth sequence id, so the window
+  # cache is 4,608 cells (1,440 MiB) and the process holds 9,797 MiB at boot (9,477 before the spare). By this
+  # config's own cell bytes the figure is now (768 + 1,440) MiB / 49,152 = 47,104 B/token. NOT RAISED: the
+  # preflight holds this config to the VM's host RAM (9.0 GB of 10.4), and at 47,104 it computes 9.3 GB and
+  # would refuse a load that runs on the card with 2.4 GB to spare. Until that is settled (a probe-verified
+  # n_ctx on this machine, or the host-RAM rule for a model that lives on the card), the governor's price for
+  # this model is 320 MiB short.
   kv_bytes_per_token_measured: 40960
   # NO HOST-RAM CHECKPOINTS. SWA without swa_full makes the binding treat this
   # model as "hybrid" and keep up to 16 context-state copies (~0.5 GB each) in

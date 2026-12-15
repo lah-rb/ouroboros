@@ -558,7 +558,7 @@ def test_b1_on_a_box_that_does_not_reproduce_itself_uses_its_own_noise():
     flipped = [x.copy() for x in ref]
     flipped[5][int(np.argmax(ref[5]))] -= 10.0
     assert (
-        gate.judge_exact(flipped, ref, _plus(ref, 20), eps=0.5)["status"] == gate.FAILED
+        gate.judge_exact(flipped, ref, _wide(ref, 20), eps=0.5)["status"] == gate.FAILED
     )
 
 
@@ -587,7 +587,7 @@ def test_an_argmax_flip_fails_only_where_the_margin_is_clear():
     ref = _logits()
     flipped = [x.copy() for x in ref]
     flipped[5][int(np.argmax(ref[5]))] -= 10.0  # a clear top-1 moves
-    res = gate.judge_envelope(flipped, ref, _plus(ref, 20), _plus(ref, 20), eps=0.5)
+    res = gate.judge_envelope(flipped, ref, _wide(ref, 20), _wide(ref, 20), eps=0.5)
     assert res["status"] == gate.FAILED and res["subject"]["flips"][0]["position"] == 5
     ref_tie = [x.copy() for x in ref]
     top2 = np.argpartition(ref_tie[7], -2)[-2:]
@@ -1451,7 +1451,7 @@ class _StateWorker:
     async def run_ops(self, ops, forced):
         self.runs.append(ops)
         logits = _model(gate.ops_tokens(ops), forced)
-        return _plus(logits, self.chunking) if len(ops) == 1 else logits
+        return _plus(logits, self.chunking) if _one_stream(ops) else logits
 
     def tokenize(self, text):
         return self.vocab.tok(text)
@@ -1459,6 +1459,43 @@ class _StateWorker:
     def renderer(self):
         clear_cache()
         return get_renderer("qwen")
+
+
+def _one_stream(ops):
+    """Whether ``ops`` prefill in one stream (the one-stream reference, a head graft in front or not)."""
+    return sum(k in ("feed", "probe") for k, _s, _p in ops) == 1
+
+
+#: The stand-in model's token for a grafted head (HEAD_MARK + the effort it was grafted at), and the effort of the
+#: persona head a cold seat holds without a graft.
+HEAD_MARK, PERSONA_EFFORT = 50_000, 10
+
+
+class _HeadWorker(_StateWorker):
+    """A config that grafts heads in a resident session (gpt-oss-120b-a5): the stand-in model reads the head the
+    probe ran under (the last install or splice; the persona head's without one) in front of the tokens.
+    """
+
+    def __init__(self, kind, **kw):
+        super().__init__(kind, **kw)
+        self.backend = SimpleNamespace(_resident_active=True, _reasoning_head_swap=True)
+        for t, effort in zip(self.turns, EFFORTS):
+            t["effort"] = effort
+
+    async def session(self, efforts, *, probe_tokens, probe_effort, forced=None):
+        run = await super().session(
+            efforts, probe_tokens=probe_tokens, probe_effort=probe_effort
+        )
+        head = [HEAD_MARK + probe_effort]
+        run["probe"].logits = _plus(_model(head + self.state, self.forced), self.off)
+        return run
+
+    async def run_ops(self, ops, forced):
+        self.runs.append(ops)
+        grafts = [p for k, _s, p in ops if k in ("install", "splice")]
+        head = [HEAD_MARK + (grafts[-1] if grafts else PERSONA_EFFORT)]
+        logits = _model(head + gate.ops_tokens(ops), forced)
+        return _plus(logits, self.chunking) if _one_stream(ops) else logits
 
 
 def _state(w, drops=True, restricted=True):
@@ -1747,5 +1784,91 @@ def test_the_wired_arm_records_a_replica_with_head_operations():
     assert out["subject_verdict"]["status"] == gate.PASSED, out["subject_verdict"]
     assert ("install", 0, 100) in [tuple(op) for op in out["replica"]]
     assert all(
-        any(k == "splice" for k, _s, _p in ops) for ops in w.runs if len(ops) > 1
+        any(k == "splice" for k, _s, _p in ops)
+        for ops in w.runs
+        if not _one_stream(ops)
     )
+
+
+def test_the_one_stream_reference_runs_under_the_probes_head_where_heads_are_grafted():
+    """gpt-oss-120b-a5 on the Mac, 2026-12-15: the reference ran on the persona head ("Reasoning: low") and the
+    session's probe on "high", so (b2) compared two prompts and failed a session (b1) had found bit-identical.
+    """
+    history = _ids(5)
+    assert gate.one_stream_ops(history) == [("probe", 0, history)]
+    grafted = gate.one_stream_ops(history, head_swap=True, probe_effort=50)
+    assert grafted == [("install", 0, 50), ("probe", 0, history)]
+    assert gate.ops_tokens(grafted) == history
+    w = _HeadWorker("full cut", chunking=0.01)
+    out = _state(w, drops=True, restricted=False)
+    assert out["subject_verdict"]["status"] == gate.PASSED, out["subject_verdict"]
+    assert out["reference"] == [
+        ("install", 0, EFFORTS[-1]),
+        ("probe", 0, len(w.history)),
+    ]
+    refs = [ops for ops in w.runs if _one_stream(ops)]
+    assert len(refs) == 2 and all(ops[0] == ("install", 0, EFFORTS[-1]) for ops in refs)
+    # the envelope is the chunking the stand-in puts on one stream, not a head's worth
+    assert out["envelope"]["envelope"]["topk_max_abs"] < 0.05
+    assert not out["envelope"]["shared_flips"]
+
+
+def test_one_stream_under_the_wrong_head_would_see_no_seed():
+    """Why the head matters on (b2) even though (b1) decides: one stream on the persona head differs from the
+    replica at every position, so its envelope swallows any wrong state. Under the probe's head each seed fails
+    (b2) on its own as well."""
+    out = _state(
+        _HeadWorker("full cut", chunking=0.01, self_test=True),
+        drops=True,
+        restricted=False,
+    )
+    assert out["subject_verdict"]["status"] == gate.PASSED, out["subject_verdict"]
+    assert {k: v["one_stream_alone"] for k, v in out["seeded"].items()} == {
+        k: gate.FAILED for k in gate.SEEDS
+    }
+    assert (
+        gate.judge_self_test(out["subject_verdict"], out["seeded"])["status"]
+        == gate.PASSED
+    )
+
+
+def _flip(xs, at):
+    """``xs`` with a clear top-1 moved at each position in ``at``."""
+    out = [x.copy() for x in xs]
+    for k in at:
+        out[k][int(np.argmax(xs[k]))] -= 10.0
+    return out
+
+
+def _wide(xs, d):
+    """``xs`` with the top-1 raised by ``d``: a wide difference on the top tokens that keeps every argmax."""
+    return [x + np.float32(d) * (np.arange(len(x)) == np.argmax(x)) for x in xs]
+
+
+def test_a_flip_a_control_pair_shares_is_the_controls():
+    """gpt-oss at 100,0,100: the replica's turn 2 was decoded under the low head and the reference's under the high,
+    so the replica moves the argmax against one stream at some positions, and a session exact by (b1) moves it at
+    the same ones. Only a flip where every control pair held the argmax is the session's.
+    """
+    ref = _logits()
+    chunked = _wide(_flip(ref, [5, 9]), 10.5)
+    same = gate.judge_envelope(_flip(ref, [5, 9]), ref, ref, chunked, eps=0.5)
+    assert same["status"] == gate.PASSED, same["why"]
+    assert same["shared_flips"] == [5, 9] and "at 2 position(s)" in same["why"]
+    own = gate.judge_envelope(_flip(ref, [5, 12]), ref, ref, chunked, eps=0.5)
+    assert own["status"] == gate.FAILED
+    assert "moved at 1 position(s)" in own["why"] and "'position': 12" in own["why"]
+    assert "where the control pairs held it" in own["why"]
+    assert "against its repeat" in own["why"] and "against the replica" in own["why"]
+    # the determinism pair's flips are shared too
+    run = gate.judge_envelope(
+        _flip(ref, [7]), ref, _wide(_flip(ref, [7]), 10.5), ref, eps=0.5
+    )
+    assert run["status"] == gate.PASSED and run["shared_flips"] == [7]
+    # (b1) on a box that does not reproduce itself: its replicas' own flips
+    noisy = _wide(_flip(ref, [5]), 10.5)
+    assert (
+        gate.judge_exact(_flip(ref, [5]), ref, noisy, eps=0.5)["status"] == gate.PASSED
+    )
+    moved = gate.judge_exact(_flip(ref, [6]), ref, noisy, eps=0.5)
+    assert moved["status"] == gate.FAILED and "'position': 6" in moved["why"]

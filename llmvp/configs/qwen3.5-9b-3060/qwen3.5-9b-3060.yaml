@@ -38,6 +38,22 @@
 #
 # Weights are not in git: unsloth/Qwen3.5-9B-GGUF, Qwen3.5-9B-UD-Q5_K_XL.gguf
 # (6,743,680,224 bytes), copied to the box's models root.
+#
+# SESSION HISTORY, MEASURED (reference.yaml step 3c; `llmvp.py --session-history-gate`): the family drops earlier
+# reasoning (formats/qwen.yaml). Gate on the 3060, 2026-12-15: self-test, verdict, stream and state PASSED, the
+# put-back bit-identical; parity with its rollback scenario PASSED. One spare sequence: 50.3 MiB (boot 8,379 MiB;
+# the -batched config's four spares 201 MiB, boot 9,193 MiB).
+# Cost, one scripted 24-turn reasoning session against the tree before the put-back (f6d6f6d5), sampling on:
+#   on the 3060 (one run a side):
+#     -think (thinking on): BEFORE, the session died at turn 20 with its 49,152-cell pool full (depth 44,812);
+#                           AFTER, all 24 turns, depth 5,010; decode 40.9 -> 43.9 tok/s
+#     thinking off:         depth 19,027 -> 10,074; decode 44.1 -> 44.8 tok/s; the answers are read twice
+#                           (about 6,000 tokens of prefill over the session)
+#   on the rig's 3090s (three runs a side): thinking on, depth 35-44k -> 5.1-5.2k, decode 91-93 -> 98.5 tok/s;
+#     thinking off, depth 6-11k -> 6-25k (the answers ran longer in two of the three runs after; they are read
+#     twice)
+# The three planted facts were recalled in every run that reached turn 24. NOT measured: the quality of work on
+# real code with and without earlier reasoning in view.
 app:
   backend_timeout: 300
 

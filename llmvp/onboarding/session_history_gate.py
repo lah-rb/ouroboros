@@ -56,10 +56,13 @@ This gate measures that on a config's own model, in four arms, each runnable alo
            decodes the cut tokens and cuts them, over three conversations of about 500 positions, and so are the K
            and V values of every layer; the tail cut is exact (dev/caching/HYBRID.md section 8, item 5).
            (b2), the design's comparison: against
-           a cold prefill of the history in one stream, judged against the envelope of the control pairs that do
+           a cold prefill of the history in one stream (one_stream_ops: what a replay's first turn does, under the
+           probe's head on a config that grafts heads), judged against the envelope of the control pairs that do
            not involve the session (that prefill repeated; that prefill against the replica, which differs from it
-           only in chunking). A session exact by (b1) lands on the chunking pair's figures, so (b2) can only see an
-           error larger than chunking moves; (b1) sees any. The method is dev/cache_strategy_stress.py's rollback
+           in chunking, and where heads are grafted in the head each earlier turn was decoded under: a splice
+           leaves the body as it was decoded). The argmax may move only where a control pair moved it too. A
+           session exact by (b1) lands on the chunking pair's figures, so (b2) can only see an error larger than
+           the shapes move; (b1) sees any. The method is dev/cache_strategy_stress.py's rollback
            mode (removed in b266051c: `git show b266051c^:dev/cache_strategy_stress.py`), ported from the fork's
            single context onto the batched engine. --self-test runs (b) and then (b1) against each seeded wrong
            state (SEEDS: one token of turn 1's answer changed in the cold seat's history; turn 1's reasoning left
@@ -823,15 +826,25 @@ def _figures(s: dict) -> str:
     )
 
 
-def _within(got: dict, noise: dict, slack: float, eps: float) -> Optional[str]:
-    """Why ``got`` is outside ``noise`` on the judged statistics, or None: argmax held at every clear margin, the
-    top-k max |dlogit| within ``slack`` times the noise's, and the max KL within ``slack`` squared times the noise's
-    (KL grows with the square of a logit difference, so the same slack on the logits is its square on the KL).
+def _flip_positions(*pairs: dict) -> frozenset:
+    """The positions where any of ``pairs`` (logit_stats) moved the argmax at a clear margin."""
+    return frozenset(f["position"] for p in pairs for f in p["flips"])
+
+
+def _within(
+    got: dict, noise: dict, slack: float, eps: float, shared: frozenset = frozenset()
+) -> Optional[str]:
+    """Why ``got`` is outside ``noise`` on the judged statistics, or None: argmax held at every clear margin where
+    the control pairs held it (``shared``: the positions where a control pair moved it too; every pair is read
+    against the same reference, so a clear margin is the same position in each), the top-k max |dlogit| within
+    ``slack`` times the noise's, and the max KL within ``slack`` squared times the noise's (KL grows with the square
+    of a logit difference, so the same slack on the logits is its square on the KL).
     """
-    if got["flips"]:
+    own = [f for f in got["flips"] if f["position"] not in shared]
+    if own:
         return (
-            f"the argmax moved at {len(got['flips'])} position(s) with a margin of at least {eps} "
-            f"(first: {got['flips'][0]})"
+            f"the argmax moved at {len(own)} position(s) with a margin of at least {eps} where the control "
+            f"pairs held it (first: {own[0]})"
         )
     if got["topk_max_abs"] > slack * noise["topk_max_abs"]:
         return (
@@ -890,7 +903,7 @@ def judge_exact(
                     "bit)"}  # fmt: skip
         return {**result, "status": FAILED, "why": "the session's state is not a cold prefill of its own tokens: "
                 f"{_figures(got)}, where two cold seats agree bit for bit"}  # fmt: skip
-    why = _within(got, det, slack, eps)
+    why = _within(got, det, slack, eps, _flip_positions(det))
     if why:
         return {**result, "status": FAILED, "why": f"{why} (the cold seats' own difference; this box does not "
                 "reproduce itself bit for bit)"}  # fmt: skip
@@ -911,35 +924,37 @@ def judge_envelope(
     slack: float = ENVELOPE_SLACK,
 ) -> dict:
     """G2(b2), the design's comparison, secondary: the subject against ``ref`` (a cold prefill of its history in one
-    stream, what a replay snapshot's first turn does), judged against the envelope of two control pairs that do not
-    involve the session: ``ref`` against ``control`` (ref repeated: determinism) and ``ref`` against ``chunked`` (the
-    replica: the same tokens in the session's chunks, so the pair differs only in chunking). The envelope is the
-    larger of the two on each judged statistic; the subject may reach ``slack`` times it, argmax held. A subject
-    exact by (b1) lands ON the chunking pair's figures, which is why (b1), not this, decides: this check sees only an
-    error larger than what chunking alone moves."""
+    stream, what a replay snapshot's first turn does: one_stream_ops), judged against the envelope of two control
+    pairs that do not involve the session: ``ref`` against ``control`` (ref repeated: determinism) and ``ref`` against
+    ``chunked`` (the replica: the same tokens in the session's shapes, so the pair differs in chunking, and on a
+    config that grafts heads in the head each turn was decoded under). The envelope is the larger of the two on each
+    judged statistic; the subject may reach ``slack`` times it, argmax held where both pairs held it. A subject exact
+    by (b1) lands ON the chunking pair's figures, which is why (b1), not this, decides: this check sees only an error
+    larger than what the shapes alone move."""
     run = logit_stats(ref, control, eps=eps)
     chunk = logit_stats(ref, chunked, eps=eps)
     got = logit_stats(ref, subject, eps=eps)
     envelope = {k: max(run[k], chunk[k]) for k in ("topk_max_abs", "max_kl")}
+    shared = _flip_positions(run, chunk)
     result = {
         "determinism": run,
         "chunking": chunk,
         "subject": got,
         "envelope": envelope,
+        "shared_flips": sorted(shared),
         "eps": eps,
     }
     short = _short_of(run, chunk, got)
     if short:
         return {**result, "status": FAILED, "why": short}
-    why = _within(got, envelope, slack, eps)
+    why = _within(got, envelope, slack, eps, shared)
     if why:
-        return {
-            **result,
-            "status": FAILED,
-            "why": f"{why} (the envelope of the cold pairs)",
-        }
+        return {**result, "status": FAILED, "why": f"{why}, against one cold stream of the history (the envelope: "
+                f"that stream against its repeat, {_figures(run)}; and against the replica, {_figures(chunk)})"}  # fmt: skip
     return {**result, "status": PASSED, "why": f"within {slack} x the envelope of the cold pairs (top-{TOP_K} "
-            f"{envelope['topk_max_abs']:.3g}, KL {envelope['max_kl']:.3g}): {_figures(got)}"}  # fmt: skip
+            f"{envelope['topk_max_abs']:.3g}, KL {envelope['max_kl']:.3g}"
+            + (f"; the argmax moved where a control pair's moved too, at {len(shared)} position(s)" if shared else "")
+            + f"): {_figures(got)}"}  # fmt: skip
 
 
 def replica_ops(
@@ -1014,6 +1029,22 @@ def replica_ops(
         s = b
     ops.append(("probe", s, list(history[s:end])))
     return [op for op in ops if op[0] != "feed" or op[2]]
+
+
+def one_stream_ops(
+    history: Sequence[int],
+    *,
+    head_swap: bool = False,
+    probe_effort: Optional[int] = None,
+) -> list:
+    """(b2)'s reference: the history in one stream on a cold seat, teacher-forced over the probe, what a replay's
+    first turn does (session_manager: the seat cut to its head, the turn's head grafted, the whole history
+    prefilled). On a config that grafts heads (``head_swap``) the probe's head goes on first: without it the stream
+    runs on the persona head (the default effort's), a different prompt from the session's whenever the probe's
+    effort resolves to another line (gpt-oss-120b-a5, 2026-12-15: "Reasoning: high" against "low", the argmax moved
+    at 14 of 58 clear positions)."""
+    ops: list = [("install", 0, probe_effort)] if head_swap else []
+    return ops + [("probe", 0, list(history))]
 
 
 def describe_ops(ops: Sequence) -> list:
@@ -2160,7 +2191,10 @@ async def state_subject(w: Worker, drops: bool, restricted: bool) -> dict:
             "why": "the replica's operations do not rebuild the subject's history",
         }
         return {**out, "exact": fail, "subject_verdict": fail, "seeded": {}}
-    one_stream = [("probe", 0, list(history))]
+    one_stream = one_stream_ops(
+        history, head_swap=grafts_heads(w), probe_effort=a.efforts[-1]
+    )
+    out["reference"] = describe_ops(one_stream)
     forced = rec.tokens
     arms = {
         "replica": await w.run_ops(ops, forced),

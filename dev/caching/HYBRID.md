@@ -448,6 +448,25 @@ sizes the pool from the allocation), which the Mac got in the 2026-10-15 sync.
      margin): the session's turn chunks top-20 5.9-10.0, max KL 0.016-0.19;
      256-token chunks 5.5-8.5, KL 0.029-0.21; decoded beside another stream
      7.1-9.4, KL 0.022-0.077.
+   - **gpt-oss-120b (harmony, the Mac: Metal, one seat, `swa_full`, grafted
+     heads, no drafter), 2026-12-15** (`~/tmp/test_audit/apply_work/t-gates/mac/`:
+     `oss_cut.py`, `full.json`): the tail cut is EXACT here too. Three conversations at
+     each of the efforts 100/0/100, 100/100/100, 50/50/50 and 10/10/10, every
+     turn but one cut back after 14-262 decoded tokens (the one already in the
+     template's form dropped its checkpoint), 128 teacher-forced positions: the
+     session after its put-backs is bit-identical to a cold seat that never decoded
+     the cut tokens and to one that decoded them and cut them (each repeating the
+     session's head install and splices), and so is a session with no put-back;
+     every pair of cold seats agrees bit for bit. Read on the cache: the seat's
+     serialized state (positions 0-2010, both halves of the iSWA cache, 78.5-78.9
+     MB) is byte-identical to the never-decoded seat's and to the decode-and-cut
+     seat's. What the gate's first run there failed on was its own reference: the
+     one-stream prefill ran on the persona head (default_effort 10, harmony's
+     "low") while the session's probe ran on "high" or "medium": top-20 max
+     |dlogit| 14-25, max KL 4.2-14, the argmax moved at 11-26 of 108-119 clear
+     positions. Under the probe's head the same stream reads 1.2-5.3, max KL
+     0.009-0.11, argmax held; the history in 256-token chunks 0.3-5.4, KL up to
+     0.07. The reference grafts the probe's head since (`one_stream_ops`).
 6. **Head-dial hybrids:** per-level head sequences, never a splice (§6). There
    is nothing to build until such a family arrives.
    - **2026-12-04: two have arrived.**

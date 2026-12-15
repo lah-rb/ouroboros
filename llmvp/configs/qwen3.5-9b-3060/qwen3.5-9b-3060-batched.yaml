@@ -6,7 +6,8 @@
 # contexts, 48 chunks/h).
 #
 # MEMORY (computed): 8 attention layers x 32 KB/token -> 65,536 shared cells =
-# 2 GiB KV; recurrent state 53 MB per seq (probed) x 5 seqs; weights ~6.5 GB;
+# 2 GiB KV; recurrent state 53 MB per seq (probed) x 9 seqs (4 seats, their 4 turn-checkpoint spares since
+# 2026-12-14, and the head; 5 before); weights ~6.5 GB;
 # the layout server keeps ~0.8 GB. A translate chunk needs <= 21.3k tokens
 # (p99 17.9k), so four at once mostly fit the shared pool; admission queues
 # the rest.

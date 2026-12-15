@@ -19,6 +19,15 @@
 # additional KV — the single-seat window was 6x oversized for this flow.
 # The curator flow reads whole markdowns and will need its own measurement
 # before it gets seats.
+#
+# SESSION HISTORY, MEASURED (reference.yaml step 3c; `llmvp.py --session-history-gate`, 2026-12-15 on this box):
+# the family drops earlier reasoning (formats/muse-glimmer.yaml). Gate: self-test, verdict, stream (nothing
+# normalised) and state PASSED, the put-back bit-identical with drafting held off. Cost, one scripted 24-turn
+# reasoning session, three runs a side against the tree before the put-back (f6d6f6d5), sampling on:
+#   effort 100: depth at turn 24 34-43k -> 5.5-13.6k tokens; decode 103-104 -> 101-108 tok/s; wall 300-385 -> 46-195 s
+#   effort 0:   depth            31-39k -> 4.9-5.6k tokens;  decode 101-103 -> 101-104 tok/s; wall 263-348 -> 43-100 s
+# Each answer is read twice: 0.2-1.2k tokens of prefill a session beyond its prompts. The three planted facts were
+# recalled in every run. NOT measured: the quality of work on real code with and without earlier reasoning in view.
 extends: muse-glimmer-30b
 
 model:
