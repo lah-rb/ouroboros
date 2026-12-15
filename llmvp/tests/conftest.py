@@ -555,6 +555,163 @@ class FakeSpec:
         self.kinds.append(kind)
 
 
+# Promoted from test_turn_checkpoint.py (2026-12-14, round 4: the session
+# layer's tests drive the same cache): a unified cache by cells, and a real
+# engine over it.
+
+#: The default persona's head on a make_engine engine.
+CELL_HEAD = [1, 2]
+
+
+class CellCtx:
+    """A unified cache by cells (test_turn_checkpoint.py's module doc).
+    ``recurrent``: a tail cut through rows the sequence holds is refused
+    (False), as recurrent state refuses it; a partial copy fails the test.
+    ``ops``: every decode (its (seq, pos) rows) and every rm / cp, in order."""
+
+    def __init__(self, recurrent: bool = True) -> None:
+        self.recurrent = recurrent
+        self.cells: dict = {}  # cell id -> [pos, set of seqs]
+        self._next = 0
+        self.ops: list = []
+        self.decode_script: list = []
+
+    # -- what the test sets up or reads ---------------------------------
+    def seed(self, seq: int, n: int) -> None:
+        for pos in range(n):
+            self._new(pos, {seq})
+
+    def holds(self, seq: int) -> frozenset:
+        return frozenset(c for c, (_, tags) in self.cells.items() if seq in tags)
+
+    def positions(self, seq: int) -> list:
+        return sorted(pos for pos, tags in self.cells.values() if seq in tags)
+
+    def lose(self, seq: int, pos: int) -> None:
+        """llama.cpp gave ``seq``'s cell at ``pos`` away behind the engine's back."""
+        for cell in self.cells.values():
+            if cell[0] == pos:
+                cell[1].discard(seq)
+        self._gc()
+
+    def decoded_rows(self) -> list:
+        return [op[1] for op in self.ops if op[0] == "decode"]
+
+    def first_decode_holding(self, seq: int, pos: int) -> int:
+        return next(
+            i
+            for i, op in enumerate(self.ops)
+            if op[0] == "decode" and (seq, pos) in op[1]
+        )
+
+    # -- the context ----------------------------------------------------
+    def _new(self, pos: int, tags: set) -> None:
+        self.cells[self._next] = [pos, set(tags)]
+        self._next += 1
+
+    def _gc(self) -> None:
+        for c in [c for c, (_, tags) in self.cells.items() if not tags]:
+            del self.cells[c]
+
+    def decode(self, batch) -> int:
+        rows = tuple((seqs[0], pos) for _, pos, seqs, _ in batch.rows)
+        self.ops.append(("decode", rows))
+        code = self.decode_script.pop(0) if self.decode_script else 0
+        if code == 0:
+            for _, pos, seqs, _ in batch.rows:
+                self._new(pos, set(seqs))
+        return code
+
+    def memory_seq_rm(self, seq, p0, p1):
+        self.ops.append(("rm", seq, p0, p1))
+        hi = float("inf") if p1 < 0 else p1
+        if self.recurrent and p0 > 0 and p1 < 0:
+            if any(p >= p0 for p in self.positions(seq)):
+                return False
+        for pos, tags in self.cells.values():
+            if p0 <= pos < hi:
+                tags.discard(seq)
+        self._gc()
+        return True
+
+    def memory_seq_cp(self, src, dst, p0, p1):
+        self.ops.append(("cp", src, dst, p0, p1))
+        if self.recurrent and (p0, p1) != (-1, -1):
+            pytest.fail(f"partial seq_cp({src}, {dst}, {p0}, {p1}) on recurrent state")
+        lo, hi = max(0, p0), float("inf") if p1 < 0 else p1
+        for pos, tags in self.cells.values():
+            if src in tags and lo <= pos < hi:
+                tags.add(dst)
+
+    def memory_seq_add(self, *args):
+        self.ops.append(("add", *args))
+
+    def memory_seq_pos_max(self, seq):
+        return max(self.positions(seq), default=-1)
+
+    def memory_seq_pos_min(self, seq):
+        return min(self.positions(seq), default=-1)
+
+
+def make_engine(
+    ctx,
+    samplers=None,
+    *,
+    restricted=True,
+    window=0,
+    seats=2,
+    prefill_chunk=None,
+    spares=None,
+):
+    """A real BatchedEngine on ``ctx``: ``seats`` seats, the default head
+    [1, 2] pinned (its cells seeded), and a spare per seat on the restricted
+    profile (``spares`` False: none). Returns (engine, seats)."""
+    from inference.batched_engine import (
+        BatchedEngine,
+        CacheProfile,
+        PersonaHead,
+        SeqSlot,
+        plan_seq_map,
+    )
+
+    with_spares = restricted if spares is None else spares
+    seq_map = plan_seq_map(seats, [], [], spares=with_spares)
+    head = PersonaHead(
+        name="default", seq=seq_map.persona_seqs["default"], tokens=CELL_HEAD
+    )
+    ctx.seed(head.seq, len(CELL_HEAD))
+    slots = [
+        SeqSlot(
+            seq=i,
+            _n_ctx=4096,
+            spare_seq=seq_map.spare_seqs[i] if with_spares else None,
+        )
+        for i in range(seats)
+    ]
+    eng = BatchedEngine(
+        FakeLlama(ctx),
+        seq_map,
+        n_batch=64,
+        prefill_chunk=prefill_chunk,
+        persona_heads={"default": head},
+        capture_dir="/tmp/llmvp-test-captures",
+        sampler_factory=lambda req: samplers[req.request_id],
+        is_eog=lambda tok: tok == EOG,
+        seats=slots,
+        profile=CacheProfile(
+            restricted=restricted,
+            recurrent=restricted and not window,
+            swa_window=window,
+        ),
+        options=engine_options(repetition_guard=lambda: None, long_cycle_guard=False),
+    )
+    eng._batch = RowBatch()
+    for slot in slots:
+        eng.prepare_seat(slot, "default")
+        slot.pinned = True  # a session's seat
+    return eng, slots
+
+
 # ── the backend's seats over a recording engine ───────────────────────
 #
 # Promoted from test_batched_seat_release.py (2026-12-13, B27): the REAL
@@ -686,6 +843,9 @@ class SessionTurnRenderer:
     def prefills_think_opener(self, effort=None):
         return False
 
+    def prefilled_content_header(self, effort=None):
+        return ""
+
     def stop_tokens(self, mode=None):
         return []
 
@@ -700,6 +860,10 @@ def session_turn_stubs(monkeypatch, tokens, renderer=None):
     monkeypatch.setattr(sm, "_get_format_renderer", lambda family: renderer)
     monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
     monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: list(tokens))
+    # The stub renderer has no history form (prior_answer_segments): the
+    # family it stands in for keeps every turn as decoded (the session turn's
+    # drop path, core/session_manager.py THE TEMPLATE'S HISTORY, is never it).
+    monkeypatch.setattr(sm, "drops_prior_reasoning", lambda model_cfg: False)
     return renderer
 
 

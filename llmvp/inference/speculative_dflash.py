@@ -26,7 +26,20 @@ drafter ATTACHES to the target LlamaContext instance:
 A write the hook cannot see (the mtmd helper decodes straight into the raw
 context for non-causal / M-RoPE models) leaves that seq UNCOVERED: draft()
 is only offered for a seq whose drafter KV ends exactly where the target's
-does (covered()), so such a stream simply decodes plainly. Correctness never
+does (covered()), so such a stream simply decodes plainly.
+
+A mirrored op that leaves the drafter's copy of a seq ending BEFORE the
+target's (a tail cut past the positions the drafter still keeps behind its
+window (_trim), a forgotten shift, a head re-forked beneath such a cut) is a
+seq the drafter LOST: it drops what it still has of it and takes it up again
+at the target's next position (_follow, _resume), so the rows the target
+decodes from there are injected and the seq is covered again once they are.
+Until 2026-12-14 nothing did: the drafter's copy stayed empty, every later
+row of the seq was refused (covered_rows asked for position 0), and a seat
+that had been cut back past the drafter's window -- since that day the end of
+every turn of a session whose family drops earlier reasoning, on the full
+profile -- decoded plainly for the rest of its life (muse-glimmer-30b-cuda:
+103 tok/s, then 56-58 after the first long thought). Correctness never
 depends on the drafter -- the target verifies every drafted token; a bad
 draft only costs speed. Any drafter failure disables speculation for the
 process (the target engine is never touched by it).
@@ -99,8 +112,9 @@ _FORGET_ON = ("memory_seq_add", "memory_seq_div")
 def covered_rows(rows: Sequence[Tuple[int, List[int]]], pos_max: Any) -> List[int]:
     """Indices of the batch rows the drafter can inject: each row must extend
     its seq(s) by exactly one position -- the first row of a seq right after
-    the drafter's KV end (pos_max(seq) + 1), each later row right after the
-    previous one. A row of an UNCOVERED seq (a write the hook never saw) is
+    where the drafter's copy of it ends (``pos_max(seq) + 1``: its KV's end,
+    or for a seq it lost the position before the target's next,
+    DFlashDrafter._end), each later row right after the previous one. A row of an UNCOVERED seq (a write the hook never saw) is
     skipped, and so is every later row of that seq in the batch."""
     keep: List[int] = []
     expect: Dict[int, int] = {}
@@ -264,6 +278,11 @@ class DFlashDrafter:
         self.h_failures = 0
         self.h_forgotten = 0  # seqs the drafter dropped instead of shifting
         self.h_trimmed = 0  # positions dropped from behind a seq's window
+        # seq -> the target's next position, for a seq the drafter lost
+        # (_follow): its first injected row starts the drafter's copy there.
+        self._resume: Dict[int, int] = {}
+        self.h_lost = 0  # seqs lost: a mirrored op left the copy behind
+        self.h_resumed = 0  # of them, taken up again by an injected row
         # Per stream KIND (the request's persona: "default", "vision", ...):
         # [drafted, accepted, verify steps, accepted-length histogram 0..n_max].
         # The pooled rate cannot say whether a vision answer drafts as well
@@ -417,10 +436,66 @@ class DFlashDrafter:
                     name,
                     self.h_forgotten,
                 )
-                return
-            getattr(self.ctx, name)(*args)
+            else:
+                getattr(self.ctx, name)(*args)
+            self._follow(name, args)
         except Exception as exc:  # noqa: BLE001
             self._fail(f"mirror {name}{tuple(args)}: {exc}")
+
+    def _follow(self, name: str, args: Sequence[Any]) -> None:
+        """After a mirrored op: compare where the drafter's copy of the seq it
+        touched ends with where the target's ends. Equal (or both empty): the
+        seq is the drafter's as before. Not equal: the drafter LOST rows the
+        target holds (module doc), so it drops what it still has of the seq (a
+        later row could not extend it: llama.cpp takes a row of a seq it holds
+        only at the position right after its end) and takes the seq up again
+        at the target's next position (_resume). It drafts there once the
+        target's rows from that position on are injected (covered()), from a
+        window that fills as they are: only acceptance can suffer, since the
+        target verifies every draft."""
+        if name == "memory_clear":
+            self._resume.clear()
+            return
+        seq = int(args[1] if name == "memory_seq_cp" else args[0])
+        if name == "memory_seq_keep" or seq < 0:
+            self._resume.clear()  # every other seq's copy went with the target's
+            if seq < 0:
+                return
+        have = self._pos_max(seq)
+        target = int(self.target.memory_seq_pos_max(seq))
+        if have == target:
+            self._resume.pop(seq, None)
+            return
+        if have >= 0:
+            self.ctx.memory_seq_rm(seq, 0, -1)
+        if target < 0:  # the target holds nothing of it either
+            self._resume.pop(seq, None)
+            return
+        if self._resume.get(seq) == target + 1:
+            return  # lost already, at the same place (a purge to where it was cut)
+        self._resume[seq] = target + 1
+        self.h_lost += 1
+        if self.h_lost <= 5 or self.h_lost % 1000 == 0:
+            logger.info(
+                "DFlash: seq %d lost (the drafter's copy ended at %d, the "
+                "target's at %d, after %s) -- covered again from position %d "
+                "as the target decodes it [%d such]",
+                seq,
+                have,
+                target,
+                name,
+                target + 1,
+                self.h_lost,
+            )
+
+    def _end(self, seq: int) -> int:
+        """Where the drafter's copy of ``seq`` ends, for the next row it takes:
+        its KV's last position, or for a seq it lost the position before the
+        target's next (_follow)."""
+        have = self._pos_max(seq)
+        if have < 0 and seq in self._resume:
+            return int(self._resume[seq]) - 1
+        return have
 
     # ── process(): features -> encode -> inject ───────────────────
 
@@ -502,7 +577,7 @@ class DFlashDrafter:
             [int(seq_arr[i][k]) for k in range(int(nseq_arr[i]))] for i in range(n)
         ]
         keep = covered_rows(
-            [(int(pos_arr[i]), row_seqs[i]) for i in range(n)], self._pos_max
+            [(int(pos_arr[i]), row_seqs[i]) for i in range(n)], self._end
         )
         if len(keep) != n:
             self.h_skipped_rows += n - len(keep)
@@ -545,7 +620,7 @@ class DFlashDrafter:
         covered up to ``start`` is bridged."""
         if not self.enabled or self.ctx is None or end <= start:
             return
-        if self._pos_max(seq) != int(start) - 1:
+        if self._end(seq) != int(start) - 1:
             return
         rows = np.zeros((int(end) - int(start), self.n_embd_enc), dtype=np.float32)
         try:
@@ -585,6 +660,9 @@ class DFlashDrafter:
             if rc != 0:
                 raise RuntimeError(f"inject decode rc={rc} ({m} rows)")
             self.h_injected_rows += m
+            for seq in {s for ss in seqs[off : off + m] for s in ss}:
+                if self._resume.pop(seq, None) is not None:
+                    self.h_resumed += 1
             # After every chunk (as the fork's loop did): without it a pinned
             # head fills the drafter's windowed cache (_trim), its decodes
             # fail, and speculation switches itself off. Missing on this
@@ -703,6 +781,8 @@ class DFlashDrafter:
             "failures": self.h_failures,
             "forgotten_seqs": self.h_forgotten,
             "trimmed_positions": getattr(self, "h_trimmed", 0),
+            "lost_seqs": getattr(self, "h_lost", 0),
+            "resumed_seqs": getattr(self, "h_resumed", 0),
             "by_kind": {
                 kind: {
                     "drafted": d,

@@ -183,6 +183,18 @@ class HealthStatus:
     stale_seat_releases: int = 0
     # Requeues refused because the seat was in the pool already (2026-12-04).
     duplicate_seat_requeues: int = 0
+    # Turn checkpoints (2026-12-14, inference/batched_engine.py TURN
+    # CHECKPOINTS): the seats with a spare sequence, and what became of each
+    # capture (captures = restores + restore failures + drops + armed); and
+    # the session layer's turns whose seat could not be put back to the
+    # template's form, and turns committed as decoded.
+    checkpoint_spares: int = 0
+    checkpoint_captures: int = 0
+    checkpoint_restores: int = 0
+    checkpoint_restore_failures: int = 0
+    checkpoint_drops: int = 0
+    history_rollback_failures: int = 0
+    history_raw_commits: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now. Optional so a client written against a newer schema
     # degrades to the flat fields above rather than erroring.
@@ -608,6 +620,14 @@ class CompletionResponse:
     # inside a range. LLMVP owns the mapping, so this is the number to record.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # Session turns of a model whose chat template drops an earlier turn's
+    # reasoning (core/session_manager.py, THE TEMPLATE'S HISTORY): tokens of
+    # this turn that left the session's history (its reasoning, and the
+    # framing the template does not keep), and tokens of the turn's template
+    # form that the next turn prefills. 0 for a turn kept whole, and for
+    # stateless completions.
+    history_tokens_dropped: int = 0
+    history_replay_tokens: int = 0
 
 
 @strawberry.type
@@ -1150,6 +1170,18 @@ class Query:
             seat_clear_refusals=status.get("seat_clear_refusals", 0),
             stale_seat_releases=status.get("stale_seat_releases", 0),
             duplicate_seat_requeues=status.get("duplicate_seat_requeues", 0),
+            **{
+                k: int(status.get(k) or 0)
+                for k in (
+                    "checkpoint_spares",
+                    "checkpoint_captures",
+                    "checkpoint_restores",
+                    "checkpoint_restore_failures",
+                    "checkpoint_drops",
+                    "history_rollback_failures",
+                    "history_raw_commits",
+                )
+            },
             capacity=_health_capacity(status),
             **{
                 k: trend_status.get(k)
@@ -1306,6 +1338,8 @@ class Query:
             temperature=cache.get("temperature"),
             requested_effort=cache.get("requested_effort"),
             effort_point=cache.get("effort_point"),
+            history_tokens_dropped=cache.get("history_tokens_dropped", 0),
+            history_replay_tokens=cache.get("history_replay_tokens", 0),
         )
 
     @strawberry.field

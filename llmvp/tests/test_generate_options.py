@@ -81,6 +81,7 @@ def test_the_private_loop_refuses_an_option_it_does_not_serve(eog):
         GenerateOptions(think_hold={"close_id": 1}),
         GenerateOptions(flow_key="k", flow_prefix_len=3),
         GenerateOptions(sampling_overrides={"presence_penalty": 1.5}),
+        GenerateOptions(checkpoint_at=1),
     ):
         with pytest.raises(ValueError, match="does not serve"):
             backend.generate_sync(FakeGenLlama([7, 0]), [5, 6], 10, 0.7, options)
@@ -176,6 +177,34 @@ def test_a_session_turn_on_the_engine_is_submitted_as_one():
     asyncio.run(scenario())
     assert [r.session_mode for r in engine.submitted] == [True, False]
     assert [r.stop_texts for r in engine.submitted] == [["<|end|>"]] * 2
+
+
+def test_the_turn_boundary_reaches_the_engine_counted_in_its_dynamic_tokens():
+    """``checkpoint_at`` counts in the prompt passed; the engine prefills the
+    tokens past the seat's head, so a prompt that starts with the head has the
+    boundary moved by the head's length."""
+    import asyncio
+
+    from conftest import seat_backend, wire_seats
+
+    from inference.generate_options import GenerateOptions
+
+    be, engine = seat_backend(), _Engine.make()
+
+    async def scenario():
+        (seat,) = wire_seats(be, engine)
+        seat.static_len = seat.n_tokens = 2
+        seat.input_ids = [1, 2]
+        for options in (
+            GenerateOptions(session=True, static_in_prompt=False, checkpoint_at=3),
+            GenerateOptions(checkpoint_at=4),  # the prompt carries the head [1, 2]
+            GenerateOptions(session=True, static_in_prompt=False),
+        ):
+            await be.generate_async(seat, [1, 2, 3, 4, 5], 8, 0.7, options)
+
+    asyncio.run(scenario())
+    assert [r.checkpoint_at for r in engine.submitted] == [3, 2, None]
+    assert [len(r.prompt_tokens) for r in engine.submitted] == [5, 3, 5]
 
 
 def test_a_session_turn_on_the_private_loop_arms_the_final_stop(eog, armed):

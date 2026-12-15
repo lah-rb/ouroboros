@@ -10,7 +10,7 @@ Private vision contexts share the primary's weights.
 import asyncio
 import contextlib
 import logging
-from core.config import resolve_working_seats
+from core.config import drops_prior_reasoning, resolve_working_seats
 import os
 import time
 from collections import OrderedDict
@@ -43,6 +43,16 @@ from inference.generate_options import PRIVATE_LOOP_FIELDS, GenerateOptions
 from inference.token_pipeline import TokenPipeline, build_capture_meta
 
 log = logging.getLogger("llm-mvp")
+
+#: The engine's turn-checkpoint health keys (BatchedEngine.health), which the
+#: backend's health carries at its top level.
+CHECKPOINT_HEALTH = (
+    "checkpoint_spares",
+    "checkpoint_captures",
+    "checkpoint_restores",
+    "checkpoint_restore_failures",
+    "checkpoint_drops",
+)
 
 # The seq a head is evaluated on before it is copied onto its band seq
 # (_pin_batched_heads): seq 0, idle at warmup and at a rebuild.
@@ -198,7 +208,12 @@ class LlamaCppBackend:
     #: The name the boot and shutdown logs give this backend.
     backend_name = "llama_cpp"
 
-    def __init__(self, config: Any):
+    def __init__(self, config: Any, *, primary: bool = False):
+        # The process's primary model (factory.initialize_backend_async): the
+        # one backend sessions are served on. A secondary
+        # (core/resident_models.load) hosts none, so it plans no turn-checkpoint
+        # spares (_turn_spares).
+        self._is_primary = bool(primary)
         self._primary_instance: Any = None  # Owns the model weights
         # The idle seats (SeqSlot), handed out by acquire_instance. None until
         # initialize() has warmed the engine, and again after shutdown().
@@ -467,6 +482,9 @@ class LlamaCppBackend:
         # Set by SessionManager at construction (soft DI): force-expires all
         # live sessions through the normal expiry path at the drain deadline.
         self._session_expirer = None
+        # Set by SessionManager at construction, like the expirer: its
+        # turn-history counters, merged into health (get_health_status).
+        self._session_counters = None
         # Post-force-clear settle window (tests shrink it).
         self._refresh_settle_s = 30.0
         # How often the drain and the settle re-check the pool, and the
@@ -533,18 +551,26 @@ class LlamaCppBackend:
         head = self._engine._persona_heads.get(getattr(instance, "persona", "default"))
         return int(head.n_tokens) if head is not None else 0
 
-    def session_kv_matches(self, instance: Any, history: List[int]) -> bool:
-        """True iff the live KV is exactly [persona static] + ``history``."""
+    def session_kv_prefix(self, instance: Any, target: List[int]) -> Optional[int]:
+        """How much of ``target`` the seat already holds past its persona head:
+        the k for which the seat holds exactly [persona static] + target[:k],
+        so a turn appends target[k:] (a seat put back to its turn boundary by
+        SeqSlot.rollback_to holds a prefix of the next turn's history + turn).
+        None when it holds anything else (shorter than its head, ids that do
+        not cover its positions, or tokens that are not a prefix of
+        ``target``): the session restores the head (restore_session_static)
+        and prefills from 0. Reads the seat's bookkeeping only."""
         ids = getattr(instance, "input_ids", None)
         if ids is None:
-            return False
+            return None
         base = self.session_base_len(instance)
         n = int(getattr(instance, "n_tokens", 0) or 0)
-        if n != base + len(history):
-            return False
-        if not history:
-            return True
-        return list(ids[base:n]) == list(history)
+        k = n - base
+        if k < 0 or k > len(target):
+            return None
+        if list(ids[base:n]) != list(target[:k]):
+            return None
+        return k
 
     def restore_session_static(self, instance: Any) -> None:
         """Put the seat back on its OWN persona head (a user_sim seat restored
@@ -922,8 +948,75 @@ class LlamaCppBackend:
                     else 0
                 ),
                 swa_reserve=reserve,
+                spares=self._turn_spares(),
             )
         return self._batched_map
+
+    def _turn_spares(self) -> bool:
+        """Whether the context gets a spare sequence per seat for turn
+        checkpoints (inference/batched_engine.py, TURN CHECKPOINTS): on the
+        restricted profile, where no tail cut can take a seat back into a
+        recurrent state or past a window, when the model drops an earlier
+        turn's reasoning (core.config.drops_prior_reasoning: the session puts
+        its seat back after every turn), and on the primary (the one backend
+        that hosts sessions). The full profile cuts the tail instead and gets
+        none. Refused with a DFlash drafter (spares and the drafter's rollback
+        ring have not been run together) and on a cache that keeps a window
+        stream per sequence (_PER_SEQ_WINDOW_STREAM_ARCHS: a copy between two
+        sequences moves buffers there, and the window copy a spare takes on a
+        windowed cache has not been run on it). A recurrent model whose
+        attention cache is windowed is refused once loaded
+        (_refuse_spares_on_a_windowed_hybrid)."""
+        if not (
+            self.config.restricted_profile
+            and self._is_primary
+            and drops_prior_reasoning(self.config.model)
+        ):
+            return False
+        if self.config.model.speculative_type == "dflash":
+            raise RuntimeError(
+                f"{self.config.model.name}: turn checkpoints and a DFlash drafter "
+                f"(speculative_type: dflash) are not validated together. On the "
+                f"restricted profile ({self.config.cache_strategy}) a model whose "
+                f"family drops earlier reasoning ({self.config.model.family}) gets "
+                "a spare sequence per seat, copied from the seat inside a turn and "
+                "back after it; a drafted step right after that copy cuts its "
+                "rejected rows from a seat whose state the copy has just shared "
+                "(on a recurrent cache through the rollback ring, which the "
+                "copy-on-write of the shared cell may move), and the drafter "
+                "mirrors both copies into its own cache. None of it has been "
+                "measured. Remove speculative_type from this config until the GPU "
+                "check has run"
+            )
+        if self._per_seq_window_streams():
+            raise RuntimeError(
+                f"{self.config.model.name}: turn checkpoints are not validated on "
+                f"a cache that keeps a window stream per sequence "
+                f"({self._header_arch()}): its family ({self.config.model.family}) "
+                "drops earlier reasoning, so each seat would get a spare sequence "
+                "that takes a copy of the seat's window inside every turn, and a "
+                "copy between two sequences of this cache moves buffers, which "
+                "has not been run with a partial range"
+            )
+        return True
+
+    def _refuse_spares_on_a_windowed_hybrid(self) -> None:
+        """A model with recurrent state whose attention cache is windowed
+        (swa_full false) cannot take a turn checkpoint: its spare must copy the
+        whole sequence (a partial copy leaves recurrent state wrong), and a
+        whole copy holds every window cell the seat has, which then cannot be
+        given away while the turn runs (the window cache runs out: see
+        BatchedEngine._spare_from). Refused once the model is loaded, when
+        both are known."""
+        if not self._batched_seq_map().spare_seqs:
+            return
+        if self._is_hybrid and self._swa_window > 0:
+            raise RuntimeError(
+                f"{self.config.model.name}: turn checkpoints cannot serve a model "
+                f"with recurrent state on a windowed attention cache (window "
+                f"{self._swa_window}, swa_full false): the spare would hold every "
+                "window cell of its seat for the whole turn. Set swa_full: true"
+            )
 
     def _header_n_swa(self) -> int:
         """The sliding window from the GGUF header (0 = none), readable before any
@@ -1381,10 +1474,18 @@ class LlamaCppBackend:
         # trained range) — the pool may be far larger than any one stream
         # is allowed to grow (the swarm/model context split).
         _seat_ctx = self._stream_ctx_limit() or primary._n_ctx
+        # Seat i is paired with spare i of the spare band (turn checkpoints).
+        spares = list(seq_map.spare_seqs)
         self._engine_seats = [
-            SeqSlot(seq=i, _n_ctx=min(int(primary._n_ctx), int(_seat_ctx)))
+            SeqSlot(
+                seq=i,
+                _n_ctx=min(int(primary._n_ctx), int(_seat_ctx)),
+                spare_seq=spares[i] if spares else None,
+            )
             for i in range(self._pool_size)
         ]
+        if spares:
+            self._log_turn_spares(primary, heads, seq_map.spare_seqs)
 
         gen_cfg = self.config.generation
         resources = self.config.resources
@@ -1440,6 +1541,55 @@ class LlamaCppBackend:
             )
         engine.start()
         self._engine = engine
+
+    def _log_turn_spares(
+        self, primary: Any, heads: Dict[str, Any], band: range
+    ) -> None:
+        """The boot line of the spare band (_turn_spares): which ids, and what
+        each costs. On a recurrent model that is one recurrent state a spare,
+        MEASURED here on the default persona head's sequence (the recurrent
+        part of a sequence's state is the same size at any length); on a
+        windowed cache, one window of cells. Neither is in the memory
+        governor's priced check or the KV preflight, which price no recurrent
+        state at all; they are allocated with the context, so the governor's
+        measured check of a later model sees them. Runs on the thread that
+        owns the context (the warmup's)."""
+        n = len(band)
+        ids = f"seqs {band.start}-{band.stop - 1}"
+        if not self._is_hybrid:
+            log.info(
+                "🧷 turn checkpoints: %d spare sequence(s) (%s), one window of "
+                "%d cells each in the windowed cache",
+                n,
+                ids,
+                self._swa_window,
+            )
+            return
+        head = heads.get("default")
+        try:
+            from ouro_llama import STATE_SEQ_PARTIAL
+
+            if head is None or not head.n_tokens or head.seq < 0:
+                raise ValueError("no pinned default head to measure on")
+            size = int(primary._ctx.state_seq_size(head.seq, STATE_SEQ_PARTIAL))
+        except Exception as exc:  # noqa: BLE001 — a log line, never a failed load
+            log.warning(
+                "🧷 turn checkpoints: %d spare sequence(s) (%s), one recurrent "
+                "state each, size not measured (%s)",
+                n,
+                ids,
+                exc,
+            )
+            return
+        log.info(
+            "🧷 turn checkpoints: %d spare sequence(s) (%s), one recurrent state "
+            "each: %.1f MiB measured on the default head's sequence, %.1f MiB "
+            "for the band",
+            n,
+            ids,
+            size / 2**20,
+            n * size / 2**20,
+        )
 
     def _batched_band_occupancy(self) -> int:
         """Cells pinned on the snapshot band, for the engine's admission math.
@@ -2750,6 +2900,7 @@ class LlamaCppBackend:
                 "snapshot band or reasoning band)"
             )
 
+        self._refuse_spares_on_a_windowed_hybrid()
         self._log_session_strategy()
 
         # ONE context, N working seqs, a decode thread; the idle-seat queue
@@ -3937,6 +4088,11 @@ class LlamaCppBackend:
             n_static = 0  # a prompt shorter than the head carries none of it
         dynamic_tokens = list(prompt_tokens[n_static:])
         kv_base = n_static if static_in_prompt else int(seat.n_tokens or 0)
+        # The turn boundary counts in the prompt passed; the engine's, in the
+        # dynamic tokens it prefills (it refuses an offset outside them).
+        checkpoint_at = options.checkpoint_at
+        if checkpoint_at is not None:
+            checkpoint_at = int(checkpoint_at) - n_static
 
         if options.stop_texts is not None:
             stop_texts = list(options.stop_texts)
@@ -3974,6 +4130,7 @@ class LlamaCppBackend:
             flow_build=flow_build,
             flow_hit=flow_hit,
             flow_key=str(flow_key or "") if (flow_build or flow_hit) else "",
+            checkpoint_at=checkpoint_at,
         )
         stream_id = self._engine.submit(req)
         log.info(
@@ -4122,6 +4279,19 @@ class LlamaCppBackend:
             )
             info["stale_seat_releases"] = self._h_stale_seat_releases
             info["duplicate_seat_requeues"] = self._h_duplicate_requeues
+            # Turn checkpoints (inference/batched_engine.py): the spare band
+            # and what became of each capture, for the session-history gate's
+            # cost arm and the soak.
+            for key in CHECKPOINT_HEALTH:
+                info[key] = int((engine_health or {}).get(key) or 0)
+        counters = self._session_counters
+        if counters is not None:
+            # The session layer's: turns whose seat could not be put back to
+            # the template's form, turns committed as decoded.
+            try:
+                info.update(counters())
+            except Exception:  # noqa: BLE001 — health must never fail on telemetry
+                pass
         stats = self._vision_batched_stats
         if stats:
             # health() is the free dict — NEVER capacity_fields() (a frozen

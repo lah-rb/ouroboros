@@ -6,6 +6,19 @@ backend grants it — the session appends to a live resident sequence, no
 re-prefill) and full replay (otherwise — the token history is re-prefilled
 on the pristine static head each turn).
 
+THE TEMPLATE'S HISTORY (2026-12-14, ~/tmp/test_audit/apply/
+s-rollback_design.md §4.1, §4.4-4.5). A model whose format family's chat
+template writes an earlier answer without its reasoning
+(core.config.drops_prior_reasoning) ends EVERY turn, thinking off included,
+with the session holding that form: the turn's prompt up to its boundary
+(``answer_boundary``: in practice the end of the assistant header), then the
+replay R (``answer_replay``: the family's form of the answer the FSM
+extracted). The seat goes back to the boundary (a resident seat by the exact
+tail cut, a replay seat by restoring the spare sequence the engine copied it
+to inside the turn: SeqSlot.rollback_to), and the next turn prefills R ahead
+of its own tokens. Only the answer is decoded twice; the reasoning leaves
+the context. Every other model keeps each turn as it was decoded.
+
 Sessions have a TTL. Expiry behavior:
 - If an active subscription listener exists: push a SessionEvent.
 - If no listener: silently release the instance.
@@ -23,11 +36,12 @@ from typing import Any, AsyncGenerator, Optional
 
 from starlette.concurrency import run_in_threadpool
 
+from core.config import drops_prior_reasoning
 from core.errors import SessionGone
 from core.interaction_logger import log_interaction
 from inference.tokenizer import get_cached_tokenizer, tokenize_segments
 from inference.repetition import DegenerateGenerationError
-from formats.effort import parse_effort
+from formats.effort import effective_spec, parse_effort
 from formats.registry import get_renderer as _get_format_renderer
 
 log = logging.getLogger("llm-mvp")
@@ -62,6 +76,59 @@ def _turn_effort_point(backend: Any, effort: Optional[int]) -> Optional[int]:
         ).at
     except Exception:  # noqa: BLE001
         return None
+
+
+def _common_prefix(a: list, b: list) -> int:
+    """How many leading tokens ``a`` and ``b`` share."""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def answer_boundary(renderer: Any, tokenizer: Any) -> int:
+    """How many tokens of a turn's generation prompt the template's form of
+    the turn keeps (L, design s-rollback §4.1): the longest token prefix
+    that the history form's header (``prior_answer_segments`` up to its
+    content: the assistant frame and the family's empty form) shares with
+    EVERY generation prompt ``renderer`` renders, one per effort point of its
+    model (and the ends of its range). In practice the assistant header. The
+    same at every effort on purpose: a turn put back to its boundary and sent
+    again at another effort appends from there.
+
+    ``renderer`` is bound to the serving model's config (``for_config``), so
+    its points are that model's (``model.effort_points`` included) and its
+    policy decides which generation prompts it can render."""
+    segments = renderer.prior_answer_segments("")
+    content_at = next(i for i, (_, framing) in enumerate(segments) if not framing)
+    header = tokenize_segments(tokenizer, segments[:content_at])
+    spec = effective_spec(renderer.s, renderer.bound_config)
+    efforts = {p.at for p in spec.points}
+    if spec.range is not None:
+        efforts |= {spec.range.lo, spec.range.hi}
+    return min(
+        _common_prefix(
+            header,
+            tokenize_segments(
+                tokenizer, renderer.render_generation_prompt_segments(effort)
+            ),
+        )
+        for effort in sorted(efforts)
+    )
+
+
+def answer_replay(renderer: Any, tokenizer: Any, content: str, boundary: int) -> list:
+    """The replay R of an answer (design s-rollback §4.1): its history form
+    (``prior_answer_segments``: the header, the content as plain text, the
+    part of the closer the model writes before its stop token), from the
+    boundary on. Tokenized segment by segment, as every turn is, so the
+    session's history is the tokenization of the conversation's history
+    form."""
+    return tokenize_segments(tokenizer, renderer.prior_answer_segments(content))[
+        boundary:
+    ]
 
 
 @dataclass
@@ -115,7 +182,7 @@ class SessionState:
     # kv_dirty means the live KV may no longer match token_history — a
     # degenerate or abandoned turn left its span resident while the history
     # never took it. The AUTHORITY is the verified invariant (backend
-    # session_kv_matches); the flag is the reason. Repair is a
+    # session_kv_prefix); the flag is the reason. Repair is a
     # restore-and-replay. A bare
     # n_tokens rewind is never a repair: on a hybrid
     # it leaves the recurrent state past the rewind and dies at the next decode.
@@ -145,6 +212,22 @@ class SessionState:
     # turn" after a server-side drop can never erase the good turn before it.
     turn_seq: int = 0
     last_turn: Optional[TurnMark] = None
+    # A resident session of a model that drops earlier reasoning (module
+    # doc): the seat position its replay record (token_history) continues
+    # from. A turn put back to its template's form leaves the seat at
+    # replay_at and the rest of its replay R in the record, which the next
+    # turn prefills ahead of its own (and a snapshot flushes before it pins).
+    # Pending while kv_dirty, even with the record empty: the seat must be
+    # cut back to replay_at first. None = the record continues from the
+    # seat's head (a cold snapshot fork, a seat whose cells a rebuild
+    # dropped).
+    replay_at: Optional[int] = None
+    # What the LAST committed turn did to the session's history (module doc;
+    # telemetry): tokens of the turn that left it (its reasoning and the
+    # framing the template does not keep) and tokens of its replay R that the
+    # next turn prefills. Both 0 for a turn kept whole.
+    history_tokens_dropped: int = 0
+    history_replay_tokens: int = 0
 
 
 class SessionSnapshotOverflow(RuntimeError):
@@ -228,17 +311,33 @@ def _generate_session_id() -> str:
     return uuid.uuid4().hex[:16]
 
 
-def _hand_thinking_to_tracker(raw: str, prefilled_think) -> Optional[str]:
+def _hand_thinking_to_tracker(
+    raw: str, prefilled_think, prefilled_header: str
+) -> Optional[str]:
     """Give a finished turn's reasoning to the generation tracker (advisory:
     never a turn's failure). ``_strip_delimiter`` extracts it with the format's
     FSM and promotes it to the tracker's last-thinking field. Returns the
-    content it extracted ("" for an empty turn), None if the hand-off failed."""
+    content it extracted ("" for an empty turn), None if the hand-off failed
+    (the FSM's failure included: its raw-text fallback is not content, and a
+    turn put back to its template's form must not take it for content).
+
+    ``prefilled_header``: the answer header THIS turn's generation prompt
+    ended with (renderer.prefilled_content_header at the turn's effort:
+    inkling's thinking-off form), put back in front of the stream, which
+    starts inside the answer. The FSM's own restore of it reads the DEFAULT
+    effort's prompt (core/inference.py _with_prefilled_header), so until
+    2026-12-14 an inkling turn at effort 0 on a config whose default thinks
+    returned an empty answer."""
     if not raw:
         return ""
+    if prefilled_header and not raw.startswith(prefilled_header):
+        raw = prefilled_header + raw
     try:
         from core.inference import _strip_delimiter
 
-        return _strip_delimiter(raw, prefilled_think=prefilled_think)
+        return _strip_delimiter(
+            raw, prefilled_think=prefilled_think, raise_on_failure=True
+        )
     except Exception:  # noqa: BLE001
         log.debug("thinking hand-off to the tracker failed", exc_info=True)
         return None
@@ -263,6 +362,24 @@ class SessionManager:
         self._orphan_reaper_task: Optional[asyncio.Task] = None
         # The orphan reaper's sweep interval (tests shrink it).
         self._orphan_sweep_s = 60.0
+        # answer_boundary of this manager's model, computed at its first turn
+        # that needs it (the backend's config does not change under it: a
+        # model swap builds a new manager).
+        self._answer_boundary: Optional[int] = None
+        # Turns of a model that drops earlier reasoning whose seat could not
+        # be put back to the template's form (the next turn replays), and
+        # turns committed as decoded because the FSM gave no content.
+        self.h_history_rollback_failures = 0
+        self.h_history_raw_commits = 0
+        # ... reported in the backend's health (get_health_status)
+        setattr(backend, "_session_counters", self.history_counters)
+
+    def history_counters(self) -> dict:
+        """The turn-history counters, as the backend's health reports them."""
+        return {
+            "history_rollback_failures": self.h_history_rollback_failures,
+            "history_raw_commits": self.h_history_raw_commits,
+        }
 
     def _turn_renderer(self) -> Any:
         """The format renderer for this manager's turns, its effort
@@ -513,6 +630,11 @@ class SessionManager:
             # Bound to the backend this manager serves, not the global —
             # correct by construction across model swaps (Phase 2a).
             config = self._backend.config
+            # THE TEMPLATE RULES (module doc): a model whose family's template
+            # drops an earlier turn's reasoning ends this turn with its
+            # template's form of it (_put_back). Every other model keeps the
+            # turn as decoded, on exactly the path below that it always took.
+            drops = drops_prior_reasoning(config.model)
             # Two session strategies.
             # Resident-live takes precedence: seq 0 already holds static + every
             # prior turn (left live from last turn) — NO restore, NO re-prefill.
@@ -533,11 +655,22 @@ class SessionManager:
             # hold: this turn prefills it ahead of its own tokens, onto the
             # bare static head -- anything an earlier, unfinished attempt left
             # above the head is dropped first. Cleared when the turn commits;
-            # until then every turn starts over.
+            # until then every turn starts over. A turn put back to its
+            # template's form left the seat at replay_at and the rest of its
+            # replay R in the record: the seat is cut back there (a no-op
+            # unless that turn's cut failed) and R goes ahead of this turn.
             replay_history: list = []
-            if resident and session.kv_dirty and session.token_history:
+            replaying = resident and self._replay_pending(session)
+            if replaying:
                 replay_history = list(session.token_history)
-                await run_in_threadpool(instance.purge_to, int(instance.static_len))
+                await run_in_threadpool(
+                    instance.purge_to,
+                    (
+                        int(instance.static_len)
+                        if session.replay_at is None
+                        else session.replay_at
+                    ),
+                )
             if resident:
                 if getattr(self._backend, "_reasoning_head_swap", False):
                     # THE HEAD FOLLOWS THE TURN (2026-12-04, option (e) of
@@ -572,10 +705,19 @@ class SessionManager:
                             self._backend._splice_reasoning_head, instance, effort
                         )
                 pre_turn_pos = int(getattr(instance, "n_tokens", 0) or 0)
+            elif drops:
+                # A turn that did not commit (abandoned, cancelled,
+                # degenerate, failed) left the seat's checkpoint armed: the
+                # seat goes back to that turn's boundary first, and the prefix
+                # check (_replay_base, once this turn's tokens exist) decides
+                # what this turn appends. A degenerate retry of the same
+                # prompt appends from the boundary instead of replaying.
+                if instance.checkpoint is not None:
+                    await self._restore_stale_checkpoint(session_id, instance)
             else:
                 # Append fast path: continue from the live KV when it still
                 # holds exactly [persona static] + token_history — VERIFIED, not
-                # remembered (see backend.session_kv_matches). (append_ok is
+                # remembered (see backend.session_kv_prefix). (append_ok is
                 # pre-bound above so the later `not resident and not append_ok`
                 # never depends on short-circuit evaluation to stay defined.)
                 # Turn 0 keeps the restore: cheap, and a known-good base.
@@ -659,12 +801,31 @@ class SessionManager:
             # Per-turn effort reaches the think GATE here (the resolved
             # point's `think`: gemma's / deepseek41's 0 closes it for
             # this turn).
-            segments += renderer.render_generation_prompt_segments(effort)
+            generation_prompt = renderer.render_generation_prompt_segments(effort)
+            segments += generation_prompt
 
             tokenizer = get_cached_tokenizer()
             turn_tokens = tokenize_segments(tokenizer, segments)
             turn_only = turn_tokens
-            if not resident and not append_ok:
+            # The turn's boundary (module doc): where its template's form
+            # leaves the prompt it was decoded with -- the turn up to its
+            # generation prompt, then the part of it that every generation
+            # prompt of the family shares with the history form. The engine
+            # checkpoints the seat there (checkpoint_at, an offset into the
+            # tokens submitted).
+            b_turn = 0
+            checkpoint_at = None
+            if drops:
+                b_turn = (
+                    len(turn_only)
+                    - len(tokenize_segments(tokenizer, generation_prompt))
+                    + self._turn_boundary(renderer, tokenizer)
+                )
+            if not resident and drops:
+                turn_tokens, checkpoint_at = await self._replay_base(
+                    session_id, session, instance, turn_only, b_turn
+                )
+            elif not resident and not append_ok:
                 # Full replay: re-prefill everything this session has ever
                 # evaluated, then this turn — identical token stream to
                 # what the KV would have held under state splicing, rebuilt
@@ -674,6 +835,8 @@ class SessionManager:
                 turn_tokens = list(session.token_history) + turn_only
             elif replay_history:
                 turn_tokens = replay_history + turn_only
+            if resident and drops:
+                checkpoint_at = len(replay_history) + b_turn
 
             # Resident windowing: if this turn + its generation won't fit in the
             # context, slide the window (drop the oldest turns, keep the static
@@ -704,9 +867,11 @@ class SessionManager:
                             f"+ {gen_reserve} reserve >= {n_ctx}) — windowing is "
                             f"forbidden; use a smaller pass or a fresh fork"
                         )
-                    if replay_history:
+                    if replaying and session.replay_at is None:
                         # The seat holds its head alone: there is nothing to
                         # slide, and a replay that does not fit cannot run.
+                        # (A record that continues from replay_at follows a
+                        # seat that holds the session: that seat slides.)
                         await self._end_unreplayable(
                             session_id,
                             f"its context ({len(replay_history)} tokens to "
@@ -773,11 +938,16 @@ class SessionManager:
                 sampling_overrides=(
                     dict(sampling_overrides) if sampling_overrides else None
                 ),
+                # The turn's boundary in turn_tokens (None: a model that keeps
+                # its turns as decoded takes no checkpoint).
+                checkpoint_at=checkpoint_at,
             )
 
             # A replay session's turn boundary is the KV right before this
             # turn's prompt.
             session.last_content = None
+            session.history_tokens_dropped = 0
+            session.history_replay_tokens = 0
             if not resident and hasattr(self._backend, "session_base_len"):
                 pre_turn_pos = self._backend.session_base_len(instance) + len(
                     session.token_history
@@ -825,16 +995,31 @@ class SessionManager:
                 session.last_content = _hand_thinking_to_tracker(
                     "".join(generated_parts),
                     getattr(session, "last_prefilled_think", None),
+                    renderer.prefilled_content_header(effort),
                 )
 
                 if resident:
-                    if replay_history:  # the seat holds it now (see above)
+                    if replaying:  # the seat holds it now (see above)
                         session.token_history = []
                         session.kv_dirty = False
+                        session.replay_at = None
                     # Resident-live: the KV stays live on the seat — NO
                     # token_history. (The in-place prior-turn CoT strip went
                     # with pool mode on 2026-12-11.)
-                else:
+                if drops:
+                    # The template's form of the turn (module doc).
+                    await self._put_back(
+                        session_id,
+                        session,
+                        instance,
+                        renderer,
+                        tokenizer,
+                        turn_only,
+                        b_turn,
+                        resident,
+                        turn_pos=pre_turn_pos,
+                    )
+                elif not resident:
                     # Full replay — commit EXACTLY what the live KV now holds.
                     # See _commit_replay_turn.
                     await self._commit_replay_turn(session, instance, turn_only)
@@ -858,11 +1043,12 @@ class SessionManager:
                     # Batched seats expose purge_to (per-seq, routed through the
                     # decode thread).
                     await run_in_threadpool(instance.purge_to, pre_turn_pos)
-                    if replay_history:
+                    if replaying:
                         # A verdict on sampled tokens: the replayed history
                         # was prefilled, and the purge kept it.
                         session.token_history = []
                         session.kv_dirty = False
+                        session.replay_at = None
                     log.warning(
                         "🛑 Session %s degenerate generation (%s) — resident, "
                         "purged turn span back to pos %d",
@@ -876,7 +1062,10 @@ class SessionManager:
                 # concerned — but it IS resident in the live KV, so the append
                 # fast path can no longer continue from it. Mark the session
                 # dirty: the next turn restores the static snapshot and replays
-                # the (clean) history once, then resumes appending.
+                # the (clean) history once, then resumes appending. (A model
+                # that drops earlier reasoning left its checkpoint armed: the
+                # next turn restores that, and the retry of the same prompt
+                # appends from the turn's boundary.)
                 session.kv_dirty = True
                 log.warning(
                     "🛑 Session %s degenerate generation (%s) — full-replay "
@@ -934,12 +1123,181 @@ class SessionManager:
 
         Backend doubles without the invariant fall back to the old heuristic
         (non-empty KV and no dirty flag)."""
-        check = getattr(self._backend, "session_kv_matches", None)
-        if check is None:
+        prefix = getattr(self._backend, "session_kv_prefix", None)
+        if prefix is None:
             return (
                 int(getattr(instance, "n_tokens", 0) or 0) > 0 and not session.kv_dirty
             )
-        return bool(check(instance, session.token_history))
+        return prefix(instance, session.token_history) == len(session.token_history)
+
+    @staticmethod
+    def _replay_pending(session: SessionState) -> bool:
+        """A resident session's seat does not hold all of its context yet: a
+        replay record (token_history) waits to be prefilled ahead of the next
+        turn, or a turn put back to its template's form left the seat to be
+        cut back to replay_at (module doc)."""
+        return session.kv_dirty and (
+            bool(session.token_history) or session.replay_at is not None
+        )
+
+    def _turn_boundary(self, renderer: Any, tokenizer: Any) -> int:
+        """answer_boundary of this manager's model, computed once."""
+        if self._answer_boundary is None:
+            self._answer_boundary = answer_boundary(renderer, tokenizer)
+            log.info(
+                "🧷 %s drops earlier reasoning: every session turn goes back to "
+                "%d token(s) into its generation prompt, and the next turn "
+                "prefills the answer's history form",
+                self._backend.config.model.family,
+                self._answer_boundary,
+            )
+        return self._answer_boundary
+
+    async def _restore_stale_checkpoint(self, session_id: str, instance: Any) -> None:
+        """Put a replay seat back to the checkpoint a turn that never committed
+        left armed (design s-rollback §5: abandoned, cancelled, degenerate or
+        failed). A control op inside the turn's outer generation guard. When
+        it cannot (a restore that did not verify scrubs the seat), the prefix
+        check that follows restores the head and replays."""
+        pos = int(instance.checkpoint.pos)
+        ok = await run_in_threadpool(instance.rollback_to, pos)
+        if ok:
+            log.info(
+                "🧷 Session %s: the last turn did not commit — seat put back to "
+                "its boundary at %d",
+                session_id,
+                pos,
+            )
+        else:
+            log.warning(
+                "🧷 Session %s: the last turn did not commit and its checkpoint "
+                "at %d did not restore — the turn's base is checked from scratch",
+                session_id,
+                pos,
+            )
+
+    async def _replay_base(
+        self,
+        session_id: str,
+        session: SessionState,
+        instance: Any,
+        turn_only: list,
+        b_turn: int,
+    ) -> tuple:
+        """(the tokens a replay turn of a model that drops earlier reasoning
+        submits, its checkpoint offset in them), design s-rollback §4.4 step 2.
+
+        The seat may hold any prefix of [history + this turn] up to the turn's
+        boundary: all of the history (a turn kept whole); less than it (the
+        last turn put back to its boundary, the rest of its replay R still to
+        prefill); the history and this turn up to its boundary (the same
+        prompt sent again after a degenerate turn or a rewind, the seat put
+        back to that turn's boundary). The turn appends what the seat lacks
+        (backend.session_kv_prefix, VERIFIED, not remembered). A seat that
+        holds anything else -- or this turn past its boundary, where no
+        checkpoint can be taken behind it -- is put back on its persona head
+        and the whole history replays."""
+        history = session.token_history
+        target = history + turn_only
+        limit = len(history) + b_turn
+        held = self._backend.session_kv_prefix(instance, target)
+        if held is None or held > limit:
+            await run_in_threadpool(self._backend.restore_session_static, instance)
+            if history:
+                log.info(
+                    "🧩 Session %s: KV %s — restored static and replaying %d "
+                    "history tokens",
+                    session_id,
+                    "was dirty" if session.kv_dirty else "diverged",
+                    len(history),
+                )
+            held = 0
+        return target[held:], limit - held
+
+    async def _put_back(
+        self,
+        session_id: str,
+        session: SessionState,
+        instance: Any,
+        renderer: Any,
+        tokenizer: Any,
+        turn_only: list,
+        b_turn: int,
+        resident: bool,
+        turn_pos: int,
+    ) -> None:
+        """Commit a finished turn of a model that drops earlier reasoning in
+        its template's form (module doc; design s-rollback §4.4): the session
+        holds the turn up to its boundary, then its replay R.
+
+        ``turn_pos``: the seat position the turn's prompt (``turn_only``)
+        starts at (the turn's pre_turn_pos, on either profile). The kept tail (the turn past its boundary and the
+        generated ids the KV holds) stays when R starts with it; then only the
+        rest of R is pending. Otherwise the seat goes back: a resident seat
+        to the boundary plus what the tail shares with R (the full profile's
+        exact tail cut), a replay seat to the boundary (its spare's restore).
+        A put-back that fails is logged and counted: a replay session's next
+        turn replays its history, a resident session's next turn cuts the
+        seat back first (or merges the lost cells, _take_back_lost_cells).
+
+        The content is the FSM's (``session.last_content``). None (the
+        hand-off failed) commits the turn as decoded, an error."""
+        generated = self._generated_in_kv(instance)
+        content = session.last_content
+        if content is None:
+            await run_in_threadpool(instance._engine_ref.drop_checkpoint_sync, instance)
+            if not resident:
+                await self._commit_replay_turn(session, instance, turn_only)
+            self.h_history_raw_commits += 1
+            log.error(
+                "🧷 Session %s: the FSM gave no content for this turn — "
+                "committed as decoded, reasoning included (raw commit #%d)",
+                session_id,
+                self.h_history_raw_commits,
+            )
+            return
+        replay = answer_replay(
+            renderer, tokenizer, content, self._turn_boundary(renderer, tokenizer)
+        )
+        tail = turn_only[b_turn:] + generated
+        shared = _common_prefix(tail, replay)
+        kept = shared if (resident or shared == len(tail)) else 0
+        boundary = turn_pos + b_turn + kept
+        if kept == len(tail):
+            await run_in_threadpool(instance._engine_ref.drop_checkpoint_sync, instance)
+            ok = True
+        else:
+            ok = await run_in_threadpool(instance.rollback_to, boundary)
+        # How many fewer tokens the session holds for the turn than the seat
+        # decoded (its reasoning and the framing the template does not keep),
+        # and how many of R the next turn prefills.
+        session.history_tokens_dropped = max(0, len(tail) - len(replay))
+        session.history_replay_tokens = len(replay) - kept
+        if resident:
+            pending = replay[kept:]
+            if ok and not pending:
+                session.token_history = []
+                session.replay_at = None
+                session.kv_dirty = False
+            else:
+                session.token_history = pending
+                session.replay_at = boundary
+                session.kv_dirty = True
+        else:
+            session.token_history.extend(turn_only[:b_turn])
+            session.token_history.extend(replay)
+            session.kv_dirty = not ok
+        if not ok:
+            self.h_history_rollback_failures += 1
+            log.warning(
+                "🧷 Session %s: the seat could not be put back to %d (put-back "
+                "failure #%d) — the session holds the template's form, and its "
+                "next turn %s",
+                session_id,
+                boundary,
+                self.h_history_rollback_failures,
+                "cuts the seat back first" if resident else "replays it",
+            )
 
     async def _take_back_lost_cells(
         self, session_id: str, session: SessionState, instance: Any, resident: bool
@@ -952,24 +1310,30 @@ class SessionManager:
         ``kv_dirty``, as a cold snapshot fork leaves it): the turn prefills it
         ahead of its own tokens, and the record clears when the turn commits.
         A record already pending (a replay no turn has committed yet) stays:
-        the seat held only part of it. A replay session keeps its own history,
+        the seat held only part of it. A record that continues from
+        ``replay_at`` (a turn put back to its template's form) is merged: what
+        the seat held up to replay_at, then the record (design s-rollback
+        §4.4 step 4). A replay session keeps its own history,
         which its turn restores and replays (the seat's count no longer
         matches it). A seat that cannot be replayed (media rows, ids missing,
         turns with nothing recorded) ends the session: SessionGone."""
         lost = instance.cells_lost
         if lost is None or not resident:
             return
-        pending = session.kv_dirty and bool(session.token_history)
-        if not pending and (
-            not lost.replayable or (session.turn_count and not lost.history)
-        ):
-            await self._end_unreplayable(
-                session_id, "its seat's cells were lost and cannot be replayed"
-            )
+        pending = self._replay_pending(session)
+        held: list = []
+        if not pending or session.replay_at is not None:
+            if pending:
+                lost = lost.cut(session.replay_at)
+            if not lost.replayable or (session.turn_count and not lost.history):
+                await self._end_unreplayable(
+                    session_id, "its seat's cells were lost and cannot be replayed"
+                )
+            held = lost.history
         await run_in_threadpool(self._backend.restore_session_static, instance)
-        if not pending:
-            session.token_history = lost.history
-            session.kv_dirty = bool(session.token_history)
+        session.token_history = held + (session.token_history if pending else [])
+        session.replay_at = None
+        session.kv_dirty = bool(session.token_history)
         log.warning(
             "🧼 Session %s: its seat's cells were lost in a context rebuild — "
             "head re-forked, replaying %d tokens with this turn",
@@ -1124,6 +1488,11 @@ class SessionManager:
             # THE EFFORT LINE: what the turn asked for and the point it got.
             "requested_effort": effort,
             "effort_point": _turn_effort_point(self._backend, effort),
+            # What the turn did to the session's history (SessionState; 0 for a
+            # turn kept whole): tokens that left it, and tokens of its replay
+            # the next turn prefills.
+            "history_tokens_dropped": getattr(_sess, "history_tokens_dropped", 0),
+            "history_replay_tokens": getattr(_sess, "history_replay_tokens", 0),
         }
         # Truncation flag — distinguishes "empty response because the model
         # chose to say nothing" from "empty response because the budget ran
@@ -1213,6 +1582,8 @@ class SessionManager:
             "effective_max": cache["effective_max"],
             "length_cause": cache["length_cause"],
             "delimiter_configured": bool(delim),
+            "history_tokens_dropped": cache["history_tokens_dropped"],
+            "history_replay_tokens": cache["history_replay_tokens"],
         }
         if _think:
             # Same 200k cap as the stateless path — bounds file growth on
@@ -1258,12 +1629,23 @@ class SessionManager:
         resident = bool(getattr(self._backend, "_resident_active", False))
         async with self._generation_guard():
             if resident:
-                if session.kv_dirty and session.token_history:
+                if self._replay_pending(session):
                     # A replay is pending (the seat's cells were lost and no
-                    # turn has prefilled them since): the turn comes off the
-                    # record the next turn replays, above the head.
-                    head = self._backend.session_base_len(instance)
-                    del session.token_history[max(0, mark.pre_turn_pos - head) :]
+                    # turn has prefilled them since, or the turn was put back
+                    # to its template's form): the turn comes off the record
+                    # the next turn replays, which continues from the head or
+                    # from replay_at. A record that is all the rewound turn's
+                    # (it continues past the turn's start) goes whole.
+                    start = (
+                        self._backend.session_base_len(instance)
+                        if session.replay_at is None
+                        else session.replay_at
+                    )
+                    del session.token_history[max(0, mark.pre_turn_pos - start) :]
+                    if session.replay_at is not None and (
+                        session.replay_at >= mark.pre_turn_pos
+                    ):
+                        session.replay_at = None
                 # (A seat whose cells were lost has its record cut instead:
                 # BatchedEngine._purge_seat.)
                 await run_in_threadpool(instance.purge_to, mark.pre_turn_pos)
@@ -1299,8 +1681,9 @@ class SessionManager:
         if session is None:
             raise SessionGone(f"unknown session {session_id}")
         resident = bool(getattr(self._backend, "_resident_active", False))
+        pending = resident and self._replay_pending(session)
         if resident and (
-            (session.kv_dirty and session.token_history)
+            (pending and session.replay_at is None)
             or session.instance.cells_lost is not None
         ):
             # A cold batched fork whose history no turn has prefilled yet
@@ -1313,6 +1696,11 @@ class SessionManager:
                 "its next turn"
             )
         async with self._generation_guard():
+            if pending:
+                # The last turn was put back to its template's form and the
+                # rest of its replay waits for the next turn: the seat takes
+                # it now, so the pin holds the whole context.
+                await self._flush_replay(session)
             if resident:
                 info = await run_in_threadpool(
                     self._backend.snapshot_working_seq, session.instance, key
@@ -1339,6 +1727,25 @@ class SessionManager:
             "resident": bool(info.get("resident")),
             "turn_count": session.turn_count,
         }
+
+    @staticmethod
+    async def _flush_replay(session: SessionState) -> None:
+        """Prefill a resident session's pending replay onto its seat (design
+        s-rollback §4.4 step 6): the seat is cut back to replay_at, then the
+        record is decoded onto it, each a control op on the engine's thread.
+        The caller holds the generation guard. Q13: the decode stalls the
+        other seats for the record's length."""
+        instance = session.instance
+        await run_in_threadpool(instance.purge_to, session.replay_at)
+        record = list(session.token_history)
+        if record:
+            engine = instance._engine_ref
+            await asyncio.wrap_future(
+                engine.control(lambda: engine.eval_tokens_on_slot(instance, record))
+            )
+        session.token_history = []
+        session.replay_at = None
+        session.kv_dirty = False
 
     async def purge_snapshot(self, key: str) -> bool:
         """Free a pinned snapshot everywhere (the explicit-release call)."""

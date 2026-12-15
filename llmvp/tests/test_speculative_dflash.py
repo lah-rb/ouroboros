@@ -153,6 +153,9 @@ class _Ctx:
     def memory_clear(self, *a):
         self.calls.append(("clear", a))
 
+    def memory_seq_pos_max(self, seq):
+        return -1  # nothing held: the drafter's copy and the target's agree
+
 
 def _bare_drafter():
     from inference.speculative_dflash import DFlashDrafter
@@ -162,6 +165,7 @@ def _bare_drafter():
     d.disabled_reason = ""
     d.h_failures = 0
     d.h_forgotten = 0
+    d._resume, d.h_lost, d.h_resumed = {}, 0, 0
     d._originals = {}
     d.target = None
     d.ctx = _Ctx()
@@ -706,6 +710,7 @@ def _process_drafter(layers=(2, 14), n_tgt=4, n_dec=3):
     d.n_swa = 0  # no window: each chunk's trim keeps everything
     d.n_batch, d.n_ubatch = 4, 2
     d._feat, d.h_skipped_rows, d.h_injected_rows = None, 0, 0
+    d._resume, d.h_resumed = {}, 0
     feats = {
         lid: np.array(
             [[lid * 1000 + r * 10 + c for c in range(n_tgt)] for r in range(8)],
@@ -773,6 +778,7 @@ def test_bridge_keeps_a_seq_covered_across_rows_the_hook_never_saw():
     d.ctx = object()
     d.n_embd_enc = 4
     d.h_bridged_rows = 0
+    d._resume = {}
     kv_end = {3: 99}
     calls = []
     d._pos_max = lambda seq: kv_end.get(seq, -1)
@@ -880,6 +886,7 @@ def test_bridge_injects_through_ouro_llamas_batch_and_trims():
     d.enabled, d.disabled_reason = True, ""
     d.n_embd_enc, d.n_ubatch = 8, 2
     d.h_failures = d.h_bridged_rows = d.h_injected_rows = 0
+    d._resume, d.h_resumed = {}, 0
     kv_end = {3: 99}
     decoded = []
 
@@ -925,3 +932,195 @@ def test_bridge_injects_through_ouro_llamas_batch_and_trims():
     d.ctx.decode = lambda batch: 1  # a failed inject decode is one failure
     d.bridge(3, 103, 104)
     assert d.h_failures == 1 and d.h_bridged_rows == 3
+
+
+# ── a seq the drafter lost is taken up again (2026-12-14) ─────────────
+# muse-glimmer-30b-cuda, a session that drops earlier reasoning: every turn is
+# cut back to its boundary. After the first turn longer than the drafter
+# keeps (its window and a margin, _trim), the cut emptied the drafter's copy
+# of the seat, covered_rows then asked for position 0, and the seat decoded
+# plainly for the rest of the session (103 tok/s, then 56-58).
+
+
+class _PosCache:
+    """A cache by sequence positions, as llama.cpp keeps one for these ops:
+    rm / cp / add over a position range, and a decode that takes a row of a
+    sequence it holds only at the position right after its end (an empty
+    sequence takes any position)."""
+
+    def __init__(self):
+        self.held: dict = {}  # seq -> set of positions
+        self.bad_decodes = 0
+
+    def memory_seq_rm(self, seq, p0, p1):
+        hi = float("inf") if p1 < 0 else p1
+        self.held[seq] = {p for p in self.held.get(seq, ()) if not p0 <= p < hi}
+        return True
+
+    def memory_seq_cp(self, src, dst, p0, p1):
+        lo, hi = max(0, p0), float("inf") if p1 < 0 else p1
+        got = {p for p in self.held.get(src, ()) if lo <= p < hi}
+        self.held.setdefault(dst, set()).update(got)
+
+    def memory_seq_add(self, seq, p0, p1, delta):
+        hi = float("inf") if p1 < 0 else p1
+        self.held[seq] = {
+            p + delta if p0 <= p < hi else p for p in self.held.get(seq, ())
+        }
+
+    def memory_seq_div(self, *a):
+        raise AssertionError("not used")
+
+    def memory_seq_keep(self, *a):
+        raise AssertionError("not used")
+
+    def memory_clear(self, *a):
+        self.held.clear()
+
+    def memory_seq_pos_max(self, seq):
+        return max(self.held.get(seq) or {-1})
+
+    def memory_seq_pos_min(self, seq):
+        return min(self.held.get(seq) or {-1})
+
+    def place(self, rows) -> int:
+        firsts: dict = {}
+        for pos, seqs in rows:
+            for q in seqs:
+                firsts.setdefault(q, pos)
+        for q, pos in firsts.items():
+            if self.held.get(q) and pos != self.memory_seq_pos_max(q) + 1:
+                self.bad_decodes += 1
+                return -1  # llama.cpp: "Y = X + 1"
+        for pos, seqs in rows:
+            for q in seqs:
+                self.held.setdefault(q, set()).add(pos)
+        return 0
+
+
+class _TargetBatch:
+    """A target decode's batch: rows() as ouro_llama's batch reports them."""
+
+    def __init__(self, positions, seq):
+        self.positions, self.seq = list(positions), seq
+
+    def rows(self):
+        n = len(self.positions)
+        return self.positions, [1] * n, [[self.seq]] * n
+
+
+def _lost_rig(window=8):
+    """The real drafter's attachment, injection and trim over two _PosCaches
+    (the target's and the drafter's own) and a target whose every layer input
+    is zeros."""
+    import ctypes
+
+    import numpy as np
+
+    from inference.speculative_dflash import DFlashDrafter
+
+    target = _PosCache()
+    feats = np.zeros((4096, 2), dtype=np.float32)
+    target.get_embeddings_layer_inp = lambda lid: feats.ctypes.data_as(
+        ctypes.POINTER(ctypes.c_float)
+    )
+
+    def target_decode(batch):
+        return target.place([(p, [batch.seq]) for p in batch.positions])
+
+    target.decode = target_decode
+
+    own = _PosCache()
+
+    class _Inject:
+        def reset(self):
+            self.rows = []
+
+        def add_embeddings(self, chunk, positions, seqs, logits):
+            self.rows.extend((int(p), list(seqs)) for p in positions)
+
+    own.decode = lambda batch: own.place(batch.rows)
+
+    d = object.__new__(DFlashDrafter)
+    d.enabled, d.disabled_reason = True, ""
+    d.layers, d.n_embd_tgt, d.n_embd_enc = [2], 2, 2
+    d.n_batch = d.n_ubatch = 4096
+    d.n_swa = window
+    d._feat, d._b_inject = None, _Inject()
+    d.h_uncovered = d.h_injected_rows = d.h_skipped_rows = d.h_failures = 0
+    d.h_forgotten = d.h_trimmed = d.h_lost = d.h_resumed = 0
+    d.n_max, d.h_drafted, d.h_accepted, d.h_steps, d.h_by_kind = 3, 0, 0, 0, {}
+    d._resume, d._originals = {}, {}
+    d.target, d.ctx = None, own
+    d._attach(target)
+    return d, target, own
+
+
+def _decode(target, seq, start, n):
+    assert target.decode(_TargetBatch(range(start, start + n), seq)) == 0
+
+
+def test_a_seat_cut_back_past_the_drafters_window_is_covered_again():
+    from inference.speculative_dflash import TRIM_MARGIN
+
+    d, target, own = _lost_rig(window=8)
+    _decode(target, 0, 0, 40)  # a head and a prompt
+    _decode(target, 0, 40, 360)  # a long thought: the drafter keeps its window
+    assert d.covered(0, 400)
+    assert own.memory_seq_pos_min(0) == 400 - (8 + TRIM_MARGIN)
+    target.memory_seq_rm(0, 50, -1)  # the turn is put back to its boundary
+    target.memory_seq_rm(0, 50, -1)  # and the next turn purges to it again
+    assert own.memory_seq_pos_max(0) == -1 and not d.covered(0, 50)
+    assert d.h_lost == 1 and d._resume == {0: 50}
+    _decode(target, 0, 50, 12)  # the next turn prefills from the boundary
+    assert own.held[0] == set(range(50, 62)), "the rows from the cut on"
+    assert d.covered(0, 62) and d.h_resumed == 1 and not d._resume
+    assert own.bad_decodes == 0 and d.h_skipped_rows == 0 and d.h_failures == 0
+    assert d.stats()["lost_seqs"] == 1 and d.stats()["resumed_seqs"] == 1
+
+
+def test_a_head_forked_beneath_a_cut_does_not_strand_the_seat():
+    """A cut past the drafter's window, then the head spliced in beneath it (a
+    session turn at another effort): the drafter's copy is the head's, which
+    ends long before the target's. It is dropped, and the seat taken up at
+    the target's next position."""
+    d, target, own = _lost_rig(window=8)
+    _decode(target, 5, 0, 20)  # the head's sequence
+    target.memory_seq_rm(0, 0, -1)
+    target.memory_seq_cp(5, 0, -1, -1)  # a seat forks it
+    _decode(target, 0, 20, 400)
+    target.memory_seq_rm(0, 60, -1)
+    target.memory_seq_rm(0, 0, 20)  # the splice: the head span out ...
+    target.memory_seq_cp(5, 0, -1, -1)  # ... and the head's cells in
+    assert own.memory_seq_pos_max(0) == -1 and d._resume == {0: 60}
+    _decode(target, 0, 60, 5)
+    assert d.covered(0, 65) and own.bad_decodes == 0 and d.h_skipped_rows == 0
+
+
+def test_a_forgotten_shift_is_covered_again_at_the_new_end():
+    """The drafter forgets a shifted seq rather than shift its own cache; its
+    stated intent was that fresh rows cover it again, which nothing did."""
+    d, target, own = _lost_rig(window=8)
+    _decode(target, 0, 0, 100)
+    target.memory_seq_rm(0, 10, 40)  # a window slide: the middle out ...
+    target.memory_seq_add(0, 40, 100, -30)  # ... and the tail down
+    assert d.h_forgotten == 1 and d._resume == {0: 70}
+    _decode(target, 0, 70, 3)
+    assert d.covered(0, 73) and d.h_resumed == 1
+
+
+def test_ops_that_keep_the_drafter_in_step_lose_nothing():
+    """A rejected draft's rows cut, a seat cleared and forked again, a cut
+    inside what the drafter keeps: no seq is lost, nothing is dropped."""
+    d, target, own = _lost_rig(window=64)
+    _decode(target, 5, 0, 20)
+    target.memory_seq_cp(5, 0, -1, -1)
+    _decode(target, 0, 20, 30)
+    target.memory_seq_rm(0, 47, -1)  # three rejected draft rows
+    assert d.covered(0, 47)
+    target.memory_seq_rm(0, 30, -1)  # a cut the drafter still holds
+    assert d.covered(0, 30)
+    target.memory_seq_rm(0, 0, -1)
+    target.memory_seq_cp(5, 0, -1, -1)
+    assert d.covered(0, 20)
+    assert d.h_lost == 0 and not d._resume and d.h_failures == 0

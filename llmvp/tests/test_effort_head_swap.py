@@ -55,6 +55,7 @@ class HeadEngine:
     _install_head = BatchedEngine._install_head
     splice_head_sync = BatchedEngine.splice_head_sync
     _seat_rm = BatchedEngine._seat_rm
+    _drop_checkpoint = BatchedEngine._drop_checkpoint
     _fork_debt = BatchedEngine._fork_debt
     _refuse = BatchedEngine._refuse
     options = EngineOptions(

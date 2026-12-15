@@ -1,7 +1,8 @@
 """Full-replay sessions append only onto a VERIFIED KV.
 
 A replay session's live KV is trustworthy iff it holds exactly
-[persona static] + token_history (backend.session_kv_matches). The old gate
+[persona static] + token_history (backend.session_kv_prefix at the history's
+length). The old gate
 — "history non-empty, KV non-empty, no dirty flag" — trusted a flag that four
 paths never set:
 
@@ -13,7 +14,7 @@ paths never set:
   * a replay-mode snapshot fork seeded history but never prefilled it.
 
 These tests drive the SessionManager through the REAL backend on a batched
-seat: its invariant (session_base_len / session_kv_matches over the seat's
+seat: its invariant (session_base_len / session_kv_prefix over the seat's
 persona head) and its restore (restore_session_static → the engine's
 prepare_seat), with the engine's stream stood in by the generate loop over a
 FakeGenLlama, which keeps the yield-then-eval order the engine has too (a
@@ -80,6 +81,11 @@ def _stubs(monkeypatch, ouro_test_binding):
     session_turn_stubs(monkeypatch, TURN)
 
 
+def _holds(backend, inst, history) -> bool:
+    """The invariant: the seat holds exactly [persona static] + history."""
+    return backend.session_kv_prefix(inst, history) == len(history)
+
+
 def _setup(script=(7, 8, 0), heads=None, persona="default"):
     backend = make_generate_backend()
     backend._engine = _Engine(heads or {"default": STATIC})
@@ -118,7 +124,7 @@ def test_clean_turns_append_only_the_new_turn():
     _turn(mgr)
     assert inst.load_calls, "turn 0 establishes the static base"
     assert sess.token_history == TURN + [7, 8]
-    assert backend.session_kv_matches(inst, sess.token_history)
+    assert _holds(backend, inst, sess.token_history)
 
     inst.load_calls.clear()
     inst.eval_calls.clear()
@@ -133,7 +139,7 @@ def test_budget_stop_commits_only_what_the_kv_holds():
     backend, mgr, inst, sess = _setup(script=(7, 8, 9))
     _turn(mgr, max_tokens=2)
     assert sess.token_history == TURN + [7]
-    assert backend.session_kv_matches(inst, sess.token_history)
+    assert _holds(backend, inst, sess.token_history)
 
     inst.load_calls.clear()
     _turn(mgr, max_tokens=2)
@@ -182,7 +188,7 @@ def test_abandoned_turn_is_detected_and_replayed():
     asyncio.run(abandon())
     assert sess.token_history == history, "an abandoned turn never commits"
     assert sess.kv_dirty is True
-    assert not backend.session_kv_matches(inst, history), "ghost span in the KV"
+    assert not _holds(backend, inst, history), "ghost span in the KV"
 
     inst.load_calls.clear()
     inst.eval_calls.clear()
@@ -249,7 +255,7 @@ def test_restore_uses_the_seat_persona_head():
     )
     _turn(mgr)
     assert inst.load_calls == [user], "not the default persona's SOUL"
-    assert backend.session_kv_matches(inst, sess.token_history)
+    assert _holds(backend, inst, sess.token_history)
 
 
 # ── rewinding a replay turn ──────────────────────────────────────────

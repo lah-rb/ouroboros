@@ -28,6 +28,24 @@ Seq map: ``[0..W)`` working seats, ``[W..W+P)`` persona static heads,
 prepared by forking the persona head (memory_seq_cp), so there is no
 per-persona slot starvation.
 
+TURN CHECKPOINTS (2026-12-14, ~/tmp/test_audit/apply/s-rollback_design.md
+§4.2-4.3). A session whose format family drops an earlier turn's reasoning
+(core.config.drops_prior_reasoning) puts its seat back, after the turn, to a
+boundary inside the turn's generation prompt, so that only the answer is
+decoded again with the next turn. A stream asks for that boundary with
+``StreamRequest.checkpoint_at``. On the restricted profile, where no tail cut
+can go back into a recurrent state or past a window, the seat is copied onto
+the seat's SPARE sequence once the decode holding the boundary's last row has
+landed (``SeqMap.spare_seqs``, ``SeqSlot.spare_seq``, one spare per seat):
+its whole sequence where the model has recurrent state, the window the
+boundary attends to on a windowed cache (BatchedEngine._spare_from); and
+``SeqSlot.rollback_to`` copies it back. On the full profile the checkpoint is
+a record only, and the rollback is the exact tail cut. A spare holds only
+cells its seat holds too, but for the window cells of a windowed cache the
+seat gives away during the turn (at most one window, which the spare's
+sequence id buys): every operation that takes the seat's cells drops the
+checkpoint, so the pool's accounting counts the seat alone.
+
 MEMORY PROFILES (dev/caching/HYBRID.md §3-4, 2026-10-11), described by the
 backend in one CacheProfile handed to the constructor. The full profile
 (cache_strategy batched) is the attention-KV engine every op below was written
@@ -86,6 +104,14 @@ UNHEALED_LIMIT = int(os.environ.get("OURO_UNHEALED_DECODE_LIMIT", "2"))
 #: steps (diagnosing acceptance; off in production).
 _DFLASH_TRACE = __import__("os").environ.get("LLMVP_DFLASH_TRACE") == "1"
 
+#: The most sequence ids a llama.cpp context takes (LLAMA_MAX_SEQ,
+#: src/llama-cparams.h): a larger n_seq_max is refused when the context is made
+#: ("n_seq_max must be <= 256", src/llama-context.cpp). 256 in every tree a
+#: bundle on the box was built from (read 2026-12-14: fork-b11372, the default
+#: bundle's; moe_stream_ds41 at b12916-7; moe_stream at b9878-3;
+#: upstream-b12902).
+LLAMA_MAX_SEQ = 256
+
 
 # ----------------------------------------------------------------------
 # Seq map
@@ -118,6 +144,12 @@ class SeqMap:
     # llama.cpp never reclaims them (it reuses an out-of-window cell only when one
     # seq owns it). These ids buy the room (2026-12-01, dev/llama_bindings M3d).
     swa_reserve: int = 0
+    # Spare band: one sequence per working seat, seat i paired with
+    # spare_seqs[i] (SeqSlot.spare_seq), holding the seat's turn checkpoint
+    # (module doc, TURN CHECKPOINTS). Empty unless the backend plans it (the
+    # restricted profile, a family that drops earlier reasoning, the primary).
+    # Each id is one more recurrent state, or one more window, in the context.
+    spare_seqs: range = range(0)
 
 
 def plan_seq_map(
@@ -127,14 +159,18 @@ def plan_seq_map(
     snapshots: int = 0,
     flow_slots: int = 0,
     swa_reserve: int = 0,
+    spares: bool = False,
 ) -> SeqMap:
     """Lay out the seq bands: working seats, persona heads, reasoning heads,
-    session snapshots.
+    session snapshots, the flow band, the spare band (one spare per seat when
+    ``spares``) and the window-reserve ids, in that order.
 
     Pure function so the arithmetic is unit-testable without a model.
     "default" is always a persona (the legacy prompt/knowledge head).
     Under kv_unified (a batched requirement) extra seqs divide NOTHING —
     the snapshot band costs only ids, its cells accrue per pinned token.
+    A layout past llama.cpp's LLAMA_MAX_SEQ is refused here, before a model
+    is loaded for a context llama.cpp would refuse.
     """
     if n_working < 1:
         raise ValueError(f"n_working must be >= 1, got {n_working}")
@@ -150,14 +186,29 @@ def plan_seq_map(
     reasoning_seqs = {lvl: base + i for i, lvl in enumerate(reasoning_levels)}
     snap_base = base + len(reasoning_levels)
     flow_base = snap_base + snapshots
+    spare_base = flow_base + flow_slots
+    n_spares = n_working if spares else 0
+    n_seq_max = spare_base + n_spares + swa_reserve
+    if n_seq_max > LLAMA_MAX_SEQ:
+        raise ValueError(
+            f"the batched context would need {n_seq_max} sequence ids "
+            f"({n_working} seats, {len(names)} persona heads, "
+            f"{len(reasoning_levels)} reasoning heads, {snapshots} snapshots, "
+            f"{flow_slots} flow slots, {n_spares} turn-checkpoint spares, "
+            f"{swa_reserve} window-reserve ids); llama.cpp takes at most "
+            f"{LLAMA_MAX_SEQ} (LLAMA_MAX_SEQ). Lower "
+            "resources.max_concurrent_requests, session_snapshot_max or "
+            "flow_kv_cache_max"
+        )
     return SeqMap(
         n_working=n_working,
         persona_seqs=persona_seqs,
         reasoning_seqs=reasoning_seqs,
-        n_seq_max=flow_base + flow_slots + swa_reserve,
+        n_seq_max=n_seq_max,
         snap_seqs=range(snap_base, snap_base + snapshots),
         flow_seqs=range(flow_base, flow_base + flow_slots),
         swa_reserve=swa_reserve,
+        spare_seqs=range(spare_base, spare_base + n_spares),
     )
 
 
@@ -284,6 +335,22 @@ class LostCells:
         return LostCells(self.tokens[:pos], min(self.static_len, pos), self.complete)
 
 
+@dataclass(frozen=True)
+class TurnCheckpoint:
+    """A seat's turn boundary (module doc, TURN CHECKPOINTS): the seat as it
+    was when it held exactly positions [0, ``pos``). ``tokens``: its
+    ``input_ids`` then; ``static_len``, ``cell_debt``, ``has_media``: its
+    bookkeeping then, which a restore puts back with the cells. On the
+    restricted profile the seat's whole sequence sits on its spare beside
+    this record; on the full profile the record is all there is."""
+
+    pos: int
+    tokens: Tuple[int, ...]
+    static_len: int
+    cell_debt: int
+    has_media: bool
+
+
 @dataclass
 class SeqSlot:
     """One working seat: a seq id plus its per-seq state.
@@ -319,6 +386,14 @@ class SeqSlot:
     # to replay. Cleared when the seat gets a head again (prepare_seat) or is
     # released (clear_seat).
     cells_lost: Optional[LostCells] = None
+    # This seat's spare sequence (SeqMap.spare_seqs), set where the seats are
+    # made; None when the context has no spare band.
+    spare_seq: Optional[int] = None
+    # The turn checkpoint armed on this seat (StreamRequest.checkpoint_at), or
+    # None. Taken on the decode thread; consumed by rollback_to and
+    # BatchedEngine.drop_checkpoint_sync, and dropped by every operation that
+    # takes the seat's cells (BatchedEngine._drop_checkpoint).
+    checkpoint: Optional[TurnCheckpoint] = None
     # Snapshot pins whose cells this seat SHARES: pin key -> leading positions
     # shared. Under kv_unified a seq copy tags cells instead of duplicating
     # them, so a seat forked from a snapshot -- and the seat a snapshot was
@@ -374,6 +449,39 @@ class SeqSlot:
             lambda: slot._engine_ref._purge_seat(slot, pos)
         ).result(timeout=30)
 
+    def rollback_to(self, pos: int) -> bool:
+        """Put this seat back to its turn checkpoint at ``pos`` (module doc,
+        TURN CHECKPOINTS). Returns True when the seat now holds exactly
+        positions [0, ``pos``) with the bookkeeping it had there, and the
+        checkpoint is consumed.
+
+        - Restricted profile: needs a checkpoint at exactly ``pos``. The seat
+          is cleared (recurrent state) or cut back to ``pos`` (a windowed
+          cache), its spare's cells copied back onto it and the spare
+          cleared; the seat must then end at ``pos - 1`` (and, on windowed
+          caches, still hold the window that position ``pos`` attends to).
+          A restore that does not verify scrubs the seat (it re-prepares
+          before it serves again, ``_needs_context_refresh``) and returns
+          False.
+        - Full profile: needs a checkpoint at or below ``pos``, and ``pos``
+          no further than the seat's position. The seat is cut back to
+          ``pos`` with the exact tail cut purge_to uses.
+
+        With no such checkpoint, or with a stream still live or queued on
+        the seat, it returns False and the seat is untouched.
+
+        A control op: blocking, run on the decode thread between steps;
+        callers run it in a threadpool. It is GPU work on a held seat that is
+        not a generation, so THE CALLER MUST HOLD the backend's
+        ``generation_guard`` around it (a session turn calls it inside the
+        turn's outer guard): a polite context refresh waits for that guard,
+        and one landing between the capture and this restore would rebuild
+        the context under it. It takes no guard of its own."""
+        slot = self
+        return slot._engine_ref.control(
+            lambda: slot._engine_ref._rollback_seat(slot, pos)
+        ).result(timeout=30)
+
     def cut_shared(self, pos: int) -> None:
         """This seat's cells from ``pos`` on are gone: sharing ends there."""
         for key in list(self.shared_pins):
@@ -418,6 +526,14 @@ class StreamRequest:
     # When this request, at the head of the queue, first failed to fit with
     # nothing running (see _drain_waiting's backstop); None while it can wait.
     stalled_since: Optional[float] = None
+    # The turn boundary as an offset into prompt_tokens (0 to its length), or
+    # None: once the seat holds the first checkpoint_at prompt tokens, the
+    # seat's checkpoint is taken there (SeqSlot.checkpoint; module doc, TURN
+    # CHECKPOINTS). 0 takes it at admission. On the restricted profile the
+    # prefill stops a chunk at the boundary so the copy lands between the
+    # decode holding its last row and the one holding the next; the seat must
+    # have a spare there.
+    checkpoint_at: Optional[int] = None
 
 
 #: Whether the think-shut line has been logged in this process.
@@ -533,6 +649,8 @@ class StreamState:
     # Tokens drafted for this step (speculative decoding); their rows follow
     # the stream's last token in the batch. Cleared after the step.
     draft: List[int] = field(default_factory=list)
+    # The stream's turn checkpoint has been taken (StreamRequest.checkpoint_at).
+    checkpointed: bool = False
 
 
 # ----------------------------------------------------------------------
@@ -787,6 +905,14 @@ class BatchedEngine:
         # Occupied-seat clears refused — each one is a PREVENTED seq-wedge;
         # a nonzero count means some caller's seat bookkeeping went stale.
         self.h_clear_refusals = 0
+        # Turn checkpoints (module doc): taken, restored, restores that did
+        # not verify (the seat was scrubbed), and dropped (consumed without a
+        # restore, replaced, or gone with the seat's cells). Every capture
+        # ends in exactly one of the other three, or is still armed.
+        self.h_checkpoint_captures = 0
+        self.h_checkpoint_restores = 0
+        self.h_checkpoint_restore_failures = 0
+        self.h_checkpoint_drops = 0
         # Speculative drafter (inference/speculative_dflash.DFlashDrafter)
         # when the config asks for it; None = plain (and after it is disabled).
         self._spec: Any = drafter
@@ -1332,6 +1458,10 @@ class BatchedEngine:
             # exactly like the pool. Reaching here is a wiring bug.
             req.out.finish(RuntimeError("StreamRequest without a seat"))
             return
+        refusal = self._checkpoint_refusal(req)
+        if refusal is not None:
+            req.out.finish(ValueError(refusal))
+            return
 
         n_ctx = slot._n_ctx or getattr(self._llama, "_n_ctx", 0)
         total = slot.n_tokens + len(req.prompt_tokens)
@@ -1440,6 +1570,8 @@ class BatchedEngine:
             effective_max,
             " (buffered)" if buffer_mode else "",
         )
+        if self._checkpoint_due(s):
+            self._capture(s)  # checkpoint_at 0: the boundary is the seat as it is
         self._publish_capacity()  # occupancy grew
 
     # -- the step loop -------------------------------------------------------
@@ -1594,6 +1726,13 @@ class BatchedEngine:
             if s.phase is not StreamPhase.PREFILL or budget <= 0:
                 continue
             take = min(budget, len(s.req.prompt_tokens) - s.prompt_pos)
+            if self.profile.restricted and not s.checkpointed:
+                # The copy onto the spare must land between the decode that
+                # holds the boundary's last row and the one that holds the
+                # next: the chunk stops at the boundary.
+                ck_at = s.req.checkpoint_at
+                if ck_at is not None and s.prompt_pos < ck_at:
+                    take = min(take, ck_at - s.prompt_pos)
             for _ in range(take):
                 tok = s.req.prompt_tokens[s.prompt_pos]
                 is_last = s.prompt_pos == len(s.req.prompt_tokens) - 1
@@ -1646,6 +1785,12 @@ class BatchedEngine:
             )
             return None
         self._decode_landed()
+        for s in streams:
+            # Before anything else touches the context: on the restricted
+            # profile the seat holds exactly its boundary now (its chunk
+            # stopped there), and the next decode writes past it.
+            if self._checkpoint_due(s):
+                self._capture(s)
         if last:
             # The step landed. This is the only evidence that justifies giving
             # the prefill budget a rung back — see _grow_prefill_budget.
@@ -2195,6 +2340,7 @@ class BatchedEngine:
             # wakes its consumer, whose release hands the seat on, and the
             # next holder must find it scrubbed already (2026-12-04).
             if owner is None:
+                self._drop_checkpoint(s.slot)
                 self._seat_rm(seq, 0, -1)
                 s.slot.n_tokens = 0
                 s.slot.input_ids = []
@@ -2334,6 +2480,7 @@ class BatchedEngine:
         seat that holds only that head. The one way a seat is put back to a
         head: a new session (prepare_seat), a head swap (install_head_sync)
         and a purge to the head (_purge_seat)."""
+        self._drop_checkpoint(slot)
         self._seat_rm(slot.seq, 0, -1)
         if head.n_tokens > 0:
             self._llama._ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
@@ -2383,6 +2530,34 @@ class BatchedEngine:
         costs nothing: every legitimate clear happens after retire has
         popped the stream and before the next admit.
         """
+        occupant = self._occupant(slot)
+        if occupant is not None:
+            self.h_clear_refusals += 1
+            logger.warning(
+                "🛑 clear_seat REFUSED: seq %d has a live occupant "
+                "(%s) — a stale release or reaper false-positive tried to "
+                "strip an occupied seat (refusal #%d)",
+                slot.seq,
+                getattr(occupant, "stream_id", None)
+                or getattr(occupant, "request_id", "queued request"),
+                self.h_clear_refusals,
+            )
+            return False
+        self._drop_checkpoint(slot)
+        self._seat_rm(slot.seq, 0, -1)
+        slot.n_tokens = 0
+        slot.static_len = 0
+        slot.input_ids = []
+        slot.has_media = False
+        slot.cell_debt = 0
+        slot.pinned = False
+        slot.cells_lost = None
+        return True
+
+    def _occupant(self, slot: SeqSlot) -> Any:
+        """The stream live on ``slot``, else the request queued for it (waiting
+        for room, or submitted and not yet admitted), else None. DECODE
+        THREAD: the engine's view of a seat is the truth there."""
         occupant = next(
             (
                 s
@@ -2401,27 +2576,7 @@ class BatchedEngine:
                 (r for r in list(getattr(self, "_join_inbox", ())) if r.slot is slot),
                 None,
             )
-        if occupant is not None:
-            self.h_clear_refusals += 1
-            logger.warning(
-                "🛑 clear_seat REFUSED: seq %d has a live occupant "
-                "(%s) — a stale release or reaper false-positive tried to "
-                "strip an occupied seat (refusal #%d)",
-                slot.seq,
-                getattr(occupant, "stream_id", None)
-                or getattr(occupant, "request_id", "queued request"),
-                self.h_clear_refusals,
-            )
-            return False
-        self._seat_rm(slot.seq, 0, -1)
-        slot.n_tokens = 0
-        slot.static_len = 0
-        slot.input_ids = []
-        slot.has_media = False
-        slot.cell_debt = 0
-        slot.pinned = False
-        slot.cells_lost = None
-        return True
+        return occupant
 
     def window_seat_sync(self, slot: SeqSlot, n_keep: int) -> int:
         """Slide a pinned session seat's window: drop the oldest ~half of
@@ -2453,6 +2608,8 @@ class BatchedEngine:
             n_discard = (n_tokens - n_keep) // 2
             if n_discard <= 0:
                 return n_tokens
+            # The positions above n_keep move: no boundary survives the slide.
+            self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, n_keep, n_keep + n_discard)
             ctx.memory_seq_add(slot.seq, n_keep + n_discard, n_tokens, -n_discard)
             slot.input_ids[n_keep : n_tokens - n_discard] = slot.input_ids[
@@ -2520,6 +2677,7 @@ class BatchedEngine:
         (SeqSlot.shared_pins). Blocking (control op)."""
 
         def _do() -> None:
+            self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, 0, -1)
             self._llama._ctx.memory_seq_cp(seq, slot.seq, -1, -1)
             slot.n_tokens = len(tokens)
@@ -2535,6 +2693,7 @@ class BatchedEngine:
 
         def _do() -> None:
             ctx = self._llama._ctx
+            self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, 0, -1)
             ctx.memory_seq_cp(pin.seq, slot.seq, -1, -1)
             slot.n_tokens = pin.n_tokens
@@ -2670,6 +2829,8 @@ class BatchedEngine:
                     complete=len(seat.input_ids) >= n,
                 )
                 marked += 1
+            # The spare's cells went with the context: only the record goes.
+            self._drop_checkpoint(seat, cells_gone=True)
             seat.n_tokens = 0
             seat.static_len = 0
             seat.input_ids = []
@@ -2792,6 +2953,7 @@ class BatchedEngine:
         self._scrub_seat(s.slot, why)
 
     def _scrub_seat(self, slot: SeqSlot, why: str) -> None:
+        self._drop_checkpoint(slot)
         self._seat_rm(slot.seq, 0, -1)
         slot.n_tokens = 0
         slot.input_ids = []
@@ -2806,14 +2968,19 @@ class BatchedEngine:
     def _purge_seat(self, slot: SeqSlot, pos: int) -> None:
         """SeqSlot.purge_to's body (DECODE THREAD). A seat whose cells a
         rebuild dropped (cells_lost): its record is cut at pos instead, so the
-        replay leaves the purged span out. Full profile: tail rm. Hybrid:
-        nothing above pos -> nothing to do; back to the persona head -> clear
-        + re-fork it (whole-seq ops); anywhere else -> scrub, and the owner's
-        refresh flag sends it to replay."""
+        replay leaves the purged span out. Full profile: tail rm (a turn
+        checkpoint above pos goes with the cells). Hybrid: nothing above pos
+        -> nothing to do; back to the persona head -> clear + re-fork it
+        (whole-seq ops); to the seat's turn checkpoint -> restore it
+        (_rollback_seat, which scrubs if the restore does not verify);
+        anywhere else -> scrub, and the owner's refresh flag sends it to
+        replay."""
         if slot.cells_lost is not None:
             slot.cells_lost = slot.cells_lost.cut(pos)
             return
         if not self.profile.restricted:
+            if slot.checkpoint is not None and slot.checkpoint.pos > pos:
+                self._drop_checkpoint(slot)
             self._seat_rm(slot.seq, pos, -1)
             del slot.input_ids[pos:]
             slot.n_tokens = pos
@@ -2824,7 +2991,175 @@ class BatchedEngine:
         if head is not None and pos == head.n_tokens == int(slot.static_len):
             self._install_head(slot, head)
             return
+        if slot.checkpoint is not None and slot.checkpoint.pos == pos:
+            self._rollback_seat(slot, pos)
+            return
         self._scrub_seat(slot, f"purge to {pos} has no recurrent state to return to")
+
+    # -- turn checkpoints (module doc, TURN CHECKPOINTS) -------------------------
+
+    def _checkpoint_refusal(self, req: StreamRequest) -> Optional[str]:
+        """Why ``req``'s checkpoint_at cannot be served, or None (it asks for
+        none, or it can be). A wiring fault of the caller's, refused before
+        the stream is admitted."""
+        at = req.checkpoint_at
+        if at is None:
+            return None
+        if not 0 <= int(at) <= len(req.prompt_tokens):
+            return (
+                f"checkpoint_at {at} lies outside the {len(req.prompt_tokens)}-token "
+                "prompt"
+            )
+        if self.profile.restricted and req.slot.spare_seq is None:
+            return (
+                f"checkpoint_at asked on seq {req.slot.seq}, which has no spare "
+                "sequence: the context has no spare band (the restricted profile "
+                "plans one only for a family that drops earlier reasoning, on the "
+                "primary model)"
+            )
+        return None
+
+    @staticmethod
+    def _checkpoint_due(s: StreamState) -> bool:
+        """The stream asked for a checkpoint, has not taken it, and its seat
+        now holds the boundary's rows."""
+        at = s.req.checkpoint_at
+        return at is not None and not s.checkpointed and s.prompt_pos >= at
+
+    def _capture(self, s: StreamState) -> None:
+        """Take the stream's turn checkpoint (DECODE THREAD, between decodes):
+        the record of its seat at the boundary and, on the restricted profile,
+        the seat copied onto its spare (the spare cleared, then the seat
+        forked onto it, as a head is forked onto a seat): the whole sequence
+        where the model has recurrent state, the window the boundary attends
+        to on a windowed cache (_spare_from). A checkpoint still armed from an
+        earlier turn is replaced (and counted dropped)."""
+        slot = s.slot
+        pos = int(s.gen_start_pos) - len(s.req.prompt_tokens) + int(s.req.checkpoint_at)
+        if slot.checkpoint is not None:
+            self.h_checkpoint_drops += 1
+        if self.profile.restricted:
+            ctx = self._llama._ctx
+            ctx.memory_seq_rm(slot.spare_seq, 0, -1)
+            ctx.memory_seq_cp(slot.seq, slot.spare_seq, self._spare_from(pos), -1)
+        slot.checkpoint = TurnCheckpoint(
+            pos=pos,
+            tokens=tuple(slot.input_ids[:pos]),
+            static_len=int(slot.static_len),
+            cell_debt=int(slot.cell_debt),
+            has_media=bool(slot.has_media),
+        )
+        s.checkpointed = True
+        self.h_checkpoint_captures += 1
+
+    def _rollback_seat(self, slot: SeqSlot, pos: int) -> bool:
+        """SeqSlot.rollback_to's body (DECODE THREAD); its docstring is the
+        contract."""
+        ck = slot.checkpoint
+        if ck is None:
+            return False
+        if self._occupant(slot) is not None:
+            logger.error(
+                "🧷 rollback of seq %d to %d refused: a stream still holds the "
+                "seat (the turn's stream must have ended first)",
+                slot.seq,
+                pos,
+            )
+            return False
+        if not self.profile.restricted:
+            if not int(ck.pos) <= int(pos) <= int(slot.n_tokens):
+                return False
+            slot.checkpoint = None
+            self._seat_rm(slot.seq, pos, -1)
+            del slot.input_ids[pos:]
+            slot.n_tokens = int(pos)
+            self.h_checkpoint_restores += 1
+            return True
+        if int(ck.pos) != int(pos):
+            return False
+        ctx = self._llama._ctx
+        slot.checkpoint = None
+        # Recurrent state: the seat is replaced by its spare whole. A windowed
+        # cache: the seat keeps every position below the boundary in its
+        # full-attention layers (they are never given away), so it is cut back
+        # to the boundary and the spare gives back the window, which the
+        # window layers may have given away while the turn ran.
+        self._seat_rm(slot.seq, 0 if self.profile.recurrent else int(pos), -1)
+        ctx.memory_seq_cp(slot.spare_seq, slot.seq, -1, -1)
+        ctx.memory_seq_rm(slot.spare_seq, 0, -1)
+        if not self._holds_up_to(slot.seq, int(pos)):
+            self.h_checkpoint_restore_failures += 1
+            self._scrub_seat(slot, f"its checkpoint at {pos} did not restore")
+            return False
+        slot.n_tokens = int(pos)
+        slot.input_ids = list(ck.tokens)
+        slot.static_len = ck.static_len
+        slot.cell_debt = ck.cell_debt
+        slot.has_media = ck.has_media
+        self.h_checkpoint_restores += 1
+        return True
+
+    def _spare_from(self, pos: int) -> int:
+        """The first position a capture at ``pos`` copies onto the spare: -1 (the
+        whole sequence) where the model has recurrent state, which a partial
+        copy leaves wrong; on a windowed cache, the window the position ``pos``
+        attends to, and nothing below it.
+
+        Why not the whole sequence on a windowed cache (2026-12-14, gemma-4-12b
+        on the 3090): llama.cpp gives a sequence's cell away once it has left
+        that sequence's window, but only a cell ONE sequence holds
+        (llama_kv_cache::find_slot), and only when its scan reaches it, so a
+        seat holds every window cell it has written since the scan last passed
+        (after a long prefill, 3,585 of the cache's 4,608 cells; the head held
+        the rest). A whole copy made all of them cells two sequences hold, none
+        could be given away while the turn ran, and its first generated token
+        found no cell: every later turn was cut after one token. The window
+        copy pins only cells the seat could not give away at that moment
+        anyway, one window, which the spare's sequence id buys in the cache's
+        size (n_swa x n_seq_max + n_ubatch)."""
+        if self.profile.recurrent or self.profile.swa_window <= 0:
+            return -1
+        return max(0, int(pos) - int(self.profile.swa_window))
+
+    def _holds_up_to(self, seq: int, pos: int) -> bool:
+        """``seq`` ends at ``pos - 1`` and, on a windowed cache, still holds
+        every position the next one attends to (_rewind_seq's rule)."""
+        ctx = self._llama._ctx
+        if int(ctx.memory_seq_pos_max(seq)) != pos - 1:
+            return False
+        window = self.profile.swa_window
+        if window > 0 and pos > 0:
+            if int(ctx.memory_seq_pos_min(seq)) > max(0, pos - int(window) + 1):
+                return False
+        return True
+
+    def _drop_checkpoint(self, slot: SeqSlot, cells_gone: bool = False) -> None:
+        """The seat's turn checkpoint goes, and with it the spare's cells
+        (DECODE THREAD, or the engine paused). ``cells_gone``: the context
+        that held them is gone already (lose_cells), so only the record
+        goes."""
+        if slot.checkpoint is None:
+            return
+        slot.checkpoint = None
+        self.h_checkpoint_drops += 1
+        if slot.spare_seq is not None and not cells_gone:
+            self._llama._ctx.memory_seq_rm(slot.spare_seq, 0, -1)
+
+    def drop_checkpoint_sync(self, slot: SeqSlot) -> bool:
+        """Drop ``slot``'s turn checkpoint without restoring it: the turn's
+        boundary is no longer wanted (the session keeps what the seat holds).
+        Returns whether one was armed. A control op: blocking, callers run it
+        in a threadpool; the session layer reaches it through the seat's
+        engine (``instance._engine_ref.drop_checkpoint_sync(instance)``).
+        Like rollback_to it touches the context on a held seat, so the caller
+        holds the backend's generation_guard (the turn's outer guard)."""
+
+        def _do() -> bool:
+            armed = slot.checkpoint is not None
+            self._drop_checkpoint(slot)
+            return armed
+
+        return self.control(_do).result(timeout=30)
 
     # -- helpers ---------------------------------------------------------------
 
@@ -3013,6 +3348,15 @@ class BatchedEngine:
             "cache_strategy": self.profile.strategy,
             "hybrid_refusals": self.h_hybrid_refusals,
             "hybrid_scrubs": self.h_hybrid_scrubs,
+            # Turn checkpoints (module doc): the seats with a spare, and the
+            # counts (captures = restores + restore failures + drops + armed).
+            "checkpoint_spares": sum(
+                1 for seat in self._seats if seat.spare_seq is not None
+            ),
+            "checkpoint_captures": self.h_checkpoint_captures,
+            "checkpoint_restores": self.h_checkpoint_restores,
+            "checkpoint_restore_failures": self.h_checkpoint_restore_failures,
+            "checkpoint_drops": self.h_checkpoint_drops,
             "recurrent_state": self.profile.recurrent,
             "swa_window": int(self.profile.swa_window),
             "rollback_ring": int(self.profile.rs_ring),

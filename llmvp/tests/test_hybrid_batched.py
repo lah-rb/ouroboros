@@ -454,8 +454,9 @@ def test_a_replay_session_restores_a_seat_by_re_forking_its_head():
     seat.persona, seat.static_len, seat.n_tokens = "default", 3, 40
     seat.input_ids = [7, 8, 9] + list(range(37))
     assert b.session_base_len(seat) == 3
-    assert b.session_kv_matches(seat, list(range(37)))  # a list, not a numpy array
-    assert not b.session_kv_matches(seat, list(range(36)))
+    # a list, not a numpy array; exactly the history, or a prefix of the target
+    assert b.session_kv_prefix(seat, list(range(37))) == 37
+    assert b.session_kv_prefix(seat, list(range(36))) is None
     b.restore_session_static(seat)
     assert calls == ["control", ("prepare", 1, "default")] and seat.n_tokens == 3
 

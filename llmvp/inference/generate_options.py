@@ -59,6 +59,14 @@ class GenerateOptions:
 
     ``nested_guard``: the caller already holds ``generation_guard`` (a session
     turn); the generate wrapper then only balances its counter.
+
+    ``checkpoint_at``: the turn boundary, as an offset into the prompt tokens
+    passed (from the end of the seat's head it skips, when
+    ``static_in_prompt``, to the prompt's end): the engine takes the seat's
+    turn checkpoint once the seat holds the prompt up to there
+    (``StreamRequest.checkpoint_at``; inference/batched_engine.py, TURN
+    CHECKPOINTS). None = no checkpoint. The batched engine's only: the private
+    vision loop refuses it.
     """
 
     session: bool = False
@@ -73,6 +81,7 @@ class GenerateOptions:
     flow_prefix_len: int = 0
     request_id: str = ""
     nested_guard: bool = False
+    checkpoint_at: Optional[int] = None
 
     def __post_init__(self) -> None:
         if self.stop_texts is not None and not isinstance(self.stop_texts, tuple):

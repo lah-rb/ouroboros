@@ -345,18 +345,25 @@ def _effort_report(effort: "int | None", model_cfg: Any = None) -> tuple:
         return effort, None
 
 
-def _with_prefilled_header(text: str) -> str:
+def _with_prefilled_header(text: str, effort: "int | None" = None) -> str:
     """``text`` with the answer header the generation prompt already supplied
     put back in front of it (formats/renderer.py prefilled_content_header).
 
     Only a channel family whose thinking-off form opens the answer message in
     the prompt has one (inkling). Its stream begins inside the answer, and the
     extraction — which finds the answer by its header — returned nothing at
-    all for it. The chat and tool paths render the generation prompt at the
-    default level, which is the level asked here.
+    all for it.
+
+    ``effort``: the effort the request's generation prompt was rendered at.
+    None is the default level, which the chat and tool paths render at. A
+    completion asked at its own effort passes it: until 2026-12-14 the header
+    put back was always the default level's, so an effort-0 request on a
+    config whose default thinks came back empty.
     """
     try:
-        head = _get_format_renderer(config.model.family).prefilled_content_header(None)
+        head = _get_format_renderer(config.model.family).prefilled_content_header(
+            effort
+        )
     except Exception:  # noqa: BLE001 — a renderer without it has no such form
         return text
     if head and not text.startswith(head):
@@ -387,7 +394,12 @@ def _get_fsm_family() -> str:
 
 
 def _strip_delimiter(
-    text: str, prefilled_think: bool | None = None, tool_calls: bool = False
+    text: str,
+    prefilled_think: bool | None = None,
+    tool_calls: bool = False,
+    *,
+    effort: "int | None" = None,
+    raise_on_failure: bool = False,
 ) -> str:
     """Strip delimiter tokens from model output using the FSM labeller.
 
@@ -415,6 +427,14 @@ def _strip_delimiter(
             message of its own is read as the tools protocol's text
             (``_tool_messages_as_text``). False leaves such a message out of
             the content, as it always was.
+        effort: The effort the generation prompt was rendered at (None = the
+            default level), for the answer header that prompt may have
+            supplied (``_with_prefilled_header``). Pass the SAME effort as
+            for ``prefilled_think``.
+        raise_on_failure: A failed extraction raises instead of returning the
+            raw text: for a caller that must not take the raw text for the
+            content (a session turn put back to its template's form,
+            core/session_manager.py, commits the raw turn instead).
 
     Returns:
         Cleaned response text (content phase only). Empty string if no
@@ -436,7 +456,7 @@ def _strip_delimiter(
         from core.generation_tracker import get_tracker
 
         family = _get_fsm_family()
-        text = _with_prefilled_header(text)
+        text = _with_prefilled_header(text, effort)
         if tool_calls:
             text = _tool_messages_as_text(text)
         phases = fsm_extract_phases(
@@ -484,6 +504,8 @@ def _strip_delimiter(
         # and shouldn't raise on well-formed or even malformed input.
         # If it does, log prominently and return raw text so the caller
         # can still see something rather than silently empty output.
+        if raise_on_failure:
+            raise
         log.error("❌ FSM extraction failed: %s — returning raw text", e)
         return text.strip()
 
@@ -1003,7 +1025,7 @@ async def run_completion(
             "run_completion: raw answer len=%d, first100=%r", len(answer), answer[:100]
         )
         answer = _strip_delimiter(
-            answer, prefilled_think=_prefills_think(point, renderer)
+            answer, prefilled_think=_prefills_think(point, renderer), effort=point
         )
         log.info(
             "run_completion: after strip len=%d, first100=%r", len(answer), answer[:100]

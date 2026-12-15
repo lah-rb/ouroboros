@@ -516,8 +516,15 @@ def test_clear_seat_refuses_an_occupied_seat():
         _seats=[],
     )
     eng._seat_rm = BatchedEngine._seat_rm.__get__(eng)
+    eng._occupant = BatchedEngine._occupant.__get__(eng)
+    eng._drop_checkpoint = BatchedEngine._drop_checkpoint.__get__(eng)
     seat = SimpleNamespace(
-        seq=2, n_tokens=9595, static_len=1765, input_ids=[1], pinned=False
+        seq=2,
+        n_tokens=9595,
+        static_len=1765,
+        input_ids=[1],
+        pinned=False,
+        checkpoint=None,
     )
 
     # Occupied by a live stream -> refused, KV untouched, counter up.

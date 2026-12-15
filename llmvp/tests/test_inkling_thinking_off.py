@@ -142,6 +142,23 @@ def test_a_thinking_stream_is_read_as_before(monkeypatch):
         assert inference._content_so_far("A boat carries") == ""
 
 
+def test_a_request_at_its_own_effort_is_read_with_its_own_header(monkeypatch):
+    """A config that rests at a thinking level, asked at effort 0: that
+    request's prompt opened the answer, so its stream starts inside it. Until
+    2026-12-14 the header put back was the default level's (none there), and
+    the completion came back empty."""
+    stream = "A boat carries what its card says.<|end_message|>"
+    with _reading(monkeypatch, "per_request"):
+        assert (
+            inference._strip_delimiter(stream, effort=0)
+            == "A boat carries what its card says."
+        )
+        assert inference._with_prefilled_header("Yes.", 0) == "<|content_text|>Yes."
+        # at the default level the prompt opened nothing, and nothing is added
+        assert inference._with_prefilled_header("Yes.") == "Yes."
+        assert inference._strip_delimiter(stream) == ""
+
+
 def test_the_header_is_not_put_back_twice(monkeypatch):
     with _reading(monkeypatch, "off"):
         assert inference._with_prefilled_header("<|content_text|>Yes.") == (

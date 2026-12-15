@@ -58,18 +58,21 @@ def _reset_teardown_state() -> None:
     _backend_instance = None
 
 
-def create_backend(config: Any) -> LlamaCppBackend:
+def create_backend(config: Any, *, primary: bool = False) -> LlamaCppBackend:
     """
     Create a llama.cpp backend instance.
 
     Args:
         config: The application configuration
+        primary: the process's primary model, the one sessions are served on
+            (initialize_backend_async); False for a secondary
+            (core/resident_models.load)
 
     Returns:
         Configured LlamaCppBackend instance
     """
     log.info("🔧 Creating llama.cpp backend")
-    return LlamaCppBackend(config)
+    return LlamaCppBackend(config, primary=primary)
 
 
 def get_backend() -> Optional[LlamaCppBackend]:
@@ -122,8 +125,8 @@ async def initialize_backend_async(config: Any) -> LlamaCppBackend:
         log.info("✅ Backend already initialized, reusing existing instance")
         return _backend_instance
 
-    # Create and initialize new backend
-    backend = create_backend(config)
+    # Create and initialize new backend: the primary, which hosts the sessions
+    backend = create_backend(config, primary=True)
 
     # Await initialization — the backend is ready to serve when this returns.
     await backend.initialize()

@@ -91,6 +91,24 @@ async def test_the_tool_loop_reports_the_engines_count(backend):
 
 
 @pytest.mark.asyncio
+async def test_a_completion_is_read_at_the_effort_it_was_asked_at(backend, monkeypatch):
+    """The answer header a prompt supplied is put back for THAT prompt's
+    effort (inkling's thinking-off form opens the answer in the prompt).
+    Until 2026-12-14 the extraction asked for the default level's, and an
+    effort-0 completion on a config whose default thinks came back empty."""
+    seen = {}
+
+    def strip(text, **kwargs):
+        seen.update(kwargs)
+        return text
+
+    monkeypatch.setattr(inference, "_strip_delimiter", strip)
+    out = await inference.run_completion("q", effort=0)
+    assert out.effort_point == 0
+    assert seen["effort"] is not None and seen["effort"].at == 0
+
+
+@pytest.mark.asyncio
 async def test_a_backend_that_leaves_no_count_is_estimated(backend, monkeypatch):
     async def generate_async(instance, **kwargs):
         return TEXT

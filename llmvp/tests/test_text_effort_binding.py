@@ -288,7 +288,7 @@ def text_path(active, monkeypatch):
     async def _get_backend(model=None):
         return backend
 
-    def _strip(text, prefilled_think=None):
+    def _strip(text, prefilled_think=None, effort=None):
         hints.append(prefilled_think)
         return text
 
