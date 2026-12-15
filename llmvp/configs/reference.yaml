@@ -121,27 +121,55 @@
 #
 # ── 3c. READ THE MULTI-TURN THINKING CONVENTION AND RECORD IT ─────────
 # Families disagree on whether prior turns' reasoning belongs in the
-# context: some are trained to see it, most expect it GONE. A session keeps
-# every raw `thinking` span live in KV, so a model whose canonical history is
-# thinking-free spends its whole session slightly out of distribution — and
-# format discipline is what slips first (muse-glimmer 2026-08-15: the
+# context: some are trained to see it, most expect it GONE. A session that
+# keeps every raw `thinking` span live in KV puts a model whose canonical
+# history is thinking-free slightly out of distribution for the whole
+# session — and format discipline is what slips first (muse-glimmer 2026-08-15: the
 # FILE-marker echo drift persisted exactly while its own prior raw turns were
 # in view, and snapped back to canonical the moment a window drop evicted
 # them).
 #
-# The model card rarely says. The CHAT TEMPLATE always does — read the
-# assistant-history branch of tokenizer.chat_template from the GGUF headers
-# (step 1 already has them open): reasoning rendered only when the caller
-# passes it back, or last-turn-only (harmony; the qwen3.5/3.6
-# `loop.index0 > ns.last_query_index` gate) → stripped history is canonical;
-# rendered for all turns (qwen3.8's `preserve_thinking` default) → kept.
-# Record the verdict in the config header. THERE IS NO STRIP TO SET: the
-# prior-turn reasoning strip (strip_prior_reasoning / resident_strip_reasoning)
-# and the turn rollback it ran on went with pool mode on 2026-12-11, so every
-# session keeps prior turns' reasoning, as every batched server already did.
-# (tests/test_strip_template_golden.py checks that a session's stream is the
-# template's conversation with prior reasoning kept: qwen3.8 by default,
-# qwen3.6 with preserve_thinking. qwen3.5's template always drops it.)
+# THE VERDICT, IN THREE STEPS (the owner, 2026-12-14: "let the template
+# rule", and "ideally this is set via the labs recommendation"):
+#   1. THE TEMPLATE, where it decides. Read the assistant-history branch of
+#      tokenizer.chat_template from the GGUF headers (step 1 already has them
+#      open). Reasoning written only after the last user turn (harmony; the
+#      qwen3.5/3.6 `loop.index0 > ns.last_query_index` gate), or a switch
+#      whose default drops it (hy3's preserved_thinking, glm4's
+#      clear_thinking) → drop. A switch whose default keeps it for every
+#      turn (qwen3.8's `preserve_thinking`, glm5's `clear_thinking`) → keep.
+#   2. THE LAB, where the template leaves it to the caller: it writes an
+#      earlier turn's reasoning whenever the caller passes it back, with no
+#      gate and no switch (muse-glimmer, inkling, flint, Mistral), or it has
+#      no reasoning field and writes the content verbatim (olmo). Then the
+#      model card's recommendation decides: flint's cards say "preserve
+#      returned reasoning_content in conversation history" → keep.
+#   3. THE DEFAULT, only where the lab is silent: stripped history is
+#      canonical → drop (inkling: neither card asks to keep it).
+# Record the card's words, or that it says nothing, in the config header. A
+# card nobody has read is not a silent one: say so, and read it.
+#
+# THE FAMILY'S SPEC STATES THE VERDICT (2026-12-14): formats/<family>.yaml
+# `thinking.history: keep | drop`, and for an inline-tag family
+# `thinking.history_empty`, the exact text the template writes between the
+# assistant header and an earlier answer with no reasoning ("" = nothing;
+# qwen3.8 "<think>\n\n</think>\n\n", deepseek41 "</think>"). The template line
+# you read, and for step 2 the card's words, go beside the value as a
+# comment. A family with a thinking channel cannot load without them, and no
+# config key overrides them. Sessions follow the verdict (core/config.py
+# drops_prior_reasoning): a keep family's turns stay as the model wrote them;
+# a drop family's turn is put back to the template's form of the answer after
+# each turn, thinking-off turns included.
+#
+# A NEW FAMILY's verdict is read by the three steps and PINNED BY A GOLDEN:
+# bank the template under llmvp/tests/fixtures/ and add it to
+# tests/test_strip_template_golden.py, which renders a three-turn session at
+# mixed efforts through the renderer and compares it with the template's own
+# rendering of the conversation. Then the SESSION-HISTORY GATE measures it on
+# the model: `llmvp.py --session-history-gate`. Record the verdict in the
+# config header too. (The prior-turn reasoning strip of pool mode,
+# strip_prior_reasoning / resident_strip_reasoning, went on 2026-12-11; its
+# keys are refused by name and point here.)
 #
 # ── 3d. PLACE THE DIAL ON THE EFFORT LINE, THEN PROVE IT SWAPS ───────
 # Reasoning is requested as ONE integer, `effort`, 0–100 (2026-12-04,
@@ -421,8 +449,10 @@
 # • If a request with NO effort reasons without bound, give the family a
 #   `think: false` point at 0 (step 3d; mimo2: a no-level request spent 159
 #   of 160 tokens reasoning and answered nothing).
-# • If the template writes an empty think pair before every past answer,
-#   set `history_always_think`.
+# • Read the template's assistant-history branch for `thinking.history` and
+#   `thinking.history_empty` (step 3c): MiMo keeps earlier reasoning and
+#   writes an empty think pair before every past answer (keep,
+#   "<think></think>").
 # Extraction must be proven on a REAL completion at every effort point
 # (step 3b).
 #
@@ -1059,7 +1089,9 @@ model:
   # (Removed with pool mode on 2026-12-11, refused by name: the prior-turn
   # reasoning strip — resident_strip_reasoning, strip_prior_reasoning —, the
   # answerless-turn drop — drop_answerless_turns — and the session flow-fork
-  # — resident_session_flow_fork. Sessions keep prior reasoning; see step 3c.)
+  # — resident_session_flow_fork. Whether a session keeps earlier reasoning
+  # is the family's spec, thinking.history, since 2026-12-14: no config key;
+  # see step 3c.)
 
   # ── Per-flow static-prefix KV cache ─────────────────────────────────────
   # [O] Type: bool — pin each flow's static prefix on a seq of the flow band

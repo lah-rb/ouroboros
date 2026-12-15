@@ -24,6 +24,20 @@ machine's default bundle and --bin-dir to that bundle's tree + build/bin (build 
 
 A new streamed model (llmvp/configs/reference.yaml S3): --model and --packed point the set at that model; the rest
 of its environment is the loader's tuning and carries over.
+
+THE SESSION ARM (--session-config NAME; 2026-12-14, design s-rollback G3): an LLMVP session on the config, one seat,
+serial (three turns at efforts 100, 0, 100, then a fourth whose first --n tokens are taken greedily from the
+engine's logits: onboarding/session_history_gate.py's Worker and Tap), against the tree's llama-completion on the
+same conversation as text. The text is the session's own history, detokenized: the session-history gate's stream
+comparison (run on the same session, its record here) must find it equal to the template's rendering of the
+conversation up to the family's documented boundary bytes, and llama.cpp's own tokenization of it (BOS added, special
+tokens parsed: what llama-completion does with the prompt) must give the seat's tokens exactly, before the two
+completions mean anything. Gate: the generated text identical. A difference after a long common prefix can be a
+near tie broken by the session's other batching (its turns were decoded incrementally, the reference in one
+prefill); the record names the first differing character.
+
+    cd llmvp && .venv/bin/python llmvp.py --stream-gate --session-config qwen3.5-9b-3060 [--n 64] \\
+        [--bin-dir <tree>/build/bin]
 """
 
 from __future__ import annotations
@@ -237,7 +251,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--which", choices=["ref", "ouro", "both"], default="both")
+    ap.add_argument(
+        "--which", choices=["ref", "ouro", "both", "session"], default="both"
+    )
+    ap.add_argument(
+        "--session-config",
+        help="the session arm (G3): an LLMVP session on this config against llama-completion",
+    )
     ap.add_argument(
         "--model-set",
         choices=[*SET_CONFIGS, *MODEL_SETS],
@@ -281,8 +301,193 @@ def build_parser() -> argparse.ArgumentParser:
     return ap  # fmt: skip
 
 
+def session_child(a) -> dict:
+    """The session arm's LLMVP side, in its own process: a session (session_history_gate.Worker.session) whose
+    fourth turn takes --n greedy tokens, its G1 comparison, and the prompt llama-completion gets.
+    """
+    import asyncio
+
+    from onboarding import session_history_gate as shg
+
+    os.chdir(LLMVP)
+    ns = argparse.Namespace(config=a.session_config, set=None, bundle=a.bundle, efforts=(100, 0, 100),
+                            max_tokens=2048, template_kwarg=[], eps=0.5)  # fmt: skip
+    config = shg._load_config(ns)
+    template = shg.read_chat_template(str(config.model.path))
+    tokens = {"bos_token": template["bos_token"], "eos_token": template["eos_token"]}
+    out: dict = {}
+
+    async def run() -> None:
+        w = shg.Worker(ns, config)
+        await w.boot()
+        session = await w.session(
+            ns.efforts, probe_tokens=a.n, probe_effort=ns.efforts[-1]
+        )
+        rec = session["probe"]
+        g1 = shg.compare_run(w, session, template["source"], tokens)
+        out["g1"] = {
+            k: g1.get(k)
+            for k in ("status", "why", "normalised", "differences", "compared")
+        }
+        out.update(reference_prompt(rec.prompt_ids, w.model))
+        out["text"] = w.model.detokenize(rec.tokens, special=False).decode(
+            "utf-8", errors="replace"
+        )
+        out["n_gen"] = len(rec.tokens)
+        await w.backend.shutdown()
+
+    asyncio.run(run())
+    return out
+
+
+def reference_prompt(seat_ids: list, model) -> dict:
+    """The text llama-completion gets for the seat's tokens: the tokens detokenized (special tokens as text),
+    without a leading BOS that llama-completion adds again; {"prompt", "prompt_tokens_equal"}: whether
+    llama.cpp's own tokenization of that text (BOS added, special tokens parsed) is the seat's tokens.
+    """
+    ids = list(seat_ids)
+
+    def again(text: str) -> list:
+        return list(
+            model.tokenize(text.encode("utf-8"), add_special=True, parse_special=True)
+        )
+
+    text = model.detokenize(ids, special=True).decode("utf-8", errors="replace")
+    if again(text) != ids and len(ids) > 1:
+        shorter = model.detokenize(ids[1:], special=True).decode(
+            "utf-8", errors="replace"
+        )
+        if again(shorter) == ids:
+            text = shorter
+    return {
+        "prompt": text,
+        "prompt_tokens_equal": again(text) == ids,
+        "prompt_tokens": len(ids),
+    }
+
+
+def session_tool_cmd(a, prompt_file: Path) -> list:
+    """llama-completion's line for the session arm: greedy, the prompt from a file read byte for byte, no
+    escape processing, the config's split."""
+    return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), "-ngl", "99", *split_flags(a.split),
+            "-c", str(a.ctx), "-fa", FLASH_ATTN, "-ub", str(a.ub), "-b", str(max(512, a.ub)), "-no-cnv",
+            "--no-escape", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-bf", str(prompt_file)]  # fmt: skip
+
+
+def judge_session(ouro: dict, ref: dict) -> dict:
+    """The session arm's verdict over the LLMVP side's record and the reference run."""
+    if "error" in ouro:
+        return {
+            "status": "FAILED",
+            "why": f"the LLMVP side failed: {ouro['error'][-300:]}",
+        }
+    g1 = ouro.get("g1") or {}
+    if g1.get("status") != "PASSED":
+        return {
+            "status": "FAILED",
+            "why": f"the session's history is not the template's: {g1.get('why')}",
+        }
+    if not ouro.get("prompt_tokens_equal"):
+        return {"status": "FAILED", "why": "llama.cpp tokenizes the session's text into other tokens than the seat "
+                "holds: the two completions would not start from the same prompt"}  # fmt: skip
+    if "text" not in ref or ref.get("rc"):
+        return {
+            "status": "FAILED",
+            "why": f"llama-completion failed: {ref.get('error') or ref.get('stderr_tail')}",
+        }
+    mine, theirs = ouro["text"].strip(), ref["text"].strip()
+    if mine == theirs:
+        return {
+            "status": "PASSED",
+            "why": f"{ouro.get('n_gen')} greedy tokens identical to llama-completion's",
+        }
+    k = next(
+        (i for i, (x, y) in enumerate(zip(mine, theirs)) if x != y),
+        min(len(mine), len(theirs)),
+    )
+    return {"status": "FAILED", "why": f"the texts differ from character {k}: LLMVP {mine[k:k + 40]!r}, "
+            f"llama-completion {theirs[k:k + 40]!r}", "common_prefix": k}  # fmt: skip
+
+
+def session_main(a) -> None:
+    """The session arm (module doc): the LLMVP side in a child process, then llama-completion on its prompt."""
+    from core.config import load_named_config
+
+    m = load_named_config(a.session_config).model
+    a.model = Path(m.path)
+    a.split = a.split or m.split_mode
+    a.bundle = a.bundle or m.ouro_bundle
+    a.stream, a.env = False, {}
+    if a.bin_dir is None:
+        from ouro_llama._lib import resolve_bundle
+
+        tree = json.loads((resolve_bundle(a.bundle) / "manifest.json").read_text())[
+            "tree"
+        ]
+        a.bin_dir = Path(tree) / "build" / "bin"
+    out = Path(a.out).with_name(Path(a.out).stem + f"_session_{a.session_config}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        PYTHON,
+        __file__,
+        "--which",
+        "session",
+        "--session-config",
+        a.session_config,
+        "--n",
+        str(a.n),
+    ]
+    if a.bundle:
+        cmd += ["--bundle", str(a.bundle)]
+    r = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=3600,
+        env=worker_env(),
+    )
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
+    ouro = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}
+    res = {"session_config": a.session_config, "model": str(a.model), "bundle": a.bundle, "bin_dir": str(a.bin_dir),
+           "ouro": ouro}  # fmt: skip
+    ref_out: dict = {"error": "not run: the LLMVP side produced no prompt"}
+    if "prompt" in ouro:
+        prompt_file = out.with_suffix(".prompt.txt")
+        prompt_file.write_bytes(ouro["prompt"].encode("utf-8"))
+        exe = Path(a.bin_dir) / "llama-completion"
+        if not exe.is_file():
+            ref_out = {
+                "error": f"{exe} is missing: cmake --build {Path(a.bin_dir).parent} --target llama-completion"
+            }
+        else:
+            # the context holds the whole conversation and the tokens asked for (a kept session's reasoning can
+            # pass the default 8,192)
+            a.ctx = max(
+                int(a.ctx), int(ouro.get("prompt_tokens") or 0) + int(a.n) + 256
+            )
+            t = time.monotonic()
+            p = subprocess.run(session_tool_cmd(a, prompt_file), capture_output=True, text=True, errors="replace",
+                               timeout=1800, env=dict(os.environ, LD_LIBRARY_PATH=str(a.bin_dir)))  # fmt: skip
+            ref_out = {"text": p.stdout, "rc": p.returncode, "s": round(time.monotonic() - t, 1),
+                       "stderr_tail": p.stderr[-1500:]}  # fmt: skip
+    res["ref"] = ref_out
+    res.update(judge_session(ouro, ref_out))
+    out.write_text(json.dumps(res, indent=1))
+    print(f"session arm {res['status']}: {res['why']}")
+    print("IDENTICAL" if res["status"] == "PASSED" else "DIFFERENT")
+    print(f"record: {out}")
+
+
 def main() -> None:
-    a = resolve(build_parser().parse_args())
+    args = build_parser().parse_args()
+    if args.which == "session":
+        print(json.dumps(session_child(args)), flush=True)
+        os._exit(0)  # skip native finalizers
+    if args.session_config:
+        session_main(args)
+        return
+    a = resolve(args)
     if a.which == "ouro":
         print(json.dumps(ouro(a)))
         return

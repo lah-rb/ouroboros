@@ -193,8 +193,14 @@ Validation at load:
 | head splice (reasoning swap) | front rm + cp | refused |
 | flow pin | partial cp | refused |
 | speculative drafts | tail rm on reject | recurrent state (since 2026-11-29): drafted only inside the rollback ring (`n_rs_seq`), every cut checked. Windowed caches without recurrent state (since 2026-12-09): no ring, every cut checked against the window the cache still holds |
+| turn put-back (2026-12-14: a session turn on a model whose family drops earlier reasoning) | tail cut back to the turn's boundary (`SeqSlot.rollback_to`), no spare | the seat's whole sequence (recurrent state) or the window the boundary attends to (a windowed cache: a whole copy pinned every window cell the seat held, see `BatchedEngine._spare_from`) copied onto its spare sequence at the boundary, inside the turn (the prefill chunk stops there); the restore copies it back, after a tail cut to the boundary on a windowed cache; verified against `pos_max` (and, on a windowed cache, the window the next position attends to); a restore that does not verify scrubs the seat. One spare per seat, only on the primary and only for a drop family; refused beside a DFlash drafter until measured together |
 
-Health reports `memory_profile`, `hybrid_refusals` and `hybrid_scrubs`.
+Health reports `memory_profile`, `hybrid_refusals` and `hybrid_scrubs`, and for the turn put-back
+`checkpoint_spares`, `checkpoint_captures`, `checkpoint_restores`, `checkpoint_restore_failures` and
+`checkpoint_drops` (captures = restores + restore failures + drops + the ones armed). The boot line
+"turn checkpoints: N spare sequence(s)" states what the spares cost: one recurrent state each, measured
+on the default head's sequence (Qwen3.5-9B: 52,690,944 B by the header's arithmetic, the 53 MB
+measured above), or one window of cells each.
 
 **The backend** forces resident, can_shift and reasoning swaps off. It
 allocates no snapshot, flow or reasoning band, since each reserved seq would be
@@ -217,7 +223,7 @@ was fixed in the same commit.
 | Stateless flow cache | ❌ refused (a flow pin is a partial cp) |
 | Session flow-fork | ❌ (removed with pool mode, 2026-12-11) |
 | Reasoning head-swap | ❌ forced off. Not needed by gate families; see §6 for head-dial ones |
-| CoT strip | ❌ none: prior turns' thinking stays in the seat (§6); the strip and the turn rollback it ran on were removed with pool mode, 2026-12-11 |
+| Earlier reasoning (the strip) | ✅ follows the family's template (2026-12-14): a family whose template drops it (`formats/<family>.yaml` `thinking.history: drop`) has each session turn put back to the template's form of its answer after the turn, thinking-off turns included, from the seat's spare (engine table); a keep family's turns stay as the model wrote them. `llmvp.py --session-history-gate` measures it per model (`llmvp/onboarding/session_history_gate.py`). Until 2026-12-14 prior turns' thinking stayed in the seat: the pool-mode strip and its turn rollback went on 2026-12-11 |
 | Degenerate-turn purge | ✅ refork or scrub |
 | Deep-session windowing | ❌ refused |
 | Persona heads | ✅ (a whole-seq fork) |
@@ -304,7 +310,8 @@ run serially.**
 
 Prior turns' thinking stays in the session context on both paths. There is no
 strip, and the KV grows by each turn's reasoning (2,095 → 2,484 tokens over 4
-turns on the high-first session).
+turns on the high-first session). (2026-10-11. Since 2026-12-14 a qwen 3.5
+session puts each turn back to its template's form: §4's strip row.)
 
 ### Head-dial families: the level lives in the system block
 
@@ -404,6 +411,43 @@ sizes the pool from the allocation), which the Mac got in the 2026-10-15 sync.
    (§3) and could make a mid-history `purge_to` exact instead of a scrub plus
    replay. It is not built. Production `hybrid_scrubs` will say whether scrubs
    are frequent enough to pay for it.
+   - **2026-12-14:** the turn checkpoint is built for one position, the turn's
+     boundary on a drop family (a whole-sequence copy onto a spare sequence, not
+     PARTIAL_ONLY to host: design s-rollback Q1), and `purge_to` at that position
+     restores it instead of scrubbing. Its exactness is the session-history gate's
+     state arm. Other positions still scrub.
+   - **2026-12-14, the gate on this box's cards**
+     (`~/tmp/llmvp_onboarding/session_history_gate/*_20261214_224[23]*.json`):
+     a capture and restore without generating left the next 64 greedy logits
+     bit-identical (G2a) on qwen3.5-9b (hybrid), gemma-4-12b (windowed) and
+     muse-glimmer (full profile). After three put-back turns, the session's next
+     64 teacher-forced logits were bit-identical to a cold seat fed the same
+     tokens in the same chunks on qwen3.5-9b and gemma-4-12b; so was the kept
+     session of the keep control qwen3.8-27b (on each, two cold seats agree bit for
+     bit).
+   - **Muse (full profile: tensor split over both cards, DFlash, grafted heads),
+     2026-12-14** (`~/tmp/test_audit/apply_work/t-gates/gpu/`: `muse_cut.py`,
+     `full.json`, `states/`): the full profile's tail cut is EXACT. Three
+     conversations, each with turn 1 cut back after 77-187 decoded tokens and later
+     turns written over those positions; 471-500 teacher-forced positions each.
+     With drafting off, the session after its put-backs is bit-identical to a cold
+     seat that never decoded the cut tokens and to one that decoded them and cut
+     them, and so is a session with no put-back at all. Read on the cache: the
+     seat's positions (0-1956) and every layer's K and V bytes, in the base cache
+     (13 layers) and the window cache (39), equal the never-decoded seat's; the
+     serialized states differ only in their sequence ids.
+     What the gate's first muse runs measured instead: the drafter, whose verify
+     step decodes several rows in one batch (top-20 max |dlogit| 4.1-8.6, max KL
+     0.013-0.049, argmax held, with or without a put-back), and at efforts
+     100/0/100 the grafted heads (the session installs and splices a head per
+     effort; a replica on the persona head reads top-20 4.9-6.6, max KL 0.18-0.24,
+     one clear argmax flip). The state arm holds drafting off and repeats the
+     session's head operations since; with them the 100/0/100 sessions are
+     bit-identical too. For scale, the shape noise the server already mixes on this
+     model, against the same history in one stream (argmax held at every clear
+     margin): the session's turn chunks top-20 5.9-10.0, max KL 0.016-0.19;
+     256-token chunks 5.5-8.5, KL 0.029-0.21; decoded beside another stream
+     7.1-9.4, KL 0.022-0.077.
 6. **Head-dial hybrids:** per-level head sequences, never a splice (§6). There
    is nothing to build until such a family arrives.
    - **2026-12-04: two have arrived.**

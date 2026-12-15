@@ -32,6 +32,18 @@ measurement ledger) and `EXPERIMENT.md` (the pre-registered run).
 > `llmvp/core/session_manager.py`). §1–§2 below are updated; §3–§7 stay the
 > 2026-07-30 reading, where S1/S2 are history.
 
+> **ADDENDUM 2026-12-14: earlier reasoning follows the template.** Owner: each
+> model's session history follows its lab's template, "but do so measured". Each
+> format family states what its template does with an earlier turn's reasoning
+> (`formats/<family>.yaml` `thinking.history: keep | drop`); a session on a model
+> whose family drops it puts every turn back to the template's form of the answer
+> after the turn (`core/config.py` `drops_prior_reasoning`): a tail cut on the full
+> profile, a spare sequence per seat on the restricted one (`HYBRID.md`, engine
+> table). No config key turns it on or off; the old strip keys stay refused and
+> point at the family's value. `llmvp.py --session-history-gate` measures it on a
+> model (the template's verdict, the history's tokens, the state after a
+> put-back, the cost). §4's "CoT strip" entries are the 2026-07-30 reading.
+
 `CORPUS.md` §3 answers "can mechanism A coexist with mechanism B". This document
 answers the operational question: **given a model, which features can it have,
 what does each one buy, and what does it cost.**
@@ -99,7 +111,7 @@ contradicts the strategy raises at load. `core/config.py:CACHE_STRATEGIES`.
 | Session flow-fork (turn 0) | ❌ **removed** with pool (it was force-disabled here) | — (`resident_session_flow_fork` refused by name) |
 | Reasoning head-swap (all 3 forms) | ✅ | `reasoning_head_swap` (false) |
 <!-- head-swap gate, stated so nobody re-derives it: `_reasoning_head_swap and _resident_active`. RESIDENT is the whole condition — there is NO swa_full term. -->
-| CoT strip | ❌ **removed** with pool (it was a no-op here): sessions keep prior reasoning | — (`strip_prior_reasoning`, `resident_strip_reasoning` refused by name) |
+| Earlier reasoning (the strip) | ✅ follows the family's template (2026-12-14): a drop family's turn is cut back to its boundary after every turn and its answer replayed in the template's form with the next turn; a keep family's stays | — the family's `thinking.history`; measured by `llmvp.py --session-history-gate` (`strip_prior_reasoning`, `resident_strip_reasoning` refused by name) |
 | Degenerate-turn purge | ✅ | always armed |
 | Deep-session windowing | ✅ | knobless |
 | Persona heads (`personas`) | ✅ any seat, any persona | `personas` ({}) |

@@ -108,6 +108,23 @@ class R:
         raise ValueError(f"unknown gguf value type {t}")
 
 
+def read_kv(path: str) -> dict:
+    """The header's keys and their values, without the tensor table (the session-history gate reads a model's chat
+    template with it: a few hundred milliseconds, no weights touched)."""
+    with open(path, "rb") as f:
+        r = R(f)
+        if f.read(4) != b"GGUF":
+            raise ValueError(f"{path}: not a GGUF")
+        r.u32()
+        r.u64()  # the tensor count
+        n_kv = r.u64()
+        kv = {}
+        for _ in range(n_kv):
+            k = r.s()
+            kv[k] = r.val(r.u32())
+    return kv
+
+
 def read(path: str):
     with open(path, "rb") as f:
         r = R(f)

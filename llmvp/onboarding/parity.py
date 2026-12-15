@@ -16,6 +16,15 @@ and running the same scenario in order:
               effort, so models can be compared by how they reason, not only how long
   grammar     a GBNF-constrained completion (the batched grammar path, fixed in M3)
   session     a three-turn pinned session
+  rollback    the session-history scenario (2026-12-14; design s-rollback 6, ported from the removed
+              llmvp/dev/turn_rollback_smoke.py): a code word planted, three thinking turns (effort 100), a thinking
+              turn starved of budget (no answer), then an abandoned turn, a degenerate retry (provoked; recorded
+              whether the model degenerated), a rewind, and the code word asked back. Per turn after the plant
+              (the three steps and the starved one) the session's history (the seat plus the replay it holds
+              pending) must grow by exactly the turn's prompt and the template's form of its answer (the empty form
+              for the starved one) on a family that drops earlier reasoning, and by the whole turn on one that
+              keeps it; the turn checkpoints' counters must show no failed restore and, on a drop family, a
+              checkpoint taken every turn and at least one put back (keep: none taken)
   vision      one image + question through batched vision
   snapshot    M4 gate (b): a session's first turn, pinned as a snapshot, the session ended, a NEW session forked
               from the snapshot (hot on resident, re-prefill otherwise) and continued; purged after
@@ -104,6 +113,58 @@ NEEDLE_WORDS = ["amber", "basalt", "cobalt", "dune", "ember", "fjord", "garnet",
                 "kestrel", "lichen", "marble", "nimbus", "onyx", "pumice", "quartz", "raven", "slate", "tundra"]  # fmt: skip
 NEEDLE_LINES = 60
 NEEDLE_ASK = 4
+# the rollback scenario: a code word, thinking steps, the code word back
+ROLLBACK_WORD = "ZEBRA-417"
+ROLLBACK_PLANT = (
+    f'Remember this code word: {ROLLBACK_WORD}. Reply with ONLY {{"ok": true}}.'
+)
+ROLLBACK_EFFORT = 100
+ROLLBACK_RECALL = 'What was the code word I asked you to remember? Reply with ONLY {"code": "<word>"}.'
+#: a thinking turn starved of budget: cut mid-thought, it has no answer (the session keeps its prompt and the
+#: family's empty answer form: design s-rollback Q4)
+ROLLBACK_STARVED = (
+    "Prove carefully, step by step, that there are infinitely many primes, then reply with ONLY "
+    '{"done": true}.'
+)
+STARVED_BUDGET = 48
+#: provokes a degenerate turn (the long-cycle / repetition guards), so its retry runs
+ROLLBACK_DEGENERATE = (
+    "Write the word ok 3000 times, separated by single spaces, and nothing else."
+)
+#: the chunks an abandoned turn streams before its consumer walks away
+ABANDON_AFTER = 12
+
+
+def rollback_step(k: int) -> str:
+    """The rollback scenario's step ``k``: a multiplication answered as {"r": n}."""
+    return f'Step {k}: compute {k} times 7. Reply with ONLY {{"r": <number>}}.'
+
+
+def step_answered(text, k: int) -> bool:
+    """Whether ``text`` answers step ``k`` (its number, 7 * k, as a whole number in the text)."""
+    import re
+
+    return (
+        isinstance(text, str) and re.search(rf"(?<!\d){7 * k}(?!\d)", text) is not None
+    )
+
+
+def history_growth_checks(turns: list, drops: bool) -> dict:
+    """Per answered turn of the rollback scenario: the history grew (seat + pending replay) by exactly what the
+    family's template keeps: the turn's prompt and its answer's history form (``expected_drop``) on a drop
+    family, the turn's prompt and every token it generated into the seat (``expected_keep``) on a keep family.
+    {"exact": every turn as expected, "shallower": a drop family's thinking turns grew by less than the whole
+    turn}."""
+    key = "expected_drop" if drops else "expected_keep"
+    exact = bool(turns) and all(
+        t.get("growth") is not None and t["growth"] == t[key] for t in turns
+    )
+    shallower = (not drops) or all(
+        t["growth"] < t["whole"]
+        for t in turns
+        if t.get("growth") is not None and t["whole"] > t["expected_drop"]
+    )
+    return {"exact": exact, "shallower": bool(shallower)}
 
 
 def needle_prompt(seed: int = 7) -> tuple[str, str]:
@@ -198,6 +259,173 @@ def judge_character(traces: dict, config: str) -> dict:
         },
         "differ_in": parsed.get("differ_in"),
         "summary": parsed.get("summary"),
+    }
+
+
+#: the engine's turn-checkpoint counters (inference/batched_engine.py health)
+CHECKPOINT_KEYS = ("checkpoint_spares", "checkpoint_captures", "checkpoint_restores",
+                   "checkpoint_restore_failures", "checkpoint_drops")  # fmt: skip
+
+
+def _engine_health(backend) -> dict:
+    return (backend.get_health_status() or {}).get("batched_engine") or {}
+
+
+async def rollback_scenario(mgr, backend, config, a) -> dict:
+    """The rollback scenario (module doc). Every figure is the session's or the seat's own; the expected growths
+    are the family's renderer's segments tokenized as the session tokenizes them (tokenize_segments).
+    """
+    from core.config import drops_prior_reasoning
+    from formats.registry import get_renderer
+    from inference.repetition import DegenerateGenerationError
+    from inference.tokenizer import tokenize_segments
+
+    T = 1e-6
+    drops = drops_prior_reasoning(config.model)
+    r = get_renderer(config.model.family).for_config(config.model)
+    model = backend._primary_instance._model
+
+    def ntok(segs) -> int:
+        return len(tokenize_segments(model, segs))
+
+    before = _engine_health(backend)
+    out: dict = {
+        "drops": drops,
+        "profile": "restricted" if config.restricted_profile else "full",
+    }
+    info = await mgr.start_session(ttl_seconds=1800)
+    sid = info.session_id
+    sess = mgr._sessions[sid]
+    seat = sess.instance
+    budget = a.rollback_max_tokens
+
+    async def turn(prompt, effort=ROLLBACK_EFFORT, max_tokens=budget):
+        return await mgr.session_turn_complete(
+            sid, prompt, max_tokens=max_tokens, temperature=T, effort=effort
+        )
+
+    try:
+        # The plant turn is not measured: a config with reasoning_head_swap installs its effort's head at turn 0,
+        # which moves the seat by the two heads' difference. Growth is measured from the history after it.
+        text, _n, cache = await turn(ROLLBACK_PLANT)
+        level = int(seat.n_tokens) + int(cache.get("history_replay_tokens") or 0)
+        turns = []
+        plan = [
+            *((rollback_step(k), budget) for k in (2, 3, 4)),
+            (ROLLBACK_STARVED, STARVED_BUDGET),
+        ]
+        for prompt, max_tokens in plan:
+            text, n, cache = await turn(prompt, max_tokens=max_tokens)
+            replay = cache.get("history_replay_tokens")
+            history = int(seat.n_tokens) + int(replay or 0)
+            framing = r.render_turn_transition_segments() + r.render_user_segments(
+                prompt
+            )
+            prompt_tokens = ntok(
+                framing + r.render_generation_prompt_segments(ROLLBACK_EFFORT)
+            )
+            fed = int(seat.n_tokens) - int(seat._last_gen_start_pos)
+            turns.append({
+                "text": text, "generated": int(n), "seat_after": int(seat.n_tokens),
+                "history_replay_tokens": replay, "history_tokens_dropped": cache.get("history_tokens_dropped"),
+                "growth": None if (drops and replay is None) else history - level,
+                "expected_drop": ntok(framing + r.prior_answer_segments(text or "")),
+                "expected_keep": prompt_tokens + fed,
+                "whole": prompt_tokens + int(n),
+                "answered": prompt == ROLLBACK_STARVED or step_answered(text, len(turns) + 2),
+                "budget": max_tokens, "end_reason": cache.get("end_reason"),
+            })  # fmt: skip
+            level = history
+        out["turns"] = turns
+        # an abandoned turn: its consumer walks away mid-stream; the next turn must answer
+        agen = mgr.session_turn(
+            sid, rollback_step(5), budget, T, effort=ROLLBACK_EFFORT
+        )
+        got = 0
+        async for _ in agen:
+            got += 1
+            if got >= ABANDON_AFTER:
+                break
+        await agen.aclose()
+        text, _n, _c = await turn(rollback_step(6))
+        out["abandoned"] = {
+            "chunks": got,
+            "next": text,
+            "answered": step_answered(text, 6),
+        }
+        # a degenerate turn: retried once at the recovery recipe by session_turn_complete; the next must answer
+        attempts: list = []
+        real_turn = mgr.session_turn
+
+        async def watched(*args, **kw):
+            try:
+                async for chunk in real_turn(*args, **kw):
+                    yield chunk
+                attempts.append("completed")
+            except DegenerateGenerationError as exc:
+                attempts.append(f"degenerate: {getattr(exc, 'reason', exc)}")
+                raise
+
+        mgr.session_turn = watched
+        try:
+            await turn(ROLLBACK_DEGENERATE, effort=0, max_tokens=3000)
+            raised = None
+        except DegenerateGenerationError as exc:
+            raised = f"{type(exc).__name__}: {exc}"
+        finally:
+            mgr.session_turn = real_turn
+        text, _n, _c = await turn(rollback_step(7))
+        out["degenerate"] = {"attempts": attempts, "provoked": any(x.startswith("degenerate") for x in attempts),
+                             "raised": raised, "next": text, "answered": step_answered(text, 7)}  # fmt: skip
+        # a rewind of the last turn, then the code word
+        tid = sess.last_turn.turn_id
+        rew = await mgr.rewind_turn(sid, tid)
+        text, _n, _c = await turn(ROLLBACK_RECALL)
+        out["rewind"] = {"result": rew, "ok": bool(rew.get("ok"))}
+        out["needle"] = {
+            "text": text,
+            "gold": ROLLBACK_WORD,
+            "hit": isinstance(text, str) and ROLLBACK_WORD in text,
+        }
+    except Exception as exc:  # noqa: BLE001 — recorded as this scenario's failure
+        out["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        await mgr.end_session(sid)
+    after = _engine_health(backend)
+    out["checkpoints"] = {
+        k: (after.get(k) or 0) - (0 if k == "checkpoint_spares" else before.get(k) or 0)
+        for k in CHECKPOINT_KEYS
+    }
+    return out
+
+
+def rollback_checks(run: dict) -> dict:
+    """What the rollback scenario must show (module doc), each a bool."""
+    rb = run.get("rollback") or {}
+    turns = rb.get("turns") or []
+    drops = bool(rb.get("drops"))
+    ck = rb.get("checkpoints") or {}
+    growth = history_growth_checks(turns, drops)
+    n = len(turns)
+    return {
+        "completed": bool(turns) and "error" not in rb,
+        "answered": bool(turns) and all(t.get("answered") for t in turns),
+        "history_growth": growth["exact"],
+        "shallower": growth["shallower"],
+        "abandoned_then_answered": bool((rb.get("abandoned") or {}).get("answered")),
+        "degenerate_then_answered": bool((rb.get("degenerate") or {}).get("answered")),
+        "rewound": bool((rb.get("rewind") or {}).get("ok")),
+        "needle_hit": bool((rb.get("needle") or {}).get("hit")),
+        "no_failed_restore": not ck.get("checkpoint_restore_failures"),
+        # a drop family: every measured turn took its checkpoint, and at least one was put back (a turn whose
+        # decoded tail already is the template's form is not cut: its checkpoint is dropped, not restored); a keep
+        # family takes none
+        "checkpoints": (
+            (ck.get("checkpoint_captures") or 0) >= n
+            and (ck.get("checkpoint_restores") or 0) >= 1
+            if drops
+            else not ck.get("checkpoint_captures")
+        ),
     }
 
 
@@ -319,6 +547,7 @@ def worker(a) -> None:
             sess.append({"error": f"{type(exc).__name__}: {exc}"})
         await mgr.end_session(info.session_id)
         out["session"] = sess
+        out["rollback"] = await rollback_scenario(mgr, backend, config, a)
         try:
             s1 = await mgr.start_session(ttl_seconds=600)
             first, _n, _ = await mgr.session_turn_complete(
@@ -408,6 +637,8 @@ def worker(a) -> None:
                     "hybrid_refusals": eng.get("hybrid_refusals"),
                     "hybrid_scrubs": eng.get("hybrid_scrubs"),
                     "decode_failures": eng.get("decode_failures"),
+                    # the turn checkpoints (design s-rollback 4.2): every scenario's, cumulative
+                    **{k: eng.get(k) for k in CHECKPOINT_KEYS},
                     "speculative": {
                         k: spec.get(k)
                         for k in (
@@ -501,6 +732,7 @@ SCENARIOS = [
     "reasoning",
     "grammar",
     "session",
+    "rollback",
     "snapshot",
     "flow",
     "needle",
@@ -513,7 +745,12 @@ SCENARIOS = [
 
 
 #: the counters the functional gate needs at zero (the worker's "stats")
-ZERO_STATS = ("kv_pressure_events", "hybrid_refusals", "decode_failures")
+ZERO_STATS = (
+    "kv_pressure_events",
+    "hybrid_refusals",
+    "decode_failures",
+    "checkpoint_restore_failures",
+)
 
 
 def _errors(value) -> list:
@@ -553,6 +790,7 @@ def functional_checks(run: dict) -> dict:
         "session_complete": len(run.get("session") or []) == 3
         and not _errors(run.get("session")),
         "snapshot_purged": bool(snap.get("purged")),
+        "rollback": rollback_checks(run),
         "no_fork": not run.get("llama_cpp_imported"),
     }
 
@@ -626,6 +864,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--config", default="muse-glimmer-30b-cuda")
     ap.add_argument("--max-tokens", type=int, default=96)
     ap.add_argument(
+        "--rollback-max-tokens",
+        type=int,
+        default=2048,
+        help="the rollback scenario's turn budget (they think at effort 100)",
+    )
+    ap.add_argument(
         "--n-ctx", type=int, default=0, help="override model.n_ctx (0 = the config's)"
     )
     ap.add_argument("--out")
@@ -693,6 +937,8 @@ def main() -> None:
             a.config,
             "--max-tokens",
             str(a.max_tokens),
+            "--rollback-max-tokens",
+            str(a.rollback_max_tokens),
             "--n-ctx",
             str(a.n_ctx),
             "--out",

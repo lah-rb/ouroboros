@@ -1,0 +1,2688 @@
+#!/usr/bin/env python3
+"""The session-history gate: what a model's chat template does with an earlier turn's reasoning, and whether an
+LLMVP session holds exactly that (2026-12-14).
+
+The owner's ruling (2026-12-14): each model's session history follows its lab's template, earlier reasoning kept
+or dropped, "but do so measured. This probably will need an on boarding step". Each format family states the
+template's verdict (formats/<family>.yaml ``thinking.history: keep | drop`` and, for an inline-tag family,
+``thinking.history_empty``); a session on a model whose family drops it puts every turn back to the template's form
+of the answer after the turn (core/config.py drops_prior_reasoning; design ~/tmp/test_audit/apply/s-rollback_design.md).
+This gate measures that on a config's own model, in four arms, each runnable alone (``--arms``), all by default:
+
+  verdict  NO GPU. Reads tokenizer.chat_template from the config's GGUF header and renders a three-turn
+           conversation through it (system, two answered turns, a last ask) with the earlier reasoning passed back
+           and without. The template either writes none of the reasoning passed back (DROP: a last-user gate or a
+           switch whose default drops it), writes it for every turn by the default of a switch that drops it when
+           turned (KEEP: qwen3.8's preserve_thinking, glm5's clear_thinking), or writes whatever the caller passes,
+           with no switch (CALLER DECIDES: then the family's declared value stands on the lab's card, which this
+           gate cannot read; configs/reference.yaml step 3c). FAILS when the template decides and the family
+           declares the other value, naming the template lines that read the reasoning and the spec line; and when
+           what the template writes before an earlier answer without reasoning is not the family's history form
+           (renderer.prior_answer_segments: the assistant header, ``history_empty``, a channel family's answer
+           header), naming both. Proves: the declaration is the template's. Not proved: anything the model does.
+  stream   GPU (design G1). A session of three turns at efforts 100, 0, 100 (--efforts), then a fourth turn that
+           generates one token. Compared: the tokens the seat holds from the end of its persona head (the first
+           user turn) to where the fourth turn's generation starts, against llama.cpp's own tokenization (special
+           tokens parsed) of the template's rendering of the same conversation from its first user turn, with the
+           fourth turn's generation prompt (the template's thinking switch set from the turn's effort, plus
+           --template-kwarg). A drop family's earlier answers are passed content-only; a keep family's turns are the
+           model's own tokens, so for those the seat's own span (our generation prompt and the model's tokens) is
+           spliced into the expected side and the framing around it is what is compared. Normalised, and nothing
+           else: a span where the two differ by one of the family's documented turn-boundary deviations
+           (DOCUMENTED_DEVIATIONS, design Q8), only where the template's next text opens a message or the text
+           ends; each one is counted and listed. A difference in token split with the same text fails (the
+           session tokenized something otherwise than llama.cpp tokenizes the template's text). Proves: the session
+           holds the template's conversation. Not proved: that the cached state behind those tokens is right
+           (state).
+  state    GPU (design G2). Logits are read by tapping the engine's sampler on one seat (Tap); every comparison
+           is judged on the tokens that matter: the reference's top-20 logits (max |dlogit|), KL per position, and
+           the argmax wherever the reference's top-two margin is at least --eps. The whole vocabulary's max
+           |dlogit| is reported, never judged: it is set by the tail (1.5 to 8.8 between two cold prefills that
+           differ only in chunking, at a mean KL of 1e-5, on the cards 2026-12-14).
+           (a) A seat prefills a prompt to a boundary with the turn checkpoint taken there
+           (StreamRequest.checkpoint_at), is rolled back to it (SeqSlot.rollback_to) without generating, and
+           continues; the next 64 greedy logits must be BIT-IDENTICAL to the same two streams with no checkpoint,
+           on a box whose two control runs agree bit for bit (else the arm says it cannot observe identity).
+           (b) Three turns at --efforts put back by the session (the subject), then a fourth teacher-forced over
+           64 tokens. (b1), which decides: against a cold seat that decoded the same tokens in the same shapes and
+           was never put back (replica_ops: each turn's prompt from where its stream started, split at its
+           checkpoint on the restricted profile, the generated tokens it kept one per stream, a tail cut where the
+           full profile's session cut, and on a config that grafts heads in a resident session the session's own
+           head install at turn 0 and splice at every later turn), and that replica repeated as the determinism
+           control: bit-identical where the two replicas are, else within 1.5 x their own difference. The arm holds
+           drafting off throughout (DRAFTING_OFF): a verify step decodes several rows in one batch, so a seat's
+           logits depend on its drafts as well as its state. On muse (full profile, tensor split, DFlash, grafted
+           heads), 2026-12-14: with drafting off a put-back session is bit-identical to the replica, and to one that
+           decodes the cut tokens and cuts them, over three conversations of about 500 positions, and so are the K
+           and V values of every layer; the tail cut is exact (dev/caching/HYBRID.md section 8, item 5).
+           (b2), the design's comparison: against
+           a cold prefill of the history in one stream, judged against the envelope of the control pairs that do
+           not involve the session (that prefill repeated; that prefill against the replica, which differs from it
+           only in chunking). A session exact by (b1) lands on the chunking pair's figures, so (b2) can only see an
+           error larger than chunking moves; (b1) sees any. The method is dev/cache_strategy_stress.py's rollback
+           mode (removed in b266051c: `git show b266051c^:dev/cache_strategy_stress.py`), ported from the fork's
+           single context onto the batched engine. --self-test runs (b) and then (b1) against each seeded wrong
+           state (SEEDS: one token of turn 1's answer changed in the cold seat's history; turn 1's reasoning left
+           in it, where the template drops it): the arm must pass the session and FAIL every seed. (b) compares the
+           state with the subject's own tokens; whether those tokens are the template's is the stream arm's.
+           Proves: rolling a turn back leaves the state a cold prefill of the same history would have.
+  cost     A RUNNING SERVER (--url; public GraphQL only). The scripted thinking session (COST_TASKS: 24 reasoning
+           tasks, three facts to recall at the end; was ~/tmp/editing_pass/gpu/u/session_cost.py) at --effort, and
+           per turn and in total: generated tokens, the answer's own tokens, historyTokensDropped and
+           historyReplayTokens (read when the server's CompletionResponse has them; a server from before the
+           session-history build does not, and the record says so), fresh prefill tokens, prefill and decode ms,
+           decode tokens per second early (first five turns) and at depth (last five), the session's depth at the
+           last turn, the recall of the three facts, the checkpoint counters (when the server's health query
+           reports them) and the spares' memory (the boot line, with --server-log). The record keeps
+           session_cost.py's shape, so the records taken before the build compare: `--compare BEFORE [AFTER]` prints
+           two records turn by turn and in total, with the differences that matter in lines to paste into a
+           config's header. Proves: what the history rule costs and saves on this machine. Not a pass/fail on
+           speed: it FAILS only when the session errors or recalls none of the three facts.
+
+RUN, on a GPU box with the cards free (no server), from llmvp/:
+
+    .venv/bin/python llmvp.py --session-history-gate --config qwen3.5-9b-3060 --arms verdict
+    .venv/bin/python llmvp.py --session-history-gate --config qwen3.5-9b-3060 --arms verdict,stream,state
+    .venv/bin/python llmvp.py --session-history-gate --config qwen3.5-9b-3060 --self-test   # the state arm's own
+    # then with the config's server up (llmvp.py --backend), the cost, and against a record taken before:
+    .venv/bin/python llmvp.py --session-history-gate --config qwen3.5-9b-3060 --arms cost --effort 100 \\
+        --url http://127.0.0.1:8008/graphql --server-log logs/llmvp_server.log --compare <before.json>
+    .venv/bin/python llmvp.py --session-history-gate --compare <before.json> <after.json>   # no model, no server
+
+The last lines say, per arm, PASSED / FAILED / NOT RUN and why; the exit status is 1 when any arm FAILED. The record
+(every arm's figures, the template lines, the comparisons) is written as JSON under
+~/tmp/llmvp_onboarding/session_history_gate/ (beside the stream gate's record), or --out.
+
+WHAT TO RECORD IN THE CONFIG HEADER (configs/reference.yaml step 3c): the verdict line (the template's class, the
+template lines, the family's value; for CALLER DECIDES, the card's words), the gate's date and record path, the
+stream and state lines (PASSED, or what differed), and the cost arm's --compare lines (depth at the last turn,
+decode speed at depth, tokens generated and prefilled, recall).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import datetime as dt
+import difflib
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Optional, Sequence
+
+HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
+    sys.path.insert(0, str(HERE.parent))
+from onboarding._gate import LLMVP, PYTHON, REPO, run_worker, worker_env  # noqa: E402
+
+FLAG = "--session-history-gate"
+ARMS = ("verdict", "stream", "state", "cost")
+#: the arms that load the model, in one worker process (one model per process)
+WORKER_ARMS = ("stream", "state")
+PASSED, FAILED, NOT_RUN = "PASSED", "FAILED", "NOT RUN"
+OUT_DIR = Path.home() / "tmp" / "llmvp_onboarding" / "session_history_gate"
+
+# ── the template ─────────────────────────────────────────────────────────────
+
+#: The message fields a chat template reads an assistant turn's reasoning from (reasoning_content: the Qwen, GLM,
+#: Gemma, MiMo, Flint, Mistral, Inkling, muse templates; thinking: gpt-oss's; reasoning: none banked yet).
+REASONING_KEYS = ("reasoning_content", "thinking", "reasoning")
+#: A template's switches for the CURRENT request's thinking, set from the turn's effort (True when it thinks).
+THINKING_SWITCHES = ("enable_thinking", "thinking")
+#: A template's inputs that are not switches (never flipped when looking for one).
+TEMPLATE_INPUTS = frozenset(
+    {
+        "messages",
+        "tools",
+        "add_generation_prompt",
+        "bos_token",
+        "eos_token",
+        "raise_exception",
+        "strftime_now",
+        "documents",
+        "tool_choice",
+        "custom_tools",
+        "date_string",
+        "builtin_tools",
+        "tools_in_user_message",
+        "namespace",
+        "range",
+        "dict",
+        "cycler",
+        "joiner",
+        "lipsum",
+    }
+)
+#: The conversation the verdict renders: earlier turns' asks, answers and reasoning, then the last ask. Markers no
+#: template writes on its own, so each is found where the template put it.
+ASKS = ("gate-ask-one", "gate-ask-two", "gate-ask-three")
+ANSWERS = ("gate-answer-one", "gate-answer-two")
+REASONS = ("gate-reason-one", "gate-reason-two")
+SYSTEM = "gate-system"
+
+
+def template_environment():
+    """transformers' chat-template environment: sandboxed and immutable (a GGUF's template is third-party code),
+    trim_blocks, lstrip_blocks, loopcontrols, its ``{% generation %}`` tag rendering its body, and the globals
+    templates call (raise_exception, strftime_now, a tojson that keeps non-ASCII)."""
+    import jinja2
+    import jinja2.ext
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    class _Generation(jinja2.ext.Extension):
+        tags = {"generation"}
+
+        def parse(self, parser):
+            next(parser.stream)
+            return parser.parse_statements(("name:endgeneration",), drop_needle=True)
+
+    env = ImmutableSandboxedEnvironment(
+        trim_blocks=True,
+        lstrip_blocks=True,
+        extensions=[jinja2.ext.loopcontrols, _Generation],
+    )
+
+    def _raise(message):
+        raise jinja2.exceptions.TemplateError(message)
+
+    def _tojson(x, ensure_ascii=False, indent=None, separators=None, sort_keys=False):
+        return json.dumps(
+            x,
+            ensure_ascii=ensure_ascii,
+            indent=indent,
+            separators=separators,
+            sort_keys=sort_keys,
+        )
+
+    env.globals["raise_exception"] = _raise
+    env.globals["strftime_now"] = lambda fmt: dt.date(2026, 12, 14).strftime(fmt)
+    env.filters["tojson"] = _tojson
+    return env
+
+
+def render(src: str, messages: list, kwargs: Optional[dict] = None) -> str:
+    """``src`` rendered over ``messages`` with the generation prompt, no tools, and ``kwargs``."""
+    kw = {"add_generation_prompt": True, "tools": None, **(kwargs or {})}
+    return template_environment().from_string(src).render(messages=messages, **kw)
+
+
+def template_variables(src: str) -> set:
+    """The template's top-level variables that are not its inputs: where its switches are."""
+    import jinja2.meta
+
+    env = template_environment()
+    return set(jinja2.meta.find_undeclared_variables(env.parse(src))) - TEMPLATE_INPUTS
+
+
+def reasoning_lines(src: str) -> list:
+    """The template lines that read an assistant turn's reasoning: ``message.reasoning_content``,
+    ``message['thinking']``, ``'reasoning_content' in message``, ``message.get('reasoning_content')``.
+    """
+    from jinja2 import nodes
+
+    env = template_environment()
+    lines = set()
+    for node in env.parse(src).find_all((nodes.Getattr, nodes.Const)):
+        if isinstance(node, nodes.Getattr) and node.attr in REASONING_KEYS:
+            lines.add(node.lineno)
+        elif isinstance(node, nodes.Const) and node.value in REASONING_KEYS:
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+def variable_lines(src: str, name: str) -> list:
+    """The template lines that read the top-level variable ``name``."""
+    from jinja2 import nodes
+
+    env = template_environment()
+    return sorted(
+        {n.lineno for n in env.parse(src).find_all(nodes.Name) if n.name == name}
+    )
+
+
+def literal_lines(src: str, text: str) -> list:
+    """The template lines whose string literals spell part of ``text`` (where a form is written)."""
+    from jinja2 import nodes
+
+    if not text:
+        return []
+    env = template_environment()
+    return sorted(
+        {
+            n.lineno
+            for n in env.parse(src).find_all(nodes.Const)
+            if isinstance(n.value, str) and n.value.strip() and n.value.strip() in text
+        }
+    )
+
+
+def span(lines: Sequence[int]) -> str:
+    """Line numbers as ranges: [3, 4, 5, 9] -> "3-5, 9"."""
+    out, run = [], []
+    for n in sorted(set(lines)):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+        run = [n]
+    if run:
+        out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+    return ", ".join(out) or "none"
+
+
+def read_chat_template(gguf: str) -> dict:
+    """The default chat template of the GGUF at ``gguf`` (any part of a split set: the keys are in the part that
+    has them), with its BOS and EOS texts, from the header alone (onboarding/gguf_geometry.read_kv).
+    """
+    from inference import gguf_sizes
+    from onboarding.gguf_geometry import read_kv
+
+    kv: dict = {}
+    for part in gguf_sizes.split_parts(gguf):
+        kv = read_kv(part)
+        if "general.architecture" in kv:
+            break
+    src = kv.get("tokenizer.chat_template")
+    if not src:
+        raise ValueError(f"{gguf}: the header holds no tokenizer.chat_template")
+    tokens = kv.get("tokenizer.ggml.tokens") or []
+
+    def text(key: str) -> str:
+        i = kv.get(key)
+        return tokens[i] if isinstance(i, int) and 0 <= i < len(tokens) else ""
+
+    return {
+        "source": src,
+        "bos_token": text("tokenizer.ggml.bos_token_id"),
+        "eos_token": text("tokenizer.ggml.eos_token_id"),
+        "architecture": kv.get("general.architecture"),
+    }
+
+
+def switches_for(src: str, think: bool, extra: Optional[dict] = None) -> dict:
+    """The template's kwargs for a request that thinks (``think``) or not: each of its THINKING_SWITCHES set to
+    ``think``, then ``extra`` (--template-kwarg) over them."""
+    have = template_variables(src)
+    kw = {sw: bool(think) for sw in THINKING_SWITCHES if sw in have}
+    kw.update(extra or {})
+    return kw
+
+
+# ── the verdict arm ──────────────────────────────────────────────────────────
+
+
+def conversation(
+    *, passed: bool, field_names: Sequence[str], inline: Optional[tuple]
+) -> list:
+    """The verdict's conversation: a system message, two answered turns, the last ask. ``passed``: each earlier
+    answer carries its reasoning, under every name in ``field_names``; with ``inline`` = (open, close), inside the
+    content instead (a template with no reasoning field writes the content verbatim)."""
+    msgs = [{"role": "system", "content": SYSTEM}]
+    for ask, answer, reason in zip(ASKS, ANSWERS, REASONS):
+        msgs.append({"role": "user", "content": ask})
+        if passed and inline:
+            msgs.append(
+                {
+                    "role": "assistant",
+                    "content": f"{inline[0]}{reason}{inline[1]}{answer}",
+                }
+            )
+            continue
+        msg = {"role": "assistant", "content": answer}
+        if passed:
+            msg.update({k: reason for k in field_names})
+        msgs.append(msg)
+    msgs.append({"role": "user", "content": ASKS[-1]})
+    return msgs
+
+
+@dataclass
+class Reading:
+    """What a template does with an earlier turn's reasoning (classify)."""
+
+    kind: str  # "drop" | "keep" | "caller" | "unclassified"
+    how: str  # one sentence
+    lines: list  # the template lines that read the reasoning (or the switch's)
+    passed: str  # the rendering with the reasoning passed back
+    plain: str  # ... without it
+    kwargs: dict
+    # the setting that drops it, for keep: "preserve_thinking=False"
+    switch: Optional[str] = None
+    # that switch is the request's own thinking switch (laguna; the owner's D1)
+    follows_request: bool = False
+    # the template reads no reasoning field: an answer's content is written verbatim
+    no_field: bool = False
+
+
+def _written(text: str) -> list:
+    return [reason in text for reason in REASONS]
+
+
+def classify(
+    src: str,
+    *,
+    kwargs: Optional[dict] = None,
+    inline: tuple = ("<think>", "</think>"),
+) -> Reading:
+    """Read what ``src`` does with an earlier turn's reasoning, at ``kwargs`` (switches_for(..., think=True) and
+    the template's BOS/EOS texts).
+
+    drop    it writes none of the reasoning passed back (a last-user gate; a switch whose default drops it; or no
+            reasoning field, and it strips the reasoning out of the content itself);
+    keep    it writes it for every earlier turn, and one of its boolean variables, turned, drops it all (the
+            switch's default keeps it: configs/reference.yaml step 3c, step 1);
+    caller  it writes whatever is passed back and nothing turns that off: the lab decides (steps 2-3);
+            a template with no reasoning field that writes the content verbatim is the same;
+    unclassified  anything else (some turns written, some not): a template this reading does not know.
+    """
+    kwargs = dict(kwargs or {})
+    lines = reasoning_lines(src)
+    no_field = not lines
+    keys = () if no_field else REASONING_KEYS
+    inl = inline if no_field else None
+    passed_msgs = conversation(passed=True, field_names=keys, inline=inl)
+    plain_msgs = conversation(passed=False, field_names=keys, inline=None)
+    passed = render(src, passed_msgs, kwargs)
+    plain = render(src, plain_msgs, kwargs)
+    written = _written(passed)
+    reading = dict(
+        passed=passed, plain=plain, kwargs=kwargs, lines=lines, no_field=no_field
+    )
+    if not any(written):
+        how = (
+            "it strips the reasoning out of an earlier answer's content (no reasoning field)"
+            if no_field
+            else "it writes none of the reasoning passed back for an earlier turn"
+        )
+        return Reading(kind="drop", how=how, **reading)
+    if not all(written):
+        return Reading(
+            kind="unclassified",
+            how=f"it writes the reasoning of some earlier turns and not others ({written})",
+            **reading,
+        )
+    if no_field:
+        return Reading(
+            kind="caller",
+            how="it has no reasoning field and writes an earlier answer's content verbatim",
+            **reading,
+        )
+    for name in sorted(template_variables(src)):
+        for value in (True, False):
+            if kwargs.get(name, None) is value:
+                continue
+            try:
+                turned = render(src, passed_msgs, {**kwargs, name: value})
+            except Exception:  # noqa: BLE001 — not a switch of this kind
+                continue
+            answers_kept = all(a in turned for a in ANSWERS)
+            if answers_kept and not any(_written(turned)):
+                return Reading(
+                    kind="keep",
+                    how=(
+                        f"it writes the reasoning of every earlier turn by default, and {name}={value} "
+                        "drops it"
+                    ),
+                    switch=f"{name}={value}",
+                    follows_request=name in THINKING_SWITCHES,
+                    **{
+                        **reading,
+                        "lines": sorted(set(lines) | set(variable_lines(src, name))),
+                    },
+                )
+    return Reading(
+        kind="caller",
+        how="it writes whatever reasoning is passed back for an earlier turn, and no switch turns that off",
+        **reading,
+    )
+
+
+def spec_lines(spec: Path) -> dict:
+    """The line of ``history:`` and ``history_empty:`` in a format spec."""
+    out: dict = {}
+    for n, line in enumerate(spec.read_text(encoding="utf-8").splitlines(), 1):
+        m = re.match(r"\s+(history|history_empty):", line)
+        if m and m.group(1) not in out:
+            out[m.group(1)] = n
+    return out
+
+
+def _quote(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _lead(text: str, ask: str, answer: str) -> str:
+    """What ``text`` writes between the end of ``ask`` and ``answer``."""
+    i = text.index(ask) + len(ask)
+    return text[i : text.index(answer, i)]
+
+
+def answer_frame(r: Any) -> tuple:
+    """(what the family writes before an earlier answer, the part of its closer it writes after it):
+    renderer.prior_answer_segments around its one non-framing segment, the content."""
+    from formats.renderer import join_segments
+
+    segs = r.prior_answer_segments("")
+    k = [framing for _text, framing in segs].index(False)
+    return join_segments(segs[:k]), join_segments(segs[k + 1 :])
+
+
+def judge_verdict(reading: Reading, schema: Any, spec: Path, src: str) -> dict:
+    """The verdict arm's result for a template ``reading`` against the family ``schema`` (formats/<family>.yaml at
+    ``spec``): {"status", "why", "lines", "record"}."""
+    from formats.renderer import FormatRenderer
+
+    t = schema.thinking
+    family = schema.family
+    at = spec_lines(spec)
+    spec_name = f"formats/{spec.name}"
+    lines: list = []
+    record = {
+        "template_class": reading.kind,
+        "template_says": reading.how,
+        "template_reasoning_lines": reading.lines,
+        "switch": reading.switch,
+        "follows_request": reading.follows_request,
+        "no_reasoning_field": reading.no_field,
+        "kwargs": reading.kwargs,
+        "declared_history": t.history,
+        "declared_history_empty": t.history_empty,
+        "spec": spec_name,
+        "spec_lines": at,
+    }
+    if t.style == "none":
+        return {
+            "status": NOT_RUN,
+            "why": f"{family} has no thinking channel ({spec_name}: thinking.style none): there is no earlier "
+            "reasoning to verdict",
+            "lines": lines,
+            "record": record,
+        }
+    tl = f"template lines {span(reading.lines)}"
+    hl = f"{spec_name}:{at.get('history', '?')}"
+    failures: list = []
+    if reading.kind == "unclassified":
+        failures.append(f"the template is unclassified: {reading.how} ({tl})")
+    elif reading.kind == "caller":
+        lines.append(
+            f"caller decides: {reading.how} ({tl}); {hl} declares {t.history}, which stands on the lab's card "
+            "(this gate cannot read it): record the card's words in the config header"
+        )
+    elif reading.kind != t.history:
+        failures.append(
+            f"the template {'keeps' if reading.kind == 'keep' else 'drops'} an earlier turn's reasoning: "
+            f"{reading.how} ({tl}); {hl} declares history: {t.history}"
+        )
+    else:
+        lines.append(
+            f"the template {reading.kind}s it: {reading.how} ({tl}); {hl} declares {t.history}"
+        )
+    if reading.follows_request:
+        lines.append(
+            f"NOTE: the switch that drops it ({reading.switch}) is the request's own thinking switch: the template "
+            "writes earlier reasoning by the CURRENT request's setting, so a session that mixes efforts is off "
+            "the template at the turns whose setting differs (laguna; the owner's decision D1)"
+        )
+    # The history form: what the template writes before an earlier answer that carries no reasoning (the
+    # rendering without it) against the family's (renderer.prior_answer_segments: frame, empty form, content,
+    # the closer's part before the stop).
+    r = FormatRenderer(schema)
+    pre, part = answer_frame(r)
+    forms = []
+    for i, (ask, answer) in enumerate(zip(ASKS, ANSWERS)):
+        expected = pre + answer + part
+        lead = _lead(reading.plain, ask, answer)
+        forms.append({"turn": i + 1, "template_writes": lead, "family_writes": pre})
+        if expected in reading.plain:
+            continue
+        if t.style == "inline_tags" and t.history_empty is not None:
+            header = pre[: len(pre) - len(t.history_empty)] if t.history_empty else pre
+            if header and header in lead:
+                observed = lead[lead.rindex(header) + len(header) :]
+                el = f"{spec_name}:{at.get('history_empty', '?')}"
+                where = literal_lines(src, observed) or reading.lines
+                failures.append(
+                    f"before earlier answer {i + 1} the template writes {_quote(observed)} after the assistant "
+                    f"header (template lines {span(where)}); {el} declares history_empty: "
+                    f"{_quote(t.history_empty)}"
+                )
+                break
+        failures.append(
+            f"before earlier answer {i + 1} the template writes {_quote(lead)}; the family's history form is "
+            f"{_quote(pre)} then the answer{(' then ' + _quote(part)) if part else ''} (renderer."
+            f"prior_answer_segments; {spec_name}: role_tokens / thinking)"
+        )
+        break
+    record["forms"] = forms
+    if (
+        reading.passed != reading.plain
+        and t.history == "drop"
+        and reading.kind == "drop"
+    ):
+        a = _lead(reading.passed, ASKS[0], ANSWERS[0])
+        if a != forms[0]["template_writes"]:
+            lines.append(
+                f"NOTE: with its reasoning passed back the template writes an earlier answer as {_quote(a)} "
+                f"instead; a session holds the content-only form {_quote(forms[0]['template_writes'])}"
+            )
+    for f in failures:
+        lines.append(f"FAILED: {f}")
+    if failures:
+        return {"status": FAILED, "why": failures[0], "lines": lines, "record": record}
+    empty = (
+        f", and the empty form {_quote(t.history_empty)} ({spec_name}:{at.get('history_empty', '?')}) is what it "
+        "writes"
+        if t.history_empty is not None
+        else ", and its answer frame is the family's"
+    )
+    verb = {"drop": "drops", "keep": "keeps"}.get(reading.kind)
+    head = (
+        f"the template {verb} earlier reasoning ({tl}) as {hl} declares"
+        if verb
+        else f"caller decides ({tl}): the declared {t.history} ({hl}) stands on the lab's card"
+    )
+    return {"status": PASSED, "why": head + empty, "lines": lines, "record": record}
+
+
+def verdict_arm(
+    *,
+    src: str,
+    family: str,
+    tokens: Optional[dict] = None,
+    extra: Optional[dict] = None,
+    formats_dir: Optional[Path] = None,
+) -> dict:
+    """The verdict arm over template ``src`` for ``family``'s spec (formats_dir: the specs' directory, LLMVP's by
+    default; ``tokens``: the template's bos_token / eos_token texts)."""
+    import yaml
+
+    from formats.schema import FormatSchema
+
+    spec = (formats_dir or LLMVP / "formats") / f"{family}.yaml"
+    schema = FormatSchema(**yaml.safe_load(spec.read_text(encoding="utf-8")))
+    t = schema.thinking
+    inline = (t.open_tag or "<think>", t.close_tag or "</think>")
+    kwargs = {**(tokens or {}), **switches_for(src, think=True, extra=extra)}
+    reading = classify(src, kwargs=kwargs, inline=inline)
+    return judge_verdict(reading, schema, spec, src)
+
+
+# ── the stream arm: the seat's tokens against the template's ──────────────────
+
+#: family -> {(what a session writes, what the template writes)}: the turn-boundary bytes where a session is known
+#: to differ from its template, fixed family-wide separately (design s-rollback Q8, and two of the same class the
+#: banked templates showed on 2026-12-14; tests/test_strip_template_golden.py pins each as a real difference). The
+#: stream arm forgives a span only when it is one of these AND sits where the template's next text opens a message
+#: or the text ends.
+DOCUMENTED_DEVIATIONS = {
+    # qwen-shaped families write a bare <|im_end|> where the template writes <|im_end|>\n (olmo and chatml every
+    # closer)
+    "qwen": {("", "\n")},
+    "qwen38": {("", "\n")},
+    "qwen4": {("", "\n")},
+    "nemotron": {("", "\n")},
+    "olmo": {("", "\n")},
+    "chatml": {("", "\n")},
+    "harmony": {("\n", "")},  # <|end|>\n where the template writes <|end|>
+    # (muse-glimmer's "\n" for <|eot|> was fixed on 2026-12-14: its sessions are compared strictly)
+    "deepseek41": {("", "<｜end▁of▁sentence｜>")},
+    "glm4": {("<|endoftext|>", "")},
+    # the template has no generation prompt; ours prefills the one token every answer of it starts with
+    "inkling": {("<|message_model|>", "")},
+}
+
+
+def compare_history(
+    ours: Sequence[int],
+    expected: Sequence[int],
+    detok: Callable[[Sequence[int]], str],
+    *,
+    family: str,
+    opens: Sequence[str],
+) -> dict:
+    """The seat's tokens (``ours``) against the expected tokens (llama.cpp's tokenization of the template's text),
+    span by span (difflib over the token ids). A differing span passes only when its two texts are one of
+    ``family``'s DOCUMENTED_DEVIATIONS and the expected text after it starts with one of ``opens`` (a message's
+    opening frame) or ends there; each such span is listed as normalised. Any other span fails, a span with the
+    same text in another token split included."""
+    allowed = DOCUMENTED_DEVIATIONS.get(family, set())
+    sm = difflib.SequenceMatcher(None, list(ours), list(expected), autojunk=False)
+    normalised, differences = [], []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        o, t = detok(ours[i1:i2]), detok(expected[j1:j2])
+        rest = detok(expected[j2 : j2 + 24])
+        at_boundary = j2 == len(expected) or any(
+            f and rest.startswith(f) for f in opens
+        )
+        item = {
+            "at": i1,
+            "session": o,
+            "template": t,
+            "before": detok(ours[max(0, i1 - 12) : i1]),
+            "after": rest,
+        }
+        if o == t:
+            item["why"] = (
+                "the same text in another token split: the session tokenized it otherwise than llama.cpp "
+                "tokenizes the template's text"
+            )
+            differences.append(item)
+        elif (o, t) in allowed and at_boundary:
+            normalised.append(item)
+        else:
+            item["why"] = (
+                "a documented deviation away from a message boundary"
+                if (o, t) in allowed
+                else "not one of the family's documented deviations"
+            )
+            differences.append(item)
+    return {
+        "session_tokens": len(ours),
+        "template_tokens": len(expected),
+        "equal": not differences,
+        "normalised": normalised,
+        "differences": differences,
+    }
+
+
+def history_messages(turns: Sequence[dict], probe: str) -> list:
+    """The conversation a session's ``turns`` held, for the template: a system message (the persona head is
+    compared by its own goldens, so its text does not matter here), each turn's ask and its content alone (a
+    keep family's kept turns are spliced in from the seat: expected_pieces), then the ``probe`` ask.
+    """
+    msgs = [{"role": "system", "content": SYSTEM}]
+    for t in turns:
+        msgs.append({"role": "user", "content": t["ask"]})
+        msgs.append({"role": "assistant", "content": t.get("content") or ""})
+    msgs.append({"role": "user", "content": probe})
+    return msgs
+
+
+def expected_pieces(
+    text: str,
+    turns: Sequence[dict],
+    *,
+    user_open: str,
+    frame: str,
+    keep: bool,
+) -> list:
+    """The expected side of the stream arm as pieces: ("text", s) for template text (tokenized by llama.cpp) and
+    ("seat", (a, b)) for a span of the seat's own tokens. ``text`` is the template's rendering of the conversation
+    with content-only answers; it is cut at the first user turn (its opening frame ``user_open`` and the first
+    ask). For a keep family each earlier turn's answer as the template writes it without reasoning (``frame``:
+    the assistant header and the empty form, then the content) is replaced by the seat's own span for that turn:
+    our generation prompt and the model's tokens (turn["span"], positions from the end of the head). Raises
+    ValueError when the text does not hold a turn where it should."""
+    first = turns[0]["ask"] if turns else None
+    start = text.index(user_open + first) if first is not None else 0
+    text = text[start:]
+    if not keep:
+        return [("text", text)]
+    pieces, cur = [], 0
+    for t in turns:
+        at = text.index(t["ask"], cur) + len(t["ask"])
+        written = frame + (t.get("content") or "")
+        h = text.index(written, at)
+        pieces.append(("text", text[cur:h]))
+        pieces.append(("seat", tuple(t["span"])))
+        cur = h + len(written)
+    pieces.append(("text", text[cur:]))
+    return pieces
+
+
+# ── the state arm: logits against logits ──────────────────────────────────────
+
+#: How far past the box's own noise a subject may go (HYBRID.md section 3: a single-step spike over 1.5x the
+#: envelope, run out to 64 steps, stayed flat: numeric noise, not damage).
+ENVELOPE_SLACK = 1.5
+#: Positions compared: the design's 64.
+STATE_TOKENS = 64
+#: The fewest positions a comparison may rest on (a gate on nothing passes vacuously).
+MIN_POSITIONS = 16
+#: The tokens a position is judged on: the reference's TOP_K most likely. The maximum |dlogit| over the whole
+#: vocabulary is set by the tail (tokens at logits far below the top, where a half-precision kernel's absolute error
+#: is largest): on the cards it read 1.5 to 8.8 between two cold prefills that differ only in chunking, with a mean KL
+#: of 1e-5. It is reported, never judged.
+TOP_K = 20
+
+
+def logit_stats(ref: Sequence, got: Sequence, eps: float) -> dict:
+    """Position by position, ``got`` against ``ref`` (each a list of 1-D float arrays, one per teacher-forced
+    position). Judged on: ``topk_max_abs`` (max |dlogit| over ref's TOP_K tokens), ``max_kl`` / ``mean_kl``
+    (KL(ref || got) per position), argmax agreement where ref's top-two margin is at least ``eps`` (flips at smaller
+    margins are listed with their margins, not counted), and ``bit_identical``. ``max_abs`` (the whole vocabulary's
+    max |dlogit|, set by the tail) is information."""
+    import numpy as np
+
+    n = min(len(ref), len(got))
+    max_abs, topk_max, kls, compared, agree, flips, near = 0.0, 0.0, [], 0, 0, [], []
+    identical = n > 0 and len(ref) == len(got)
+    for k in range(n):
+        r = np.asarray(ref[k], dtype=np.float64)
+        g = np.asarray(got[k], dtype=np.float64)
+        d = np.abs(r - g)
+        identical = identical and bool(
+            np.array_equal(np.asarray(ref[k]), np.asarray(got[k]))
+        )
+        max_abs = max(max_abs, float(np.max(d)))
+        top = (
+            np.argpartition(r, -TOP_K)[-TOP_K:] if r.size > TOP_K else np.arange(r.size)
+        )
+        topk_max = max(topk_max, float(np.max(d[top])))
+        top2 = np.partition(r, -2)[-2:]
+        margin = float(top2[1] - top2[0])
+        same = int(np.argmax(r)) == int(np.argmax(g))
+        if margin >= eps:
+            compared += 1
+            agree += int(same)
+            if not same:
+                flips.append({"position": k, "margin": round(margin, 4)})
+        elif not same:
+            near.append({"position": k, "margin": round(margin, 4)})
+        pr = np.exp(r - r.max())
+        pr /= pr.sum()
+        pg = np.exp(g - g.max())
+        pg /= pg.sum()
+        kls.append(float(np.sum(pr * (np.log(pr + 1e-30) - np.log(pg + 1e-30)))))
+    return {
+        "positions": n,
+        "bit_identical": identical,
+        "topk_max_abs": topk_max,
+        "max_kl": max(kls) if kls else None,
+        "mean_kl": float(np.mean(kls)) if kls else None,
+        "compared": compared,
+        "agree": agree,
+        "flips": flips,
+        "near_tie_flips": near,
+        "max_abs": max_abs,
+    }
+
+
+def _short_of(*stats: dict) -> Optional[str]:
+    n = min(s["positions"] for s in stats)
+    return (
+        f"fewer than {MIN_POSITIONS} positions to compare ({n})"
+        if n < MIN_POSITIONS
+        else None
+    )
+
+
+def _figures(s: dict) -> str:
+    return (
+        f"top-{TOP_K} max |dlogit| {s['topk_max_abs']:.3g}, max KL {s['max_kl']:.3g}, argmax "
+        f"{s['agree']}/{s['compared']}; the whole vocabulary's max |dlogit| {s['max_abs']:.3g} (information)"
+    )
+
+
+def _within(got: dict, noise: dict, slack: float, eps: float) -> Optional[str]:
+    """Why ``got`` is outside ``noise`` on the judged statistics, or None: argmax held at every clear margin, the
+    top-k max |dlogit| within ``slack`` times the noise's, and the max KL within ``slack`` squared times the noise's
+    (KL grows with the square of a logit difference, so the same slack on the logits is its square on the KL).
+    """
+    if got["flips"]:
+        return (
+            f"the argmax moved at {len(got['flips'])} position(s) with a margin of at least {eps} "
+            f"(first: {got['flips'][0]})"
+        )
+    if got["topk_max_abs"] > slack * noise["topk_max_abs"]:
+        return (
+            f"top-{TOP_K} max |dlogit| {got['topk_max_abs']:.3g} is past {slack} x "
+            f"{noise['topk_max_abs']:.3g}"
+        )
+    if got["max_kl"] > slack**2 * noise["max_kl"]:
+        return f"max KL {got['max_kl']:.3g} is past {slack}^2 x {noise['max_kl']:.3g}"
+    return None
+
+
+def judge_identity(test: Sequence, control: Sequence, control2: Sequence) -> dict:
+    """G2(a): the capture-and-restore run ``test`` against the run without it (``control``), with ``control2``
+    (the control again) as the determinism control. Bit identity is required, and observable only when the two
+    controls agree bit for bit."""
+    det = logit_stats(control, control2, eps=0.0)
+    got = logit_stats(control, test, eps=0.0)
+    result = {"determinism": det, "test": got}
+    short = _short_of(det, got)
+    if short:
+        return {**result, "status": FAILED, "why": short}
+    if not det["bit_identical"]:
+        return {**result, "status": FAILED, "why": "bit identity cannot be observed here: two runs without the "
+                f"checkpoint differ ({_figures(det)})"}  # fmt: skip
+    if not got["bit_identical"]:
+        return {**result, "status": FAILED, "why": f"the restore is not exact ({_figures(got)}) against a run "
+                "without it that this box reproduces bit for bit"}  # fmt: skip
+    return {**result, "status": PASSED,
+            "why": f"{got['positions']} greedy logits bit-identical to the run without the checkpoint"}  # fmt: skip
+
+
+def judge_exact(
+    subject: Sequence,
+    replica: Sequence,
+    replica2: Sequence,
+    *,
+    eps: float,
+    slack: float = ENVELOPE_SLACK,
+) -> dict:
+    """G2(b1), the comparison that decides: the session after its put-back turns (``subject``) against a cold seat
+    that decoded the same tokens in the same shapes and was never put back (``replica``: replica_ops), with the
+    replica repeated (``replica2``) as the determinism control. On a box whose two replicas agree bit for bit the
+    subject must too: any state the put-back got wrong (a restored cell, a recurrent state, a token behind the
+    seat's ids) shows. On a box that does not reproduce itself, the subject must stay within ``slack`` times the
+    replicas' own difference on the judged statistics, argmax held."""
+    det = logit_stats(replica, replica2, eps=eps)
+    got = logit_stats(replica, subject, eps=eps)
+    result = {"determinism": det, "subject": got}
+    short = _short_of(det, got)
+    if short:
+        return {**result, "status": FAILED, "why": short}
+    if det["bit_identical"]:
+        if got["bit_identical"]:
+            return {**result, "status": PASSED, "why": f"{got['positions']} teacher-forced positions bit-identical "
+                    "to a cold seat that decoded the same tokens in the same shapes (two such seats agree bit for "
+                    "bit)"}  # fmt: skip
+        return {**result, "status": FAILED, "why": "the session's state is not a cold prefill of its own tokens: "
+                f"{_figures(got)}, where two cold seats agree bit for bit"}  # fmt: skip
+    why = _within(got, det, slack, eps)
+    if why:
+        return {**result, "status": FAILED, "why": f"{why} (the cold seats' own difference; this box does not "
+                "reproduce itself bit for bit)"}  # fmt: skip
+    return {
+        **result,
+        "status": PASSED,
+        "why": f"within {slack} x the cold seats' own difference ({_figures(got)})",
+    }
+
+
+def judge_envelope(
+    subject: Sequence,
+    ref: Sequence,
+    control: Sequence,
+    chunked: Sequence,
+    *,
+    eps: float,
+    slack: float = ENVELOPE_SLACK,
+) -> dict:
+    """G2(b2), the design's comparison, secondary: the subject against ``ref`` (a cold prefill of its history in one
+    stream, what a replay snapshot's first turn does), judged against the envelope of two control pairs that do not
+    involve the session: ``ref`` against ``control`` (ref repeated: determinism) and ``ref`` against ``chunked`` (the
+    replica: the same tokens in the session's chunks, so the pair differs only in chunking). The envelope is the
+    larger of the two on each judged statistic; the subject may reach ``slack`` times it, argmax held. A subject
+    exact by (b1) lands ON the chunking pair's figures, which is why (b1), not this, decides: this check sees only an
+    error larger than what chunking alone moves."""
+    run = logit_stats(ref, control, eps=eps)
+    chunk = logit_stats(ref, chunked, eps=eps)
+    got = logit_stats(ref, subject, eps=eps)
+    envelope = {k: max(run[k], chunk[k]) for k in ("topk_max_abs", "max_kl")}
+    result = {
+        "determinism": run,
+        "chunking": chunk,
+        "subject": got,
+        "envelope": envelope,
+        "eps": eps,
+    }
+    short = _short_of(run, chunk, got)
+    if short:
+        return {**result, "status": FAILED, "why": short}
+    why = _within(got, envelope, slack, eps)
+    if why:
+        return {
+            **result,
+            "status": FAILED,
+            "why": f"{why} (the envelope of the cold pairs)",
+        }
+    return {**result, "status": PASSED, "why": f"within {slack} x the envelope of the cold pairs (top-{TOP_K} "
+            f"{envelope['topk_max_abs']:.3g}, KL {envelope['max_kl']:.3g}): {_figures(got)}"}  # fmt: skip
+
+
+def replica_ops(
+    turns: Sequence[dict],
+    prompts: Sequence[Sequence[int]],
+    history: Sequence[int],
+    head: int,
+    *,
+    restricted: bool,
+    probe_checkpoint: Optional[int],
+    probe_start: int,
+    head_swap: bool = False,
+    probe_effort: Optional[int] = None,
+) -> list:
+    """How the subject's history was decoded, as operations a cold seat repeats: ("feed", start, tokens) one stream
+    that prefills tokens (and samples one, never fed), ("cut", pos, None) a tail cut back to pos (the full profile
+    only), ("probe", start, tokens) the fourth turn's prompt, teacher-forced. Positions count from the end of the
+    head. Per turn (``turns[i]``: its gen_start, seat_after, checkpoint_pos and kv_base, absolute; ``prompts[i]``:
+    the seat's ids at the turn's first sample): its prompt from where its stream started, split at its checkpoint
+    on the restricted profile (the prefill stopped there for the copy); then the generated tokens it kept, one per
+    stream as they were decoded, or a cut back to where the session put the seat (a restore on the restricted
+    profile is the turn ending at its checkpoint: nothing past it is fed). On a config that grafts heads in a
+    resident session (``head_swap``), each turn starts with the session's own head operation, ("install", pos,
+    effort) at turn 0 and ("splice", pos, effort) after, the probe's with ``probe_effort``. What is never repeated is
+    the put-back itself, the operation under test. Raises ValueError when a turn did not append to what the turn
+    before left (a scrub and a replay) or its ids do not match the final history."""
+    ops: list = []
+    s = 0
+    for i, (t, P) in enumerate(zip(turns, prompts)):
+        start = int(t["kv_base"]) - head
+        g, e = int(t["gen_start"]) - head, int(t["seat_after"]) - head
+        b = t.get("checkpoint_pos")
+        b = int(b) - head if b is not None else None
+        if start != s:
+            raise ValueError(
+                f"turn {i + 1} started at {start}, not where turn {i} left the seat ({s}): it replayed"
+            )
+        rel = list(P[head:])
+        keep_to = min(e, g)
+        if rel[s:keep_to] != list(history[s:keep_to]):
+            raise ValueError(
+                f"turn {i + 1}'s ids are not the final history's in [{s}, {keep_to})"
+            )
+        split = restricted and b is not None and s < b < g
+        if head_swap:
+            ops.append(("install" if i == 0 else "splice", s, t["effort"]))
+        if split:
+            ops.append(("feed", s, rel[s:b]))
+            if e > b:
+                ops.append(("feed", b, rel[b:g]))
+        else:
+            ops.append(("feed", s, rel[s:g]))
+        if e > g:
+            ops += [("feed", x, list(history[x : x + 1])) for x in range(g, e)]
+        elif e < g and not (split and e == b):
+            if restricted:
+                raise ValueError(
+                    f"turn {i + 1} ends at {e} inside its prompt without its checkpoint there ({b})"
+                )
+            ops.append(("cut", e, None))
+        s = e
+    if probe_start - head != s:
+        raise ValueError(
+            f"the fourth turn started at {probe_start - head}, not at {s}: it replayed"
+        )
+    end = len(history)
+    if head_swap:
+        ops.append(("splice", s, probe_effort))
+    b = probe_checkpoint - head if probe_checkpoint is not None else None
+    if restricted and b is not None and s < b < end:
+        ops.append(("feed", s, list(history[s:b])))
+        s = b
+    ops.append(("probe", s, list(history[s:end])))
+    return [op for op in ops if op[0] != "feed" or op[2]]
+
+
+def describe_ops(ops: Sequence) -> list:
+    """``ops`` for the record: (kind, position, how many tokens), and a head operation's effort in place of the
+    count."""
+    return [
+        (kind, start, payload if kind in ("install", "splice") else len(payload or []))
+        for kind, start, payload in ops
+    ]
+
+
+def ops_tokens(ops: Sequence) -> list:
+    """What a cold seat holds past its head after ``ops``, the probe's prompt included: feeds and the probe append,
+    a cut truncates. Raises ValueError when an operation starts anywhere but where the seat ends.
+    """
+    held: list = []
+    for kind, start, payload in ops:
+        if kind in ("install", "splice"):
+            continue
+        if kind == "cut":
+            if start > len(held):
+                raise ValueError(f"a cut to {start} past the seat's end {len(held)}")
+            del held[start:]
+            continue
+        if start != len(held):
+            raise ValueError(f"a {kind} at {start} where the seat ends at {len(held)}")
+        held += list(payload)
+    return held
+
+
+#: The seeded wrong states of --self-test, put into the history a cold seat decodes where turn 2's stream began
+#: (turn 1's put-back point): "token", one token changed (for a family that drops, the second token of turn 1's
+#: replayed answer); "kept", turn 1's reasoning left in (for a family that drops, a reasoning block right after
+#: the assistant header, where the template writes the answer). A session whose state differed from its tokens
+#: like either is what (b1) exists to catch: a state arm that passes either is not measuring.
+SEEDS = ("token", "kept")
+SEED_REASONING = "Let me think about this first."
+
+
+def seed_ops(ops: Sequence, at: int, kind: str, *, token: Optional[int] = None,span: Sequence[int] = ()) -> list:  # fmt: skip
+    """``ops`` with one wrong state seeded into the first op that starts at ``at`` (turn 1's put-back point, where
+    turn 2's stream began with turn 1's answer): "token" replaces its second token (its first when it has one) with
+    ``token``; "kept" puts ``span`` in front of it. Later positions move by what was inserted. Raises ValueError
+    when no op starts there or the seed changes nothing."""
+    out: list = []
+    shift, done = 0, False
+    for kind_, start, payload in ops:
+        if not done and kind_ in ("feed", "probe") and start == at and payload:
+            if kind == "token":
+                k = min(1, len(payload) - 1)
+                if token is None or payload[k] == token:
+                    raise ValueError(f"seed token {token} is the token it replaces")
+                payload = [*payload[:k], int(token), *payload[k + 1 :]]
+            elif kind == "kept":
+                if not span:
+                    raise ValueError("an empty reasoning span seeds nothing")
+                payload = [*span, *payload]
+                shift = len(span)
+            else:
+                raise ValueError(f"unknown seed {kind!r}: one of {SEEDS}")
+            done = True
+            out.append((kind_, start, payload))
+            continue
+        out.append((kind_, start + shift if done else start, payload))
+    if not done:
+        raise ValueError(f"no operation starts at {at}: the seed has nowhere to go")
+    return out
+
+
+def judge_self_test(clean: dict, seeded: dict) -> dict:
+    """--self-test: the clean comparison (b1) must pass and every seeded wrong state must fail it."""
+    if clean["status"] != PASSED:
+        return {
+            "status": FAILED,
+            "why": f"the clean run did not pass, so the seeds prove nothing: {clean['why']}",
+        }
+    missed = [k for k, v in seeded.items() if v["status"] != FAILED]
+    if missed:
+        return {"status": FAILED, "why": f"the arm PASSED a seeded wrong state ({', '.join(missed)}): it is not "
+                f"measuring ({'; '.join(f'{k}: ' + seeded[k]['why'] for k in missed)})"}  # fmt: skip
+    return {"status": PASSED, "why": "self-test: the session passes (" + clean["why"] + "), and each seeded wrong "
+            "state fails (" + "; ".join(f"{k}: {v['why']}" for k, v in seeded.items()) + ")"}  # fmt: skip
+
+
+# ── the cost arm: a scripted session through a server ─────────────────────────
+
+#: The scripted thinking session (~/tmp/editing_pass/gpu/u/session_cost.py, 2026-12-14): 24 reasoning tasks, three
+#: facts planted on the way, recalled by the last.
+COST_TASKS = (
+    "Remember this for later: the depot's code name is BRASS-41. Now work this out carefully. A depot has three trucks. Truck A carries 40 crates per trip and takes 50 minutes per round trip; truck B carries 55 crates and takes 70 minutes; truck C carries 25 crates and takes 30 minutes. All start at 08:00 and run round trips without pause. How many crates have been delivered in total by 12:00, counting only completed trips? Give the number and one line of working.",
+    "Trace this by hand and give the final value of acc:\n\nacc = 0\nfor i in range(1, 9):\n    for j in range(i, 9, 3):\n        if (i * j) % 4 == 0:\n            acc += i + j\n        else:\n            acc -= 1\nprint(acc)\n\nAnswer with the number and nothing else.",
+    "Five clerks (Ana, Ben, Cy, Dee, Eli) each work exactly one weekday, Monday to Friday, all different. Ana works before Ben. Cy works the day right after Dee. Eli does not work Monday or Friday. Ben does not work Wednesday. Ana does not work Monday. Who works on which day? Give one valid assignment as five lines, and say whether it is the only one.",
+    "A tank holds 900 litres. Pipe P fills it at 12 litres a minute. Pipe Q fills it at 8 litres a minute but only runs in the first 5 minutes of every 15-minute cycle. A drain removes 5 litres a minute whenever the tank holds more than 300 litres. Starting empty at minute 0 with everything switched on, in which minute does the tank first hold at least 900 litres? Give the minute and the level just before it.",
+    "Remember this for later: expired holds are logged under the tag EXP-7. Now: what does this function return for f(27)?\n\ndef f(n):\n    steps = 0\n    while n != 1 and steps < 40:\n        n = n // 2 if n % 2 == 0 else 3 * n + 1\n        steps += 1\n    return n, steps\n\nGive the tuple only.",
+    "A shop sells pens in packs of 6 for 4.20, packs of 10 for 6.50 and singles for 0.80. What is the cheapest way to buy exactly 47 pens, and what does it cost? Show the combination and the total.",
+    "Three sensors report a temperature every minute. Sensor 1 drifts up by 0.03 a minute, sensor 2 is exact, sensor 3 reads 0.4 low but does not drift. All three agreed with the truth at minute 0 except sensor 3's offset. From which minute on is the median of the three readings more than 0.1 away from the truth, if ever? Explain in at most three lines.",
+    "Trace this and give the printed list:\n\nxs = [5, 3, 8, 1, 9, 2, 7]\nout = []\nwhile xs:\n    m = min(xs)\n    k = xs.index(m)\n    out.append(m + k)\n    xs = xs[k + 1:] + xs[:k]\nprint(out)\n\nAnswer with the list only.",
+    "A courier must visit depots at positions 0, 14, 5, 22 and 9 on a line, starting at 0 and ending at 22. Deliveries at 5 and 9 must both happen before 14. What is the shortest total distance, and in which order? One line each.",
+    "Remember this for later: the daily report is mailed at 06:15. Now: a counter starts at 1. Each step it doubles, and then if the result is greater than 500 it is reduced by 497. What is the value after 20 steps? Give the number and the cycle length if it cycles.",
+    "Seven tasks have durations 3, 5, 2, 7, 4, 6 and 1 hours. Task 4 (7 hours) must finish before task 6 (6 hours) starts, and tasks 1 and 2 cannot run at the same time. With two workers, what is the earliest finish time? Give the time and one schedule.",
+    "What does this print?\n\ndef g(s):\n    stack = []\n    for ch in s:\n        if stack and stack[-1] == ch:\n            stack.pop()\n        elif stack and ch == 'x':\n            stack[-1] = stack[-1].upper()\n        else:\n            stack.append(ch)\n    return ''.join(stack)\n\nprint(g('abxbacxccadxdaab'))\n\nAnswer with the string only.",
+    "A warehouse has 12 bays in a row. Pallets of kind R may not sit next to each other; kind S must sit in an even-numbered bay; there are 4 R and 3 S and the rest are empty. How many distinct arrangements are there? Give the number and the counting argument in at most four lines.",
+    "Two clocks are set right at noon. One gains 90 seconds an hour, the other loses 150 seconds an hour. After how many hours do they first show the same time again on a 12-hour dial, and what time do they show then? Two lines.",
+    "Trace this and give the returned value:\n\ndef h(n, memo={}):\n    if n < 3:\n        return n + 1\n    if n not in memo:\n        memo[n] = h(n - 1) + h(n - 3) - (n % 2)\n    return memo[n]\n\nprint(h(15))\n\nAnswer with the number only.",
+    "A batch job processes 1,000 records. Each record takes 30 ms, but every 64th record triggers a flush of 400 ms, and the 500th record fails once and is retried after a 2 second wait. How long does the batch take in seconds, to one decimal place? Give the number and the three terms you added.",
+    "Six people sit at a round table. Flo sits opposite Gus. Hal sits next to Flo but not next to Ida. Jo sits two seats to the left of Gus. Kit is not next to Jo. Give one seating in clockwise order starting from Flo, and say how many seatings satisfy the rules.",
+    "Write a Python function that returns the length of the longest run of equal adjacent values in a list, in at most 12 lines, and state its result for [3, 3, 1, 1, 1, 2, 2, 2, 2, 1].",
+    "A reservoir loses 2 percent of its volume to evaporation each day and gains a fixed 150 units from a stream each day (evaporation first, then the gain). It starts at 4,000 units. What volume does it approach in the long run, and on which day does it first rise above 6,000? Two lines.",
+    "Trace this and give the final dictionary:\n\nd = {}\nfor w in 'the cat sat on the mat with the hat'.split():\n    k = w[-2:]\n    d[k] = d.get(k, 0) * 2 + len(w)\nprint(d)\n\nAnswer with the dictionary only.",
+    "Four machines make the same part. Machine 1 makes 30 an hour with 2 percent defects, machine 2 makes 45 an hour with 4 percent, machine 3 makes 25 an hour with 1 percent, machine 4 makes 50 an hour with 6 percent. A part is picked at random from one hour's output and is defective. Which machine most likely made it, and with what probability? Two lines.",
+    "A robot on a 6 by 6 grid starts at the bottom-left corner facing north. It repeats the program: forward 2, turn right, forward 3, turn right, forward 1, turn left. If a move would leave the grid it stops short at the edge. Where is it after the program has run 5 times, and which way does it face? One line.",
+    "Find the smallest positive integer that leaves remainder 3 when divided by 7, remainder 4 when divided by 9 and remainder 1 when divided by 5. Give the number and a one-line check.",
+    "Now recall, without guessing: what is the depot's code name, under which tag are expired holds logged, and when is the daily report mailed? One line.",
+)
+#: What the last task asks back.
+COST_FACTS = ("BRASS-41", "EXP-7", "06:15")
+#: CompletionResponse fields every server has (session_cost.py's), and the two the session-history build added.
+COST_FIELDS = (
+    "tokensGenerated",
+    "generatedTokens",
+    "reasoningTokens",
+    "promptTokens",
+    "cachedPrefixTokens",
+    "freshPrefillTokens",
+    "prefillMs",
+    "decodeMs",
+    "endReason",
+    "truncated",
+    "effortPoint",
+    "temperature",
+)
+HISTORY_FIELDS = ("historyTokensDropped", "historyReplayTokens")
+#: Health fields for the turn checkpoints and the session's put-back, read when a server's health query has
+#: them.
+CHECKPOINT_HEALTH = (
+    "checkpointSpares",
+    "checkpointCaptures",
+    "checkpointRestores",
+    "checkpointRestoreFailures",
+    "checkpointDrops",
+    "historyRollbackFailures",
+    "historyRawCommits",
+)
+#: The turns "early" and "at depth" are averaged over.
+EDGE = 5
+
+
+def gql(
+    url: str, query: str, variables: Optional[dict] = None, timeout: float = 1800
+) -> dict:
+    """One GraphQL request; the decoded reply."""
+    body = json.dumps({"query": query, "variables": variables or {}}).encode()
+    req = urllib.request.Request(
+        url, data=body, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def type_fields(url: str, name: str) -> set:
+    """The fields the server's schema gives type ``name`` (introspection). Raises RuntimeError when the server
+    answers none (introspection off: graphql.introspection_enabled), so a field it would have is never reported
+    as one it lacks."""
+    r = gql(
+        url, "query($n:String!){__type(name:$n){fields{name}}}", {"n": name}, timeout=60
+    )
+    t = (r.get("data") or {}).get("__type")
+    if r.get("errors") or not isinstance(t, dict):
+        raise RuntimeError(
+            f"the server at {url} answers no introspection of {name} ({r.get('errors')}): the cost arm reads "
+            "which fields a server has that way; serve the config with graphql.introspection_enabled: true"
+        )
+    return {f["name"] for f in t.get("fields") or []}
+
+
+def recall(text: str) -> dict:
+    """Which of COST_FACTS the last answer names."""
+    return {fact: fact in (text or "") for fact in COST_FACTS}
+
+
+def _rate(tokens: float, ms: float) -> Optional[float]:
+    return round(tokens / (ms / 1000), 1) if ms > 0 else None
+
+
+def summarize(rows: Sequence[dict], **meta) -> dict:
+    """A cost record's summary from its turns (session_cost.py's keys, plus the early speed, the history fields'
+    totals and the recall). A field a server did not report sums as None, never 0."""
+    ok = [r for r in rows if "error" not in r]
+    gen = sum(r.get("generatedTokens", 0) for r in ok)
+    ans = sum(max(0, r.get("answer_tokens", 0)) for r in ok)
+
+    def total(key: str):
+        vals = [r.get(key) for r in ok]
+        return sum(vals) if vals and all(v is not None for v in vals) else None
+
+    def rate(sel):
+        return (
+            _rate(
+                sum(r["generatedTokens"] for r in sel), sum(r["decodeMs"] for r in sel)
+            )
+            if sel
+            else None
+        )
+
+    last = ok[-1] if ok else None
+    return {
+        **meta,
+        "turns_done": len(ok),
+        "errors": len(rows) - len(ok),
+        "generated_tokens": gen,
+        "answer_tokens": ans,
+        "not_answer_tokens": gen - ans,
+        "fresh_prefill_tokens": sum(r.get("freshPrefillTokens", 0) for r in ok),
+        "prefill_ms": round(sum(r.get("prefillMs", 0) for r in ok)),
+        "decode_ms": round(sum(r.get("decodeMs", 0) for r in ok)),
+        "decode_tok_s": rate(ok) or 0,
+        "depth_last_turn": (
+            last["cachedPrefixTokens"]
+            + last["freshPrefillTokens"]
+            + last["generatedTokens"]
+            if last
+            else 0
+        ),
+        "decode_tok_s_first5": rate(ok[:EDGE]) or 0,
+        "decode_tok_s_last5": rate(ok[-EDGE:]) or 0,
+        "truncated_turns": sum(1 for r in ok if r.get("truncated")),
+        "history_tokens_dropped": total("historyTokensDropped"),
+        "history_replay_tokens": total("historyReplayTokens"),
+        "recall": recall(last.get("recall_answer", "")) if last else {},
+    }
+
+
+def run_cost(
+    url: str,
+    *,
+    effort: Optional[int],
+    turns: int,
+    max_tokens: int,
+    temperature: Optional[float],
+    label: str,
+    server_log: Optional[Path] = None,
+) -> dict:
+    """The scripted session against the server at ``url``: {"summary", "turns", "server"} (session_cost.py's
+    record, with what the server reported about itself)."""
+    have = type_fields(url, "CompletionResponse")
+    extra = [f for f in HISTORY_FIELDS if f in have]
+    fields = " ".join([*COST_FIELDS, *extra])
+    s = gql(url, "mutation{startSession(config:{ttlSeconds:3600}){sessionId}}")
+    sid = s["data"]["startSession"]["sessionId"]
+    rows: list = []
+    t_all = time.time()
+    q = (
+        "query($sid:String!,$p:String!,$m:Int!,$e:Int,$t:Float){sessionCompletion(request:{sessionId:$sid,"
+        "prompt:$p,maxTokens:$m,temperature:$t,effort:$e}){text " + fields + "}}"
+    )
+    n = min(turns, len(COST_TASKS))
+    try:
+        for i, task in enumerate(COST_TASKS[:n]):
+            t0 = time.time()
+            r = gql(
+                url,
+                q,
+                {"sid": sid, "p": task, "m": max_tokens, "e": effort, "t": temperature},
+            )
+            wall = time.time() - t0
+            if r.get("errors"):
+                rows.append(
+                    {
+                        "turn": i + 1,
+                        "error": r["errors"][0].get("message", "")[:300],
+                        "wall_s": round(wall, 2),
+                    }
+                )
+                break
+            c = r["data"]["sessionCompletion"]
+            text = c.pop("text") or ""
+            row = {
+                "turn": i + 1,
+                "wall_s": round(wall, 2),
+                "answer_chars": len(text),
+                "answer_tokens": count_tokens(url, text),
+            }
+            row.update(c)
+            row["decode_tok_s"] = _rate(c["generatedTokens"], c["decodeMs"])
+            row["depth"] = (
+                c["cachedPrefixTokens"] + c["freshPrefillTokens"] + c["generatedTokens"]
+            )
+            if i + 1 == n:
+                row["recall_answer"] = text[:400]
+            rows.append(row)
+    finally:
+        try:
+            gql(
+                url,
+                "mutation($s:String!){endSession(sessionId:$s)}",
+                {"s": sid},
+                timeout=60,
+            )
+        except Exception:  # noqa: BLE001 — the session's own TTL ends it
+            pass
+    summary = summarize(
+        rows, label=label, effort=effort, wall_s=round(time.time() - t_all, 1)
+    )
+    server = {
+        "history_fields": extra,
+        "history_fields_missing": [f for f in HISTORY_FIELDS if f not in have],
+        "health": server_health(url),
+        "boot_line": boot_line(server_log) if server_log else None,
+    }
+    return {"summary": summary, "turns": rows, "server": server}
+
+
+def count_tokens(url: str, text: str) -> int:
+    """The answer's own tokens (what a history without reasoning holds for the turn); -1 when the server cannot
+    say."""
+    if not text:
+        return 0
+    r = gql(
+        url,
+        "query($t:[String!]!){tokenCount(texts:$t){counts}}",
+        {"t": [text]},
+        timeout=60,
+    )
+    try:
+        return int(r["data"]["tokenCount"]["counts"][0])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return -1
+
+
+def server_health(url: str) -> dict:
+    """The checkpoint counters from the server's health query, where it has them; {"missing": [...]} names the
+    ones it does not."""
+    have = type_fields(url, "HealthStatus")
+    present = [f for f in CHECKPOINT_HEALTH if f in have]
+    out: dict = {"missing": [f for f in CHECKPOINT_HEALTH if f not in have]}
+    if present:
+        r = gql(url, "{health{" + " ".join(present) + "}}", timeout=60)
+        out.update((r.get("data") or {}).get("health") or {})
+    return out
+
+
+#: The backend's boot line for the spare band (inference/backends/llama_cpp_backend.py _log_turn_spares).
+BOOT_LINE = re.compile(
+    r"turn checkpoints: (?P<spares>\d+) spare sequence\(s\).*?(?:(?P<mib>[\d.]+) MiB for the band|one window of "
+    r"(?P<cells>\d+) cells)"
+)
+
+
+def boot_line(log: Path) -> Optional[dict]:
+    """The last spare-band boot line in the server's log, as figures (spares, MiB or window cells) with the line
+    itself; None when the log has none (no spares: a keep family, the full profile, or a server from before).
+    """
+    found = None
+    try:
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = BOOT_LINE.search(line)
+                if m:
+                    found = (m, line.strip())
+    except OSError as exc:
+        return {"error": f"{log}: {exc}"}
+    if found is None:
+        return None
+    m, line = found
+    return {
+        "spares": int(m["spares"]),
+        "band_mib": float(m["mib"]) if m["mib"] else None,
+        "window_cells": int(m["cells"]) if m["cells"] else None,
+        "line": line,
+    }
+
+
+def cost_of(record: dict) -> dict:
+    """The cost record inside ``record``: a session_cost.py record, or a gate record's cost arm."""
+    if "summary" in record and "turns" in record:
+        return record
+    cost = (record.get("arms") or {}).get("cost") or {}
+    if "summary" in cost and "turns" in cost:
+        return cost
+    raise ValueError(
+        "not a cost record: no summary and turns (a session_cost.py record or a gate record's cost)"
+    )
+
+
+def _pct(a: Optional[float], b: Optional[float]) -> str:
+    if a is None or b is None:
+        return "n/a"
+    if a == 0:
+        return "n/a" if b == 0 else "new"
+    return f"{(b - a) / a * 100:+.0f} %"
+
+
+def _n(v) -> str:
+    if v is None:
+        return "not reported"
+    if isinstance(v, float):
+        return f"{v:,.1f}"
+    return f"{v:,}" if isinstance(v, int) else str(v)
+
+
+def with_derived(record: dict) -> dict:
+    """A cost record with every figure the comparison reads derived from its turns (a session_cost.py record has
+    neither a turn's depth and speed nor the summary's early speed and recall): the turns are the source, the stored
+    summary keeps its label, effort and wall time."""
+    rows = []
+    for r in record["turns"]:
+        row = dict(r)
+        if "error" not in row:
+            row.setdefault(
+                "depth",
+                row["cachedPrefixTokens"]
+                + row["freshPrefillTokens"]
+                + row["generatedTokens"],
+            )
+            row.setdefault(
+                "decode_tok_s", _rate(row["generatedTokens"], row["decodeMs"])
+            )
+        rows.append(row)
+    kept = {k: record["summary"].get(k) for k in ("label", "effort", "wall_s")}
+    return {**record, "turns": rows, "summary": summarize(rows, **kept)}
+
+
+def compare_records(before: dict, after: dict) -> dict:
+    """Two cost records, turn by turn and in total: {"lines": header lines, "turns": per-turn rows}."""
+    b, a = with_derived(cost_of(before)), with_derived(cost_of(after))
+    sb, sa = b["summary"], a["summary"]
+    lb, la = sb.get("label") or "before", sa.get("label") or "after"
+
+    def line(name, key, unit=""):
+        x, y = sb.get(key), sa.get(key)
+        return f"{name}: {_n(x)}{unit} -> {_n(y)}{unit} ({_pct(x, y)})"
+
+    lines = [
+        f"session-history cost: {lb} -> {la} ({sb.get('turns_done', 0)} -> {sa.get('turns_done', 0)} turns, "
+        f"effort {sb.get('effort')} -> {sa.get('effort')})",
+        line("depth at the last turn", "depth_last_turn", " tokens"),
+        line("decode at depth (last 5 turns)", "decode_tok_s_last5", " tok/s"),
+        line("decode early (first 5 turns)", "decode_tok_s_first5", " tok/s"),
+        line("generated", "generated_tokens", " tokens"),
+        line("answer tokens", "answer_tokens"),
+        line("fresh prefill", "fresh_prefill_tokens", " tokens"),
+        line("prefill", "prefill_ms", " ms"),
+        line("decode", "decode_ms", " ms"),
+        line("wall", "wall_s", " s"),
+        f"history dropped: {_n(sb.get('history_tokens_dropped'))} -> {_n(sa.get('history_tokens_dropped'))} "
+        f"tokens; replayed: {_n(sb.get('history_replay_tokens'))} -> {_n(sa.get('history_replay_tokens'))}",
+        f"recall {', '.join(COST_FACTS)}: {sum((sb.get('recall') or {}).values())}/3 -> "
+        f"{sum((sa.get('recall') or {}).values())}/3",
+        f"truncated turns {sb.get('truncated_turns', 0)} -> {sa.get('truncated_turns', 0)}; errors "
+        f"{sb.get('errors', 0)} -> {sa.get('errors', 0)}",
+    ]
+    if sb.get("turns_done") != sa.get("turns_done"):
+        lines.append(
+            f"NOTE: the two runs did not finish the same turns ({sb.get('turns_done')} against "
+            f"{sa.get('turns_done')}): the totals compare different work"
+        )
+    rows = []
+    by_b = {r["turn"]: r for r in b["turns"]}
+    for r in a["turns"]:
+        o = by_b.get(r["turn"], {})
+        row = {"turn": r["turn"]}
+        for key in (
+            "generatedTokens",
+            "answer_tokens",
+            "freshPrefillTokens",
+            "prefillMs",
+            "decodeMs",
+            "decode_tok_s",
+            "depth",
+            "historyTokensDropped",
+            "historyReplayTokens",
+            "error",
+        ):
+            if key in r or key in o:
+                row[key] = [o.get(key), r.get(key)]
+        rows.append(row)
+    return {"lines": lines, "turns": rows}
+
+
+def turn_table(cmp: dict) -> list:
+    """The per-turn comparison as fixed-width lines (before -> after)."""
+    cols = (
+        "generatedTokens",
+        "answer_tokens",
+        "freshPrefillTokens",
+        "depth",
+        "decode_tok_s",
+        "historyTokensDropped",
+        "historyReplayTokens",
+    )
+    heads = ("generated", "answer", "fresh", "depth", "tok/s", "dropped", "replay")
+    out = ["turn " + " ".join(f"{h:>15}" for h in heads)]
+    for row in cmp["turns"]:
+        cells = []
+        for c in cols:
+            x, y = row.get(c, [None, None])
+            cells.append(f"{_short(x)} > {_short(y)}".rjust(15))
+        out.append(
+            f"{row['turn']:>4} "
+            + " ".join(cells)
+            + (
+                f"  error: {row['error'][1]}"
+                if row.get("error") and row["error"][1]
+                else ""
+            )
+        )
+    return out
+
+
+def _short(v) -> str:
+    if v is None:
+        return "-"
+    return f"{v:.0f}" if isinstance(v, float) else str(v)
+
+
+def judge_cost(record: dict) -> dict:
+    """The cost arm's verdict: FAILED when the session errored or recalled none of the facts; the figures are
+    the result otherwise."""
+    s = record["summary"]
+    server = record.get("server") or {}
+    lines = [
+        f"{s['turns_done']} turns, effort {s.get('effort')}: generated {_n(s['generated_tokens'])} "
+        f"({_n(s['answer_tokens'])} answer), fresh prefill {_n(s['fresh_prefill_tokens'])}, depth at the last "
+        f"turn {_n(s['depth_last_turn'])}, decode {s['decode_tok_s_first5']} -> {s['decode_tok_s_last5']} tok/s "
+        f"(first / last {EDGE} turns)",
+        f"history dropped {_n(s['history_tokens_dropped'])}, replayed {_n(s['history_replay_tokens'])}",
+        f"recall: {', '.join(f'{k} {v}' for k, v in s['recall'].items())}",
+    ]
+    if server.get("history_fields_missing"):
+        lines.append(
+            f"NOTE: this server's CompletionResponse has no {', '.join(server['history_fields_missing'])} (a server "
+            "from before the session-history build): the history figures are not reported"
+        )
+    health = server.get("health") or {}
+    if health.get("missing"):
+        lines.append(
+            f"NOTE: this server's health query has no {', '.join(health['missing'])}"
+        )
+    counters = {k: v for k, v in health.items() if k != "missing"}
+    if counters:
+        lines.append(f"checkpoint counters: {counters}")
+    boot = server.get("boot_line")
+    if boot and "error" not in boot:
+        lines.append(
+            f"spares: {boot['spares']}, "
+            + (
+                f"{boot['band_mib']} MiB for the band"
+                if boot["band_mib"] is not None
+                else f"one window of {boot['window_cells']} cells each"
+            )
+            + " (the server's boot line)"
+        )
+    elif boot is None and "boot_line" in server:
+        lines.append(
+            "no spare-band boot line in the server's log (no spares, or a server from before)"
+        )
+    if s["errors"]:
+        return {
+            "status": FAILED,
+            "why": f"the session stopped at turn {s['turns_done'] + 1}: "
+            f"{record['turns'][-1].get('error', '')[:200]}",
+            "lines": lines,
+        }
+    if s["turns_done"] == len(COST_TASKS) and not any(s["recall"].values()):
+        return {
+            "status": FAILED,
+            "why": "the last turn recalls none of the three facts",
+            "lines": lines,
+        }
+    return {"status": PASSED, "why": lines[0], "lines": lines}
+
+
+# ── the worker: the model in this process ─────────────────────────────────────
+
+#: The stream and state arms' session: short asks a model answers in a line, after its reasoning.
+SESSION_ASKS = (
+    "Name three noble gases. Answer in one line.",
+    "Which of those has the lowest atomic number? Answer in one line.",
+    "Give that element's atomic mass to two decimal places. Answer in one line.",
+)
+#: The fourth turn every arm probes with.
+PROBE_ASK = "Now count from one to forty in words, separated by commas."
+#: The temperature the session's answered turns sample at (parity's near-greedy).
+NEAR_GREEDY = 1e-6
+
+
+@dataclass
+class TapRecord:
+    """What the tapped stream sampled: the seat's tokens at its first sample (everything it had prefilled), the
+    logits of each position and the token taken there."""
+
+    seat: Any
+    forced: Optional[list] = None
+    #: passive: the engine's own sampler picks every token; only the ids, the checkpoint and the tokens taken are
+    #: recorded (a session turn whose shape the state arm repeats)
+    passive: bool = False
+    prompt_ids: Optional[list] = None
+    #: the seat's turn checkpoint at the first sample (its position), None without one: where the stream's
+    #: prefill was split
+    checkpoint_pos: Optional[int] = None
+    logits: list = field(default_factory=list)
+    tokens: list = field(default_factory=list)
+
+
+class Tap:
+    """The engine's sampler, tapped on one seat for one stream at a time (the state and stream arms): the next
+    stream admitted onto the armed seat samples through _TapSampler, which records the logits of each position
+    and takes the greedy token, or the teacher's when ``forced`` is given. Every other stream samples as the
+    engine does. Installed by replacing the engine's sampler factory (BatchedEngine._sampler_factory).
+    """
+
+    def __init__(self, engine: Any) -> None:
+        self.engine = engine
+        self.inner = engine._sampler_factory
+        self.armed: Optional[TapRecord] = None
+        engine._sampler_factory = self._factory
+
+    def arm(
+        self, seat: Any, forced: Optional[Sequence[int]] = None, passive: bool = False
+    ) -> TapRecord:
+        self.armed = TapRecord(
+            seat=seat,
+            forced=list(forced) if forced is not None else None,
+            passive=passive,
+        )
+        return self.armed
+
+    def _factory(self, req: Any) -> Any:
+        sampler = self.inner(req)
+        rec = self.armed
+        if rec is None or req.slot is not rec.seat:
+            return sampler
+        self.armed = None
+        return _TapSampler(sampler, rec)
+
+
+class _TapSampler:
+    def __init__(self, inner: Any, rec: TapRecord) -> None:
+        self._inner = inner
+        self._rec = rec
+
+    def sample(self, ctx: Any, idx: int = -1) -> int:
+        import numpy as np
+
+        rec = self._rec
+        if rec.prompt_ids is None:
+            rec.prompt_ids = list(rec.seat.input_ids)
+            ck = getattr(rec.seat, "checkpoint", None)
+            rec.checkpoint_pos = int(ck.pos) if ck is not None else None
+        if rec.passive:
+            tok = int(self._inner.sample(ctx, idx))
+            rec.tokens.append(tok)
+            return tok
+        logits = np.array(ctx.logits_ith(idx), dtype=np.float32, copy=True)
+        k = len(rec.tokens)
+        if rec.forced is not None and k < len(rec.forced):
+            tok = int(rec.forced[k])
+        else:
+            tok = int(np.argmax(logits))
+        rec.logits.append(logits)
+        rec.tokens.append(tok)
+        return tok
+
+    def accept(self, tok: int, accept_grammar: bool) -> None:
+        self._inner.accept(tok, accept_grammar)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _load_config(a) -> Any:
+    """The config as LLMVP boots it (parity's worker: the extends chain, the per-machine adjustments), seeded,
+    with logging off, set as the active config."""
+    import logging
+
+    import yaml
+
+    from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
+
+    raw, _base, _over = _resolve_raw_config(
+        Path(resolve_config_path(a.config)).resolve(),
+        logging.getLogger("session-history-gate"),
+        apply_n_ctx=True,
+    )
+    for item in a.set or []:
+        key, _, value = item.partition("=")
+        node = raw
+        parts = key.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = yaml.safe_load(value)
+    raw["model"]["seed"] = 12345
+    if a.bundle:
+        raw["model"]["ouro_bundle"] = a.bundle
+    raw["logging"] = {"enabled": False}
+    config = Config(**raw)
+    set_config(config)
+    return config
+
+
+class Worker:
+    """The model, LLMVP's backend and a SessionManager in this process, and the arms that need them."""
+
+    def __init__(self, a, config: Any) -> None:
+        self.a = a
+        self.config = config
+        self.backend: Any = None
+        self.mgr: Any = None
+        self.tap: Optional[Tap] = None
+
+    async def boot(self) -> None:
+        from core.inference import _get_backend
+        from core.session_manager import SessionManager
+
+        self.backend = await _get_backend()
+        self.mgr = SessionManager(self.backend)
+        self.tap = Tap(self.backend._engine)
+
+    @property
+    def model(self) -> Any:
+        return self.backend._primary_instance._model
+
+    def tokenize(self, text: str) -> list:
+        """llama.cpp's own tokenization: special tokens parsed, nothing added."""
+        return list(
+            self.model.tokenize(
+                text.encode("utf-8"), add_special=False, parse_special=True
+            )
+        )
+
+    def detok(self, ids: Sequence[int]) -> str:
+        return self.model.detokenize(list(ids), special=True).decode(
+            "utf-8", errors="replace"
+        )
+
+    def renderer(self) -> Any:
+        from formats.registry import get_renderer
+
+        return get_renderer(self.config.model.family).for_config(self.config.model)
+
+    def health(self) -> dict:
+        eng = (self.backend.get_health_status() or {}).get("batched_engine") or {}
+        return {
+            k: eng.get(k)
+            for k in (
+                "checkpoint_spares",
+                "checkpoint_captures",
+                "checkpoint_restores",
+                "checkpoint_restore_failures",
+                "checkpoint_drops",
+                "memory_profile",
+                "hybrid_scrubs",
+                "kv_pressure_events",
+            )
+        }
+
+    async def session(
+        self,
+        efforts: Sequence[int],
+        *,
+        probe_tokens: int,
+        probe_effort: int,
+        forced: Optional[Sequence[int]] = None,
+    ) -> dict:
+        """A session of len(efforts) answered turns (SESSION_ASKS, near-greedy), then the probe turn tapped:
+        greedy (or ``forced``) for ``probe_tokens``. Per turn: the ask, the content, the reasoning the tracker
+        captured, where its stream started (kv_base), its generation start, its checkpoint, the seat's position
+        after the turn (its put-back position), the history figures the session reported; and, kept out of the
+        record, the seat's ids at the turn's first sample (``prompts``: a passive tap, the engine's own sampling).
+        """
+        from core.generation_tracker import get_tracker
+
+        info = await self.mgr.start_session(ttl_seconds=3600)
+        sid = info.session_id
+        seat = self.mgr._sessions[sid].instance
+        head = int(seat.n_tokens)
+        before = self.health()
+        turns, prompts = [], []
+        try:
+            for ask, effort in zip(SESSION_ASKS, efforts):
+                seen = self.tap.arm(seat, passive=True)
+                text, n, cache = await self.mgr.session_turn_complete(
+                    sid,
+                    ask,
+                    max_tokens=self.a.max_tokens,
+                    temperature=NEAR_GREEDY,
+                    effort=effort,
+                )
+                thinking = (get_tracker().get_thinking() or {}).get("content", "") or ""
+                turns.append(
+                    {
+                        "ask": ask,
+                        "effort": effort,
+                        "content": text,
+                        "reasoning_chars": len(thinking),
+                        "generated": int(n),
+                        "kv_base": int(seat._last_kv_base),
+                        "gen_start": int(seat._last_gen_start_pos),
+                        "checkpoint_pos": seen.checkpoint_pos,
+                        "sampled": len(seen.tokens),
+                        "seat_after": int(seat.n_tokens),
+                        "end_reason": cache.get("end_reason"),
+                        "truncated": cache.get("truncated"),
+                        "history_tokens_dropped": cache.get("history_tokens_dropped"),
+                        "history_replay_tokens": cache.get("history_replay_tokens"),
+                    }
+                )
+                prompts.append(seen.prompt_ids or [])
+            rec = self.tap.arm(seat, forced)
+            await self.mgr.session_turn_complete(
+                sid,
+                PROBE_ASK,
+                max_tokens=probe_tokens,
+                temperature=NEAR_GREEDY,
+                effort=probe_effort,
+            )
+            probe_start = int(seat._last_kv_base)
+        finally:
+            await self.mgr.end_session(sid)
+        return {
+            "head": head,
+            "turns": turns,
+            "prompts": prompts,
+            "probe_start": probe_start,
+            "probe": rec,
+            "health_before": before,
+            "health_after": self.health(),
+        }
+
+    async def stream(
+        self,
+        seat: Any,
+        tokens: Sequence[int],
+        max_tokens: int,
+        *,
+        checkpoint_at: Optional[int] = None,
+        tap: bool = False,
+        forced: Optional[Sequence[int]] = None,
+    ) -> Optional[TapRecord]:
+        """One engine stream on ``seat`` appending ``tokens`` (the seat keeps what it holds), under the backend's
+        outer generation guard as a session turn holds it, no stop strings; tapped when ``tap``.
+        """
+        from inference.generate_options import GenerateOptions
+
+        rec = self.tap.arm(seat, forced) if tap else None
+        options = GenerateOptions(
+            session=False,
+            static_in_prompt=False,
+            stop_texts=(),
+            nested_guard=True,
+            checkpoint_at=checkpoint_at,
+            request_id=f"gate-{time.monotonic_ns()}",
+        )
+        async with self.backend.generation_guard():
+            async for _ in self.backend.generate_stream_async(
+                seat, list(tokens), max_tokens, 0.0, options
+            ):
+                pass
+        return rec
+
+    async def rollback(self, seat: Any, pos: int) -> bool:
+        from starlette.concurrency import run_in_threadpool
+
+        async with self.backend.generation_guard():
+            return bool(await run_in_threadpool(seat.rollback_to, pos))
+
+    async def cut(self, seat: Any, pos: int) -> None:
+        """A tail cut of ``seat`` back to ``pos`` (SeqSlot.purge_to: exact on the full profile, the only one the
+        replica cuts on), under the outer guard."""
+        from starlette.concurrency import run_in_threadpool
+
+        async with self.backend.generation_guard():
+            await run_in_threadpool(seat.purge_to, pos)
+        if int(seat.n_tokens) != pos:
+            raise RuntimeError(f"a cut to {pos} left the seat at {seat.n_tokens}")
+
+    async def head_op(self, seat: Any, kind: str, effort: Any) -> None:
+        """The session's own head operation on ``seat`` (session_manager's turn start): the backend's install at
+        turn 0, its splice after, under the outer guard."""
+        from starlette.concurrency import run_in_threadpool
+
+        fn = (
+            self.backend._install_reasoning_head
+            if kind == "install"
+            else self.backend._splice_reasoning_head
+        )
+        async with self.backend.generation_guard():
+            await run_in_threadpool(fn, seat, effort)
+
+    @contextlib.asynccontextmanager
+    async def drafting_off(self):
+        """The engine drafts no block while the block runs (BatchedEngine.set_draft_scheme([0]): the drafter stays
+        attached and injecting), then the scheme it had: a verify step decodes several rows in one batch, so a
+        seat's logits depend on its drafts as well as its state. Yields whether the config drafts.
+        """
+        engine = self.backend._engine
+        drafts = getattr(engine, "_spec", None) is not None
+        before = getattr(engine, "_spec_scheme", None)
+        if drafts:
+            engine.set_draft_scheme([0])
+        try:
+            yield drafts
+        finally:
+            if drafts:
+                engine.set_draft_scheme(list(before) if before is not None else None)
+
+    async def run_ops(self, ops: Sequence, forced: Sequence[int]) -> list:
+        """``ops`` (replica_ops) on a fresh seat: the logits of the probe's teacher-forced positions."""
+        sid, seat = await self.fresh_seat()
+        head = int(seat.n_tokens)
+        rec = None
+        try:
+            for kind, start, payload in ops:
+                if kind == "feed":
+                    await self.stream(seat, payload, 1)
+                elif kind == "cut":
+                    await self.cut(seat, head + start)
+                elif kind in ("install", "splice"):
+                    await self.head_op(seat, kind, payload)
+                else:
+                    rec = await self.stream(
+                        seat, payload, STATE_TOKENS, tap=True, forced=forced
+                    )
+        finally:
+            await self.mgr.end_session(sid)
+        return rec.logits if rec is not None else []
+
+    async def fresh_seat(self) -> tuple:
+        """A session's seat holding only its persona head: (session id, seat)."""
+        info = await self.mgr.start_session(ttl_seconds=3600)
+        seat = self.mgr._sessions[info.session_id].instance
+        if int(seat.n_tokens) != int(seat.static_len):
+            raise RuntimeError(
+                f"a fresh seat holds {seat.n_tokens} positions, its head {seat.static_len}"
+            )
+        return info.session_id, seat
+
+
+async def stream_arm(w: Worker, src: str, tokens: dict) -> dict:
+    """G1 (module doc): a session whose fourth turn generates one token, compared."""
+    run = await w.session(w.a.efforts, probe_tokens=1, probe_effort=w.a.efforts[-1])
+    return compare_run(w, run, src, tokens)
+
+
+def compare_run(w: Worker, run: dict, src: str, tokens: dict) -> dict:
+    """G1's comparison of a session ``run`` (Worker.session) against the template ``src``."""
+    from core.config import drops_prior_reasoning
+    from formats.renderer import join_segments
+
+    a = w.a
+    r = w.renderer()
+    keep = r.s.thinking.history == "keep" or not drops_prior_reasoning(w.config.model)
+    probe_effort = a.efforts[-1]
+    rec = run["probe"]
+    if rec.prompt_ids is None:
+        return {
+            "status": FAILED,
+            "why": "the probe turn sampled nothing (no tapped stream ran)",
+            "run": _plain(run),
+        }
+    head = run["head"]
+    ours = rec.prompt_ids[head:]
+    for t in run["turns"]:
+        n_gp = len(w.tokenize(r.render_generation_prompt(t["effort"])))
+        t["span"] = (t["gen_start"] - n_gp - head, t["seat_after"] - head)
+    think = r.resolve(probe_effort).think
+    kwargs = {**tokens, **switches_for(src, think=think, extra=a.template_kwarg)}
+    text = render(src, history_messages(run["turns"], PROBE_ASK), kwargs)
+    user_open = join_segments([s for s in r.render_user_segments("") if s[1]][:1])
+    frame, _part = answer_frame(r)
+    he = r.s.thinking.history_empty or ""
+    header = frame[: len(frame) - len(he)] if he else frame
+    try:
+        pieces = expected_pieces(
+            text, run["turns"], user_open=user_open, frame=frame, keep=keep
+        )
+    except ValueError as exc:
+        return {
+            "status": FAILED,
+            "why": f"the template's rendering does not hold the session's turns in the "
+            f"family's frames ({exc})",
+            "template_text": text,
+            "run": _plain(run),
+        }
+    expected: list = []
+    for kind, value in pieces:
+        expected += w.tokenize(value) if kind == "text" else ours[value[0] : value[1]]
+    opens = [user_open, header]
+    result = compare_history(ours, expected, w.detok, family=r.s.family, opens=opens)
+    result.update(
+        {
+            "compared": "the seat's tokens from the end of its persona head to the fourth turn's generation start, "
+            "against llama.cpp's tokenization (special tokens parsed) of the template's rendering of the "
+            "conversation from its first user turn"
+            + (" with the seat's own spans for the kept turns" if keep else ""),
+            "kwargs": kwargs,
+            "efforts": list(a.efforts),
+            "keep": keep,
+            "turns": _plain(run)["turns"],
+            "health_before": run["health_before"],
+            "health_after": run["health_after"],
+        }
+    )
+    if result["equal"]:
+        n = len(result["normalised"])
+        result["status"] = PASSED
+        result["why"] = f"{len(ours)} tokens equal to the template's" + (
+            f" with {n} documented boundary span(s) normalised" if n else ""
+        )
+    else:
+        d = result["differences"][0]
+        result["status"] = FAILED
+        result["why"] = (
+            f"{len(result['differences'])} difference(s); first at token {d['at']}: the session "
+            f"writes {_quote(d['session'])}, the template {_quote(d['template'])} ({d['why']})"
+        )
+        gp = len(w.tokenize(r.render_generation_prompt(probe_effort)))
+        if all(x["at"] >= len(ours) - gp for x in result["differences"]):
+            result["why"] += (
+                f"; only at the fourth turn's generation prompt: the template was rendered with "
+                f"{kwargs}, so pass its own setting for effort {probe_effort} with --template-kwarg "
+                "NAME=VALUE (hy3: reasoning_effort=high)"
+            )
+    return result
+
+
+def _plain(run: dict) -> dict:
+    """A session run without its tap record (logits are not written)."""
+    out = {k: v for k, v in run.items() if k not in ("probe", "prompts")}
+    rec = run.get("probe")
+    if rec is not None:
+        out["probe_tokens"] = list(rec.tokens)
+    return out
+
+
+async def state_arm(w: Worker) -> dict:
+    """G2 (a) and (b) (module doc); with --self-test, (b) and its seeded wrong states (SEEDS) alone."""
+    from core.config import drops_prior_reasoning
+
+    a = w.a
+    drops = drops_prior_reasoning(w.config.model)
+    restricted = bool(w.config.restricted_profile)
+    out: dict = {"profile": "restricted" if restricted else "full", "drops": drops}
+    async with w.drafting_off() as drafts:
+        if drafts:
+            out["drafting"] = DRAFTING_OFF
+        if getattr(a, "self_test", False):
+            out["identity"] = {
+                "status": NOT_RUN,
+                "why": "--self-test runs (b) and its seeds",
+            }
+        else:
+            out["identity"] = await state_identity(w, drops)
+        subject_part = await state_subject(w, drops, restricted)
+    out.update(subject_part)
+    if getattr(a, "self_test", False):
+        out.update(judge_self_test(out["subject_verdict"], out["seeded"]))
+        return out
+    out.update(combine_state(out["identity"], out["subject_verdict"]))
+    return out
+
+
+#: What the state arm records on a config that drafts (it holds drafting off throughout).
+DRAFTING_OFF = (
+    "drafting off for the arm (set_draft_scheme([0]): the drafter attached, no block drafted): a verify step "
+    "decodes several rows in one batch, so a seat's logits depend on its drafts as well as on its state. On "
+    "muse-glimmer-30b-cuda, 2026-12-14, a session with no put-back against its replica: bit-identical with drafting "
+    "off, top-20 max |dlogit| 0.65 and max KL 0.049 with it on. What the drafter keeps of a seat after a cut is "
+    "speculative_dflash's (_follow, lane t-engine), and it never changes what the target emits"
+)
+
+
+async def state_identity(w: Worker, drops: bool) -> dict:
+    """G2(a): capture and restore without generating, against the same two streams without it. The boundary is
+    the end of the user turn: the first stream prefills it (and samples one token, never fed), the second the
+    generation prompt and 64 greedy tokens."""
+    from inference.tokenizer import tokenize_segments
+
+    a = w.a
+    r = w.renderer()
+    probe = tokenize_segments(
+        w.model,
+        r.render_user_segments(PROBE_ASK)
+        + r.render_generation_prompt_segments(a.efforts[0]),
+    )
+    b = max(1, len(probe) - len(w.tokenize(r.render_generation_prompt(a.efforts[0]))))
+    if w.config.restricted_profile and not drops:
+        return {"status": NOT_RUN, "boundary": b, "why": "the family keeps earlier reasoning, so on the restricted "
+                "profile its seats have no spare to take a checkpoint into"}  # fmt: skip
+    runs = {}
+    for name in ("control", "control2", "test"):
+        sid, seat = await w.fresh_seat()
+        try:
+            pos = int(seat.n_tokens) + b
+            await w.stream(
+                seat, probe[:b], 1, checkpoint_at=b if name == "test" else None
+            )
+            if name == "test" and not await w.rollback(seat, pos):
+                return {"status": FAILED, "boundary": b, "health": w.health(),
+                        "why": f"rollback_to({pos}) returned False on the checkpoint just taken"}  # fmt: skip
+            runs[name] = (
+                await w.stream(seat, probe[b:], STATE_TOKENS, tap=True)
+            ).logits
+        finally:
+            await w.mgr.end_session(sid)
+    out = judge_identity(runs["test"], runs["control"], runs["control2"])
+    out["boundary"] = b
+    if not w.config.restricted_profile:
+        out["note"] = (
+            "the full profile's put-back is a tail cut; at the boundary the seat already ends at, it cuts nothing"
+        )
+    return out
+
+
+async def state_subject(w: Worker, drops: bool, restricted: bool) -> dict:
+    """G2(b): the subject (three turns at --efforts, put back by the session, then a fourth teacher-forced over 64
+    tokens), against cold seats (module doc): (b1) judge_exact on the replica and its repeat, the decision; (b2)
+    judge_envelope on the one-stream prefill, its repeat and the replica. With --self-test, the replica again with
+    each seed (SEEDS), judged by (b1)."""
+    a = w.a
+    before = w.health()
+    subject = await w.session(
+        a.efforts, probe_tokens=STATE_TOKENS, probe_effort=a.efforts[-1]
+    )
+    rec = subject["probe"]
+    head = subject["head"]
+    history = rec.prompt_ids[head:] if rec.prompt_ids else []
+    moved = counter_deltas(before, subject["health_after"])
+    out: dict = {"turns": _plain(subject)["turns"], "checkpoints": moved}
+    try:
+        ops = replica_ops(subject["turns"], subject["prompts"], history, head, restricted=restricted,
+                          probe_checkpoint=rec.checkpoint_pos, probe_start=subject["probe_start"],
+                          head_swap=grafts_heads(w), probe_effort=a.efforts[-1])  # fmt: skip
+    except ValueError as exc:
+        fail = {
+            "status": FAILED,
+            "why": f"the subject's turns cannot be repeated on a cold seat: {exc}",
+        }
+        return {**out, "exact": fail, "subject_verdict": fail, "seeded": {}}
+    out["replica"] = describe_ops(ops)
+    if ops_tokens(ops) != list(history):
+        fail = {
+            "status": FAILED,
+            "why": "the replica's operations do not rebuild the subject's history",
+        }
+        return {**out, "exact": fail, "subject_verdict": fail, "seeded": {}}
+    one_stream = [("probe", 0, list(history))]
+    forced = rec.tokens
+    arms = {
+        "replica": await w.run_ops(ops, forced),
+        "replica2": await w.run_ops(ops, forced),
+        "ref": await w.run_ops(one_stream, forced),
+        "ref2": await w.run_ops(one_stream, forced),
+    }
+    exact = judge_exact(rec.logits, arms["replica"], arms["replica2"], eps=a.eps)
+    envelope = judge_envelope(
+        rec.logits, arms["ref"], arms["ref2"], arms["replica"], eps=a.eps
+    )
+    out.update({"exact": exact, "envelope": envelope})
+    verdict = exact if exact["status"] != PASSED else envelope
+    unmeasured = rollback_unmeasured(moved, len(subject["turns"]), drops)
+    if unmeasured:
+        verdict = {"status": FAILED, "why": unmeasured}
+    elif exact["status"] == PASSED and envelope["status"] == PASSED:
+        verdict = {
+            "status": PASSED,
+            "why": f"{exact['why']}; against one cold stream {envelope['why']}",
+        }
+    out["subject_verdict"] = verdict
+    out["seeded"] = {}
+    if getattr(a, "self_test", False):
+        at = int(subject["turns"][0]["seat_after"]) - head
+        for kind in SEEDS:
+            seeded = seed_ops(ops, at, kind, **seed_material(w, kind, ops, at))
+            wrong = await w.run_ops(seeded, forced)
+            wrong2 = await w.run_ops(seeded, forced)
+            got = judge_exact(rec.logits, wrong, wrong2, eps=a.eps)
+            # would the one-stream check alone have seen a session whose state was this wrong one?
+            got["one_stream_alone"] = judge_envelope(
+                wrong, arms["ref"], arms["ref2"], arms["replica"], eps=a.eps
+            )["status"]
+            out["seeded"][kind] = got
+    return out
+
+
+def seed_material(w: Worker, kind: str, ops: Sequence, at: int) -> dict:
+    """What seed ``kind`` puts in: a plain-text token other than the one it replaces ("token"), or turn 1's
+    reasoning in the family's own framing ("kept": the think tags of an inline-tag family, the reasoning channel's
+    message of a channel family, plain text otherwise)."""
+    if kind == "token":
+        payload = next(p for k, s, p in ops if k in ("feed", "probe") and s == at and p)
+        old = payload[min(1, len(payload) - 1)]
+        for word in (" banana", " apple"):
+            tok = w.tokenize(word)[-1]
+            if tok != old:
+                return {"token": tok}
+        raise ValueError("no seed token differs from the one it replaces")
+    from formats.renderer import join_segments
+
+    t = w.renderer().s.thinking
+    if t.style == "inline_tags" and t.open_tag and t.close_tag:
+        text = f"{t.open_tag}{SEED_REASONING}{t.close_tag}"
+    elif t.style == "channel" and t.channel_name:
+        text = join_segments(
+            w.renderer().render_message_segments(
+                "assistant", SEED_REASONING, channel=t.channel_name
+            )
+        )
+    else:
+        text = SEED_REASONING
+    return {"span": w.tokenize(text)}
+
+
+def grafts_heads(w: Any) -> bool:
+    """Whether the session grafts a head per effort (session_manager's turn start: a resident session on a backend
+    with reasoning_head_swap installs at turn 0 and splices after), so the replica must too.
+    """
+    backend = getattr(w, "backend", None)
+    return bool(
+        getattr(backend, "_resident_active", False)
+        and getattr(backend, "_reasoning_head_swap", False)
+    )
+
+
+def counter_deltas(before: dict, after: dict) -> dict:
+    """How far each turn-checkpoint counter moved between two health readings."""
+    keys = (
+        "checkpoint_captures",
+        "checkpoint_restores",
+        "checkpoint_restore_failures",
+        "checkpoint_drops",
+    )
+    return {k: (after.get(k) or 0) - (before.get(k) or 0) for k in keys}
+
+
+def rollback_unmeasured(moved: dict, turns: int, drops: bool) -> Optional[str]:
+    """Why a drop family's subject is not what the state arm measures, or None: every answered turn took its
+    checkpoint, and at least one was put back (a turn whose decoded tail already is the template's form is not cut;
+    its checkpoint is dropped). A failed restore is never right."""
+    if moved.get("checkpoint_restore_failures"):
+        return f"{moved['checkpoint_restore_failures']} checkpoint restore(s) failed during the subject's turns"
+    if not drops:
+        return None
+    if (moved.get("checkpoint_captures") or 0) < turns:
+        return (
+            f"only {moved.get('checkpoint_captures') or 0} of {turns} turns took a checkpoint "
+            "(checkpoint_captures): the subject's turns were not put back"
+        )
+    if not moved.get("checkpoint_restores"):
+        return (
+            "no turn was put back (checkpoint_restores 0): the arm measured no rollback"
+        )
+    return None
+
+
+def combine_state(identity: dict, subject: dict) -> dict:
+    """The state arm's status from (a) and (b): FAILED when either failed, PASSED when (b) passed and (a) passed
+    or could not apply (NOT RUN: no spare on a keep family)."""
+    parts = {"a": identity, "b": subject}
+    failed = any(p["status"] == FAILED for p in parts.values())
+    status = FAILED if failed else PASSED
+    why = "; ".join(
+        f"({k}) {'' if p['status'] == PASSED else p['status'] + ': '}{p['why']}"
+        for k, p in parts.items()
+    )
+    return {"status": status, "why": why}
+
+
+def worker_main(a) -> None:
+    """The worker process: boot the config's model, run the asked arms, write their record to --out."""
+    os.chdir(LLMVP)
+    config = _load_config(a)
+    template = read_chat_template(str(config.model.path))
+    tokens = {"bos_token": template["bos_token"], "eos_token": template["eos_token"]}
+    out: dict = {"config": a.config, "arms": {}}
+
+    async def run() -> None:
+        w = Worker(a, config)
+        t0 = time.monotonic()
+        await w.boot()
+        out["boot_s"] = round(time.monotonic() - t0, 1)
+        for arm in a.arms:
+            try:
+                if arm == "stream":
+                    out["arms"]["stream"] = await stream_arm(
+                        w, template["source"], tokens
+                    )
+                elif arm == "state":
+                    out["arms"]["state"] = await state_arm(w)
+            # one arm's crash is that arm's FAILED
+            except Exception as exc:  # noqa: BLE001
+                import traceback
+
+                out["arms"][arm] = {
+                    "status": FAILED,
+                    "why": f"{type(exc).__name__}: {exc}",
+                    "traceback": traceback.format_exc()[-4000:],
+                }
+        await w.backend.shutdown()
+
+    asyncio.run(run())
+    Path(a.out).write_text(json.dumps(out, indent=1, default=str))
+    print("done", flush=True)
+    os._exit(0)  # skip native finalizers
+
+
+# ── the parent: arguments, arms, report ───────────────────────────────────────
+
+
+def _kv(item: str) -> tuple:
+    import yaml
+
+    key, sep, value = item.partition("=")
+    if not sep or not key:
+        raise argparse.ArgumentTypeError(
+            f"{item!r}: expected NAME=VALUE (a YAML value)"
+        )
+    return key, yaml.safe_load(value)
+
+
+def _arms(text: str) -> tuple:
+    arms = tuple(x.strip() for x in text.split(",") if x.strip())
+    bad = [x for x in arms if x not in ARMS]
+    if bad or not arms:
+        raise argparse.ArgumentTypeError(
+            f"--arms {text!r}: each one of {', '.join(ARMS)}"
+        )
+    return arms
+
+
+def _efforts(text: str) -> tuple:
+    try:
+        efforts = tuple(int(x) for x in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--efforts {text!r}: integers 0-100, comma-separated"
+        ) from None
+    if len(efforts) != len(SESSION_ASKS) or any(not 0 <= e <= 100 for e in efforts):
+        raise argparse.ArgumentTypeError(
+            f"--efforts {text!r}: {len(SESSION_ASKS)} efforts, one per answered turn, each 0-100"
+        )
+    return efforts
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog=f"llmvp.py {FLAG}",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument(
+        "--config", help="the config whose model is gated (a configs/ name)"
+    )
+    ap.add_argument(
+        "--arms",
+        type=_arms,
+        default=ARMS,
+        help=f"comma-separated, from {', '.join(ARMS)} (default all)",
+    )
+    ap.add_argument(
+        "--template",
+        type=Path,
+        help="verdict over this .jinja instead of the config's GGUF header (with --family, no config)",
+    )
+    ap.add_argument(
+        "--family", help="the format family for --template without --config"
+    )
+    ap.add_argument(
+        "--template-kwarg",
+        type=_kv,
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="a template variable for the renders (a YAML value; the thinking switch is set from the "
+        "turn's effort)",
+    )
+    ap.add_argument(
+        "--efforts",
+        type=_efforts,
+        default=(100, 0, 100),
+        help="the efforts of the stream and state arms' three answered turns (default 100,0,100); the "
+        "probe turn runs at the last",
+    )
+    ap.add_argument(
+        "--max-tokens",
+        type=int,
+        default=2048,
+        help="each answered turn's budget (stream, state)",
+    )
+    ap.add_argument(
+        "--self-test",
+        action="store_true",
+        help="the state arm's own test: (b) on the session, then on each seeded wrong state (a history token "
+        "changed; turn 1's reasoning kept), which it must FAIL (implies --arms state)",
+    )
+    ap.add_argument(
+        "--eps",
+        type=float,
+        default=0.5,
+        help="state (b): the top-two margin below which an argmax flip is a near tie (default 0.5)",
+    )
+    ap.add_argument(
+        "--bundle", help="the ouro_llama bundle (default: the config's / the machine's)"
+    )
+    ap.add_argument(
+        "--set",
+        action="append",
+        help="override a resolved config key: --set model.n_ctx=16384",
+    )
+    ap.add_argument(
+        "--url",
+        help="cost: the running server's GraphQL URL (http://127.0.0.1:8008/graphql)",
+    )
+    ap.add_argument(
+        "--effort",
+        type=int,
+        default=None,
+        help="cost: the session's effort (default: the server's)",
+    )
+    ap.add_argument(
+        "--turns",
+        type=int,
+        default=len(COST_TASKS),
+        help="cost: how many of the 24 tasks",
+    )
+    ap.add_argument(
+        "--cost-max-tokens", type=int, default=8192, help="cost: each turn's budget"
+    )
+    ap.add_argument(
+        "--temperature",
+        type=float,
+        default=None,
+        help="cost: default the server's own sampling",
+    )
+    ap.add_argument("--label", default="", help="cost: the record's label")
+    ap.add_argument(
+        "--server-log",
+        type=Path,
+        help="cost: the server's log, for the spare band's boot line",
+    )
+    ap.add_argument(
+        "--compare",
+        nargs="+",
+        type=Path,
+        metavar="RECORD",
+        help="BEFORE [AFTER]: compare two cost records (with one, against this run's cost arm)",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        help="the record (default ~/tmp/llmvp_onboarding/session_history_gate/"
+        "<config>_<stamp>.json)",
+    )
+    return ap
+
+
+def check_args(a) -> Optional[str]:
+    """What is wrong with the arguments, or None."""
+    if a.worker:
+        return None
+    if a.compare and len(a.compare) > 2:
+        return "--compare takes BEFORE [AFTER]"
+    only_compare = a.compare and len(a.compare) == 2
+    if only_compare:
+        return None
+    if a.self_test and (not a.config or a.arms not in (ARMS, ("state",))):
+        return "--self-test runs the state arm on --config's model: give --config, and no other --arms"
+    if a.template and not (a.config or a.family):
+        return "--template needs --family (or --config)"
+    if not a.config and not (a.template and a.family):
+        return (
+            "--config is required (or --template with --family for the verdict alone)"
+        )
+    if not a.config and set(a.arms) - {"verdict"}:
+        return f"{', '.join(sorted(set(a.arms) - {'verdict'}))} need(s) --config: a model to run"
+    if a.compare and "cost" not in a.arms:
+        return "--compare with one record compares it against this run's cost arm: add cost to --arms"
+    local = a.url and re.match(r"https?://(127\.0\.0\.1|localhost|\[::1\])[:/]", a.url)
+    if local and set(a.arms) & set(WORKER_ARMS):
+        return (
+            f"a server at {a.url} holds this machine's cards, which the {'/'.join(WORKER_ARMS)} arms load "
+            "the model onto: run --arms cost --url and those arms in two commands"
+        )
+    return None
+
+
+def _status_line(arm: str, res: Optional[dict]) -> str:
+    if res is None:
+        return f"  {arm:<8} {NOT_RUN:<8} not asked (--arms)"
+    return f"  {arm:<8} {res['status']:<8} {res['why']}"
+
+
+def summary_lines(config: str, results: dict) -> list:
+    """The gate's last lines: per arm, PASSED / FAILED / NOT RUN and why."""
+    return [f"{FLAG} {config}"] + [_status_line(arm, results.get(arm)) for arm in ARMS]
+
+
+def exit_status(results: dict) -> int:
+    return 1 if any((r or {}).get("status") == FAILED for r in results.values()) else 0
+
+
+def _default_out(config: str) -> Path:
+    return OUT_DIR / f"{config}_{dt.datetime.now():%Y%m%d_%H%M%S}.json"
+
+
+def main() -> int:
+    a = build_parser().parse_args()
+    if a.worker:
+        worker_main(a)
+        return 0
+    err = check_args(a)
+    if err:
+        print(f"{FLAG}: {err}", file=sys.stderr)
+        return 2
+    if a.self_test:
+        a.arms = ("state",)
+    if a.compare and len(a.compare) == 2:
+        cmp = compare_records(*(json.loads(p.read_text()) for p in a.compare))
+        print("\n".join(["# " + ln for ln in cmp["lines"]] + turn_table(cmp)))
+        return 0
+    sys.path.insert(0, str(LLMVP))
+    name = a.config or f"{a.family}-{a.template.stem}"
+    out = Path(a.out).expanduser() if a.out else _default_out(name)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    results: dict = {}
+    record: dict = {
+        "gate": FLAG,
+        "config": a.config,
+        "when": dt.datetime.now().isoformat(timespec="seconds"),
+        "arms": {},
+    }
+    config = None
+    if a.config:
+        from core.config import drops_prior_reasoning, load_named_config
+
+        config = load_named_config(a.config)
+        record.update(
+            {
+                "family": config.model.family,
+                "model": str(config.model.path),
+                "profile": "restricted" if config.restricted_profile else "full",
+                "drops_prior_reasoning": drops_prior_reasoning(config.model),
+                "thinking_available": config.model.thinking_available,
+            }
+        )
+    extra = dict(a.template_kwarg)
+    if "verdict" in a.arms:
+        try:
+            if a.template:
+                src, tokens = a.template.read_text(encoding="utf-8"), {}
+                record["template"] = str(a.template)
+            else:
+                t = read_chat_template(str(config.model.path))
+                src, tokens = t["source"], {
+                    "bos_token": t["bos_token"],
+                    "eos_token": t["eos_token"],
+                }
+                record["template"] = f"{config.model.path} (tokenizer.chat_template)"
+            family = a.family or config.model.family
+            results["verdict"] = verdict_arm(
+                src=src, family=family, tokens=tokens, extra=extra
+            )
+            if config is not None and not config.model.thinking_available:
+                results["verdict"]["lines"].append(
+                    "NOTE: this model cannot think (thinking_available: false): its sessions keep every turn, "
+                    "whatever the family states"
+                )
+        # an unreadable header or template fails this arm, loudly
+        except Exception as exc:  # noqa: BLE001
+            results["verdict"] = {
+                "status": FAILED,
+                "why": f"{type(exc).__name__}: {exc}",
+                "lines": [],
+            }
+    wanted = [x for x in WORKER_ARMS if x in a.arms]
+    if wanted:
+        results.update(run_worker_arms(a, wanted, out))
+    if "cost" in a.arms:
+        if not a.url:
+            results["cost"] = {
+                "status": NOT_RUN,
+                "why": "it runs against a running server: --url (with the "
+                "config's server up and the cards' other users stopped)",
+            }
+        else:
+            try:
+                cost = run_cost(
+                    a.url,
+                    effort=a.effort,
+                    turns=a.turns,
+                    max_tokens=a.cost_max_tokens,
+                    temperature=a.temperature,
+                    label=a.label or f"{name} effort {a.effort}",
+                    server_log=a.server_log,
+                )
+            # the arm fails, the record of the others is still written
+            except Exception as exc:  # noqa: BLE001
+                cost = None
+                results["cost"] = {
+                    "status": FAILED,
+                    "why": f"{type(exc).__name__}: {exc}",
+                }
+            if cost is not None:
+                results["cost"] = {**judge_cost(cost), **cost}
+            if cost is not None and a.compare:
+                cmp = compare_records(json.loads(a.compare[0].read_text()), cost)
+                results["cost"]["compare"] = cmp
+                results["cost"]["lines"] += [
+                    "# " + ln for ln in cmp["lines"]
+                ] + turn_table(cmp)
+    for arm, res in results.items():
+        record["arms"][arm] = res
+        for ln in res.get("lines") or []:
+            print(f"[{arm}] {ln}")
+    out.write_text(json.dumps(record, indent=1, default=str))
+    print("\n".join(summary_lines(name, results)))
+    print(f"record: {out}")
+    return exit_status(results)
+
+
+def worker_cmd(a, arms: Sequence[str], rec: Path) -> list:
+    """The worker's command line: this file, --worker, the arms and everything they read."""
+    cmd = [
+        PYTHON,
+        "-u",
+        __file__,
+        "--worker",
+        "--config",
+        a.config,
+        "--arms",
+        ",".join(arms),
+        "--efforts",
+        ",".join(str(e) for e in a.efforts),
+        "--max-tokens",
+        str(a.max_tokens),
+        "--eps",
+        str(a.eps),
+        "--out",
+        str(rec),
+    ]
+    if a.self_test:
+        cmd.append("--self-test")
+    if a.bundle:
+        cmd += ["--bundle", a.bundle]
+    for item in a.set or []:
+        cmd += ["--set", item]
+    for key, value in a.template_kwarg:
+        cmd += ["--template-kwarg", f"{key}={json.dumps(value)}"]
+    return cmd
+
+
+def run_worker_arms(a, arms: Sequence[str], out: Path) -> dict:
+    """The GPU arms in one worker process (one model per process); each arm's result, or each arm FAILED with the
+    worker's log when the worker died."""
+    rec = out.with_suffix(".worker.json")
+    log = out.with_suffix(".worker.log")
+    print(f"== worker ({', '.join(arms)}): {a.config}; log {log}", flush=True)
+    rc = run_worker(worker_cmd(a, arms, rec), log, REPO, worker_env())
+    if rc != 0 or not rec.exists():
+        why = f"the worker exited {rc} without a record; see {log}"
+        return {arm: {"status": FAILED, "why": why} for arm in arms}
+    got = json.loads(rec.read_text())
+    return {
+        arm: got["arms"].get(arm)
+        or {"status": FAILED, "why": "the worker wrote nothing for it"}
+        for arm in arms
+    }
+
+
+if __name__ == "__main__":
+    sys.exit(main())

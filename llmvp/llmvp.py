@@ -70,6 +70,8 @@ def run_tests():
 # dev/gguf_geometry.py, dev/llama_bindings/build_bundle.py and llmvp/dev/draft_scheme.py.
 # 2026-12-11 (the llama-cpp-python fork left LLMVP): --ppl-gate moved in from
 # dev/llama_bindings/ppl_check.py; it, --stream-gate and --parity are the binding's gates.
+# 2026-12-14: --session-history-gate (onboarding/session_history_gate.py) measures a family's earlier-reasoning
+# verdict on the model (configs/reference.yaml step 3c).
 # --collect-training is the training prompt suite's raw capture (training/collect.py); --benchmark the
 # streaming benchmark against a running server (benchmarks/streaming.py).
 # Each flag hands every OTHER argument to its module's own parser, so
@@ -84,6 +86,7 @@ TOOL_FLAGS = {
     "--gguf-geometry": "onboarding.gguf_geometry",
     "--build-bundle": "ouro_llama.build_bundle",
     "--draft-scheme": "onboarding.draft_scheme",
+    "--session-history-gate": "onboarding.session_history_gate",
     "--collect-training": "training.collect",
     "--benchmark": "benchmarks.streaming",
 }
@@ -92,7 +95,8 @@ TOOL_FLAGS = {
 def tools_help() -> str:
     """The tool flags, for ``llmvp.py --help``."""
     lines = ["tools (`llmvp.py <flag> --help` lists a tool's own options):"]
-    lines += [f"  {flag:<18}{module}" for flag, module in TOOL_FLAGS.items()]
+    width = max(len(flag) for flag in TOOL_FLAGS) + 2
+    lines += [f"  {flag:<{width}}{module}" for flag, module in TOOL_FLAGS.items()]
     return "\n".join(lines)
 
 

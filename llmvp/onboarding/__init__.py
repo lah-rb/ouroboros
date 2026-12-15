@@ -7,6 +7,10 @@
     llmvp.py --parity        ...   parity.py       the scenario set through LLMVP's backend, per binding
     llmvp.py --slot-sweep    ...   slot_sweep.py   expert slots against context, VRAM and speed
     llmvp.py --draft-scheme  ...   draft_scheme.py how many tokens each stream drafts, by streams writing
+    llmvp.py --session-history-gate ...  session_history_gate.py  a family's earlier-reasoning verdict against
+                                   the model's template, and a session's history, state and cost under it
+                                   (configs/reference.yaml step 3c; its docstring says how to run it, what each
+                                   arm proves and what to record in the config header)
 
 Each flag hands the rest of the command line to the module's own parser (`--help` lists it). The order they run
 in for a streamed MoE model is configs/reference.yaml's steps S1-S7. The modules were dev scripts until

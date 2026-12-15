@@ -11,8 +11,10 @@ These run on GPUs; what is pinned here is their CPU side: argument defaults, the
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -38,6 +40,29 @@ def test_parity_defaults_to_the_machines_bundle_against_itself():
         parity.build_parser().parse_args(["--only", "fork"])
 
 
+def _turn(growth, expected_drop, expected_keep, whole, answered=True) -> dict:
+    return {"growth": growth, "expected_drop": expected_drop, "expected_keep": expected_keep, "whole": whole,
+            "answered": answered}  # fmt: skip
+
+
+def _rollback(drops=True, **over) -> dict:
+    """The rollback scenario's record that passes every check: a drop family whose four turns grew by the
+    template's form of each answer (far less than the whole thinking turn), every turn rolled back.
+    """
+    rb = {
+        "drops": drops,
+        "turns": [_turn(40, 40, 400, 400), _turn(35, 35, 300, 300), _turn(36, 36, 280, 280),
+                  _turn(36, 36, 310, 310)],
+        "abandoned": {"answered": True},
+        "degenerate": {"provoked": True, "answered": True},
+        "rewind": {"ok": True},
+        "needle": {"hit": True},
+        "checkpoints": {"checkpoint_restores": 7, "checkpoint_restore_failures": 0, "checkpoint_captures": 7},
+    }  # fmt: skip
+    rb.update(over)
+    return rb
+
+
 def _run(**over) -> dict:
     """A worker's record that passes every functional check."""
     run = {
@@ -45,6 +70,7 @@ def _run(**over) -> dict:
         "reasoning": {"effort 0": "x"},
         "grammar": "yes because hard.",
         "session": ["neon", "helium", "a sentence"],
+        "rollback": _rollback(),
         "snapshot": {"turns": ["t1", "t2"], "purged": True},
         "flow": [{"text": "f1"}, {"text": "f2"}],
         "needle": {"text": "garnet-onyx-42", "gold": "garnet-onyx-42", "hit": True},
@@ -89,6 +115,75 @@ def test_across_trees_the_texts_may_drift_but_nothing_may_fail():
         {"stats": {**_run()["stats"], "speculative": {"failures": 2}}},
     ):
         assert not parity.compare_runs(_run(), _run(**bad), False)["passed"], bad
+
+
+def test_the_rollback_scenario_fails_on_any_broken_promise():
+    assert parity.compare_runs(_run(), _run(), same_tree=False)["passed"]
+    keep = _rollback(drops=False, turns=[_turn(400, 40, 400, 401), _turn(300, 35, 300, 300)],
+                     checkpoints={"checkpoint_restores": 0, "checkpoint_captures": 0})  # fmt: skip
+    assert parity.compare_runs(_run(), _run(rollback=keep), same_tree=False)["passed"]
+    # a turn already in the template's form is not cut: its checkpoint is dropped, not restored
+    mostly_dropped = _rollback(
+        checkpoints={
+            "checkpoint_captures": 4,
+            "checkpoint_restores": 1,
+            "checkpoint_drops": 3,
+        }
+    )
+    assert parity.compare_runs(_run(), _run(rollback=mostly_dropped), same_tree=False)[
+        "passed"
+    ]
+    for bad in (
+        _rollback(
+            turns=[_turn(400, 40, 400, 400)]
+        ),  # a drop family that kept the whole turn
+        _rollback(
+            turns=[_turn(41, 40, 400, 400)]
+        ),  # one token more than the template's form
+        _rollback(
+            turns=[_turn(None, 40, 400, 400)]
+        ),  # the session reported no pending replay
+        _rollback(
+            drops=False, turns=[_turn(40, 40, 400, 400)]
+        ),  # a keep family that dropped
+        _rollback(turns=[_turn(40, 40, 400, 400, answered=False)]),
+        _rollback(abandoned={"answered": False}),
+        _rollback(degenerate={"provoked": True, "answered": False}),
+        _rollback(rewind={"ok": False}),
+        _rollback(needle={"hit": False}),
+        _rollback(
+            checkpoints={"checkpoint_restores": 2, "checkpoint_captures": 3}
+        ),  # 4 turns measured, 3 checkpoints
+        _rollback(
+            checkpoints={"checkpoint_restores": 0, "checkpoint_captures": 4}
+        ),  # none put back
+        _rollback(
+            checkpoints={"checkpoint_restores": 7, "checkpoint_restore_failures": 1}
+        ),
+        _rollback(
+            drops=False,
+            turns=[_turn(400, 40, 400, 400)],
+            checkpoints={"checkpoint_captures": 1},
+        ),
+        _rollback(error="RuntimeError: seat gone"),
+        {},
+    ):
+        checks = parity.functional_checks(_run(rollback=bad))
+        assert not all(checks["rollback"].values()), bad
+        assert not parity.compare_runs(_run(), _run(rollback=bad), same_tree=False)[
+            "passed"
+        ], bad
+    stats = {**_run()["stats"], "checkpoint_restore_failures": 1}
+    assert not parity.compare_runs(_run(), _run(stats=stats), same_tree=False)["passed"]
+    assert "rollback" in parity.SCENARIOS
+
+
+def test_a_step_is_answered_by_its_number_alone():
+    assert parity.step_answered('{"r": 21}', 3) and parity.step_answered("It is 21.", 3)
+    assert not parity.step_answered('{"r": 210}', 3) and not parity.step_answered(
+        None, 3
+    )
+    assert parity.rollback_step(3).startswith("Step 3: compute 3 times 7")
 
 
 def test_a_worker_that_imported_the_fork_fails_either_gate():
@@ -364,3 +459,101 @@ def test_any_gguf_runs_plain_on_the_default_bundles_tree(monkeypatch, tmp_path):
     assert child[child.index("--model-set") + 1] == "none" and "--bundle" not in child
     with pytest.raises(SystemExit, match="needs --model"):
         _resolved("--model-set", "none")
+
+
+# ── --stream-gate --session-config: a session against llama-completion (design s-rollback G3) ─────────────
+
+
+class _Vocab:
+    """A model double whose tokens are characters (BOS = "^", added on request): detokenize and tokenize."""
+
+    def detokenize(self, ids, special=False):
+        return "".join(
+            "^" if i == 0 else chr(i) for i in ids if special or i != 0
+        ).encode()
+
+    def tokenize(self, text, add_special=False, parse_special=False):
+        ids = [0 if c == "^" else ord(c) for c in text.decode()]
+        return ([0] if add_special else []) + ids
+
+
+def test_the_session_arms_prompt_is_the_seats_tokens_without_a_second_bos():
+    got = stream_gate.reference_prompt([0, ord("a"), ord("b")], _Vocab())
+    assert got == {"prompt": "ab", "prompt_tokens_equal": True, "prompt_tokens": 3}
+    # a text llama.cpp would tokenize otherwise is flagged, never passed off as the same prompt
+    assert not stream_gate.reference_prompt([ord("a")], _Vocab())["prompt_tokens_equal"]
+
+
+def test_the_session_arms_tool_line_reads_the_prompt_byte_for_byte(tmp_path):
+    a = argparse.Namespace(
+        bin_dir=tmp_path, model=Path("/m/q.gguf"), split="none", ctx=8192, ub=512, n=64
+    )
+    cmd = stream_gate.session_tool_cmd(a, tmp_path / "p.txt")
+    assert cmd[cmd.index("-bf") + 1] == str(
+        tmp_path / "p.txt"
+    )  # -f drops a trailing newline; -bf does not
+    assert {"--no-escape", "-no-cnv", "--no-display-prompt"} <= set(cmd)
+    assert cmd[cmd.index("--temp") + 1] == "0" and "-p" not in cmd
+
+
+def test_the_session_arm_compares_only_what_starts_from_the_same_prompt():
+    ok_g1 = {"status": "PASSED", "why": "equal"}
+    ouro = {"g1": ok_g1, "prompt_tokens_equal": True, "text": " one, two", "n_gen": 4}
+    assert (
+        stream_gate.judge_session(ouro, {"text": "one, two\n", "rc": 0})["status"]
+        == "PASSED"
+    )
+    moved = stream_gate.judge_session(ouro, {"text": "one, three", "rc": 0})
+    assert moved["status"] == "FAILED" and moved["common_prefix"] == 6
+    for o, r, why in (
+        ({"error": "boom"}, {}, "LLMVP side failed"),
+        (
+            {**ouro, "g1": {"status": "FAILED", "why": "x"}},
+            {"text": "one, two"},
+            "not the template's",
+        ),
+        ({**ouro, "prompt_tokens_equal": False}, {"text": "one, two"}, "other tokens"),
+        (ouro, {"error": "missing"}, "llama-completion failed"),
+        (ouro, {"text": "", "rc": 1, "stderr_tail": "oom"}, "llama-completion failed"),
+    ):
+        got = stream_gate.judge_session(o, r)
+        assert got["status"] == "FAILED" and why in got["why"], (o, r)
+
+
+def test_the_session_arm_runs_the_llmvp_side_first_then_the_tool_on_its_prompt(
+    monkeypatch, tmp_path, capsys
+):
+    import ouro_llama._lib as lib
+
+    b = _bundle(tmp_path, "fork-b11372", "cb79")
+    monkeypatch.setattr(lib, "resolve_bundle", lambda name: b)
+    bin_dir = tmp_path / "trees" / "fork-b11372" / "build" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "llama-completion").write_text("")
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if "--which" in cmd:
+            rec = {"g1": {"status": "PASSED", "why": "equal"}, "prompt": "<|im_start|>user\nhi\n",
+                   "prompt_tokens_equal": True, "prompt_tokens": 9000, "text": "one, two", "n_gen": 3}  # fmt: skip
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="noise\n" + json.dumps(rec) + "\n", stderr=""
+            )
+        assert int(cmd[cmd.index("-c") + 1]) == 9000 + 64 + 256  # the conversation fits
+        prompt = Path(cmd[cmd.index("-bf") + 1]).read_bytes()
+        assert prompt == b"<|im_start|>user\nhi\n"  # the trailing newline survives
+        return subprocess.CompletedProcess(cmd, 0, stdout="one, two", stderr="")
+
+    monkeypatch.setattr(stream_gate.subprocess, "run", fake_run)
+    out = tmp_path / "sg.json"
+    monkeypatch.setattr(
+        sys, "argv", ["sg", "--session-config", "qwen3.5-9b-3060", "--out", str(out)]
+    )
+    stream_gate.main()
+    assert calls[0][calls[0].index("--which") + 1] == "session" and calls[1][
+        0
+    ].endswith("llama-completion")
+    rec = json.loads((tmp_path / "sg_session_qwen3.5-9b-3060.json").read_text())
+    assert rec["status"] == "PASSED" and rec["model"].endswith(".gguf")
+    assert "IDENTICAL" in capsys.readouterr().out
