@@ -1560,9 +1560,9 @@ async def test_an_assertion_red_still_quarantines_as_before():
 
 # ── the brief's earned rules ──────────────────────────────────────────
 #
-# Every rule of the brief was paid for by a test we had to throw away. Their
-# wording is watched, not pinned: tests/test_earned_prompt_rules.py (the
-# owner's ruling of 2026-12-14).
+# Each rule of the brief was written after a test we had to throw away. The
+# ones an incident is on record for are watched, not pinned:
+# tests/test_earned_prompt_rules.py (the owner's rulings of 2026-12-14).
 
 
 def test_the_brief_interpolates_both_file_lists():

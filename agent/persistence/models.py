@@ -733,6 +733,10 @@ class NoteRecord(BaseModel):
     # note the CLI writes and the one handle_events would write from the event
     # are one note, and an event applied again after a stop adds none.
     event_id: str = ""
+    # The import names a dependency-claim note records, sorted
+    # (check_declared_dependencies): one note per distinct set, so a re-run
+    # with the same finding adds none and a new finding is noted.
+    undeclared_imports: list[str] = Field(default_factory=list)
 
     @field_validator("category", mode="before")
     @classmethod

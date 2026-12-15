@@ -62,6 +62,16 @@ class ConnectedFile:
     read: str  # READ_PARSED | READ_NOT_FOUND | READ_PARSE_ERROR
     error: str = ""  # the parse error (READ_PARSE_ERROR)
 
+    def note(self) -> str:
+        """What the evidence says of a file it cannot show, in the whole block
+        and in the index alike: not found, or its parse error ("" for a parsed
+        file, whose content is the evidence)."""
+        if self.read == READ_NOT_FOUND:
+            return "referenced but not found on disk"
+        if self.read == READ_PARSE_ERROR:
+            return f"parse error — {self.error}" if self.error else "unparseable"
+        return ""
+
 
 @dataclass(frozen=True)
 class DataTrace:
@@ -106,7 +116,7 @@ async def build_data_trace_evidence(
     if f.whole:
         return DataTrace(text, tuple(files))
     logger.info("connected data indexed, not shown whole: %s", f.describe())
-    return DataTrace(_connected_index(sources, f.describe()), tuple(files))
+    return DataTrace(_connected_index(files, sources, f.describe()), tuple(files))
 
 
 async def _connected_evidence(
@@ -194,17 +204,15 @@ async def _connected_evidence(
         seen.add(path)
         content = await _read_data_content(path, file_context, effects)
         if not content:
-            files.append(ConnectedFile(path, via, READ_NOT_FOUND))
-            blocks.append(_format_note(path, via, "referenced but not found on disk"))
+            cf = ConnectedFile(path, via, READ_NOT_FOUND)
+            files.append(cf)
+            blocks.append(_format_note(path, via, cf.note()))
             continue
         obj, err = parse_data(ext_of(path), content)
         if obj is None:
-            files.append(ConnectedFile(path, via, READ_PARSE_ERROR, err))
-            blocks.append(
-                _format_note(
-                    path, via, f"parse error — {err}" if err else "unparseable"
-                )
-            )
+            cf = ConnectedFile(path, via, READ_PARSE_ERROR, err)
+            files.append(cf)
+            blocks.append(_format_note(path, via, cf.note()))
             continue
         files.append(ConnectedFile(path, via, READ_PARSED))
         scoped = _scope_to_keys(obj, keys, content, path)
@@ -214,18 +222,29 @@ async def _connected_evidence(
     return "\n\n".join(b for b in blocks if b), sources, files
 
 
-def _connected_index(sources: list[tuple[str, str, list[str], str]], why: str) -> str:
-    """The connected data as an index: per file, the entries the traced code
-    reads (by pointer) and the file's top level, each traceable as
-    ``file:/pointer``."""
+def _connected_index(
+    files: list[ConnectedFile],
+    sources: list[tuple[str, str, list[str], str]],
+    why: str,
+) -> str:
+    """The connected data as an index, every connected file in the order
+    found: a parsed file's entries the traced code reads (by pointer) and its
+    top level, each traceable as ``file:/pointer``; a file not found or not
+    parsed, with its note, as the whole block gives it."""
     from agent.context_fit import data_index
 
+    parsed = {path: (keys, content) for path, _via, keys, content in sources}
     out = [
         f"## Connected data — too large to show whole here ({why}).",
         "Trace an entry to read it whole: `<file>:/pointer` (pointers below).",
     ]
-    for path, via, keys, content in sources:
+    for cf in files:
+        path, via = cf.path, cf.via
         out.append("")
+        if cf.read != READ_PARSED:
+            out.append(f"### {path} ({via}) — {cf.note()}")
+            continue
+        keys, content = parsed[path]
         out.append(
             f"### {path} ({via}) — keys accessed: "
             f"{', '.join(keys) if keys else '(whole file)'}"

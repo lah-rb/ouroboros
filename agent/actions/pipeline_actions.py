@@ -1482,7 +1482,7 @@ async def _declare_dependencies(effects, paths: list, missing: list) -> list:
     return dists
 
 
-#: The tag on the dependency claim's note: how a later run knows it was written.
+#: The tag on the dependency claim's notes.
 _DEP_CLAIM_TAG = "dependency_claim"
 
 
@@ -1491,8 +1491,9 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
 
     Reads context.project_manifest for the file list; skips cleanly when there
     is no manifest, no python sources, or nothing to say. Publishes
-    ``undeclared_dependencies`` and pushes at most ONE note per mission, so a
-    re-run of project_ops cannot spam the record.
+    ``undeclared_dependencies`` and pushes ONE note per distinct set of
+    missing imports, so a re-run of project_ops with the same finding cannot
+    spam the record and a new finding is still recorded.
     """
     effects = step_input.effects
     project_manifest = step_input.context.get("project_manifest") or {}
@@ -1594,13 +1595,13 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
     if mission is not None:
         from agent.persistence.models import NoteRecord
 
-        # The note this action wrote is known by its TAG (not its words: the
-        # REPAIRED wording never matched "unverified", so a later run noted
-        # again, 2026-12-13).
-        already = any(
-            _DEP_CLAIM_TAG in (getattr(n, "tags", None) or [])
-            for n in (getattr(mission, "notes", []) or [])
-        )
+        # One note per distinct finding, known by the import names it records
+        # (a typed field, never the note's words). The first finding is
+        # usually REPAIRED, which writes the dependencies key; a later import
+        # the manifest lacks cannot be repaired (this never edits a populated
+        # list), and one note per mission left it only in the log (owner,
+        # 2026-12-14: one note per distinct set of missing imports).
+        already = any(n.undeclared_imports == missing for n in mission.notes)
         if not already:
             mission.notes.append(
                 NoteRecord(
@@ -1608,6 +1609,7 @@ async def action_check_declared_dependencies(step_input: StepInput) -> StepOutpu
                     category="failure_analysis",
                     tags=[_DEP_CLAIM_TAG],
                     source_flow="project_ops",
+                    undeclared_imports=missing,
                 )
             )
             try:

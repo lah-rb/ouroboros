@@ -55,10 +55,9 @@ from agent.actions.interactive_actions import (
     action_send_interaction,
 )
 from agent.actions.pipeline_actions import action_parse_dep_check_result
-from agent.actions.reporting_actions import action_compile_directive_report
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
-from agent.formatters import format_last_turn, format_quality_verified_behaviors
+from agent.formatters import format_last_turn
 from agent.models import FlowMeta, StepInput
 from agent.persistence.models import (
     ArchitectureState,
@@ -368,30 +367,6 @@ def _seam_gate_member_directive() -> str:
         return _structural_sweep(mission, files)
 
 
-def _seam_regression_directive() -> str:
-    """The seam gate's directive after an edit severed the last call to a
-    method (checked clean, then the call is gone)."""
-    files = ("engine.py", "main.py")
-    calls = "class E:\n    def fight(self):\n        return 1\n\n    def move(self):\n"
-    main = "from engine import E\n\nE().move()\n"
-    with tempfile.TemporaryDirectory() as root:
-        for name in files:
-            Path(root, name).write_text("# on disk\n")
-        mission = _serial_mission(root, list(files), _built_goals(files))
-        for body in ("        return self.fight()\n", "        return 0\n"):
-            out = _run(
-                mission_actions.action_structural_sweep_next,
-                {"mission": mission},
-                effects=MockEffects(
-                    mission=mission, files={"engine.py": calls + body, "main.py": main}
-                ),
-                flow_name="mission_control",
-                step_id="structural_sweep_next",
-            )
-        mission_actions._SEAM_GATE_MEMO.pop(str(mission.id), None)
-    return out.context_updates["dispatch_config"]["flow_directive"]
-
-
 def _diagnosis_seed() -> str:
     """The diagnosis seed of a round after an earlier one that traced
     symbols, traced a name the project does not define, and concluded."""
@@ -467,18 +442,6 @@ def _manifest_repair_brief() -> str:
         'pytest = "^7.4"\n'
     )
     return _pyproject_coherence_error("pyproject.toml", manifest) or ""
-
-
-def _lost_verdict_summary() -> str:
-    """The report of a failed play-test whose evaluation turn returned nothing."""
-    out = _run(
-        action_compile_directive_report,
-        {"inference_response": "", "inference_error": ""},
-        params={"flow_name": "interact", "status": "failed"},
-        flow_name="interact",
-        step_id="compile_report",
-    )
-    return out.context_updates["directive_report"]["summary"]
 
 
 def _streak_brief(reports) -> str:
@@ -776,17 +739,6 @@ RULES = [
         ),
     ),
     EarnedRule(
-        rule="author brief: pin the invariant, not a session fingerprint",
-        source=_AUTHOR,
-        anchors=("PIN THE INVARIANT, NOT A SESSION FINGERPRINT",),
-        evidence=(
-            "304dcef3 (2026-08-07), carried into the brief by 58380bd6 "
-            "(2026-08-09): the quit goal's check `current_room_id=='room4' and "
-            "inventory==['sword']` pinned one session's walk and vetoed every "
-            "later legitimate pass."
-        ),
-    ),
-    EarnedRule(
         rule="author brief: test both halves of a round trip",
         source=_AUTHOR,
         anchors=("IF THE BEHAVIOUR IS ONE HALF OF A PAIR",),
@@ -856,16 +808,6 @@ RULES = [
         evidence=(
             "gpt-oss run, 48359265 (2026-08-10): goblin_scout_flees asserted the "
             "defect's current value as a precondition, and the fix turned it red."
-        ),
-    ),
-    EarnedRule(
-        rule="author brief: neutral examples stay concrete",
-        source=_AUTHOR,
-        anchors=("R-17", "Northern Line (weekday)", "north_wd", "unverified"),
-        evidence=(
-            "eed57810 and 3eaa8da7 (2026-08-10): a generic repair brief ('must be "
-            'a LIST\') got literal compliance (`pytest = ["^7.4"]`), so the '
-            "neutralised examples keep a copyable concrete form."
         ),
     ),
     # ── acceptance checks derived from a passing session ──
@@ -1084,19 +1026,6 @@ RULES = [
         ),
     ),
     EarnedRule(
-        rule="seam gate: a severed call is named, not the definitions",
-        source=Built(
-            "the seam gate's severed-call directive", _seam_regression_directive
-        ),
-        anchors=("severed the last call to", "not at the definitions"),
-        evidence=(
-            "arm13, 1de18a73 (2026-08-01): a lint fix deleted the only "
-            "initiate_combat() call and the artifact shipped unwinnable; the "
-            "directive names the severed call because the old one sent the "
-            "model to re-edit correct call sites."
-        ),
-    ),
-    EarnedRule(
         rule="common-cause brief: one shared cause, never per-goal fixes",
         source=Built("the regression sweep's common-cause brief", _common_cause_brief),
         anchors=(
@@ -1108,18 +1037,6 @@ RULES = [
             "pytest check with one stderr line, the sweep read 15 unrunnable "
             "checks as 15 regressions, and one goal took 15 of 34 cycles (the "
             "per-goal clause is worded so since ad9f46aa)."
-        ),
-    ),
-    EarnedRule(
-        rule="quality-gate retest: verify the defect no longer occurs",
-        source=_QG_RETEST,
-        anchors=("NO LONGER occurs",),
-        absent=("works correctly",),
-        evidence=(
-            "the goal-driven validation, baa824fa (2026-06-10; the test module's "
-            "docstring): one injected startup crash spawned 10 duplicate goals "
-            "and ~10 false-pass/re-gate rounds; a defect report retested as "
-            "'verify the described behavior works correctly' false-passes."
         ),
     ),
     EarnedRule(
@@ -1406,27 +1323,6 @@ RULES = [
         ),
     ),
     EarnedRule(
-        rule="gate summary: checker findings are not re-quoted as blocking issues",
-        source=Prompt("quality_gate/summarize"),
-        absent=("VERBATIM",),
-        evidence=(
-            "gpt-oss parallel run, 330d798c (2026-06-12): summarize asked for "
-            "each checker finding as a blocking issue quoted VERBATIM; the model "
-            "re-paraphrased 7 of them every round (2-3 signatures each), "
-            "sustaining 52 gate-fail rounds."
-        ),
-    ),
-    EarnedRule(
-        rule="charter: the diagnosis's test guidance overrides the step cap",
-        source=Prompt("interact/charter_function"),
-        anchors=("OVERRIDES the step-count cap",),
-        evidence=(
-            f"{_STONE_GUARD}: the tester could not find the path to a guard three "
-            "rooms away that needs exactly three strikes; the guidance that "
-            "spells it out is longer than the 2-4-step cap."
-        ),
-    ),
-    EarnedRule(
         rule="close question: a program exit is not the model's close reason",
         source=Built(
             "the close question after a program exit", _close_question_after_an_exit
@@ -1483,22 +1379,6 @@ RULES = [
         ),
     ),
     EarnedRule(
-        rule="quality gate: verified behaviours are labelled verified",
-        source=Built(
-            "format_quality_verified_behaviors",
-            lambda: format_quality_verified_behaviors(
-                {"source": {"verified_behaviors": ["Player can move between rooms"]}},
-                namespaces={},
-            ),
-        ),
-        anchors=("VERIFIED passing play-test",),
-        evidence=(
-            "a21a8c, fcbbf423 (2026-06-10): the continuation's quality gate "
-            "relitigated play-test-verified behaviours as 'untested' and "
-            "reopened completed goals."
-        ),
-    ),
-    EarnedRule(
         rule="quality gate: a lost UX assessment is NOT judged, not a clean session",
         source=Built("the lost UX assessment's note", _lost_ux_assessment_note),
         anchors=("NOT judged",),
@@ -1518,16 +1398,6 @@ RULES = [
             "deepseek-v4-flash completion run, 86fa61b5 (2026-08-23): a "
             "quarantined test's `import pytest` was filed as `uv add pytest`, "
             "and a text adventure shipped hard-requiring pytest at install time."
-        ),
-    ),
-    EarnedRule(
-        rule="report: a lost verdict says the behaviour was not judged",
-        source=Built("a lost verdict's report", _lost_verdict_summary),
-        anchors=("returned no verdict", "was not judged"),
-        evidence=(
-            "tier_20260924-191710, 546e46e1 (2026-10-30): 24 play-tests whose "
-            "evaluation was refused at the window were reported as 'interact "
-            "completed with status: failed' and diagnosed 24 times."
         ),
     ),
     # ── the corpus curator ──

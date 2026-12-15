@@ -301,6 +301,24 @@ def test_scoped_subtrees_are_whole():
     assert scoped.count("id: room_") == scoped.count("name: Room") == 30
 
 
+class _Tight(MockEffects):
+    """A session too small for the connected data of `_BIG_WORLD` whole."""
+
+    async def cache_health(self):
+        return {"nCtxSeq": 16384}
+
+
+_BIG_WORLD = json.dumps(
+    {
+        "rooms": [
+            {"id": f"room_{i}", "name": f"Room {i}", "description": "x" * 400}
+            for i in range(40)
+        ],
+        "items": [],
+    }
+)
+
+
 @pytest.mark.asyncio
 async def test_a_block_too_big_for_the_session_becomes_an_index():
     """When the whole block does not fit the session reading it, the trace gets
@@ -311,16 +329,8 @@ async def test_a_block_too_big_for_the_session_becomes_an_index():
         "    data = json.load(open('world.json'))\n"
         "    return data['rooms']\n"
     )
-    rooms = [
-        {"id": f"room_{i}", "name": f"Room {i}", "description": "x" * 400}
-        for i in range(40)
-    ]
-    conf = json.dumps({"rooms": rooms, "items": []})
+    conf = _BIG_WORLD
     target = _sym("load", body)
-
-    class _Tight(MockEffects):
-        async def cache_health(self):
-            return {"nCtxSeq": 16384}
 
     ev = await _evidence(
         target_sym=target,
@@ -404,6 +414,52 @@ async def test_parse_error_surfaced():
     assert _reads(trace) == [("world_data.yaml", READ_PARSE_ERROR)]
     (f,) = trace.files
     assert f.error and f.error in trace.text  # the parse error IS the evidence
+
+
+@pytest.mark.asyncio
+async def test_the_index_keeps_the_files_it_cannot_show():
+    """The index shown in place of a block too big for the session lists every
+    connected file in the order found, and a file not found or not parsed
+    keeps its note, the one the whole block gives it. The index listed only
+    the parsed files, so those two outcomes dropped out of the evidence
+    whenever another connected file was too large (owner, 2026-12-14: "keep
+    them")."""
+    body = (
+        "def load():\n"
+        "    data = json.load(open('world.json'))\n"
+        "    extra = yaml.safe_load(open('extras.yaml'))\n"
+        "    broken = yaml.safe_load(open('broken.yaml'))\n"
+        "    return data['rooms'], extra, broken\n"
+    )
+    target = _sym("load", body)
+    kw = dict(
+        target_sym=target,
+        symbol_table=[target],
+        file_content="import json\nimport yaml\n\n\n" + body,
+        file_context={
+            "data_file_contents": {
+                "world.json": _BIG_WORLD,
+                "broken.yaml": "rooms:\n  hall:\n    items: [a, b\n",
+            }
+        },
+    )
+    index = await build_data_trace_evidence(**kw, effects=_Tight(files={}))
+    whole = await build_data_trace_evidence(**kw, effects=MockEffects(files={}))
+
+    assert _reads(index) == [
+        ("world.json", READ_PARSED),
+        ("extras.yaml", READ_NOT_FOUND),
+        ("broken.yaml", READ_PARSE_ERROR),
+    ]
+    assert index.files == whole.files
+    assert "x" * 400 in whole.text and "x" * 400 not in index.text  # indexed
+    entries = [f"{f.path} ({f.via})" for f in index.files]
+    found_at = [index.text.find(e) for e in entries]
+    assert -1 not in found_at and found_at == sorted(found_at), index.text
+    for f in index.files[1:]:
+        said = f"{f.path} ({f.via}) — {f.note()}"
+        assert said in whole.text and said in index.text, f.path
+    assert index.files[2].error in index.text  # the parse error IS the evidence
 
 
 # ── Seed pointer ───────────────────────────────────────────────────────

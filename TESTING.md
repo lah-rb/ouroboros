@@ -62,8 +62,10 @@ highest-risk effect had none. Value density beats count.
   (`tests/conftest.py`), shown in the warnings summary, never a failure.
   A pin that is not evidenced is deleted, not reworded into a cleverer
   check. A new incident-tied wording rule gets a row there, never an
-  `assert` in its own file. (Applied 2026-12-14: 71 rows kept; about 230
-  pin assertions deleted or cut to their structural half.)
+  `assert` in its own file. (Applied 2026-12-14: 63 rows kept; about 230
+  pin assertions deleted or cut to their structural half. The eight rows
+  first kept on thin evidence were then deleted on the owner's word:
+  "none of these carry evidence in my memory".)
 - **`assert True`** or a constructor-sets-attribute tautology.
 - **Coupled to internal apparatus.** No imports of `dev/` scripts (a test
   died this way when the bake-off apparatus was deleted); no

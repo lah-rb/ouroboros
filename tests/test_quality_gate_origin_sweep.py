@@ -200,7 +200,8 @@ async def test_quality_gate_goal_retests_with_defect_polarity_after_fix():
     assert out.result.get("needs_test") is True
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "interact"
-    # The defect polarity is worded: tests/test_earned_prompt_rules.py.
+    # The defect polarity is said in words only, and they are not watched: the
+    # owner dropped its row of tests/test_earned_prompt_rules.py (2026-12-14).
 
 
 # ── Verify-before-harvest: probe-verified repros ride along ───────────────

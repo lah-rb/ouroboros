@@ -44,16 +44,17 @@ async def test_the_evaluators_verdict_is_published_only_when_whole(reply, result
     assert out.context_updates == (published if result["parsed"] else {})
 
 
-# ── the declared-dependencies action: one note per mission ────────────
+# ── the declared-dependencies action: one note per distinct finding ───
 
 
 @pytest.mark.asyncio
-async def test_the_dependency_claim_declares_and_notes_once_per_mission():
-    """The action repairs the manifest and pushes at most ONE note per
-    mission, so a re-run of project_ops cannot spam the record. The note it
-    wrote is recognised by its tag: the check read the note's words ("dependency
-    claim unverified"), so a REPAIRED note never counted and a later run wrote
-    a second note (2026-12-13 audit). The action ran in no test."""
+async def test_the_dependency_claim_notes_each_distinct_finding_once():
+    """The action repairs the manifest and pushes one note per distinct set of
+    missing imports, known by the note's typed `undeclared_imports`: a re-run
+    of project_ops with the same finding adds nothing, and a later finding the
+    action cannot repair (the dependencies key it wrote now exists) is noted
+    too. One note per mission left that later finding only in the log (owner,
+    2026-12-14: "B is the right logging shape")."""
     from agent.actions.pipeline_actions import action_check_declared_dependencies
     from agent.effects.mock import MockEffects
     from agent.models import FlowMeta, StepInput
@@ -81,10 +82,23 @@ async def test_the_dependency_claim_declares_and_notes_once_per_mission():
     out = await check()
     assert out.context_updates["undeclared_dependencies"] == ["yaml"]
     assert '"PyYAML",' in (await fx.read_file("pyproject.toml")).content
-    assert [n.tags for n in mission.notes] == [["dependency_claim"]]
+    assert [n.undeclared_imports for n in mission.notes] == [["yaml"]]
 
-    # a later import the manifest (now holding a dependencies key) cannot take
+    # a later import the manifest (now holding a dependencies key) cannot take,
+    # checked twice: the second run finds the same set and adds nothing
     await fx.write_file("main.py", "import yaml\nimport requests\n")
+    for _ in range(2):
+        out = await check()
+        assert out.context_updates["undeclared_dependencies"] == ["requests"]
+    assert [n.undeclared_imports for n in mission.notes] == [["yaml"], ["requests"]]
+    assert mission.notes[-1].content == out.observations
+
+    # a new import makes a new set, so a new finding
+    await fx.write_file("main.py", "import yaml\nimport requests\nimport numpy\n")
     out = await check()
-    assert out.context_updates["undeclared_dependencies"] == ["requests"]
-    assert len(mission.notes) == 1, "one note per mission"
+    assert [n.undeclared_imports for n in mission.notes] == [
+        ["yaml"],
+        ["requests"],
+        ["numpy", "requests"],
+    ]
+    assert {t for n in mission.notes for t in n.tags} == {"dependency_claim"}
