@@ -3,18 +3,27 @@
 True when the model can think (``thinking_available``) and its family's template writes an earlier answer without
 its reasoning (formats/<family>.yaml ``thinking.history: drop``). The template rules: there is no config key that
 overrides the family (the owner, 2026-12-14), and pool mode's strip keys point at the family's spec.
+
+Beside it, keeps_unreasoned_turns (2026-12-15): a model config's ``unreasoned_turns: as_decoded`` keeps a turn with no
+reasoning as decoded; refused where drops_prior_reasoning is false, and read nowhere else.
 """
 
 from __future__ import annotations
 
+import ast
 import logging
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from core import config as C
 from conftest import make_config  # noqa: E402
-from core.config import drops_prior_reasoning
+from core.config import (
+    drops_prior_reasoning,
+    keeps_unreasoned_turns,
+    with_unreasoned_turns,
+)
 from formats.registry import load_schema
 
 
@@ -92,3 +101,99 @@ def test_the_strip_keys_point_at_the_familys_spec(key):
     message = C.removed_key_message(f"model.{key}", C.REMOVED_POOL_KEYS[("model", key)])
     assert "thinking.history" in message and "formats/<family>.yaml" in message
     assert "no config key" in message
+
+
+# ── unreasoned_turns: a turn with no reasoning kept as decoded (2026-12-15) ──
+
+
+def test_unreasoned_turns_default_to_the_templates_form():
+    model = make_config({"family": "qwen"}).model
+    assert model.unreasoned_turns == "template"
+    assert keeps_unreasoned_turns(model) is False
+
+
+def test_as_decoded_is_read_on_a_model_whose_turns_are_put_back():
+    model = make_config({"family": "qwen", "unreasoned_turns": "as_decoded"}).model
+    assert drops_prior_reasoning(model) and keeps_unreasoned_turns(model)
+
+
+@pytest.mark.parametrize(
+    "extra, why",
+    [
+        ({"family": "qwen38"}, "thinking.history: keep"),
+        (
+            {"family": "qwen", "thinking_available": False, "thinking": "off"},
+            "cannot think",
+        ),
+    ],
+    ids=["a-keep-family", "a-model-that-cannot-think"],
+)
+def test_as_decoded_is_refused_where_no_turn_is_put_back(extra, why):
+    with pytest.raises(ValidationError, match="nothing for it to act on") as err:
+        make_config({**extra, "unreasoned_turns": "as_decoded"})
+    assert why in str(err.value)
+
+
+def test_an_unknown_value_is_refused():
+    with pytest.raises(ValidationError, match="'template' or 'as_decoded'"):
+        make_config({"family": "qwen", "unreasoned_turns": "decoded"})
+
+
+def test_the_forced_copy_is_refused_as_load_refuses_it_and_leaves_the_config():
+    """with_unreasoned_turns, the gate's unreasoned arm's way to measure both values on one loaded model: a copy,
+    the original untouched, the same refusal as at load."""
+    config = make_config({"family": "qwen"})
+    forced = with_unreasoned_turns(config, "as_decoded")
+    assert keeps_unreasoned_turns(forced.model)
+    assert not keeps_unreasoned_turns(config.model)
+    assert forced.generation is config.generation and forced.model.family == "qwen"
+    with pytest.raises(ValueError, match="nothing for it to act on"):
+        with_unreasoned_turns(make_config({"family": "qwen38"}), "as_decoded")
+
+
+#: The one module that may name the key (the schema, the resolver, its refusal and the forced copy).
+KEY = "unreasoned_turns"
+LLMVP = Path(__file__).resolve().parents[1]
+SKIP = {".venv", "__pycache__", "node_modules", "tests"}
+
+
+def _key_uses(tree: ast.AST) -> list:
+    """Lines that read or write the key: an attribute of that name, or the name as a string (a dict key, a
+    getattr's name, a model_copy update)."""
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if (isinstance(node, ast.Attribute) and node.attr == KEY)
+        or (isinstance(node, ast.Constant) and node.value == KEY)
+    ]
+
+
+@pytest.mark.parametrize(
+    "source, found",
+    [
+        ("cfg.model.unreasoned_turns", True),
+        ("getattr(m, 'unreasoned_turns')", True),
+        ("m.model_copy(update={'unreasoned_turns': v})", True),
+        ("log.info('keeps its unreasoned_turns')", False),
+        ("keeps_unreasoned_turns(m)", False),
+    ],
+    ids=["attribute", "getattr", "update-key", "prose", "the-resolver"],
+)
+def test_the_scan_reads_attributes_and_names(source, found):
+    assert bool(_key_uses(ast.parse(source))) is found
+
+
+def test_the_resolver_is_the_only_reader_of_the_key():
+    """Moving the declaration (the model's config today; the family's, if the operator rules so) is a change to
+    core/config.py alone: nothing outside it reads or writes the key (tests excepted).
+    """
+    hits = []
+    for path in sorted(LLMVP.rglob("*.py")):
+        rel = path.relative_to(LLMVP)
+        if SKIP & set(rel.parts[:-1]) or any(p.startswith(".") for p in rel.parts):
+            continue
+        if rel == Path("core/config.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        hits += [f"{rel}:{line}" for line in _key_uses(tree)]
+    assert hits == [], "the key read outside core/config.py: " + "; ".join(hits)

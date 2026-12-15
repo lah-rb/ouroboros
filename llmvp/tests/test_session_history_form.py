@@ -1,7 +1,9 @@
 """Sessions of a model whose chat template drops an earlier turn's reasoning
 end every turn with the template's form of it (core/session_manager.py, THE
 TEMPLATE'S HISTORY; design ~/tmp/test_audit/apply/s-rollback_design.md §4.1,
-§4.4-4.5 and §5, its tests E2 and E4).
+§4.4-4.5 and §5, its tests E2 and E4). The last section pins a config that
+keeps its unreasoned turns as decoded (model.unreasoned_turns: as_decoded,
+2026-12-15): there a turn with no reasoning stays as decoded.
 
 The engine is the real one over CellCtx (test_turn_checkpoint.py): a unified
 cache by cells whose recurrent form refuses a tail cut, as a hybrid model's
@@ -18,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import re
+from typing import NamedTuple
 
 import pytest
 
@@ -34,6 +37,7 @@ from conftest import (
     seat_backend,
 )
 from core.config import get_config, set_config
+from core.inference import Extraction
 from core.session_manager import SessionManager, answer_boundary, answer_replay
 from formats.registry import get_renderer
 from inference.batched_engine import StreamRequest
@@ -87,13 +91,25 @@ def _inline(fn):
     return fut
 
 
+class Kept(NamedTuple):
+    """A turn the session keeps as decoded (a config that keeps its
+    unreasoned turns, and the FSM found no reasoning in it): its prompt, the
+    effort its generation prompt was rendered at, and what the model wrote."""
+
+    prompt: str
+    effort: int
+    text: str
+
+
 class Rig:
     """One session seat on a real engine (``resident`` False: the restricted
     profile, a recurrent cache and the seat's spare; True: the full profile,
     where the seat stays live between turns), the real backend's session
     surface, and a generation that runs the engine's stream to its end."""
 
-    def __init__(self, family, *, resident, thinking_available=True):
+    def __init__(
+        self, family, *, resident, thinking_available=True, unreasoned_turns="template"
+    ):
         self.tok = TextTok()
         self.ctx = CellCtx(recurrent=not resident)
         self.eng, slots = make_engine(self.ctx, restricted=not resident, seats=1)
@@ -103,6 +119,7 @@ class Rig:
         b = seat_backend()
         b.config.model.family = family
         b.config.model.thinking_available = thinking_available
+        b.config.model.unreasoned_turns = unreasoned_turns
         b._engine = self.eng
         b._resident_active = resident
         self.released: list = []
@@ -209,14 +226,20 @@ class Rig:
     def history_form(self, turns) -> list:
         """The conversation's history form, ``turns`` (prompt, content): every
         turn's transition, user message and earlier-answer form
-        (prior_answer_segments), tokenized segment by segment."""
-        segs: list = []
-        for i, (prompt, content) in enumerate(turns):
-            if i:
-                segs += self.renderer.render_turn_transition_segments()
-            segs += self.renderer.render_user_segments(prompt)
-            segs += self.renderer.prior_answer_segments(content)
-        return tokenize_segments(self.tok, segs)
+        (prior_answer_segments), tokenized segment by segment. A turn given
+        as ``Kept`` holds its generation prompt and the model's tokens
+        instead."""
+        out: list = []
+        for i, turn in enumerate(turns):
+            segs = self.renderer.render_turn_transition_segments() if i else []
+            segs += self.renderer.render_user_segments(turn[0])
+            if isinstance(turn, Kept):
+                segs += self.renderer.render_generation_prompt_segments(turn.effort)
+                out += tokenize_segments(self.tok, segs) + self.tok.says(turn.text)
+            else:
+                segs += self.renderer.prior_answer_segments(turn[1])
+                out += tokenize_segments(self.tok, segs)
+        return out
 
     def turn_tokens(self, prompt, effort, *, first) -> list:
         segs = [] if first else self.renderer.render_turn_transition_segments()
@@ -267,17 +290,25 @@ def rig(monkeypatch):
     the session's tokenizer."""
     prev = getattr(get_config, "_config", None)
 
-    def build(family, *, resident, thinking_available=True):
+    def build(
+        family, *, resident, thinking_available=True, unreasoned_turns="template"
+    ):
         set_config(
             make_config(
                 model_extra={
                     "family": family,
                     "thinking_available": thinking_available,
+                    "unreasoned_turns": unreasoned_turns,
                     **({} if thinking_available else {"thinking": "off"}),
                 }
             )
         )
-        made = Rig(family, resident=resident, thinking_available=thinking_available)
+        made = Rig(
+            family,
+            resident=resident,
+            thinking_available=thinking_available,
+            unreasoned_turns=unreasoned_turns,
+        )
         monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: made.tok)
         return made
 
@@ -460,7 +491,7 @@ def test_a_turn_that_starts_inside_its_answer_keeps_the_answer(rig, resident):
     sid = r.start()
     out = r.turn(sid, "What is 2+2?", "It is 4.<|end_message|>", effort=0)
     assert out == "It is 4.<|end_message|>"
-    assert r.mgr._sessions[sid].last_content == "It is 4."
+    assert r.mgr._sessions[sid].last_extraction == Extraction("It is 4.", "")
     assert r.held(sid) == r.history_form([("What is 2+2?", "It is 4.")])
 
 
@@ -1005,3 +1036,330 @@ def test_a_model_that_only_runs_thinking_off_keeps_the_header_it_shares(rig):
     r.backend.config.model.thinking = "off"
     r.renderer = get_renderer("hunyuan3").for_config(r.backend.config.model)
     assert r.tok.text(r.replay("A")) == "A"
+
+
+# ── a config that keeps its unreasoned turns as decoded (2026-12-15) ──
+
+#: The rig's keyword for a config stating model.unreasoned_turns: as_decoded.
+AS_DECODED = {"unreasoned_turns": "as_decoded"}
+#: Whether the FSM finds reasoning in each turn of CONVERSATIONS at EFFORTS
+#: (harmony reasons at every effort: its 0 is "Reasoning: low").
+REASONED = {
+    "qwen": (True, False, True),
+    "gemma": (True, False, True),
+    "harmony": (True, True, True),
+    "hunyuan3": (True, False, True),
+}
+
+
+@PROFILES
+def test_an_unreasoned_turn_is_kept_as_decoded_where_the_config_says_so(rig, resident):
+    """qwen at effort 0 on a config that keeps its unreasoned turns: the
+    stream holds no reasoning (the empty think block is the generation
+    prompt's), so the turn is committed as decoded: the seat keeps what it
+    decoded, the empty block included; nothing is rolled back or left to
+    replay, the checkpoint goes, nothing is reported dropped or replayed, and
+    it is no error. (test_a_thinking_off_turn_is_put_back_too is the same
+    turn under the default.)"""
+    r = rig("qwen", resident=resident, **AS_DECODED)
+    sid = r.start()
+    r.turn(sid, "Hi?", "Hello.", effort=0)
+    decoded = r.turn_tokens("Hi?", 0, first=True) + r.tok.says("Hello.")
+    assert r.held(sid) == r.seat_tokens() == decoded
+    assert decoded == r.history_form([Kept("Hi?", 0, "Hello.")])
+    assert r.tok.says("</think>")[0] in r.held(sid)
+    sess = r.mgr._sessions[sid]
+    assert sess.last_extraction == Extraction("Hello.", "")
+    assert r.restores() == 0 and r.seat.checkpoint is None
+    assert (r.eng.h_checkpoint_captures, r.eng.h_checkpoint_drops) == (1, 1)
+    if not resident:
+        assert r.ctx.positions(r.seat.spare_seq) == []
+    assert (sess.kv_dirty, sess.replay_at) == (False, None)
+    assert sess.token_history == ([] if resident else decoded)
+    assert (sess.history_tokens_dropped, sess.history_replay_tokens) == (0, 0)
+    assert (r.mgr.h_history_raw_commits, r.mgr.h_history_rollback_failures) == (0, 0)
+    # the next turn appends its own tokens to the seat, and nothing else
+    r.turn(sid, "Bye?", "Bye.", effort=0)
+    assert r.submitted[-1][:2] == (
+        len(HEAD) + len(decoded),
+        r.turn_tokens("Bye?", 0, first=False),
+    )
+
+
+@PROFILES
+@pytest.mark.parametrize(
+    "unreasoned_turns, family, effort, text, put_back",
+    [
+        ("template", "gemma", 0, "<|channel>thought\nHmm.<channel|>Hello.", True),
+        ("template", "qwen", 100, "\n</think>\n\nHello.", True),
+        ("as_decoded", "gemma", 0, "<|channel>thought\nHmm.<channel|>Hello.", True),
+        ("as_decoded", "qwen", 100, "\n</think>\n\nHello.", False),
+    ],
+    ids=[
+        "default-reasoned-anyway",
+        "default-no-reasoning",
+        "kept-reasoned-anyway",
+        "kept-no-reasoning",
+    ],
+)
+def test_the_option_reads_the_turn_not_its_effort(
+    rig, resident, unreasoned_turns, family, effort, text, put_back
+):
+    """gemma at effort 0 closes the thought channel in its generation prompt
+    and the model opens one anyway: the FSM finds its reasoning, and the turn
+    is put back under either value. qwen at effort 100 opens the think block
+    and the model closes it at once: a block of whitespace is no reasoning, so
+    the default puts the turn back and a config that keeps its unreasoned
+    turns keeps it, the block included."""
+    r = rig(family, resident=resident, unreasoned_turns=unreasoned_turns)
+    sid = r.start()
+    r.turn(sid, "Hi?", text, effort=effort)
+    turn = ("Hi?", "Hello.") if put_back else Kept("Hi?", effort, text)
+    assert r.held(sid) == r.history_form([turn])
+    reasoned = family == "gemma"
+    assert bool(r.mgr._sessions[sid].last_extraction.reasoning) is reasoned
+    held = r.boundary("Hi?", effort, first=True) if put_back else len(r.held(sid))
+    assert r.seat.n_tokens == len(HEAD) + held
+    assert r.restores() == (0 if resident else int(put_back))
+
+
+@PROFILES
+@pytest.mark.parametrize("family", sorted(CONVERSATIONS))
+def test_a_session_keeps_its_unreasoned_turns_and_the_templates_form_of_the_rest(
+    rig, family, resident
+):
+    """Three turns at efforts 100, 0, 100 on a config that keeps its
+    unreasoned turns: after every turn the session holds the template's form
+    of each turn that reasoned and each turn that did not as decoded (harmony
+    reasons at every effort, so all three are put back). The seat never holds
+    more of it than that."""
+    r = rig(family, resident=resident, **AS_DECODED)
+    sid = r.start()
+    done: list = []
+    for (prompt, text, content), effort, reasoned in zip(
+        CONVERSATIONS[family], EFFORTS, REASONED[family]
+    ):
+        r.turn(sid, prompt, text, effort=effort)
+        done.append((prompt, content) if reasoned else Kept(prompt, effort, text))
+        assert r.held(sid) == r.history_form(done), (family, len(done))
+        form = r.history_form(done)
+        assert r.seat_tokens() == form[: len(r.seat_tokens())]
+
+
+@PROFILES
+def test_a_session_that_mixes_put_back_and_kept_turns_stays_consistent(rig, resident):
+    """qwen on a config that keeps its unreasoned turns, turns that reasoned,
+    did not, reasoned, then one that did not: after each the session holds the
+    turns that reasoned in the template's form and the others as decoded; each
+    turn submits exactly what the seat lacks (the replay the turn before left,
+    if it was put back, then its own tokens), with its checkpoint at its own
+    boundary; a kept turn is never rolled back and reports nothing dropped or
+    replayed."""
+    r = rig("qwen", resident=resident, **AS_DECODED)
+    sid = r.start()
+    sess = r.mgr._sessions[sid]
+    (p1, t1, c1), (p2, t2, _), (p3, t3, c3) = CONVERSATIONS["qwen"]
+    r.turn(sid, p1, t1, effort=100)
+    assert sess.history_replay_tokens == len(r.replay(c1))
+    assert sess.history_tokens_dropped > 0
+    put_back = r.restores()
+    assert put_back == (0 if resident else 1)
+    r.turn(sid, p2, t2, effort=0)
+    b1 = r.boundary(p1, 100, first=True)
+    assert r.submitted[1] == (
+        len(HEAD) + b1,
+        r.replay(c1) + r.turn_tokens(p2, 0, first=False),
+        len(r.replay(c1)) + r.boundary(p2, 0, first=False),
+    )
+    assert r.restores() == put_back
+    assert (sess.history_tokens_dropped, sess.history_replay_tokens) == (0, 0)
+    assert (sess.kv_dirty, sess.replay_at) == (False, None)
+    two = [(p1, c1), Kept(p2, 0, t2)]
+    assert r.held(sid) == r.seat_tokens() == r.history_form(two)
+    r.turn(sid, p3, t3, effort=100)
+    assert r.submitted[2] == (
+        len(HEAD) + len(r.history_form(two)),
+        r.turn_tokens(p3, 100, first=False),
+        r.boundary(p3, 100, first=False),
+    )
+    three = [*two, (p3, c3)]
+    assert r.held(sid) == r.history_form(three)
+    assert r.restores() == 2 * put_back
+    r.turn(sid, "And?", "Done.", effort=0)
+    assert r.submitted[3][1] == r.replay(c3) + r.turn_tokens("And?", 0, first=False)
+    assert r.held(sid) == r.seat_tokens()
+    assert r.held(sid) == r.history_form([*three, Kept("And?", 0, "Done.")])
+    assert (r.mgr.h_history_rollback_failures, r.mgr.h_history_raw_commits) == (0, 0)
+
+
+def test_an_abandoned_turn_sent_again_appends_from_its_boundary_and_is_kept(rig):
+    """Replay seat, a config that keeps its unreasoned turns: the abandoned
+    turn's checkpoint is restored at the next turn's start, the same prompt
+    appends from its boundary, and with no reasoning in it the turn is kept
+    (one restore: the stale checkpoint's)."""
+    r = rig("qwen", resident=False, **AS_DECODED)
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _) = CONVERSATIONS["qwen"][:2]
+    r.turn(sid, p1, t1)
+    r.abandon(sid, p2, "Wandering", effort=0)
+    before = r.restores()
+    r.turn(sid, p2, t2, effort=0)
+    assert r.restores() == before + 1
+    b2 = r.boundary(p2, 0, first=False)
+    pos, prompt, at = r.submitted[-1]
+    assert pos == len(HEAD) + len(r.history_form([(p1, c1)])) + b2
+    assert (prompt, at) == (r.turn_tokens(p2, 0, first=False)[b2:], 0)
+    assert r.held(sid) == r.seat_tokens()
+    assert r.held(sid) == r.history_form([(p1, c1), Kept(p2, 0, t2)])
+
+
+@PROFILES
+def test_a_degenerate_unreasoned_turn_retried_is_kept(rig, resident):
+    """session_turn_complete's retry of a degenerate turn, on a config that
+    keeps its unreasoned turns: the retry has no reasoning, and is kept."""
+    r = rig("qwen", resident=resident, **AS_DECODED)
+    r.backend.config.generation.degen_retry_enabled = True
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _) = CONVERSATIONS["qwen"][:2]
+    r.turn(sid, p1, t1)
+    r.degenerate = True
+    text, _, _ = r.complete(sid, p2, "loop loop loop", t2, effort=0)
+    assert text == t2
+    assert r.held(sid) == r.history_form([(p1, c1), Kept(p2, 0, t2)])
+
+
+def test_rewinding_a_kept_replay_turn_replays_the_history(rig):
+    """Replay seat: a turn kept as decoded dropped its checkpoint when it
+    committed, so after its rewind the seat holds the turn past its boundary
+    with no checkpoint behind it. The history loses the turn, and the next
+    turn restores the head and replays the history, as a model that keeps its
+    turns does after a rewind."""
+    r = rig("qwen", resident=False, **AS_DECODED)
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _) = CONVERSATIONS["qwen"][:2]
+    r.turn(sid, p1, t1)
+    r.turn(sid, p2, t2, effort=0)
+    sess = r.mgr._sessions[sid]
+    out = asyncio.run(r.mgr.rewind_turn(sid, sess.last_turn.turn_id))
+    assert out["ok"] and sess.token_history == r.history_form([(p1, c1)])
+    assert r.seat.checkpoint is None
+    r.turn(sid, p2, "Six!", effort=0)
+    history = r.history_form([(p1, c1)])
+    assert r.submitted[-1][:2] == (
+        len(HEAD),
+        history + r.turn_tokens(p2, 0, first=False),
+    )
+    assert r.held(sid) == r.history_form([(p1, c1), Kept(p2, 0, "Six!")])
+
+
+def test_rewinding_a_kept_resident_turn_cuts_it_off_the_seat(rig):
+    r = rig("qwen", resident=True, **AS_DECODED)
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _), (p3, t3, c3) = CONVERSATIONS["qwen"]
+    r.turn(sid, p1, t1)
+    r.turn(sid, p2, t2, effort=0)
+    sess = r.mgr._sessions[sid]
+    asyncio.run(r.mgr.rewind_turn(sid, sess.last_turn.turn_id))
+    assert r.seat_tokens() == r.history_form([(p1, c1)])
+    assert sess.token_history == [] and sess.replay_at is None
+    r.turn(sid, p3, t3)
+    assert r.submitted[-1][1] == r.turn_tokens(p3, 100, first=False)
+    assert r.held(sid) == r.history_form([(p1, c1), (p3, c3)])
+
+
+def test_a_rebuild_after_a_kept_turn_replays_it_as_decoded(rig):
+    """Full profile: the seat lost its cells after a turn kept as decoded,
+    with nothing pending. The next turn replays what the seat held, the kept
+    turn as it was decoded."""
+    r = rig("qwen", resident=True, **AS_DECODED)
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _), (p3, t3, c3) = CONVERSATIONS["qwen"]
+    r.turn(sid, p1, t1)
+    r.turn(sid, p2, t2, effort=0)
+    r.rebuild()
+    r.turn(sid, p3, t3)
+    pos, prompt, _ = r.submitted[-1]
+    history = r.history_form([(p1, c1), Kept(p2, 0, t2)])
+    assert (pos, prompt) == (len(HEAD), history + r.turn_tokens(p3, 100, first=False))
+    assert r.held(sid) == r.history_form([(p1, c1), Kept(p2, 0, t2), (p3, c3)])
+
+
+def test_a_kept_turns_rewind_after_a_rebuild_takes_it_off_the_merge(rig):
+    r = rig("qwen", resident=True, **AS_DECODED)
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _), (p3, t3, c3) = CONVERSATIONS["qwen"]
+    r.turn(sid, p1, t1)
+    r.turn(sid, p2, t2, effort=0)
+    r.rebuild()
+    sess = r.mgr._sessions[sid]
+    assert asyncio.run(r.mgr.rewind_turn(sid, sess.last_turn.turn_id))["ok"]
+    r.turn(sid, p3, t3)
+    assert r.submitted[-1][:2] == (
+        len(HEAD),
+        r.history_form([(p1, c1)]) + r.turn_tokens(p3, 100, first=False),
+    )
+    assert r.held(sid) == r.history_form([(p1, c1), (p3, c3)])
+
+
+@PROFILES
+def test_a_kept_turn_reports_nothing_dropped_or_replayed(rig, monkeypatch, resident):
+    """hunyuan3 on a config that keeps its unreasoned turns: the turn that
+    reasons reports as under the default; the thinking-off turn whose answer
+    follows a newline the template does not keep is kept, newline and all,
+    and reports 0 and 0 (under the default it reports the newline dropped:
+    test_the_turn_reports_what_left_the_history_and_what_it_replays)."""
+    monkeypatch.setattr(sm, "log_interaction", lambda **kw: None)
+    monkeypatch.setattr("core.interaction_logger.log_raw_generation", lambda **kw: None)
+    r = rig("hunyuan3", resident=resident, **AS_DECODED)
+    sid = r.start()
+    _, _, cache = r.complete(sid, "Hi?", "Let me see.</think:opensource>Hello.")
+    assert cache["history_tokens_dropped"] == len("Let me see.")
+    assert cache["history_replay_tokens"] == len(r.replay("Hello."))
+    _, _, cache = r.complete(sid, "Bye?", "\nBye.", effort=0)
+    assert (cache["history_tokens_dropped"], cache["history_replay_tokens"]) == (0, 0)
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), Kept("Bye?", 0, "\nBye.")])
+
+
+@PROFILES
+def test_an_inkling_turn_that_starts_inside_its_answer_is_kept_whole(rig, resident):
+    """inkling thinking off on a config that keeps its unreasoned turns: the
+    content is read with this turn's header (as under the default), there is
+    no reasoning (the empty reasoning message is the prompt's), and the turn
+    stays as decoded, the empty message and the closer the model wrote
+    included."""
+    r = rig("inkling", resident=resident, **AS_DECODED)
+    r.backend.config.model.default_effort = 75
+    set_config(
+        make_config(
+            model_extra={"family": "inkling", "default_effort": 75, **AS_DECODED}
+        )
+    )
+    sid = r.start()
+    out = r.turn(sid, "What is 2+2?", "It is 4.<|end_message|>", effort=0)
+    assert out == "It is 4.<|end_message|>"
+    assert r.mgr._sessions[sid].last_extraction == Extraction("It is 4.", "")
+    assert r.held(sid) == r.history_form(
+        [Kept("What is 2+2?", 0, "It is 4.<|end_message|>")]
+    )
+
+
+@PROFILES
+def test_a_turn_the_fsm_cannot_read_is_an_error_under_either_value(
+    rig, monkeypatch, resident
+):
+    """The raw commit stays an error, counted, on a config that keeps its
+    unreasoned turns too: a turn nobody read is not a turn without
+    reasoning."""
+    import core.fsm_labeller as fsm
+
+    def broken(*a, **k):
+        raise RuntimeError("test: the labeller fails")
+
+    r = rig("qwen", resident=resident, **AS_DECODED)
+    sid = r.start()
+    (p1, t1, c1), (p2, t2, _) = CONVERSATIONS["qwen"][:2]
+    r.turn(sid, p1, t1)
+    monkeypatch.setattr(fsm, "fsm_extract_phases", broken)
+    r.turn(sid, p2, t2, effort=0)
+    assert r.held(sid) == r.history_form([(p1, c1), Kept(p2, 0, t2)])
+    assert r.mgr.h_history_raw_commits == 1 and r.seat.checkpoint is None

@@ -19,6 +19,41 @@ to inside the turn: SeqSlot.rollback_to), and the next turn prefills R ahead
 of its own tokens. Only the answer is decoded twice; the reasoning leaves
 the context. Every other model keeps each turn as it was decoded.
 
+That is the default, thinking-off turns included, because the empty
+reasoning form left in history is not harmless on every model: gemma-4-12b
+on the 3060 (2026-12-15, the scripted 24-turn session; records ~/tmp/r4/nr
+there), its turns that held no reasoning kept as decoded, wrote 22.5k, 13.7k
+(ended at turn 22 on an error) and 24.5k tokens at effort 100 and ended at
+turns 11 and 19 on errors at effort 0; with every turn put back, five
+sessions of five finished all 24 turns at 5.0k-7.1k tokens. The rig's 3090s
+showed the same before the put-back existed: 5 of 6 sessions ended on the
+repetition abort, 0 of 6 after it.
+
+A MODEL CONFIG MAY KEEP ITS UNREASONED TURNS AS DECODED (operator,
+2026-12-15): ``model.unreasoned_turns: as_decoded``, read only through
+core.config.keeps_unreasoned_turns and set only with the session-history
+gate's unreasoned arm's record beside it. Then a turn in which the FSM found
+no reasoning is committed as decoded (``_commit_as_decoded``), its empty
+reasoning form included, and a turn that reasoned is still put back. Why: a
+thinking-off turn's empty reasoning form sits at the START of its tail (Qwen
+3.5's prefilled ``<think>\\n\\n</think>\\n\\n``, inkling's empty reasoning
+message), so the tail shares nothing with R and the put-back decodes the
+whole answer a second time. On the Mac, inkling-2-mini-26b at effort 0
+re-read 61,449 tokens of its own answers (1,014 s of a 4,185 s 24-turn
+session) to drop 838; its prefill there falls from 427 tok/s at 2.5k deep to
+33-58 tok/s past 50k. (On CUDA the same re-read costs seconds: the 3060,
+21.5k tokens in 12 s.) A turn reasoned when the format's FSM, reading the
+finished turn, found reasoning text in it (core/inference.py
+``Extraction.reasoning``, handed out of ``_hand_thinking_to_tracker``): not
+the turn's effort or gate (a turn whose gate was closed and reasoned anyway
+is put back), never the reasoningTokens telemetry (0 there means unknown).
+Every turn takes its checkpoint either way, since only the finished turn
+says whether it reasoned. Such a session may mix the two: a kept turn leaves
+the seat holding exactly the session (its checkpoint dropped, nothing to
+replay), so the next turn appends its own tokens, on either profile; rewound
+on a replay seat, it is replayed from the head, as a turn of a model that
+keeps its turns is (no checkpoint lies behind it).
+
 Sessions have a TTL. Expiry behavior:
 - If an active subscription listener exists: push a SessionEvent.
 - If no listener: silently release the instance.
@@ -32,17 +67,20 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from typing import Any, AsyncGenerator, Optional
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Optional
 
 from starlette.concurrency import run_in_threadpool
 
-from core.config import drops_prior_reasoning
+from core.config import drops_prior_reasoning, keeps_unreasoned_turns
 from core.errors import SessionGone
 from core.interaction_logger import log_interaction
 from inference.tokenizer import get_cached_tokenizer, tokenize_segments
 from inference.repetition import DegenerateGenerationError
 from formats.effort import effective_spec, parse_effort
 from formats.registry import get_renderer as _get_format_renderer
+
+if TYPE_CHECKING:
+    from core.inference import Extraction
 
 log = logging.getLogger("llm-mvp")
 
@@ -203,10 +241,13 @@ class SessionState:
     # Whether the LAST turn's resolved effort point opened thinking (the
     # effort line's `think`, formats/effort.py). None = no turn rendered yet.
     last_think: Optional[bool] = None
-    # The LAST completed turn's content: what the FSM extracted when it handed
-    # the turn's reasoning to the tracker (session_turn), so a non-streamed
-    # turn need not run the FSM over the same text again.
-    last_content: Optional[str] = None
+    # The LAST completed turn as the FSM read it when it handed the turn's
+    # reasoning to the tracker (session_turn): its content, so a non-streamed
+    # turn need not run the FSM over the same text again, and its reasoning,
+    # whose presence decides, on a config that keeps unreasoned turns, whether
+    # the turn was put back (module doc). None: no turn read yet, or the
+    # hand-off failed.
+    last_extraction: Optional[Extraction] = None
     # Monotonic turn ids (every session_turn call, committed or not) and the
     # LAST turn's mark. A caller rewinds by id, so a blind "take back the last
     # turn" after a server-side drop can never erase the good turn before it.
@@ -313,11 +354,13 @@ def _generate_session_id() -> str:
 
 def _hand_thinking_to_tracker(
     raw: str, prefilled_think, prefilled_header: str
-) -> Optional[str]:
+) -> Optional[Extraction]:
     """Give a finished turn's reasoning to the generation tracker (advisory:
-    never a turn's failure). ``_strip_delimiter`` extracts it with the format's
-    FSM and promotes it to the tracker's last-thinking field. Returns the
-    content it extracted ("" for an empty turn), None if the hand-off failed
+    never a turn's failure). ``_extract`` reads the turn with the format's FSM
+    and promotes its reasoning to the tracker's last-thinking field. Returns
+    what it read: the content ("" for an empty turn) and the reasoning ("" when
+    the FSM found none: on a config that keeps unreasoned turns, the turn is
+    then kept as decoded, module doc). None if the hand-off failed
     (the FSM's failure included: its raw-text fallback is not content, and a
     turn put back to its template's form must not take it for content).
 
@@ -328,16 +371,14 @@ def _hand_thinking_to_tracker(
     effort's prompt (core/inference.py _with_prefilled_header), so until
     2026-12-14 an inkling turn at effort 0 on a config whose default thinks
     returned an empty answer."""
+    from core.inference import Extraction, _extract
+
     if not raw:
-        return ""
+        return Extraction("", "")
     if prefilled_header and not raw.startswith(prefilled_header):
         raw = prefilled_header + raw
     try:
-        from core.inference import _strip_delimiter
-
-        return _strip_delimiter(
-            raw, prefilled_think=prefilled_think, raise_on_failure=True
-        )
+        return _extract(raw, prefilled_think=prefilled_think, raise_on_failure=True)
     except Exception:  # noqa: BLE001
         log.debug("thinking hand-off to the tracker failed", exc_info=True)
         return None
@@ -632,9 +673,14 @@ class SessionManager:
             config = self._backend.config
             # THE TEMPLATE RULES (module doc): a model whose family's template
             # drops an earlier turn's reasoning ends this turn with its
-            # template's form of it (_put_back). Every other model keeps the
-            # turn as decoded, on exactly the path below that it always took.
+            # template's form of it (_put_back), unless its config keeps a
+            # turn with no reasoning as decoded and this one has none
+            # (_commit_as_decoded); every such turn takes its checkpoint,
+            # since only the finished turn says which. Every other model keeps
+            # the turn as decoded, on exactly the path below that it always
+            # took.
             drops = drops_prior_reasoning(config.model)
+            keep_unreasoned = drops and keeps_unreasoned_turns(config.model)
             # Two session strategies.
             # Resident-live takes precedence: seq 0 already holds static + every
             # prior turn (left live from last turn) — NO restore, NO re-prefill.
@@ -945,7 +991,7 @@ class SessionManager:
 
             # A replay session's turn boundary is the KV right before this
             # turn's prompt.
-            session.last_content = None
+            session.last_extraction = None
             session.history_tokens_dropped = 0
             session.history_replay_tokens = 0
             if not resident and hasattr(self._backend, "session_base_len"):
@@ -992,11 +1038,12 @@ class SessionManager:
                 # it on (muse-glimmer-30b-cuda among them); the strip went with
                 # pool mode on 2026-12-11 and the hand-off stays, for every
                 # streamed turn.
-                session.last_content = _hand_thinking_to_tracker(
+                extraction = _hand_thinking_to_tracker(
                     "".join(generated_parts),
                     getattr(session, "last_prefilled_think", None),
                     renderer.prefilled_content_header(effort),
                 )
+                session.last_extraction = extraction
 
                 if resident:
                     if replaying:  # the seat holds it now (see above)
@@ -1006,8 +1053,26 @@ class SessionManager:
                     # Resident-live: the KV stays live on the seat — NO
                     # token_history. (The in-place prior-turn CoT strip went
                     # with pool mode on 2026-12-11.)
-                if drops:
-                    # The template's form of the turn (module doc).
+                if not drops:
+                    if not resident:
+                        # Full replay — commit EXACTLY what the live KV now
+                        # holds. See _commit_replay_turn.
+                        await self._commit_replay_turn(session, instance, turn_only)
+                elif extraction is None:
+                    # The FSM read nothing: its raw-text fallback is not
+                    # content, so no R can be built. An error, counted.
+                    await self._commit_as_decoded(
+                        session, instance, turn_only, resident
+                    )
+                    self.h_history_raw_commits += 1
+                    log.error(
+                        "🧷 Session %s: the FSM gave no content for this turn — "
+                        "committed as decoded, reasoning included (raw commit #%d)",
+                        session_id,
+                        self.h_history_raw_commits,
+                    )
+                elif extraction.reasoning or not keep_unreasoned:
+                    # The template's form (module doc).
                     await self._put_back(
                         session_id,
                         session,
@@ -1018,11 +1083,14 @@ class SessionManager:
                         b_turn,
                         resident,
                         turn_pos=pre_turn_pos,
+                        content=extraction.content,
                     )
-                elif not resident:
-                    # Full replay — commit EXACTLY what the live KV now holds.
-                    # See _commit_replay_turn.
-                    await self._commit_replay_turn(session, instance, turn_only)
+                else:
+                    # No reasoning, on a config that keeps such a turn as
+                    # decoded (module doc).
+                    await self._commit_as_decoded(
+                        session, instance, turn_only, resident
+                    )
                 session.last_assistant_text = "".join(generated_parts)
                 session.last_turn_at = time.monotonic()
                 session.turn_count += 1
@@ -1147,9 +1215,15 @@ class SessionManager:
             log.info(
                 "🧷 %s drops earlier reasoning: every session turn goes back to "
                 "%d token(s) into its generation prompt, and the next turn "
-                "prefills the answer's history form",
+                "prefills the answer's history form%s",
                 self._backend.config.model.family,
                 self._answer_boundary,
+                (
+                    " (a turn with no reasoning stays as decoded: this config "
+                    "keeps its unreasoned turns)"
+                    if keeps_unreasoned_turns(self._backend.config.model)
+                    else ""
+                ),
             )
         return self._answer_boundary
 
@@ -1225,10 +1299,12 @@ class SessionManager:
         b_turn: int,
         resident: bool,
         turn_pos: int,
+        content: str,
     ) -> None:
         """Commit a finished turn of a model that drops earlier reasoning in
         its template's form (module doc; design s-rollback §4.4): the session
-        holds the turn up to its boundary, then its replay R.
+        holds the turn up to its boundary, then its replay R of ``content``
+        (the FSM's).
 
         ``turn_pos``: the seat position the turn's prompt (``turn_only``)
         starts at (the turn's pre_turn_pos, on either profile). The kept tail (the turn past its boundary and the
@@ -1238,24 +1314,8 @@ class SessionManager:
         exact tail cut), a replay seat to the boundary (its spare's restore).
         A put-back that fails is logged and counted: a replay session's next
         turn replays its history, a resident session's next turn cuts the
-        seat back first (or merges the lost cells, _take_back_lost_cells).
-
-        The content is the FSM's (``session.last_content``). None (the
-        hand-off failed) commits the turn as decoded, an error."""
+        seat back first (or merges the lost cells, _take_back_lost_cells)."""
         generated = self._generated_in_kv(instance)
-        content = session.last_content
-        if content is None:
-            await run_in_threadpool(instance._engine_ref.drop_checkpoint_sync, instance)
-            if not resident:
-                await self._commit_replay_turn(session, instance, turn_only)
-            self.h_history_raw_commits += 1
-            log.error(
-                "🧷 Session %s: the FSM gave no content for this turn — "
-                "committed as decoded, reasoning included (raw commit #%d)",
-                session_id,
-                self.h_history_raw_commits,
-            )
-            return
         replay = answer_replay(
             renderer, tokenizer, content, self._turn_boundary(renderer, tokenizer)
         )
@@ -1347,6 +1407,23 @@ class SessionManager:
         log.error("💥 Session %s ended: %s", session_id, why)
         await self.end_session(session_id)
         raise SessionGone(f"session {session_id} ended: {why}")
+
+    async def _commit_as_decoded(
+        self, session: SessionState, instance: Any, turn_only: list, resident: bool
+    ) -> None:
+        """Commit a finished turn of a model that drops earlier reasoning as
+        it was decoded, as a model that keeps its turns commits every turn
+        (module doc): the checkpoint the turn took goes
+        (BatchedEngine.drop_checkpoint_sync: a replay seat's spare is
+        emptied), a replay seat's history takes the turn as its KV holds it
+        (_commit_replay_turn), a resident seat keeps its live KV. Nothing is
+        left pending, and the turn's history counters stay 0. Two callers in
+        session_turn: a turn with no reasoning on a config that keeps such
+        turns (module doc), and a turn the FSM could not read (an error,
+        counted there)."""
+        await run_in_threadpool(instance._engine_ref.drop_checkpoint_sync, instance)
+        if not resident:
+            await self._commit_replay_turn(session, instance, turn_only)
 
     async def _commit_replay_turn(
         self, session: SessionState, instance: Any, turn_only: list
@@ -1529,7 +1606,8 @@ class SessionManager:
             # thinking went to the GenerationTracker), so it is not run a
             # second time. Only when that hand-off left nothing (the session
             # gone, the hand-off failed) is the FSM run here.
-            text = getattr(_sess, "last_content", None)
+            extraction = getattr(_sess, "last_extraction", None)
+            text = extraction.content if extraction is not None else None
             if text is None:
                 from core.inference import _strip_delimiter
 

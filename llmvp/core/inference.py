@@ -393,6 +393,20 @@ def _get_fsm_family() -> str:
     return config.model.family
 
 
+@dataclass(frozen=True)
+class Extraction:
+    """A finished completion as the format's FSM reads it (``_extract``): the
+    text of its content phase and of its reasoning phase, each stripped of
+    surrounding whitespace. ``reasoning`` is "" when the FSM found no
+    reasoning text (a thinking-off turn, whose empty reasoning form sits in
+    its generation prompt, or a whitespace-only block); a session turn of a
+    model that drops earlier reasoning is put back only when it is not
+    (core/session_manager.py, THE TEMPLATE'S HISTORY)."""
+
+    content: str
+    reasoning: str
+
+
 def _strip_delimiter(
     text: str,
     prefilled_think: bool | None = None,
@@ -401,13 +415,32 @@ def _strip_delimiter(
     effort: "int | None" = None,
     raise_on_failure: bool = False,
 ) -> str:
+    """The content phase of ``text`` (``_extract``, whose arguments these
+    are): what every caller that reads the answer alone takes."""
+    return _extract(
+        text,
+        prefilled_think,
+        tool_calls,
+        effort=effort,
+        raise_on_failure=raise_on_failure,
+    ).content
+
+
+def _extract(
+    text: str,
+    prefilled_think: bool | None = None,
+    tool_calls: bool = False,
+    *,
+    effort: "int | None" = None,
+    raise_on_failure: bool = False,
+) -> Extraction:
     """Strip delimiter tokens from model output using the FSM labeller.
 
     The FSM walks the atom stream produced by ``training.featurizer``
     and emits a D/T/C/E label per atom based on the current phase.
-    Content atoms (phase = CONTENT) are concatenated and returned;
-    thinking atoms (phase = THINKING) are forwarded to the generation
-    tracker side-channel.
+    Content atoms (phase = CONTENT) and thinking atoms (phase = THINKING)
+    are concatenated and returned; the thinking is also forwarded to the
+    generation tracker side-channel.
 
     Unlike the previous CRF-based implementation, the FSM is:
       - Deterministic: same input always produces the same output.
@@ -433,12 +466,14 @@ def _strip_delimiter(
             for ``prefilled_think``.
         raise_on_failure: A failed extraction raises instead of returning the
             raw text: for a caller that must not take the raw text for the
-            content (a session turn put back to its template's form,
+            content (a session turn of a model that drops earlier reasoning,
             core/session_manager.py, commits the raw turn instead).
 
     Returns:
-        Cleaned response text (content phase only). Empty string if no
-        content phase was detected.
+        The content phase and the reasoning phase (``Extraction``), each ""
+        when the FSM found none. A family with no delimiter, and the
+        raw-text fallback, return the stripped text as the content and no
+        reasoning.
     """
     # (The gemma rsplit bypass that lived here 2026-08-03→08-21 is gone: the
     # FSM now models the inverted channel form (_ThinkShape.INV_CHANNEL), so
@@ -449,7 +484,7 @@ def _strip_delimiter(
     if not delim:
         # No delimiter pattern configured for this family — nothing to
         # strip. Return as-is after basic whitespace trim.
-        return text.strip()
+        return Extraction(text.strip(), "")
 
     try:
         from core.fsm_labeller import fsm_extract_phases
@@ -497,7 +532,7 @@ def _strip_delimiter(
             tracker.mark_thinking_complete()
             tracker.promote_thinking(thinking)
 
-        return content
+        return Extraction(content, thinking)
 
     except Exception as e:
         # FSM failures are unexpected — the labeller is deterministic
@@ -507,7 +542,7 @@ def _strip_delimiter(
         if raise_on_failure:
             raise
         log.error("❌ FSM extraction failed: %s — returning raw text", e)
-        return text.strip()
+        return Extraction(text.strip(), "")
 
 
 #: A stream's phases are re-read at every marker boundary, and otherwise only

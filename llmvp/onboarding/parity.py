@@ -24,7 +24,10 @@ and running the same scenario in order:
               pending) must grow by exactly the turn's prompt and the template's form of its answer (the empty form
               for the starved one) on a family that drops earlier reasoning, and by the whole turn on one that
               keeps it; the turn checkpoints' counters must show no failed restore and, on a drop family, a
-              checkpoint taken every turn and at least one put back (keep: none taken)
+              checkpoint taken every turn and at least one put back (keep: none taken). On a config that keeps its
+              unreasoned turns (model.unreasoned_turns: as_decoded), a drop family's turn in which the session's
+              FSM found no reasoning grows by the whole turn; when no measured turn reasoned, the put-back is
+              recorded NOT RUN with that reason and no restore is asked for
   vision      one image + question through batched vision
   snapshot    M4 gate (b): a session's first turn, pinned as a snapshot, the session ended, a NEW session forked
               from the snapshot (hot on resident, re-prefill otherwise) and continued; purged after
@@ -149,20 +152,29 @@ def step_answered(text, k: int) -> bool:
     )
 
 
-def history_growth_checks(turns: list, drops: bool) -> dict:
+def history_growth_checks(turns: list, drops: bool, as_decoded: bool = False) -> dict:
     """Per answered turn of the rollback scenario: the history grew (seat + pending replay) by exactly what the
     family's template keeps: the turn's prompt and its answer's history form (``expected_drop``) on a drop
     family, the turn's prompt and every token it generated into the seat (``expected_keep``) on a keep family.
-    {"exact": every turn as expected, "shallower": a drop family's thinking turns grew by less than the whole
+    ``as_decoded``: the config keeps its unreasoned turns, so a drop family's turn whose ``reasoned`` is False is
+    held to ``expected_keep`` (one the FSM could not read, None, to ``expected_drop``: a raw commit fails).
+    {"exact": every turn as expected, "shallower": a drop family's turns put back grew by less than the whole
     turn}."""
-    key = "expected_drop" if drops else "expected_keep"
+
+    def kept(t: dict) -> bool:
+        return not drops or (as_decoded and t.get("reasoned") is False)
+
     exact = bool(turns) and all(
-        t.get("growth") is not None and t["growth"] == t[key] for t in turns
+        t.get("growth") is not None
+        and t["growth"] == t["expected_keep" if kept(t) else "expected_drop"]
+        for t in turns
     )
-    shallower = (not drops) or all(
+    shallower = all(
         t["growth"] < t["whole"]
         for t in turns
-        if t.get("growth") is not None and t["whole"] > t["expected_drop"]
+        if not kept(t)
+        and t.get("growth") is not None
+        and t["whole"] > t["expected_drop"]
     )
     return {"exact": exact, "shallower": bool(shallower)}
 
@@ -275,13 +287,14 @@ async def rollback_scenario(mgr, backend, config, a) -> dict:
     """The rollback scenario (module doc). Every figure is the session's or the seat's own; the expected growths
     are the family's renderer's segments tokenized as the session tokenizes them (tokenize_segments).
     """
-    from core.config import drops_prior_reasoning
+    from core.config import drops_prior_reasoning, keeps_unreasoned_turns
     from formats.registry import get_renderer
     from inference.repetition import DegenerateGenerationError
     from inference.tokenizer import tokenize_segments
 
     T = 1e-6
     drops = drops_prior_reasoning(config.model)
+    as_decoded = drops and keeps_unreasoned_turns(config.model)
     r = get_renderer(config.model.family).for_config(config.model)
     model = backend._primary_instance._model
 
@@ -291,6 +304,7 @@ async def rollback_scenario(mgr, backend, config, a) -> dict:
     before = _engine_health(backend)
     out: dict = {
         "drops": drops,
+        "as_decoded": as_decoded,
         "profile": "restricted" if config.restricted_profile else "full",
     }
     info = await mgr.start_session(ttl_seconds=1800)
@@ -325,8 +339,11 @@ async def rollback_scenario(mgr, backend, config, a) -> dict:
                 framing + r.render_generation_prompt_segments(ROLLBACK_EFFORT)
             )
             fed = int(seat.n_tokens) - int(seat._last_gen_start_pos)
+            # whether the session's FSM found reasoning in the turn
+            read = sess.last_extraction
             turns.append({
                 "text": text, "generated": int(n), "seat_after": int(seat.n_tokens),
+                "reasoned": None if read is None else bool(read.reasoning),
                 "history_replay_tokens": replay, "history_tokens_dropped": cache.get("history_tokens_dropped"),
                 "growth": None if (drops and replay is None) else history - level,
                 "expected_drop": ntok(framing + r.prior_answer_segments(text or "")),
@@ -337,6 +354,11 @@ async def rollback_scenario(mgr, backend, config, a) -> dict:
             })  # fmt: skip
             level = history
         out["turns"] = turns
+        if not_put_back(out):
+            out["put_back"] = (
+                "NOT RUN: no measured turn reasoned and this config keeps its unreasoned turns, so none was "
+                "put back; the kept turns' growth is checked on its own"
+            )
         # an abandoned turn: its consumer walks away mid-stream; the next turn must answer
         agen = mgr.session_turn(
             sid, rollback_step(5), budget, T, effort=ROLLBACK_EFFORT
@@ -399,13 +421,21 @@ async def rollback_scenario(mgr, backend, config, a) -> dict:
     return out
 
 
+def not_put_back(rb: dict) -> bool:
+    """Whether the rollback scenario's record ``rb`` is of a config that keeps its unreasoned turns and none
+    of whose measured turns reasoned: nothing was put back, so no restore is asked
+    of it."""
+    turns = rb.get("turns") or []
+    return bool(rb.get("as_decoded")) and not any(t.get("reasoned") for t in turns)
+
+
 def rollback_checks(run: dict) -> dict:
     """What the rollback scenario must show (module doc), each a bool."""
     rb = run.get("rollback") or {}
     turns = rb.get("turns") or []
     drops = bool(rb.get("drops"))
     ck = rb.get("checkpoints") or {}
-    growth = history_growth_checks(turns, drops)
+    growth = history_growth_checks(turns, drops, bool(rb.get("as_decoded")))
     n = len(turns)
     return {
         "completed": bool(turns) and "error" not in rb,
@@ -422,7 +452,7 @@ def rollback_checks(run: dict) -> dict:
         # family takes none
         "checkpoints": (
             (ck.get("checkpoint_captures") or 0) >= n
-            and (ck.get("checkpoint_restores") or 0) >= 1
+            and ((ck.get("checkpoint_restores") or 0) >= 1 or not_put_back(rb))
             if drops
             else not ck.get("checkpoint_captures")
         ),

@@ -7,7 +7,11 @@ or dropped, "but do so measured. This probably will need an on boarding step". E
 template's verdict (formats/<family>.yaml ``thinking.history: keep | drop`` and, for an inline-tag family,
 ``thinking.history_empty``); a session on a model whose family drops it puts every turn back to the template's form
 of the answer after the turn (core/config.py drops_prior_reasoning; design ~/tmp/test_audit/apply/s-rollback_design.md).
-This gate measures that on a config's own model, in four arms, each runnable alone (``--arms``), all by default:
+A model config may keep a turn in which the FSM found no reasoning as decoded instead (``model.unreasoned_turns:
+as_decoded``, core/config.py keeps_unreasoned_turns, 2026-12-15; core/session_manager.py, THE TEMPLATE'S HISTORY):
+the stream and state arms follow the config, and the unreasoned arm measures whether a config may set it.
+This gate measures that on a config's own model, in five arms, each runnable alone (``--arms``), all but unreasoned
+by default:
 
   verdict  NO GPU. Reads tokenizer.chat_template from the config's GGUF header and renders a three-turn
            conversation through it (system, two answered turns, a last ask) with the earlier reasoning passed back
@@ -27,7 +31,11 @@ This gate measures that on a config's own model, in four arms, each runnable alo
            fourth turn's generation prompt (the template's thinking switch set from the turn's effort, plus
            --template-kwarg). A drop family's earlier answers are passed content-only; a keep family's turns are the
            model's own tokens, so for those the seat's own span (our generation prompt and the model's tokens) is
-           spliced into the expected side and the framing around it is what is compared. Normalised, and nothing
+           spliced into the expected side and the framing around it is what is compared. On a config that keeps its
+           unreasoned turns, a drop family's turn in which the session's FSM found no reasoning
+           (SessionState.last_extraction) is spliced in the same way, a turn it could not read is expected in the
+           template's form (a raw commit fails), and when no answered turn reasoned the put-back part is NOT RUN with
+           that reason while the kept turns are still compared on their own. Normalised, and nothing
            else: a span where the two differ by one of the family's documented turn-boundary deviations
            (DOCUMENTED_DEVIATIONS, design Q8), only where the template's next text opens a message or the text
            ends; each one is counted and listed. A difference in token split with the same text fails (the
@@ -43,7 +51,9 @@ This gate measures that on a config's own model, in four arms, each runnable alo
            (StreamRequest.checkpoint_at), is rolled back to it (SeqSlot.rollback_to) without generating, and
            continues; the next 64 greedy logits must be BIT-IDENTICAL to the same two streams with no checkpoint,
            on a box whose two control runs agree bit for bit (else the arm says it cannot observe identity).
-           (b) Three turns at --efforts put back by the session (the subject), then a fourth teacher-forced over
+           (b) Three turns at --efforts put back by the session (the subject; on a config that keeps its unreasoned
+           turns, a turn with no reasoning stays as decoded, and when no turn reasoned the put-back part is NOT RUN
+           with that reason while (b1) and (b2) still judge the subject), then a fourth teacher-forced over
            64 tokens. (b1), which decides: against a cold seat that decoded the same tokens in the same shapes and
            was never put back (replica_ops: each turn's prompt from where its stream started, split at its
            checkpoint on the restricted profile, the generated tokens it kept one per stream, a tail cut where the
@@ -79,8 +89,25 @@ This gate measures that on a config's own model, in four arms, each runnable alo
            reports them) and the spares' memory (the boot line, with --server-log). The record keeps
            session_cost.py's shape, so the records taken before the build compare: `--compare BEFORE [AFTER]` prints
            two records turn by turn and in total, with the differences that matter in lines to paste into a
-           config's header. Proves: what the history rule costs and saves on this machine. Not a pass/fail on
+           config's header. On a server whose config keeps its unreasoned turns, a turn with no reasoning reports 0
+           dropped and 0 replayed. Proves: what the history rule costs and saves on this machine. Not a pass/fail on
            speed: it FAILS only when the session errors or recalls none of the three facts.
+  unreasoned  GPU, IN PROCESS, ONLY WHEN ASKED. Whether this config may state ``unreasoned_turns: as_decoded``:
+           the scripted session (COST_TASKS, --turns of them, each turn's budget --cost-max-tokens, sampling at
+           --temperature or the config's own) at --effort (default 0), --runs times each way (default 3, the two
+           values alternating), the value forced on a copy of the config object (core/config.py
+           with_unreasoned_turns: no file is edited) on one loaded model. Run i of both values samples with seed
+           --seed + i (the seed the engine builds each turn's sampler with: Worker.scripted_session), so runs differ
+           and pair across the values; the seeds are printed and recorded. One warm-up session goes first and is
+           discarded (the first session after boot did not reproduce with its seed on the rig, 2026-12-15); the
+           report says whether it matched run 1. Two runs of one value that write the same tokens throughout make the
+           arm NOT RUN: the measurement did not sample. Per side: sessions that finished every
+           turn, the sessions that ended early and on what, tokens generated, the depth at the last turn, and the
+           answer tokens re-read (the replays the next turns prefilled) with the seconds they took (each re-read's
+           share of the prefill that carried it). One verdict line: as_decoded SUPPORTED (PASSED) or NOT SUPPORTED
+           (FAILED) by this measurement, the criterion printed with it (UNREASONED_CRITERION). NOT RUN when the
+           config's sessions put no turn back (a keep family, or a model that cannot think), and when no turn of
+           the first run each way lacked reasoning (the model reasons at that effort: it measures nothing).
 
 RUN, on a GPU box with the cards free (no server), from llmvp/:
 
@@ -91,6 +118,8 @@ RUN, on a GPU box with the cards free (no server), from llmvp/:
     .venv/bin/python llmvp.py --session-history-gate --config qwen3.5-9b-3060 --arms cost --effort 100 \\
         --url http://127.0.0.1:8008/graphql --server-log logs/llmvp_server.log --compare <before.json>
     .venv/bin/python llmvp.py --session-history-gate --compare <before.json> <after.json>   # no model, no server
+    # whether the config may keep its unreasoned turns (cards free, no server; 2 x --runs sessions of 24 turns):
+    .venv/bin/python llmvp.py --session-history-gate --config inkling-2-mini-26b-a3 --arms unreasoned --effort 0
 
 The last lines say, per arm, PASSED / FAILED / NOT RUN and why; the exit status is 1 when any arm FAILED. The record
 (every arm's figures, the template lines, the comparisons) is written as JSON under
@@ -109,9 +138,11 @@ import asyncio
 import contextlib
 import datetime as dt
 import difflib
+import hashlib
 import json
 import os
 import re
+import statistics
 import sys
 import time
 import urllib.request
@@ -125,9 +156,11 @@ if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
 from onboarding._gate import LLMVP, PYTHON, REPO, run_worker, worker_env  # noqa: E402
 
 FLAG = "--session-history-gate"
-ARMS = ("verdict", "stream", "state", "cost")
+ARMS = ("verdict", "stream", "state", "cost", "unreasoned")
+#: the arms a run without --arms takes (unreasoned runs 2 x --runs sessions of 24 turns: only when asked)
+DEFAULT_ARMS = ("verdict", "stream", "state", "cost")
 #: the arms that load the model, in one worker process (one model per process)
-WORKER_ARMS = ("stream", "state")
+WORKER_ARMS = ("stream", "state", "unreasoned")
 PASSED, FAILED, NOT_RUN = "PASSED", "FAILED", "NOT RUN"
 OUT_DIR = Path.home() / "tmp" / "llmvp_onboarding" / "session_history_gate"
 
@@ -692,8 +725,8 @@ def compare_history(
 
 def history_messages(turns: Sequence[dict], probe: str) -> list:
     """The conversation a session's ``turns`` held, for the template: a system message (the persona head is
-    compared by its own goldens, so its text does not matter here), each turn's ask and its content alone (a
-    keep family's kept turns are spliced in from the seat: expected_pieces), then the ``probe`` ask.
+    compared by its own goldens, so its text does not matter here), each turn's ask and its content alone (the
+    turns kept as decoded are spliced in from the seat: expected_pieces), then the ``probe`` ask.
     """
     msgs = [{"role": "system", "content": SYSTEM}]
     for t in turns:
@@ -709,24 +742,26 @@ def expected_pieces(
     *,
     user_open: str,
     frame: str,
-    keep: bool,
+    part: str,
 ) -> list:
     """The expected side of the stream arm as pieces: ("text", s) for template text (tokenized by llama.cpp) and
     ("seat", (a, b)) for a span of the seat's own tokens. ``text`` is the template's rendering of the conversation
     with content-only answers; it is cut at the first user turn (its opening frame ``user_open`` and the first
-    ask). For a keep family each earlier turn's answer as the template writes it without reasoning (``frame``:
-    the assistant header and the empty form, then the content) is replaced by the seat's own span for that turn:
-    our generation prompt and the model's tokens (turn["span"], positions from the end of the head). Raises
-    ValueError when the text does not hold a turn where it should."""
+    ask). Each turn the session kept as decoded (turn["kept"]: every turn of a keep family, a drop family's turn
+    with no reasoning) has its answer as the template writes it without reasoning (``frame``: the assistant header
+    and the empty form, then the content, then ``part``: the closer's part the model writes before its stop,
+    inkling's <|end_message|>) replaced by the seat's own span for that turn: our generation prompt and the
+    model's tokens (turn["span"], positions from the end of the head). Raises ValueError when the text does not
+    hold a turn where it should."""
     first = turns[0]["ask"] if turns else None
     start = text.index(user_open + first) if first is not None else 0
     text = text[start:]
-    if not keep:
-        return [("text", text)]
     pieces, cur = [], 0
     for t in turns:
+        if not t["kept"]:
+            continue
         at = text.index(t["ask"], cur) + len(t["ask"])
-        written = frame + (t.get("content") or "")
+        written = frame + (t.get("content") or "") + part
         h = text.index(written, at)
         pieces.append(("text", text[cur:h]))
         pieces.append(("seat", tuple(t["span"])))
@@ -1610,6 +1645,274 @@ def judge_cost(record: dict) -> dict:
     return {"status": PASSED, "why": lines[0], "lines": lines}
 
 
+# ── the unreasoned arm: may this config keep its unreasoned turns as decoded? ─────────
+
+#: The values the arm measures, in the order each run takes them.
+UNREASONED_SIDES = ("template", "as_decoded")
+#: The arm's base seed (--seed): run i of each value samples with base + i, so the two values' runs pair.
+UNREASONED_SEED = 20261215
+#: The criterion for "as_decoded SUPPORTED" (proposed with the arm, 2026-12-15): with the empty reasoning form left
+#: in history, gemma-4-12b on the 3060 ended sessions early and wrote 2 to 5 times the tokens the put-back sessions
+#: wrote (core/session_manager.py, THE TEMPLATE'S HISTORY); a model that tolerates the form does neither.
+UNREASONED_RATIO = 1.5
+UNREASONED_CRITERION = (
+    "as_decoded is SUPPORTED when its sessions end early no more often than the template side's and its median "
+    f"tokens generated per session are at most {UNREASONED_RATIO} x the template side's"
+)
+
+
+async def scripted_run(
+    mgr: Any, *, effort: int, tasks: Sequence[str], max_tokens: int, temperature: float
+) -> dict:
+    """One scripted session through ``mgr`` (a SessionManager, in this process): ``tasks`` in order at ``effort``.
+    Per turn: tokens generated, whether the session's FSM found reasoning (SessionState.last_extraction), the
+    cached and fresh prefill, the prefill's ms, and the history figures (history_replay_tokens: the answer tokens the
+    next turn re-reads), and a digest of the token ids it generated (the seat's _last_completion_tokens). The
+    session ends at the first turn that raises, recorded with what it raised.
+    """
+    info = await mgr.start_session(ttl_seconds=3600)
+    sid = info.session_id
+    sess = mgr._sessions[sid]
+    rows: list = []
+    ended = None
+    last = ""
+
+    def generated_ids() -> str:
+        ids = getattr(sess.instance, "_last_completion_tokens", None) or []
+        return _digest(",".join(str(int(t)) for t in ids))
+
+    try:
+        for i, task in enumerate(tasks):
+            try:
+                text, n, cache = await mgr.session_turn_complete(
+                    sid,
+                    task,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    effort=effort,
+                )
+            # the session's ending is what this arm measures: recorded, never raised
+            except Exception as exc:  # noqa: BLE001
+                ended = {
+                    "turn": i + 1,
+                    "why": f"{type(exc).__name__}: {exc}"[:300],
+                    "digest": generated_ids(),
+                }
+                break
+            read = sess.last_extraction
+            rows.append(
+                {
+                    "turn": i + 1,
+                    "generated": int(cache.get("generated_tokens") or n),
+                    "reasoned": None if read is None else bool(read.reasoning),
+                    "cached_prefix": int(cache.get("cached_prefix_tokens") or 0),
+                    "fresh_prefill": int(cache.get("fresh_prefill_tokens") or 0),
+                    "prefill_ms": float(cache.get("prefill_ms") or 0.0),
+                    "replay": int(cache.get("history_replay_tokens") or 0),
+                    "dropped": int(cache.get("history_tokens_dropped") or 0),
+                    "end_reason": cache.get("end_reason"),
+                    "digest": generated_ids(),
+                }
+            )
+            last = text
+    finally:
+        await mgr.end_session(sid)
+    return summarize_run(rows, ended, len(tasks), last)
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def summarize_run(
+    rows: Sequence[dict], ended: Optional[dict], tasks: int, last: str
+) -> dict:
+    """A scripted_run's figures: whether it finished every task, how it ended, tokens generated, the depth at the last
+    turn, the turns with and without reasoning, and the answer tokens re-read: each turn's replay, prefilled by the
+    turn after it, with the seconds it took there (its share of that turn's fresh prefill times that prefill's
+    span: the engine times a prefill, not the part of it that was a re-read)."""
+    reread, reread_s = 0, 0.0
+    for prev, row in zip(rows, rows[1:]):
+        if prev["replay"]:
+            reread += prev["replay"]
+            if row["fresh_prefill"]:
+                share = min(1.0, prev["replay"] / row["fresh_prefill"])
+                reread_s += share * row["prefill_ms"] / 1000
+    final = rows[-1] if rows else None
+    tail = [ended["turn"], ended.get("digest", "")] if ended else []
+    return {
+        "finished": ended is None and len(rows) == tasks,
+        # the whole session's generated tokens: two sessions with one digest wrote the same tokens throughout
+        "digest": _digest(repr([r.get("digest", "") for r in rows] + tail)),
+        "turns": len(rows),
+        "ended": ended,
+        "generated": sum(r["generated"] for r in rows),
+        "depth_last_turn": (
+            final["cached_prefix"] + final["fresh_prefill"] + final["generated"]
+            if final
+            else 0
+        ),
+        "turns_with_reasoning": sum(1 for r in rows if r["reasoned"]),
+        "turns_without_reasoning": sum(1 for r in rows if r["reasoned"] is False),
+        "reread_tokens": reread,
+        "reread_s": round(reread_s, 1),
+        "recall": recall(last) if ended is None else {},
+        "rows": list(rows),
+    }
+
+
+def judge_unreasoned(sides: dict, *, effort: int, tasks: int) -> dict:
+    """The unreasoned arm's verdict over ``sides`` (each value's runs, summarize_run's): per side the figures in
+    lines, then UNREASONED_CRITERION and one verdict line. PASSED is "as_decoded SUPPORTED by this measurement",
+    FAILED "NOT SUPPORTED"."""
+    lines = []
+    for side in UNREASONED_SIDES:
+        runs = sides[side]
+        early = [r for r in runs if not r["finished"]]
+        how = "; ".join(
+            (
+                f"at turn {r['ended']['turn']}: {r['ended']['why']}"
+                if r["ended"]
+                else f"after {r['turns']} turns"
+            )
+            for r in early
+        )
+        gen = [r["generated"] for r in runs]
+        depth = [r["depth_last_turn"] for r in runs]
+        lines += [
+            f"{side}: {len(runs) - len(early)} of {len(runs)} sessions finished all {tasks} turns at effort "
+            f"{effort}; ended early: {how or 'none'}",
+            f"{side}: tokens generated median {statistics.median(gen):,.0f} ({', '.join(f'{g:,}' for g in gen)}); "
+            f"depth at the last turn median {statistics.median(depth):,.0f}; answer tokens re-read "
+            f"{sum(r['reread_tokens'] for r in runs):,} in {sum(r['reread_s'] for r in runs):,.1f} s; turns "
+            f"without reasoning {sum(r['turns_without_reasoning'] for r in runs)} of "
+            f"{sum(r['turns'] for r in runs)}",
+        ]
+    early = {s: sum(1 for r in sides[s] if not r["finished"]) for s in UNREASONED_SIDES}
+    median = {
+        s: statistics.median(r["generated"] for r in sides[s]) for s in UNREASONED_SIDES
+    }
+    ratio = (
+        median["as_decoded"] / median["template"]
+        if median["template"]
+        else float("inf")
+    )
+    supported = early["as_decoded"] <= early["template"] and ratio <= UNREASONED_RATIO
+    verdict = (
+        f"as_decoded {'SUPPORTED' if supported else 'NOT SUPPORTED'} by this measurement: sessions ended early "
+        f"{early['as_decoded']} against {early['template']}, median tokens generated "
+        f"{median['as_decoded']:,.0f} against {median['template']:,.0f} ({ratio:.2f} x)"
+    )
+    lines += [f"criterion: {UNREASONED_CRITERION}", verdict]
+    return {
+        "status": PASSED if supported else FAILED,
+        "why": verdict,
+        "lines": lines,
+        "criterion": UNREASONED_CRITERION,
+        "effort": effort,
+        "sides": sides,
+    }
+
+
+def first_difference(a: dict, b: dict) -> Optional[int]:
+    """The first turn at which two scripted runs generated different tokens (their turns' digests, then where one
+    ended and the other went on), or None when they wrote the same tokens throughout."""
+    if a["digest"] == b["digest"]:
+        return None
+    for k, (x, y) in enumerate(zip(a["rows"], b["rows"])):
+        if x.get("digest") != y.get("digest"):
+            return k + 1
+    return min(a["turns"], b["turns"]) + 1
+
+
+def warmup_line(warmup: dict, run1: dict) -> str:
+    """What the discarded warm-up session (the first after boot, run 1's seed and value) says about run 1."""
+    k = first_difference(warmup, run1)
+    head = f"warm-up ({warmup['side']}, seed {warmup['seed']}, the first session after boot, discarded): "
+    if k is None:
+        return head + (
+            "it wrote the same tokens as run 1 with the same seed, so the first session after boot "
+            "reproduces here"
+        )
+    return head + (
+        f"it wrote other tokens than run 1 with the same seed from turn {k}: the first session after boot does "
+        "not reproduce with its seed (the engine's state, not the sampler), so no measured session is one"
+    )
+
+
+async def unreasoned_arm(w: Any) -> dict:
+    """The unreasoned arm (module doc): one discarded warm-up session, then --runs scripted sessions each way, the
+    two values alternating, run i of each with seed --seed + i, on the model this worker loaded
+    (Worker.scripted_session forces the value on a copy of its config and the seed on the loaded model). NOT RUN as
+    soon as two runs of one value wrote the same tokens throughout: the sessions did not sample.
+    """
+    from core.config import drops_prior_reasoning
+    from core.inference import requested_temperature
+
+    a = w.a
+    if not drops_prior_reasoning(w.config.model):
+        return {
+            "status": NOT_RUN,
+            "why": "a session on this model puts no turn back (its family keeps earlier reasoning, or it cannot "
+            "think), so unreasoned_turns has nothing to act on",
+        }
+    effort = 0 if a.effort is None else a.effort
+    tasks = COST_TASKS[: a.turns]
+    seeds = [a.seed + i for i in range(a.runs)]
+    run = {
+        "effort": effort,
+        "tasks": tasks,
+        "max_tokens": a.cost_max_tokens,
+        "temperature": requested_temperature(a.temperature, w.config.generation),
+    }
+    record = {
+        "effort": effort,
+        "seeds": seeds,
+        "temperature": run["temperature"],
+        "max_tokens": run["max_tokens"],
+    }
+    lines = [
+        f"seeds: run i of both values samples with seed {a.seed} + i: "
+        f"{', '.join(str(x) for x in seeds)} (--seed {a.seed})"
+    ]
+    warmup = await w.scripted_session(UNREASONED_SIDES[0], seed=seeds[0], **run)
+    record["warmup"] = warmup
+    sides: dict = {side: [] for side in UNREASONED_SIDES}
+
+    def stopped(why: str) -> dict:
+        if sides[UNREASONED_SIDES[0]]:
+            lines.append(warmup_line(warmup, sides[UNREASONED_SIDES[0]][0]))
+        return {
+            "status": NOT_RUN,
+            "why": why,
+            "lines": lines + [why],
+            "sides": sides,
+            **record,
+        }
+
+    for k, seed in enumerate(seeds):
+        for side in UNREASONED_SIDES:
+            got = await w.scripted_session(side, seed=seed, **run)
+            same = [r for r in sides[side] if r["digest"] == got["digest"]]
+            sides[side].append(got)
+            if same:
+                return stopped(
+                    f"{side}'s runs with seeds {same[0]['seed']} and {seed} wrote the same tokens over the whole "
+                    "session: the measurement did not sample (the seed did not reach the sampler, or sampling is "
+                    "greedy), so its runs would count one session several times"
+                )
+        if k == 0 and not any(
+            r["turns_without_reasoning"] for v in sides.values() for r in v
+        ):
+            return stopped(
+                f"no turn of the first session each way at effort {effort} lacked reasoning (the model "
+                "reasons there), so the effort measures nothing: give an --effort where it does not reason"
+            )
+    lines.append(warmup_line(warmup, sides[UNREASONED_SIDES[0]][0]))
+    out = judge_unreasoned(sides, effort=effort, tasks=len(tasks))
+    return {**out, **record, "lines": lines + out["lines"]}
+
+
 # ── the worker: the model in this process ─────────────────────────────────────
 
 #: The stream and state arms' session: short asks a model answers in a line, after its reasoning.
@@ -1803,16 +2106,17 @@ class Worker:
         forced: Optional[Sequence[int]] = None,
     ) -> dict:
         """A session of len(efforts) answered turns (SESSION_ASKS, near-greedy), then the probe turn tapped:
-        greedy (or ``forced``) for ``probe_tokens``. Per turn: the ask, the content, the reasoning the tracker
-        captured, where its stream started (kv_base), its generation start, its checkpoint, the seat's position
-        after the turn (its put-back position), the history figures the session reported; and, kept out of the
-        record, the seat's ids at the turn's first sample (``prompts``: a passive tap, the engine's own sampling).
+        greedy (or ``forced``) for ``probe_tokens``. Per turn: the ask, the content and whether it reasoned, as the
+        session's FSM read them (SessionState.last_extraction: on a config that keeps its unreasoned turns, what
+        decided its put-back; None when the FSM could not read the turn), where its stream started (kv_base), its generation start, its
+        checkpoint, the seat's position after the turn (its put-back position), the history figures the session
+        reported; and, kept out of the record, the seat's ids at the turn's first sample (``prompts``: a passive
+        tap, the engine's own sampling).
         """
-        from core.generation_tracker import get_tracker
-
         info = await self.mgr.start_session(ttl_seconds=3600)
         sid = info.session_id
-        seat = self.mgr._sessions[sid].instance
+        sess = self.mgr._sessions[sid]
+        seat = sess.instance
         head = int(seat.n_tokens)
         before = self.health()
         turns, prompts = [], []
@@ -1826,13 +2130,16 @@ class Worker:
                     temperature=NEAR_GREEDY,
                     effort=effort,
                 )
-                thinking = (get_tracker().get_thinking() or {}).get("content", "") or ""
+                read = sess.last_extraction
+                reasoning = None if read is None else read.reasoning
+                n_reasoning = None if reasoning is None else len(reasoning)
                 turns.append(
                     {
                         "ask": ask,
                         "effort": effort,
                         "content": text,
-                        "reasoning_chars": len(thinking),
+                        "reasoned": None if reasoning is None else bool(reasoning),
+                        "reasoning_chars": n_reasoning,
                         "generated": int(n),
                         "kv_base": int(seat._last_kv_base),
                         "gen_start": int(seat._last_gen_start_pos),
@@ -1965,6 +2272,30 @@ class Worker:
             await self.mgr.end_session(sid)
         return rec.logits if rec is not None else []
 
+    async def scripted_session(self, side: str, *, seed: int, **run: Any) -> dict:
+        """One scripted_run on this worker's SessionManager with the config's unreasoned_turns forced to ``side`` on
+        a copy of the config object the backend serves under (core/config.py with_unreasoned_turns: what the
+        session manager reads at every turn) and every turn sampling with ``seed``, both put back after.
+
+        The seed goes where a served session's comes from: the engine builds each stream's sampler chain with
+        build_sampling_params(seed=req.seed, fallback_seed=engine._llama._seed), and no text stream sets
+        req.seed, so every turn samples with the loaded model's seed (model.seed at load; _load_config pins it to
+        12345). Left there, every run of a value was the same session (2026-12-15: gemma-4-12b-3060 as_decoded
+        "12,971, 12,971, 12,971")."""
+        from core.config import with_unreasoned_turns
+
+        served = self.backend.config
+        model = self.backend._engine._llama
+        loaded = model._seed
+        self.backend.config = with_unreasoned_turns(served, side)
+        model._seed = int(seed)
+        try:
+            got = await scripted_run(self.mgr, **run)
+        finally:
+            self.backend.config = served
+            model._seed = loaded
+        return {**got, "side": side, "seed": int(seed)}
+
     async def fresh_seat(self) -> tuple:
         """A session's seat holding only its persona head: (session id, seat)."""
         info = await self.mgr.start_session(ttl_seconds=3600)
@@ -1984,12 +2315,14 @@ async def stream_arm(w: Worker, src: str, tokens: dict) -> dict:
 
 def compare_run(w: Worker, run: dict, src: str, tokens: dict) -> dict:
     """G1's comparison of a session ``run`` (Worker.session) against the template ``src``."""
-    from core.config import drops_prior_reasoning
+    from core.config import drops_prior_reasoning, keeps_unreasoned_turns
     from formats.renderer import join_segments
 
     a = w.a
     r = w.renderer()
-    keep = r.s.thinking.history == "keep" or not drops_prior_reasoning(w.config.model)
+    drops = drops_prior_reasoning(w.config.model)
+    keep = r.s.thinking.history == "keep" or not drops
+    as_decoded = drops and keeps_unreasoned_turns(w.config.model)
     probe_effort = a.efforts[-1]
     rec = run["probe"]
     if rec.prompt_ids is None:
@@ -2003,16 +2336,23 @@ def compare_run(w: Worker, run: dict, src: str, tokens: dict) -> dict:
     for t in run["turns"]:
         n_gp = len(w.tokenize(r.render_generation_prompt(t["effort"])))
         t["span"] = (t["gen_start"] - n_gp - head, t["seat_after"] - head)
+        # held as decoded: every turn of a keep family; on a config that keeps its unreasoned turns, a drop
+        # family's turn the FSM found no reasoning in (one it could not read, reasoned None, is expected in the
+        # template's form, so a raw commit fails)
+        t["kept"] = keep or (as_decoded and t.get("reasoned") is False)
+    put_back = unreasoned_only(run["turns"]) if as_decoded else None
     think = r.resolve(probe_effort).think
     kwargs = {**tokens, **switches_for(src, think=think, extra=a.template_kwarg)}
     text = render(src, history_messages(run["turns"], PROBE_ASK), kwargs)
     user_open = join_segments([s for s in r.render_user_segments("") if s[1]][:1])
-    frame, _part = answer_frame(r)
+    frame, part = answer_frame(r)
     he = r.s.thinking.history_empty or ""
     header = frame[: len(frame) - len(he)] if he else frame
+    kept = [i + 1 for i, t in enumerate(run["turns"]) if t["kept"]]
+    spliced = " with the seat's own spans for the kept turns" if kept else ""
     try:
         pieces = expected_pieces(
-            text, run["turns"], user_open=user_open, frame=frame, keep=keep
+            text, run["turns"], user_open=user_open, frame=frame, part=part
         )
     except ValueError as exc:
         return {
@@ -2031,11 +2371,12 @@ def compare_run(w: Worker, run: dict, src: str, tokens: dict) -> dict:
         {
             "compared": "the seat's tokens from the end of its persona head to the fourth turn's generation start, "
             "against llama.cpp's tokenization (special tokens parsed) of the template's rendering of the "
-            "conversation from its first user turn"
-            + (" with the seat's own spans for the kept turns" if keep else ""),
+            "conversation from its first user turn" + spliced,
             "kwargs": kwargs,
             "efforts": list(a.efforts),
             "keep": keep,
+            "kept_turns": kept,
+            "put_back": put_back,
             "turns": _plain(run)["turns"],
             "health_before": run["health_before"],
             "health_after": run["health_after"],
@@ -2061,7 +2402,23 @@ def compare_run(w: Worker, run: dict, src: str, tokens: dict) -> dict:
                 f"{kwargs}, so pass its own setting for effort {probe_effort} with --template-kwarg "
                 "NAME=VALUE (hy3: reasoning_effort=high)"
             )
+    if put_back is not None:
+        result["why"] += f"; the put-back {put_back['status']}: {put_back['why']}"
     return result
+
+
+def unreasoned_only(turns: Sequence[dict]) -> Optional[dict]:
+    """On a config that keeps its unreasoned turns: the put-back part of an arm, NOT RUN when none of the session's
+    answered ``turns`` reasoned (nothing was put back, so only the kept turns were measured), else None.
+    """
+    if any(t.get("reasoned") for t in turns):
+        return None
+    return {
+        "status": NOT_RUN,
+        "why": "no answered turn reasoned (the session's FSM found none) and this config keeps its unreasoned "
+        "turns, so none was put back: the kept turns are measured on their own (run --efforts where the model "
+        "reasons to measure the put-back)",
+    }
 
 
 def _plain(run: dict) -> dict:
@@ -2075,12 +2432,17 @@ def _plain(run: dict) -> dict:
 
 async def state_arm(w: Worker) -> dict:
     """G2 (a) and (b) (module doc); with --self-test, (b) and its seeded wrong states (SEEDS) alone."""
-    from core.config import drops_prior_reasoning
+    from core.config import drops_prior_reasoning, keeps_unreasoned_turns
 
     a = w.a
     drops = drops_prior_reasoning(w.config.model)
+    as_decoded = drops and keeps_unreasoned_turns(w.config.model)
     restricted = bool(w.config.restricted_profile)
-    out: dict = {"profile": "restricted" if restricted else "full", "drops": drops}
+    out: dict = {
+        "profile": "restricted" if restricted else "full",
+        "drops": drops,
+        "keeps_unreasoned_turns": as_decoded,
+    }
     async with w.drafting_off() as drafts:
         if drafts:
             out["drafting"] = DRAFTING_OFF
@@ -2091,7 +2453,7 @@ async def state_arm(w: Worker) -> dict:
             }
         else:
             out["identity"] = await state_identity(w, drops)
-        subject_part = await state_subject(w, drops, restricted)
+        subject_part = await state_subject(w, drops, restricted, as_decoded)
     out.update(subject_part)
     if getattr(a, "self_test", False):
         out.update(judge_self_test(out["subject_verdict"], out["seeded"]))
@@ -2152,11 +2514,15 @@ async def state_identity(w: Worker, drops: bool) -> dict:
     return out
 
 
-async def state_subject(w: Worker, drops: bool, restricted: bool) -> dict:
+async def state_subject(
+    w: Worker, drops: bool, restricted: bool, as_decoded: bool = False
+) -> dict:
     """G2(b): the subject (three turns at --efforts, put back by the session, then a fourth teacher-forced over 64
     tokens), against cold seats (module doc): (b1) judge_exact on the replica and its repeat, the decision; (b2)
     judge_envelope on the one-stream prefill, its repeat and the replica. With --self-test, the replica again with
-    each seed (SEEDS), judged by (b1)."""
+    each seed (SEEDS), judged by (b1). ``as_decoded``: the config keeps its unreasoned turns; when none of the
+    subject's turns reasoned the put-back part is NOT RUN (unreasoned_only) and (b) still judges the subject.
+    """
     a = w.a
     before = w.health()
     subject = await w.session(
@@ -2201,13 +2567,22 @@ async def state_subject(w: Worker, drops: bool, restricted: bool) -> dict:
     )
     out.update({"exact": exact, "envelope": envelope})
     verdict = exact if exact["status"] != PASSED else envelope
-    unmeasured = rollback_unmeasured(moved, len(subject["turns"]), drops)
+    put_back = unreasoned_only(subject["turns"]) if as_decoded else None
+    unmeasured = rollback_unmeasured(
+        moved, len(subject["turns"]), drops, expect_restore=put_back is None
+    )
     if unmeasured:
         verdict = {"status": FAILED, "why": unmeasured}
     elif exact["status"] == PASSED and envelope["status"] == PASSED:
         verdict = {
             "status": PASSED,
             "why": f"{exact['why']}; against one cold stream {envelope['why']}",
+        }
+    if put_back is not None:
+        out["put_back"] = put_back
+        verdict = {
+            **verdict,
+            "why": f"{verdict['why']}; the put-back {put_back['status']}: {put_back['why']}",
         }
     out["subject_verdict"] = verdict
     out["seeded"] = {}
@@ -2276,10 +2651,14 @@ def counter_deltas(before: dict, after: dict) -> dict:
     return {k: (after.get(k) or 0) - (before.get(k) or 0) for k in keys}
 
 
-def rollback_unmeasured(moved: dict, turns: int, drops: bool) -> Optional[str]:
+def rollback_unmeasured(
+    moved: dict, turns: int, drops: bool, *, expect_restore: bool = True
+) -> Optional[str]:
     """Why a drop family's subject is not what the state arm measures, or None: every answered turn took its
     checkpoint, and at least one was put back (a turn whose decoded tail already is the template's form is not cut;
-    its checkpoint is dropped). A failed restore is never right."""
+    its checkpoint is dropped). ``expect_restore`` False: a config that keeps its unreasoned turns and a subject
+    with no turn that reasoned, whose put-back part is NOT RUN (unreasoned_only). A failed restore is never right.
+    """
     if moved.get("checkpoint_restore_failures"):
         return f"{moved['checkpoint_restore_failures']} checkpoint restore(s) failed during the subject's turns"
     if not drops:
@@ -2289,7 +2668,7 @@ def rollback_unmeasured(moved: dict, turns: int, drops: bool) -> Optional[str]:
             f"only {moved.get('checkpoint_captures') or 0} of {turns} turns took a checkpoint "
             "(checkpoint_captures): the subject's turns were not put back"
         )
-    if not moved.get("checkpoint_restores"):
+    if expect_restore and not moved.get("checkpoint_restores"):
         return (
             "no turn was put back (checkpoint_restores 0): the arm measured no rollback"
         )
@@ -2330,6 +2709,8 @@ def worker_main(a) -> None:
                     )
                 elif arm == "state":
                     out["arms"]["state"] = await state_arm(w)
+                elif arm == "unreasoned":
+                    out["arms"]["unreasoned"] = await unreasoned_arm(w)
             # one arm's crash is that arm's FAILED
             except Exception as exc:  # noqa: BLE001
                 import traceback
@@ -2398,8 +2779,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--arms",
         type=_arms,
-        default=ARMS,
-        help=f"comma-separated, from {', '.join(ARMS)} (default all)",
+        default=DEFAULT_ARMS,
+        help=f"comma-separated, from {', '.join(ARMS)} (default {','.join(DEFAULT_ARMS)})",
     )
     ap.add_argument(
         "--template",
@@ -2459,22 +2840,37 @@ def build_parser() -> argparse.ArgumentParser:
         "--effort",
         type=int,
         default=None,
-        help="cost: the session's effort (default: the server's)",
+        help="cost: the session's effort (default: the server's); unreasoned: its sessions' effort (default 0)",
     )
     ap.add_argument(
         "--turns",
         type=int,
         default=len(COST_TASKS),
-        help="cost: how many of the 24 tasks",
+        help="cost, unreasoned: how many of the 24 tasks",
     )
     ap.add_argument(
-        "--cost-max-tokens", type=int, default=8192, help="cost: each turn's budget"
+        "--cost-max-tokens",
+        type=int,
+        default=8192,
+        help="cost, unreasoned: each turn's budget",
     )
     ap.add_argument(
         "--temperature",
         type=float,
         default=None,
-        help="cost: default the server's own sampling",
+        help="cost: default the server's own sampling; unreasoned: default the config's temperature_default",
+    )
+    ap.add_argument(
+        "--runs",
+        type=int,
+        default=3,
+        help="unreasoned: sessions each way (default 3)",
+    )
+    ap.add_argument(
+        "--seed",
+        type=int,
+        default=UNREASONED_SEED,
+        help=f"unreasoned: the base seed; run i of each value samples with it + i (default {UNREASONED_SEED})",
     )
     ap.add_argument("--label", default="", help="cost: the record's label")
     ap.add_argument(
@@ -2507,10 +2903,14 @@ def check_args(a) -> Optional[str]:
     only_compare = a.compare and len(a.compare) == 2
     if only_compare:
         return None
-    if a.self_test and (not a.config or a.arms not in (ARMS, ("state",))):
+    if a.self_test and (not a.config or a.arms not in (DEFAULT_ARMS, ("state",))):
         return "--self-test runs the state arm on --config's model: give --config, and no other --arms"
     if a.template and not (a.config or a.family):
         return "--template needs --family (or --config)"
+    if a.runs < 1:
+        return f"--runs {a.runs}: the unreasoned arm runs at least one session each way"
+    if not (0 <= a.seed and a.seed + a.runs <= 2**32 - 1):
+        return f"--seed {a.seed}: a sampler seed is 0 to 2^32 - 2 (2^32 - 1 draws a random one), for every run"
     if not a.config and not (a.template and a.family):
         return (
             "--config is required (or --template with --family for the verdict alone)"
@@ -2679,9 +3079,21 @@ def worker_cmd(a, arms: Sequence[str], rec: Path) -> list:
         str(a.max_tokens),
         "--eps",
         str(a.eps),
+        "--runs",
+        str(a.runs),
+        "--seed",
+        str(a.seed),
+        "--turns",
+        str(a.turns),
+        "--cost-max-tokens",
+        str(a.cost_max_tokens),
         "--out",
         str(rec),
     ]
+    if a.effort is not None:
+        cmd += ["--effort", str(a.effort)]
+    if a.temperature is not None:
+        cmd += ["--temperature", str(a.temperature)]
     if a.self_test:
         cmd.append("--self-test")
     if a.bundle:

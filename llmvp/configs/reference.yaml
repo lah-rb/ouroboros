@@ -161,6 +161,29 @@
 # a drop family's turn is put back to the template's form of the answer after
 # each turn, thinking-off turns included.
 #
+# UNREASONED TURNS (2026-12-15): `model.unreasoned_turns: as_decoded` keeps a
+# drop family's turn in which the FSM found no reasoning as the model decoded
+# it, its empty reasoning form included (Qwen 3.5's prefilled empty think
+# block, inkling's empty reasoning message), instead of putting it back; a
+# turn that reasoned is put back either way. It saves the second decode of
+# such a turn's whole answer (the empty form sits at the start of the turn's
+# tail, so nothing of it is kept): inkling-2-mini-26b at effort 0 on the Mac
+# re-read 61,449 tokens of its own answers, 1,014 s of a 4,185 s 24-turn
+# session. The default is `template`, the template's form, because the empty
+# form in history is not harmless on every model: gemma-4-12b on the 3060
+# with its unreasoned turns kept wrote 22.5k / 13.7k / 24.5k tokens at effort
+# 100 (one ended at turn 22 on an error) and ended at turns 11 and 19 at
+# effort 0, where all five sessions put back finished their 24 turns at
+# 5.0k-7.1k (2026-12-15; the rig's 3090s: 5 of 6 sessions ended on the
+# repetition abort without the put-back, 0 of 6 with it). Set it as the
+# measured keys are set, with its record beside it in the config header:
+# `llmvp.py --session-history-gate --config <name> --arms unreasoned` runs the
+# scripted 24-turn session both ways on this model at an effort where it does
+# not reason and says whether `as_decoded` is SUPPORTED. Refused at load on a
+# model whose sessions put no turn back (a keep family, or a model that cannot
+# think). The rule and its figures: core/session_manager.py, THE TEMPLATE'S
+# HISTORY.
+#
 # A NEW FAMILY's verdict is read by the three steps and PINNED BY A GOLDEN:
 # bank the template under llmvp/tests/fixtures/ and add it to
 # tests/test_strip_template_golden.py, which renders a three-turn session at
@@ -761,6 +784,15 @@ model:
   # false: the line is never written, and the model has no effort slot. Not
   # stated in this file: harmony's effort line is not per model.
   #   post_system_line: true
+
+  # [O] Type: "template" | "as_decoded" — a session turn with no reasoning on a
+  # model whose family drops earlier reasoning (step 3c, UNREASONED TURNS):
+  # "template" puts it back to the template's form like every other turn;
+  # "as_decoded" keeps it as decoded, its empty reasoning form included. Set
+  # "as_decoded" only with the session-history gate's unreasoned arm's record
+  # beside it. Refused on a model whose sessions put no turn back.
+  # Default: "template"
+  unreasoned_turns: template
 
   # ── KV / attention knobs ────────────────────────────────────────────────
   # [O] Type: bool — keep FULL KV for sliding-window-attention layers.

@@ -40,9 +40,11 @@ def test_parity_defaults_to_the_machines_bundle_against_itself():
         parity.build_parser().parse_args(["--only", "fork"])
 
 
-def _turn(growth, expected_drop, expected_keep, whole, answered=True) -> dict:
+def _turn(
+    growth, expected_drop, expected_keep, whole, answered=True, reasoned=None
+) -> dict:
     return {"growth": growth, "expected_drop": expected_drop, "expected_keep": expected_keep, "whole": whole,
-            "answered": answered}  # fmt: skip
+            "answered": answered, "reasoned": reasoned}  # fmt: skip
 
 
 def _rollback(drops=True, **over) -> dict:
@@ -257,6 +259,41 @@ def test_the_default_run_is_two_workers_on_the_default_bundle(monkeypatch, tmp_p
         assert "LLAMA_CPP_LIB_PATH" not in env and "MTMD_CPP_LIB" not in env
     summary = json.loads((tmp_path / "run" / "summary.json").read_text())
     assert summary["same_tree"] and summary["mode"] == "identical" and summary["passed"]
+
+
+def test_the_rollback_scenario_follows_a_config_that_keeps_its_unreasoned_turns():
+    """unreasoned_turns as_decoded: a turn with no reasoning grows by the whole turn and a turn that reasoned by
+    the template's form; with no measured turn that reasoned, the put-back is NOT RUN and no restore is asked for.
+    The same turns under the default fail (it puts every turn back)."""
+
+    def passed(rb) -> bool:
+        return parity.compare_runs(_run(), _run(rollback=rb), same_tree=False)["passed"]
+
+    mixed = [
+        _turn(40, 40, 400, 400, reasoned=True),
+        _turn(300, 35, 300, 300, reasoned=False),
+    ]
+    assert passed(_rollback(as_decoded=True, turns=mixed))
+    assert not passed(_rollback(turns=mixed))
+    none = _rollback(as_decoded=True, turns=[_turn(400, 40, 400, 400, reasoned=False)],
+                     checkpoints={"checkpoint_captures": 4, "checkpoint_restores": 0})  # fmt: skip
+    assert passed(none) and parity.not_put_back(none)
+    assert not parity.not_put_back(_rollback(as_decoded=True, turns=mixed))
+    for bad in (
+        # a turn with no reasoning put back on a config that keeps it
+        _rollback(as_decoded=True, turns=[_turn(40, 40, 400, 400, reasoned=True),
+                                          _turn(35, 35, 300, 300, reasoned=False)]),
+        # a turn the FSM could not read, committed raw
+        _rollback(as_decoded=True, turns=[_turn(40, 40, 400, 400, reasoned=True),
+                                          _turn(300, 35, 300, 300, reasoned=None)]),
+        # a turn that reasoned, and nothing restored
+        _rollback(as_decoded=True, turns=mixed,
+                  checkpoints={"checkpoint_captures": 4, "checkpoint_restores": 0}),
+        # nothing reasoned, but fewer checkpoints than turns
+        _rollback(as_decoded=True, turns=[_turn(400, 40, 400, 400, reasoned=False)],
+                  checkpoints={"checkpoint_captures": 0, "checkpoint_restores": 0}),
+    ):  # fmt: skip
+        assert not passed(bad), bad
 
 
 def test_a_candidate_on_another_tree_gets_the_functional_gate(monkeypatch, tmp_path):

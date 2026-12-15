@@ -314,33 +314,57 @@ def _renderer(name: str):
     )
 
 
-def _session(name: str, vocab: FakeVocab, *, mangle=None) -> tuple:
+def _session(
+    name: str,
+    vocab: FakeVocab,
+    *,
+    mangle=None,
+    unreasoned_turns="template",
+    reasoned=None,
+    put_back=None,
+) -> tuple:
     """What a session's seat holds after three turns and the fourth's prompt (session_turn's renderer calls; a
     drop family's turns put back to prior_answer_segments, a keep family's the model's own text after our
-    generation prompt), as fake tokens, with each kept turn's span; ``mangle`` edits the text first.
+    generation prompt), as fake tokens, with each kept turn's span; ``mangle`` edits the text first. On a config
+    that keeps its unreasoned turns (``unreasoned_turns``), a drop family's turn without reasoning holds our
+    generation prompt, the answer and the closer's part the model writes. The fake model reasons where the turn's
+    effort opens thinking (``reasoned`` overrides, one value per turn; None: the FSM could not read the turn, which
+    the session commits as decoded). ``put_back`` (one bool per turn) overrides what the session did, for a session
+    that breaks the rule. Each turn records "reasoned" (as Worker.session does), "kept" (what the rule holds as
+    decoded) and "decoded" (what this session held so).
     """
     r = _renderer(name)
     keep = r.s.thinking.history == "keep"
+    as_decoded = unreasoned_turns == "as_decoded"
+    _frame, part = gate.answer_frame(r)
     turns, ids = [], []
     for i, (ask, content, effort) in enumerate(
         zip(gate.SESSION_ASKS, CONTENTS, EFFORTS)
     ):
+        thought = r.resolve(effort).think if reasoned is None else reasoned[i]
+        back = not keep and thought is not None and (thought or not as_decoded)
+        back = back if put_back is None else put_back[i]
         segs = (
             r.render_turn_transition_segments() if i else []
         ) + r.render_user_segments(ask)
         ids += vocab.tok(join_segments(segs))
         start = len(ids)
-        if keep:
+        if back:
+            ids += vocab.tok(join_segments(r.prior_answer_segments(content)))
+        elif keep:
             ids += vocab.tok(
                 r.render_generation_prompt(effort) + f"model words {i}" + content
             )
         else:
-            ids += vocab.tok(join_segments(r.prior_answer_segments(content)))
+            ids += vocab.tok(r.render_generation_prompt(effort) + content + part)
         turns.append(
             {
                 "ask": ask,
                 "content": content,
                 "effort": effort,
+                "reasoned": thought,
+                "kept": keep or (as_decoded and thought is False),
+                "decoded": not back,
                 "span": (start, len(ids)),
             }
         )
@@ -356,20 +380,20 @@ def _session(name: str, vocab: FakeVocab, *, mangle=None) -> tuple:
     return r, keep, turns, ids
 
 
-def _compare(name: str, vocab: FakeVocab, *, mangle=None, ours=None) -> dict:
+def _compare(name: str, vocab: FakeVocab, *, mangle=None, ours=None, **session) -> dict:
     family, _kind, tokens, _model = BANKED[name]
-    r, keep, turns, mine = _session(name, vocab, mangle=mangle)
+    r, keep, turns, mine = _session(name, vocab, mangle=mangle, **session)
     src = _src(name)
     kwargs = {**tokens, **gate.switches_for(src, think=r.resolve(EFFORTS[-1]).think)}
     text = gate.render(src, gate.history_messages(turns, gate.PROBE_ASK), kwargs)
     user_open = join_segments([s for s in r.render_user_segments("") if s[1]][:1])
-    frame, _part = gate.answer_frame(r)
+    frame, part = gate.answer_frame(r)
     he = r.s.thinking.history_empty or ""
     header = frame[: len(frame) - len(he)] if he else frame
     ours = mine if ours is None else ours(mine)
     expected = []
     for kind, value in gate.expected_pieces(
-        text, turns, user_open=user_open, frame=frame, keep=keep
+        text, turns, user_open=user_open, frame=frame, part=part
     ):
         expected += vocab.tok(value) if kind == "text" else ours[value[0] : value[1]]
     return gate.compare_history(
@@ -392,6 +416,26 @@ def test_a_session_holds_its_templates_conversation_up_to_the_documented_bytes(n
     # every documented deviation of a family is still a real difference (fixed, its line goes)
     if allowed:
         assert res["normalised"], family
+
+
+#: The banked templates whose sessions put turns back (a drop family on a model that can think), on which a config
+#: may keep its unreasoned turns.
+DROPPING = [
+    n
+    for n in MATCHABLE
+    if BANKED[n][1] != "keep"
+    and _renderer(n).s.thinking.history == "drop"
+    and BANKED[n][3].get("thinking_available", True)
+]
+
+
+@pytest.mark.parametrize("name", DROPPING)
+def test_a_session_that_keeps_its_unreasoned_turns_holds_its_templates_framing(name):
+    """On a config that keeps its unreasoned turns, every template a session can match: the turns that reasoned in
+    the template's form, the effort-0 turn of a family whose 0 does not think spliced from the seat and its framing
+    compared."""
+    res = _compare(name, FakeVocab(), unreasoned_turns="as_decoded")
+    assert res["equal"], res["differences"]
 
 
 def test_a_newline_inside_an_answer_is_not_a_documented_deviation():
@@ -478,8 +522,17 @@ def test_a_keep_familys_own_tokens_are_spliced_and_its_framing_compared():
 
 def test_expected_pieces_refuses_a_turn_the_template_does_not_hold():
     with pytest.raises(ValueError):
-        gate.expected_pieces("<u>a<x>b", [{"ask": "a", "content": "b", "span": (0, 1)}], user_open="<u>",
-                             frame="<y>", keep=True)  # fmt: skip
+        gate.expected_pieces("<u>a<x>b", [{"ask": "a", "content": "b", "span": (0, 1), "kept": True}],
+                             user_open="<u>", frame="<y>", part="")  # fmt: skip
+
+
+def test_expected_pieces_splices_only_the_turns_kept_as_decoded():
+    """A turn put back stays template text; a kept turn's frame, content and closer part become the seat's span."""
+    text = "<u>a<m>A<e><n><u>b<m>B<e><n><u>c"
+    turns = [{"ask": "a", "content": "A", "span": (2, 6), "kept": False},
+             {"ask": "b", "content": "B", "span": (9, 14), "kept": True}]  # fmt: skip
+    assert gate.expected_pieces(text, turns, user_open="<u>", frame="<m>", part="<e>") == [
+        ("text", "<u>a<m>A<e><n><u>b"), ("seat", (9, 14)), ("text", "<n><u>c")]  # fmt: skip
 
 
 # ── the state arm's judgement ────────────────────────────────────────────────
@@ -642,6 +695,10 @@ def _case(kind):
         turns = [_turn(0, 14, 10, 10), _turn(10, 30, 33, 27)]
     elif kind == "full cut":  # the prompt prefilled whole, cut back past the header
         turns = [_turn(0, 14, 11), _turn(11, 30, 27)]
+    elif (
+        kind == "full mixed"
+    ):  # turn 1 cut back, turn 2 kept (a config that keeps its unreasoned turns)
+        turns = [_turn(0, 14, 11), _turn(11, 30, 35)]
     elif kind == "keep":  # nothing put back
         turns = [_turn(0, 14, 18), _turn(18, 30, 35)]
     prompts = []
@@ -661,6 +718,8 @@ def _case(kind):
                                      ("feed", 31, 1), ("feed", 32, 1), ("feed", 33, 17), ("probe", 50, 10)]),
     ("full cut", False, 50, [("feed", 0, 14), ("cut", 11, 0), ("feed", 11, 19), ("cut", 27, 0),
                              ("probe", 27, 33)]),
+    ("full mixed", False, 50, [("feed", 0, 14), ("cut", 11, 0), ("feed", 11, 19),
+                               *[("feed", x, 1) for x in range(30, 35)], ("probe", 35, 25)]),
     ("keep", True, None, [("feed", 0, 14), *[("feed", x, 1) for x in range(14, 18)], ("feed", 18, 12),
                           *[("feed", x, 1) for x in range(30, 35)], ("probe", 35, 25)]),
 ])  # fmt: skip
@@ -755,14 +814,14 @@ def _model(tokens, forced, vocab=VOCAB):
 
 
 @pytest.mark.parametrize(
-    "kind", ["restricted cut", "restricted no cut", "full cut", "keep"]
+    "kind", ["restricted cut", "restricted no cut", "full cut", "full mixed", "keep"]
 )
 def test_the_self_test_passes_a_sound_arm_and_every_seed_fails_it(kind):
     """The --self-test's pure part: the subject's state is its history's (the stand-in model), the replica rebuilds
     that history, each seed changes it, and (b1) must pass the first and fail every seed.
     """
     turns, prompts, history = _case(kind)
-    restricted = kind != "full cut"
+    restricted = not kind.startswith("full")
     ops = gate.replica_ops(turns, prompts, history, HEAD, restricted=restricted,
                            probe_checkpoint=None, probe_start=turns[-1]["seat_after"])  # fmt: skip
     forced = _ids(STATE := gate.STATE_TOKENS, base=9000)
@@ -1091,7 +1150,9 @@ def _args(*argv):
 
 
 def test_the_arms_and_efforts_are_parsed_strictly():
-    assert _args().arms == gate.ARMS and _args().efforts == (100, 0, 100)
+    assert _args().arms == gate.DEFAULT_ARMS and _args().efforts == (100, 0, 100)
+    assert _args("--arms", "unreasoned").arms == ("unreasoned",) and _args().runs == 3
+    assert _args().seed == gate.UNREASONED_SEED
     assert _args("--arms", "verdict,cost").arms == ("verdict", "cost")
     assert _args("--template-kwarg", "reasoning_effort=high", "--template-kwarg", "x=1").template_kwarg == [
         ("reasoning_effort", "high"), ("x", 1)]  # fmt: skip
@@ -1116,6 +1177,21 @@ def test_the_arms_and_efforts_are_parsed_strictly():
             "add cost to --arms",
         ),
         (["--compare", "a", "b", "c"], "BEFORE [AFTER]"),
+        (["--config", "c", "--arms", "unreasoned", "--runs", "0"], "--runs 0"),
+        (["--config", "c", "--arms", "unreasoned", "--seed", "-1"], "--seed -1"),
+        (
+            [
+                "--config",
+                "c",
+                "--arms",
+                "unreasoned",
+                "--seed",
+                str(2**32 - 2),
+                "--runs",
+                "2",
+            ],
+            "a sampler seed",
+        ),
     ],
 )
 def test_wrong_arguments_are_refused_before_anything_runs(argv, wrong):
@@ -1158,6 +1234,17 @@ def test_the_worker_gets_every_argument_its_arms_read(tmp_path):
     )
     assert (back.eps, back.bundle, back.set, back.template_kwarg) == (0.25, "b", ["model.n_ctx=8192"],
                                                                      [("reasoning_effort", "high")])  # fmt: skip
+    a = _args("--config", "c", "--arms", "unreasoned", "--runs", "2", "--effort", "0", "--turns", "6",
+              "--cost-max-tokens", "512", "--temperature", "0.6", "--seed", "99")  # fmt: skip
+    back = gate.build_parser().parse_args(
+        gate.worker_cmd(a, ["unreasoned"], tmp_path / "w.json")[3:]
+    )
+    assert (back.arms, back.runs, back.effort, back.turns, back.cost_max_tokens, back.temperature, back.seed) == (
+        ("unreasoned",), 2, 0, 6, 512, 0.6, 99)  # fmt: skip
+    back = gate.build_parser().parse_args(
+        gate.worker_cmd(_args("--config", "c"), ["stream"], tmp_path / "w")[3:]
+    )
+    assert (back.effort, back.temperature) == (None, None)
 
 
 def test_a_dead_worker_fails_each_of_its_arms_naming_its_log(monkeypatch, tmp_path):
@@ -1225,7 +1312,9 @@ def test_main_runs_the_verdict_on_a_template_and_writes_its_record(
         and rec["arms"]["verdict"]["record"]["switch"]
     )
     printed = capsys.readouterr().out.splitlines()
-    assert printed[-1] == f"record: {out}" and printed[-5].split()[:2] == [
+    assert printed[-1] == f"record: {out}" and printed[-1 - len(gate.ARMS)].split()[
+        :2
+    ] == [
         "verdict",
         "PASSED",
     ]
@@ -1280,12 +1369,13 @@ class _FakeWorker:
     """What compare_run reads of a Worker: its arguments, the renderer, the config's model, llama.cpp's
     tokenizer (here FakeVocab)."""
 
-    def __init__(self, name: str, vocab: FakeVocab):
+    def __init__(self, name: str, vocab: FakeVocab, unreasoned_turns="template"):
         family, _kind, _tokens, model = BANKED[name]
         m = {
             "thinking": "per_request",
             "thinking_available": True,
             "family": family,
+            "unreasoned_turns": unreasoned_turns,
             **model,
         }
         self.config = schema_config(model=SimpleNamespace(**m))
@@ -1301,6 +1391,28 @@ class _FakeWorker:
 
     def detok(self, ids):
         return self.vocab.detok(ids)
+
+
+def _stream_run(name: str, vocab: FakeVocab, **session) -> tuple:
+    """A run of ``_session``'s seat as Worker.session records it, behind a persona head: (renderer, keep, run, ids
+    past the head). A turn held as decoded starts generating after our generation prompt; a put-back turn's
+    generation start is not read."""
+    r, keep, turns, ids = _session(name, vocab, **session)
+    head = vocab.tok("<|head|>persona text")
+    for t in turns:
+        n_gp = len(vocab.tok(r.render_generation_prompt(t["effort"])))
+        t["gen_start"] = len(head) + t["span"][0] + (n_gp if t.pop("decoded") else 0)
+        t["seat_after"] = len(head) + t["span"][1]
+        del t["span"], t["kept"]
+    probe = gate.TapRecord(seat=None, prompt_ids=head + ids, tokens=[1])
+    run = {
+        "head": len(head),
+        "turns": turns,
+        "probe": probe,
+        "health_before": {},
+        "health_after": {},
+    }
+    return r, keep, run, ids
 
 
 @pytest.mark.parametrize("name", ["qwen35", "qwen38", "gemma4"])
@@ -1350,6 +1462,81 @@ def test_the_stream_arm_compares_a_session_run_from_the_seats_own_positions(name
     assert bad["status"] == gate.FAILED and '"!"' in bad["why"]
 
 
+@pytest.mark.parametrize("name", ["qwen35", "gemma4", "inkling2"])
+def test_the_stream_arm_follows_a_config_that_keeps_its_unreasoned_turns(name):
+    """compare_run on a config that keeps its unreasoned turns: at efforts 100, 0, 100 a drop family's second turn
+    does not reason and is held as decoded (inkling's with the closer's part its model writes), compared by its
+    framing; the turns that reasoned in the template's form."""
+    vocab = FakeVocab()
+    _r, _keep, run, ids = _stream_run(name, vocab, unreasoned_turns="as_decoded")
+    w = _FakeWorker(name, vocab, "as_decoded")
+    res = gate.compare_run(w, run, _src(name), BANKED[name][2])
+    assert res["status"] == gate.PASSED, res["why"]
+    assert res["kept_turns"] == [2] and res["put_back"] is None
+    assert res["session_tokens"] == len(ids)
+
+
+@pytest.mark.parametrize("name", ["qwen35", "inkling2"])
+def test_the_stream_arm_holds_each_turn_to_the_configs_rule(name):
+    """The default: every turn in the template's form, so a session that kept its unreasoned turn fails. A config
+    that keeps its unreasoned turns: a session that put that turn back fails, and so does one that kept a turn that
+    reasoned. Under either, a turn the FSM could not read, committed raw, fails."""
+    tokens = BANKED[name][2]
+
+    def status(config, session="template", **over):
+        vocab = FakeVocab()
+        _r, _keep, run, _ids = _stream_run(
+            name, vocab, unreasoned_turns=session, **over
+        )
+        res = gate.compare_run(
+            _FakeWorker(name, vocab, config), run, _src(name), tokens
+        )
+        return res["status"]
+
+    assert status("template") == gate.PASSED
+    assert status("template", "as_decoded") == gate.FAILED
+    assert status("as_decoded", "as_decoded") == gate.PASSED
+    assert status("as_decoded", "template") == gate.FAILED
+    kept_a_thought = dict(reasoned=(True, True, True), put_back=(True, False, True))
+    assert status("as_decoded", "as_decoded", **kept_a_thought) == gate.FAILED
+    for config in ("template", "as_decoded"):
+        assert status(config, config, reasoned=(True, None, True)) == gate.FAILED
+
+
+def test_with_no_turn_that_reasoned_the_put_back_is_not_run_and_the_kept_turns_compared():
+    """A config that keeps its unreasoned turns, and no answered turn reasoned: nothing was put back, so the
+    put-back part is NOT RUN with that reason, and the arm's verdict is the kept turns' comparison alone (a framing
+    one token off still fails). Under the default the same model's turns are all put back, as at HEAD.
+    """
+    no = (False, False, False)
+    vocab = FakeVocab()
+    _r, _keep, run, ids = _stream_run(
+        "qwen35", vocab, unreasoned_turns="as_decoded", reasoned=no
+    )
+    w = _FakeWorker("qwen35", vocab, "as_decoded")
+    res = gate.compare_run(w, run, _src("qwen35"), {})
+    assert res["status"] == gate.PASSED and res["kept_turns"] == [1, 2, 3]
+    assert res["put_back"]["status"] == gate.NOT_RUN
+    assert "no answered turn reasoned" in res["put_back"]["why"]
+    assert "put-back NOT RUN" in res["why"]
+    probe = run["probe"]
+    probe.prompt_ids = (
+        probe.prompt_ids[: run["head"] + 3]
+        + [vocab._id("!")]
+        + probe.prompt_ids[run["head"] + 3 :]
+    )
+    for t in run["turns"]:
+        t["gen_start"] += 1
+        t["seat_after"] += 1
+    bad = gate.compare_run(w, run, _src("qwen35"), {})
+    assert bad["status"] == gate.FAILED and '"!"' in bad["why"]
+    vocab = FakeVocab()
+    _r, _keep, run, _ids = _stream_run("qwen35", vocab, reasoned=no)
+    res = gate.compare_run(_FakeWorker("qwen35", vocab), run, _src("qwen35"), {})
+    assert res["status"] == gate.PASSED and res["put_back"] is None
+    assert res["kept_turns"] == []
+
+
 def test_a_probe_that_sampled_nothing_fails_the_stream_arm():
     w = _FakeWorker("qwen35", FakeVocab())
     run = {
@@ -1363,8 +1550,9 @@ def test_a_probe_that_sampled_nothing_fails_the_stream_arm():
 
 
 def test_the_subject_must_have_been_put_back_to_be_measured():
-    """A drop family's subject: every turn took its checkpoint and at least one was restored (a turn already in
-    the template's form is not cut, so its checkpoint is dropped: not a failure). A failed restore never passes.
+    """A drop family's subject: every turn took its checkpoint and at least one was restored (a turn with no
+    reasoning is kept as decoded, and a turn already in the template's form is not cut: their checkpoints are
+    dropped, not a failure). A failed restore never passes.
     """
     before = {
         "checkpoint_captures": 10,
@@ -1499,10 +1687,10 @@ class _HeadWorker(_StateWorker):
         return _plus(logits, self.chunking) if _one_stream(ops) else logits
 
 
-def _state(w, drops=True, restricted=True):
+def _state(w, drops=True, restricted=True, as_decoded=False):
     import asyncio
 
-    return asyncio.run(gate.state_subject(w, drops, restricted))
+    return asyncio.run(gate.state_subject(w, drops, restricted, as_decoded))
 
 
 def test_the_state_arm_passes_a_session_whose_state_is_its_history():
@@ -1554,7 +1742,9 @@ def test_self_test_mode_runs_b_and_its_seeds_alone_and_says_so():
     w = _StateWorker("restricted cut", self_test=True)
     w.config = SimpleNamespace(
         restricted_profile=True,
-        model=SimpleNamespace(thinking_available=True, family="qwen"),
+        model=SimpleNamespace(
+            thinking_available=True, family="qwen", unreasoned_turns="template"
+        ),
     )
     out = asyncio.run(gate.state_arm(w))
     assert out["identity"]["status"] == gate.NOT_RUN
@@ -1562,7 +1752,9 @@ def test_self_test_mode_runs_b_and_its_seeds_alone_and_says_so():
     w = _StateWorker("restricted cut", self_test=True, restores=0)
     w.config = SimpleNamespace(
         restricted_profile=True,
-        model=SimpleNamespace(thinking_available=True, family="qwen"),
+        model=SimpleNamespace(
+            thinking_available=True, family="qwen", unreasoned_turns="template"
+        ),
     )
     out = asyncio.run(gate.state_arm(w))
     assert out["status"] == gate.FAILED and "clean run did not pass" in out["why"]
@@ -1873,3 +2065,496 @@ def test_a_flip_a_control_pair_shares_is_the_controls():
     )
     moved = gate.judge_exact(_flip(ref, [6]), ref, noisy, eps=0.5)
     assert moved["status"] == gate.FAILED and "'position': 6" in moved["why"]
+
+
+# ── a config that keeps its unreasoned turns: the state arm ─────────────────────
+
+
+def test_with_no_turn_that_reasoned_the_state_arms_put_back_is_not_run():
+    """A config that keeps its unreasoned turns and a subject none of whose turns reasoned: no restore is asked for,
+    the put-back part is NOT RUN with that reason, and (b) still judges the subject; a turn that reasoned and was
+    never put back still fails, and so do fewer checkpoints than turns. The default keeps HEAD's check.
+    """
+    w = _StateWorker("restricted no cut", restores=0)
+    for t in w.turns:
+        t["reasoned"] = False
+    out = _state(w, as_decoded=True)
+    assert out["subject_verdict"]["status"] == gate.PASSED, out["subject_verdict"]
+    assert out["put_back"]["status"] == gate.NOT_RUN
+    assert "put-back NOT RUN" in out["subject_verdict"]["why"]
+    assert _state(w)["subject_verdict"]["status"] == gate.FAILED
+    w.turns[0]["reasoned"] = True
+    out = _state(w, as_decoded=True)
+    assert out["subject_verdict"]["status"] == gate.FAILED
+    assert "no turn was put back" in out["subject_verdict"]["why"]
+
+
+def test_a_subject_whose_put_back_is_not_run_still_needs_every_checkpoint():
+    moved = {"checkpoint_captures": 2, "checkpoint_restores": 0}
+    assert gate.rollback_unmeasured(moved, 3, drops=True, expect_restore=False)
+    assert (
+        gate.rollback_unmeasured(
+            {**moved, "checkpoint_captures": 3}, 3, drops=True, expect_restore=False
+        )
+        is None
+    )
+    assert gate.rollback_unmeasured(
+        {**moved, "checkpoint_restore_failures": 1}, 3, drops=True, expect_restore=False
+    )
+
+
+# ── the unreasoned arm ───────────────────────────────────────────────────────
+
+
+def _rows(
+    n, *, gen=10, reasoned=False, replay=0, fresh=50, prefill_ms=100.0, tag="a"
+) -> list:
+    """scripted_run's rows for ``n`` turns; ``tag`` stands for the tokens each turn generated (its digest)."""
+    return [
+        {"turn": i + 1, "generated": gen, "reasoned": reasoned, "cached_prefix": 100 * i, "fresh_prefill": fresh,
+         "prefill_ms": prefill_ms, "replay": replay, "dropped": 0, "end_reason": "completed", "digest": f"{tag}{i}"}
+        for i in range(n)
+    ]  # fmt: skip
+
+
+def _summary(n=24, *, ended_at=None, **rows) -> dict:
+    ended = (
+        None
+        if ended_at is None
+        else {"turn": ended_at, "why": "DegenerateGenerationError: x"}
+    )
+    done = n if ended_at is None else ended_at - 1
+    return gate.summarize_run(_rows(done, **rows), ended, n, "BRASS-41")
+
+
+def _runs(n, **rows) -> list:
+    """``n`` runs that sampled independently: each wrote its own tokens."""
+    return [_summary(tag=f"r{k}-", **rows) for k in range(n)]
+
+
+def test_a_run_counts_its_rereads_and_their_share_of_the_prefill_that_carried_them():
+    """Each turn's replay is re-read by the turn after it: 20 of that turn's 50 fresh tokens, so 0.4 of its 100 ms;
+    the last turn's replay is read by no turn of the session."""
+    s = _summary(4, replay=20)
+    assert (s["reread_tokens"], s["reread_s"]) == (60, 0.1)
+    assert s["finished"] and s["turns"] == 4 and s["generated"] == 40
+    assert s["depth_last_turn"] == 300 + 50 + 10 and s["turns_without_reasoning"] == 4
+    assert s["recall"]["BRASS-41"]
+    ended = _summary(24, ended_at=11)
+    assert not ended["finished"] and ended["turns"] == 10 and ended["recall"] == {}
+
+
+def test_the_verdict_holds_the_kept_side_to_the_template_sides_endings_and_tokens():
+    same = {"template": [_summary(gen=10)] * 3, "as_decoded": [_summary(gen=14)] * 3}
+    ok = gate.judge_unreasoned(same, effort=0, tasks=24)
+    assert ok["status"] == gate.PASSED and ok["why"].startswith("as_decoded SUPPORTED")
+    assert ok["lines"][-2] == f"criterion: {gate.UNREASONED_CRITERION}"
+    assert ok["lines"][-1] == ok["why"] and "1.40 x" in ok["why"]
+    longer = {"template": [_summary(gen=10)] * 3, "as_decoded": [_summary(gen=16)] * 3}
+    bad = gate.judge_unreasoned(longer, effort=0, tasks=24)
+    assert bad["status"] == gate.FAILED and bad["why"].startswith(
+        "as_decoded NOT SUPPORTED"
+    )
+    early = {
+        "template": [_summary(gen=10)] * 3,
+        "as_decoded": [
+            _summary(gen=10),
+            _summary(ended_at=11, gen=10),
+            _summary(gen=10),
+        ],
+    }
+    bad = gate.judge_unreasoned(early, effort=0, tasks=24)
+    assert bad["status"] == gate.FAILED and "ended early 1 against 0" in bad["why"]
+    assert any("at turn 11: DegenerateGenerationError" in ln for ln in bad["lines"])
+    both = {"template": early["as_decoded"], "as_decoded": early["as_decoded"]}
+    assert gate.judge_unreasoned(both, effort=0, tasks=24)["status"] == gate.PASSED
+
+
+class _ArmWorker:
+    """What unreasoned_arm reads of a Worker: its arguments, its config, and scripted_session, here handing out
+    ``warmup`` first, then ``outcomes[side]`` in order, and recording each call (side, seed, run).
+    """
+
+    def __init__(self, family="qwen", outcomes=None, warmup=None, **args):
+        from conftest import make_config
+
+        self.config = make_config({"family": family})
+        self.a = SimpleNamespace(**{"effort": None, "turns": 24, "cost_max_tokens": 64, "temperature": None,
+                                    "runs": 3, "seed": 100, **args})  # fmt: skip
+        self.outcomes = outcomes or {}
+        self.warmup = warmup or _summary(tag="w")
+        self.calls: list = []
+
+    async def scripted_session(self, side, *, seed, **run):
+        self.calls.append((side, seed, run))
+        got = self.warmup if len(self.calls) == 1 else self.outcomes[side].pop(0)
+        return {**got, "side": side, "seed": seed}
+
+
+def _arm(w) -> dict:
+    import asyncio
+
+    return asyncio.run(gate.unreasoned_arm(w))
+
+
+def test_the_arm_warms_up_then_alternates_the_values_with_paired_seeds():
+    """One discarded warm-up (template, run 1's seed), then run i of each value with seed --seed + i: the seeds pair
+    the two values' runs and are in the report and the record."""
+    w = _ArmWorker(
+        outcomes={"template": _runs(3, gen=10), "as_decoded": _runs(3, gen=30)}
+    )
+    out = _arm(w)
+    assert [(side, seed) for side, seed, _ in w.calls] == [("template", 100)] + [
+        (side, seed) for seed in (100, 101, 102) for side in ("template", "as_decoded")
+    ]
+    run = w.calls[0][2]
+    assert (run["effort"], run["max_tokens"], run["temperature"]) == (0, 64, 0.7)
+    assert run["tasks"] == gate.COST_TASKS
+    assert out["status"] == gate.FAILED and out["why"].startswith(
+        "as_decoded NOT SUPPORTED"
+    )
+    assert out["seeds"] == [100, 101, 102] and out["lines"][0].startswith("seeds:")
+    assert "100, 101, 102 (--seed 100)" in out["lines"][0]
+    assert [r["seed"] for r in out["sides"]["as_decoded"]] == [100, 101, 102]
+    assert out["warmup"]["seed"] == 100 and len(out["sides"]["template"]) == 3
+    w = _ArmWorker(outcomes={"template": _runs(2), "as_decoded": _runs(2)}, runs=2, effort=10,
+                   turns=5, temperature=0.3, seed=7)  # fmt: skip
+    out = _arm(w)
+    assert out["status"] == gate.PASSED and len(w.calls) == 5 and out["seeds"] == [7, 8]
+    assert (w.calls[1][2]["effort"], w.calls[1][2]["temperature"]) == (10, 0.3)
+    assert w.calls[1][2]["tasks"] == gate.COST_TASKS[:5]
+
+
+def test_two_runs_that_wrote_the_same_tokens_stop_the_arm_not_run():
+    """Runs of one value with different seeds that wrote the same tokens throughout: the measurement did not sample,
+    so the arm says so and stops at once, NOT RUN, rather than count one session twice.
+    """
+    twice = [_summary(tag="same"), _summary(tag="same"), _summary(tag="x")]
+    w = _ArmWorker(outcomes={"template": twice, "as_decoded": _runs(3)})
+    out = _arm(w)
+    assert out["status"] == gate.NOT_RUN and "did not sample" in out["why"]
+    assert "seeds 100 and 101" in out["why"] and out["lines"][-1] == out["why"]
+    assert len(w.calls) == 4  # the warm-up, run 1 both ways, run 2 of template
+    assert [len(v) for v in out["sides"].values()] == [2, 1]
+
+
+def test_the_warm_up_says_whether_the_first_session_reproduces_with_its_seed():
+    run1 = _summary(tag="r")
+    same = gate.warmup_line({**_summary(tag="r"), "side": "template", "seed": 5}, run1)
+    assert "seed 5" in same and "reproduces here" in same
+    cold = {**gate.summarize_run(_rows(3, tag="r") + _rows(24, tag="c")[3:], None, 24, ""), "side": "template",
+            "seed": 5}  # fmt: skip
+    differs = gate.warmup_line(cold, run1)
+    assert "from turn 4" in differs and "does not reproduce with its seed" in differs
+    shorter = {**_summary(24, ended_at=11, tag="r"), "side": "template", "seed": 5}
+    assert "from turn 11" in gate.warmup_line(shorter, run1)
+
+
+def test_the_arm_is_not_run_where_it_has_nothing_to_measure():
+    """A keep family's sessions put nothing back; a model that reasons at the effort leaves no turn to keep: the
+    arm says so after the first run each way, and runs no more."""
+    w = _ArmWorker(family="qwen38")
+    out = _arm(w)
+    assert (
+        out["status"] == gate.NOT_RUN
+        and "nothing to act on" in out["why"]
+        and w.calls == []
+    )
+    reasons = {
+        "template": _runs(3, reasoned=True),
+        "as_decoded": _runs(3, reasoned=True),
+    }
+    w = _ArmWorker(outcomes=reasons)
+    out = _arm(w)
+    assert out["status"] == gate.NOT_RUN and "measures nothing" in out["why"]
+    assert len(w.calls) == 3  # the warm-up and run 1 both ways
+
+
+def test_the_worker_forces_the_value_and_the_seed_for_the_run_and_puts_both_back():
+    """What the session manager reads at each turn (the backend's config) states the forced value for the run, and
+    the seed every stream's sampler falls back to (the engine's loaded model's) is the run's; the config the worker
+    loaded and the model's own seed are back after it, also when the run raises."""
+    import asyncio
+
+    from conftest import make_config
+    from core.config import keeps_unreasoned_turns
+
+    config = make_config({"family": "qwen"})
+    model = SimpleNamespace(_seed=12345)
+    backend = SimpleNamespace(config=config, _engine=SimpleNamespace(_llama=model))
+    seen: list = []
+
+    class _Mgr:
+        async def start_session(self, ttl_seconds):
+            seen.append((keeps_unreasoned_turns(backend.config.model), model._seed))
+            raise RuntimeError("stop here")
+
+    w = gate.Worker(SimpleNamespace(), config)
+    w.backend, w.mgr = backend, _Mgr()
+    for side, seed in zip(gate.UNREASONED_SIDES, (7, 8)):
+        with pytest.raises(RuntimeError, match="stop here"):
+            asyncio.run(
+                w.scripted_session(
+                    side,
+                    seed=seed,
+                    effort=0,
+                    tasks=["t"],
+                    max_tokens=8,
+                    temperature=0.7,
+                )
+            )
+        assert backend.config is config and model._seed == 12345
+    assert (
+        seen == [(False, 7), (True, 8)] and config.model.unreasoned_turns == "template"
+    )
+
+
+# A real session manager over a real engine (the full profile, CellCtx), its streams sampled through the engine's own
+# sampler factory, with a fake qwen model at effort 0 that sees its own context and its sampler's seed: the arm must
+# find a model that degrades as its empty think blocks pile up NOT SUPPORTED, and must sample each run on its own.
+
+
+class _EngineTok:
+    """FakeVocab as llama.cpp's tokenizer surface: specials parsed when asked, one character a token otherwise."""
+
+    def __init__(self):
+        self.v = FakeVocab()
+
+    def tokenize(self, b, add_special=False, parse_special=False):
+        text = b.decode("utf-8")
+        return self.v.tok(text) if parse_special else [self.v._id(c) for c in text]
+
+    def detokenize(self, tokens, special=False, remove_special=False) -> bytes:
+        return self.v.detok(tokens).encode()
+
+
+def _inline(fn):
+    import concurrent.futures
+
+    fut: concurrent.futures.Future = concurrent.futures.Future()
+    fut.set_result(fn())
+    return fut
+
+
+class _ArmRig:
+    """One seat of a real BatchedEngine (full profile) under the real backend's session surface and a real
+    SessionManager, its streams sampled through the engine's own sampler factory (_default_sampler_factory and
+    build_sampling_params: a stream's seed is resolved as a served stream's is; only the native sampling module is a
+    stand-in, the arm_rig fixture's). ``model(n, seed, first)``: what the model writes when its context holds ``n``
+    empty think blocks (qwen's thinking-off form; the current turn's generation prompt holds one), sampling with
+    ``seed``, in the first session since the rig was built or a later one; None for a degenerate turn.
+    """
+
+    def __init__(self, model):
+        from conftest import CellCtx, make_engine, seat_backend
+        from core.session_manager import SessionManager
+
+        self.tok = _EngineTok()
+        self.ctx = CellCtx(recurrent=False)
+        self.eng, slots = make_engine(self.ctx, restricted=False, seats=1)
+        self.eng.control = _inline
+        self.eng._llama._model = self.tok
+        self.eng._sampler_factory = self.eng._default_sampler_factory
+        self.seat = slots[0]
+        b = seat_backend()
+        b.config.model.family = "qwen"
+        b.config.model.thinking_available = True
+        b._engine = self.eng
+        b._resident_active = True
+
+        async def acquire(persona=None):
+            self.eng.prepare_seat(self.seat, "default")  # a fresh seat every session
+            self.sessions += 1
+            return self.seat
+
+        async def release(inst):
+            pass
+
+        b.acquire_instance = acquire
+        b.release_instance = release
+        b.generate_stream_async = self.generate
+        self.backend = b
+        self.mgr = SessionManager(b)
+        self.model = model
+        self.empty = self.tok.v.tok("<think>\n\n</think>\n\n")
+        self.sessions = 0
+        self.held = 0  # empty think blocks in the context of the stream being sampled
+        self.text = None
+
+    def sampler(self, params):
+        """The native sampling context's stand-in: the fake model's text for this stream, at the seed the engine's
+        own chain was built with."""
+        from conftest import EOG, FakeSampler
+
+        self.text = self.model(self.held, params.seed, self.sessions == 1)
+        return FakeSampler(self.tok.v.tok(self.text or "loop loop loop") + [EOG])
+
+    def empties(self, ids: list) -> int:
+        k, n, i = len(self.empty), 0, 0
+        while i + k <= len(ids):
+            if ids[i : i + k] == self.empty:
+                n, i = n + 1, i + k
+            else:
+                i += 1
+        return n
+
+    async def generate(
+        self, *, instance, prompt_tokens, max_tokens, temperature, options
+    ):
+        from conftest import FakeBridge
+        from inference.batched_engine import StreamRequest
+        from inference.repetition import DegenerateGenerationError
+
+        self.held = self.empties(
+            list(instance.input_ids[: instance.n_tokens]) + list(prompt_tokens)
+        )
+        req = StreamRequest(prompt_tokens=list(prompt_tokens), max_tokens=max_tokens, sampling_kwargs={"temp": 0.7},
+                            out=FakeBridge(), slot=instance, stop_texts=list(options.stop_texts or ()),
+                            session_mode=True, request_id="turn", checkpoint_at=options.checkpoint_at)  # fmt: skip
+        self.eng._admit(req)
+        while self.eng._has_active_streams():
+            self.eng._step()
+        if req.out.error is not None:
+            raise req.out.error
+        if self.text is None:
+            raise DegenerateGenerationError("test: the empty think blocks piled up")
+        for chunk in req.out.chunks:
+            yield chunk
+
+
+@pytest.fixture
+def arm_rig(monkeypatch):
+    import core.session_manager as sm
+    import inference.llama_compat as compat
+    from conftest import make_config
+    from core.config import get_config, set_config
+
+    prev = getattr(get_config, "_config", None)
+    set_config(make_config({"family": "qwen"}))
+    monkeypatch.setattr(gate, "COST_TASKS", tuple(f"Task {i}?" for i in range(24)))
+    rigs: list = []
+
+    def params(**kw):
+        return SimpleNamespace(custom_samplers=[], samplers=[], **kw)
+
+    native = SimpleNamespace(
+        SamplingParams=params, SamplingContext=lambda p, model: rigs[-1].sampler(p)
+    )
+    # the native library's sampling module (it initialises the cards as it loads): the chain's parameters as
+    # build_sampling_params gives them, and the rig's fake model as the sampling context
+    monkeypatch.setattr(compat, "sampling", lambda: native)
+
+    def build(model):
+        rig = _ArmRig(model)
+        rigs.append(rig)
+        monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: rig.tok)
+        return rig
+
+    yield build
+    if prev is not None:
+        set_config(prev)
+    else:
+        get_config._config = None
+
+
+def _arm_on(rig, runs=2, turns=6, seed=40) -> dict:
+    a = SimpleNamespace(
+        effort=None,
+        turns=turns,
+        cost_max_tokens=64,
+        temperature=None,
+        runs=runs,
+        seed=seed,
+    )
+    w = gate.Worker(a, rig.backend.config)
+    w.backend, w.mgr = rig.backend, rig.mgr
+    return _arm(w)
+
+
+def _degrades(n: int, seed: int, first: bool):
+    """Fine with one or two empty blocks in view, rambling with three or four, degenerate past that; what it writes
+    follows its seed."""
+    if n <= 2:
+        return f"Fine {seed}."
+    return f"Rambling on {seed}. " * 4 * n if n <= 4 else None
+
+
+def test_the_arm_finds_a_model_that_degrades_on_its_empty_form_not_supported(arm_rig):
+    out = _arm_on(arm_rig(_degrades))
+    assert out["status"] == gate.FAILED, out["why"]
+    assert out["why"].startswith("as_decoded NOT SUPPORTED")
+    template, kept = out["sides"]["template"], out["sides"]["as_decoded"]
+    assert all(r["finished"] and r["turns_without_reasoning"] == 6 for r in template)
+    # each answer prefilled again by the next turn
+    assert all(r["reread_tokens"] > 0 for r in template)
+    assert all(not r["finished"] and r["ended"]["turn"] == 5 for r in kept)
+    assert all(r["reread_tokens"] == 0 for r in kept)
+    assert "DegenerateGenerationError" in kept[0]["ended"]["why"]
+    assert any(
+        "ended early: at turn 5: DegenerateGenerationError" in ln for ln in out["lines"]
+    )
+
+
+def test_the_arm_finds_a_model_that_tolerates_its_empty_form_supported(arm_rig):
+    out = _arm_on(arm_rig(lambda n, seed, first: f"Fine {seed}."))
+    assert out["status"] == gate.PASSED, out["why"]
+    assert out["why"].startswith("as_decoded SUPPORTED")
+    assert all(r["finished"] for side in out["sides"].values() for r in side)
+
+
+def test_the_arm_finds_a_model_that_reasons_at_the_effort_measures_nothing(arm_rig):
+    rig = arm_rig(lambda n, seed, first: f"<think>Hmm {seed}.</think>\n\nFine.")
+    out = _arm_on(rig, runs=3)
+    assert out["status"] == gate.NOT_RUN and "measures nothing" in out["why"]
+    assert [len(v) for v in out["sides"].values()] == [1, 1]
+
+
+def test_each_run_samples_with_its_own_seed_and_the_values_pair(arm_rig):
+    """Through the engine's own sampler factory: run i of both values samples with --seed + i, so a model whose
+    output follows its seed writes other tokens in each run, and run i's first turn (the same context on both
+    values) is the same on both: the runs pair."""
+    out = _arm_on(
+        arm_rig(lambda n, seed, first: f"Fine {seed}." * (1 + seed % 3)), runs=3
+    )
+    assert out["status"] == gate.PASSED, out["why"]
+    template, kept = out["sides"]["template"], out["sides"]["as_decoded"]
+    assert [r["seed"] for r in template] == [r["seed"] for r in kept] == [40, 41, 42]
+    assert (
+        len({r["digest"] for r in template}) == 3
+        and len({r["digest"] for r in kept}) == 3
+    )
+    assert all(
+        t["rows"][0]["digest"] == k["rows"][0]["digest"] for t, k in zip(template, kept)
+    )
+    assert (
+        out["lines"][0]
+        == "seeds: run i of both values samples with seed 40 + i: 40, 41, 42 (--seed 40)"
+    )
+    assert "reproduces here" in next(
+        ln for ln in out["lines"] if ln.startswith("warm-up")
+    )
+    assert out["seeds"] == [40, 41, 42] and out["warmup"]["seed"] == 40
+
+
+def test_a_model_that_ignores_its_seed_stops_the_arm_not_run(arm_rig):
+    out = _arm_on(arm_rig(lambda n, seed, first: "Fine."), runs=3)
+    assert out["status"] == gate.NOT_RUN and "did not sample" in out["why"]
+    assert "seeds 40 and 41" in out["why"]
+    assert [len(v) for v in out["sides"].values()] == [2, 1]
+
+
+def test_a_first_session_that_does_not_reproduce_is_the_discarded_warm_up(arm_rig):
+    """A model whose first session after boot differs (as the rig's gemma did, 2026-12-15): that session is the
+    warm-up, the report says it did not reproduce with its seed, and run 1 is a later session like every other.
+    """
+    out = _arm_on(
+        arm_rig(lambda n, seed, first: f"Cold {seed}." if first else f"Fine {seed}.")
+    )
+    assert out["status"] == gate.PASSED, out["why"]
+    line = next(ln for ln in out["lines"] if ln.startswith("warm-up"))
+    assert "from turn 1" in line and "does not reproduce with its seed" in line
+    assert out["warmup"]["seed"] == 40 and out["warmup"]["side"] == "template"
+    assert all(
+        r["rows"][0]["digest"] != out["warmup"]["rows"][0]["digest"]
+        for r in out["sides"]["template"]
+    )

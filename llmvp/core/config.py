@@ -438,6 +438,17 @@ class ModelConfig(_StrictSection):
     # other facts are. false: the line is never written (formats/effort.py
     # resolves an empty line).
     post_system_line: Optional[bool] = None
+    # What a session does with a turn in which the FSM found no reasoning, on
+    # a model whose family's template drops earlier reasoning
+    # (drops_prior_reasoning; core/session_manager.py, THE TEMPLATE'S
+    # HISTORY). "template" (the default): it is put back to the template's
+    # form like every other turn. "as_decoded": it stays as the model decoded
+    # it, its empty reasoning form included, and its answer is not decoded a
+    # second time with the next turn. Measured per model (the session-history
+    # gate's unreasoned arm, configs/reference.yaml step 3c), so it lives on
+    # the model's config, not the family's. Read only through
+    # keeps_unreasoned_turns; refused where drops_prior_reasoning is false.
+    unreasoned_turns: Literal["template", "as_decoded"] = "template"
 
     # Per-flow static-prefix KV cache (OPT-IN, default off). A request carrying
     # a flow_cache_key + its static prefix (persona + fixed instructions) gets
@@ -828,6 +839,15 @@ class ModelConfig(_StrictSection):
             )
         return self
 
+    @model_validator(mode="after")
+    def _unreasoned_turns_need_a_template_that_drops(self):
+        """``unreasoned_turns: as_decoded`` only on a model whose sessions put
+        turns back (unreasoned_turns_refusal)."""
+        why = unreasoned_turns_refusal(self, self.unreasoned_turns)
+        if why:
+            raise ValueError(why)
+        return self
+
 
 def drops_prior_reasoning(model_cfg: ModelConfig) -> bool:
     """Whether a session on this model puts each turn back to its template's
@@ -848,6 +868,62 @@ def drops_prior_reasoning(model_cfg: ModelConfig) -> bool:
     from formats.registry import load_schema
 
     return load_schema(model_cfg.family).thinking.history == "drop"
+
+
+def keeps_unreasoned_turns(model_cfg: ModelConfig) -> bool:
+    """Whether a session on this model keeps a turn in which the FSM found no
+    reasoning as decoded instead of putting it back to the template's form
+    (2026-12-15; core/session_manager.py, THE TEMPLATE'S HISTORY): the model
+    config's ``unreasoned_turns: as_decoded``, which load refuses unless
+    drops_prior_reasoning is true. The ONE reader of the key, beside
+    with_unreasoned_turns, its one writer: where the declaration lives (the
+    model's config, not the family's: whether a model tolerates its empty
+    reasoning form in history is measured on its weights) is this function's
+    and the schema's business alone."""
+    return model_cfg.unreasoned_turns == "as_decoded"
+
+
+def unreasoned_turns_refusal(model_cfg: ModelConfig, value: str) -> Optional[str]:
+    """Why ``model_cfg`` cannot state ``unreasoned_turns: value``, or None:
+    "as_decoded" acts only where a session puts turns back
+    (drops_prior_reasoning); anywhere else it would read as live and do
+    nothing."""
+    if value != "as_decoded":
+        return None
+    try:
+        drops = drops_prior_reasoning(model_cfg)
+    except FileNotFoundError:
+        return (
+            f"model.unreasoned_turns 'as_decoded': family {model_cfg.family!r} "
+            "has no format yaml, so whether its template drops earlier "
+            "reasoning cannot be read"
+        )
+    if drops:
+        return None
+    why = (
+        "it cannot think (thinking_available: false)"
+        if not model_cfg.thinking_available
+        else f"its family's template keeps earlier reasoning "
+        f"(formats/{model_cfg.family}.yaml thinking.history: keep)"
+    )
+    return (
+        "model.unreasoned_turns 'as_decoded' keeps a turn with no reasoning as "
+        "decoded instead of putting it back to the template's form, and a "
+        f"session on this model puts no turn back: {why}, so every turn already "
+        "stays as decoded. There is nothing for it to act on: remove it"
+    )
+
+
+def with_unreasoned_turns(config: "Config", value: str) -> "Config":
+    """A copy of ``config`` whose model states ``unreasoned_turns: value``,
+    refused as load refuses it (unreasoned_turns_refusal). For the
+    session-history gate's unreasoned arm, which measures both values on one
+    loaded model; no file is edited."""
+    why = unreasoned_turns_refusal(config.model, value)
+    if why:
+        raise ValueError(why)
+    model = config.model.model_copy(update={"unreasoned_turns": value})
+    return config.model_copy(update={"model": model})
 
 
 class PromptConfig(_StrictSection):
