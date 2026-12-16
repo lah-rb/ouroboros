@@ -1,69 +1,74 @@
 # Inkling 2 Mini on the CUDA rig — the rig's view of inkling-2-mini-26b-a3 (the pattern of
 # muse-glimmer-30b-cuda: machine facts here, model facts in the base). Onboarded 2026-12-15 (lane y-inkling)
 # for the operator's word that day: "Let's also schedule an A/B run on this box for Inkling (never tier judged
-# before) with the thinking head swap mechanics. In order to do so we will need to grab the weights from the
-# Mac, grab its dflash drafter from huggingface, and onboard it here." This file is the onboarding; the head
-# swap is another lane's. Every gate's output: ~/tmp/editing_pass/gpu/y/ (the lane's notes:
-# ~/tmp/test_audit/apply/y-inkling_progress.md).
+# before) with the thinking head swap mechanics." Moved the same evening to a fresh upstream llama.cpp and a
+# 125,440-cell pool, on his word: "Life with inkling might be easiest if we pull a fresh llama.cpp bin ...
+# Knowing inkling we will want to give it as much space as possible to think." This file is the onboarding;
+# the head swap is another lane's (branch inkling-head-swap, not in this tree).
+# Records: ~/tmp/editing_pass/gpu/y/ (the first onboarding: bundle moe-stream-ds41, 32,768 cells, split
+# [5.9, 43.1]; notes ~/tmp/test_audit/apply/y-inkling_progress.md), ~/tmp/editing_pass/gpu/s/upstream/ (the fresh
+# upstream build and every gate below; notes ~/tmp/test_audit/apply/s-slots_progress.md, its last section) and
+# ~/tmp/editing_pass/gpu/z/up/ (the cache record and the head-swap check on this bundle).
 #
 # ── WEIGHTS ──────────────────────────────────────────────────────────
 # The Mac's file, byte-identical (sha256 41cc9b0bea8b2b67037be78a2c3b64ca7ec502a2b594790c9af5e07244313597,
 # 20,684,174,976 B), on the first 4 TB drive (/mnt/rockolmo2). TEXT ONLY: the Mac's vision projector
 # (mmproj-Inkling-2-Mini-F16.gguf) is not on this machine and no mmproj_path is set; vision is out of scope.
 #
-# ── BUNDLE: moe-stream-ds41 ──────────────────────────────────────────
-# The machine's default bundle (fork-b11372) has no inkling2_loop. moe-stream-ds41 (built 2026-12-13 from
-# ~/build/moe_stream_ds41/llama.cpp at 270bef8c9) has the architecture and the Inkling DFlash2 support
-# (55d482814). upstream-b12902 is no candidate: built 2026-12-01 at e5cd6e34b, before both.
+# ── BUNDLE: upstream-b13358-slots ────────────────────────────────────
+# llama.cpp upstream at 08c00f2be (tag b13358, fetched 2026-12-15) plus ONE commit of ours, 15a403625 (the slot
+# placement, PLACEMENT below): branch upstream-b13358-slots of ~/build/moe_stream_ds41/llama.cpp (local, not
+# pushed anywhere), worktree ~/build/ouro_trees/upstream-b13358-slots, built 2026-12-15 19:49 with
+# -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_UI_HUGGING_FACE=OFF (the default build downloads a web-UI archive). The
+# shim built against it unchanged. The machine's default bundle (fork-b11372) has no inkling2_loop.
+# Why not the two other candidates, measured the same evening:
+#   moe-stream-ds41 (270bef8c9, this file's first bundle; MiMo and GLM-5.3 stay on it): 32,768 cells was its
+#     limit here, decode 57 tok/s behind a 22,257-token prompt against 66 on this bundle, and with the slot
+#     commit on that older tree the session-history self-test failed above ~100k cells.
+#   upstream-b13358 (pure upstream): still places a cache slot by its slot index. Flash attention now stays on
+#     there, but a split balanced for memory runs every loop pass across the cards: 33 tok/s behind the same
+#     prompt, compute buffers of 5.7 / 10.2 GiB; and LLMVP admits the old layout only to 32,768.
 #
 # ── KV, MEASURED ON THE CARDS (2026-12-15) ───────────────────────────
 # The base's 196,608 B/token (the Mac's boot) holds here: 1,536 MiB for 8,192 cells on one card
-# (llama-completion, --swa-full), 6,144 MiB for 32,768 cells under LLMVP. The loop expands the 24 weight
-# layers into 48 CACHE SLOTS (llama.cpp src/models/inkling2-loop.cpp: slots 24-47 are passes 2 and 3 of
-# layers 6-17, sharing their weights), 4 KiB a token each. Recurrent (short-conv) state: 3.66 MiB a sequence.
+# (llama-completion, --swa-full), 23,520 MiB for 125,440 cells under LLMVP (11,760 MiB a card). The loop expands
+# the 24 weight layers into 48 CACHE SLOTS (llama.cpp src/models/inkling2-loop.cpp: slots 24-47 are passes 2 and
+# 3 of layers 6-17, sharing their weights), 4 KiB a token each. Recurrent (short-conv) state: 3.66 MiB a sequence.
 #
-# ── PLACEMENT: SIX CACHE SLOTS ON CUDA0, THE REST ON CUDA1 ───────────
-# Tensor split is refused by the tree for this architecture (src/llama-arch.cpp llm_arch_supports_sm_tensor:
-# INKLING2_LOOP false). Layer split places a slot on the card of its SLOT INDEX (n_layer_all + 1 = 49
-# positions), so tensor_split [1, 1] would put all 24 weight layers on CUDA0. And flash attention (auto) is
-# switched off for the whole context when any slot's KV is not on the card its weights are on, which is
-# every slot 24-47 unless CUDA0's range ends at slot 6 or earlier. Measured with the tree's llama-completion
-# (2026-12-15, ~/tmp/editing_pass/gpu/y/02_*, 06_*):
-#   slots 0-15 on CUDA0, FA auto     FA disabled ("layer 24 is assigned to device CUDA1 but Flash Attention
-#                                    is assigned to device CUDA0"); the no-FA compute buffer asked
-#                                    137,670 MiB; 35.7 tok/s at a 5-token prompt
-#   slots 0-15 on CUDA0, FA forced   prefill 522 tok/s, decode 2.93 tok/s at a 22,257-token prompt
-#   slots 0-5 on CUDA0, FA auto      FA enabled; prefill 975 tok/s, decode 56.9 tok/s at the same prompt
-# So: tensor_split [5.9, 43.1]. 5.9/49 lies between 5/49 and 6/49, so slots 0-5 (weight layers 0-5) sit on
-# CUDA0 and slots 6-47 (weight layers 6-23, all three passes of the loop) and the output layer on CUDA1.
-# CUDA0 is nearly idle; CUDA1 binds.
+# ── PLACEMENT: EACH CACHE SLOT ON ITS WEIGHT LAYER'S CARD ────────────
+# Tensor split is refused for this architecture, upstream b13358 included (src/llama-arch.cpp
+# llm_arch_supports_sm_tensor: INKLING2_LOOP false). Upstream's layer split places a slot on the card of its SLOT
+# INDEX (49 positions), which either leaves the KV of slots 24-47 on a card their weights are not on or puts
+# nearly everything on one card (this file's first layout: six slots on CUDA0, 42 on CUDA1, hence 32,768 cells).
+# Our commit splits over the 24 weight layers and puts each slot's KV beside its weights; the boot line:
+# "24 cache slots after the 24 weight layers are placed on the devices of their weight layers".
+# tensor_split [11.9, 13.1]: weight layers 0-11 on CUDA0 (9,524 MiB), 12-23 and the output layer on CUDA1
+# (9,887 MiB); 24 slots on each card; flash attention enabled. ([1, 1] puts 13 layers on CUDA0, the card the
+# desktop also uses.) Other architectures' placement is unchanged by the commit (gemma4 and muse-glimmer: the
+# same placement dump on both upstream builds).
 #
-# ── SIZING (n_ctx 32,768, two seats) ─────────────────────────────────
-# Boot buffers at 32,768 cells, n_seq_max 5 (2 seats, the head, 2 turn spares), 2026-12-15
-# (~/tmp/editing_pass/gpu/y/03_boot_calib_c32768.log):
-#              weights     KV      recurrent  compute   nvidia-smi used at ready
-#   CUDA0    5,203.32    768.00      2.29     881.21    7,759 MiB (the desktop's ~560 included)
-#   CUDA1   14,207.61  5,376.00     16.00   1,614.76   21,574 MiB
-#   (CUDA_Host compute 795 MiB; 303.67 MiB of weights CPU-mapped.) Each 1,024 cells more: +168 MiB on CUDA1
-#   (42 slots x 4 KiB), +24 MiB on CUDA0.
-# What decides n_ctx is the KV preflight, not the card. It prices each card by tensor_split's share of
-# (file weights + KV): CUDA1 43.1/49 x (19.26 GiB + 0.1875 GiB a 1k cells). At 32,768 its boot line reads
-# "CUDA1 22.2 of 22.6 GiB priced, 22.2 + 1.0 GiB headroom of 23.3 GiB free — OK"; it admits at most ~34.9k
-# (COMPUTED from that line). The card itself holds 14,208 MiB of weights, not 0.88 x 19.26 GiB, and keeps
-# ~2.5 GiB allocatable at 32,768 cells (24,126 MiB as ggml reads it, less 21,574 used): about 42k cells with
-# 1 GiB of headroom left (COMPUTED, not booted). 32,768 keeps 0.34 GiB under the preflight's price.
-# A tier arm drives one stream with sessions of a few tens of thousands of tokens and 20-30k prompts, so the
-# whole pool is one stream's (model_max_context = n_ctx). Two seats: a session holds its seat between turns,
-# and the stateless calls beside it need another (tier_20260924 §11.1: escalations that never opened for "All
-# inference instances are busy"). A seat costs one recurrent state and its turn spare; the second seat shares
-# the pool, so two long streams at once do not both fit (admission queues or clamps the later one).
-# MORE POOL needs two changes, neither made (the engine and the tree are not this lane's): the tree placing each
-# expanded cache slot on its weight layer's card (dev_layer[s] = dev_layer[layer_phys(s)]: a [1, 1] split by
-# weight layers then keeps FA and holds ~120k cells, COMPUTED), and the preflight pricing a looped architecture
-# per slot (or reading a per-card figure measured at boot) instead of by tensor_split share.
-# THE POOL IS TIGHT AT EFFORT 0 (SESSION HISTORY below): there the answers carry the model's working and are
-# kept, and the scripted 24-turn session filled these 32,768 cells by turn 14. At effort 100 the reasoning is put
-# back and the same session ended at a depth of 5,379.
+# ── SIZING (n_ctx 125,440, two seats) ────────────────────────────────
+# Boot buffers at 125,440 cells, n_seq_max 5 (2 seats, the head, 2 turn spares), 2026-12-15
+# (~/tmp/editing_pass/gpu/s/upstream/llmvp/g_S125440_boot.log; the same figures at this file's own boot,
+# gpu/z/up/cc.log):
+#              weights      KV       recurrent  compute   nvidia-smi used / free at ready
+#   CUDA0    9,524.29   11,760.00     9.14     873.68    23,060-23,089 / 1,035-1,064 MiB (the desktop's ~560 in it)
+#   CUDA1    9,886.64   11,760.00     9.14     882.72    22,898-22,916 / 1,211-1,229 MiB
+#   (CUDA_Host compute 748 MiB; 303.67 MiB of weights CPU-mapped.) Each 1,024 cells more costs each card ~99 MiB.
+# Every boot logs "compute buffer allocation failed, retrying without pipeline parallelism" and three ERROR lines
+# before it: at this pool the parallel compute buffers (3.2 GiB on CUDA0) do not fit, and the retry is the
+# intended path. The gates below ran in that state.
+# THE CARDS DECIDE n_ctx HERE. 125,440 is the largest pool that left at least 1 GiB free on both cards after use:
+# 1,037 / 1,203 MiB after every gate below, a 102k-token request included; 1,025 MiB the lowest reading on CUDA0
+# (131,072 left 540 / 704 with llama-completion). The operator chose it over 122,880 (2026-12-15), which keeps
+# ~0.25 GiB more on CUDA0. Nothing allocates after boot. The KV preflight admits it ("CUDA0 20.1 of 22.6 GiB
+# priced ...; CUDA1 22.1 of 22.6 GiB priced, 22.1 + 1.0 GiB headroom of 23.3 GiB free — OK") but it prices each
+# card by tensor_split's share of (file weights + KV), which is not how a looped architecture loads: it reads
+# ~0.7 GiB under what CUDA0 holds and ~1.0 GiB over CUDA1. Its admission is not the measurement; the table is.
+# A tier arm drives one stream, so the whole pool is one stream's (model_max_context = n_ctx). Two seats: a
+# session holds its seat between turns, and the stateless calls beside it need another (tier_20260924 §11.1:
+# escalations that never opened for "All inference instances are busy"). A seat costs one recurrent state and
+# its turn spare; the second seat shares the pool, so a second long stream beside a 100k one queues or is clamped.
 # Step 6 (--probe-context) was not run: it opens its ladder at a fraction of HOST memory (core/context_probe.py),
 # and the probe_verified_* it writes skip the per-card check, which is what binds here.
 #
@@ -73,103 +78,109 @@
 # /home/lah-rb/models/na0x2c6/Inkling-2-Mini-DFlash2-GGUF/. Arch dflash, 5 layers, block 8, selector top-16,
 # target layers [5, 23, 41, 48] (layer visits), a 2,048 window on every layer; 0.5 GB.
 # The ring it needs is granted: the tree lists INKLING2_LOOP in llm_arch_supports_rs_rollback. But LLMVP refuses
-# the drafter at boot on this config: `llmvp.py --draft-scheme` (2026-12-15, the drafter lines added for the
-# run; ~/tmp/editing_pass/gpu/y/07_draft_scheme*) measured the plain phase and then raised
+# the drafter at boot on this config, on this bundle as on the first (gpu/s/upstream/llmvp/draft_refusal_boot.log):
 # "turn checkpoints and a DFlash drafter (speculative_type: dflash) are not validated together"
 # (inference/backends/llama_cpp_backend.py _turn_spares: the restricted profile, a family that drops earlier
 # reasoning and a drafter on the primary). So no speculative_type here.
-# What it would buy, on the TREE'S OWN llama-server (not LLMVP), the same placement, --spec-type draft-dflash2,
-# the family's sampling, 8 prose asks + 1 code ask of 400 tokens (2026-12-15, gpu/y/08_tree_spec_bench*):
-#   plain 75.7 tok/s · n_max 2 86.8 (acceptance 0.41) · n_max 3 85.4 (0.37) · n_max 5 74.1 (0.25)
-#   the code ask alone: 75.7 plain · 119.3 · 124.4 · 135.1 tok/s
+# What it would buy, on THIS TREE'S OWN llama-server (not LLMVP), this placement, 32,768 cells, one slot,
+# --spec-type draft-dflash2, the family's sampling, 8 prose asks + 1 code ask of 400 tokens (2026-12-15,
+# gpu/s/upstream/drafter_S13/):
+#   all answers   plain 90.5 tok/s · n_max 2 89.2 (acceptance 0.40) · n_max 3 87.1 (0.36) · n_max 5 75.5 (0.25)
+#   the code ask  plain 90.1 · 115.7 · 130.9 · 117.0 tok/s
+# Upstream's faster plain decode leaves it nothing on prose; on code n_max 3 is about +45 %. (The first bundle:
+# 75.7 plain, 86.8 / 85.4 / 74.1; code 119.3 / 124.4 / 135.1.)
 # To serve it: measure turn checkpoints (a spare copied from the seat inside a turn and back after it) beside
 # the drafter's rollback ring and its mirrored cache on the restricted profile, the GPU check the refusal names,
-# then lift the refusal for what passes, then `llmvp.py --draft-scheme` here for speculative_scheme.
+# then lift the refusal for what passes, then `llmvp.py --draft-scheme` here for speculative_scheme. The operator
+# asked for that validation before Inkling's first tier arms (2026-12-15).
 #
 # ── EXTRACTION, ON A REAL COMPLETION (reference.yaml 3b) ─────────────
-# Through this server, the family's sampling, 2026-12-15 (gpu/y/04_effort_line_calib.jsonl, 17_*.jsonl): a
-# timetable question (one sample a point) and a marbles question (two) at no effort and at 10, 50, 75 and 100
-# returned the right answer (215; 19/66) as content and a non-empty thinking; raw streams open
-# <|content_thinking|>. At 0 the thinking is empty and the raw stream starts in the answer (the closed-reasoning
-# prefill).
+# Through this config's server on its first bundle, the family's sampling, 2026-12-15
+# (gpu/y/04_effort_line_calib.jsonl, 17_*.jsonl): a timetable question (one sample a point) and a marbles question
+# (two) at no effort and at 10, 50, 75 and 100 returned the right answer (215; 19/66) as content and a non-empty
+# thinking; raw streams open <|content_thinking|>. At 0 the thinking is empty and the raw stream starts in the
+# answer (the closed-reasoning prefill). On this bundle the same split of thinking and content is what the
+# session gates and the cost arms below read (effort 100: 48,766 tokens generated, 739 of them answer); the
+# calibration asks themselves were not repeated.
 #
 # ── THE EFFORT LINE ON THIS PROFILE ──────────────────────────────────
 # The restricted profile pins no reasoning heads (reasoning_head_swap forced off), so the head is always the
 # default point's (75, "Thinking effort level: 0.9") and only the think gate follows a request. effortPoint is
 # reported as asked (0, 10, 50, 75, 100), and no head-swap line is logged for 10, 50 or 100: those three are
-# served on the 0.9 line. Reasoning tokens, 2026-12-15 (timetable, then marbles twice):
+# served on the 0.9 line. Reasoning tokens on the first bundle, 2026-12-15 (timetable, then marbles twice):
 #   none 256, 234, 255 · 0 0, 0, 0 · 10 322, 178, 384 · 50 231, 297, 394 · 75 428, 307, 298 · 100 151, 285, 145
 # The spread is sampling, not level: parity's near-greedy reasoning scenario wrote the same 157 reasoning tokens
-# and the same answer at 50 and at 100. The 0 point closes the gate as formats/inkling.yaml says (no reasoning
-# message, the answer right), BUT THE MODEL THINKS IN THE ANSWER: in 3 of 3 effort-0 asks the answer is its
-# working ("We need compute probability. ... Final concise."), the number inside it. The card: "Setting reasoning
-# effort to its minimum does not fully disable reasoning." The formats yaml's "no reasoning, 6 of 6" (the Mac,
-# 2026-11-23) is not what this rig saw.
+# and the same answer at 50 and at 100, and on this bundle a fixed-seed session reasoned 616, 585 and 424 tokens
+# over its three turns whether a turn asked 10 or 100 (gpu/z/up/ab_A_*.log). The 0 point closes the gate as
+# formats/inkling.yaml says (no reasoning message, the answer right), BUT THE MODEL THINKS IN THE ANSWER: in 3 of
+# 3 effort-0 asks the answer is its working ("We need compute probability. ... Final concise."), the number
+# inside it. The card: "Setting reasoning effort to its minimum does not fully disable reasoning." The formats
+# yaml's "no reasoning, 6 of 6" (the Mac, 2026-11-23) is not what this rig saw.
 #
-# SESSION HISTORY, MEASURED (reference.yaml step 3c; `llmvp.py --session-history-gate`, 2026-12-15 on this rig,
-# records ~/tmp/editing_pass/gpu/y/09-12_shg_*): the family drops earlier reasoning (formats/inkling.yaml
-# thinking.history: drop). The template leaves it to the caller (CALLER DECIDES: lines 71-72 and 75 write any
-# reasoning passed back, no switch), and neither card asks to keep it (the base's 3c, read 2026-11-22, not re-read
-# here), so the declared drop stands. Gate: verdict PASSED; self-test PASSED (each seeded wrong state fails); stream
-# PASSED (92 tokens equal to the template's, 1 documented boundary span normalised); state PASSED ((a) 64 greedy
-# logits bit-identical after a bare checkpoint and restore; (b) 64 positions bit-identical to the cold replica, and
-# against one cold stream top-20 max |dlogit| 6.86, max KL 0.0268, argmax 58/58). Two spare sequences: "163.7 MiB
-# measured on the default head's sequence" (the boot line).
-# unreasoned_turns stays `template` (the default): `--arms unreasoned --effort 0` FAILED, "as_decoded NOT SUPPORTED
-# by this measurement: sessions ended early 3 against 1, median tokens generated 25,329 against 26,601 (0.95 x)".
-# Every early ending was THIS POOL: ~28.7k tokens of history plus the 512-token floor no longer fit 32,768 cells
-# (the kept side at turns 11, 14 and 14; the template side once, at turn 13). At effort 0 the answers carry their
-# working (1-6k tokens a turn), and both sides keep the answer; 33 of the template side's 60 answered turns were
-# 2 tokens long (a bare number: the cost run's 2-token turn was a 3-character answer; the arm keeps no text) and 3
-# ran to the 8,192 budget. The two template sessions that finished recalled all three facts.
-# Cost (the server up, `--arms cost`, the scripted 24-turn session; gpu/y/18-19_shg_cost_*):
-#   effort 100  PASSED: 24 turns, 49,374 tokens generated (802 of them answer), depth at turn 24 5,379 (48,522
-#               dropped, 850 replayed), decode 70.8 -> 68.1 tok/s (first / last five turns), facts recalled 3 of 3;
-#               2 turns ran to the 8,192 budget without answering (the card's "long reasoning loops"); 24 captures,
-#               24 restores, 0 failures
-#   effort 0    FAILED: stopped at turn 14, "Request cannot fit the KV pool: prompt 28738 tokens + a minimum
-#               512-token generation exceeds the 32768-cell pool"; 25,701 tokens generated, 25,353 of them answer
-#               (372 dropped, 25,379 re-read), decode 69.2 -> 56.2 tok/s
+# SESSION HISTORY, MEASURED (reference.yaml step 3c; `llmvp.py --session-history-gate`, 2026-12-15 on this bundle
+# at 125,440 cells, records gpu/s/upstream/llmvp/g_S125440_shg_*): the family drops earlier reasoning
+# (formats/inkling.yaml thinking.history: drop). The template leaves it to the caller (CALLER DECIDES: lines 71-72
+# and 75 write any reasoning passed back, no switch), and neither card asks to keep it (the base's 3c, read
+# 2026-11-22, not re-read here), so the declared drop stands. Gate: verdict PASSED; self-test PASSED, the session
+# bit-identical to its cold replica at 125,440, 122,880, 98,304 and 32,768 cells, with pipeline parallelism on and
+# forced off; stream PASSED (92 tokens equal to the template's, 1 documented boundary span normalised); state
+# PASSED ((a) 64 greedy logits bit-identical after a bare checkpoint and restore; (b) 64 positions bit-identical
+# to the cold replica). Two spare sequences: "163.7 MiB measured on the default head's sequence" (the boot line).
+# unreasoned_turns stays `template` (the default). `--arms unreasoned --effort 0` was run only on the first
+# bundle, where it FAILED ("as_decoded NOT SUPPORTED by this measurement: sessions ended early 3 against 1") and
+# every early ending was the 32,768-cell pool, so it measured the pool; NOT rerun at this one.
+# Cost (the server up, `--arms cost`, the scripted 24-turn session; g_S125440_cost_e*):
+#   effort 100  PASSED: 24 turns, 48,766 tokens generated (739 of them answer), depth at turn 24 5,001, decode
+#               83.6 -> 79.9 tok/s (first / last five turns), facts recalled 3 of 3, 0 restore failures
+#   effort 0    PASSED: 24 turns, 66,074 tokens generated (65,139 of them answer: the model's working is in its
+#               answers and is kept), depth at turn 24 69,332 (979 dropped, 65,187 re-read), decode 77.6 -> 37.3
+#               tok/s, facts recalled 3 of 3, 24 captures, 24 restores, 0 failures, 4 turns cut at their budget.
+#               At 32,768 cells this session stopped at turn 14 for want of pool.
 # No "before" record exists for this config (it never served without the put-back). NOT measured: the quality of
-# work on real code with and without earlier reasoning in view.
+# work on real code with and without earlier reasoning in view; a soak at this pool.
 #
-# ── PARITY AND THE STREAM GATES (2026-12-15, ~/tmp/editing_pass/gpu/y/13-15_*) ──
-# `llmvp.py --parity --config inkling-2-mini-26b-a3-cuda --bundle moe-stream-ds41 --no-judge --max-tokens 1536`
+# ── PARITY AND THE STREAM GATES (2026-12-15, gpu/s/upstream/llmvp/g_S125440_*) ──
+# `llmvp.py --parity --config <this config's settings> --bundle upstream-b13358-slots --no-judge --max-tokens 1536`
 # (the bundle against itself, two processes): "--parity (identical) PASSED", every sequential scenario
-# byte-identical. Its functional checks, reported: the GRAMMAR scenario degenerates in both ("cycle period 2 x 12,
-# aborted after 46 generated tokens", the GBNF yes/no answer; MiMo's did too); the rollback scenario is exact (10
-# captures, 10 restores, 0 failures, history growth as the template keeps it, the code word recalled) except that
-# after the turn starved of budget, the next step answered the STARVED prompt instead of its own; KV pressure,
-# refusals and decode failures 0.
-# `llmvp.py --stream-gate --model-set none --model <this gguf> --bundle moe-stream-ds41`: IDENTICAL (64 greedy
-# tokens, ouro_llama against the tree's llama-completion). `llmvp.py --stream-gate --session-config
-# inkling-2-mini-26b-a3-cuda`: "session arm PASSED: 64 greedy tokens identical to llama-completion's". Drafted
-# against undrafted does not apply: the drafter does not boot here (THE DRAFTER above).
+# byte-identical. Its functional checks, reported: the GRAMMAR scenario degenerates in both ("cycle period 2 x 12"
+# after 78 generated tokens, the GBNF yes/no answer; MiMo's did too); the rollback scenario is exact (10 captures,
+# 10 restores, 0 failures, the code word recalled), and after the turn starved of budget the next step answered
+# its own prompt; KV pressure, refusals and decode failures 0.
+# `llmvp.py --stream-gate --model-set none --model <this gguf> --bundle upstream-b13358-slots`: IDENTICAL (64
+# greedy tokens, ouro_llama against the tree's llama-completion). The session arm (`--session-config`): "session
+# arm PASSED: 64 greedy tokens identical to llama-completion's"; its reference runs llama-completion without this
+# file's tensor_split (13 weight layers on CUDA0 where this file puts 12), so on another day a near tie can fall
+# the other way there without anything being wrong here. Drafted against undrafted does not apply: the drafter
+# does not boot (THE DRAFTER above).
+# These gates ran on a scratch config holding exactly this file's model settings (the bundle, the pool, the
+# split); this file itself booted and served the cache record at the bottom.
 #
-# ── SPEED, FOR THE RECORD (n_ctx 32,768, two seats, no drafter, 2026-12-15) ──
-#   one stream near the head     72.9 tok/s (draft-scheme plain phase, 598 steps); 71.5-71.6 on
-#                                1,790-2,048-token essays at effort 75
-#   two streams                  106.4 tok/s together
-#   a 24,315-token prompt        prefill 1,018-1,020 tok/s; decode then 45.2 tok/s (1,024 tokens)
-#   boot                         10.9 s with the GGUF in the page cache; memory per card above (SIZING)
-# The Mac read 126 tok/s prefill and 19-23 tok/s decode.
+# ── SPEED, FOR THE RECORD (n_ctx 125,440, two seats, no drafter, 2026-12-15) ──
+#   one stream near the head     83.6 -> 79.9 tok/s over the effort-100 session; 100 tok/s in the tree's own
+#                                llama-completion (82 on the first bundle)
+#   a 24,315-token prompt        prefill 1,061-1,083 tok/s; decode then 45.5-50.9 tok/s (568 and 1,024 tokens)
+#   a 102,099-token request      prefill 346.8 tok/s (314 s); decode then 17.3 tok/s (442 tokens)
+#   boot                         11 s with the GGUF in the page cache; memory per card above (SIZING)
+# Two streams together were measured only on the first bundle (106.4 tok/s). The Mac read 126 tok/s prefill and
+# 19-23 tok/s decode.
 extends: inkling-2-mini-26b-a3
 
 model:
   # The variant's own stem (configs/README.md, Per-machine settings).
   name: "inkling-2-mini-26b-a3-cuda"
   path: /mnt/rockolmo2/inkling-2-mini/Inkling-2-Mini-APEX-I-Balanced.gguf
-  ouro_bundle: moe-stream-ds41
+  ouro_bundle: upstream-b13358-slots
   # The shared pool, and one stream may use all of it (SIZING above).
-  n_ctx: 32768
-  model_max_context: 32768
+  n_ctx: 125440
+  model_max_context: 125440
   split_mode: layer
-  # Cache slots 0-5 on CUDA0, 6-47 and the output layer on CUDA1 (PLACEMENT above).
-  tensor_split: [5.9, 43.1]
+  # Weight layers 0-11 and their 24 cache slots on CUDA0, 12-23, the output layer and 24 slots on CUDA1
+  # (PLACEMENT above; needs the bundle's slot commit).
+  tensor_split: [11.9, 13.1]
 
 graphql:
   # Moves with n_ctx (reference.yaml S5).
-  max_tokens: 32768
+  max_tokens: 125440
 
 knowledge:
   # Its own head cache: a head built for another config is reused only while its mtime is newer.
@@ -181,7 +192,7 @@ resources:
   max_concurrent_requests: 2
 
 # config_league reads THIS file (it does not follow extends). No arm has run on Inkling anywhere. GRINDER,
-# ASSUMED (no arm, no cycle rate measured): one stream decodes 72.9 tok/s here (muse, a grinder, ~100 with its
+# ASSUMED (no arm, no cycle rate measured): one stream decodes ~80 tok/s here (muse, a grinder, ~100 with its
 # drafter) and a plain ask reasons 150-450 tokens, so its cycles should be many and cheap. The first arm's cyc/h
 # decides (TIER_RUBRIC_v2 §2: contemplators < 20/h).
 tier:
@@ -190,17 +201,18 @@ tier:
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; reference.yaml step 8) ───────
 # `dev/cache_compat_matrix.py --label inkling-2-mini-26b-a3-cuda --depth 16 --turn-tokens 900` against this
-# config's server, 2026-12-15 (~/tmp/editing_pass/gpu/y/20_cache_compat_matrix.jsonl). The restricted profile
-# declares full replay, and a seat that still holds its history appends each turn instead (the tool calls that
-# resident-live, not the declared strategy). The needle held at depth 16 and the early fact survived. There is no
-# snapshot band on this profile: the fork re-prefilled 18,676 tokens in 33.2 s and found the needle. The session
-# turns' prefill seconds came back 0.0 from the server, so prefill_total_s says nothing here.
+# config's server on this bundle and pool, 2026-12-15 (~/tmp/editing_pass/gpu/z/up/cc_matrix.jsonl). The restricted
+# profile declares full replay, and a seat that still holds its history appends each turn instead (the tool calls
+# that resident-live, not the declared strategy). The needle held at depth 16 and the early fact survived. There
+# is no snapshot band on this profile: the fork re-prefilled 18,676 tokens in 23.7 s and found the needle (33.2 s
+# on the first bundle). The session turns' prefill seconds came back 0.0 from the server, so prefill_total_s says
+# nothing here.
 probe_verified_cache:
-  run_id: y-inkling_20261215
+  run_id: up-inkling_20261215
   S4:
     strategy: full_replay
     can_shift: False
-    n_ctx_seq: 32768
+    n_ctx_seq: 125440
     fresh_t2_last: [1210, 20]
     prefill_total_s: 0.0
     needle_at_depth: True
@@ -211,5 +223,5 @@ probe_verified_cache:
     snapshot_resident: False
     fork_mode: cold/replay
     fork_fresh: 18676
-    fork_s: 33.2
+    fork_s: 23.7
     fork_needle_ok: True
