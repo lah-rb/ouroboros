@@ -6046,3 +6046,12 @@ level in both arms. Expectation written before the arms ("B runs more cycles in 
 **Standing.** Tier 3 on this record, on the rig. The config's stub now reads `league: contemplator` (measured) with
 run_date 2026-12-16, run_minutes 142 and the machine. Not tried: a lower effort or a larger token limit on the
 file-writing step, a canned opening for the reasoning, or the Mac.
+
+**Read by the operator, 2026-12-16, and qualified.** Both arms ran under a 32,768-token default output limit that
+Inkling's config had carried since its first onboarding and the rig config inherited (the file-writing step names
+no budget). He: "This seems like an artificial ceiling was introduced at some point on a turn that is not expected
+to be constrained", and "We can always give it a proper contemplator league tier run later." The limit now moves
+with `n_ctx` in both Inkling configs. This entry is what the model did under that limit; a contemplator arm without
+it is owed before the standing is taken as the model's. His interest in the A/B was whether the approximate head
+swap hurts; these arms never exercised it (no session splice ran) and never reached functional goals, so that
+question moved to a set of session problems through the ops flows.

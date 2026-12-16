@@ -122,6 +122,14 @@ side; no claim about run-to-run variance.
 
 ## Limits of this record
 
+- **Both arms ran under a 32,768-token default output limit.** The file-writing step names no budget, so the
+  server's default applied, and Inkling's config carried `generation.max_tokens_default: 32768` from its first
+  onboarding (the maker's "we recommend setting limits on output tokens"); the rig config inherited it although
+  `reference.yaml` says the default moves with `n_ctx`. Nine of each arm's engine attempts ended at that limit with
+  the reasoning still moving. The operator (2026-12-16): "This seems like an artificial ceiling was introduced at
+  some point on a turn that is not expected to be constrained", and: "We can always give it a proper contemplator
+  league tier run later." The limit was moved to the pool the same day. So this record says what the model did under
+  that limit; it is not the model's standing without it.
 - One run a side. The league was mis-assumed, so the arms were stopped at two hours and resumed to the 30-cycle cap
   about two and a half hours (A) and twenty minutes (B) later; a resumed arm boots its server again.
 - Arm B's pool was 0.9 % smaller than A's, and its pinned heads take about 8k of those cells.

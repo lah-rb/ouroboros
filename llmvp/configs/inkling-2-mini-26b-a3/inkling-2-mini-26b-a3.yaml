@@ -76,6 +76,14 @@
 # (thinking.history: drop, 2026-12-14), and a session puts each turn back to
 # the template's form after it; the session-history gate measures it on the
 # model. (Pool mode's strip_prior_reasoning did this until 2026-12-11.)
+# UNREASONED TURNS: KEPT AS DECODED (unreasoned_turns: as_decoded; the operator, 2026-12-16: "Set it").
+# `llmvp.py --session-history-gate --config inkling-2-mini-26b-a3 --arms unreasoned --effort 0` on this Mac
+# (M1 Ultra), 2026-12-15 22:16 to 2026-12-16 04:27, the scripted 24-turn session three times a side (seeds
+# 20261215-17): "as_decoded SUPPORTED by this measurement: sessions ended early 0 against 0, median tokens
+# generated 60,315 against 52,029 (1.16 x)"; every session on both sides finished and recalled its three
+# facts. At effort 0 this model writes its working into its answers, and the template side read them a second
+# time (its first session: 55,372 tokens, 892 s). Record on the Mac:
+# ~/tmp/llmvp_onboarding/session_history_gate/inkling-2-mini-26b-a3_20261215_221626.json.
 #
 # ── 3d. REASONING DIAL ───────────────────────────────────────────────
 # Six levels, all mapped in the format yaml (none 0 · minimal 0.1 · low 0.2
@@ -147,14 +155,21 @@ model:
   thinking_available: true
   thinking: "per_request"
   default_effort: 75  # the resting point; 75 = inkling's 0.9 (thinking_mode: high until the 2026-12-07 sync)
+  # A turn that did not reason stays as decoded (3c above: measured on this Mac, 2026-12-16).
+  unreasoned_turns: as_decoded
   swa_full: true
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  # The maker asks for a limit on output tokens (reasoning loops).
-  max_tokens_default: 32768
+  # A request that names no budget may use the window (reference.yaml: n_ctx, graphql.max_tokens and
+  # max_tokens_default move together; the server clamps prompt + generation to it). Until 2026-12-16 this was
+  # 32,768, set for the maker's "we recommend setting limits on output tokens" (its reasoning loops). It cut the
+  # file-writing turn of the model's first tier arms on the rig nine times an arm while the reasoning was still
+  # moving, and the operator called it "an artificial ceiling ... on a turn that is not expected to be
+  # constrained". The loops are the server's guards' to stop (the repetition and long-cycle guards), not a count's.
+  max_tokens_default: 262144
   temperature_default: 1.0
   top_p: 1.0
   top_k: 0

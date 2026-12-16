@@ -174,9 +174,10 @@
 # forced off; stream PASSED (92 tokens equal to the template's, 1 documented boundary span normalised); state
 # PASSED ((a) 64 greedy logits bit-identical after a bare checkpoint and restore; (b) 64 positions bit-identical
 # to the cold replica). Two spare sequences: "163.7 MiB measured on the default head's sequence" (the boot line).
-# unreasoned_turns stays `template` (the default). `--arms unreasoned --effort 0` was run only on the first
-# bundle, where it FAILED ("as_decoded NOT SUPPORTED by this measurement: sessions ended early 3 against 1") and
-# every early ending was the 32,768-cell pool, so it measured the pool; NOT rerun at this one.
+# unreasoned_turns is `template` HERE, stated, because the base now says `as_decoded` (measured on the Mac,
+# 2026-12-16). On this rig `--arms unreasoned --effort 0` was run only on the first bundle, where it FAILED
+# ("as_decoded NOT SUPPORTED by this measurement: sessions ended early 3 against 1") and every early ending was
+# the 32,768-cell pool, so it measured the pool; NOT rerun at this one.
 # Cost (the server up, `--arms cost`, the scripted 24-turn session; g_S125440_cost_e*):
 #   effort 100  PASSED: 24 turns, 48,766 tokens generated (739 of them answer), depth at turn 24 5,001, decode
 #               83.6 -> 79.9 tok/s (first / last five turns), facts recalled 3 of 3, 0 restore failures
@@ -224,12 +225,21 @@ model:
   # Weight layers 0-11 and their 24 cache slots on CUDA0, 12-23, the output layer and 24 slots on CUDA1
   # (PLACEMENT above; needs the bundle's slot commit).
   tensor_split: [11.9, 13.1]
+  # The base's as_decoded is the Mac's measurement; this rig's own arm has not been rerun at this pool (SESSION
+  # HISTORY above).
+  unreasoned_turns: template
   # The DFlash2 drafter beside the turn checkpoints, three drafts while one stream writes, none at two (THE DRAFTER
   # above: measured 2026-12-15/16; it loads with this placement and takes the ring of n_max + 1 snapshots).
   speculative_type: dflash
   speculative_draft_model: /home/lah-rb/models/na0x2c6/Inkling-2-Mini-DFlash2-GGUF/Inkling-2-Mini-DFlash2-Q8_0.gguf
   speculative_n_max: 3
   speculative_scheme: [3]
+
+generation:
+  # Moves with n_ctx (reference.yaml: n_ctx, graphql.max_tokens and max_tokens_default move together). The base's
+  # was 32,768 until 2026-12-16 and this file inherited it: the model's first tier arms here (2026-12-16) had
+  # their file-writing turn cut at 32,768 tokens inside its reasoning nine times an arm.
+  max_tokens_default: 115712
 
 graphql:
   # Moves with n_ctx (reference.yaml S5).
@@ -251,7 +261,7 @@ resources:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
-  run_date: "2026-12-16"  # tier_20261216-020345 arm01: TIER 3 by the smoke (no engine.py or main.py after 30 cycles; no flight flown), dev/blind_panel/records/smoke_20261216_inkling_rig_ab.md
+  run_date: "2026-12-16"  # tier_20261216-020345 arm01: TIER 3 by the smoke (no engine.py or main.py after 30 cycles; no flight flown), dev/blind_panel/records/smoke_20261216_inkling_rig_ab.md. RUN UNDER A 32,768-TOKEN DEFAULT OUTPUT LIMIT this file then inherited (moved to the pool the same day): the operator, 2026-12-16: "We can always give it a proper contemplator league tier run later."
   run_minutes: 142  # 122 to the grinder wall it first ran under, then extended to the contemplator's 30 cycles
   machine: "Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # as the runner wrote it into the batch
 
