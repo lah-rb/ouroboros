@@ -237,3 +237,8 @@ def test_hot_load_reads_its_config_through_the_named_loader(
     assert (cfg.model.name, cfg.model.family) == ("base-mac", "chatml")
     assert Path(cfg.model.path) == models_root / "w.gguf"
     assert Path(cfg.model.mmproj_path) == models_root / "p.gguf"
+    # The load imports the registry; the registry must not have picked up this test's
+    # catalog as its own (it is bound to the real one in conftest, before any patch).
+    from core import model_registry
+
+    assert model_registry.CONFIGS_DIR != catalog

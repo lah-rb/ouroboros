@@ -26,6 +26,11 @@ from typing import Any
 
 import pytest
 
+# The registry binds its own CONFIGS_DIR when it is first imported. Imported here, that is
+# the real catalog; left to a test, the first import can happen inside a test that has
+# patched core.config.CONFIGS_DIR (the hot-load path imports the registry lazily) and the
+# registry then keeps that test's temporary folder for the rest of the run.
+from core import model_registry  # noqa: F401
 from core.config import Config, get_config, set_config
 from inference import llama_compat
 
