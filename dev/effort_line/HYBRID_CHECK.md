@@ -192,3 +192,52 @@ its own (greedy, to the first thinking-close; `>1200` = still reasoning at the c
   - The 09-23 A/B that justified the override (walk 305 → 144 min, depth 184k → 21k) ran on pool replay with partial
     rollback.
   - The Mac's flash-next still runs replay, so it still strips.
+
+## 6. The stale-body splice in real sessions: an A/B over six ops problems (2026-12-16)
+
+The operator (2026-12-16): "For inkling, the main interest is proving that the slightly incorrect head swap for
+thinking levels does not noticibly effect performance. We would have needed to hit functional goals to see this.
+Perhaps a few problems through ops is the better target for this A/B."
+
+**What ran.** Inkling 2 Mini on the rig (2x RTX 3090, bundle `upstream-b13358-slots`, the DFlash2 drafter on). Arm A:
+main at `0052de25`..`70748a22` (no change to any Inkling or engine file between them), config
+`inkling-2-mini-26b-a3-cuda`: the head is always the default level. Arm B: branch `inkling-head-swap` at `312d8207`
+(unmerged), the same config with `reasoning_head_swap: true`: the level follows each turn, by a whole install on a
+stateless completion and by the stale-body splice (§3) inside a session. Six self-contained terminal tasks through
+the `ops` flow set, whose work cycle runs in one inference session with turns at efforts 10, 50 and 75, each with an
+independent verifier of the final working directory; two repetitions an arm, 24 runs, bounds 15 minutes and 6 cycles.
+The agent ran from the main checkout in both arms; only the server differed. Plan and criterion written before the
+runs. Everything: `~/tmp/editing_pass/gpu/ops_ab/` (`PLAN.md`, `runs/aggregate.md`, `runs/kept_map.json`).
+
+| | A (default head) | B (level follows the turn) |
+|---|---|---|
+| verifier passes | 12 of 12 | 12 of 12 |
+| missions the agent marked done | 9 of 12 | 11 of 12 |
+| wall, all runs | 4,844 s | 2,189 s |
+| work cycles | 29 | 18 |
+| tokens generated | 243,070 | 111,347 |
+| degenerate turns (the server's loop guards) | 7 | 0 |
+| splices / whole installs | none | 39 / 36 |
+| level changes not made | none | 7 of 46 |
+| failed restores, put-backs, drafter steps | 0 | 0 |
+
+**Reading.** No drop: both arms passed every run, so these problems are too easy to separate the arms on outcome, and
+the result bounds only a large effect. The splice itself ran 39 times in live sessions with no failed copy, restore
+or put-back, and no turn that followed a level change degenerated, was cut, errored, came back empty or was retried.
+Arm B's speed is mostly the level and not the splice: its effort-10 turns run at "0.2" where arm A reasons at "0.9"
+on every turn, and all seven of arm A's degenerate turns were at 0.9.
+
+**The seven level changes that did not happen.** With the drafter on, a seat can still have a drafted step's
+rejected rows waiting in its rollback ring when the next turn asks another level (llama.cpp applies such a cut at the
+seat's next decode). The splice then refuses (the branch's pending-cut guard: copying the seat would carry the state
+from before that cut) and the turn keeps the head it had. Four `judge_step` and three `reground_criteria` turns at
+effort 75 ran at "0.2" that way; the next turn spliced. All five runs they were in passed. By the plan's own rule
+this is a failure kind arm A cannot have, so the pre-registered criterion is NOT fully met. Which turns leave a cut
+waiting was not traced (arm B dropped 15 checkpoints after turns with nothing to put back, the likely place). An
+exact way to make such a change (clear the seat and replay its history under the new head) is not built.
+
+**Not shown.** Any small or moderate effect on quality (12 runs an arm, all passing). Whether arm B's shorter
+reasoning right after a splice (spliced 0.9 judges: median 605 characters against arm A's 1,128) is the stale body or
+its different session history; identical stateless 0.9 calls matched across the arms (6,097 against 6,349). What the
+kept heads would cost on harder problems. One warning seen once, in arm B, on code main shares ("generated span
+mismatch: 25 generated, -1383 in KV"), not looked into.
