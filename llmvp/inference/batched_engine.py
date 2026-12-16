@@ -46,6 +46,22 @@ seat gives away during the turn (at most one window, which the spare's
 sequence id buys): every operation that takes the seat's cells drops the
 checkpoint, so the pool's accounting counts the seat alone.
 
+With a drafter (2026-12-15, lane d-draft; Inkling 2 Mini, hybrid, on the
+rig). On a recurrent cache the copy makes the seat and its spare share one
+state cell; llama.cpp gives the seat a cell of its own (copy on write) at the
+seat's next decode, before writing it, so a drafted step right after the
+copy writes and cuts its rejected rows inside the ring of a cell only the
+seat holds, and the spare keeps the boundary's state. The restore clears the
+seat (which resets any ring cut pending on it) before the spare is copied
+back. The drafter mirrors every copy, cut and clear into its own cache
+(speculative_dflash, _MIRRORED), so after a restore its copy of the seat is
+the spare's. Counted: checkpoint_draft_cuts / checkpoint_copy_cuts (health);
+measured by the session-history gate's state arm, which drafts the session's
+turns on such a config. One order is refused: llama.cpp applies a ring cut
+only at the sequence's next decode, so a copy taken before it (a checkpoint
+at admission, checkpoint_at 0, right after a drafted step) would give the
+spare the state from before the cut (_checkpoint_refusal).
+
 MEMORY PROFILES (dev/caching/HYBRID.md §3-4, 2026-10-11), described by the
 backend in one CacheProfile handed to the constructor. The full profile
 (cache_strategy batched) is the attention-KV engine every op below was written
@@ -913,6 +929,21 @@ class BatchedEngine:
         self.h_checkpoint_restores = 0
         self.h_checkpoint_restore_failures = 0
         self.h_checkpoint_drops = 0
+        # With a drafter (module doc, TURN CHECKPOINTS, "With a drafter"): the
+        # cuts of a draft's rejected rows from a seat whose checkpoint is
+        # armed, and of them the cuts in the seat's first decode after the
+        # copy onto its spare (the state still shared with the spare when
+        # the decode began). The onboarding gate reads the second: a gate run
+        # in which it stayed 0 measured nothing of the pairing.
+        self.h_checkpoint_draft_cuts = 0
+        self.h_checkpoint_copy_cuts = 0
+        # Seats copied onto their spare and not decoded since (the copy's
+        # state still shared), and seats whose last decode's rejected rows
+        # were cut inside the rollback ring and not decoded since (llama.cpp
+        # applies such a cut at the sequence's next decode). Seq ids; decode
+        # thread only.
+        self._copied_seqs: set = set()
+        self._ring_cut_seqs: set = set()
         # Speculative drafter (inference/speculative_dflash.DFlashDrafter)
         # when the config asks for it; None = plain (and after it is disabled).
         self._spec: Any = drafter
@@ -1702,12 +1733,14 @@ class BatchedEngine:
         batch = self._ensure_batch()
         batch.reset()
         rows = 0
+        touched: List[int] = []  # the seats this decode writes rows to
 
         # 1. Generation rows — one token per DECODING stream, then its drafted
         # tokens (logits on every row: each is a verification position).
         for s in streams:
             if s.phase is StreamPhase.DECODING and s.last_token is not None:
                 batch.add_token(s.last_token, s.n_past, [s.slot.seq], True)
+                touched.append(int(s.slot.seq))
                 s.i_batch = rows
                 rows += 1
                 s.slot.input_ids.append(s.last_token)
@@ -1733,6 +1766,8 @@ class BatchedEngine:
                 ck_at = s.req.checkpoint_at
                 if ck_at is not None and s.prompt_pos < ck_at:
                     take = min(take, ck_at - s.prompt_pos)
+            if take > 0:
+                touched.append(int(s.slot.seq))
             for _ in range(take):
                 tok = s.req.prompt_tokens[s.prompt_pos]
                 is_last = s.prompt_pos == len(s.req.prompt_tokens) - 1
@@ -1785,6 +1820,12 @@ class BatchedEngine:
             )
             return None
         self._decode_landed()
+        # The seats this decode wrote: a copy onto a spare no longer shares
+        # their state (llama.cpp gave each its own cell before writing it),
+        # and a ring cut pending on one has been applied.
+        copied = self._copied_seqs.intersection(touched)
+        self._copied_seqs.difference_update(touched)
+        self._ring_cut_seqs.difference_update(touched)
         for s in streams:
             # Before anything else touches the context: on the restricted
             # profile the seat holds exactly its boundary now (its chunk
@@ -1850,6 +1891,10 @@ class BatchedEngine:
                     del s.slot.input_ids[len(s.slot.input_ids) - (written - s.n_past) :]
                     if not cut:
                         self._draft_cut_refused(s, written - s.n_past)
+                    elif s.slot.checkpoint is not None:
+                        self.h_checkpoint_draft_cuts += 1
+                        if int(s.slot.seq) in copied:
+                            self.h_checkpoint_copy_cuts += 1
             s.i_batch = -1
             s.draft = []
         return rows, decode_rows
@@ -2838,6 +2883,8 @@ class BatchedEngine:
             seat.cell_debt = 0
             seat.shared_pins.clear()
             seat._reasoning_current = None
+        self._copied_seqs.clear()
+        self._ring_cut_seqs.clear()
         if marked:
             logger.warning(
                 "🧼 context cells gone: %d session seat(s) marked; each session "
@@ -2903,6 +2950,10 @@ class BatchedEngine:
         for seat in self._seats:
             if int(seat.seq) == int(seq) and seat.shared_pins:
                 seat.cut_shared(p0)
+        if int(p0) <= 0 and int(p1) < 0:
+            # the whole sequence: no copy shares it, no ring cut waits on it
+            self._copied_seqs.discard(int(seq))
+            self._ring_cut_seqs.discard(int(seq))
         return ok
 
     def _rewind_seq(self, seq: int, pos: int) -> bool:
@@ -2932,11 +2983,18 @@ class BatchedEngine:
                 start = int(ctx.memory_seq_pos_min(seq))
                 if start > max(0, int(pos) - int(window) + 1):
                     return False
+        through = self.profile.recurrent and int(pos) <= int(
+            ctx.memory_seq_pos_max(seq)
+        )
         ok = self._seat_rm(seq, pos, -1)
         if not self.profile.restricted:
             return True
         if ok is False:
             return False
+        if through and int(pos) > 0:
+            # Taken inside the rollback ring: llama.cpp applies it when the
+            # sequence next decodes (_checkpoint_refusal).
+            self._ring_cut_seqs.add(int(seq))
         return int(ctx.memory_seq_pos_max(seq)) == pos - 1
 
     def _scrub_stream(self, s: StreamState, why: str) -> None:
@@ -3017,6 +3075,22 @@ class BatchedEngine:
                 "plans one only for a family that drops earlier reasoning, on the "
                 "primary model)"
             )
+        if (
+            int(at) == 0
+            and self.profile.restricted
+            and int(req.slot.seq) in self._ring_cut_seqs
+        ):
+            # Taken at admission, the copy would come before the seat's next
+            # decode, and llama.cpp applies a ring cut only then: the spare
+            # would share the cell with the state from before the cut, rows
+            # the stream rejected absorbed in it (module doc, "With a
+            # drafter").
+            return (
+                f"checkpoint_at 0 asked on seq {req.slot.seq}, whose last decode's "
+                "rejected draft rows were cut inside the rollback ring and are "
+                "applied only at its next decode: a copy onto the spare now "
+                "would take the state from before that cut"
+            )
         return None
 
     @staticmethod
@@ -3042,6 +3116,7 @@ class BatchedEngine:
             ctx = self._llama._ctx
             ctx.memory_seq_rm(slot.spare_seq, 0, -1)
             ctx.memory_seq_cp(slot.seq, slot.spare_seq, self._spare_from(pos), -1)
+            self._copied_seqs.add(int(slot.seq))
         slot.checkpoint = TurnCheckpoint(
             pos=pos,
             tokens=tuple(slot.input_ids[:pos]),
@@ -3087,6 +3162,7 @@ class BatchedEngine:
         self._seat_rm(slot.seq, 0 if self.profile.recurrent else int(pos), -1)
         ctx.memory_seq_cp(slot.spare_seq, slot.seq, -1, -1)
         ctx.memory_seq_rm(slot.spare_seq, 0, -1)
+        self._copied_seqs.discard(int(slot.seq))
         if not self._holds_up_to(slot.seq, int(pos)):
             self.h_checkpoint_restore_failures += 1
             self._scrub_seat(slot, f"its checkpoint at {pos} did not restore")
@@ -3142,6 +3218,7 @@ class BatchedEngine:
             return
         slot.checkpoint = None
         self.h_checkpoint_drops += 1
+        self._copied_seqs.discard(int(slot.seq))
         if slot.spare_seq is not None and not cells_gone:
             self._llama._ctx.memory_seq_rm(slot.spare_seq, 0, -1)
 
@@ -3357,6 +3434,8 @@ class BatchedEngine:
             "checkpoint_restores": self.h_checkpoint_restores,
             "checkpoint_restore_failures": self.h_checkpoint_restore_failures,
             "checkpoint_drops": self.h_checkpoint_drops,
+            "checkpoint_draft_cuts": self.h_checkpoint_draft_cuts,
+            "checkpoint_copy_cuts": self.h_checkpoint_copy_cuts,
             "recurrent_state": self.profile.recurrent,
             "swa_window": int(self.profile.swa_window),
             "rollback_ring": int(self.profile.rs_ring),

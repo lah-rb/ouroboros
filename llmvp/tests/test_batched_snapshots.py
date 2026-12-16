@@ -58,6 +58,8 @@ class _Engine:
         }
         self.control_calls = 0
         self._llama = SimpleNamespace(_ctx=ctx)  # the backend's primary context
+        self._copied_seqs: set = set()
+        self._ring_cut_seqs: set = set()
         self._seats = []
 
     def control(self, fn):

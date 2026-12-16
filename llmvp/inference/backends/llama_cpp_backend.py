@@ -61,6 +61,8 @@ CHECKPOINT_HEALTH = (
     "checkpoint_restores",
     "checkpoint_restore_failures",
     "checkpoint_drops",
+    "checkpoint_draft_cuts",
+    "checkpoint_copy_cuts",
 )
 
 # The seq a head is evaluated on before it is copied onto its band seq
@@ -980,34 +982,26 @@ class LlamaCppBackend:
         turn's reasoning (core.config.drops_prior_reasoning: the session puts
         its seat back after every turn), and on the primary (the one backend
         that hosts sessions). The full profile cuts the tail instead and gets
-        none. Refused with a DFlash drafter (spares and the drafter's rollback
-        ring have not been run together) and on a cache that keeps a window
-        stream per sequence (_PER_SEQ_WINDOW_STREAM_ARCHS: a copy between two
-        sequences moves buffers there, and the window copy a spare takes on a
-        windowed cache has not been run on it). A recurrent model whose
-        attention cache is windowed is refused once loaded
-        (_refuse_spares_on_a_windowed_hybrid)."""
+        none. Refused on a cache that keeps a window stream per sequence
+        (_PER_SEQ_WINDOW_STREAM_ARCHS: a copy between two sequences moves
+        buffers there, and the window copy a spare takes on a windowed cache
+        has not been run on it). A recurrent model whose attention cache is
+        windowed is refused once loaded (_refuse_spares_on_a_windowed_hybrid).
+
+        A DFlash drafter serves beside the spares of a model with recurrent
+        state (2026-12-15, lane d-draft, Inkling 2 Mini on the rig:
+        inference/batched_engine.py, TURN CHECKPOINTS, "With a drafter"); on a
+        windowed cache it is refused once loaded, unmeasured there. The
+        session-history gate's state arm drafts on such a config and fails one
+        whose drafted steps never cut rejected rows right after a copy
+        (onboarding/session_history_gate.py, DRAFTED), so a config that sets a
+        drafter on this profile is measured at onboarding."""
         if not (
             self.config.restricted_profile
             and self._is_primary
             and drops_prior_reasoning(self.config.model)
         ):
             return False
-        if self.config.model.speculative_type == "dflash":
-            raise RuntimeError(
-                f"{self.config.model.name}: turn checkpoints and a DFlash drafter "
-                f"(speculative_type: dflash) are not validated together. On the "
-                f"restricted profile ({self.config.cache_strategy}) a model whose "
-                f"family drops earlier reasoning ({self.config.model.family}) gets "
-                "a spare sequence per seat, copied from the seat inside a turn and "
-                "back after it; a drafted step right after that copy cuts its "
-                "rejected rows from a seat whose state the copy has just shared "
-                "(on a recurrent cache through the rollback ring, which the "
-                "copy-on-write of the shared cell may move), and the drafter "
-                "mirrors both copies into its own cache. None of it has been "
-                "measured. Remove speculative_type from this config until the GPU "
-                "check has run"
-            )
         if self._per_seq_window_streams():
             raise RuntimeError(
                 f"{self.config.model.name}: turn checkpoints are not validated on "
@@ -1027,7 +1021,9 @@ class LlamaCppBackend:
         whole copy holds every window cell the seat has, which then cannot be
         given away while the turn runs (the window cache runs out: see
         BatchedEngine._spare_from). Refused once the model is loaded, when
-        both are known."""
+        both are known. So is a DFlash drafter beside the spares of a model
+        WITHOUT recurrent state (a windowed cache): the pairing was measured on
+        recurrent state only (_turn_spares)."""
         if not self._batched_seq_map().spare_seqs:
             return
         if self._is_hybrid and self._swa_window > 0:
@@ -1036,6 +1032,21 @@ class LlamaCppBackend:
                 f"with recurrent state on a windowed attention cache (window "
                 f"{self._swa_window}, swa_full false): the spare would hold every "
                 "window cell of its seat for the whole turn. Set swa_full: true"
+            )
+        if not self._is_hybrid and self.config.model.speculative_type == "dflash":
+            # Validated on recurrent state only (_turn_spares). Here the spare
+            # holds a partial copy, the window the boundary attends to, and a
+            # rejected draft row is cut against the window, not a ring.
+            raise RuntimeError(
+                f"{self.config.model.name}: turn checkpoints and a DFlash drafter "
+                "(speculative_type: dflash) are validated only on a model with "
+                "recurrent state (Inkling 2 Mini, 2026-12-15). On this windowed "
+                f"cache (window {self._swa_window}) a seat's spare holds a partial "
+                "copy of the window and each rejected draft row is cut against "
+                "the window, which has not been run beside a drafter. Remove "
+                "speculative_type from this config; serving the pair on a "
+                "windowed cache takes this refusal lifted and the "
+                "session-history gate's state arm (its drafted part) run there"
             )
 
     def _header_n_swa(self) -> int:

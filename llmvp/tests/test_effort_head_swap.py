@@ -66,6 +66,8 @@ class HeadEngine:
         self._llama = SimpleNamespace(_ctx=RecordingCtx())
         self.profile = CacheProfile()
         self._seats: list = []
+        self._copied_seqs: set = set()
+        self._ring_cut_seqs: set = set()
         self.h_hybrid_refusals = 0
         self._persona_heads = {
             "default": PersonaHead(name="default", seq=1, tokens=list(STATIC))

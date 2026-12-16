@@ -38,6 +38,14 @@ prefill); the record names the first differing character.
 
     cd llmvp && .venv/bin/python llmvp.py --stream-gate --session-config qwen3.5-9b-3060 [--n 64] \\
         [--bin-dir <tree>/build/bin]
+
+DRAFTED AGAINST UNDRAFTED (--session-config NAME --drafted; 2026-12-15, lane d-draft): on a config that drafts,
+the same session four times in one LLMVP process, no llama-completion: undrafted twice (the floor), drafted with
+each turn forced to the undrafted tokens, and drafted free (onboarding/session_history_gate.py DRAFTED_TOKENS,
+judge_drafted). Gate: at every position where the undrafted top-two margin is at least --eps the drafted argmax is
+the undrafted token, and the free drafted session writes the same tokens or parts from them only at a near tie.
+
+    cd llmvp && .venv/bin/python llmvp.py --stream-gate --session-config inkling-2-mini-26b-a3-cuda --drafted
 """
 
 from __future__ import annotations
@@ -259,6 +267,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="the session arm (G3): an LLMVP session on this config against llama-completion",
     )
     ap.add_argument(
+        "--drafted",
+        action="store_true",
+        help="with --session-config: the session drafted against undrafted (module doc), no llama-completion",
+    )
+    ap.add_argument(
+        "--eps",
+        type=float,
+        default=0.5,
+        help="--drafted: the undrafted top-two margin below which a different token is a near tie (default 0.5)",
+    )
+    ap.add_argument(
         "--model-set",
         choices=[*SET_CONFIGS, *MODEL_SETS],
         default="mimo-v2.6-pro",
@@ -311,7 +330,7 @@ def session_child(a) -> dict:
 
     os.chdir(LLMVP)
     ns = argparse.Namespace(config=a.session_config, set=None, bundle=a.bundle, efforts=(100, 0, 100),
-                            max_tokens=2048, template_kwarg=[], eps=0.5)  # fmt: skip
+                            max_tokens=2048, template_kwarg=[], eps=a.eps)  # fmt: skip
     config = shg._load_config(ns)
     template = shg.read_chat_template(str(config.model.path))
     tokens = {"bos_token": template["bos_token"], "eos_token": template["eos_token"]}
@@ -320,6 +339,10 @@ def session_child(a) -> dict:
     async def run() -> None:
         w = shg.Worker(ns, config)
         await w.boot()
+        if a.drafted:
+            out["drafted"] = await shg.drafted_against_undrafted(w, probe_tokens=a.n)
+            await w.backend.shutdown()
+            return
         session = await w.session(
             ns.efforts, probe_tokens=a.n, probe_effort=ns.efforts[-1]
         )
@@ -425,7 +448,8 @@ def session_main(a) -> None:
             "tree"
         ]
         a.bin_dir = Path(tree) / "build" / "bin"
-    out = Path(a.out).with_name(Path(a.out).stem + f"_session_{a.session_config}.json")
+    kind = "drafted" if a.drafted else "session"
+    out = Path(a.out).with_name(Path(a.out).stem + f"_{kind}_{a.session_config}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         PYTHON,
@@ -436,7 +460,11 @@ def session_main(a) -> None:
         a.session_config,
         "--n",
         str(a.n),
+        "--eps",
+        str(a.eps),
     ]
+    if a.drafted:
+        cmd.append("--drafted")
     if a.bundle:
         cmd += ["--bundle", str(a.bundle)]
     r = subprocess.run(
@@ -444,13 +472,23 @@ def session_main(a) -> None:
         capture_output=True,
         text=True,
         errors="replace",
-        timeout=3600,
+        timeout=3600 * (4 if a.drafted else 1),
         env=worker_env(),
     )
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
     ouro = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}
     res = {"session_config": a.session_config, "model": str(a.model), "bundle": a.bundle, "bin_dir": str(a.bin_dir),
            "ouro": ouro}  # fmt: skip
+    if a.drafted:
+        got = ouro.get("drafted") or {
+            "status": "FAILED",
+            "why": f"the LLMVP side failed: {ouro.get('error', '')[-300:]}",
+        }
+        res.update(status=got["status"], why=got["why"])
+        out.write_text(json.dumps(res, indent=1))
+        print(f"drafted against undrafted {res['status']}: {res['why']}")
+        print(f"record: {out}")
+        return
     ref_out: dict = {"error": "not run: the LLMVP side produced no prompt"}
     if "prompt" in ouro:
         prompt_file = out.with_suffix(".prompt.txt")

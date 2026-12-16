@@ -2558,3 +2558,313 @@ def test_a_first_session_that_does_not_reproduce_is_the_discarded_warm_up(arm_ri
         r["rows"][0]["digest"] != out["warmup"]["rows"][0]["digest"]
         for r in out["sides"]["template"]
     )
+
+
+# ── a drafter beside the turn checkpoints (DRAFTED, DRAFTED_TOKENS; lane d-draft, 2026-12-15) ──
+
+_MIRROR = {
+    "target_end": 4999,
+    "drafter_start": 2900,
+    "drafter_end": 4999,
+    "resume": None,
+    "window": 2048,
+}
+
+
+def test_the_drafters_copy_of_a_seat_ends_where_the_seat_does_and_holds_its_window():
+    """The next position (5000) attends to the drafter's window from 2953: a copy from 2900 holds it."""
+    assert gate.mirror_fault(_MIRROR) is None
+    assert "ends at 4998" in gate.mirror_fault({**_MIRROR, "drafter_end": 4998})
+    assert "starts at 2960" in gate.mirror_fault({**_MIRROR, "drafter_start": 2960})
+    assert "lost the seat" in gate.mirror_fault({**_MIRROR, "resume": 5000})
+    short = {**_MIRROR, "target_end": 99, "drafter_end": 99, "drafter_start": 0}
+    assert gate.mirror_fault(short) is None
+    assert gate.mirror_fault(None) == "no drafter to read"
+
+
+def test_a_drafted_subject_must_have_cut_while_armed_refused_none_and_kept_its_mirror():
+    moved = {"checkpoint_draft_cuts": 5, "checkpoint_copy_cuts": 1, "draft_cut_refusals": 0,
+             "drafter_failures": 0}  # fmt: skip
+    turns = [{"mirror": _MIRROR}, {"mirror": _MIRROR}]
+    assert gate.drafted_fault(moved, turns) is None
+    assert "checkpoint_draft_cuts 0" in gate.drafted_fault(
+        {**moved, "checkpoint_draft_cuts": 0}, turns
+    )
+    assert "refused" in gate.drafted_fault({**moved, "draft_cut_refusals": 1}, turns)
+    assert "drafter failure" in gate.drafted_fault(
+        {**moved, "drafter_failures": 2}, turns
+    )
+    bad = [{"mirror": _MIRROR}, {"mirror": {**_MIRROR, "drafter_end": 1}}]
+    assert gate.drafted_fault(moved, bad).startswith("after turn 2's put-back")
+
+
+def _drow(tok, margin, other, *, at=None, n=64, shift=0.0):
+    """A compact row (compact_row) of a vocabulary of ``n`` whose argmax is ``tok`` by ``margin`` over ``other``,
+    every logit moved by ``shift``, read at ``at`` (another row's top ids) when given.
+    """
+    x = np.linspace(-5.0, 0.0, n).astype(np.float32)
+    x[tok], x[other] = 10.0, 10.0 - margin
+    return gate.compact_row(x + np.float32(shift), at)
+
+
+def _dturns(spec):
+    """Tapped-session turns from ``spec``: per turn a list of (token, margin, other, shift)."""
+    return [{"tokens": [t for t, _m, _o, _s in turn],
+             "rows": [_drow(t, m, o, shift=s) for t, m, o, s in turn]} for turn in spec]  # fmt: skip
+
+
+def _dforced(undrafted, spec):
+    """The drafted run forced to ``undrafted``'s tokens: its rows from ``spec``, read at the undrafted top ids."""
+    out = []
+    for u, turn in zip(undrafted, spec):
+        rows = [
+            _drow(t, m, o, at=r["top_ids"], shift=s)
+            for (t, m, o, s), r in zip(turn, u["rows"])
+        ]
+        out.append({"tokens": list(u["tokens"]), "rows": rows})
+    return out
+
+
+def _dsession(n=20, margin=2.0):
+    return [
+        [(3 + (k % 5), margin, 40, 0.0) for k in range(n)],
+        [(7, margin, 41, 0.0)] * 4,
+    ]
+
+
+def test_drafted_against_undrafted_passes_the_same_tokens_and_reports_the_shapes():
+    spec = _dsession()
+    u = _dturns(spec)
+    shifted = [[(t, m, o, 0.01) for t, m, o, _s in turn] for turn in spec]
+    res = gate.judge_drafted(
+        u, _dturns(spec), _dforced(u, shifted), _dturns(spec), eps=0.5
+    )
+    assert res["status"] == gate.PASSED, res["why"]
+    assert res["floor"]["bit_identical"] and res["forced"]["identical_rows"] == 0
+    assert res["forced"]["agree"] == res["forced"]["compared"] == 24
+    assert "same tokens in every turn" in res["why"] and "bit-identical" in res["why"]
+
+
+def test_drafted_against_undrafted_fails_a_clear_margin_flip_and_passes_a_near_tie():
+    spec = _dsession()
+    u = _dturns(spec)
+    flipped = [list(turn) for turn in spec]
+    flipped[0][5] = (
+        40,
+        2.0,
+        3 + 5 % 5,
+        0.0,
+    )  # the drafted argmax moves to 40 where the margin was 2.0
+    res = gate.judge_drafted(
+        u, _dturns(spec), _dforced(u, flipped), _dturns(spec), eps=0.5
+    )
+    assert (
+        res["status"] == gate.FAILED
+        and "left the undrafted token at 1 position" in res["why"]
+    )
+    near = [list(turn) for turn in spec]
+    near[0][5] = (3, 0.1, 40, 0.0)
+    nu = _dturns(near)
+    nflip = [list(turn) for turn in near]
+    nflip[0][5] = (40, 0.1, 3, 0.0)
+    free = _dturns(nflip)  # the free run parts there too
+    res = gate.judge_drafted(nu, _dturns(near), _dforced(nu, nflip), free, eps=0.5)
+    assert res["status"] == gate.PASSED, res["why"]
+    assert (
+        len(res["forced"]["near_tie_flips"]) == 1
+        and res["free_parted"]["position"] == 5
+    )
+    assert "parted at a near tie" in res["why"]
+
+
+def test_drafted_against_undrafted_needs_a_reproducible_floor_and_a_near_tie_where_the_free_run_parts():
+    spec = _dsession()
+    u = _dturns(spec)
+    other = [list(turn) for turn in spec]
+    other[1][2] = (9, 2.0, 41, 0.0)
+    res = gate.judge_drafted(
+        u, _dturns(other), _dforced(u, spec), _dturns(spec), eps=0.5
+    )
+    assert res["status"] == gate.FAILED and "does not reproduce a session" in res["why"]
+    res = gate.judge_drafted(
+        u, _dturns(spec), _dforced(u, spec), _dturns(other), eps=0.5
+    )
+    assert res["status"] == gate.FAILED and "not a near tie" in res["why"]
+    few = _dsession(n=4)
+    fu = _dturns(few)
+    res = gate.judge_drafted(fu, _dturns(few), _dforced(fu, few), _dturns(few), eps=0.5)
+    assert res["status"] == gate.FAILED and "fewer than" in res["why"]
+
+
+class _DraftedWorker(_StateWorker):
+    """A config whose engine drafts beside turn-checkpoint spares: the drafted subject's turns carry the drafter's
+    copy of the seat, and its health the drafted counters (``cuts`` drafted cuts while armed).
+    """
+
+    def __init__(self, kind, *, cuts=4, **kw):
+        super().__init__(kind, **kw)
+        spec = SimpleNamespace(enabled=True)
+        self.backend = SimpleNamespace(
+            _engine=SimpleNamespace(_spec=spec, _seats=[SimpleNamespace(spare_seq=3)])
+        )
+        self.cuts = cuts
+        self.undrafted_probes = 0
+
+    async def session(self, efforts, *, probe_tokens, probe_effort, forced=None, probe_undrafted=False):  # fmt: skip
+        run = await super().session(
+            efforts, probe_tokens=probe_tokens, probe_effort=probe_effort
+        )
+        if probe_undrafted:
+            self.undrafted_probes += 1
+            run["turns"] = [{**t, "mirror": _MIRROR} for t in run["turns"]]
+            run["health_after"] = {**run["health_after"], "checkpoint_draft_cuts": self.cuts,
+                                   "checkpoint_copy_cuts": 1}  # fmt: skip
+        return run
+
+
+def _drafted_config(w):
+    w.config = SimpleNamespace(
+        restricted_profile=True,
+        model=SimpleNamespace(
+            thinking_available=True, family="qwen", unreasoned_turns="template"
+        ),
+    )
+    return w
+
+
+def test_the_self_test_seeds_the_drafted_subject_too():
+    import asyncio
+
+    w = _drafted_config(_DraftedWorker("restricted cut", self_test=True))
+    out = asyncio.run(gate.state_arm(w))
+    assert w.undrafted_probes == 1, "the drafted subject's probe ran undrafted"
+    assert out["drafted"]["identity"]["status"] == gate.NOT_RUN
+    assert set(out["drafted"]["seeded"]) == set(gate.SEEDS)
+    assert all(v["status"] == gate.FAILED for v in out["drafted"]["seeded"].values())
+    assert out["status"] == gate.PASSED, out["why"]
+    assert f"drafted ({gate.DRAFTED_NAME}): self-test:" in out["why"]
+
+
+def test_a_drafted_subject_that_cut_nothing_while_armed_fails_the_self_test():
+    import asyncio
+
+    w = _drafted_config(_DraftedWorker("restricted cut", self_test=True, cuts=0))
+    out = asyncio.run(gate.state_arm(w))
+    assert out["status"] == gate.FAILED
+    assert out["why"].startswith("drafted:") and "checkpoint_draft_cuts 0" in out["why"]
+
+
+def test_a_config_that_drafts_beside_spares_is_the_one_the_drafted_part_runs_on():
+    def worker(enabled=True, spare=3):
+        seats = [SimpleNamespace(spare_seq=spare)]
+        spec = SimpleNamespace(enabled=enabled)
+        return SimpleNamespace(
+            backend=SimpleNamespace(_engine=SimpleNamespace(_spec=spec, _seats=seats))
+        )
+
+    assert gate.drafts_beside_spares(worker())
+    assert not gate.drafts_beside_spares(worker(enabled=False))
+    assert not gate.drafts_beside_spares(worker(spare=None))
+    w = worker()
+    w.backend._engine._spec = None
+    assert not gate.drafts_beside_spares(w)
+
+
+class _IdentityWorker:
+    """What state_identity_drafted reads of a Worker: seats that prefill, generate the forced gap (counting
+    ``cuts`` cuts right after the copy), roll back, read the drafter's copy (``mirror``) and continue; each
+    continuation's logits depend only on whether it drafts (``drafted_off``: how far a drafted continuation after
+    the rollback lands from one that never took the checkpoint)."""
+
+    def __init__(self, *, cuts=1, mirror=None, drafted_off=0.0):
+        self.cuts, self.drafted_off = cuts, drafted_off
+        self.mirror_reading = dict(mirror or _MIRROR)
+        self.counts = {"checkpoint_copy_cuts": 0, "checkpoint_draft_cuts": 0}
+        self.drafting = True
+        self.after_rollback = False
+        self.mgr = SimpleNamespace(end_session=self._end)
+
+    async def _end(self, sid):
+        self.after_rollback = False
+
+    def tokenize(self, text):
+        return list(range(500, 500 + len(text.split())))
+
+    async def fresh_seat(self):
+        return "s", SimpleNamespace(n_tokens=HEAD, seq=0)
+
+    def health(self):
+        return dict(self.counts)
+
+    async def mirror(self, seat):
+        return dict(self.mirror_reading)
+
+    def drafting_off(self):
+        import contextlib
+
+        @contextlib.asynccontextmanager
+        async def off():
+            self.drafting = False
+            try:
+                yield True
+            finally:
+                self.drafting = True
+
+        return off()
+
+    async def rollback(self, seat, pos):
+        self.after_rollback = True
+        return True
+
+    async def stream(self, seat, tokens, max_tokens, *, checkpoint_at=None, tap=False, forced=None):  # fmt: skip
+        if checkpoint_at is not None and forced is not None:
+            self.counts["checkpoint_copy_cuts"] += self.cuts
+            self.counts["checkpoint_draft_cuts"] += len(forced) // 4
+        if not tap:
+            return None
+        shift = self.drafted_off if (self.drafting and self.after_rollback) else 0.0
+        base = 1.0 if self.drafting else 0.0
+        rec = gate.TapRecord(seat=seat)
+        rec.logits = [
+            np.full(8, base + k + shift, dtype=np.float32)
+            for k in range(gate.STATE_TOKENS)
+        ]
+        return rec
+
+
+def _controls():
+    control = [np.full(8, float(k), dtype=np.float32) for k in range(gate.STATE_TOKENS)]
+    return {
+        "probe": list(range(40)),
+        "boundary": 30,
+        "control": control,
+        "control2": list(control),
+    }
+
+
+def _identity(w):
+    import asyncio
+
+    return asyncio.run(gate.state_identity_drafted(w, _controls()))
+
+
+def test_the_drafted_identity_passes_a_rollback_both_continuations_hold():
+    out = _identity(_IdentityWorker())
+    assert out["status"] == gate.PASSED, out["why"]
+    assert "64 greedy logits bit-identical undrafted and 64 drafted" in out["why"]
+    assert all(r["moved"]["checkpoint_copy_cuts"] == 1 for r in out["runs"].values())
+
+
+def test_the_drafted_identity_fails_without_a_cut_right_after_the_copy():
+    out = _identity(_IdentityWorker(cuts=0))
+    assert out["status"] == gate.FAILED and "checkpoint_copy_cuts 0" in out["why"]
+
+
+def test_the_drafted_identity_fails_a_drafter_whose_copy_was_lost_or_a_drafted_continuation_that_moved():
+    out = _identity(_IdentityWorker(mirror={**_MIRROR, "drafter_end": 4990}))
+    assert (
+        out["status"] == gate.FAILED
+        and "after the rollback the drafter's copy ends at 4990" in out["why"]
+    )
+    out = _identity(_IdentityWorker(drafted_off=0.25))
+    assert out["status"] == gate.FAILED and out["why"].startswith("continued drafted:")

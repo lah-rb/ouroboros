@@ -215,6 +215,11 @@ class HealthStatus:
     checkpoint_restores: int = 0
     checkpoint_restore_failures: int = 0
     checkpoint_drops: int = 0
+    # With a DFlash drafter (inference/batched_engine.py, TURN CHECKPOINTS,
+    # "With a drafter"): rejected draft rows cut from a seat whose checkpoint
+    # was armed, and of them in the seat's first decode after the copy.
+    checkpoint_draft_cuts: int = 0
+    checkpoint_copy_cuts: int = 0
     history_rollback_failures: int = 0
     history_raw_commits: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
@@ -1223,6 +1228,8 @@ class Query:
                     "checkpoint_restores",
                     "checkpoint_restore_failures",
                     "checkpoint_drops",
+                    "checkpoint_draft_cuts",
+                    "checkpoint_copy_cuts",
                     "history_rollback_failures",
                     "history_raw_commits",
                 )

@@ -514,6 +514,8 @@ def test_clear_seat_refuses_an_occupied_seat():
         _llama=SimpleNamespace(_ctx=ctx),
         h_clear_refusals=0,
         _seats=[],
+        _copied_seqs=set(),
+        _ring_cut_seqs=set(),
     )
     eng._seat_rm = BatchedEngine._seat_rm.__get__(eng)
     eng._occupant = BatchedEngine._occupant.__get__(eng)

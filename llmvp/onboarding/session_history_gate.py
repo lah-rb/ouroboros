@@ -59,12 +59,17 @@ by default:
            checkpoint on the restricted profile, the generated tokens it kept one per stream, a tail cut where the
            full profile's session cut, and on a config that grafts heads in a resident session the session's own
            head install at turn 0 and splice at every later turn), and that replica repeated as the determinism
-           control: bit-identical where the two replicas are, else within 1.5 x their own difference. The arm holds
-           drafting off throughout (DRAFTING_OFF): a verify step decodes several rows in one batch, so a seat's
-           logits depend on its drafts as well as its state. On muse (full profile, tensor split, DFlash, grafted
+           control: bit-identical where the two replicas are, else within 1.5 x their own difference. (a) and (b)
+           hold drafting off (DRAFTING_OFF): a verify step decodes several rows in one batch, so a seat's logits
+           depend on its drafts as well as its state. On muse (full profile, tensor split, DFlash, grafted
            heads), 2026-12-14: with drafting off a put-back session is bit-identical to the replica, and to one that
            decodes the cut tokens and cuts them, over three conversations of about 500 positions, and so are the K
            and V values of every layer; the tail cut is exact (dev/caching/HYBRID.md section 8, item 5).
+           DRAFTED: on a config whose seats have spares and that drafts, (a) and (b) run again with the drafter on
+           (state_drafted): drafted rows rejected and cut right after the copy, then the rollback, and the state
+           and the drafter's copy of the seat afterwards bit-identical to seats that never took the checkpoint; the
+           session's turns drafted and put back, judged by (b1). The part FAILS when no cut came right after a copy
+           (checkpoint_copy_cuts), so such a config is measured at onboarding.
            (b2), the design's comparison: against
            a cold prefill of the history in one stream (one_stream_ops: what a replay's first turn does, under the
            probe's head on a config that grafts heads), judged against the envelope of the control pairs that do
@@ -1213,6 +1218,8 @@ CHECKPOINT_HEALTH = (
     "checkpointRestores",
     "checkpointRestoreFailures",
     "checkpointDrops",
+    "checkpointDraftCuts",
+    "checkpointCopyCuts",
     "historyRollbackFailures",
     "historyRawCommits",
 )
@@ -1943,6 +1950,30 @@ class TapRecord:
     checkpoint_pos: Optional[int] = None
     logits: list = field(default_factory=list)
     tokens: list = field(default_factory=list)
+    #: compact: each position's logits as compact_row keeps them (a whole session's full rows do not fit in
+    #: memory), read at ``ref_ids[k]`` too where given
+    compact: bool = False
+    ref_ids: Optional[list] = None
+
+
+def compact_row(logits: Any, ref_ids: Any = None) -> dict:
+    """One position's logits as the drafted comparison keeps them: the TOP_K most likely ids and their logits (most
+    likely first), the argmax, the top-two margin, and the logits at ``ref_ids`` (another run's top ids) when
+    given."""
+    import numpy as np
+
+    top = np.argpartition(logits, -TOP_K)[-TOP_K:]
+    top = top[np.argsort(-logits[top], kind="stable")]
+    vals = logits[top]
+    return {
+        "top_ids": top.astype(np.int64),
+        "top_vals": vals.astype(np.float32),
+        "argmax": int(np.argmax(logits)),
+        "margin": float(vals[0] - vals[1]),
+        "at_ref": (
+            None if ref_ids is None else logits[np.asarray(ref_ids)].astype(np.float32)
+        ),
+    }
 
 
 class Tap:
@@ -1959,12 +1990,19 @@ class Tap:
         engine._sampler_factory = self._factory
 
     def arm(
-        self, seat: Any, forced: Optional[Sequence[int]] = None, passive: bool = False
+        self,
+        seat: Any,
+        forced: Optional[Sequence[int]] = None,
+        passive: bool = False,
+        compact: bool = False,
+        ref_ids: Optional[list] = None,
     ) -> TapRecord:
         self.armed = TapRecord(
             seat=seat,
             forced=list(forced) if forced is not None else None,
             passive=passive,
+            compact=compact,
+            ref_ids=ref_ids,
         )
         return self.armed
 
@@ -2000,7 +2038,15 @@ class _TapSampler:
             tok = int(rec.forced[k])
         else:
             tok = int(np.argmax(logits))
-        rec.logits.append(logits)
+        if rec.compact:
+            ref = (
+                rec.ref_ids[k]
+                if rec.ref_ids is not None and k < len(rec.ref_ids)
+                else None
+            )
+            rec.logits.append(compact_row(logits, ref))
+        else:
+            rec.logits.append(logits)
         rec.tokens.append(tok)
         return tok
 
@@ -2083,7 +2129,7 @@ class Worker:
 
     def health(self) -> dict:
         eng = (self.backend.get_health_status() or {}).get("batched_engine") or {}
-        return {
+        out = {
             k: eng.get(k)
             for k in (
                 "checkpoint_spares",
@@ -2094,8 +2140,41 @@ class Worker:
                 "memory_profile",
                 "hybrid_scrubs",
                 "kv_pressure_events",
+                *DRAFTED_ENGINE,
             )
         }
+        spec = eng.get("speculative") or {}
+        out.update({f"drafter_{k}": spec.get(k) for k in DRAFTED_DRAFTER})
+        return out
+
+    def drafter(self) -> Any:
+        """The engine's drafter while it drafts, else None."""
+        spec = getattr(self.backend._engine, "_spec", None)
+        return spec if spec is not None and spec.enabled else None
+
+    async def mirror(self, seat: Any) -> Optional[dict]:
+        """Where the drafter's copy of ``seat`` starts and ends, against where the target's ends, read on the decode
+        thread between steps: {"target_end", "drafter_start", "drafter_end", "resume" (the position the drafter
+        takes a seat it lost up again at, None when it holds it), "window"}; None without a drafter.
+        """
+        from starlette.concurrency import run_in_threadpool
+
+        engine = self.backend._engine
+        spec = self.drafter()
+        if spec is None:
+            return None
+        seq = int(seat.seq)
+
+        def read() -> dict:
+            return {
+                "target_end": int(engine._llama._ctx.memory_seq_pos_max(seq)),
+                "drafter_start": int(spec._pos_min(seq)),
+                "drafter_end": int(spec._pos_max(seq)),
+                "resume": spec._resume.get(seq),
+                "window": int(spec.n_swa),
+            }
+
+        return await run_in_threadpool(lambda: engine.control(read).result(timeout=30))
 
     async def session(
         self,
@@ -2104,14 +2183,16 @@ class Worker:
         probe_tokens: int,
         probe_effort: int,
         forced: Optional[Sequence[int]] = None,
+        probe_undrafted: bool = False,
     ) -> dict:
         """A session of len(efforts) answered turns (SESSION_ASKS, near-greedy), then the probe turn tapped:
-        greedy (or ``forced``) for ``probe_tokens``. Per turn: the ask, the content and whether it reasoned, as the
+        greedy (or ``forced``) for ``probe_tokens``, with drafting off when ``probe_undrafted`` (the answered turns
+        draft as the engine is set). Per turn: the ask, the content and whether it reasoned, as the
         session's FSM read them (SessionState.last_extraction: on a config that keeps its unreasoned turns, what
         decided its put-back; None when the FSM could not read the turn), where its stream started (kv_base), its generation start, its
         checkpoint, the seat's position after the turn (its put-back position), the history figures the session
-        reported; and, kept out of the record, the seat's ids at the turn's first sample (``prompts``: a passive
-        tap, the engine's own sampling).
+        reported, and with a drafter its copy of the seat after the put-back (``mirror``); and, kept out of the
+        record, the seat's ids at the turn's first sample (``prompts``: a passive tap, the engine's own sampling).
         """
         info = await self.mgr.start_session(ttl_seconds=3600)
         sid = info.session_id
@@ -2150,17 +2231,21 @@ class Worker:
                         "truncated": cache.get("truncated"),
                         "history_tokens_dropped": cache.get("history_tokens_dropped"),
                         "history_replay_tokens": cache.get("history_replay_tokens"),
+                        "mirror": await self.mirror(seat),
                     }
                 )
                 prompts.append(seen.prompt_ids or [])
             rec = self.tap.arm(seat, forced)
-            await self.mgr.session_turn_complete(
-                sid,
-                PROBE_ASK,
-                max_tokens=probe_tokens,
-                temperature=NEAR_GREEDY,
-                effort=probe_effort,
-            )
+            async with (
+                self.drafting_off() if probe_undrafted else contextlib.nullcontext()
+            ):
+                await self.mgr.session_turn_complete(
+                    sid,
+                    PROBE_ASK,
+                    max_tokens=probe_tokens,
+                    temperature=NEAR_GREEDY,
+                    effort=probe_effort,
+                )
             probe_start = int(seat._last_kv_base)
         finally:
             await self.mgr.end_session(sid)
@@ -2173,6 +2258,45 @@ class Worker:
             "health_before": before,
             "health_after": self.health(),
         }
+
+    async def tapped_session(
+        self,
+        efforts: Sequence[int],
+        *,
+        probe_tokens: int,
+        forced: Optional[Sequence[Sequence[int]]] = None,
+        refs: Optional[Sequence[list]] = None,
+    ) -> list:
+        """A session of len(efforts) answered turns (SESSION_ASKS, budget --max-tokens) and the probe turn
+        (PROBE_ASK at the last effort, ``probe_tokens``), every turn tapped compact (TapRecord.compact): greedy, or
+        turn i ``forced[i]``, its rows also read at ``refs[i]`` (another run's top ids, position by position).
+        Drafts as the engine is set. Per turn: {"tokens", "rows"}."""
+        info = await self.mgr.start_session(ttl_seconds=3600)
+        sid = info.session_id
+        seat = self.mgr._sessions[sid].instance
+        asks = [*zip(SESSION_ASKS, efforts), (PROBE_ASK, efforts[-1])]
+        out: list = []
+        try:
+            for i, (ask, effort) in enumerate(asks):
+                rec = self.tap.arm(
+                    seat,
+                    forced[i] if forced is not None else None,
+                    compact=True,
+                    ref_ids=refs[i] if refs is not None else None,
+                )
+                await self.mgr.session_turn_complete(
+                    sid,
+                    ask,
+                    max_tokens=(
+                        probe_tokens if i == len(asks) - 1 else self.a.max_tokens
+                    ),
+                    temperature=NEAR_GREEDY,
+                    effort=effort,
+                )
+                out.append({"tokens": list(rec.tokens), "rows": rec.logits})
+        finally:
+            await self.mgr.end_session(sid)
+        return out
 
     async def stream(
         self,
@@ -2443,28 +2567,240 @@ async def state_arm(w: Worker) -> dict:
         "drops": drops,
         "keeps_unreasoned_turns": as_decoded,
     }
+    self_test = getattr(a, "self_test", False)
+    controls: dict = {}
     async with w.drafting_off() as drafts:
         if drafts:
             out["drafting"] = DRAFTING_OFF
-        if getattr(a, "self_test", False):
+        if self_test:
             out["identity"] = {
                 "status": NOT_RUN,
                 "why": "--self-test runs (b) and its seeds",
             }
         else:
-            out["identity"] = await state_identity(w, drops)
+            out["identity"] = await state_identity(w, drops, controls)
         subject_part = await state_subject(w, drops, restricted, as_decoded)
     out.update(subject_part)
-    if getattr(a, "self_test", False):
+    drafted = None
+    if drafts_beside_spares(w):
+        drafted = out["drafted"] = await state_drafted(
+            w, drops, restricted, as_decoded, controls
+        )
+    if self_test:
         out.update(judge_self_test(out["subject_verdict"], out["seeded"]))
+        if drafted is not None:
+            own = judge_self_test(drafted["subject"], drafted["seeded"])
+            drafted.update(own)
+            if out["status"] == PASSED and own["status"] != PASSED:
+                out.update(status=FAILED, why=f"drafted: {own['why']}")
+            else:
+                out["why"] += f"; drafted ({DRAFTED_NAME}): {own['why']}"
         return out
-    out.update(combine_state(out["identity"], out["subject_verdict"]))
+    out.update(combine_state(out["identity"], out["subject_verdict"], drafted))
     return out
 
 
-#: What the state arm records on a config that drafts (it holds drafting off throughout).
+#: The drafted part's name in the arm's lines (DRAFTED).
+DRAFTED_NAME = "a drafter beside the turn checkpoints"
+#: DRAFTED: the engine's health counters that part reads (BatchedEngine.health) ...
+DRAFTED_ENGINE = ("checkpoint_draft_cuts", "checkpoint_copy_cuts", "draft_cut_refusals")
+#: ... and the drafter's (DFlashDrafter.stats), read as drafter_<name>.
+DRAFTED_DRAFTER = ("drafted", "accepted", "verify_steps", "failures", "lost_seqs")
+#: (a) drafted: how many tokens it forces between its capture and its rollback, and the words it forces (a token
+#: each, in this order: no drafter predicts them, so every verify step right after the copy rejects its block).
+DRAFTED_GAP = 24
+DRAFTED_GAP_TEXT = (
+    " granite velvet orbit lantern maple cobalt harbor thistle quarry ember saffron walnut glacier pepper"
+    " meadow anchor violet copper sparrow tundra marble falcon juniper basalt"
+)
+DRAFTED = (
+    "A config whose seats have turn-checkpoint spares and that drafts (the restricted profile, a family that drops "
+    "earlier reasoning, speculative_type dflash; lane d-draft, 2026-12-15): the arm also runs (a) and (b) with the "
+    "drafter on. (a) drafted: the capture, DRAFTED_GAP forced tokens drafted right after it (unpredictable words, so "
+    "each verify step's block is rejected and cut from a seat whose state the copy had just shared), the rollback, "
+    "then the 64 greedy logits of the continuation, undrafted against (a)'s own controls and drafted against two "
+    "drafted controls: both bit-identical, the drafter's copy of the seat ending where the seat does after the "
+    "rollback, and at least one cut counted right after the copy (checkpoint_copy_cuts) in each run. (b) drafted: "
+    "the session's answered turns draft, its probe and the cold seats do not (a put-back leaves none of a turn's "
+    "drafted rows in the seat), judged by (b1), with drafted cuts counted while a checkpoint was armed, none "
+    "refused, no drafter failure and the drafter's copy of the seat ending where the seat does after every "
+    "put-back; --self-test seeds it too"
+)
+
+
+def drafts_beside_spares(w: Any) -> bool:
+    """Whether ``w``'s engine drafts and its seats have turn-checkpoint spares (DRAFTED)."""
+    engine = getattr(getattr(w, "backend", None), "_engine", None)
+    spec = getattr(engine, "_spec", None)
+    return bool(
+        spec is not None
+        and spec.enabled
+        and any(seat.spare_seq is not None for seat in getattr(engine, "_seats", ()))
+    )
+
+
+def drafted_deltas(before: dict, after: dict) -> dict:
+    """How far DRAFTED's counters moved between two Worker.health readings."""
+    keys = (*DRAFTED_ENGINE, *(f"drafter_{k}" for k in DRAFTED_DRAFTER))
+    return {k: (after.get(k) or 0) - (before.get(k) or 0) for k in keys}
+
+
+def mirror_fault(m: Optional[dict]) -> Optional[str]:
+    """Why the drafter's copy of a seat (Worker.mirror) is not the seat's, or None: it must end where the seat
+    ends, hold every position the seat's next one attends to in the drafter's window, and not be a seat the drafter
+    lost."""
+    if m is None:
+        return "no drafter to read"
+    end = int(m["target_end"])
+    if m.get("resume") is not None:
+        return f"the drafter lost the seat (it takes it up again at {m['resume']}; the seat ends at {end})"
+    if int(m["drafter_end"]) != end:
+        return f"the drafter's copy ends at {m['drafter_end']}, the seat at {end}"
+    first = max(0, end + 2 - int(m["window"])) if int(m["window"]) > 0 else 0
+    if int(m["drafter_start"]) > first:
+        return f"the drafter's copy starts at {m['drafter_start']}, and the seat's next position attends from {first}"
+    return None
+
+
+def drafted_fault(moved: dict, turns: Sequence[dict]) -> Optional[str]:
+    """Why a drafted subject (DRAFTED) did not measure the pairing or broke it, or None."""
+    if moved.get("draft_cut_refusals"):
+        return f"{moved['draft_cut_refusals']} cut(s) of rejected draft rows refused during the subject's turns"
+    if moved.get("drafter_failures"):
+        return (
+            f"{moved['drafter_failures']} drafter failure(s) during the subject's turns"
+        )
+    if not moved.get("checkpoint_draft_cuts"):
+        return (
+            "no rejected draft rows were cut while a checkpoint was armed (checkpoint_draft_cuts 0): the turns "
+            "measured nothing of the drafter beside the spares"
+        )
+    for i, t in enumerate(turns):
+        why = mirror_fault(t.get("mirror"))
+        if why:
+            return f"after turn {i + 1}'s put-back {why}"
+    return None
+
+
+async def state_drafted(
+    w: Worker, drops: bool, restricted: bool, as_decoded: bool, controls: dict
+) -> dict:
+    """DRAFTED: (a) drafted (state_identity_drafted, NOT RUN under --self-test) and (b) drafted (state_subject with
+    ``drafted``), the drafter on as configured."""
+    a = w.a
+    out: dict = {"what": DRAFTED}
+    if getattr(a, "self_test", False):
+        out["identity"] = {
+            "status": NOT_RUN,
+            "why": "--self-test runs (b) and its seeds",
+        }
+    elif not controls:
+        out["identity"] = {
+            "status": FAILED,
+            "why": "(a)'s controls are missing: (a) did not run",
+        }
+    else:
+        out["identity"] = await state_identity_drafted(w, controls)
+    part = await state_subject(w, drops, restricted, as_decoded, drafted=True)
+    out["subject"] = part.pop("subject_verdict")
+    out["seeded"] = part.pop("seeded")
+    out["detail"] = part
+    out.update(combine_state(out["identity"], out["subject"]))
+    return out
+
+
+async def state_identity_drafted(w: Worker, controls: dict) -> dict:
+    """(a) drafted (DRAFTED): on (a)'s probe and boundary, a seat prefills to the boundary with the checkpoint taken
+    there, decodes DRAFTED_GAP forced tokens with the drafter on (every block rejected and cut, the first right
+    after the copy), is rolled back, and continues with 64 greedy positions: undrafted, against (a)'s controls; and
+    drafted, against two seats that never took a checkpoint and continue drafted. Both must be bit-identical (the
+    second only where the drafter's copy of the restored seat is the one it would have without the turn: the same
+    drafts, the same verify batches), each run must count a cut right after the copy, and after each rollback the
+    drafter's copy of the seat must end where the seat does."""
+    probe, b = controls["probe"], controls["boundary"]
+    gap = w.tokenize(DRAFTED_GAP_TEXT)[:DRAFTED_GAP]
+    runs: dict = {}
+    per_run: dict = {}
+    for name in ("test", "test_drafted"):
+        sid, seat = await w.fresh_seat()
+        try:
+            before = w.health()
+            pos = int(seat.n_tokens) + b
+            await w.stream(
+                seat, probe[:b], len(gap), checkpoint_at=b, tap=True, forced=gap
+            )
+            if not await w.rollback(seat, pos):
+                return {"status": FAILED, "boundary": b, "health": w.health(),
+                        "why": f"rollback_to({pos}) returned False after the drafted tokens"}  # fmt: skip
+            mirror = await w.mirror(seat)
+            if name == "test":
+                async with w.drafting_off():
+                    rec = await w.stream(seat, probe[b:], STATE_TOKENS, tap=True)
+            else:
+                rec = await w.stream(seat, probe[b:], STATE_TOKENS, tap=True)
+            runs[name] = rec.logits
+            per_run[name] = {
+                "moved": drafted_deltas(before, w.health()),
+                "checkpoints": counter_deltas(before, w.health()),
+                "mirror": mirror,
+            }
+        finally:
+            await w.mgr.end_session(sid)
+    for name in ("control_drafted", "control_drafted2"):
+        sid, seat = await w.fresh_seat()
+        try:
+            await w.stream(seat, probe[:b], 1)
+            runs[name] = (
+                await w.stream(seat, probe[b:], STATE_TOKENS, tap=True)
+            ).logits
+        finally:
+            await w.mgr.end_session(sid)
+    undrafted = judge_identity(runs["test"], controls["control"], controls["control2"])
+    drafted = judge_identity(
+        runs["test_drafted"], runs["control_drafted"], runs["control_drafted2"]
+    )
+    out = {
+        "boundary": b,
+        "gap": len(gap),
+        "runs": per_run,
+        "continued_undrafted": undrafted,
+        "continued_drafted": drafted,
+    }
+    for name, got in per_run.items():
+        moved, ck = got["moved"], got["checkpoints"]
+        why = None
+        if ck.get("checkpoint_restore_failures"):
+            why = "the restore failed"
+        elif moved.get("draft_cut_refusals") or moved.get("drafter_failures"):
+            why = f"cuts refused {moved.get('draft_cut_refusals')}, drafter failures {moved.get('drafter_failures')}"
+        elif not moved.get("checkpoint_copy_cuts"):
+            why = (
+                "no rejected draft rows were cut right after the copy (checkpoint_copy_cuts 0): the run measured "
+                "nothing of the pairing"
+            )
+        else:
+            why = mirror_fault(got["mirror"])
+            why = f"after the rollback {why}" if why else None
+        if why:
+            return {**out, "status": FAILED, "why": f"{name}: {why}"}
+    for part, res in (("undrafted", undrafted), ("drafted", drafted)):
+        if res["status"] != PASSED:
+            return {**out, "status": FAILED, "why": f"continued {part}: {res['why']}"}
+    cuts = sum(g["moved"]["checkpoint_copy_cuts"] for g in per_run.values())
+    return {
+        **out,
+        "status": PASSED,
+        "why": f"after {len(gap)} drafted tokens past the checkpoint ({cuts} cut(s) right after the copy) and "
+        f"the rollback, {undrafted['test']['positions']} greedy logits bit-identical undrafted and "
+        f"{drafted['test']['positions']} drafted to seats that never took the checkpoint; the drafter's copy of the "
+        "seat ends where the seat does",
+    }
+
+
+#: What the state arm records on a config that drafts (it holds drafting off for (a) and (b); DRAFTED runs them
+#: again with it on where the seats have spares).
 DRAFTING_OFF = (
-    "drafting off for the arm (set_draft_scheme([0]): the drafter attached, no block drafted): a verify step "
+    "drafting off for (a) and (b) (set_draft_scheme([0]): the drafter attached, no block drafted): a verify step "
     "decodes several rows in one batch, so a seat's logits depend on its drafts as well as on its state. On "
     "muse-glimmer-30b-cuda, 2026-12-14, a session with no put-back against its replica: bit-identical with drafting "
     "off, top-20 max |dlogit| 0.65 and max KL 0.049 with it on. What the drafter keeps of a seat after a cut is "
@@ -2472,10 +2808,13 @@ DRAFTING_OFF = (
 )
 
 
-async def state_identity(w: Worker, drops: bool) -> dict:
+async def state_identity(
+    w: Worker, drops: bool, controls: Optional[dict] = None
+) -> dict:
     """G2(a): capture and restore without generating, against the same two streams without it. The boundary is
     the end of the user turn: the first stream prefills it (and samples one token, never fed), the second the
-    generation prompt and 64 greedy tokens."""
+    generation prompt and 64 greedy tokens. ``controls``, when given, takes the probe, the boundary and the two
+    control runs' logits (DRAFTED's (a) compares against them)."""
     from inference.tokenizer import tokenize_segments
 
     a = w.a
@@ -2505,6 +2844,10 @@ async def state_identity(w: Worker, drops: bool) -> dict:
             ).logits
         finally:
             await w.mgr.end_session(sid)
+    if controls is not None:
+        controls.update(
+            probe=probe, boundary=b, control=runs["control"], control2=runs["control2"]
+        )
     out = judge_identity(runs["test"], runs["control"], runs["control2"])
     out["boundary"] = b
     if not w.config.restricted_profile:
@@ -2515,24 +2858,37 @@ async def state_identity(w: Worker, drops: bool) -> dict:
 
 
 async def state_subject(
-    w: Worker, drops: bool, restricted: bool, as_decoded: bool = False
+    w: Worker,
+    drops: bool,
+    restricted: bool,
+    as_decoded: bool = False,
+    drafted: bool = False,
 ) -> dict:
     """G2(b): the subject (three turns at --efforts, put back by the session, then a fourth teacher-forced over 64
     tokens), against cold seats (module doc): (b1) judge_exact on the replica and its repeat, the decision; (b2)
     judge_envelope on the one-stream prefill, its repeat and the replica. With --self-test, the replica again with
     each seed (SEEDS), judged by (b1). ``as_decoded``: the config keeps its unreasoned turns; when none of the
     subject's turns reasoned the put-back part is NOT RUN (unreasoned_only) and (b) still judges the subject.
+    ``drafted`` (DRAFTED, the caller holds drafting on): the answered turns draft, the probe and the cold seats do
+    not; the subject must also show drafted cuts while a checkpoint was armed, none refused, no drafter failure,
+    and after every put-back the drafter's copy of the seat ending where the seat does (mirror_fault).
     """
     a = w.a
     before = w.health()
     subject = await w.session(
-        a.efforts, probe_tokens=STATE_TOKENS, probe_effort=a.efforts[-1]
+        a.efforts,
+        probe_tokens=STATE_TOKENS,
+        probe_effort=a.efforts[-1],
+        **({"probe_undrafted": True} if drafted else {}),
     )
     rec = subject["probe"]
     head = subject["head"]
     history = rec.prompt_ids[head:] if rec.prompt_ids else []
     moved = counter_deltas(before, subject["health_after"])
     out: dict = {"turns": _plain(subject)["turns"], "checkpoints": moved}
+    if drafted:
+        out["drafting"] = drafted_deltas(before, subject["health_after"])
+    cold = w.drafting_off() if drafted else contextlib.nullcontext()
     try:
         ops = replica_ops(subject["turns"], subject["prompts"], history, head, restricted=restricted,
                           probe_checkpoint=rec.checkpoint_pos, probe_start=subject["probe_start"],
@@ -2555,12 +2911,13 @@ async def state_subject(
     )
     out["reference"] = describe_ops(one_stream)
     forced = rec.tokens
-    arms = {
-        "replica": await w.run_ops(ops, forced),
-        "replica2": await w.run_ops(ops, forced),
-        "ref": await w.run_ops(one_stream, forced),
-        "ref2": await w.run_ops(one_stream, forced),
-    }
+    async with cold:
+        arms = {
+            "replica": await w.run_ops(ops, forced),
+            "replica2": await w.run_ops(ops, forced),
+            "ref": await w.run_ops(one_stream, forced),
+            "ref2": await w.run_ops(one_stream, forced),
+        }
     exact = judge_exact(rec.logits, arms["replica"], arms["replica2"], eps=a.eps)
     envelope = judge_envelope(
         rec.logits, arms["ref"], arms["ref2"], arms["replica"], eps=a.eps
@@ -2571,6 +2928,8 @@ async def state_subject(
     unmeasured = rollback_unmeasured(
         moved, len(subject["turns"]), drops, expect_restore=put_back is None
     )
+    if not unmeasured and drafted:
+        unmeasured = drafted_fault(out["drafting"], subject["turns"])
     if unmeasured:
         verdict = {"status": FAILED, "why": unmeasured}
     elif exact["status"] == PASSED and envelope["status"] == PASSED:
@@ -2590,14 +2949,180 @@ async def state_subject(
         at = int(subject["turns"][0]["seat_after"]) - head
         for kind in SEEDS:
             seeded = seed_ops(ops, at, kind, **seed_material(w, kind, ops, at))
-            wrong = await w.run_ops(seeded, forced)
-            wrong2 = await w.run_ops(seeded, forced)
+            async with w.drafting_off() if drafted else contextlib.nullcontext():
+                wrong = await w.run_ops(seeded, forced)
+                wrong2 = await w.run_ops(seeded, forced)
             got = judge_exact(rec.logits, wrong, wrong2, eps=a.eps)
             # would the one-stream check alone have seen a session whose state was this wrong one?
             got["one_stream_alone"] = judge_envelope(
                 wrong, arms["ref"], arms["ref2"], arms["replica"], eps=a.eps
             )["status"]
             out["seeded"][kind] = got
+    return out
+
+
+#: The drafted comparison of the stream gate's session arm (onboarding/stream_gate.py --drafted).
+DRAFTED_TOKENS = (
+    "Drafted against undrafted (lane d-draft, 2026-12-15): the same session (--efforts' answered turns, then the "
+    "probe), every turn greedy through the tap, four times on one loaded model: undrafted twice (the floor: two runs "
+    "in the same shapes), drafted with each turn forced to the undrafted run's tokens, and drafted free. A verify "
+    "step decodes a block's rows in one batch, so drafted logits are not the undrafted ones bit for bit (another "
+    "kernel shape); what must hold is the token: at every position where the undrafted top-two margin is at least "
+    "--eps, the drafted argmax is the undrafted token. The free run's token streams are compared too; where they "
+    "part, the undrafted margin there is reported, and it must be under --eps"
+)
+
+
+def judge_drafted(
+    undrafted: Sequence[dict],
+    again: Sequence[dict],
+    drafted: Sequence[dict],
+    free: Sequence[dict],
+    *,
+    eps: float,
+) -> dict:
+    """DRAFTED_TOKENS's verdict over four tapped sessions (Worker.tapped_session: per turn its tokens and compact
+    rows): ``again`` repeats ``undrafted`` (the floor), ``drafted`` is forced to ``undrafted``'s tokens and read at
+    its top ids, ``free`` drafts greedily."""
+    import numpy as np
+
+    floor = {
+        "positions": 0,
+        "tokens_equal": True,
+        "bit_identical": True,
+        "topk_max_abs": 0.0,
+    }
+    for x, y in zip(undrafted, again):
+        floor["tokens_equal"] &= x["tokens"] == y["tokens"]
+        for rx, ry in zip(x["rows"], y["rows"]):
+            floor["positions"] += 1
+            same_ids = np.array_equal(rx["top_ids"], ry["top_ids"])
+            floor["bit_identical"] &= same_ids and np.array_equal(
+                rx["top_vals"], ry["top_vals"]
+            )
+            if same_ids:
+                d = float(np.max(np.abs(rx["top_vals"] - ry["top_vals"])))
+                floor["topk_max_abs"] = max(floor["topk_max_abs"], d)
+    floor["bit_identical"] &= floor["tokens_equal"]
+    got = {"positions": 0, "compared": 0, "agree": 0, "identical_rows": 0, "topk_max_abs": 0.0,
+           "flips": [], "near_tie_flips": []}  # fmt: skip
+    worst: list = (
+        []
+    )  # per position: (top-K max |dlogit|, turn, position, its rank, the two rows)
+    for t, (x, d) in enumerate(zip(undrafted, drafted)):
+        if d["tokens"] != x["tokens"]:
+            return {"status": FAILED, "floor": floor, "forced": got,
+                    "why": f"turn {t + 1}: the drafted session did not take the undrafted tokens it was forced to"}  # fmt: skip
+        for k, (rx, rd) in enumerate(zip(x["rows"], d["rows"])):
+            got["positions"] += 1
+            got["identical_rows"] += int(np.array_equal(rd["at_ref"], rx["top_vals"]))
+            diff = np.abs(rd["at_ref"] - rx["top_vals"])
+            worst.append((float(diff.max()), t + 1, k, int(diff.argmax()), rx, rd))
+            same = rd["argmax"] == rx["argmax"]
+            where = {"turn": t + 1, "position": k, "margin": round(rx["margin"], 4)}
+            if rx["margin"] >= eps:
+                got["compared"] += 1
+                got["agree"] += int(same)
+                if not same:
+                    got["flips"].append(where)
+            elif not same:
+                got["near_tie_flips"].append(where)
+    if worst:
+        per = np.array([w[0] for w in worst])
+        got["topk_max_abs"] = float(per.max())
+        got["topk_abs_quantiles"] = {
+            q: round(float(np.quantile(per, v)), 4)
+            for q, v in (("p50", 0.5), ("p90", 0.9), ("p99", 0.99))
+        }
+        d, t, k, rank, rx, rd = max(worst, key=lambda w: w[0])
+        got["worst"] = {
+            "turn": t,
+            "position": k,
+            "rank": rank,
+            "undrafted_top1": round(float(rx["top_vals"][0]), 3),
+            "undrafted_there": round(float(rx["top_vals"][rank]), 3),
+            "drafted_there": round(float(rd["at_ref"][rank]), 3),
+            "margin": round(rx["margin"], 4),
+        }
+    part = None
+    for t, (x, f) in enumerate(zip(undrafted, free)):
+        if f["tokens"] != x["tokens"]:
+            k = next((i for i, (p, q) in enumerate(zip(x["tokens"], f["tokens"])) if p != q),
+                     min(len(x["tokens"]), len(f["tokens"])))  # fmt: skip
+            margin = x["rows"][k]["margin"] if k < len(x["rows"]) else None
+            part = {"turn": t + 1, "position": k, "margin": margin}
+            break
+    out = {"floor": floor, "forced": got, "free_parted": part, "eps": eps}
+    figures = (
+        f"{got['agree']}/{got['compared']} clear-margin positions take the undrafted token, "
+        f"{got['identical_rows']}/{got['positions']} rows bit-identical, top-{TOP_K} max |dlogit| "
+        f"{got['topk_max_abs']:.3g}, {len(got['near_tie_flips'])} near-tie flip(s)"
+    )
+    floor_line = (
+        f"the floor (two undrafted sessions, {floor['positions']} positions) "
+        + (
+            "bit-identical"
+            if floor["bit_identical"]
+            else f"top-{TOP_K} max |dlogit| {floor['topk_max_abs']:.3g}"
+        )
+    )
+    if not floor["tokens_equal"]:
+        return {**out, "status": FAILED, "why": "two undrafted sessions wrote different tokens: this box does not "
+                "reproduce a session, so a drafted one cannot be held to it"}  # fmt: skip
+    if got["positions"] < MIN_POSITIONS:
+        return {
+            **out,
+            "status": FAILED,
+            "why": f"fewer than {MIN_POSITIONS} positions to compare ({got['positions']})",
+        }
+    if got["flips"]:
+        return {**out, "status": FAILED, "why": f"the drafted argmax left the undrafted token at {len(got['flips'])} "
+                f"position(s) with a margin of at least {eps} (first: {got['flips'][0]}); {figures}; {floor_line}"}  # fmt: skip
+    if part is not None and (part["margin"] is None or part["margin"] >= eps):
+        return {**out, "status": FAILED, "why": f"the free drafted session parted from the undrafted one at {part} "
+                f"(not a near tie); {figures}; {floor_line}"}  # fmt: skip
+    free_line = (
+        "the free drafted session wrote the same tokens in every turn"
+        if part is None
+        else f"the free drafted session parted at a near tie ({part})"
+    )
+    return {**out, "status": PASSED, "why": f"{figures}; {free_line}; {floor_line}"}
+
+
+async def drafted_against_undrafted(w: Worker, *, probe_tokens: int) -> dict:
+    """DRAFTED_TOKENS on ``w``'s loaded config (NOT RUN when it does not draft): the four sessions and
+    judge_drafted, with the drafter's and the turn checkpoints' counters over the two drafted sessions.
+    """
+    efforts = w.a.efforts
+    if w.drafter() is None:
+        return {
+            "status": NOT_RUN,
+            "why": "the config does not draft (no speculative_type, or the drafter is off)",
+        }
+    async with w.drafting_off():
+        undrafted = await w.tapped_session(efforts, probe_tokens=probe_tokens)
+        again = await w.tapped_session(efforts, probe_tokens=probe_tokens)
+    before = w.health()
+    drafted = await w.tapped_session(
+        efforts,
+        probe_tokens=probe_tokens,
+        forced=[t["tokens"] for t in undrafted],
+        refs=[[r["top_ids"] for r in t["rows"]] for t in undrafted],
+    )
+    free = await w.tapped_session(efforts, probe_tokens=probe_tokens)
+    after = w.health()
+    out = judge_drafted(undrafted, again, drafted, free, eps=w.a.eps)
+    out.update(
+        what=DRAFTED_TOKENS,
+        efforts=list(efforts),
+        turn_tokens=[len(t["tokens"]) for t in undrafted],
+        drafting=drafted_deltas(before, after),
+        checkpoints=counter_deltas(before, after),
+    )
+    if out["status"] == PASSED and not out["drafting"]["drafter_drafted"]:
+        out.update(
+            status=FAILED, why=f"the drafted sessions drafted nothing; {out['why']}"
+        )
     return out
 
 
@@ -2675,10 +3200,14 @@ def rollback_unmeasured(
     return None
 
 
-def combine_state(identity: dict, subject: dict) -> dict:
-    """The state arm's status from (a) and (b): FAILED when either failed, PASSED when (b) passed and (a) passed
-    or could not apply (NOT RUN: no spare on a keep family)."""
+def combine_state(
+    identity: dict, subject: dict, drafted: Optional[dict] = None
+) -> dict:
+    """The state arm's status from (a) and (b), and DRAFTED's when it ran: FAILED when any failed, PASSED when (b)
+    passed and (a) passed or could not apply (NOT RUN: no spare on a keep family)."""
     parts = {"a": identity, "b": subject}
+    if drafted is not None:
+        parts["drafted"] = drafted
     failed = any(p["status"] == FAILED for p in parts.values())
     status = FAILED if failed else PASSED
     why = "; ".join(

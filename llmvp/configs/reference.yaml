@@ -194,6 +194,17 @@
 # strip_prior_reasoning / resident_strip_reasoning, went on 2026-12-11; its
 # keys are refused by name and point here.)
 #
+# A DRAFTER BESIDE THE PUT-BACK (2026-12-15): on the restricted profile a drop
+# family's seats get turn-checkpoint spares, and a DFlash drafter serves beside
+# them on a model with recurrent state (refused at load on a windowed cache,
+# unmeasured there). The session-history gate's state arm then also runs its
+# DRAFTED part with the drafter on: rejected draft rows cut right after the
+# copy onto the spare, the rollback, and the state and the drafter's copy of
+# the seat bit-identical afterwards; it FAILS when no cut came right after a
+# copy. Run `--self-test` and `--arms state` with the drafter keys in place,
+# and `llmvp.py --stream-gate --session-config <name> --drafted` (the session
+# drafted against undrafted, token by token).
+#
 # ── 3d. PLACE THE DIAL ON THE EFFORT LINE, THEN PROVE IT SWAPS ───────
 # Reasoning is requested as ONE integer, `effort`, 0–100 (2026-12-04,
 # dev/effort_line/DESIGN.md): 0 = no thinking wherever the model can switch

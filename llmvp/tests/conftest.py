@@ -717,6 +717,47 @@ def make_engine(
     return eng, slots
 
 
+# Promoted from test_turn_checkpoint.py (2026-12-15, lane d-draft: the drafter's
+# checkpoint tests drive the same turns): a session turn's request on a
+# make_engine seat, and the turn run step by step with the spare invariant
+# checked after every step.
+
+
+def request(rid, prompt, slot, checkpoint_at=None, max_tokens=8):
+    from inference.batched_engine import StreamRequest
+
+    return StreamRequest(
+        prompt_tokens=list(prompt),
+        max_tokens=max_tokens,
+        sampling_kwargs={"temp": 0.0},
+        out=FakeBridge(),
+        slot=slot,
+        request_id=rid,
+        session_mode=True,
+        checkpoint_at=checkpoint_at,
+    )
+
+
+def spares_inside_seats(ctx, slots) -> None:
+    """The invariant the pool's accounting rests on: a spare holds only cells
+    its seat holds too."""
+    for slot in slots:
+        if slot.spare_seq is not None:
+            assert ctx.holds(slot.spare_seq) <= ctx.holds(
+                slot.seq
+            ), f"spare {slot.spare_seq} holds cells seat {slot.seq} does not"
+
+
+def run_turn(eng, ctx, slots, req) -> None:
+    """Admit ``req`` and step until nothing is live, checking the spare
+    invariant after every step."""
+    eng._admit(req)
+    spares_inside_seats(ctx, slots)
+    while eng._has_active_streams():
+        eng._step()
+        spares_inside_seats(ctx, slots)
+
+
 # ── the backend's seats over a recording engine ───────────────────────
 #
 # Promoted from test_batched_seat_release.py (2026-12-13, B27): the REAL

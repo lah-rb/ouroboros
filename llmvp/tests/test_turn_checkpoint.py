@@ -27,10 +27,12 @@ from conftest import (
     CELL_HEAD,
     EOG,
     CellCtx,
-    FakeBridge,
     FakeSampler,
     make_engine,
+    request,
+    run_turn,
     schema_config,
+    spares_inside_seats,
 )
 from inference.batched_engine import (
     LLAMA_MAX_SEQ,
@@ -38,42 +40,10 @@ from inference.batched_engine import (
     PersonaHead,
     RetriableEngineError,
     SeqSlot,
-    StreamRequest,
     plan_seq_map,
 )
 
 HEAD = CELL_HEAD
-
-
-def request(rid, prompt, slot, checkpoint_at=None, max_tokens=8):
-    return StreamRequest(
-        prompt_tokens=list(prompt),
-        max_tokens=max_tokens,
-        sampling_kwargs={"temp": 0.0},
-        out=FakeBridge(),
-        slot=slot,
-        request_id=rid,
-        session_mode=True,
-        checkpoint_at=checkpoint_at,
-    )
-
-
-def spares_inside_seats(ctx, slots) -> None:
-    for slot in slots:
-        if slot.spare_seq is not None:
-            assert ctx.holds(slot.spare_seq) <= ctx.holds(
-                slot.seq
-            ), f"spare {slot.spare_seq} holds cells seat {slot.seq} does not"
-
-
-def run_turn(eng, ctx, slots, req) -> None:
-    """Admit ``req`` and step until nothing is live, checking the spare
-    invariant after every step."""
-    eng._admit(req)
-    spares_inside_seats(ctx, slots)
-    while eng._has_active_streams():
-        eng._step()
-        spares_inside_seats(ctx, slots)
 
 
 PROMPT = [3, 4, 5, 6, 7, 8]  # on the head [1, 2]: positions 2..7
@@ -574,13 +544,26 @@ def test_the_band_is_planned_only_for_a_restricted_primary_that_drops(
         assert b._asked == [b.config.model]  # the one resolver, on the model
 
 
-def test_a_drafter_with_turn_checkpoints_is_refused_at_load(monkeypatch):
+def test_a_drafter_beside_turn_checkpoints_serves_on_recurrent_state_only(monkeypatch):
+    """The band is planned with a drafter (validated on recurrent state,
+    2026-12-15); once loaded, a model without recurrent state (a windowed
+    cache) is refused the pairing, unmeasured there."""
     b = _backend(monkeypatch, restricted=True, drops=True, primary=True, dflash=True)
-    with pytest.raises(RuntimeError, match="turn checkpoints and a DFlash drafter"):
-        b._batched_seq_map()
-    # a family that keeps its reasoning has no spares: its drafter loads
+    assert len(b._batched_seq_map().spare_seqs) == 4
+    b._is_hybrid, b._swa_window = True, 0
+    b._refuse_spares_on_a_windowed_hybrid()  # recurrent state: served
+    b._is_hybrid, b._swa_window = False, 1024
+    with pytest.raises(RuntimeError, match="validated only on a model with recurrent"):
+        b._refuse_spares_on_a_windowed_hybrid()
+    # without a drafter the windowed cache keeps its spares
+    b = _backend(monkeypatch, restricted=True, drops=True, primary=True)
+    b._is_hybrid, b._swa_window = False, 1024
+    b._refuse_spares_on_a_windowed_hybrid()
+    # a family that keeps its reasoning has no spares: its drafter loads anywhere
     b = _backend(monkeypatch, restricted=True, drops=False, primary=True, dflash=True)
     assert not b._batched_seq_map().spare_seqs
+    b._is_hybrid, b._swa_window = False, 1024
+    b._refuse_spares_on_a_windowed_hybrid()
 
 
 class _StateCtx:
@@ -884,6 +867,8 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
         "checkpoint_restores": 6,
         "checkpoint_restore_failures": 1,
         "checkpoint_drops": 2,
+        "checkpoint_draft_cuts": 7,
+        "checkpoint_copy_cuts": 3,
     }
     be._engine = SimpleNamespace(
         health=lambda: dict(counts, active_streams=0),
@@ -904,8 +889,8 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
     monkeypatch.setattr(gql, "get_health_status", lambda: info)
     query = (
         "{ health { checkpointSpares checkpointCaptures checkpointRestores "
-        "checkpointRestoreFailures checkpointDrops historyRollbackFailures "
-        "historyRawCommits } }"
+        "checkpointRestoreFailures checkpointDrops checkpointDraftCuts "
+        "checkpointCopyCuts historyRollbackFailures historyRawCommits } }"
     )
     result = asyncio.run(gql.schema.execute(query))
     assert result.errors is None, result.errors
@@ -915,6 +900,8 @@ def test_health_carries_the_checkpoint_and_put_back_counters(monkeypatch):
         "checkpointRestores": 6,
         "checkpointRestoreFailures": 1,
         "checkpointDrops": 2,
+        "checkpointDraftCuts": 7,
+        "checkpointCopyCuts": 3,
         "historyRollbackFailures": 3,
         "historyRawCommits": 5,
     }

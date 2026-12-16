@@ -51,6 +51,8 @@ def _engine(flow_slots=2):
         h_flow_evicts=0,
         _seats=[],
         profile=mod.CacheProfile(),
+        _copied_seqs=set(),
+        _ring_cut_seqs=set(),
     )
     e._seat_rm = mod.BatchedEngine._seat_rm.__get__(e)
     e._drop_checkpoint = mod.BatchedEngine._drop_checkpoint.__get__(e)
@@ -257,6 +259,8 @@ class TestBackendWiring:
             _flow_pins=OrderedDict(k=FlowPin("k", 5, 3, [1, 2, 3])),
             _seats=[],
             _batch=object(),
+            _copied_seqs=set(),
+            _ring_cut_seqs=set(),
         )
         eng.lose_cells = lambda: BatchedEngine.lose_cells(eng)
         heads = {"default": "head"}
