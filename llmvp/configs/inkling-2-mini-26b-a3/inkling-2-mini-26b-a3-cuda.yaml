@@ -244,13 +244,16 @@ resources:
   # Two seats in the one pool (SIZING above).
   max_concurrent_requests: 2
 
-# config_league reads THIS file (it does not follow extends). No arm has run on Inkling anywhere. GRINDER,
-# ASSUMED (no arm, no cycle rate measured): one stream decodes ~80 tok/s here (muse, a grinder, ~100 with its
-# drafter) and a plain ask reasons 150-450 tokens, so its cycles should be many and cheap. The first arm's cyc/h
-# decides (TIER_RUBRIC_v2 §2: contemplators < 20/h).
+# config_league reads THIS file (it does not follow extends). CONTEMPLATOR, MEASURED (TIER_RUBRIC_v2 §2: under 20
+# cycles an hour): the model's first two arms, 2026-12-16 on this rig, ran 13.3 cyc/h (this config, 27 cycles in 122
+# min) and 11.1 cyc/h (the head-swap experiment, 23 in 124). Both ran under the grinder wall this stub had ASSUMED
+# from the decode speed; a turn here reasons for thousands of tokens and several ran to the 32,768-token budget.
 tier:
-  league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
+  run_date: "2026-12-16"  # tier_20261216-020345 arm01: TIER 3 by the smoke (no engine.py or main.py after 30 cycles; no flight flown), dev/blind_panel/records/smoke_20261216_inkling_rig_ab.md
+  run_minutes: 142  # 122 to the grinder wall it first ran under, then extended to the contemplator's 30 cycles
+  machine: "Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # as the runner wrote it into the batch
 
 # ── MEASURED CACHE BEHAVIOUR (doc-only; reference.yaml step 8) ───────
 # `dev/cache_compat_matrix.py --label inkling-2-mini-26b-a3-cuda --depth 16 --turn-tokens 900` against this

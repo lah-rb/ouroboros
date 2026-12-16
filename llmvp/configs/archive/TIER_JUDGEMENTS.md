@@ -6005,3 +6005,44 @@ stake.
 `models.py` does not define, so mid-fight healing is closed to a player; the fallback beside it heals a flat 20 for
 any internal id and consumes the item, the vault key and the weakness shard included; the shipped test types the id
 and passes. Six judges and the smoke found it independently.
+
+## 2026-12-16 — INTAKE: Inkling 2 Mini on the rig → TIER 3 by the smoke (no flight), and an A/B of the reasoning head swap
+
+**Ladder unmoved.** No blind flight was run: neither arm's artifact has an entry point, so there was nothing for a
+judge to play (TIER_RUBRIC v2.1 §3: never built → tier 3, no blind judging spent). Recorded overnight on the
+operator's word ("I am leaving this in your best judgement for the night"); he had not read it when it was written.
+Full record: `dev/blind_panel/records/smoke_20261216_inkling_rig_ab.md`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB). Bundle `upstream-b13358-slots`, the DFlash2 drafter
+on, two seats.
+
+**Runs:** `tier_20261216-020345` (arm A, `inkling-2-mini-26b-a3-cuda`, main at `e5819b26`, the default head on every
+step) and `tier_20261216-040721` (arm B, the head-swap experiment on branch `inkling-head-swap`, the level following
+each step's effort). Mission `game_challenge_tier`. Both ran to the grinder's 2 h wall the stub had assumed, were
+stopped at their first inspection, measured as contemplators (13.3 and 11.1 cycles an hour) and were then extended to
+the contemplator's 30 cycles.
+
+| | A | B |
+|---|---|---|
+| 30 cycles in | 142 min | 170 min |
+| goals complete | 6 of 41 | 6 of 35 |
+| modules written (all import) | 6 | 6 |
+| `engine.py` attempts, none successful | 20 | 21 |
+| degenerate aborts (long-cycle, in the reasoning) | 13 | 14 |
+| reasoning share of the tokens returned | 95.6 % | 95.8 % |
+| wall in calls that returned nothing | 38 % | 45 % |
+
+**Decisive defect — the program was never given an engine or an entry point.** `python main.py`: "No such file".
+Every attempt at `engine.py` at the default effort either ran to the server's 32,768-token limit inside its
+reasoning and returned an empty reply, or looped and was aborted by the long-cycle guard. The mission kept the goal
+open and sent the file again each cycle. Charge to the model on this step at this effort and limit; the server side
+was clean (no failed restore or put-back, no drafter failure while serving).
+
+**The A/B.** In a tier arm nearly every call is a stateless completion, so arm B's level changes were whole-head
+installs (exact); the mid-session splice never ran. The level carried into the work (`design_and_plan` at effort 100:
+73k tokens in B against 21k in A) and cost B time; it did nothing for the file-writing step, which asks the default
+level in both arms. Expectation written before the arms ("B runs more cycles in the wall"): MISSED.
+
+**Standing.** Tier 3 on this record, on the rig. The config's stub now reads `league: contemplator` (measured) with
+run_date 2026-12-16, run_minutes 142 and the machine. Not tried: a lower effort or a larger token limit on the
+file-writing step, a canned opening for the reasoning, or the Mac.
