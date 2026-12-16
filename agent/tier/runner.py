@@ -1025,8 +1025,13 @@ class TierRun:
         """Boot LLMVP on `config`; "" once health reports "ok" (what the
         --backend launcher waits on), else why not. A startup that fails ends
         the server process (startup is awaited before it accepts a
-        connection), so the process's exit is the failure."""
+        connection), so the process's exit is the failure.
+
+        A server log already at `slog` is an earlier leg's (the arm was paused
+        and resumed, or extended): it is kept beside the new one
+        (_keep_earlier_leg), never written over."""
         (ROOT / "llmvp" / "active_config.txt").write_text(config)
+        self._keep_earlier_leg(slog)
         with open(slog, "w") as fh:
             server = subprocess.Popen(
                 [str(ROOT / "llmvp" / ".venv" / "bin" / "python"), "api/main.py"],
@@ -1043,6 +1048,20 @@ class TierRun:
                 return f"server exited during boot (exit {server.returncode})"
             self.clock.sleep(10)
         return f"no healthy server within {BOOT_TIMEOUT_S}s"
+
+    @staticmethod
+    def _keep_earlier_leg(slog: Path) -> None:
+        """Move a server log that already holds text to <stem>.leg<N><suffix>,
+        N the first number not taken. A resumed or extended arm boots its
+        server again into the same file name; the earlier leg's log (its
+        drafter counters, its aborted generations) is the arm's record and was
+        lost to that boot's truncation on 2026-12-16."""
+        if not slog.is_file() or slog.stat().st_size == 0:
+            return
+        n = 1
+        while (kept := slog.with_name(f"{slog.stem}.leg{n}{slog.suffix}")).exists():
+            n += 1
+        slog.rename(kept)
 
     # ── artifact accounting ───────────────────────────────────────
     @staticmethod

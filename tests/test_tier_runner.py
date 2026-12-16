@@ -490,6 +490,24 @@ class TestBootJudgement:
         assert got == ""
         assert (tmp_path / "llmvp" / "active_config.txt").read_text() == "cfg-x"
 
+    def test_a_second_boot_keeps_the_earlier_legs_server_log(
+        self, run, tmp_path, monkeypatch
+    ):
+        """A resumed or extended arm boots its server into the same file name.
+        The earlier leg's log is the arm's record (2026-12-16: an extend wrote
+        over a two-hour arm's): each boot moves what is there to .leg<N>."""
+        slog = run.base / "x_server.log"
+        for text in ("leg one\n", "leg two\n", "leg three\n"):
+            self._boot(run, tmp_path, monkeypatch, healthy=True, rc=None,
+                       log_text=text)  # fmt: skip
+        assert slog.read_text() == "leg three\n"
+        assert (run.base / "x_server.leg1.log").read_text() == "leg one\n"
+        assert (run.base / "x_server.leg2.log").read_text() == "leg two\n"
+
+    def test_a_first_boot_leaves_no_leg_file(self, run, tmp_path, monkeypatch):
+        self._boot(run, tmp_path, monkeypatch, healthy=True, rc=None, log_text="a\n")
+        assert [p.name for p in run.base.glob("x_server*")] == ["x_server.log"]
+
     def test_a_server_that_exits_failed_its_boot(self, run, tmp_path, monkeypatch):
         got = self._boot(run, tmp_path, monkeypatch, healthy=False, rc=3)
         assert got == "server exited during boot (exit 3)"
