@@ -1207,3 +1207,50 @@ tools in the tree its `fork-b12625` names (`tree` in its manifest), run the gate
 qwen3.8-27b-batched`, one vision request, and the drafter's stats (`trimmed_positions > 0`, failures 0). The 3060:
 uninstall, its serving config boots, `--parity` runs, and a secondary model answers a vision request
 (`loadModel(name: "ovis-ocr2-3060")`, then `visionCompletion` reporting `handler: "private-renderer"`).
+
+## Fresh upstream on all three machines: bundle `upstream-b13358-slots` (2026-12-15/16)
+
+The operator (2026-12-15): "Life with inkling might be easiest if we pull a fresh llama.cpp bin ... We can pull to the
+other machines after the update." And 2026-12-16: "Yes, pull to bring everyone back inline."
+
+**The bundle.** llama.cpp upstream at `08c00f2be` (tag b13358) plus one commit of ours, `15a403625`: Inkling 2 Mini's
+48 cache slots are placed on the card of their weight layer (upstream places them by slot index, which on two cards
+either turns flash attention's placement against it or leaves nearly everything on one card). Branch
+`upstream-b13358-slots`, local to each machine's llama.cpp repository, not pushed anywhere. The shim builds against
+it unchanged. Every build sets `-DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_UI_HUGGING_FACE=OFF` (the default server build
+downloads a web-UI archive) and builds its targets by name (`llama ggml ggml-base ggml-cpu ggml-<backend> mtmd
+llama-completion`): with the server off, target `all` stops at `llama-app` before `mtmd`, and a bundle made from that
+tree has no vision library.
+
+**The rig** (2x RTX 3090): built 2026-12-15, tree `~/build/ouro_trees/upstream-b13358-slots`. It serves
+`inkling-2-mini-26b-a3-cuda` (its config header carries the gates). Against the tree the rig had (`moe-stream-ds41`):
+100 against 82 tok/s near the head, the pool 125,440 cells against 32,768 (115,712 with the drafter loaded), and the
+session-history self-test bit-identical where the older tree with the same slot commit failed above ~100k cells.
+
+**The Mac** (M1 Ultra, Metal): the source went over the LAN as a git bundle (`git bundle create ... ^e5cd6e34b
+upstream-b13358-slots b13358`, fetched into the Mac's `~/build/moe_stream_ds41/llama.cpp`); built 2026-12-16 with the
+flags of its `fork-b12625` tree. Inkling on it: the session-history gate (self-test, verdict, stream, state), parity
+(the bundle against itself) and the plain stream gate all pass. **It is not used there:** on this build the model's
+flash attention is assigned to the CPU and switched off ("layer 0 is assigned to device MTL0 but Flash Attention is
+assigned to device CPU"), where the Mac's `fork-b12625` logs "Flash Attention over K/V rows enabled", and the same
+effort-100 six-turn session decodes 14.5 tok/s against 24.5. `-DGGML_METAL_USE_BF16=ON`, which the older tree was
+configured with, changes nothing on this one (no file rebuilt). The Mac's Inkling configs stay on the machine's
+default bundle; the new one sits beside it.
+
+**The 3060** (Debian 13, glibc 2.41, no build tools): built on the rig as its present bundle was (`gcc-13`,
+`-fno-math-errno` for C, C++ and nvcc's host code, CUDA arch `86-real`), tree
+`~/build/ouro_trees/upstream-b13358-slots-deb13`, bundle `upstream-b13358-slots-deb13`, installed on the 3060 as
+`~/llmvp_backends/upstream-b13358-slots`. One more symbol than last time: this tree's `libmtmd` calls `atan2f`, which
+glibc 2.43 gave a new symbol version, and `-fno-math-errno` does not inline it. `llmvp/ouro_llama/shim/glibc_compat.h`
+binds the reference to `atan2f@GLIBC_2.2.5`; it is force-included into every C and C++ file of the build
+(`-DCMAKE_C_FLAGS="-fno-math-errno -include <that header>"`, the same for C++, and the same two as `--cmake-arg` to
+`llmvp.py --build-bundle`). The bundle then needs at most GLIBC_2.38, GLIBCXX_3.4.32 and CXXABI_1.3.13, as
+`fork-b11372-deb13` does, and every library resolves on the 3060. Gates there, on the new bundle: gemma-4-12b-3060's
+session-history self-test and verdict / stream / state pass, parity is identical, and one greedy vision request to
+paddle-ocr-vl-3060 (the 3x test page) returns the same 1,298 characters on both bundles. The card held 334 MiB more
+after that request on the new bundle (8,453 against 8,119 MiB), so the config's measured vision figure is the default
+bundle's. Not run there: the stream gate (the tree and its `llama-completion` are on the rig, not on the 3060).
+
+**Defaults unchanged.** Each machine's `~/llmvp_backends/default` points where it did (rig and 3060 `fork-b11372`,
+the Mac `fork-b12625`); a config reaches the new bundle by naming it (`model.ouro_bundle`) or through
+`$OURO_LLAMA_BUNDLE`. MiMo and GLM-5.3 stay on the streaming tree (`moe-stream-ds41`): its patches are not on b13358.
