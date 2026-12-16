@@ -18,6 +18,7 @@ import pytest
 from agent.actions.operations_actions import (
     TASK_GOAL_SIGNATURE,
     action_derive_task_goal,
+    action_exa_probe_gate,
     action_judge_task_completion,
     action_store_reground_criteria,
 )
@@ -219,3 +220,37 @@ async def test_judge_not_done_when_criteria_defined_but_no_results():
     )
     assert out.result["task_done"] is False
     assert next(g for g in m.goals if g.type == "task_exec").status == "incomplete"
+
+
+# ── the stuck-task web search ─────────────────────────────────────────
+
+
+def _stuck(web_research: bool) -> StepInput:
+    m = _mission(task=True)
+    m.config.web_research = web_research
+    m.task_definition.attempts = 2
+    return StepInput(
+        context={"mission": m},
+        params={},
+        meta=FlowMeta(flow_name="ops_task", step_id="exa_probe_gate"),
+        effects=MockEffects(mission=m),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_task_searches_the_web_when_the_mission_allows_it():
+    out = await action_exa_probe_gate(_stuck(web_research=True))
+    assert out.result["should_search"] is True
+    assert out.context_updates["search_queries"]
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_task_on_a_hermetic_mission_never_searches_the_web():
+    """config.web_research off is the mission's word that nothing leaves the
+    machine (the terminal-bench adapter sets it). The gate did not read it
+    (2026-12-16): a stuck hermetic task sent its objective to the search
+    service."""
+    out = await action_exa_probe_gate(_stuck(web_research=False))
+    assert out.result["should_search"] is False
+    assert "search_queries" not in (out.context_updates or {})
+    assert "web_research is off" in out.observations

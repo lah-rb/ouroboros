@@ -420,9 +420,16 @@ async def action_exa_probe_gate(step_input: StepInput) -> StepOutput:
     next charter (§8 tool-result), NOT a creativity nudge — the static anti-give-up
     language handles persistence; this brings in what the agent can't derive alone.
 
+    Never on a mission whose ``config.web_research`` is off (a hermetic run: the
+    terminal-bench adapter sets it so web access cannot confound a comparison).
+    Until 2026-12-16 this gate did not read the switch, and a stuck hermetic
+    task sent its objective text to the search service.
+
     Context: mission (required).  Result: should_search.  Publishes: search_queries.
     """
     import re as _re
+
+    from agent.actions.web_search import web_research_enabled
 
     mission = step_input.context.get("mission")
     td = getattr(mission, "task_definition", None) if mission else None
@@ -430,6 +437,13 @@ async def action_exa_probe_gate(step_input: StepInput) -> StepOutput:
         return StepOutput(
             result={"should_search": False},
             observations="exa-probe: no task_definition",
+        )
+    if step_input.effects is not None and not await web_research_enabled(
+        step_input.effects
+    ):
+        return StepOutput(
+            result={"should_search": False},
+            observations="exa-probe: skip (web_research is off for this mission)",
         )
     attempts = int(getattr(td, "attempts", 0) or 0)
     already = bool((getattr(td, "search_findings", "") or "").strip())
