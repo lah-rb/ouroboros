@@ -124,6 +124,9 @@ generation:
   # override, so this default is also their ceiling — it only binds on a
   # ramble (EOS ends honest work), and the worker layer names that
   # failure honestly instead of retrying it.
+  # BELOW THE WINDOW (131,072 a stream) ON PURPOSE, the reason reference.yaml asks for: the workers share one
+  # pool and run many at once, a worker's honest output is far under this, and a worker that rambles to the
+  # window would hold cells the others need. Kept when the other configs moved to their windows (2026-12-16).
   max_tokens_default: 32768
   temperature_default: 1.0
   top_p: 1.0

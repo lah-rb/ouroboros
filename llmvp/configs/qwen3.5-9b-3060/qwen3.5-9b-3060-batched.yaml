@@ -15,6 +15,10 @@ extends: qwen3.5-9b-3060
 model:
   name: qwen3.5-9b-3060-batched
   n_ctx: 65536
+generation:
+  # This variant's window (reference.yaml, generation.max_tokens_default).
+  max_tokens_default: 65536
+
 knowledge:
   tokens_bin: "./data/qwen3.5-9b-3060-batched.tokens.bin"
 resources:

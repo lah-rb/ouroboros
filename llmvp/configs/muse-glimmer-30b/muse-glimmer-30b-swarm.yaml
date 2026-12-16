@@ -145,6 +145,10 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
+  # BELOW THE WINDOW (131,072 a stream) ON PURPOSE, the reason reference.yaml asks for: this is the contract
+  # swarm's config, whose workers carry no budget of their own, share one pool and run many at once (the
+  # gpt-oss swarm config's note). The default is their ramble ceiling; a worker's honest output is far under it.
+  # Kept when the other configs moved to their windows (2026-12-16).
   max_tokens_default: 32768
   # The card's single published profile, same as the single-stream config.
   temperature_default: 1.0

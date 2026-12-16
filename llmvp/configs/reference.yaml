@@ -504,9 +504,12 @@
 #   hybrid_batched (recurrent) · flow_kv_cache: false
 #   max_concurrent_requests: 1 · app.backend_timeout ≥ 1800
 # • n_ctx, graphql.max_tokens and generation.max_tokens_default MOVE
-#   TOGETHER. Ouroboros reserves 8,192 tokens of every turn for output: at
-#   n_ctx 8k MiMo's first arm had no room for any prompt, and a
-#   max_tokens_default of 4096 cut its build turn twice (a discarded arm).
+#   TOGETHER, on EVERY config and every `extends` variant, not only a
+#   streamed model's (generation.max_tokens_default below: a value under the
+#   window needs its reason written beside it). Ouroboros reserves 8,192
+#   tokens of every turn for output: at n_ctx 8k MiMo's first arm had no
+#   room for any prompt, and a max_tokens_default of 4096 cut its build turn
+#   twice (a discarded arm).
 # • Variants (routing leans) are `extends:` + `moe_stream_lean: <logits>`,
 #   NEVER an ouro_env entry in the child. `extends` REPLACES nested maps, and
 #   the first lean configs silently lost all 19 knobs.
@@ -1200,6 +1203,28 @@ prompt:
 generation:
   # [O] Type: int >= 1 — the completion budget of a request that names
   # none. Default: 256
+  #
+  # SET IT TO THE WINDOW (the config's per-stream ceiling: n_ctx, or
+  # model_max_context where one stream may not use the whole pool). The
+  # agent's long turns (a file, a batch of files, a design) name no budget
+  # on purpose, so this value IS their limit; the server clamps prompt +
+  # generation to the window, and a generation that loops is the repetition
+  # and long-cycle guards' to stop, not a token count's (a count cannot tell
+  # 46k tokens of reasoning from 46k tokens of loop). A variant with another
+  # window states its own value: `extends` carries the parent's.
+  #
+  # A VALUE BELOW THE WINDOW NEEDS ITS REASON WRITTEN BESIDE IT, in the
+  # config, saying what the limit protects and what it costs (the operator,
+  # 2026-12-16: "setting it below the window needs explicit justification").
+  # A model card's "limit output tokens" is not one by itself. What an
+  # unexplained low value did: 4,096 cut MiMo's build turn twice (a discarded
+  # arm); 32,768, carried from Inkling 2 Mini's first onboarding into its rig
+  # config, cut the file-writing turn of its first tier arms nine times an arm
+  # with the reasoning still moving (2026-12-16), and on that day sixteen other
+  # configs (five models and their variants) sat at an eighth to a half of
+  # their windows with no reason given.
+  # The two that keep a lower value say why (the contract-swarm configs: many
+  # workers in one pool, the default is their ramble ceiling).
   max_tokens_default: 256
   # [O] Type: float >= 0 — the temperature of a request that names none;
   # 0.0 is greedy. Default: 0.7
