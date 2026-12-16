@@ -245,7 +245,14 @@ model was given, and what that time could buy.
   like for like with neither. A write-up (a flight record's key, an entry in
   TIER_JUDGEMENTS) names the machine of each arm it cites.
 - **A model that fits the rig runs its arm on the rig**, unless the Mac is the
-  specific target, so each model has its best circumstance.
+  specific target, so each model has its best circumstance. "Fits" (the
+  operator, the same day): the smaller models, roughly the 30B class and
+  below, whose weights and cache sit whole on the rig's two cards and which
+  run much faster on CUDA than on Metal. Models around the 120B class are
+  likely best suited to the Mac. Streaming such a model's experts from NVMe
+  makes it possible on the rig too, but possibly at a disadvantage, so the
+  rig is not by default its best circumstance: say which machine was chosen
+  for it and why.
 - **Older records.** Records made before this ruling name no machine, except
   six stubs that carry it in words from the operator's account (all six on the
   rig; TIER_JUDGEMENTS names them). A stub without `machine`

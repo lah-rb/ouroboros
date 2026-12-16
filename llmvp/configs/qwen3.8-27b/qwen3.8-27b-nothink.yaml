@@ -5,6 +5,9 @@
 # For short judgement calls -- the long-document pre-OCR screen
 # (dev/bench_long_doc_screen.py, operator 2026-10-12) -- where the base config's
 # `thinking: on` spends its budget reasoning before a five-line verdict.
+# HISTORY (2026-12-15): with thinking off, a SESSION of reasoning tasks can collapse into cut-off answers
+# (the base config's THINKING LEVERS section has the measurement). The short single-turn verdicts this
+# config exists for are not that case.
 extends: qwen3.8-27b
 model:
   name: qwen3.8-27b-nothink

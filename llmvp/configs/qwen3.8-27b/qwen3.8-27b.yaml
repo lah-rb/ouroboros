@@ -136,6 +136,28 @@ model:
   # the session-history gate measures it on the model).
   # (It renders '<think>\n\n</think>\n\n' for a turn with no reasoning, i.e.
   # the same empty-block shape as the thinking-off prefill — consistent.)
+  # ── HISTORY: WITH THINKING OFF, A SESSION CAN COLLAPSE INTO CUT-OFF ANSWERS ──
+  # Measured 2026-12-15 on the Mac (qwen3.8-27b-batched, effort 0, a scripted
+  # 24-turn session of reasoning tasks; ~/tmp/test_audit/round4_records/
+  # mac_qc/, write-up in ~/tmp/test_audit/ROUND4_RESULTS.md). In 10 of 48
+  # sessions the answers end mid-sentence on the model's own stop token, first
+  # inside a long step-by-step trace, then a few tokens into every later turn
+  # ("Let", "The"); one session's final answer was the single word "The".
+  # It is the model: rebuilt token by token and teacher-forced, a healthy
+  # session gives the stop token 0.95-1.0 at the end of each answer and 0.0002
+  # in the middle of a trace; a collapsed one gives it 0.06-0.24 at the first
+  # cut and 0.2-0.7 a few tokens into every answer after it. With thinking off
+  # the model writes its working into the answer, a long trace carries a real
+  # chance of stopping at each line, and one cut answer teaches the session
+  # that answers stop early. It does not depend on the turn boundary (bare or
+  # the template's newline), on the drafter (on or off), or on the
+  # session-history build (the tree before it: 4 of 16). Thinking on does not
+  # show it (6 of 6 sessions), and Qwen3.5-9B with thinking off does not
+  # either. Left as it is on the operator's word (2026-12-15): nothing in the
+  # engine ends those turns, and nothing here was changed for it. Read a
+  # truncated answer from a thinking-off session of this model with this in
+  # mind before suspecting the parser, and keep reasoning work off effort 0
+  # in a session.
   # MTP present and bound, but unmeasured through our backend. See OWED PROBES.
 
   # ── VISION (wired 2026-08-23) ──────────────────────────────────────

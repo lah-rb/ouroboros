@@ -26,6 +26,10 @@
 # (57,344) were built around its 41,827-token head. Here n_ctx is the base's
 # probe-verified 262,144 — the shared cell pool, about 16 GiB at the measured
 # 64 KiB/token — and one stream may use all of it, as the base allows.
+#
+# HISTORY (2026-12-15): at effort 0 about a quarter of long reasoning sessions on this config collapse into
+# cut-off answers. It is the model's own behaviour with thinking off, measured here; the base config's
+# THINKING LEVERS section has the record. Left as it is on the operator's word.
 extends: qwen3.8-27b
 
 model:

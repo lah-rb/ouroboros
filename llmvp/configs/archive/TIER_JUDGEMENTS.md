@@ -59,6 +59,11 @@ originally and this machine only had one 3090). It probably means that tiers
 now need the machine noted in the recorded write up. Ideally, models that fit
 should probably be tested on this machine unless the Mac is the specific target
 to keep in the spirit of giving the models the best possible circumstance."*
+What "fits" means, in the operator's words later that day (the rubric states it without the names, because the
+rubric reaches judges): *"By 'fits the rig' I was talking about smallish models like qwen 3.8 27b, gemma 4 31b, muse
+glimmer, inkling 2 mini, etc where they run much faster on CUDA than metal where models around 120b parameters are
+likely best suited on the mac. nvme streaming does make these models possible here as well, but possibly
+disadvandaged."* The runner does not enforce the rule; it is the planner's to follow and the write-up's to state.
 Six stubs carry it in words, from that account: the December MiMo-V2.6-Pro,
 GLM-5.3-Flash and GLM-5.3 arms (the rig). The muse-glimmer-30b configs carried
 their 2026-08-15 record's machine in words too (the Mac, with no working
