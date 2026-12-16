@@ -8,7 +8,8 @@
 # Records: ~/tmp/editing_pass/gpu/y/ (the first onboarding: bundle moe-stream-ds41, 32,768 cells, split
 # [5.9, 43.1]; notes ~/tmp/test_audit/apply/y-inkling_progress.md), ~/tmp/editing_pass/gpu/s/upstream/ (the fresh
 # upstream build and every gate below; notes ~/tmp/test_audit/apply/s-slots_progress.md, its last section) and
-# ~/tmp/editing_pass/gpu/z/up/ (the cache record and the head-swap check on this bundle).
+# ~/tmp/editing_pass/gpu/z/up/ (the cache record and the head-swap check on this bundle). The drafter, and the pool it
+# leaves: ~/tmp/editing_pass/gpu/d/ (lane d-draft, 2026-12-15/16; notes ~/tmp/test_audit/apply/d-draft_progress.md).
 #
 # ── WEIGHTS ──────────────────────────────────────────────────────────
 # The Mac's file, byte-identical (sha256 41cc9b0bea8b2b67037be78a2c3b64ca7ec502a2b594790c9af5e07244313597,
@@ -47,8 +48,17 @@
 # desktop also uses.) Other architectures' placement is unchanged by the commit (gemma4 and muse-glimmer: the
 # same placement dump on both upstream builds).
 #
-# ── SIZING (n_ctx 125,440, two seats) ────────────────────────────────
-# Boot buffers at 125,440 cells, n_seq_max 5 (2 seats, the head, 2 turn spares), 2026-12-15
+# ── SIZING (n_ctx 115,712 with the drafter; 125,440 without it) ─────
+# WITH THE DRAFTER (lane d-draft, 2026-12-16): n_ctx 125,440 -> 115,712 (and model_max_context, graphql.max_tokens).
+# The drafter takes 439 MiB on CUDA0 and 1,102 MiB on CUDA1 after use (measured against the same pool without it,
+# 114,688 cells, gpu/d/mem/): its weights 225 / 276, its windowed q8_0 KV 65 / 44, its compute 92 / 439, the target's
+# compute +6 / +279 once it attaches (layer-input extraction), the rollback ring's recurrent planes +37 / +37 (n_rs_seq
+# 4). CUDA1 carries the output layer, so it binds: at 125,440 it would keep ~100 MiB. 115,712 keeps 1 GiB on both cards
+# after a soak (THE DRAFTER below: the measurement on this file). A different tensor_split does not help: the split
+# moves whole weight layers, and the boundary layer (12) carries three cache slots, ~0.8 GiB of weights and ~1.3 GiB of
+# KV at this pool, more than CUDA0 has spare. Without the drafter this file's pool was 125,440 (the table below):
+# remove the speculative_* lines and set the three keys back to take it.
+# Boot buffers at 125,440 cells, n_seq_max 5 (2 seats, the head, 2 turn spares), no drafter, 2026-12-15
 # (~/tmp/editing_pass/gpu/s/upstream/llmvp/g_S125440_boot.log; the same figures at this file's own boot,
 # gpu/z/up/cc.log):
 #              weights      KV       recurrent  compute   nvidia-smi used / free at ready
@@ -72,27 +82,65 @@
 # Step 6 (--probe-context) was not run: it opens its ladder at a fraction of HOST memory (core/context_probe.py),
 # and the probe_verified_* it writes skip the per-card check, which is what binds here.
 #
-# ── THE DRAFTER: REFUSED ON THIS PROFILE TODAY ───────────────────────
+# ── THE DRAFTER: SERVED BESIDE THE TURN CHECKPOINTS (lane d-draft, 2026-12-15/16) ──────
 # na0x2c6/Inkling-2-Mini-DFlash2-GGUF Inkling-2-Mini-DFlash2-Q8_0.gguf (a conversion of
 # incoai/Inkling-2-Mini-DFlash2 with llama.cpp PR #33073's converter; sha256 c2179daa…2d42, as its card says),
 # /home/lah-rb/models/na0x2c6/Inkling-2-Mini-DFlash2-GGUF/. Arch dflash, 5 layers, block 8, selector top-16,
-# target layers [5, 23, 41, 48] (layer visits), a 2,048 window on every layer; 0.5 GB.
-# The ring it needs is granted: the tree lists INKLING2_LOOP in llm_arch_supports_rs_rollback. But LLMVP refuses
-# the drafter at boot on this config, on this bundle as on the first (gpu/s/upstream/llmvp/draft_refusal_boot.log):
-# "turn checkpoints and a DFlash drafter (speculative_type: dflash) are not validated together"
-# (inference/backends/llama_cpp_backend.py _turn_spares: the restricted profile, a family that drops earlier
-# reasoning and a drafter on the primary). So no speculative_type here.
-# What it would buy, on THIS TREE'S OWN llama-server (not LLMVP), this placement, 32,768 cells, one slot,
-# --spec-type draft-dflash2, the family's sampling, 8 prose asks + 1 code ask of 400 tokens (2026-12-15,
-# gpu/s/upstream/drafter_S13/):
-#   all answers   plain 90.5 tok/s · n_max 2 89.2 (acceptance 0.40) · n_max 3 87.1 (0.36) · n_max 5 75.5 (0.25)
-#   the code ask  plain 90.1 · 115.7 · 130.9 · 117.0 tok/s
-# Upstream's faster plain decode leaves it nothing on prose; on code n_max 3 is about +45 %. (The first bundle:
-# 75.7 plain, 86.8 / 85.4 / 74.1; code 119.3 / 124.4 / 135.1.)
-# To serve it: measure turn checkpoints (a spare copied from the seat inside a turn and back after it) beside
-# the drafter's rollback ring and its mirrored cache on the restricted profile, the GPU check the refusal names,
-# then lift the refusal for what passes, then `llmvp.py --draft-scheme` here for speculative_scheme. The operator
-# asked for that validation before Inkling's first tier arms (2026-12-15).
+# target layers [5, 23, 41, 48] (layer visits), a 2,048 window on every layer; 0.5 GB. The tree lists INKLING2_LOOP in
+# llm_arch_supports_rs_rollback: "🪢 recurrent rollback ring: 4 snapshots a sequence" (n_max 3 + 1).
+# Until 2026-12-15 LLMVP refused a drafter beside turn checkpoints ("not validated together"). The check that refusal
+# named, run on this bundle and placement at 114,688 cells with three drafts at EVERY load (gpu/d/gates_dd/,
+# gpu/d/server_dd/):
+#   MECHANISM (ouro_llama on the bundle, ring_copy_probe.json): the seat copied onto its spare, a verify batch right
+#     after the copy, its rejected rows cut, the seat decoding on, the restore -- bit-identical to a seat never
+#     copied, one seat or two in one verify batch. A copy taken while a ring cut is still PENDING is not (llama.cpp
+#     applies the cut at the sequence's next decode, so the spare keeps the state from before it: max |dlogit| 3.14):
+#     LLMVP refuses that order (a checkpoint at admission right after a drafted step), which its sessions never take.
+#   SESSION-HISTORY GATE, the state arm's drafted part: PASSED. After 24 forced drafted tokens past the checkpoint
+#     (a cut right after the copy in each run) and the rollback, 64 greedy logits bit-identical, undrafted AND
+#     drafted, to seats that never took the checkpoint; a session whose three turns drafted (65 cuts while armed, 2
+#     right after a copy) and were put back, bit-identical to its cold replica; after every rollback and put-back the
+#     drafter's copy of the seat ends where the seat does. --self-test: both seeded wrong states fail the drafted
+#     session too. Verdict, stream and the undrafted (a) / (b): PASSED as without the drafter.
+#   STREAM GATE: plain IDENTICAL; the session arm, drafting, PASSED (64 greedy tokens identical to llama-completion's);
+#     `--drafted` PASSED: 327 of 327 positions whose undrafted top-two margin is >= 0.5 take the undrafted token, 5
+#     near-tie flips (margins 0.016-0.104), the free drafted session parted only at a near tie (0.056), two undrafted
+#     sessions bit-identical. A verify batch's shape alone moves this model's logits as much (no drafter: the same
+#     tokens in decodes of 2 or 4 rows, top-20 max |dlogit| 4.5-6.9 and one flip at a margin >= 0.5 in 131;
+#     shape_floor2.json), so that criterion has little headroom here.
+#   PARITY: "--parity (identical) PASSED", every sequential scenario identical; drafted 5,408, accepted 2,931, 1,803
+#     verify steps, 0 drafter failures; 15 captures / 15 restores / 0 failures; the rollback scenario's checks all
+#     true; the grammar scenario degenerates in both, as without the drafter.
+#   COST, effort 100: PASSED, 24 turns, decode 97.6 -> 98.4 tok/s (83.6 -> 79.9 without the drafter: +17 % overall),
+#     wall 497 s (604), recall 3/3, 24 captures / 24 restores / 0 failures, 11,432 cuts while armed and 24 right after
+#     a copy (every turn). Effort 0: PASSED, 24 turns, recall 3/3, 48 / 48 / 0, on another course than the undrafted
+#     run (18 turns answered in two tokens); 48 seed pairs sampled with drafting off and on took the same course in
+#     every pair (gpu/d/sampling/), so that is one session's trajectory, not the drafter.
+#   SOAK, 51 min, two sessions at once, drafting at both loads: 70 sessions, 662 requests, 0 errors, 104 rewinds each
+#     with the same prompt again, recall 63 / 68 (the misses are refusals with the history in view); 606 captures /
+#     605 restores / 0 failures, 100,412 cuts while armed, 362 right after a copy, 0 put-back, decode or seat
+#     failures; the drafter over the cost arms and the soak: 485,098 drafted, 248,423 accepted (0.512 overall; 0.516 /
+#     0.505 / 0.516 by thirds), 0 failures, 0 uncovered skips, 0 lost seqs. CUDA1 +34 MiB in the first 17 minutes of
+#     two-seat drafting, then flat for 34; the process's own memory constant for the last 30.
+# CALIBRATION (`llmvp.py --draft-scheme`, the tool's default effort and the family's sampling; gpu/d/draft_scheme/):
+#   code (8 asks, 1,600 tokens: reasoning and the code): one stream writing, block 3 1.15x standing down (acceptance
+#     50 %); two writing, no block reliably above standing down (0.98-1.06x, sampling noise). End to end, one asker
+#     100.5 tok/s against 85.4 plain (+18 %); two askers 119.3 against 119.8.
+#   prose (16 generic asks, 800 tokens): no block pays; block 3 0.87x (acceptance 29 %). End to end with [3], one
+#     asker 73.2 against 86.0 plain (-15 %); two askers 116.7 against 120.4 (the attached drafter's own cost).
+#   The tool chose [3, 4]; its 4 at two streams gained nothing end to end on code and lost 21 % on prose, so the scheme
+#   is [3]: three drafts while one stream writes, none at two.
+# THROUGH LLMVP AT THIS FILE'S SETTINGS, one stream (116,224 cells, gpu/d/memmax/): a 24,315-token prompt, prefill
+#   1,179 tok/s, decode 59.8 tok/s over 1,024 (no drafter 1,061-1,083 / 50.9); a 102,099-token prompt, prefill 397,
+#   decode 23.3 over 512 (347 / 17.3). The scripted reasoning session above: +17 %. Generic prose: -15 %.
+# THIS FILE, AS SET (115,712 cells, scheme [3]; gpu/d/final/, 2026-12-16): the session-history self-test and verdict /
+#   stream / state PASSED, the drafted parts bit-identical and the seeds failing; the stream gate's session arm PASSED
+#   and `--drafted` PASSED (327 / 327); parity (identical) PASSED (5,408 drafted, 0 drafter failures, 15 / 15
+#   restores). Served: free 1,587 / 1,111 MiB at ready; 1,576 / 1,087 after a 102,099-token request (prefill 397.9
+#   tok/s, decode 22.3 over 512, on topic); a 21-minute soak of two sessions at once with rewinds: 27 sessions, 255
+#   requests, 0 errors, recall 24 / 25, 215 captures / 215 restores / 0 failures, a scheduled context refresh near its
+#   end (the drafter re-created, no failure); lowest free 1,537 / 1,059 MiB, 1,585 / 1,077 after. CUDA1 lost 28 MiB in
+#   the first six minutes of two-seat traffic and then held, as at 114,688.
 #
 # ── EXTRACTION, ON A REAL COMPLETION (reference.yaml 3b) ─────────────
 # Through this config's server on its first bundle, the family's sampling, 2026-12-15
@@ -150,12 +198,11 @@
 # greedy tokens, ouro_llama against the tree's llama-completion). The session arm (`--session-config`): "session
 # arm PASSED: 64 greedy tokens identical to llama-completion's"; its reference runs llama-completion without this
 # file's tensor_split (13 weight layers on CUDA0 where this file puts 12), so on another day a near tie can fall
-# the other way there without anything being wrong here. Drafted against undrafted does not apply: the drafter
-# does not boot (THE DRAFTER above).
+# the other way there without anything being wrong here. With the drafter: THE DRAFTER above.
 # These gates ran on a scratch config holding exactly this file's model settings (the bundle, the pool, the
 # split); this file itself booted and served the cache record at the bottom.
 #
-# ── SPEED, FOR THE RECORD (n_ctx 125,440, two seats, no drafter, 2026-12-15) ──
+# ── SPEED, FOR THE RECORD (n_ctx 125,440, two seats, no drafter, 2026-12-15; with it: THE DRAFTER above) ──
 #   one stream near the head     83.6 -> 79.9 tok/s over the effort-100 session; 100 tok/s in the tree's own
 #                                llama-completion (82 on the first bundle)
 #   a 24,315-token prompt        prefill 1,061-1,083 tok/s; decode then 45.5-50.9 tok/s (568 and 1,024 tokens)
@@ -170,17 +217,23 @@ model:
   name: "inkling-2-mini-26b-a3-cuda"
   path: /mnt/rockolmo2/inkling-2-mini/Inkling-2-Mini-APEX-I-Balanced.gguf
   ouro_bundle: upstream-b13358-slots
-  # The shared pool, and one stream may use all of it (SIZING above).
-  n_ctx: 125440
-  model_max_context: 125440
+  # The shared pool, and one stream may use all of it (SIZING above: 125,440 without the drafter).
+  n_ctx: 115712
+  model_max_context: 115712
   split_mode: layer
   # Weight layers 0-11 and their 24 cache slots on CUDA0, 12-23, the output layer and 24 slots on CUDA1
   # (PLACEMENT above; needs the bundle's slot commit).
   tensor_split: [11.9, 13.1]
+  # The DFlash2 drafter beside the turn checkpoints, three drafts while one stream writes, none at two (THE DRAFTER
+  # above: measured 2026-12-15/16; it loads with this placement and takes the ring of n_max + 1 snapshots).
+  speculative_type: dflash
+  speculative_draft_model: /home/lah-rb/models/na0x2c6/Inkling-2-Mini-DFlash2-GGUF/Inkling-2-Mini-DFlash2-Q8_0.gguf
+  speculative_n_max: 3
+  speculative_scheme: [3]
 
 graphql:
   # Moves with n_ctx (reference.yaml S5).
-  max_tokens: 125440
+  max_tokens: 115712
 
 knowledge:
   # Its own head cache: a head built for another config is reused only while its mtime is newer.
@@ -206,7 +259,7 @@ tier:
 # that resident-live, not the declared strategy). The needle held at depth 16 and the early fact survived. There
 # is no snapshot band on this profile: the fork re-prefilled 18,676 tokens in 23.7 s and found the needle (33.2 s
 # on the first bundle). The session turns' prefill seconds came back 0.0 from the server, so prefill_total_s says
-# nothing here.
+# nothing here. Taken at 125,440 cells without the drafter; not rerun at 115,712 with it.
 probe_verified_cache:
   run_id: up-inkling_20261215
   S4:
