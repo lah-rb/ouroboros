@@ -1270,12 +1270,20 @@ class SessionManager:
         (backend.session_kv_prefix, VERIFIED, not remembered). A seat that
         holds anything else -- or this turn past its boundary, where no
         checkpoint can be taken behind it -- is put back on its persona head
-        and the whole history replays."""
+        and the whole history replays. So is a seat that already holds the
+        WHOLE turn, which happens when the turn's boundary is the end of its
+        prompt (inkling at a thinking effort: the boundary is the one token
+        the history header and every generation prompt share) and the same
+        prompt is sent again after a rewind, an abandoned turn or a
+        degenerate one: there is nothing left to append, a decode needs a
+        token, and recurrent state cannot give its last one back. Until
+        2026-12-15 that turn was submitted empty and the engine refused it
+        ("empty dynamic prompt")."""
         history = session.token_history
         target = history + turn_only
         limit = len(history) + b_turn
         held = self._backend.session_kv_prefix(instance, target)
-        if held is None or held > limit:
+        if held is None or held > limit or held >= len(target):
             await run_in_threadpool(self._backend.restore_session_static, instance)
             if history:
                 log.info(

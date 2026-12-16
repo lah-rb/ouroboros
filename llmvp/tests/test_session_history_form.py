@@ -641,6 +641,41 @@ def test_rewinding_a_put_back_replay_turn_and_sending_it_again(rig):
     assert r.held(sid) == r.history_form([(p1, c1), (p2, "Six!")])
 
 
+INKLING_REASONED = (
+    "<|content_thinking|>Let me add.<|end_message|>"
+    "<|message_model|><|content_text|>It is 4.<|end_message|>"
+)
+
+
+def test_a_turn_whose_boundary_is_its_whole_prompt_is_sent_again_by_replay(rig):
+    """inkling at a thinking effort: the answer boundary is the END of the
+    generation prompt (the one token the history header and every generation
+    prompt share), so a seat put back to that turn's boundary already holds
+    the whole turn. Sent again after a rewind, the turn had nothing left to
+    append and the engine refused the stream ("empty dynamic prompt"; found
+    2026-12-15 on 5f5d2b85, on the rewind, the abandoned turn and the
+    degenerate retry alike). It restores the head and replays: exact, at the
+    replay's cost."""
+    r = rig("inkling", resident=False)
+    r.backend.config.model.default_effort = 75
+    set_config(make_config(model_extra={"family": "inkling", "default_effort": 75}))
+    sid = r.start()
+    r.turn(sid, "What is 1+1?", INKLING_REASONED.replace("4", "2"), effort=75)
+    r.turn(sid, "What is 2+2?", INKLING_REASONED, effort=75)
+    sess = r.mgr._sessions[sid]
+    out = asyncio.run(r.mgr.rewind_turn(sid, sess.last_turn.turn_id))
+    assert out["ok"]
+    assert r.boundary("What is 2+2?", 75, first=False) == len(
+        r.turn_tokens("What is 2+2?", 75, first=False)
+    ), "the case under test: the boundary is the whole prompt"
+    r.turn(sid, "What is 2+2?", INKLING_REASONED, effort=75)
+    pos, prompt, _ = r.submitted[-1]
+    assert prompt, "the turn sent again must have tokens to decode"
+    assert r.held(sid) == r.history_form(
+        [("What is 1+1?", "It is 2."), ("What is 2+2?", "It is 4.")]
+    )
+
+
 def test_rewinding_the_turn_a_resident_seat_has_pending_takes_its_replay(rig):
     """Full profile, the first turn rewound right after its commit: its
     pending R goes with it, and the next turn starts on the head."""
