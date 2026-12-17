@@ -3079,9 +3079,10 @@ class BatchedEngine:
         forked onto it whole (the "full seq state moved" op of
         dev/caching/HYBRID.md §3, at the noise floor), the scratch cleared.
         A seat's armed turn checkpoint goes first, as with every op that
-        replaces its cells (its spare holds the seat under the old head). A
-        seat whose last decode's rejected draft rows wait in the rollback ring
-        cannot be
+        replaces its cells (its spare holds the seat under the old head). The
+        drafter's copy of the seat restarts (its rows were encoded under the
+        old head; as after a cut, only acceptance can suffer). A seat whose
+        last decode's rejected draft rows wait in the rollback ring cannot be
         copied (the copy would carry the state from before that cut, as a
         checkpoint at admission would: _checkpoint_refusal); it is cleared
         and takes the head whole instead (HeadSplice.REPLAYED), and its
@@ -3136,6 +3137,8 @@ class BatchedEngine:
         # the head's cell debt and the seat's other bookkeeping stand.
         slot.input_ids[:hlen] = list(head.tokens)
         slot._reasoning_current = head.line
+        if self._spec is not None:
+            self._spec.restart(slot.seq)
         return HeadSplice.SPLICED
 
     def _installed_head(self, slot: SeqSlot) -> Optional[PersonaHead]:

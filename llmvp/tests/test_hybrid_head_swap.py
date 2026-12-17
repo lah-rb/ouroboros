@@ -556,6 +556,43 @@ def test_a_move_that_does_not_verify_scrubs_the_seat(monkeypatch):
     assert seat._reasoning_current is None  # the head the session replays on
 
 
+class _Restarts:
+    """The engine's drafter: records restarts (drafting is not exercised)."""
+
+    enabled = True
+
+    def __init__(self):
+        self.restarted: list = []
+
+    def restart(self, seq):
+        self.restarted.append(seq)
+
+
+def test_the_drafter_restarts_its_copy_of_the_seat_after_a_splice():
+    b = swap_backend()
+    ctx, eng, seat = wired(b)
+    eng._spec = _Restarts()
+    eng.splice_stale_body_sync(seat, head(b, 100))  # no body: installed whole
+    assert eng._spec.restarted == []
+    _body(eng, seat)
+    eng.splice_stale_body_sync(seat, head(b, 10))
+    assert eng._spec.restarted == [seat.seq]
+
+
+def test_the_drafters_restart_drops_its_copy_and_resumes_at_the_targets_next():
+    from inference.speculative_dflash import DFlashDrafter
+
+    own, target = CellCtx(recurrent=False), CellCtx(recurrent=True)
+    _decode(own, 4, range(0, 6))
+    _decode(target, 4, range(0, 6))
+    d = DFlashDrafter.__new__(DFlashDrafter)
+    d.enabled, d.ctx, d.target = True, own, target
+    d._resume, d.h_restarted = {}, 0
+    d.restart(4)
+    assert own.positions(4) == [] and d._resume == {4: 6} and d.h_restarted == 1
+    assert d._end(4) == 5  # the next injected row of seq 4 starts the copy at 6
+
+
 def test_a_checkpoint_taken_after_the_splice_restores_the_spliced_seat():
     """The splice never touches the spare: a turn's checkpoint taken after it
     copies [new head][body] onto the spare, and its restore brings that

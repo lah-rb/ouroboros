@@ -283,6 +283,9 @@ class DFlashDrafter:
         self._resume: Dict[int, int] = {}
         self.h_lost = 0  # seqs lost: a mirrored op left the copy behind
         self.h_resumed = 0  # of them, taken up again by an injected row
+        # seqs restarted on the engine's word: a head swapped under a body
+        # (restart; 2026-12-15)
+        self.h_restarted = 0
         # Per stream KIND (the request's persona: "default", "vision", ...):
         # [drafted, accepted, verify steps, accepted-length histogram 0..n_max].
         # The pooled rate cannot say whether a vision answer drafts as well
@@ -487,6 +490,35 @@ class DFlashDrafter:
                 target + 1,
                 self.h_lost,
             )
+
+    def restart(self, seq: int) -> None:
+        """Drop the drafter's copy of ``seq`` and take the seq up again at the
+        target's next position, as after a cut the drafter cannot follow
+        (_follow). The engine asks for it when it has put another head under
+        a seat's body (BatchedEngine._splice_stale_body, 2026-12-15): the
+        mirror followed the copies, but the rows it holds were encoded from
+        the target's features under the old head. The seq is covered again
+        once the target's rows from its next position on are injected; until
+        then the stream decodes plainly (only acceptance can suffer, since
+        the target verifies every draft)."""
+        if not self.enabled or self.ctx is None:
+            return
+        seq = int(seq)
+        if self._pos_max(seq) >= 0:
+            self.ctx.memory_seq_rm(seq, 0, -1)
+        target = int(self.target.memory_seq_pos_max(seq))
+        if target < 0:
+            self._resume.pop(seq, None)
+            return
+        self._resume[seq] = target + 1
+        self.h_restarted += 1
+        logger.info(
+            "DFlash: seq %d restarted (its head was swapped under its body) -- "
+            "covered again from position %d as the target decodes it [%d such]",
+            seq,
+            target + 1,
+            self.h_restarted,
+        )
 
     def _end(self, seq: int) -> int:
         """Where the drafter's copy of ``seq`` ends, for the next row it takes:
@@ -783,6 +815,7 @@ class DFlashDrafter:
             "trimmed_positions": getattr(self, "h_trimmed", 0),
             "lost_seqs": getattr(self, "h_lost", 0),
             "resumed_seqs": getattr(self, "h_resumed", 0),
+            "restarted_seqs": getattr(self, "h_restarted", 0),
             "by_kind": {
                 kind: {
                     "drafted": d,
