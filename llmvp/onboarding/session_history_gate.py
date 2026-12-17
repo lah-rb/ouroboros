@@ -70,6 +70,9 @@ by default:
            and the drafter's copy of the seat afterwards bit-identical to seats that never took the checkpoint; the
            session's turns drafted and put back, judged by (b1). The part FAILS when no cut came right after a copy
            (checkpoint_copy_cuts), so such a config is measured at onboarding.
+           SESSION_HEAD: on a config that swaps reasoning heads, the cold seats take the head the session ran on (its
+           turn-0 install); a session whose head moved mid-way (a stale-body splice, a replay) is by design not a cold
+           prefill of its history, and (b) says so (NOT RUN, with the counts from health) instead of judging it.
            (b2), the design's comparison: against
            a cold prefill of the history in one stream (one_stream_ops: what a replay's first turn does, under the
            probe's head on a config that grafts heads), judged against the envelope of the control pairs that do
@@ -1001,6 +1004,7 @@ def replica_ops(
     probe_start: int,
     head_swap: bool = False,
     probe_effort: Optional[int] = None,
+    start_head: Optional[str] = None,
 ) -> list:
     """How the subject's history was decoded, as operations a cold seat repeats: ("feed", start, tokens) one stream
     that prefills tokens (and samples one, never fed), ("cut", pos, None) a tail cut back to pos (the full profile
@@ -1011,10 +1015,12 @@ def replica_ops(
     stream as they were decoded, or a cut back to where the session put the seat (a restore on the restricted
     profile is the turn ending at its checkpoint: nothing past it is fed). On a config that grafts heads in a
     resident session (``head_swap``), each turn starts with the session's own head operation, ("install", pos,
-    effort) at turn 0 and ("splice", pos, effort) after, the probe's with ``probe_effort``. What is never repeated is
-    the put-back itself, the operation under test. Raises ValueError when a turn did not append to what the turn
+    effort) at turn 0 and ("splice", pos, effort) after, the probe's with ``probe_effort``. A session on the restricted
+    profile whose head a swap installed at turn 0 and never moved (``start_head``, its line: SESSION_HEAD) runs on
+    that head from the start, so the cold seat takes it first, ("head", 0, line). What is never repeated
+    is the put-back itself, the operation under test. Raises ValueError when a turn did not append to what the turn
     before left (a scrub and a replay) or its ids do not match the final history."""
-    ops: list = []
+    ops: list = [("head", 0, start_head)] if start_head is not None else []
     s = 0
     for i, (t, P) in enumerate(zip(turns, prompts)):
         start = int(t["kv_base"]) - head
@@ -1064,27 +1070,36 @@ def replica_ops(
     return [op for op in ops if op[0] != "feed" or op[2]]
 
 
+#: The operations that change a cold seat's head and hold no tokens of the history (replica_ops, one_stream_ops).
+HEAD_OPS = ("install", "splice", "head")
+
+
 def one_stream_ops(
     history: Sequence[int],
     *,
     head_swap: bool = False,
     probe_effort: Optional[int] = None,
+    start_head: Optional[str] = None,
 ) -> list:
     """(b2)'s reference: the history in one stream on a cold seat, teacher-forced over the probe, what a replay's
     first turn does (session_manager: the seat cut to its head, the turn's head grafted, the whole history
     prefilled). On a config that grafts heads (``head_swap``) the probe's head goes on first: without it the stream
     runs on the persona head (the default effort's), a different prompt from the session's whenever the probe's
     effort resolves to another line (gpt-oss-120b-a5, 2026-12-15: "Reasoning: high" against "low", the argmax moved
-    at 14 of 58 clear positions)."""
-    ops: list = [("install", 0, probe_effort)] if head_swap else []
+    at 14 of 58 clear positions). A restricted session that ran on one level's head (``start_head``) has the stream
+    run on that head too."""
+    if start_head is not None:
+        ops: list = [("head", 0, start_head)]
+    else:
+        ops = [("install", 0, probe_effort)] if head_swap else []
     return ops + [("probe", 0, list(history))]
 
 
 def describe_ops(ops: Sequence) -> list:
-    """``ops`` for the record: (kind, position, how many tokens), and a head operation's effort in place of the
-    count."""
+    """``ops`` for the record: (kind, position, how many tokens), and a head operation's effort (or the line a
+    "head" op installs) in place of the count."""
     return [
-        (kind, start, payload if kind in ("install", "splice") else len(payload or []))
+        (kind, start, payload if kind in HEAD_OPS else len(payload or []))
         for kind, start, payload in ops
     ]
 
@@ -1095,7 +1110,7 @@ def ops_tokens(ops: Sequence) -> list:
     """
     held: list = []
     for kind, start, payload in ops:
-        if kind in ("install", "splice"):
+        if kind in HEAD_OPS:
             continue
         if kind == "cut":
             if start > len(held):
@@ -1148,7 +1163,14 @@ def seed_ops(ops: Sequence, at: int, kind: str, *, token: Optional[int] = None,s
 
 
 def judge_self_test(clean: dict, seeded: dict) -> dict:
-    """--self-test: the clean comparison (b1) must pass and every seeded wrong state must fail it."""
+    """--self-test: the clean comparison (b1) must pass and every seeded wrong state must fail it. A clean run that
+    (b) does not judge (NOT RUN: SESSION_HEAD) leaves the self-test NOT RUN with its reason.
+    """
+    if clean["status"] == NOT_RUN:
+        return {
+            "status": NOT_RUN,
+            "why": f"the clean run is not judged, so no seed was run: {clean['why']}",
+        }
     if clean["status"] != PASSED:
         return {
             "status": FAILED,
@@ -2128,7 +2150,10 @@ class Worker:
         return get_renderer(self.config.model.family).for_config(self.config.model)
 
     def health(self) -> dict:
-        eng = (self.backend.get_health_status() or {}).get("batched_engine") or {}
+        from inference.backends.llama_cpp_backend import REASONING_HEAD_HEALTH
+
+        status = self.backend.get_health_status() or {}
+        eng = status.get("batched_engine") or {}
         out = {
             k: eng.get(k)
             for k in (
@@ -2145,7 +2170,18 @@ class Worker:
         }
         spec = eng.get("speculative") or {}
         out.update({f"drafter_{k}": spec.get(k) for k in DRAFTED_DRAFTER})
+        # the reasoning head swap's (the backend's own keys: installs, splices, replays, kept by reason)
+        out.update({k: status.get(k) for k in REASONING_HEAD_HEALTH})
         return out
+
+    def session_head(self, seat: Any) -> tuple:
+        """(line, length) of the head ``seat``'s session runs on now (backend._session_head: a reasoning level's
+        head a swap put under it, else its persona head): the line None for a persona head (the default point's).
+        """
+        head = self.backend._session_head(seat)
+        if head is None:
+            return None, 0
+        return getattr(head, "line", None), int(head.n_tokens)
 
     def drafter(self) -> Any:
         """The engine's drafter while it drafts, else None."""
@@ -2193,12 +2229,13 @@ class Worker:
         checkpoint, the seat's position after the turn (its put-back position), the history figures the session
         reported, and with a drafter its copy of the seat after the put-back (``mirror``); and, kept out of the
         record, the seat's ids at the turn's first sample (``prompts``: a passive tap, the engine's own sampling).
+        ``head`` is the length of the head the session ran its probe on and ``session_head`` its line (None: the
+        persona head), read after the probe (session_head): a swap installs a level's head at turn 0.
         """
         info = await self.mgr.start_session(ttl_seconds=3600)
         sid = info.session_id
         sess = self.mgr._sessions[sid]
         seat = sess.instance
-        head = int(seat.n_tokens)
         before = self.health()
         turns, prompts = [], []
         try:
@@ -2231,6 +2268,7 @@ class Worker:
                         "truncated": cache.get("truncated"),
                         "history_tokens_dropped": cache.get("history_tokens_dropped"),
                         "history_replay_tokens": cache.get("history_replay_tokens"),
+                        "head_point": self.backend.reasoning_head_point(seat),
                         "mirror": await self.mirror(seat),
                     }
                 )
@@ -2247,10 +2285,12 @@ class Worker:
                     effort=probe_effort,
                 )
             probe_start = int(seat._last_kv_base)
+            session_line, head = self.session_head(seat)
         finally:
             await self.mgr.end_session(sid)
         return {
             "head": head,
+            "session_head": session_line,
             "turns": turns,
             "prompts": prompts,
             "probe_start": probe_start,
@@ -2358,6 +2398,19 @@ class Worker:
         async with self.backend.generation_guard():
             await run_in_threadpool(fn, seat, effort)
 
+    async def head_install(self, seat: Any, line: str) -> None:
+        """The pinned head of ``line`` forked whole onto the cold ``seat``, as a session's turn-0 install forks it
+        (exact on both profiles), under the outer guard."""
+        from starlette.concurrency import run_in_threadpool
+
+        head = self.backend._head_for_line(seat, line)
+        if head is None:
+            raise RuntimeError(
+                f"no head is pinned for the line {line!r}: a cold seat cannot take the head the session ran on"
+            )
+        async with self.backend.generation_guard():
+            await run_in_threadpool(self.backend._engine.install_head_sync, seat, head)
+
     @contextlib.asynccontextmanager
     async def drafting_off(self):
         """The engine drafts no block while the block runs (BatchedEngine.set_draft_scheme([0]): the drafter stays
@@ -2388,6 +2441,9 @@ class Worker:
                     await self.cut(seat, head + start)
                 elif kind in ("install", "splice"):
                     await self.head_op(seat, kind, payload)
+                elif kind == "head":
+                    await self.head_install(seat, payload)
+                    head = int(seat.n_tokens)
                 else:
                     rec = await self.stream(
                         seat, payload, STATE_TOKENS, tap=True, forced=forced
@@ -2592,9 +2648,11 @@ async def state_arm(w: Worker) -> dict:
             own = judge_self_test(drafted["subject"], drafted["seeded"])
             drafted.update(own)
             if out["status"] == PASSED and own["status"] != PASSED:
-                out.update(status=FAILED, why=f"drafted: {own['why']}")
+                out.update(status=own["status"], why=f"drafted: {own['why']}")
             else:
                 out["why"] += f"; drafted ({DRAFTED_NAME}): {own['why']}"
+                if own["status"] == FAILED:
+                    out["status"] = FAILED
         return out
     out.update(combine_state(out["identity"], out["subject_verdict"], drafted))
     return out
@@ -2885,14 +2943,39 @@ async def state_subject(
     head = subject["head"]
     history = rec.prompt_ids[head:] if rec.prompt_ids else []
     moved = counter_deltas(before, subject["health_after"])
+    heads = head_deltas(before, subject["health_after"])
     out: dict = {"turns": _plain(subject)["turns"], "checkpoints": moved}
     if drafted:
         out["drafting"] = drafted_deltas(before, subject["health_after"])
+    if any(heads.values()) or subject.get("session_head") is not None:
+        out["heads"] = {"session_head": subject.get("session_head"), **heads}
+    moved_why = head_moved(heads)
+    if moved_why:
+        hard = None
+        if moved.get("checkpoint_restore_failures"):
+            hard = f"{moved['checkpoint_restore_failures']} checkpoint restore(s) failed during the subject's turns"
+        elif drafted and (
+            out["drafting"].get("draft_cut_refusals")
+            or out["drafting"].get("drafter_failures")
+        ):
+            hard = (
+                f"cuts refused {out['drafting'].get('draft_cut_refusals')}, drafter failures "
+                f"{out['drafting'].get('drafter_failures')} during the subject's turns"
+            )
+        verdict = (
+            {"status": FAILED, "why": hard}
+            if hard
+            else {"status": NOT_RUN, "why": moved_why}
+        )
+        return {**out, "exact": verdict, "subject_verdict": verdict, "seeded": {}}
+    # the session's head under the cold seats too (SESSION_HEAD); a resident session grafting heads repeats its
+    # own head operations instead (grafts_heads)
+    start_head = None if grafts_heads(w) else subject.get("session_head")
     cold = w.drafting_off() if drafted else contextlib.nullcontext()
     try:
         ops = replica_ops(subject["turns"], subject["prompts"], history, head, restricted=restricted,
                           probe_checkpoint=rec.checkpoint_pos, probe_start=subject["probe_start"],
-                          head_swap=grafts_heads(w), probe_effort=a.efforts[-1])  # fmt: skip
+                          head_swap=grafts_heads(w), probe_effort=a.efforts[-1], start_head=start_head)  # fmt: skip
     except ValueError as exc:
         fail = {
             "status": FAILED,
@@ -2907,7 +2990,10 @@ async def state_subject(
         }
         return {**out, "exact": fail, "subject_verdict": fail, "seeded": {}}
     one_stream = one_stream_ops(
-        history, head_swap=grafts_heads(w), probe_effort=a.efforts[-1]
+        history,
+        head_swap=grafts_heads(w),
+        probe_effort=a.efforts[-1],
+        start_head=start_head,
     )
     out["reference"] = describe_ops(one_stream)
     forced = rec.tokens
@@ -3165,6 +3251,44 @@ def grafts_heads(w: Any) -> bool:
     )
 
 
+#: What (b) measures on a config whose sessions swap reasoning heads (model.reasoning_head_swap on the restricted
+#: profile, 2026-12-16): the session's state against cold seats that run on the head the session ran on. A turn-0
+#: install forks a level's head whole, so a session that kept that head is a cold prefill of its history on it, and
+#: the replica and the one-stream reference take that head first (replica_ops / one_stream_ops ``start_head``). A
+#: session whose head MOVED mid-way is not: a stale-body splice puts the new head under a body decoded under the old
+#: one (by design, dev/effort_line/HYBRID_CHECK.md), a replay (a pending ring cut) or a scrubbed failed splice reads
+#: the history again in other shapes. Counted from health (installs, splices, replays, failed copies); for such a
+#: session (b) is NOT RUN with that reason, never passed or failed on it, unless a restore, a draft cut or the
+#: drafter failed (FAILED). Run --efforts whose points share one head line to measure (b) on a swap config.
+SESSION_HEAD = (
+    "a config that swaps reasoning heads: the cold seats take the head the session ran on (its turn-0 install), and a "
+    "session whose head moved mid-way (a splice, a replay, a failed splice copy) is not judged by (b)"
+)
+
+
+def head_deltas(before: dict, after: dict) -> dict:
+    """How far the reasoning head swap's counters (Worker.health: the backend's REASONING_HEAD_HEALTH) moved."""
+    keys = sorted(
+        k for k in set(before) | set(after) if k.startswith("reasoning_head_")
+    )
+    return {k: (after.get(k) or 0) - (before.get(k) or 0) for k in keys}
+
+
+def head_moved(heads: dict) -> Optional[str]:
+    """Why (b) does not judge a session whose head moved mid-way (SESSION_HEAD), or None."""
+    splices = heads.get("reasoning_head_splices") or 0
+    replays = heads.get("reasoning_head_replays") or 0
+    failed = heads.get("reasoning_head_kept_copy_failed") or 0
+    if not (splices or replays or failed):
+        return None
+    return (
+        f"the session's head moved mid-way ({splices} splice(s), {replays} replay(s), {failed} failed splice "
+        "copy(ies)): a spliced seat holds a body decoded under another head, by design not a cold prefill of its "
+        "history, and a replayed or scrubbed one read its history again in other shapes, so (b) does not judge it. "
+        "Run --efforts whose points share one head line to measure (b) on this config"
+    )
+
+
 def counter_deltas(before: dict, after: dict) -> dict:
     """How far each turn-checkpoint counter moved between two health readings."""
     keys = (
@@ -3203,13 +3327,18 @@ def rollback_unmeasured(
 def combine_state(
     identity: dict, subject: dict, drafted: Optional[dict] = None
 ) -> dict:
-    """The state arm's status from (a) and (b), and DRAFTED's when it ran: FAILED when any failed, PASSED when (b)
-    passed and (a) passed or could not apply (NOT RUN: no spare on a keep family)."""
+    """The state arm's status from (a) and (b), and DRAFTED's when it ran: FAILED when any failed; NOT RUN when (b)
+    (or the drafted part) did not judge its session (SESSION_HEAD: the head moved mid-way); else PASSED, (a) passed or
+    unable to apply (NOT RUN: no spare on a keep family)."""
     parts = {"a": identity, "b": subject}
     if drafted is not None:
         parts["drafted"] = drafted
-    failed = any(p["status"] == FAILED for p in parts.values())
-    status = FAILED if failed else PASSED
+    if any(p["status"] == FAILED for p in parts.values()):
+        status = FAILED
+    elif subject["status"] == NOT_RUN or (drafted or {}).get("status") == NOT_RUN:
+        status = NOT_RUN
+    else:
+        status = PASSED
     why = "; ".join(
         f"({k}) {'' if p['status'] == PASSED else p['status'] + ': '}{p['why']}"
         for k, p in parts.items()

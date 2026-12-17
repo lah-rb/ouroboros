@@ -2868,3 +2868,110 @@ def test_the_drafted_identity_fails_a_drafter_whose_copy_was_lost_or_a_drafted_c
     )
     out = _identity(_IdentityWorker(drafted_off=0.25))
     assert out["status"] == gate.FAILED and out["why"].startswith("continued drafted:")
+
+
+# ── a config that swaps reasoning heads (SESSION_HEAD, 2026-12-16) ──
+
+
+class _SwapWorker(_StateWorker):
+    """A restricted config that swaps reasoning heads (Inkling, reasoning_head_swap): the session's turn 0
+    installed the level-100 head (line "L100") and kept it; the stand-in model reads the head a seat ran on in
+    front of its tokens, the persona head's (PERSONA_EFFORT) unless a "head" op put the line's on. ``moves``: what
+    the swap's counters moved by over the session (splices, replays, kept_copy_failed).
+    """
+
+    def __init__(self, kind, *, moves=None, restore_failures=0, **kw):
+        super().__init__(kind, **kw)
+        self.moves = dict(moves or {})
+        self.restore_failures = restore_failures
+
+    async def session(self, efforts, *, probe_tokens, probe_effort, forced=None, probe_undrafted=False):  # fmt: skip
+        run = await super().session(
+            efforts, probe_tokens=probe_tokens, probe_effort=probe_effort
+        )
+        run["session_head"] = "L100"
+        run["probe"].logits = _plus(
+            _model([HEAD_MARK + 100] + self.state, self.forced), self.off
+        )
+        run["health_after"] = {
+            **run["health_after"],
+            "checkpoint_restore_failures": self.restore_failures,
+            "reasoning_head_installs": 1,
+            **{f"reasoning_head_{k}": v for k, v in self.moves.items()},
+        }
+        return run
+
+    async def run_ops(self, ops, forced):
+        self.runs.append(ops)
+        lines = [p for k, _s, p in ops if k == "head"]
+        head = [HEAD_MARK + (100 if lines == ["L100"] else PERSONA_EFFORT)]
+        logits = _model(head + gate.ops_tokens(ops), forced)
+        return _plus(logits, self.chunking) if _one_stream(ops) else logits
+
+
+def test_the_cold_seats_run_on_the_head_the_session_ran_on():
+    """The session ran on the level-100 head its turn 0 installed: the replica and the one-stream reference take that
+    head first, so (b) compares like with like (on the rig the default head made (b) fail, top-20 ~8).
+    """
+    w = _SwapWorker("restricted cut")
+    out = _state(w)
+    assert out["subject_verdict"]["status"] == gate.PASSED, out["subject_verdict"]
+    assert all(ops[0] == ("head", 0, "L100") for ops in w.runs) and len(w.runs) == 4
+    assert out["heads"]["session_head"] == "L100"
+    assert out["heads"]["reasoning_head_installs"] == 1
+    assert ("head", 0, "L100") in [tuple(op) for op in out["replica"]]
+
+
+@pytest.mark.parametrize(
+    "moves, said",
+    [
+        ({"splices": 1}, "1 splice(s), 0 replay(s), 0 failed"),
+        ({"replays": 2}, "0 splice(s), 2 replay(s)"),
+        ({"kept_copy_failed": 1}, "1 failed splice copy"),
+    ],
+    ids=["spliced", "replayed", "copy failed"],
+)
+def test_a_session_whose_head_moved_is_not_judged_and_the_arm_says_why(moves, said):
+    w = _SwapWorker("restricted cut", moves=moves)
+    out = _state(w)
+    v = out["subject_verdict"]
+    assert (
+        v["status"] == gate.NOT_RUN
+        and "head moved mid-way" in v["why"]
+        and said in v["why"]
+    )
+    assert w.runs == [], "no cold seat was run for a session (b) does not judge"
+    assert out["seeded"] == {}
+
+
+def test_a_failed_restore_still_fails_a_session_whose_head_moved():
+    out = _state(
+        _SwapWorker("restricted cut", moves={"splices": 1}, restore_failures=1)
+    )
+    assert out["subject_verdict"]["status"] == gate.FAILED
+    assert "restore(s) failed" in out["subject_verdict"]["why"]
+
+
+def test_not_run_outranks_passed_and_failed_outranks_both():
+    ok = {"status": gate.PASSED, "why": "fine"}
+    nr = {"status": gate.NOT_RUN, "why": "the head moved"}
+    bad = {"status": gate.FAILED, "why": "wrong"}
+    assert gate.combine_state(ok, nr)["status"] == gate.NOT_RUN
+    assert gate.combine_state(ok, ok, nr)["status"] == gate.NOT_RUN
+    assert gate.combine_state(bad, nr)["status"] == gate.FAILED
+    assert gate.combine_state(ok, ok, ok)["status"] == gate.PASSED
+    assert gate.judge_self_test(nr, {})["status"] == gate.NOT_RUN
+
+
+def test_the_self_test_on_a_session_whose_head_moved_is_not_run():
+    import asyncio
+
+    w = _SwapWorker("restricted cut", self_test=True, moves={"splices": 1})
+    w.config = SimpleNamespace(
+        restricted_profile=True,
+        model=SimpleNamespace(
+            thinking_available=True, family="qwen", unreasoned_turns="template"
+        ),
+    )
+    out = asyncio.run(gate.state_arm(w))
+    assert out["status"] == gate.NOT_RUN and "head moved mid-way" in out["why"]
