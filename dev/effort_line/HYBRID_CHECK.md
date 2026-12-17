@@ -241,3 +241,75 @@ reasoning right after a splice (spliced 0.9 judges: median 605 characters agains
 its different session history; identical stateless 0.9 calls matched across the arms (6,097 against 6,349). What the
 kept heads would cost on harder problems. One warning seen once, in arm B, on code main shares ("generated span
 mismatch: 25 generated, -1383 in KV"), not looked into.
+
+## 7. The same A/B on three hard ops problems, with the refresh fallback (2026-12-16, afternoon)
+
+The operator, on §6: "This is a good start, but I would like to see it run on a smaller subset of hard problems. As
+far as the fall back is concerned, is the issue something that could be corrected with a retry or refresh then
+retry?" And on the long reasoning the wider output limit now allows: "The longer reasoning is expected on this model
+and makes this the perfect value case study."
+
+**The fallback.** A retry alone cannot correct a refused level change: the rejected-draft cut is applied only at the
+seat's next decode, and the head has to change before the turn decodes anything. A refresh does: the seat is cleared
+(the pending cut goes with its cells), the new head is forked whole, and the session replays its history under it,
+which is exact. Built on the branch (`HeadSplice.REPLAYED`, health `reasoningHeadReplays`, worktree `63037437`).
+Checked first on three §6 problems, arm B: 10 splices, 1 replay (the turn re-read 14,978 tokens of history, 17.3 s
+to its first token, completed; the session's four later turns normal), no kept head, no failure.
+
+**The matrix.** Arm A main at `9398b5be`, arm B the branch at `63037437`; same machine, bundle, drafter and configs
+as §6, both Inkling configs now with their default output limit at the window. Eight hard candidates were
+calibrated on arm A (one run each): three were too easy (0.99-1.0 in one or two cycles), one went nowhere, one was
+left out for a slower one; kept: `h3_orders` (messy order data, 113 graded field checks), `h7_dates` (70 date
+queries), `h8_payroll` (112 payroll cases). Verifiers are graded (the fraction of hidden cases passed). Bounds 25
+minutes and 10 cycles; two repetitions an arm (three would have passed the five-hour budget), blocks A, B, A, B.
+Everything: `~/tmp/editing_pass/gpu/ops_ab/round2/` (`PLAN2.md`, `runs/aggregate2.md`, `runs/cost2.md`).
+
+| graded score, rep 1 / rep 2 | A (default head) | B (level follows the turn) |
+|---|---|---|
+| h3_orders | 0.832 / 0.832 | 1.000 / 0.938 |
+| h7_dates | 0.771 / 1.000 | 0.971 / 1.000 |
+| h8_payroll | 0.955 / 1.000 | 1.000 / 1.000 |
+| mean of six | 0.898 | 0.985 |
+| full passes | 2 of 6 | 4 of 6 |
+| missions the agent marked done | 1 of 6 | 5 of 6 |
+| mean wall a run | 1,500 s | 835 s |
+| mean tokens spent a run (aborted turns included) | 116,666 | 46,913 |
+| reasoning tokens, all runs | 610,191 | 178,325 |
+| graded score per 1,000 tokens / per minute | 0.0077 / 0.036 | 0.0210 / 0.071 |
+| turns aborted by the loop guards | 16 | 1 |
+| turns cut at a limit | 6 | 1 |
+| splices / installs / replays / kept heads | none | 30 / 41 / 3 / 0 |
+| failed restores, put-backs, decodes, drafter steps | 0 | 0 |
+
+**Where the cost goes** (turns / tokens spent / seconds, all six runs an arm):
+
+| requested effort, kind of call | A | B |
+|---|---|---|
+| 10, session turn | 133 / 156,523 / 2,241 s | 157 / 77,376 / 1,719 s |
+| 50, session turn | 7 / 2,934 / 153 s | 7 / 912 / 175 s |
+| 50, stateless | 26 / 1,774 / 34 s | 21 / 1,140 / 35 s |
+| 75, session turn | 31 / 170,272 / 2,609 s | 42 / 25,626 / 908 s |
+| 75, stateless | 26 / 368,494 / 3,585 s | 21 / 176,424 / 1,905 s |
+
+The ops flows never ask effort 100. Past 32,768 tokens in one turn: arm A twice in the matrix (a stateless plan
+aborted by the loop guard at 55,296; a session turn cut at the pool's end at 83,382 after 1,064 s) and three times
+in calibration (two aborted at 51,200 and 59,392, one completed at 67,420 after 726 s); arm B never.
+
+**Reading.** On hard problems the head swap, splice and refresh included, did not lower outcomes: arm B's mean
+graded score is above arm A's, in about half the wall and 40 % of the tokens. Six runs a side on three problems:
+weak to moderate evidence, and arm A's own spread is wide on one problem (0.771 and 1.000, 1.000 in calibration) and
+zero on another (0.832 three times: one rule its solution never gets). The gain is mostly the LEVEL: arm B's routine
+terminal-step turns run at "0.2" where arm A reasons at "0.9" on every turn, often past its 8,192-token turn limit
+or into a loop. It is not a measure of the splice in isolation. Every graded miss in either arm is ordinary model
+code. The three replays (two `judge_step` at 75, one `sanity_plausibility` at 50) completed and their sessions went on
+normally.
+
+**The one fault only arm B can have.** In one run a `judge_step` turn was cut by KV pressure at 512 tokens with no
+content: the session had grown to 104,805 cells and admission promised it the 8,216 cells that the four pinned level
+heads were holding (on a hybrid each is a whole copy on its own sequence, and the free-space sum did not visit them).
+The run still scored 1.0. Fixed on the branch the same evening (`6be1afec`: the band is counted on the restricted
+profile), not yet rerun on the cards. By the plan's rule ("no failure kind arm B has and arm A lacks") that condition
+was not met; the other two were.
+
+**Not shown.** The splice's effect apart from the level's. Any effect smaller than arm A's own spread. Effort-100
+turns. How the uncounted band behaved in longer sessions before the fix.
