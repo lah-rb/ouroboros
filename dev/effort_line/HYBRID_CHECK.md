@@ -130,6 +130,11 @@ its own (greedy, to the first thinking-close; `>1200` = still reasoning at the c
   On the rig's fork-b11372 it warns and runs (§1's row).
 - One model, greedy, three asks. Nothing is wired: the restricted profile still pins no reasoning band and refuses
   the splice.
+- **Wired later on 2026-12-15** (worktree `inkling-head-swap`, arm B of the operator's Inkling A/B; notes in
+  `~/tmp/test_audit/apply/z-hybridswap_progress.md`): with `model.reasoning_head_swap` the restricted profile pins
+  the band and one splice scratch sequence, installs a level's head whole at turn 0 and on stateless completions, and
+  swaps mid-session by this stale-body splice (assembled on the scratch, verified, moved onto the seat); llama.cpp's
+  own splice stays refused. The three changes below are what it does.
 
 **What to use:** one pinned head per distinct line, a turn-0 install, a stateless install per request, and a replay
 (or option (b)'s keep-the-head) for mid-session changes. To make it reachable on S4, three changes are needed:

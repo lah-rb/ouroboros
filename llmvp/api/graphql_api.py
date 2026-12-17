@@ -684,6 +684,14 @@ class CompletionResponse:
     # inside a range. LLMVP owns the mapping, so this is the number to record.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
+    # Session turns only: the effort point whose system head the seat held
+    # while the turn ran (the reasoning head swap, model.reasoning_head_swap;
+    # 2026-12-15). With the swap it is the turn's own point unless the turn
+    # kept its head (a point that does not think on a gated family, a head of
+    # another length; health's reasoningHeadKept* say why); without it, the
+    # default_effort's point. None on stateless completions and where the
+    # backend cannot say.
+    head_effort_point: Optional[int] = None
     # Session turns of a model whose chat template drops an earlier turn's
     # reasoning (core/session_manager.py, THE TEMPLATE'S HISTORY): tokens of
     # this turn that left the session's history (its reasoning, and the
@@ -1411,6 +1419,8 @@ class Query:
             temperature=cache.get("temperature"),
             requested_effort=cache.get("requested_effort"),
             effort_point=cache.get("effort_point"),
+            head_effort_point=cache.get("head_effort_point"),
+            reasoning_tokens=cache.get("reasoning_tokens", 0),
             history_tokens_dropped=cache.get("history_tokens_dropped", 0),
             history_replay_tokens=cache.get("history_replay_tokens", 0),
         )

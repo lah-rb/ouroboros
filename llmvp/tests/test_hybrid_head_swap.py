@@ -5,12 +5,12 @@ PROFILE; dev/effort_line/HYBRID_CHECK.md §3).
 CellCtx (conftest) models a hybrid memory: attention cells tagged with the
 sequences that hold them, and one recurrent TAIL a sequence. The first
 section holds the fake to the three llama.cpp behaviours the splice rests
-on. The rest run the real engine and the real backend over it, on the
-inkling family: its level is a system message of its own, four graded
-points (10 / 50 / 75 / 100) render heads of one length and the 0 point a
-shorter one that does not think. The heads here are tokens made up to those
-shapes (three tokens a graded point, two for 0), each pinned on its band
-sequence with cells of its own.
+on. The rest run the real engine, the real backend and the real session
+manager over it, on the inkling family: its level is a system message of its
+own, four graded points (10 / 50 / 75 / 100) render heads of one length and
+the 0 point a shorter one that does not think. The heads here are tokens
+made up to those shapes (three tokens a graded point, two for 0), each pinned
+on its band sequence with cells of its own.
 """
 
 from __future__ import annotations
@@ -21,16 +21,21 @@ from types import SimpleNamespace
 
 import pytest
 
+import core.session_manager as sm
 from conftest import (
     EOG,
     CellCtx,
     FakeLlama,
+    Rig,
     RowBatch,
+    TextTok,
     engine_options,
     inline_control,
+    make_config,
     schema_config,
 )
-from core.config import Config
+from core.config import Config, get_config, set_config
+from formats.registry import get_renderer
 from inference.batched_engine import (
     BatchedEngine,
     CacheProfile,
@@ -48,6 +53,18 @@ def head_of(at: int) -> list:
 
 #: The 0 point's head: shorter, as inkling's is (10 tokens against 12).
 ZERO_HEAD = [1, 1000]
+
+#: What inkling writes on a turn that thinks, and on one whose gate is shut
+#: (the generation prompt has opened its answer).
+THINKS = (
+    "<|content_thinking|>{think}<|end_message|>"
+    "<|message_model|><|content_text|>{say}<|end_message|>"
+)
+SHUT = "{say}<|end_message|>"
+
+
+def thinks(think: str, say: str) -> str:
+    return THINKS.format(think=think, say=say)
 
 
 # ── the fake, held to llama.cpp ───────────────────────────────────────
@@ -207,6 +224,93 @@ def head(b, at):
     """The pinned head of point ``at``'s line (the persona head for 75)."""
     line = b._resolve_head(at).line
     return b._head_for_line(SimpleNamespace(persona="default"), line)
+
+
+class SwapRig(Rig):
+    """conftest's Rig (test_session_history_form.py's) on the inkling config
+    above: the real session manager and backend, the engine over a hybrid
+    cell cache, the head swap on (``key``). Each stream records the head the
+    seat held."""
+
+    def __init__(self, *, key=True, heads=None):
+        self.tok = TextTok()
+        self.ctx = CellCtx(recurrent=True)
+        b = swap_backend(key=key)
+        b._ready_event.set()
+        # the backend counts a turn's reasoning with the model's tokenizer
+        b._primary_instance = SimpleNamespace(_model=self.tok)
+        self.ctx, self.eng, self.seat = wired(b, self.ctx, heads)
+        self.eng._llama._model = self.tok
+        b._resident_active = False
+        self.released: list = []
+
+        async def acquire(persona=None):
+            return self.seat
+
+        async def release(inst):
+            self.released.append(inst)
+
+        b.acquire_instance = acquire
+        b.release_instance = release
+        b.generate_stream_async = self.generate
+        self.backend = b
+        self.mgr = sm.SessionManager(b)
+        self.renderer = get_renderer("inkling").for_config(b.config.model)
+        self.scripts: list = []
+        self.submitted: list = []
+        self.after_stream = None
+        self.degenerate = False
+        # (the seat's head tokens, its tracked line) as each stream started
+        self.heads_seen: list = []
+
+    async def generate(self, *, instance, prompt_tokens, **kw):
+        self.heads_seen.append(
+            (
+                list(instance.input_ids[: instance.static_len]),
+                instance._reasoning_current,
+            )
+        )
+        async for chunk in super().generate(
+            instance=instance, prompt_tokens=prompt_tokens, **kw
+        ):
+            yield chunk
+
+    def rebuild(self):
+        """A context rebuild: every cell and recurrent state goes, the heads
+        are pinned again."""
+        heads = [*self.eng._persona_heads.values(), *self.eng._reasoning_heads.values()]
+        self.ctx.clear()
+        for h in heads:
+            self.ctx.seed(h.seq, h.n_tokens)
+        self.eng.repin(dict(self.eng._persona_heads), dict(self.eng._reasoning_heads))
+        self.eng._batch = RowBatch()
+
+    def counts(self) -> dict:
+        return {
+            k: v
+            for k, v in self.backend.get_health_status().items()
+            if k.startswith("reasoning_head_")
+        }
+
+
+@pytest.fixture
+def swap_rig(monkeypatch):
+    """SwapRig(...), with inkling's config installed as the process config
+    (the FSM reads the active family) and the rig's TextTok as the session's
+    tokenizer."""
+    prev = getattr(get_config, "_config", None)
+
+    def build(**kw):
+        set_config(make_config(model_extra={"family": "inkling", "default_effort": 75}))
+        made = SwapRig(**kw)
+        monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: made.tok)
+        return made
+
+    yield build
+    if prev is not None:
+        set_config(prev)
+    else:
+        get_config._config = None
 
 
 # ── the band: planned and priced only with the key ─────────────────────
@@ -513,6 +617,23 @@ def test_a_pending_ring_cut_changes_the_level_by_a_replay_and_is_counted():
     assert health["reasoning_head_splices"] == 0
 
 
+def test_a_session_whose_seat_has_a_cut_pending_follows_the_level_by_replay(swap_rig):
+    """The whole path: the turn's level changes while the seat has a ring cut
+    pending. The seat is cleared onto the new head, the session's earlier
+    turns are replayed under it, and after the turn the session holds the
+    template's conversation, as after a splice."""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.eng._ring_cut_seqs.add(int(r.seat.seq))
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    assert r.heads_seen[-1] == (head_of(100), "0.99")
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+    counts = r.counts()
+    assert counts["reasoning_head_replays"] == 1
+    assert counts["reasoning_head_splices"] == 0
+
+
 def test_a_copy_that_does_not_verify_leaves_the_seat_as_it_was(monkeypatch):
     """The ranged copy refused (here: it brought no body): the scratch ends at
     the head, not where the seat does. The scratch is cleared and the seat
@@ -712,6 +833,192 @@ def test_a_stateless_completion_installs_the_level_whole_and_puts_the_persona_ba
 # ── sessions: the level follows each turn ─────────────────────────────
 
 
+def test_a_session_follows_each_turns_effort(swap_rig):
+    """Turns at 10, 100, 0, 50 and none: the turn-0 install, a splice to 100,
+    the 0 turn kept on the 100 head (option (b): its gate closes it), a
+    splice to 50, and a turn without an effort back to the default (75).
+    After every turn the session holds the template's conversation."""
+    r = swap_rig()
+    sid = r.start()
+    turns = [
+        (10, "Hi?", thinks("Greet.", "Hello."), "Hello."),
+        (100, "2+2?", thinks("Add.", "4."), "4."),
+        (0, "3+3?", SHUT.format(say="6."), "6."),
+        (50, "4+4?", thinks("Add again.", "8."), "8."),
+        (None, "5+5?", thinks("Once more.", "10."), "10."),
+    ]
+    done: list = []
+    for effort, prompt, text, content in turns:
+        r.turn(sid, prompt, text, effort=effort)
+        done.append((prompt, content))
+        assert r.held(sid) == r.history_form(done), effort
+    want = [10, 100, 100, 50, 75]
+    assert [h for h, _ in r.heads_seen] == [head_of(at) for at in want]
+    assert [line for _, line in r.heads_seen] == ["0.2", "0.99", "0.99", "0.7", None]
+    assert r.mgr._sessions[sid].last_head_point == 75
+    assert r.counts() == {
+        "reasoning_head_installs": 1,
+        "reasoning_head_splices": 3,
+        "reasoning_head_replays": 0,
+        "reasoning_head_kept_not_thinking": 1,
+        "reasoning_head_kept_unequal_length": 0,
+        "reasoning_head_kept_no_pin": 0,
+        "reasoning_head_kept_copy_failed": 0,
+    }
+
+
+def test_without_the_key_every_turn_runs_on_the_default_head(swap_rig):
+    """Arm A of the operator's A/B: the same session with the key off keeps
+    the default (75) head at every turn; only the gate follows."""
+    r = swap_rig(key=False)
+    sid = r.start()
+    for effort in (10, 100, 50):
+        r.turn(sid, "Hi?", thinks("Think.", "Hello."), effort=effort)
+    assert [h for h, _ in r.heads_seen] == [head_of(75)] * 3
+    assert r.counts()["reasoning_head_splices"] == 0
+
+
+def test_the_session_completion_reports_the_head_and_the_reasoning(swap_rig):
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    text, _n, cache = r.complete(sid, "2+2?", thinks("Add it up.", "4."), effort=100)
+    assert text == "4."
+    assert cache["effort_point"] == 100 and cache["head_effort_point"] == 100
+    assert cache["reasoning_tokens"] == len("Add it up.")  # TextTok: one id a char
+    _t, _n, cache = r.complete(sid, "3+3?", SHUT.format(say="6."), effort=0)
+    assert cache["effort_point"] == 0 and cache["head_effort_point"] == 100
+    assert cache["reasoning_tokens"] == 0
+
+
+def test_a_replay_after_a_swap_rebuilds_on_the_installed_head(swap_rig):
+    """A context rebuild drops the seat's cells. The next turn asks for 0,
+    which keeps the head the session runs on (option (b)), so nothing swaps:
+    the seat is restored on that head, the 100 head, not the persona's, and
+    the history replays under it, the exact route. (The seat keeps its line
+    through the rebuild: lose_cells.)"""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    r.rebuild()
+    mark = len(r.ctx.ops)
+    r.turn(sid, "3+3?", SHUT.format(say="6."), effort=0)
+    high = head(r.backend, 100)
+    assert ("cp", high.seq, r.seat.seq, -1, -1) in r.ctx.ops[mark:]
+    assert r.heads_seen[-1] == (high.tokens, "0.99")
+    pos, prompt, _at = r.submitted[-1]
+    before = r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+    assert pos == 3 and prompt[: len(before)] == before  # replayed from the head
+    assert r.held(sid) == r.history_form(
+        [("Hi?", "Hello."), ("2+2?", "4."), ("3+3?", "6.")]
+    )
+    assert r.counts()["reasoning_head_splices"] == 1
+    assert r.counts()["reasoning_head_kept_not_thinking"] == 1
+
+
+def test_a_rebuild_then_a_new_level_installs_it_and_replays(swap_rig):
+    """The seat holds nothing after a rebuild: a turn at another level takes
+    its head whole (no body to splice under) and replays onto it."""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=100)
+    r.rebuild()
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=50)
+    assert r.heads_seen[-1] == (head_of(50), "0.7")
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+    assert r.counts()["reasoning_head_installs"] == 2  # turn 0, and this one
+    assert r.counts()["reasoning_head_splices"] == 0
+
+
+def test_a_rewind_after_a_swap_replays_on_the_installed_head(swap_rig):
+    """The rewound turn comes off the history; the seat still holds it, so the
+    next turn's check fails and the seat is restored on the head the session
+    runs on (the 100 head the rewound turn spliced in), and the history
+    replays under it. (Sent again with the SAME prompt at a thinking effort,
+    an inkling turn has nothing left to decode past its boundary: a defect
+    of the main tree, not of the swap; the progress notes, z-hybridswap.)"""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.turn(sid, "2+2?", thinks("Add.", "5."), effort=100)
+    sess = r.mgr._sessions[sid]
+    got = asyncio.run(r.mgr.rewind_turn(sid, sess.last_turn.turn_id))
+    assert got["ok"] and got["reason"] == "history_truncated"
+    mark = len(r.ctx.ops)
+    r.turn(sid, "Two plus two?", thinks("Add.", "4."), effort=100)
+    high = head(r.backend, 100)
+    assert ("cp", high.seq, r.seat.seq, -1, -1) in r.ctx.ops[mark:]
+    assert r.heads_seen[-1] == (high.tokens, "0.99")
+    assert r.submitted[-1][0] == 3  # the head alone: a replay
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("Two plus two?", "4.")])
+
+
+def test_the_put_back_follows_the_head_the_turn_ran_on(swap_rig):
+    """Each turn's checkpoint was taken under the head the turn ran on, and
+    the put-back restores the seat to its boundary with that head: the seat
+    is a prefix of the conversation and its head is the turn's."""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    assert r.restores() == 2 and r.mgr.h_history_rollback_failures == 0
+    assert r.seat.input_ids[:3] == head_of(100)
+    assert r.seat._reasoning_current == "0.99"
+    form = r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+    assert r.seat_tokens() == form[: len(r.seat_tokens())]
+
+
+def test_the_pending_replay_is_decoded_under_the_new_head(swap_rig):
+    """A put-back leaves the turn's replay R pending in the history while the
+    seat stops at the turn's boundary. The next turn's swap splices the new
+    head under what the seat holds, and the turn then submits R ahead of its
+    own tokens: the pending answer is not lost, it is decoded under the new
+    head."""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    held_before = r.seat.n_tokens
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    pos, prompt, _at = r.submitted[1]
+    assert pos == held_before
+    assert prompt == r.replay("Hello.") + r.turn_tokens("2+2?", 100, first=False)
+    assert r.heads_seen[1] == (head_of(100), "0.99")
+    assert r.counts()["reasoning_head_splices"] == 1
+
+
+def test_an_abandoned_turn_is_put_back_before_the_next_turns_swap(
+    swap_rig, monkeypatch
+):
+    """A turn that did not commit left its checkpoint armed (taken under the
+    100 head it ran on). The next turn restores it first, the head coming
+    back with the seat, and only then swaps to its own level (50): the
+    restore never brings an old head back over a newer one."""
+    r = swap_rig()
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.abandon(sid, "2+2?", thinks("Add.", "4."), effort=100)
+    assert r.seat.checkpoint is not None
+    assert r.seat.checkpoint.reasoning_line == "0.99"
+    order: list = []
+    rollback = r.seat.rollback_to
+    swap = r.backend._splice_reasoning_head
+    monkeypatch.setattr(
+        r.seat, "rollback_to", lambda pos: order.append("restore") or rollback(pos)
+    )
+    monkeypatch.setattr(
+        r.backend,
+        "_splice_reasoning_head",
+        lambda inst, e: order.append(("swap", inst._reasoning_current))
+        or swap(inst, e),
+    )
+    r.turn(sid, "3+3?", thinks("Add.", "6."), effort=50)
+    assert order[:2] == ["restore", ("swap", "0.99")]
+    assert r.heads_seen[-1] == (head_of(50), "0.7")
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("3+3?", "6.")])
+    assert r.counts()["reasoning_head_splices"] == 2  # to 100, then to 50
+
+
 def test_a_purge_to_the_head_reforks_the_installed_head():
     """A restricted purge back to the head re-forks the head the seat runs
     on, a level's after a swap, not the persona's."""
@@ -739,3 +1046,44 @@ def test_the_session_prefix_reads_the_installed_head():
     assert b.session_kv_prefix(seat, body + [9]) == 5
     seat.input_ids[:3] = head_of(75)  # the persona's head under a 0.99 record
     assert b.session_kv_prefix(seat, body + [9]) is None
+
+
+def test_a_head_of_another_length_keeps_the_sessions_arithmetic_true(swap_rig):
+    """A turn-0 install is a whole fork and takes a head of any length (here
+    the 10 point's made one token longer than the persona's). Every later
+    position the session computes (its prefix, the put-back's boundary) is
+    counted past THAT head, so each turn is put back where its checkpoint
+    was taken and the conversation stays the template's."""
+    r = swap_rig(heads={"0.2": [1, 2, 3, 1010]})
+    sid = r.start()
+    r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)
+    r.turn(sid, "2+2?", thinks("Add.", "4."), effort=10)
+    assert r.heads_seen[-1] == ([1, 2, 3, 1010], "0.2")
+    assert r.mgr.h_history_rollback_failures == 0 and r.restores() == 2
+    assert r.held(sid) == r.history_form([("Hi?", "Hello."), ("2+2?", "4.")])
+
+
+def test_a_family_that_keeps_its_reasoning_swaps_before_the_append_check(
+    swap_rig, monkeypatch
+):
+    """The restricted profile's other session path (a family whose template
+    keeps earlier reasoning: no checkpoints, the append check): the swap runs
+    first, the seat's KV still holds the session under the new head, and the
+    turn appends; turn 0 installs."""
+    import inference.backends.llama_cpp_backend as lcb
+
+    monkeypatch.setattr(sm, "drops_prior_reasoning", lambda model_cfg: False)
+    monkeypatch.setattr(lcb, "drops_prior_reasoning", lambda model_cfg: False)
+    r = swap_rig()
+    sid = r.start()
+    sess = r.mgr._sessions[sid]
+    held: list = []
+    for effort in (10, 100, 50):
+        r.turn(sid, "Hi?", thinks("Think.", "Hello."), effort=effort)
+        held.append(len(sess.token_history))
+    assert [line for _, line in r.heads_seen] == ["0.2", "0.99", "0.7"]
+    # each turn after the first appends where the last one ended: no replay
+    assert [pos for pos, _p, _a in r.submitted] == [3, 3 + held[0], 3 + held[1]]
+    assert r.seat.input_ids[3 : r.seat.n_tokens] == sess.token_history
+    assert r.counts()["reasoning_head_splices"] == 2
+    assert r.restores() == 0 and r.seat.checkpoint is None

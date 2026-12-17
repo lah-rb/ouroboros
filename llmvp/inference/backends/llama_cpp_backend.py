@@ -2545,6 +2545,18 @@ class LlamaCppBackend:
             return self._engine._persona_heads.get(getattr(seat, "persona", "default"))
         return self._engine._reasoning_heads.get(line)
 
+    def reasoning_head_point(self, inst: Any) -> Optional[int]:
+        """The effort point whose head the seat holds (telemetry: a session
+        turn's headEffortPoint): the default point for the default line, else
+        the first point in point order that renders the seat's line (the
+        point its head was pinned at). None for a family with no effort
+        spec."""
+        line = self._current_reasoning_line(inst)
+        if line != self._reasoning_default_line:
+            return self._reasoning_pins.get(line)
+        point = self._resolve_head(None)
+        return None if point is None else point.at
+
     def _install_reasoning_head(
         self, inst: Any, effort: Any, *, session: bool = True
     ) -> bool:

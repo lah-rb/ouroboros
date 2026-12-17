@@ -190,7 +190,7 @@ Validation at load:
 | `purge_to` (degenerate turn) | tail rm | re-fork the head when the cut is the head boundary, else scrub the seat (the session replays) |
 | KV-pressure rollback | tail rm | tail rm VERIFIED against `pos_max`. A refused or mismatched cut fails that stream alone and scrubs its seat |
 | windowing | middle rm + `seq_add` | refused |
-| head splice (reasoning swap) | front rm + cp | refused |
+| head splice (reasoning swap) | front rm + cp | llama.cpp's refused. With `model.reasoning_head_swap` (2026-12-15): the STALE-BODY splice, `cp(head -> scratch, whole)` + `cp(seat -> scratch, head_len, end)` verified, then moved onto the seat (a seat with no body takes the head whole); one scratch sequence (`SeqMap.splice_scratch`); an approximation (dev/effort_line/HYBRID_CHECK.md §3; `inference/batched_engine.py`, HEAD SWAP ON THE RESTRICTED PROFILE) |
 | flow pin | partial cp | refused |
 | speculative drafts | tail rm on reject | recurrent state (since 2026-11-29): drafted only inside the rollback ring (`n_rs_seq`), every cut checked. Windowed caches without recurrent state (since 2026-12-09): no ring, every cut checked against the window the cache still holds |
 | turn put-back (2026-12-14: a session turn on a model whose family drops earlier reasoning) | tail cut back to the turn's boundary (`SeqSlot.rollback_to`), no spare | the seat's whole sequence (recurrent state) or the window the boundary attends to (a windowed cache: a whole copy pinned every window cell the seat held, see `BatchedEngine._spare_from`) copied onto its spare sequence at the boundary, inside the turn (the prefill chunk stops there); the restore copies it back, after a tail cut to the boundary on a windowed cache; verified against `pos_max` (and, on a windowed cache, the window the next position attends to); a restore that does not verify scrubs the seat. One spare per seat, only on the primary and only for a drop family; refused beside a DFlash drafter until measured together |
@@ -202,9 +202,14 @@ Health reports `memory_profile`, `hybrid_refusals` and `hybrid_scrubs`, and for 
 on the default head's sequence (Qwen3.5-9B: 52,690,944 B by the header's arithmetic, the 53 MB
 measured above), or one window of cells each.
 
-**The backend** forces resident, can_shift and reasoning swaps off. It
-allocates no snapshot, flow or reasoning band, since each reserved seq would be
-a whole state.
+**The backend** forces resident and can_shift off. It allocates no snapshot
+or flow band, since each reserved seq would be a whole state, and a reasoning
+band (one recurrent state per pinned level, and one for the splice scratch;
+the boot line "reasoning band (restricted profile)" states the cost) only with
+`model.reasoning_head_swap` (2026-12-15), which the config refuses where the
+level does not live in the head (the GDN qwens) and the load refuses without
+recurrent state or on a windowed attention cache (where the splice was never
+measured).
 
 **Sessions.** The declared strategy is full replay, but a seat whose cells still
 match the history APPENDS the next turn without re-prefill (`session_kv_matches`
@@ -222,7 +227,7 @@ was fixed in the same commit.
 | Snapshot capture / fork | ❌ no band allocated (otherwise unexercised) |
 | Stateless flow cache | ❌ refused (a flow pin is a partial cp) |
 | Session flow-fork | ❌ (removed with pool mode, 2026-12-11) |
-| Reasoning head-swap | ❌ forced off. Not needed by gate families; see §6 for head-dial ones |
+| Reasoning head-swap | ⚠️ with `model.reasoning_head_swap` (2026-12-15), for a head-dial hybrid (inkling): a turn-0 or stateless install is a whole fork (exact), a mid-session change the stale-body splice (approximate), a replay after a refresh or a failed check rebuilds on the installed head (exact). Not needed by gate families (refused at load there) |
 | Earlier reasoning (the strip) | ✅ follows the family's template (2026-12-14): a family whose template drops it (`formats/<family>.yaml` `thinking.history: drop`) has each session turn put back to the template's form of its answer after the turn, thinking-off turns included, from the seat's spare (engine table); a keep family's turns stay as the model wrote them. `llmvp.py --session-history-gate` measures it per model (`llmvp/onboarding/session_history_gate.py`). Until 2026-12-14 prior turns' thinking stayed in the seat: the pool-mode strip and its turn rollback went on 2026-12-11 |
 | Degenerate-turn purge | ✅ refork or scrub |
 | Deep-session windowing | ❌ refused |

@@ -317,8 +317,11 @@
 # for what each feature buys. Load-bearing gotchas:
 #   • flow_kv_cache needs resident — without it there is nothing to pin onto
 #     and it counts a fallback per request (config validation now warns).
-#   • reasoning_head_swap needs resident AND a family whose effort points
-#     render two or more distinct lines into its head (step 3d).
+#   • reasoning_head_swap needs a family whose effort points render two or
+#     more distinct lines into its head (step 3d). The full profile swaps by
+#     the attention splice; the restricted one (hybrid_batched, 2026-12-15)
+#     by the stale-body splice, on recurrent state over a full-size attention
+#     cache only, and the load refuses it where the level lives in the turn.
 #   • snapshots: capture and HOT fork work everywhere; the COLD rebuild raises
 #     under batched.
 #
@@ -976,9 +979,10 @@ model:
   # effort_points:
   #   - {at: 0, think: false, line: ""}
   #   - {at: 100, think: true, line: "high"}
-  # [O] Type: bool — per-request reasoning HEAD-SWAP (requires resident
-  # cache active + a family whose points render distinct lines into its
-  # head; step 3d). Warmup pins a system head per point whose line differs
+  # [O] Type: bool — per-request reasoning HEAD-SWAP (requires a family
+  # whose points render distinct lines into its head; step 3d. On
+  # hybrid_batched since 2026-12-15: the stale-body splice mid-session,
+  # inference/batched_engine.py HEAD SWAP ON THE RESTRICTED PROFILE). Warmup pins a system head per point whose line differs
   # from the default's, on a reserved seq band; sessions install at turn 0
   # and SPLICE mid-session; stateless completions swap the prompt head per
   # request (zero re-prefill). The default point reuses SEQ_STATIC. Since

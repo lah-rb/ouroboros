@@ -269,6 +269,12 @@ class SessionState:
     # next turn prefills. Both 0 for a turn kept whole.
     history_tokens_dropped: int = 0
     history_replay_tokens: int = 0
+    # The effort point whose system head the seat held when the LAST turn's
+    # stream started (backend.reasoning_head_point; telemetry, the session
+    # completion's headEffortPoint, 2026-12-15): with the head swap, the
+    # turn's own point unless the turn kept its head (HeadKept). None when the
+    # backend cannot say.
+    last_head_point: Optional[int] = None
 
 
 class SessionSnapshotOverflow(RuntimeError):
@@ -717,39 +723,10 @@ class SessionManager:
                         else session.replay_at
                     ),
                 )
+            swap = bool(getattr(self._backend, "_reasoning_head_swap", False))
             if resident:
-                if getattr(self._backend, "_reasoning_head_swap", False):
-                    # THE HEAD FOLLOWS THE TURN (2026-12-04, option (e) of
-                    # dev/effort_line/HEAD_SWAP.md). A turn without an effort
-                    # renders its gate at default_effort (below), so its head
-                    # must be the default point's too. Until then this branch
-                    # ran only `elif effort is not None`: such a turn kept
-                    # whatever head the last effort left — after a turn-0 off
-                    # head, an open gate on a head that cannot think, the
-                    # 2026-08-21 gemma failure (0 thoughts in 117 calls).
-                    # A gated family's non-thinking point keeps the current
-                    # head and lets the gate close the turn (option (b), in
-                    # the backend). `is not None`: effort 0 is a request.
-                    if session.turn_count == 0:
-                        # Reasoning HEAD-SWAP: override acquire's default-static
-                        # fork with the requested point's pinned head. Whole-seq
-                        # install is sound only before any turn sits above the
-                        # head. Without an effort there is nothing to do: the
-                        # fork already holds the default point's head.
-                        if effort is not None:
-                            await run_in_threadpool(
-                                self._backend._install_reasoning_head,
-                                instance,
-                                effort,
-                            )
-                    else:
-                        # Mid-session: SPLICE only the head span, body stays live —
-                        # the adaptive router's per-turn actuator. effort None
-                        # resolves to the default point: a splice back to the
-                        # default head, a no-op when it is already installed.
-                        await run_in_threadpool(
-                            self._backend._splice_reasoning_head, instance, effort
-                        )
+                if swap:
+                    await self._swap_head(session, instance, effort)
                 pre_turn_pos = int(getattr(instance, "n_tokens", 0) or 0)
             elif drops:
                 # A turn that did not commit (abandoned, cancelled,
@@ -760,9 +737,22 @@ class SessionManager:
                 # prompt appends from the boundary instead of replaying.
                 if instance.checkpoint is not None:
                     await self._restore_stale_checkpoint(session_id, instance)
+                # The head swap comes after that restore (its spare holds the
+                # seat under the head it was captured on) and before the
+                # prefix check: what the seat holds above its head stays
+                # (stale) under the turn's head, and the replay R a put-back
+                # left pending is in the history the check appends from, so it
+                # is decoded under the new head and nothing is lost.
+                if swap:
+                    await self._swap_head(session, instance, effort)
             else:
+                if swap:
+                    # Before the check: a seat whose KV holds its session takes
+                    # the new head under its body, and one that does not is
+                    # restored on the head the swap left (the exact route).
+                    await self._swap_head(session, instance, effort)
                 # Append fast path: continue from the live KV when it still
-                # holds exactly [persona static] + token_history — VERIFIED, not
+                # holds exactly [its head] + token_history — VERIFIED, not
                 # remembered (see backend.session_kv_prefix). (append_ok is
                 # pre-bound above so the later `not resident and not append_ok`
                 # never depends on short-circuit evaluation to stay defined.)
@@ -779,7 +769,8 @@ class SessionManager:
                         session_id,
                     )
                 if not append_ok:
-                    # the seat's own persona head (backend.restore_session_static)
+                    # the head the session runs on: its persona's, or the level
+                    # a head swap installed (backend.restore_session_static)
                     await run_in_threadpool(
                         self._backend.restore_session_static, instance
                     )
@@ -998,6 +989,10 @@ class SessionManager:
                 pre_turn_pos = self._backend.session_base_len(instance) + len(
                     session.token_history
                 )
+            head_point = getattr(self._backend, "reasoning_head_point", None)
+            session.last_head_point = (
+                head_point(instance) if head_point is not None else None
+            )
             session.turn_seq += 1
             mark = TurnMark(
                 turn_id=session.turn_seq,
@@ -1186,8 +1181,41 @@ class SessionManager:
                     # turn's invariant check does the actual repair.
                     session.kv_dirty = True
 
+    async def _swap_head(
+        self, session: SessionState, instance: Any, effort: Optional[int]
+    ) -> None:
+        """The turn's reasoning HEAD-SWAP (backend.reasoning_head_swap), on
+        either profile, before the turn's prompt is built on the seat.
+
+        THE HEAD FOLLOWS THE TURN (2026-12-04, option (e) of
+        dev/effort_line/HEAD_SWAP.md). A turn without an effort renders its
+        gate at default_effort, so its head must be the default point's too.
+        Until then a turn swapped only `elif effort is not None`: such a turn
+        kept whatever head the last effort left — after a turn-0 off head, an
+        open gate on a head that cannot think, the 2026-08-21 gemma failure (0
+        thoughts in 117 calls). A gated family's non-thinking point keeps the
+        current head and lets the gate close the turn (option (b), in the
+        backend). `is not None`: effort 0 is a request.
+
+        Turn 0: override acquire's default-static fork with the requested
+        point's pinned head (a whole-seq install, sound only before any turn
+        sits above the head; exact on a hybrid too). Without an effort there
+        is nothing to do: the fork already holds the default point's head.
+        Later turns: put the head under the body (the backend's splice: the
+        attention splice on the full profile, the stale-body splice on the
+        restricted one, 2026-12-15); effort None resolves to the default
+        point, a no-op when its head is already installed."""
+        if session.turn_count == 0:
+            if effort is not None:
+                await run_in_threadpool(
+                    self._backend._install_reasoning_head, instance, effort
+                )
+            return
+        await run_in_threadpool(self._backend._splice_reasoning_head, instance, effort)
+
     def _replay_kv_matches(self, instance: Any, session: SessionState) -> bool:
-        """Whether a replay session's live KV is [persona static] + history.
+        """Whether a replay session's live KV is [its head] + history (the
+        persona's head, or the level's a head swap installed).
 
         Backend doubles without the invariant fall back to the old heuristic
         (non-empty KV and no dirty flag)."""
@@ -1570,9 +1598,16 @@ class SessionManager:
             "length_cause": str(getattr(_inst, "_last_length_cause", "") or ""),
             # The id a caller passes to rewindSessionTurn to take this turn back.
             "turn_id": getattr(getattr(_sess, "last_turn", None), "turn_id", None),
-            # THE EFFORT LINE: what the turn asked for and the point it got.
+            # THE EFFORT LINE: what the turn asked for and the point it got
+            # (the gate's); and the point whose system head the seat held as
+            # the turn ran (the reasoning head swap, 2026-12-15: the turn's
+            # own point unless it kept its head).
             "requested_effort": effort,
             "effort_point": _turn_effort_point(self._backend, effort),
+            "head_effort_point": getattr(_sess, "last_head_point", None),
+            # The reasoning the FSM read in the turn, in tokens (0: none read,
+            # or the hand-off failed): a session turn's reasoningTokens.
+            "reasoning_tokens": self._reasoning_tokens(_sess),
             # What the turn did to the session's history (SessionState; 0 for a
             # turn kept whole): tokens that left it, and tokens of its replay
             # the next turn prefills.
@@ -1683,6 +1718,21 @@ class SessionManager:
         )
 
         return text, generated_tokens, cache
+
+    def _reasoning_tokens(self, session: Optional[SessionState]) -> int:
+        """Tokens of the reasoning the FSM read in the session's last turn
+        (session_turn's hand-off; the stateless path counts its own the same
+        way, core/inference.py). 0 when it read none or the hand-off failed,
+        which CompletionResponse.reasoning_tokens reads as unknown."""
+        extraction = getattr(session, "last_extraction", None)
+        reasoning = getattr(extraction, "reasoning", "") or ""
+        if not reasoning:
+            return 0
+        try:
+            return len(self._backend.tokenize(reasoning, special=False))
+        except Exception:  # noqa: BLE001 — telemetry never fails a turn
+            log.debug("reasoning token count failed", exc_info=True)
+            return 0
 
     async def rewind_turn(self, session_id: str, turn_id: int) -> dict:
         """Take the session's LAST turn back, by id — one level of undo.
