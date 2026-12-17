@@ -168,9 +168,13 @@
 # and soaks of the code as merged. A seat whose drafted step still has rejected rows waiting is cleared and replays
 # its history under the new head instead (exact). In a tier arm nearly every call is a stateless completion, so
 # the level changes there are whole installs.
-# The stream gate's session arm does NOT pass on this file as set: its strict text identity parts from
-# llama-completion's at one word with a 0.08-logit margin, and the same effort-100 head with the swap off parts at
-# the same word (HYBRID_CHECK.md §8). The session-history gate, parity and the drafted stream gate pass.
+# The stream gate's session arm PASSES AT A NEAR TIE on this file as set (2026-12-17, the arm loosened for near
+# ties; ~/tmp/editing_pass/gpu/gate_loosen_20261217/): the session's text parts from llama-completion's at the
+# probe's token 21, LLMVP's " simple" over " benign" by 0.038 logits, and teacher-forced through the session every one
+# of llama-completion's 64 tokens is LLMVP's top token or within 0.5 logits of it (2 are not its top; 10 of the 64
+# positions are near ties). With the swap off the same word parts by 0.108; with the swap off and unreasoned turns
+# put back (this file before 2026-12-17) the texts are identical. The session-history gate, parity and the drafted
+# stream gate pass.
 # BEFORE THE SWAP (the record of what the default head alone does, 2026-12-15): the restricted profile pinned no
 # reasoning heads, so the head was always the default point's (75, "Thinking effort level: 0.9") and only the think
 # gate followed a request. effortPoint was reported as asked (0, 10, 50, 75, 100) and those were all served on the

@@ -2228,7 +2228,8 @@ class Worker:
         decided its put-back; None when the FSM could not read the turn), where its stream started (kv_base), its generation start, its
         checkpoint, the seat's position after the turn (its put-back position), the history figures the session
         reported, and with a drafter its copy of the seat after the put-back (``mirror``); and, kept out of the
-        record, the seat's ids at the turn's first sample (``prompts``: a passive tap, the engine's own sampling).
+        record, the seat's ids at the turn's first sample (``prompts``: a passive tap, the engine's own sampling)
+        and the tokens each turn sampled (``turn_tokens``: what a replay forces to rebuild the same session).
         ``head`` is the length of the head the session ran its probe on and ``session_head`` its line (None: the
         persona head), read after the probe (session_head): a swap installs a level's head at turn 0.
         """
@@ -2237,7 +2238,7 @@ class Worker:
         sess = self.mgr._sessions[sid]
         seat = sess.instance
         before = self.health()
-        turns, prompts = [], []
+        turns, prompts, turn_tokens = [], [], []
         try:
             for ask, effort in zip(SESSION_ASKS, efforts):
                 seen = self.tap.arm(seat, passive=True)
@@ -2273,6 +2274,7 @@ class Worker:
                     }
                 )
                 prompts.append(seen.prompt_ids or [])
+                turn_tokens.append(list(seen.tokens))
             rec = self.tap.arm(seat, forced)
             async with (
                 self.drafting_off() if probe_undrafted else contextlib.nullcontext()
@@ -2293,6 +2295,7 @@ class Worker:
             "session_head": session_line,
             "turns": turns,
             "prompts": prompts,
+            "turn_tokens": turn_tokens,
             "probe_start": probe_start,
             "probe": rec,
             "health_before": before,
@@ -2310,7 +2313,8 @@ class Worker:
         """A session of len(efforts) answered turns (SESSION_ASKS, budget --max-tokens) and the probe turn
         (PROBE_ASK at the last effort, ``probe_tokens``), every turn tapped compact (TapRecord.compact): greedy, or
         turn i ``forced[i]``, its rows also read at ``refs[i]`` (another run's top ids, position by position).
-        Drafts as the engine is set. Per turn: {"tokens", "rows"}."""
+        Drafts as the engine is set. Per turn: {"tokens", "rows", "prompt_ids"} (the seat's ids at the turn's
+        first sample)."""
         info = await self.mgr.start_session(ttl_seconds=3600)
         sid = info.session_id
         seat = self.mgr._sessions[sid].instance
@@ -2333,7 +2337,13 @@ class Worker:
                     temperature=NEAR_GREEDY,
                     effort=effort,
                 )
-                out.append({"tokens": list(rec.tokens), "rows": rec.logits})
+                out.append(
+                    {
+                        "tokens": list(rec.tokens),
+                        "rows": rec.logits,
+                        "prompt_ids": list(rec.prompt_ids or []),
+                    }
+                )
         finally:
             await self.mgr.end_session(sid)
         return out
@@ -2603,7 +2613,7 @@ def unreasoned_only(turns: Sequence[dict]) -> Optional[dict]:
 
 def _plain(run: dict) -> dict:
     """A session run without its tap record (logits are not written)."""
-    out = {k: v for k, v in run.items() if k not in ("probe", "prompts")}
+    out = {k: v for k, v in run.items() if k not in ("probe", "prompts", "turn_tokens")}
     rec = run.get("probe")
     if rec is not None:
         out["probe_tokens"] = list(rec.tokens)

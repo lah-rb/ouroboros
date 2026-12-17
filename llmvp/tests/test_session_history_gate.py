@@ -2975,3 +2975,96 @@ def test_the_self_test_on_a_session_whose_head_moved_is_not_run():
     )
     out = asyncio.run(gate.state_arm(w))
     assert out["status"] == gate.NOT_RUN and "head moved mid-way" in out["why"]
+
+
+# ── what the stream gate's session arm replays (stream_gate.replay_child) ────────────────────────────────────
+
+
+class _Script:
+    """The engine's own sampler for one stream: the turn's scripted tokens, in order."""
+
+    def __init__(self, tokens):
+        self.tokens = list(tokens)
+
+    def sample(self, ctx, idx=-1):
+        return self.tokens.pop(0)
+
+    def accept(self, tok, grammar):
+        pass
+
+
+class _ScriptedMgr:
+    """A SessionManager that decodes each turn through the engine's sampler factory (so the Tap sees it): the
+    sampler writes the turn's scripted tokens, the seat holds the conversation it decoded, and each turn's
+    stream starts from the seat as it was."""
+
+    def __init__(self, engine, turns):
+        self.engine, self.turns = engine, [list(t) for t in turns]
+        self.seat = SimpleNamespace(input_ids=[7, 7], n_tokens=2, seq=0)
+        self._sessions = {
+            "s": SimpleNamespace(instance=self.seat, last_extraction=None)
+        }
+
+    async def start_session(self, ttl_seconds):
+        return SimpleNamespace(session_id="s")
+
+    async def end_session(self, sid):
+        pass
+
+    async def session_turn_complete(self, sid, ask, max_tokens, temperature, effort):
+        seat = self.seat
+        script = self.turns.pop(0)
+        self.engine._script = _Script(script)
+        sampler = self.engine._sampler_factory(SimpleNamespace(slot=seat))
+        seat._last_kv_base = seat._last_gen_start_pos = len(seat.input_ids)
+        seat.input_ids.append(100 + len(self.turns))  # the turn's prompt
+        for _ in script[:max_tokens]:
+            row = np.zeros(400, dtype=np.float32)
+            row[script[0]] = 1.0
+            seat.input_ids.append(sampler.sample(_Ctx({0: row}), 0))
+        seat.n_tokens = len(seat.input_ids)
+        return "text", len(script), {"end_reason": "completed"}
+
+
+def _scripted_worker(turns):
+    engine = SimpleNamespace(_spec=None)
+    engine._sampler_factory = lambda req: engine._script
+    w = gate.Worker(SimpleNamespace(max_tokens=64), None)
+    w.backend = SimpleNamespace(
+        _engine=engine,
+        get_health_status=lambda: {},
+        reasoning_head_point=lambda seat: None,
+        _session_head=lambda seat: None,
+    )
+    w.tap = gate.Tap(engine)
+    w.mgr = _ScriptedMgr(engine, turns)
+    return w
+
+
+def test_a_session_keeps_each_turns_tokens_for_a_replay_and_out_of_its_record():
+    """The stream gate's margin reading rebuilds the arm's session by forcing each answered turn to the tokens it
+    sampled: Worker.session hands them over (turn_tokens), and a record written from the run leaves them out as
+    it leaves out the prompts."""
+    import asyncio
+
+    turns = [[11, 12, 13], [21], [31, 32], [41, 42]]
+    w = _scripted_worker(turns)
+    run = asyncio.run(w.session(EFFORTS, probe_tokens=2, probe_effort=EFFORTS[-1]))
+    assert run["turn_tokens"] == turns[:3]
+    assert "turn_tokens" not in gate._plain(run) and "prompts" not in gate._plain(run)
+
+
+def test_a_tapped_session_reports_the_seat_each_turn_started_from():
+    """Worker.tapped_session forced turn by turn reports the seat's ids at each turn's first sample, which the
+    margin reading checks against the arm's own probe prompt (the replay rebuilt the same conversation).
+    """
+    import asyncio
+
+    turns = [[11, 12], [21], [31, 32], [41, 42]]
+    w = _scripted_worker(
+        [[0] * len(t) for t in turns]
+    )  # the engine would write other tokens
+    out = asyncio.run(w.tapped_session(EFFORTS, probe_tokens=2, forced=turns))
+    assert [t["tokens"] for t in out] == turns
+    assert out[0]["prompt_ids"] == [7, 7, 103]
+    assert out[3]["prompt_ids"] == [7, 7, 103, 11, 12, 102, 21, 101, 31, 32, 100]

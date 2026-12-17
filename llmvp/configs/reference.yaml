@@ -189,8 +189,14 @@
 # tests/test_strip_template_golden.py, which renders a three-turn session at
 # mixed efforts through the renderer and compares it with the template's own
 # rendering of the conversation. Then the SESSION-HISTORY GATE measures it on
-# the model: `llmvp.py --session-history-gate`. Record the verdict in the
-# config header too. (The prior-turn reasoning strip of pool mode,
+# the model: `llmvp.py --session-history-gate`, and the stream gate's session
+# arm holds a session's next answer to the tree's llama-completion on the same
+# conversation: `llmvp.py --stream-gate --session-config <name>`. It PASSES
+# when the texts are identical (the record's `match`: identical) or part at a
+# near tie: teacher-forced through the session, every token llama-completion
+# wrote is LLMVP's top token or within --eps (0.5 logits) of it (`match`:
+# near_tie; the line says where they part and by how much). A clear-margin
+# disagreement FAILS. Record the verdicts in the config header too. (The prior-turn reasoning strip of pool mode,
 # strip_prior_reasoning / resident_strip_reasoning, went on 2026-12-11; its
 # keys are refused by name and point here.)
 #
@@ -203,7 +209,8 @@
 # the seat bit-identical afterwards; it FAILS when no cut came right after a
 # copy. Run `--self-test` and `--arms state` with the drafter keys in place,
 # and `llmvp.py --stream-gate --session-config <name> --drafted` (the session
-# drafted against undrafted, token by token).
+# drafted against undrafted, token by token; a different token where the
+# undrafted top two are within --eps is a near tie, the session arm's eps).
 #
 # ── 3d. PLACE THE DIAL ON THE EFFORT LINE, THEN PROVE IT SWAPS ───────
 # Reasoning is requested as ONE integer, `effort`, 0–100 (2026-12-04,
@@ -468,7 +475,8 @@
 #   .venv/bin/python llmvp.py --stream-gate --model <part-1.gguf> \
 #       --packed /mnt/stream/<name>-pack3
 # It runs the tree's llama-completion and ouro_llama over the bundle at the
-# same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL. For another
+# same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL (one prompt,
+# one prefill, the same shapes on both sides: no near tie is excused here). For another
 # streaming tree add --bin-dir <tree>/build/bin --bundle <its bundle> (--tree
 # <tree>, the older spelling, still works). The same gate takes any GGUF
 # unstreamed (--model-set none --model <gguf>); it and --ppl-gate are the

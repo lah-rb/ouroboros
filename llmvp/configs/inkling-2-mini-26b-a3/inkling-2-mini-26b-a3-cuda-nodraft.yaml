@@ -15,7 +15,9 @@
 #
 # ── GATES AND SERVED RUNS AT THIS POOL (the merged head-swap code, 2026-12-17) ──
 # Session-history self-test and verdict / stream / state: PASSED. Stream gate plain: IDENTICAL; its session arm
-# fails on a near tie of the effort-100 head, as on the parent (that file's EFFORT LINE). Parity: identical.
+# PASSES AT A NEAR TIE (2026-12-17, the arm loosened for near ties): the texts part at the probe's token 21, LLMVP's
+# " simple" over llama-completion's " benign" by 0.207 logits, every one of llama-completion's 64 tokens within 0.5
+# logits of LLMVP's top when teacher-forced (1 is not its top; 7 positions are near ties). Parity: identical.
 # Cost, effort 100, 24 turns: PASSED, 76,782 tokens. Cost, effort 0, 24 turns: PASSED, 50,956 tokens. A 21-minute
 # one-user soak with mixed efforts and rewinds: no error, 49 splices, no failed restore, lowest free 1,063 / 1,233.
 # The same set at 124,416: the same results (effort 100 there decodes 72 -> 70 tok/s, against ~90 with the drafter).

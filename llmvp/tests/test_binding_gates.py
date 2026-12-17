@@ -536,12 +536,16 @@ def test_the_session_arms_tool_line_reads_the_prompt_byte_for_byte(tmp_path):
 def test_the_session_arm_compares_only_what_starts_from_the_same_prompt():
     ok_g1 = {"status": "PASSED", "why": "equal"}
     ouro = {"g1": ok_g1, "prompt_tokens_equal": True, "text": " one, two", "n_gen": 4}
-    assert (
-        stream_gate.judge_session(ouro, {"text": "one, two\n", "rc": 0})["status"]
-        == "PASSED"
+    end = stream_gate.END_OF_RUN
+    same = stream_gate.judge_session(
+        ouro, {"text": "one, two" + end, "rc": 0}, None, eps=0.5
     )
-    moved = stream_gate.judge_session(ouro, {"text": "one, three", "rc": 0})
-    assert moved["status"] == "FAILED" and moved["common_prefix"] == 6
+    assert same["status"] == "PASSED" and same["match"] == "identical"
+    # texts that part are read by margin (tests/test_stream_gate_session.py): where they part is handed on
+    assert (
+        stream_gate.session_texts(ouro, {"text": "one, three" + end, "rc": 0})["parted"]
+        == 6
+    )
     for o, r, why in (
         ({"error": "boom"}, {}, "LLMVP side failed"),
         (
@@ -553,7 +557,7 @@ def test_the_session_arm_compares_only_what_starts_from_the_same_prompt():
         (ouro, {"error": "missing"}, "llama-completion failed"),
         (ouro, {"text": "", "rc": 1, "stderr_tail": "oom"}, "llama-completion failed"),
     ):
-        got = stream_gate.judge_session(o, r)
+        got = stream_gate.judge_session(o, r, None, eps=0.5)
         assert got["status"] == "FAILED" and why in got["why"], (o, r)
 
 
@@ -580,7 +584,12 @@ def test_the_session_arm_runs_the_llmvp_side_first_then_the_tool_on_its_prompt(
         assert int(cmd[cmd.index("-c") + 1]) == 9000 + 64 + 256  # the conversation fits
         prompt = Path(cmd[cmd.index("-bf") + 1]).read_bytes()
         assert prompt == b"<|im_start|>user\nhi\n"  # the trailing newline survives
-        return subprocess.CompletedProcess(cmd, 0, stdout="one, two", stderr="")
+        assert (
+            "-sp" in cmd
+        )  # special tokens printed, as the LLMVP side's text holds them
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout="one, two" + stream_gate.END_OF_RUN, stderr=""
+        )
 
     monkeypatch.setattr(stream_gate.subprocess, "run", fake_run)
     out = tmp_path / "sg.json"
@@ -591,6 +600,65 @@ def test_the_session_arm_runs_the_llmvp_side_first_then_the_tool_on_its_prompt(
     assert calls[0][calls[0].index("--which") + 1] == "session" and calls[1][
         0
     ].endswith("llama-completion")
+    assert len(calls) == 2  # identical texts: no margin reading
     rec = json.loads((tmp_path / "sg_session_qwen3.5-9b-3060.json").read_text())
     assert rec["status"] == "PASSED" and rec["model"].endswith(".gguf")
-    assert "IDENTICAL" in capsys.readouterr().out
+    assert rec["match"] == "identical"
+    printed = capsys.readouterr().out
+    assert "session arm PASSED: " in printed and printed.splitlines()[-2] == "IDENTICAL"
+
+
+def test_texts_that_part_are_read_by_margin_over_a_replay_of_the_session(
+    monkeypatch, tmp_path, capsys
+):
+    """The tool's text parts from the session's: the replay child gets a job (the tool's generated text, each
+    answered turn's tokens, the probe's prompt ids), and its near-tie reading makes the arm PASS, visibly as a
+    near tie: the summary line, the last line and the record's typed "match"."""
+    import ouro_llama._lib as lib
+
+    b = _bundle(tmp_path, "fork-b11372", "cb79")
+    monkeypatch.setattr(lib, "resolve_bundle", lambda name: b)
+    bin_dir = tmp_path / "trees" / "fork-b11372" / "build" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "llama-completion").write_text("")
+    jobs = []
+
+    def fake_run(cmd, **kw):
+        if "--which" in cmd and cmd[cmd.index("--which") + 1] == "session":
+            rec = {"g1": {"status": "PASSED", "why": "equal"}, "prompt": "<|im_start|>user\nhi\n",
+                   "prompt_tokens_equal": True, "prompt_tokens": 9, "text": "one, two", "n_gen": 3,
+                   "turn_tokens": [[1], [2], [3]], "prompt_ids": [5, 6]}  # fmt: skip
+        elif "--which" in cmd:
+            jobs.append(json.loads(Path(cmd[cmd.index("--replay") + 1]).read_text()))
+            rec = {"reference_ids": [7, 8], "round_trip": True, "turns_taken": [True] * 4, "prompt_equal": True,
+                   "rows": [{"argmax": 7, "top1": 9.0, "at_ref": 9.0, "margin": 2.0, "argmax_piece": "one",
+                             "ref_piece": "one"},
+                            {"argmax": 9, "top1": 9.0, "at_ref": 8.9, "margin": 0.1, "argmax_piece": ", two",
+                             "ref_piece": ", three"}]}  # fmt: skip
+        else:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="one, three" + stream_gate.END_OF_RUN, stderr=""
+            )
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=json.dumps(rec) + "\n", stderr=""
+        )
+
+    monkeypatch.setattr(stream_gate.subprocess, "run", fake_run)
+    out = tmp_path / "sg.json"
+    monkeypatch.setattr(
+        sys, "argv", ["sg", "--session-config", "qwen3.5-9b-3060", "--out", str(out)]
+    )
+    stream_gate.main()
+    assert jobs == [
+        {
+            "reference": "one, three",
+            "turn_tokens": [[1], [2], [3]],
+            "prompt_ids": [5, 6],
+        }
+    ]
+    rec = json.loads((tmp_path / "sg_session_qwen3.5-9b-3060.json").read_text())
+    assert rec["status"] == "PASSED" and rec["match"] == "near_tie"
+    assert rec["parting"]["position"] == 1 and rec["near_tie_positions"] == 1
+    printed = capsys.readouterr().out
+    assert "session arm PASSED AT A NEAR TIE: the texts part at character 6" in printed
+    assert printed.splitlines()[-2] == "NEAR TIE"

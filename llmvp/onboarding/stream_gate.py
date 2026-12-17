@@ -28,13 +28,29 @@ of its environment is the loader's tuning and carries over.
 THE SESSION ARM (--session-config NAME; 2026-12-14, design s-rollback G3): an LLMVP session on the config, one seat,
 serial (three turns at efforts 100, 0, 100, then a fourth whose first --n tokens are taken greedily from the
 engine's logits: onboarding/session_history_gate.py's Worker and Tap), against the tree's llama-completion on the
-same conversation as text. The text is the session's own history, detokenized: the session-history gate's stream
+same conversation as text, special tokens printed on both sides (llama-completion -sp; a family's message markers
+are generated tokens too). The prompt is the session's own history, detokenized: the session-history gate's stream
 comparison (run on the same session, its record here) must find it equal to the template's rendering of the
 conversation up to the family's documented boundary bytes, and llama.cpp's own tokenization of it (BOS added, special
 tokens parsed: what llama-completion does with the prompt) must give the seat's tokens exactly, before the two
-completions mean anything. Gate: the generated text identical. A difference after a long common prefix can be a
-near tie broken by the session's other batching (its turns were decoded incrementally, the reference in one
-prefill); the record names the first differing character.
+completions mean anything. Gate: the generated texts identical (PASSED, match "identical"), or, where they part,
+the parting read by margin (2026-12-17, the operator: "Clean up and loosen"). The session decoded its turns
+incrementally, drafted where the config drafts, and llama-completion prefilled the conversation once; at a NEAR TIE,
+two tokens whose logits are within --eps (NEAR_TIE_EPS, 0.5 logits) of each other, the two can break the tie
+differently with nothing wrong (on the rig's Inkling configs the texts parted at a 0.08-logit word, and the same
+head without the swap parted at the same word, the roles reversed). So the session runs again in a fresh process
+(replay_child): each answered turn forced to the tokens the first run sampled, the seat's prompt checked equal to the
+first run's, then llama-completion's generated text, tokenized by the model, teacher-forced as the probe, every
+position's logits read. PASSED, match "near_tie", when at every position llama-completion's token is LLMVP's top
+token or within --eps of it: the record and the summary line ("PASSED AT A NEAR TIE") say where the texts part (the
+character and the token position), by how much there, and how many of the positions are near ties (top two within
+--eps). FAILED at the first clear-margin disagreement (llama-completion's token more than --eps under LLMVP's top),
+naming both tokens and the margin; FAILED as well when the reading cannot be made (llama-completion's text does not
+tokenize back to itself, the replay did not rebuild the session). The record's "match" is the typed field
+(SessionMatch; None on FAILED).
+
+The plain arm (--model-set none) stays strict: ouro_llama and the tree's own tool decode one prompt in one prefill
+in the same shapes, so they have no reason to break a tie differently.
 
     cd llmvp && .venv/bin/python llmvp.py --stream-gate --session-config qwen3.5-9b-3060 [--n 64] \\
         [--bin-dir <tree>/build/bin]
@@ -42,8 +58,9 @@ prefill); the record names the first differing character.
 DRAFTED AGAINST UNDRAFTED (--session-config NAME --drafted; 2026-12-15, lane d-draft): on a config that drafts,
 the same session four times in one LLMVP process, no llama-completion: undrafted twice (the floor), drafted with
 each turn forced to the undrafted tokens, and drafted free (onboarding/session_history_gate.py DRAFTED_TOKENS,
-judge_drafted). Gate: at every position where the undrafted top-two margin is at least --eps the drafted argmax is
-the undrafted token, and the free drafted session writes the same tokens or parts from them only at a near tie.
+judge_drafted). Gate: at every position where the undrafted top-two margin is at least --eps (the same near tie as the
+session arm's, NEAR_TIE_EPS) the drafted argmax is the undrafted token, and the free drafted session writes the same
+tokens or parts from them only at a near tie.
 
     cd llmvp && .venv/bin/python llmvp.py --stream-gate --session-config inkling-2-mini-26b-a3-cuda --drafted
 """
@@ -56,7 +73,9 @@ import os
 import subprocess
 import sys
 import time
+from enum import Enum
 from pathlib import Path
+from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:  # run as a script: a worker, or by hand
@@ -83,6 +102,26 @@ PROMPT = (
 #: The production config each streamed model set measures: its GGUF, loader environment, split and bundle are
 #: read from it (core.config.load_named_config), so the gate measures what LLMVP serves on this machine.
 SET_CONFIGS = {"mimo-v2.6-pro": "mimo-v2.6-pro-mac" if MAC else "mimo-v2.6-pro"}
+#: --eps's default, in logits: two tokens whose logits differ by at most this much are a NEAR TIE, which another
+#: batching of the same state can break the other way. One reading for the session arm's margin reading and for
+#: --drafted (module doc).
+NEAR_TIE_EPS = 0.5
+#: The session arm's answered turns' efforts; its probe runs at the last.
+SESSION_EFFORTS = (100, 0, 100)
+#: How llama-completion ends a run on stdout (tools/completion/completion.cpp): the generated text, " [end of
+#: text]\n" when the model wrote an end-of-generation token, then "\n\n".
+END_OF_RUN = "\n\n"
+END_OF_TEXT = " [end of text]\n"
+
+
+class SessionMatch(str, Enum):
+    """How a PASSED session arm's text met llama-completion's (its record's "match")."""
+
+    #: the generated texts are the same
+    IDENTICAL = "identical"
+    #: they part, and teacher-forced through LLMVP's session every token llama-completion wrote is LLMVP's top
+    #: token or within --eps of it
+    NEAR_TIE = "near_tie"
 
 
 def _config_set(name: str) -> dict:
@@ -260,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument(
-        "--which", choices=["ref", "ouro", "both", "session"], default="both"
+        "--which", choices=["ref", "ouro", "both", "session", "replay"], default="both"
     )
     ap.add_argument(
         "--session-config",
@@ -274,8 +313,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--eps",
         type=float,
-        default=0.5,
-        help="--drafted: the undrafted top-two margin below which a different token is a near tie (default 0.5)",
+        default=NEAR_TIE_EPS,
+        help="the near tie, in logits: the session arm accepts a token of llama-completion's within this of "
+        "LLMVP's top token, --drafted a different token where the undrafted top-two margin is under it "
+        f"(default {NEAR_TIE_EPS})",
+    )
+    ap.add_argument(
+        "--replay",
+        type=Path,
+        help=argparse.SUPPRESS,  # the session arm's margin reading: its job file (session_main writes it)
     )
     ap.add_argument(
         "--model-set",
@@ -320,17 +366,23 @@ def build_parser() -> argparse.ArgumentParser:
     return ap  # fmt: skip
 
 
+def _session_ns(a) -> argparse.Namespace:
+    """The session arm's arguments as session_history_gate's Worker reads them."""
+    return argparse.Namespace(config=a.session_config, set=None, bundle=a.bundle, efforts=SESSION_EFFORTS,
+                              max_tokens=2048, template_kwarg=[], eps=a.eps)  # fmt: skip
+
+
 def session_child(a) -> dict:
     """The session arm's LLMVP side, in its own process: a session (session_history_gate.Worker.session) whose
-    fourth turn takes --n greedy tokens, its G1 comparison, and the prompt llama-completion gets.
+    fourth turn takes --n greedy tokens, its G1 comparison, the prompt llama-completion gets, and what a replay
+    needs to rebuild the same session (each answered turn's tokens, the probe's prompt ids).
     """
     import asyncio
 
     from onboarding import session_history_gate as shg
 
     os.chdir(LLMVP)
-    ns = argparse.Namespace(config=a.session_config, set=None, bundle=a.bundle, efforts=(100, 0, 100),
-                            max_tokens=2048, template_kwarg=[], eps=a.eps)  # fmt: skip
+    ns = _session_ns(a)
     config = shg._load_config(ns)
     template = shg.read_chat_template(str(config.model.path))
     tokens = {"bos_token": template["bos_token"], "eos_token": template["eos_token"]}
@@ -353,10 +405,78 @@ def session_child(a) -> dict:
             for k in ("status", "why", "normalised", "differences", "compared")
         }
         out.update(reference_prompt(rec.prompt_ids, w.model))
-        out["text"] = w.model.detokenize(rec.tokens, special=False).decode(
+        # special tokens as text, as llama-completion prints them (session_tool_cmd's -sp): a family's message
+        # markers (inkling opens its reasoning with one) are tokens the margin reading must teacher-force too
+        out["text"] = w.model.detokenize(rec.tokens, special=True).decode(
             "utf-8", errors="replace"
         )
         out["n_gen"] = len(rec.tokens)
+        out["tokens"] = list(rec.tokens)
+        out["prompt_ids"] = list(rec.prompt_ids or [])
+        out["turn_tokens"] = session["turn_tokens"]
+        await w.backend.shutdown()
+
+    asyncio.run(run())
+    return out
+
+
+def replay_child(a) -> dict:
+    """The session arm's margin reading, LLMVP side, in its own process (module doc): the session again, each
+    answered turn forced to the tokens the first run sampled (so the seat holds the same conversation, checked
+    against the first run's probe prompt), then the probe forced to llama-completion's text tokenized by the
+    model, every position's logits read: LLMVP's top token and its logit, the top-two margin and the logit of
+    llama-completion's token there. Drafts as the config serves, as the first run did.
+    """
+    import asyncio
+
+    from onboarding import session_history_gate as shg
+
+    os.chdir(LLMVP)
+    job = json.loads(Path(a.replay).read_text())
+    ns = _session_ns(a)
+    config = shg._load_config(ns)
+    out: dict = {}
+
+    async def run() -> None:
+        w = shg.Worker(ns, config)
+        await w.boot()
+        text = job["reference"]
+        ids = [
+            int(t)
+            for t in w.model.tokenize(
+                text.encode("utf-8"), add_special=False, parse_special=True
+            )
+        ]
+        back = w.model.detokenize(ids, special=True).decode("utf-8", errors="replace")
+        out.update(
+            reference_ids=ids,
+            round_trip=bool(ids) and back == text,
+            tokenized_back=None if back == text else back,
+        )
+        if not out["round_trip"]:
+            await w.backend.shutdown()
+            return
+        forced = [*job["turn_tokens"], ids]
+        turns = await w.tapped_session(
+            ns.efforts,
+            probe_tokens=len(ids),
+            forced=forced,
+            refs=[*([None] * len(job["turn_tokens"])), [[t] for t in ids]],
+        )
+        probe = turns[-1]
+
+        def piece(tok: int) -> str:
+            return w.model.detokenize([int(tok)], special=True).decode(
+                "utf-8", errors="replace"
+            )
+
+        out["turns_taken"] = [t["tokens"] == f for t, f in zip(turns, forced)]
+        out["prompt_equal"] = probe["prompt_ids"] == job["prompt_ids"]
+        out["rows"] = [
+            {"argmax": int(r["argmax"]), "top1": float(r["top_vals"][0]), "at_ref": float(r["at_ref"][0]),
+             "margin": float(r["margin"]), "argmax_piece": piece(r["argmax"]), "ref_piece": piece(t)}
+            for r, t in zip(probe["rows"], ids)
+        ]  # fmt: skip
         await w.backend.shutdown()
 
     asyncio.run(run())
@@ -391,14 +511,27 @@ def reference_prompt(seat_ids: list, model) -> dict:
 
 def session_tool_cmd(a, prompt_file: Path) -> list:
     """llama-completion's line for the session arm: greedy, the prompt from a file read byte for byte, no
-    escape processing, the config's split."""
+    escape processing, the config's split, special tokens printed (-sp: the LLMVP side's text holds them too, and
+    the margin reading teacher-forces them)."""
     return [str(Path(a.bin_dir) / "llama-completion"), "-m", str(a.model), "-ngl", "99", *split_flags(a.split),
             "-c", str(a.ctx), "-fa", FLASH_ATTN, "-ub", str(a.ub), "-b", str(max(512, a.ub)), "-no-cnv",
-            "--no-escape", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-bf", str(prompt_file)]  # fmt: skip
+            "--no-escape", "-sp", "--temp", "0", "-n", str(a.n), "--no-display-prompt", "-bf", str(prompt_file)]  # fmt: skip
 
 
-def judge_session(ouro: dict, ref: dict) -> dict:
-    """The session arm's verdict over the LLMVP side's record and the reference run."""
+def reference_generated(stdout: str) -> Optional[str]:
+    """The text llama-completion generated, from its stdout (END_OF_RUN after it, END_OF_TEXT before that when
+    the model ended the text); None when stdout does not end as the tool ends a run."""
+    if not stdout.endswith(END_OF_RUN):
+        return None
+    text = stdout[: -len(END_OF_RUN)]
+    return text[: -len(END_OF_TEXT)] if text.endswith(END_OF_TEXT) else text
+
+
+def session_texts(ouro: dict, ref: dict) -> dict:
+    """The session arm's verdict where the texts decide it: FAILED when a side failed or the two completions do
+    not start from the same prompt, PASSED (SessionMatch.IDENTICAL) when the generated texts are the same; else
+    {"parted": the first differing character} and the margin reading (judge_parting) decides.
+    """
     if "error" in ouro:
         return {
             "status": "FAILED",
@@ -418,18 +551,99 @@ def judge_session(ouro: dict, ref: dict) -> dict:
             "status": "FAILED",
             "why": f"llama-completion failed: {ref.get('error') or ref.get('stderr_tail')}",
         }
+    if reference_generated(ref["text"]) is None:
+        return {"status": "FAILED", "why": f"llama-completion's output does not end as the tool ends a run "
+                f"({END_OF_RUN!r}): its generated text cannot be read off it"}  # fmt: skip
     mine, theirs = ouro["text"].strip(), ref["text"].strip()
     if mine == theirs:
         return {
             "status": "PASSED",
+            "match": SessionMatch.IDENTICAL.value,
             "why": f"{ouro.get('n_gen')} greedy tokens identical to llama-completion's",
         }
     k = next(
         (i for i, (x, y) in enumerate(zip(mine, theirs)) if x != y),
         min(len(mine), len(theirs)),
     )
-    return {"status": "FAILED", "why": f"the texts differ from character {k}: LLMVP {mine[k:k + 40]!r}, "
-            f"llama-completion {theirs[k:k + 40]!r}", "common_prefix": k}  # fmt: skip
+    return {
+        "parted": k,
+        "texts": f"LLMVP {mine[k:k + 40]!r}, llama-completion {theirs[k:k + 40]!r}",
+    }
+
+
+def judge_parting(parted: dict, replay: dict, *, eps: float) -> dict:
+    """The verdict on texts that part (session_texts' ``parted``), by margin over the replay (replay_child): at
+    every position llama-completion's token must be LLMVP's top token or within ``eps`` logits of it. PASSED
+    (SessionMatch.NEAR_TIE) with where the texts part, the margin there and how many positions are near ties;
+    FAILED at the first clear-margin disagreement, naming both tokens and the margin; FAILED when the replay
+    cannot be read (it failed, the reference does not tokenize back, the session was not rebuilt).
+    """
+    k = parted["parted"]
+    where = f"the texts part at character {k} ({parted['texts']})"
+    if "error" in replay:
+        return {
+            "status": "FAILED",
+            "why": f"{where}; the margin reading failed: {replay['error'][-300:]}",
+        }
+    if not replay.get("round_trip"):
+        return {"status": "FAILED", "why": f"{where}; llama-completion's text does not tokenize back to itself "
+                f"(back: {str(replay.get('tokenized_back'))[:80]!r}), so its tokens cannot be teacher-forced and "
+                "the parting cannot be read by margin"}  # fmt: skip
+    if not all(replay.get("turns_taken") or [False]) or not replay.get("prompt_equal"):
+        return {"status": "FAILED", "why": f"{where}; the replay did not rebuild the session llama-completion "
+                f"ran on (turns taken {replay.get('turns_taken')}, probe prompt equal "
+                f"{replay.get('prompt_equal')}), so its margins are not that session's"}  # fmt: skip
+    ids, rows = replay["reference_ids"], replay.get("rows") or []
+    if len(rows) != len(ids):
+        return {"status": "FAILED", "why": f"{where}; the replay read {len(rows)} of llama-completion's "
+                f"{len(ids)} positions"}  # fmt: skip
+    flips = [
+        {"position": i, "llmvp": r["argmax_piece"], "reference": r["ref_piece"],
+         "gap": round(r["top1"] - r["at_ref"], 4), "margin": round(r["margin"], 4)}
+        for i, (r, t) in enumerate(zip(rows, ids))
+        if r["argmax"] != t
+    ]  # fmt: skip
+    near_ties = sum(1 for r in rows if r["margin"] < eps)
+    out = {
+        "parted": k,
+        "eps": eps,
+        "positions": len(ids),
+        "flips": flips,
+        "near_tie_positions": near_ties,
+    }
+    clear = next((f for f in flips if f["gap"] > eps), None)
+    if clear is not None:
+        before = [f["position"] for f in flips if f["position"] < clear["position"]]
+        return {**out, "status": "FAILED", "clear": clear,
+                "why": f"{where}; at position {clear['position']} llama-completion's {clear['reference']!r} is a "
+                f"clear-margin disagreement: LLMVP's top token {clear['llmvp']!r} leads it by {clear['gap']:.3f} "
+                f"logits (eps {eps})" + (f", after near-tie flip(s) at {before}" if before else "")}  # fmt: skip
+    first = flips[0] if flips else None
+    there = (
+        f"at position {first['position']} LLMVP's {first['llmvp']!r} leads llama-completion's "
+        f"{first['reference']!r} by {first['gap']:.3f} logits"
+        if first
+        else "teacher-forced, LLMVP's top token is llama-completion's at every position (the free run and the "
+        "replay broke a tie differently)"
+    )
+    return {**out, "status": "PASSED", "match": SessionMatch.NEAR_TIE.value, "parting": first,
+            "why": f"{where} at a near tie: {there}; every one of llama-completion's {len(ids)} tokens, "
+            f"teacher-forced through LLMVP's session, is LLMVP's top token or within eps {eps} logits of it "
+            f"({len(flips)} not its top); {near_ties} of the {len(ids)} positions are near ties (top two within "
+            f"eps)"}  # fmt: skip
+
+
+def judge_session(ouro: dict, ref: dict, replay: Optional[dict], *, eps: float) -> dict:
+    """The session arm's verdict (module doc) over the LLMVP side's record, the reference run and, when the texts
+    part, the margin reading (replay_child's record)."""
+    got = session_texts(ouro, ref)
+    if "parted" not in got:
+        return got
+    if replay is None:
+        raise ValueError(
+            "the texts part and no margin reading was run: session_main runs one whenever they do"
+        )
+    return judge_parting(got, replay, eps=eps)
 
 
 def session_main(a) -> None:
@@ -451,32 +665,9 @@ def session_main(a) -> None:
     kind = "drafted" if a.drafted else "session"
     out = Path(a.out).with_name(Path(a.out).stem + f"_{kind}_{a.session_config}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        PYTHON,
-        __file__,
-        "--which",
-        "session",
-        "--session-config",
-        a.session_config,
-        "--n",
-        str(a.n),
-        "--eps",
-        str(a.eps),
-    ]
-    if a.drafted:
-        cmd.append("--drafted")
-    if a.bundle:
-        cmd += ["--bundle", str(a.bundle)]
-    r = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        errors="replace",
-        timeout=3600 * (4 if a.drafted else 1),
-        env=worker_env(),
+    ouro = _child(
+        a, "session", ["--drafted"] if a.drafted else [], 3600 * (4 if a.drafted else 1)
     )
-    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
-    ouro = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}
     res = {"session_config": a.session_config, "model": str(a.model), "bundle": a.bundle, "bin_dir": str(a.bin_dir),
            "ouro": ouro}  # fmt: skip
     if a.drafted:
@@ -484,9 +675,10 @@ def session_main(a) -> None:
             "status": "FAILED",
             "why": f"the LLMVP side failed: {ouro.get('error', '')[-300:]}",
         }
-        res.update(status=got["status"], why=got["why"])
+        res.update(status=got["status"], why=got["why"], eps=a.eps)
         out.write_text(json.dumps(res, indent=1))
-        print(f"drafted against undrafted {res['status']}: {res['why']}")
+        print(f"drafted against undrafted {res['status']}: {res['why']} (eps {a.eps} logits: a different token where "
+              "the undrafted top two are within it is a near tie)")  # fmt: skip
         print(f"record: {out}")
         return
     ref_out: dict = {"error": "not run: the LLMVP side produced no prompt"}
@@ -510,17 +702,49 @@ def session_main(a) -> None:
             ref_out = {"text": p.stdout, "rc": p.returncode, "s": round(time.monotonic() - t, 1),
                        "stderr_tail": p.stderr[-1500:]}  # fmt: skip
     res["ref"] = ref_out
-    res.update(judge_session(ouro, ref_out))
+    replay = None
+    if "parted" in session_texts(ouro, ref_out):
+        # the margin reading: the session again with llama-completion's tokens teacher-forced (replay_child)
+        job = out.with_suffix(".replay.json")
+        job.write_text(json.dumps({"reference": reference_generated(ref_out["text"]),
+                                   "turn_tokens": ouro["turn_tokens"], "prompt_ids": ouro["prompt_ids"]}))  # fmt: skip
+        replay = _child(a, "replay", ["--replay", str(job)], 3600)
+        res["replay"] = replay
+    res.update(judge_session(ouro, ref_out, replay, eps=a.eps))
+    res.setdefault("match", None)
+    res.setdefault("eps", a.eps)
     out.write_text(json.dumps(res, indent=1))
-    print(f"session arm {res['status']}: {res['why']}")
-    print("IDENTICAL" if res["status"] == "PASSED" else "DIFFERENT")
+    label = {SessionMatch.IDENTICAL.value: ("PASSED", "IDENTICAL"),
+             SessionMatch.NEAR_TIE.value: ("PASSED AT A NEAR TIE", "NEAR TIE")}.get(res["match"], (res["status"], "DIFFERENT"))  # fmt: skip
+    print(f"session arm {label[0]}: {res['why']}")
+    print(label[1])
     print(f"record: {out}")
+
+
+def _child(a, which: str, extra: list, timeout: int) -> dict:
+    """One of the session arm's LLMVP sides (session_child, replay_child) in its own process: its JSON line, or
+    {"error": its stderr's tail}."""
+    cmd = [PYTHON, __file__, "--which", which, "--session-config", a.session_config, "--n", str(a.n),
+           "--eps", str(a.eps), *extra]  # fmt: skip
+    if a.bundle:
+        cmd += ["--bundle", str(a.bundle)]
+    r = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=timeout,
+        env=worker_env(),
+    )
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
+    return json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}
 
 
 def main() -> None:
     args = build_parser().parse_args()
-    if args.which == "session":
-        print(json.dumps(session_child(args)), flush=True)
+    if args.which in ("session", "replay"):
+        child = session_child if args.which == "session" else replay_child
+        print(json.dumps(child(args)), flush=True)
         os._exit(0)  # skip native finalizers
     if args.session_config:
         session_main(args)

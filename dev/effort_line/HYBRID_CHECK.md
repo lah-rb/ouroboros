@@ -337,7 +337,11 @@ to the experiment's. Item 2, on the cards from that series (Inkling 2 Mini, the 
 - **The stream gate's session arm fails on a swap config, and not because of the swap.** Its 64 greedy tokens part
   from llama-completion's at one word whose top-two margin is 0.08 logits; the same effort-100 head with the swap off
   fails at the same word with the roles reversed, and the rig config on its 0.9 head passes. The arm's strict text
-  identity has no room for a near tie; not changed.
+  identity has no room for a near tie; not changed. Loosened on 2026-12-17 (the operator: "Clean up and loosen";
+  `llmvp/onboarding/stream_gate.py`, THE SESSION ARM): where the texts part, llama-completion's tokens are
+  teacher-forced through the session and each must be LLMVP's top token or within 0.5 logits of it. On this rig's
+  configs it now passes at a near tie (" simple" over " benign" by 0.038 logits with the drafter, 0.207 without), and
+  a seeded fault (llama-completion asked to count to thirty) fails at " thirty", 14.9 logits under " forty".
 - **A second accounting gap, fixed in the series.** A turn that could never fit above the seat and the pinned level
   heads was queued behind nothing and failed after 30 s as retriable, its message leaving the band out. The band now
   counts in the admission floor: such a turn is refused at once with the cells named. A turn near the pool's end is
