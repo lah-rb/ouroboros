@@ -5,7 +5,8 @@ TEMPLATE'S HISTORY; design ~/tmp/test_audit/apply/s-rollback_design.md §4.1,
 keeps its unreasoned turns as decoded (model.unreasoned_turns: as_decoded,
 2026-12-15): there a turn with no reasoning stays as decoded.
 
-The engine is the real one over CellCtx (test_turn_checkpoint.py): a unified
+The engine is the real one over CellCtx (test_turn_checkpoint.py; the Rig
+and TextTok below live in conftest.py since 2026-12-15): a unified
 cache by cells whose recurrent form refuses a tail cut, as a hybrid model's
 does, and whose positions the engine's own checks read. The backend's
 session surface, the renderer, the FSM and the session manager are the real
@@ -18,269 +19,21 @@ through the engine's stream.
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
-import re
-from typing import NamedTuple
 
 import pytest
 
 import core.session_manager as sm
 from conftest import (
     CELL_HEAD as HEAD,
-    EOG,
-    CellCtx,
-    FakeBridge,
-    FakeSampler,
-    RowBatch,
+    Kept,
+    Rig,
     make_config,
-    make_engine,
-    seat_backend,
 )
 from core.config import get_config, set_config
 from core.inference import Extraction
-from core.session_manager import SessionManager, answer_boundary, answer_replay
+from core.session_manager import answer_boundary
 from formats.registry import get_renderer
-from inference.batched_engine import StreamRequest
 from inference.repetition import DegenerateGenerationError
-from inference.tokenizer import tokenize_segments
-
-_SPECIAL = re.compile(r"<[^<>\n]{1,48}>")
-
-
-class TextTok:
-    """A tokenizer double: plain text is one id per character; with special
-    parsing, every angle-bracket token is one id of its own (from 1,000,000
-    up). ``detokenize`` reverses both."""
-
-    def __init__(self) -> None:
-        self.ids: dict = {}
-        self.names: dict = {}
-
-    def _special(self, text: str) -> int:
-        if text not in self.ids:
-            self.ids[text] = 1_000_000 + len(self.ids)
-            self.names[self.ids[text]] = text
-        return self.ids[text]
-
-    def tokenize(self, b, add_special=False, parse_special=False):
-        text = b.decode("utf-8")
-        if not parse_special:
-            return [ord(c) for c in text]
-        out: list = []
-        at = 0
-        for m in _SPECIAL.finditer(text):
-            out += [ord(c) for c in text[at : m.start()]]
-            out.append(self._special(m.group()))
-            at = m.end()
-        return out + [ord(c) for c in text[at:]]
-
-    def detokenize(self, tokens, special=False, remove_special=False) -> bytes:
-        return "".join(self.names.get(t) or chr(t) for t in tokens).encode()
-
-    def says(self, text: str) -> list:
-        """The model's tokens for ``text``: its markers are special tokens."""
-        return self.tokenize(text.encode(), parse_special=True)
-
-    def text(self, tokens) -> str:
-        return self.detokenize(tokens).decode()
-
-
-def _inline(fn):
-    fut: concurrent.futures.Future = concurrent.futures.Future()
-    fut.set_result(fn())
-    return fut
-
-
-class Kept(NamedTuple):
-    """A turn the session keeps as decoded (a config that keeps its
-    unreasoned turns, and the FSM found no reasoning in it): its prompt, the
-    effort its generation prompt was rendered at, and what the model wrote."""
-
-    prompt: str
-    effort: int
-    text: str
-
-
-class Rig:
-    """One session seat on a real engine (``resident`` False: the restricted
-    profile, a recurrent cache and the seat's spare; True: the full profile,
-    where the seat stays live between turns), the real backend's session
-    surface, and a generation that runs the engine's stream to its end."""
-
-    def __init__(
-        self, family, *, resident, thinking_available=True, unreasoned_turns="template"
-    ):
-        self.tok = TextTok()
-        self.ctx = CellCtx(recurrent=not resident)
-        self.eng, slots = make_engine(self.ctx, restricted=not resident, seats=1)
-        self.eng.control = _inline
-        self.eng._llama._model = self.tok
-        self.seat = slots[0]
-        b = seat_backend()
-        b.config.model.family = family
-        b.config.model.thinking_available = thinking_available
-        b.config.model.unreasoned_turns = unreasoned_turns
-        b._engine = self.eng
-        b._resident_active = resident
-        self.released: list = []
-
-        async def acquire(persona=None):
-            return self.seat
-
-        async def release(inst):
-            self.released.append(inst)
-
-        b.acquire_instance = acquire
-        b.release_instance = release
-        b.generate_stream_async = self.generate
-        self.backend = b
-        self.mgr = SessionManager(b)
-        self.renderer = get_renderer(family).for_config(b.config.model)
-        self.scripts: list = []  # what the model writes, one text per stream
-        self.submitted: list = []  # (seat position, prompt, checkpoint_at)
-        self.after_stream = None  # run once, when the next stream has ended
-        self.degenerate = False  # the next stream ends degenerate
-
-    async def generate(
-        self, *, instance, prompt_tokens, max_tokens, temperature, options
-    ):
-        sampler = FakeSampler(self.tok.says(self.scripts.pop(0)) + [EOG])
-        self.eng._sampler_factory = lambda req: sampler
-        self.submitted.append(
-            (int(instance.n_tokens), list(prompt_tokens), options.checkpoint_at)
-        )
-        req = StreamRequest(
-            prompt_tokens=list(prompt_tokens),
-            max_tokens=max_tokens,
-            sampling_kwargs={"temp": 0.0},
-            out=FakeBridge(),
-            slot=instance,
-            stop_texts=list(options.stop_texts or ()),
-            session_mode=True,
-            request_id="turn",
-            checkpoint_at=options.checkpoint_at,
-        )
-        self.eng._admit(req)
-        while self.eng._has_active_streams():
-            self.eng._step()
-        if req.out.error is not None:
-            raise req.out.error
-        if self.after_stream is not None:
-            hook, self.after_stream = self.after_stream, None
-            hook()
-        if self.degenerate:
-            self.degenerate = False
-            raise DegenerateGenerationError("test: a degenerate turn")
-        for chunk in req.out.chunks:
-            yield chunk
-
-    # -- driving -------------------------------------------------------
-    def start(self) -> str:
-        async def run():
-            sid = (await self.mgr.start_session()).session_id
-            for task in self.mgr._expiry_tasks.values():
-                task.cancel()
-            return sid
-
-        return asyncio.run(run())
-
-    def turn(self, sid, prompt, text, effort=100, max_tokens=64):
-        self.scripts.append(text)
-
-        async def run():
-            return [
-                c
-                async for c in self.mgr.session_turn(
-                    sid, prompt, max_tokens, 0.7, effort=effort
-                )
-            ]
-
-        return "".join(asyncio.run(run()))
-
-    def complete(self, sid, prompt, *texts, effort=100):
-        self.scripts.extend(texts)
-        return asyncio.run(
-            self.mgr.session_turn_complete(sid, prompt, 64, 0.7, effort=effort)
-        )
-
-    def abandon(self, sid, prompt, text, effort=100):
-        """A turn whose consumer walks away after its first chunk."""
-        self.scripts.append(text)
-
-        async def run():
-            agen = self.mgr.session_turn(sid, prompt, 64, 0.7, effort=effort)
-            await agen.__anext__()
-            await agen.aclose()
-
-        asyncio.run(run())
-
-    def rebuild(self):
-        """A context rebuild: every cell goes, the heads are pinned again."""
-        head = self.eng._persona_heads["default"]
-        self.ctx.cells.clear()
-        self.ctx.seed(head.seq, len(HEAD))
-        self.eng.repin(dict(self.eng._persona_heads), dict(self.eng._reasoning_heads))
-        self.eng._batch = RowBatch()  # the rebuilt context's batch, as CellCtx reads it
-
-    # -- what the template writes ---------------------------------------
-    def history_form(self, turns) -> list:
-        """The conversation's history form, ``turns`` (prompt, content): every
-        turn's transition, user message and earlier-answer form
-        (prior_answer_segments), tokenized segment by segment. A turn given
-        as ``Kept`` holds its generation prompt and the model's tokens
-        instead."""
-        out: list = []
-        for i, turn in enumerate(turns):
-            segs = self.renderer.render_turn_transition_segments() if i else []
-            segs += self.renderer.render_user_segments(turn[0])
-            if isinstance(turn, Kept):
-                segs += self.renderer.render_generation_prompt_segments(turn.effort)
-                out += tokenize_segments(self.tok, segs) + self.tok.says(turn.text)
-            else:
-                segs += self.renderer.prior_answer_segments(turn[1])
-                out += tokenize_segments(self.tok, segs)
-        return out
-
-    def turn_tokens(self, prompt, effort, *, first) -> list:
-        segs = [] if first else self.renderer.render_turn_transition_segments()
-        segs += self.renderer.render_user_segments(prompt)
-        segs += self.renderer.render_generation_prompt_segments(effort)
-        return tokenize_segments(self.tok, segs)
-
-    def boundary(self, prompt, effort, *, first) -> int:
-        """b_turn: the turn's tokens up to its generation prompt, and the
-        family's boundary inside it."""
-        gp = tokenize_segments(
-            self.tok, self.renderer.render_generation_prompt_segments(effort)
-        )
-        return (
-            len(self.turn_tokens(prompt, effort, first=first))
-            - len(gp)
-            + answer_boundary(self.renderer, self.tok)
-        )
-
-    def replay(self, content) -> list:
-        return answer_replay(
-            self.renderer, self.tok, content, answer_boundary(self.renderer, self.tok)
-        )
-
-    def seat_tokens(self) -> list:
-        return list(self.seat.input_ids[self.seat.static_len : self.seat.n_tokens])
-
-    def held(self, sid) -> list:
-        """What the session holds past its head: the seat's tokens, then the
-        replay a resident session has pending."""
-        sess = self.mgr._sessions[sid]
-        if not self.backend._resident_active:
-            return list(sess.token_history)
-        assert sess.replay_at in (None, self.seat.n_tokens)
-        pending = sess.token_history if sess.kv_dirty else []
-        return self.seat_tokens() + list(pending)
-
-    def restores(self) -> int:
-        """The spare's sequence copied back onto the seat, so far."""
-        seat = self.seat
-        return self.ctx.ops.count(("cp", seat.spare_seq, seat.seq, -1, -1))
 
 
 @pytest.fixture
