@@ -48,7 +48,12 @@
 # desktop also uses.) Other architectures' placement is unchanged by the commit (gemma4 and muse-glimmer: the
 # same placement dump on both upstream builds).
 #
-# ── SIZING (n_ctx 115,712 with the drafter; 125,440 without it) ─────
+# ── SIZING (n_ctx 114,688 with the drafter and the reasoning band; 124,928 with the band alone) ─────
+# WITH THE REASONING BAND TOO (2026-12-17, the head swap, THE EFFORT LINE below): 115,712 -> 114,688. The four pinned
+# level heads take 8,214 cells of the pool and their sequences carry recurrent state and rollback-ring planes: at
+# 115,712 CUDA1 kept 991 MiB at ready and 967 after use; at 114,688, 1,093 at ready and never under 1,041 through two
+# 21-minute soaks (~/tmp/editing_pass/gpu/m/a_server/). Without the drafter the band leaves room for 124,928
+# (inkling-2-mini-26b-a3-cuda-nodraft.yaml).
 # WITH THE DRAFTER (lane d-draft, 2026-12-16): n_ctx 125,440 -> 115,712 (and model_max_context, graphql.max_tokens).
 # The drafter takes 439 MiB on CUDA0 and 1,102 MiB on CUDA1 after use (measured against the same pool without it,
 # 114,688 cells, gpu/d/mem/): its weights 225 / 276, its windowed q8_0 KV 65 / 44, its compute 92 / 439, the target's
@@ -152,10 +157,24 @@
 # calibration asks themselves were not repeated.
 #
 # ── THE EFFORT LINE ON THIS PROFILE ──────────────────────────────────
-# The restricted profile pins no reasoning heads (reasoning_head_swap forced off), so the head is always the
-# default point's (75, "Thinking effort level: 0.9") and only the think gate follows a request. effortPoint is
-# reported as asked (0, 10, 50, 75, 100), and no head-swap line is logged for 10, 50 or 100: those three are
-# served on the 0.9 line. Reasoning tokens on the first bundle, 2026-12-15 (timetable, then marbles twice):
+# SINCE 2026-12-17 THE HEAD FOLLOWS THE REQUEST (reasoning_head_swap: true; the operator, 2026-12-16: "This looks
+# good enough to accept and merge"). Each effort point's head is pinned whole on a reasoning band (10 "0.2", 50
+# "0.7", 100 "0.99"; 75 "0.9" is the default head; the 0 point closes the gate and keeps the head it finds). A
+# stateless completion and a session's first turn take their level's head whole, which is exact. A later session
+# turn at another level takes the stale-body splice: the new head under the session's body, whose cells and
+# recurrent state stay the old head's. That is an approximation, measured in dev/effort_line/HYBRID_CHECK.md: §3
+# the logits, §6 and §7 two A/B rounds over ops problems on this rig (no drop in outcome; on three hard problems a
+# mean graded score of 0.985 with the swap against 0.898 on the default head, at 40 % of the tokens), §8 the gates
+# and soaks of the code as merged. A seat whose drafted step still has rejected rows waiting is cleared and replays
+# its history under the new head instead (exact). In a tier arm nearly every call is a stateless completion, so
+# the level changes there are whole installs.
+# The stream gate's session arm does NOT pass on this file as set: its strict text identity parts from
+# llama-completion's at one word with a 0.08-logit margin, and the same effort-100 head with the swap off parts at
+# the same word (HYBRID_CHECK.md §8). The session-history gate, parity and the drafted stream gate pass.
+# BEFORE THE SWAP (the record of what the default head alone does, 2026-12-15): the restricted profile pinned no
+# reasoning heads, so the head was always the default point's (75, "Thinking effort level: 0.9") and only the think
+# gate followed a request. effortPoint was reported as asked (0, 10, 50, 75, 100) and those were all served on the
+# 0.9 line. Reasoning tokens on the first bundle (timetable, then marbles twice):
 #   none 256, 234, 255 · 0 0, 0, 0 · 10 322, 178, 384 · 50 231, 297, 394 · 75 428, 307, 298 · 100 151, 285, 145
 # The spread is sampling, not level: parity's near-greedy reasoning scenario wrote the same 157 reasoning tokens
 # and the same answer at 50 and at 100, and on this bundle a fixed-seed session reasoned 616, 585 and 424 tokens
@@ -218,9 +237,11 @@ model:
   name: "inkling-2-mini-26b-a3-cuda"
   path: /mnt/rockolmo2/inkling-2-mini/Inkling-2-Mini-APEX-I-Balanced.gguf
   ouro_bundle: upstream-b13358-slots
-  # The shared pool, and one stream may use all of it (SIZING above: 125,440 without the drafter).
-  n_ctx: 115712
-  model_max_context: 115712
+  # The shared pool, and one stream may use all of it (SIZING above).
+  n_ctx: 114688
+  model_max_context: 114688
+  # The level follows each request's effort (THE EFFORT LINE above).
+  reasoning_head_swap: true
   split_mode: layer
   # Weight layers 0-11 and their 24 cache slots on CUDA0, 12-23, the output layer and 24 slots on CUDA1
   # (PLACEMENT above; needs the bundle's slot commit).
@@ -239,11 +260,11 @@ generation:
   # Moves with n_ctx (reference.yaml: n_ctx, graphql.max_tokens and max_tokens_default move together). The base's
   # was 32,768 until 2026-12-16 and this file inherited it: the model's first tier arms here (2026-12-16) had
   # their file-writing turn cut at 32,768 tokens inside its reasoning nine times an arm.
-  max_tokens_default: 115712
+  max_tokens_default: 114688
 
 graphql:
   # Moves with n_ctx (reference.yaml S5).
-  max_tokens: 115712
+  max_tokens: 114688
 
 knowledge:
   # Its own head cache: a head built for another config is reused only while its mtime is newer.

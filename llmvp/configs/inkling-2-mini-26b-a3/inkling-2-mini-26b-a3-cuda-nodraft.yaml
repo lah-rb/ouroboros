@@ -1,0 +1,48 @@
+# Inkling 2 Mini on the CUDA rig with the reasoning head swap and WITHOUT the DFlash drafter: the configuration
+# the operator asked for the model's tier run (2026-12-16: "For the tier follow up run inkling with the dynamic
+# reasoning, draft off, and grinder time limit. If it still acts like a contemplator resume it as such."). Everything
+# else is inkling-2-mini-26b-a3-cuda's: read that file's header for the bundle, the placement, the session history
+# and the effort line.
+#
+# ── THE POOL: 124,928 ────────────────────────────────────────────────
+# Without the drafter and with the four level heads pinned (2026-12-16/17, ~/tmp/editing_pass/gpu/m/c_nd/; free MiB,
+# CUDA0 / CUDA1):
+#   pool      ready          after a 102k request   after a 6-turn session   after a 4-minute two-user burst
+#   125,440   1,034 / 1,211  1,026 / 1,201          1,026 / 1,201            993 / 1,167     under the 1 GiB line
+#   124,928   1,086 / 1,261  1,078 / 1,251          1,078 / 1,251            1,052 / 1,223   the largest that holds
+#   124,416   1,136 / 1,313  1,128 / 1,303          1,127 / 1,303            1,115 / 1,287
+# Two-seat traffic costs each card about 32 MiB with or without a drafter.
+#
+# ── GATES AND SERVED RUNS AT THIS POOL (the merged head-swap code, 2026-12-17) ──
+# Session-history self-test and verdict / stream / state: PASSED. Stream gate plain: IDENTICAL; its session arm
+# fails on a near tie of the effort-100 head, as on the parent (that file's EFFORT LINE). Parity: identical.
+# Cost, effort 100, 24 turns: PASSED, 76,782 tokens. Cost, effort 0, 24 turns: PASSED, 50,956 tokens. A 21-minute
+# one-user soak with mixed efforts and rewinds: no error, 49 splices, no failed restore, lowest free 1,063 / 1,233.
+# The same set at 124,416: the same results (effort 100 there decodes 72 -> 70 tok/s, against ~90 with the drafter).
+extends: inkling-2-mini-26b-a3-cuda
+
+model:
+  name: "inkling-2-mini-26b-a3-cuda-nodraft"
+  # The drafter off: null takes each key back to its default.
+  speculative_type: null
+  speculative_draft_model: null
+  speculative_scheme: null
+  n_ctx: 124928
+  model_max_context: 124928
+
+generation:
+  # Moves with n_ctx (reference.yaml, generation.max_tokens_default).
+  max_tokens_default: 124928
+
+graphql:
+  max_tokens: 124928
+
+knowledge:
+  tokens_bin: "./data/inkling-2-mini-26b-a3-cuda-nodraft.tokens.bin"
+
+# config_league reads THIS file (it does not follow extends). GRINDER for this run on the operator's word (above): the
+# arm runs to the grinder's two-hour wall; if its rate there is a contemplator's (under 20 cycles an hour, as the
+# model's first two arms measured: 13.3 and 11.1), this is set to contemplator and the arm is extended to 30 cycles.
+tier:
+  league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
