@@ -130,7 +130,7 @@ its own (greedy, to the first thinking-close; `>1200` = still reasoning at the c
   On the rig's fork-b11372 it warns and runs (§1's row).
 - One model, greedy, three asks. Nothing is wired: the restricted profile still pins no reasoning band and refuses
   the splice.
-- **Wired later on 2026-12-15** (worktree `inkling-head-swap`, arm B of the operator's Inkling A/B; notes in
+- **Wired later on 2026-12-15** (an experiment branch then, in main since 2026-12-17: §8; notes in
   `~/tmp/test_audit/apply/z-hybridswap_progress.md`): with `model.reasoning_head_swap` the restricted profile pins
   the band and one splice scratch sequence, installs a level's head whole at turn 0 and on stateless completions, and
   swaps mid-session by this stale-body splice (assembled on the scratch, verified, moved onto the seat); llama.cpp's
@@ -206,7 +206,7 @@ Perhaps a few problems through ops is the better target for this A/B."
 
 **What ran.** Inkling 2 Mini on the rig (2x RTX 3090, bundle `upstream-b13358-slots`, the DFlash2 drafter on). Arm A:
 main at `0052de25`..`70748a22` (no change to any Inkling or engine file between them), config
-`inkling-2-mini-26b-a3-cuda`: the head is always the default level. Arm B: branch `inkling-head-swap` at `312d8207`
+`inkling-2-mini-26b-a3-cuda`: the head is always the default level. Arm B: the experiment branch as it then stood
 (unmerged), the same config with `reasoning_head_swap: true`: the level follows each turn, by a whole install on a
 stateless completion and by the stale-body splice (§3) inside a session. Six self-contained terminal tasks through
 the `ops` flow set, whose work cycle runs in one inference session with turns at efforts 10, 50 and 75, each with an
@@ -257,11 +257,11 @@ and makes this the perfect value case study."
 **The fallback.** A retry alone cannot correct a refused level change: the rejected-draft cut is applied only at the
 seat's next decode, and the head has to change before the turn decodes anything. A refresh does: the seat is cleared
 (the pending cut goes with its cells), the new head is forked whole, and the session replays its history under it,
-which is exact. Built on the branch (`HeadSplice.REPLAYED`, health `reasoningHeadReplays`, worktree `63037437`).
+which is exact. Built on the experiment branch that afternoon (`HeadSplice.REPLAYED`, health `reasoningHeadReplays`).
 Checked first on three §6 problems, arm B: 10 splices, 1 replay (the turn re-read 14,978 tokens of history, 17.3 s
 to its first token, completed; the session's four later turns normal), no kept head, no failure.
 
-**The matrix.** Arm A main at `9398b5be`, arm B the branch at `63037437`; same machine, bundle, drafter and configs
+**The matrix.** Arm A main at `9398b5be`, arm B the experiment branch with that fallback; same machine, bundle, drafter and configs
 as §6, both Inkling configs now with their default output limit at the window. Eight hard candidates were
 calibrated on arm A (one run each): three were too easy (0.99-1.0 in one or two cycles), one went nowhere, one was
 left out for a slower one; kept: `h3_orders` (messy order data, 113 graded field checks), `h7_dates` (70 date
@@ -312,9 +312,36 @@ normally.
 **The one fault only arm B can have.** In one run a `judge_step` turn was cut by KV pressure at 512 tokens with no
 content: the session had grown to 104,805 cells and admission promised it the 8,216 cells that the four pinned level
 heads were holding (on a hybrid each is a whole copy on its own sequence, and the free-space sum did not visit them).
-The run still scored 1.0. Fixed on the branch the same evening (`6be1afec`: the band is counted on the restricted
+The run still scored 1.0. Fixed on the experiment branch the same evening (the band is counted on the restricted
 profile), not yet rerun on the cards. By the plan's rule ("no failure kind arm B has and arm A lacks") that condition
 was not met; the other two were.
 
 **Not shown.** The splice's effect apart from the level's. Any effect smaller than arm A's own spread. Effort-100
 turns. How the uncounted band behaved in longer sessions before the fix.
+
+## 8. Landed in main (2026-12-17)
+
+The operator, on §7: "This looks good enough to accept and merge. Apply 1 and 3. When complete run 2". Item 1: the
+session-history gate builds its cold seats on the head the session ran on (it stood them on the default head, so the
+state arm's part (b) failed on every swap config with nothing wrong), and a session whose head moved mid-way is
+reported NOT RUN for (b), with the splice and replay counts, since a spliced session is not a cold prefill by design.
+Item 3: the experiment was rebuilt as six commits on main, each green alone from a clean export, the last tree equal
+to the experiment's. Item 2, on the cards from that series (Inkling 2 Mini, the rig, bundle
+`upstream-b13358-slots`; records `~/tmp/editing_pass/gpu/m/`):
+
+- **Swap and drafter, 114,688 cells.** Session-history self-test and verdict / stream / state pass, (b) and both
+  drafted parts bit-identical; stream gate plain identical and drafted-against-undrafted passing (367 of 367
+  clear-margin positions); parity identical. A 21-minute one-user soak (160 requests, 55 splices) and a 21-minute
+  two-user soak (228 requests, 87 splices): no error, every restore good, every thinking turn on the head it asked,
+  the drafter restarted after each of the 142 splices with no failure. Lowest free memory 1,468 / 1,041 MiB.
+- **The stream gate's session arm fails on a swap config, and not because of the swap.** Its 64 greedy tokens part
+  from llama-completion's at one word whose top-two margin is 0.08 logits; the same effort-100 head with the swap off
+  fails at the same word with the roles reversed, and the rig config on its 0.9 head passes. The arm's strict text
+  identity has no room for a near tie; not changed.
+- **A second accounting gap, fixed in the series.** A turn that could never fit above the seat and the pinned level
+  heads was queued behind nothing and failed after 30 s as retriable, its message leaving the band out. The band now
+  counts in the admission floor: such a turn is refused at once with the cells named. A turn near the pool's end is
+  sized to what is really free (pool less slack, seat and band).
+- **Swap without the drafter.** With the band pinned the rig holds 124,928 cells with 1 GiB free on both cards after
+  two-seat use (1,052 / 1,223 MiB; 125,440 dips to 993). At 124,928: the same gates with the same results, both
+  24-turn cost arms passing (effort 100 at about 72 tok/s), a 21-minute soak with no error.

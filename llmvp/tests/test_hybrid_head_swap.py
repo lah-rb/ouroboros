@@ -868,8 +868,8 @@ def test_a_session_follows_each_turns_effort(swap_rig):
 
 
 def test_without_the_key_every_turn_runs_on_the_default_head(swap_rig):
-    """Arm A of the operator's A/B: the same session with the key off keeps
-    the default (75) head at every turn; only the gate follows."""
+    """With the key off the same session keeps the default (75) head at
+    every turn; only the gate follows."""
     r = swap_rig(key=False)
     sid = r.start()
     for effort in (10, 100, 50):
@@ -936,8 +936,8 @@ def test_a_rewind_after_a_swap_replays_on_the_installed_head(swap_rig):
     next turn's check fails and the seat is restored on the head the session
     runs on (the 100 head the rewound turn spliced in), and the history
     replays under it. (Sent again with the SAME prompt at a thinking effort,
-    an inkling turn has nothing left to decode past its boundary: a defect
-    of the main tree, not of the swap; the progress notes, z-hybridswap.)"""
+    an inkling turn has nothing left to decode past its boundary; the
+    session manager's _replay_base handles that case since 2026-12-15.)"""
     r = swap_rig()
     sid = r.start()
     r.turn(sid, "Hi?", thinks("Greet.", "Hello."), effort=10)

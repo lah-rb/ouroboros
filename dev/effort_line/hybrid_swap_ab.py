@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Does a hybrid session's thinking level follow each turn's request? (2026-12-15)
 
-The operator's A/B for Inkling on the rig: arm A is the main tree, where a session on the restricted (hybrid)
-profile keeps its default-effort head for every turn and only the per-turn gate follows the request; arm B is the
-inkling-head-swap worktree with `model.reasoning_head_swap: true`, where the session installs the level's head at
+Written for the operator's A/B for Inkling on the rig. Without `model.reasoning_head_swap` a session on the
+restricted (hybrid) profile keeps its default-effort head for every turn and only the per-turn gate follows the
+request; with `model.reasoning_head_swap: true` the session installs the level's head at
 turn 0 and swaps it under the live body by the stale-body splice afterwards (llmvp/inference/batched_engine.py,
 HEAD SWAP ON THE RESTRICTED PROFILE; dev/effort_line/HYBRID_CHECK.md §3, where the splice was measured on the Mac).
 
@@ -11,13 +11,13 @@ This script boots nothing. It talks to a RUNNING LLMVP server over GraphQL and r
 two efforts (default 10 and 100) on the three reasoning asks of stale_body_probe.py, each ask once per session so no
 answer is already in the history: one session in each order (10,100,10 and 100,10,100), times --rounds. Per turn it
 reports the effort asked, the point the gate was served at (effortPoint), the point whose head the seat held
-(headEffortPoint, arm B's tree only; on the main tree "-": its head is the default point's by construction), the
-reasoning tokens written, and what the swap did (health's reasoningHead* counters, arm B's tree only).
+(headEffortPoint; "-" from a server older than the head swap, whose head is the default point's by construction), the
+reasoning tokens written, and what the swap did (health's reasoningHead* counters).
 
-Reasoning tokens are counted the same way on both trees, so the arms compare: the turn's thinking as the server's
+Reasoning tokens are counted the same way on every server, so two runs compare: the turn's thinking as the server's
 FSM split it (the `thinking` query, keyed by the session id a session turn publishes) counted by the model's own
-tokenizer (`tokenCount`). Arm B's server also reports it itself (reasoningTokens, filled on session completions in
-that tree); both are recorded, and should agree.
+tokenizer (`tokenCount`). The server also reports it itself (reasoningTokens, on session completions); both are
+recorded, and should agree.
 
 What to read: with the key, a turn at 100 should reason at the 100 head's length and a turn at 10 at the 10 head's,
 whatever the turn before it asked (the head follows; in the HYBRID_CHECK table, e.g. ask 1: 162 tokens at 10 against
@@ -25,12 +25,12 @@ whatever the turn before it asked (the head follows; in the HYBRID_CHECK table, 
 head and gate, so about the same). The summary prints mean reasoning tokens by effort asked, per arm label.
 
 Run from the repo root (the llmvp venv; nothing else is imported):
-    llmvp/.venv/bin/python dev/effort_line/hybrid_swap_ab.py --arm B-key \\
-        --out dev/effort_line/hybrid_swap_ab/inkling_B.jsonl
-    llmvp/.venv/bin/python dev/effort_line/hybrid_swap_ab.py --arm A-main \\
-        --out dev/effort_line/hybrid_swap_ab/inkling_A.jsonl
+    llmvp/.venv/bin/python dev/effort_line/hybrid_swap_ab.py --arm key-on \\
+        --out dev/effort_line/hybrid_swap_ab/inkling_on.jsonl
+    llmvp/.venv/bin/python dev/effort_line/hybrid_swap_ab.py --arm key-off \\
+        --out dev/effort_line/hybrid_swap_ab/inkling_off.jsonl
     llmvp/.venv/bin/python dev/effort_line/hybrid_swap_ab.py --summarize \\
-        dev/effort_line/hybrid_swap_ab/inkling_A.jsonl dev/effort_line/hybrid_swap_ab/inkling_B.jsonl
+        dev/effort_line/hybrid_swap_ab/inkling_off.jsonl dev/effort_line/hybrid_swap_ab/inkling_on.jsonl
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ class Server:
 
     def has_swap_telemetry(self) -> bool:
         """Whether this server's tree reports the swap (health's reasoningHead* counters and a session
-        completion's headEffortPoint, added together in the inkling-head-swap tree). Asked by querying one
+        completion's headEffortPoint, which came in together with the head swap). Asked by querying one
         field, not by introspection (a config may turn introspection off)."""
         try:
             self.gql("query { health { reasoningHeadSplices } }")
