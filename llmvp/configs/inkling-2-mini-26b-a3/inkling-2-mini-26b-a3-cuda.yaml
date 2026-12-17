@@ -193,10 +193,16 @@
 # forced off; stream PASSED (92 tokens equal to the template's, 1 documented boundary span normalised); state
 # PASSED ((a) 64 greedy logits bit-identical after a bare checkpoint and restore; (b) 64 positions bit-identical
 # to the cold replica). Two spare sequences: "163.7 MiB measured on the default head's sequence" (the boot line).
-# unreasoned_turns is `template` HERE, stated, because the base now says `as_decoded` (measured on the Mac,
-# 2026-12-16). On this rig `--arms unreasoned --effort 0` was run only on the first bundle, where it FAILED
-# ("as_decoded NOT SUPPORTED by this measurement: sessions ended early 3 against 1") and every early ending was
-# the 32,768-cell pool, so it measured the pool; NOT rerun at this one.
+# unreasoned_turns: as_decoded, MEASURED ON THIS FILE (2026-12-17 02:15-03:25, the head swap and the drafter on,
+# 114,688 cells; `llmvp.py --session-history-gate --config inkling-2-mini-26b-a3-cuda --arms unreasoned --effort 0`,
+# record ~/tmp/editing_pass/gpu/u/unreasoned_e0.json): "as_decoded SUPPORTED by this measurement: sessions ended early
+# 0 against 0, median tokens generated 51,706 against 45,676 (1.13 x)". Three 24-turn sessions a side (seeds
+# 20261215-17): kept as decoded 56,546 / 44,820 / 51,706 tokens, all three facts recalled each time; put back 785 /
+# 45,676 / 57,631 tokens, re-reading 770 / 44,929 / 56,569 of them (1.0 / 94 / 135 s), recall 3, 1 and 3 of 3. The
+# first run of this arm here (the first bundle, 32,768 cells) had failed, every early ending being that pool.
+# ONE INTERACTION, not measured by that arm: with the drafter on, a turn kept as decoded can leave a drafted step's
+# rejected rows waiting on the seat, and a level change on the next turn then clears the seat and replays the
+# session's history under the new head (exact; THE EFFORT LINE above) instead of splicing.
 # Cost (the server up, `--arms cost`, the scripted 24-turn session; g_S125440_cost_e*):
 #   effort 100  PASSED: 24 turns, 48,766 tokens generated (739 of them answer), depth at turn 24 5,001, decode
 #               83.6 -> 79.9 tok/s (first / last five turns), facts recalled 3 of 3, 0 restore failures
@@ -246,9 +252,8 @@ model:
   # Weight layers 0-11 and their 24 cache slots on CUDA0, 12-23, the output layer and 24 slots on CUDA1
   # (PLACEMENT above; needs the bundle's slot commit).
   tensor_split: [11.9, 13.1]
-  # The base's as_decoded is the Mac's measurement; this rig's own arm has not been rerun at this pool (SESSION
-  # HISTORY above).
-  unreasoned_turns: template
+  # Measured on this file (SESSION HISTORY above); the base's is the Mac's measurement.
+  unreasoned_turns: as_decoded
   # The DFlash2 drafter beside the turn checkpoints, three drafts while one stream writes, none at two (THE DRAFTER
   # above: measured 2026-12-15/16; it loads with this placement and takes the ring of n_max + 1 snapshots).
   speculative_type: dflash
