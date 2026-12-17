@@ -6055,3 +6055,33 @@ with `n_ctx` in both Inkling configs. This entry is what the model did under tha
 it is owed before the standing is taken as the model's. His interest in the A/B was whether the approximate head
 swap hurts; these arms never exercised it (no session splice ran) and never reached functional goals, so that
 question moved to a set of session problems through the ops flows.
+
+## 2026-12-17 — Inkling 2 Mini on the rig, the follow-up arm (dynamic reasoning, no drafter, no 32,768 limit) → TIER 3 by the smoke again (no flight)
+
+**Ladder unmoved.** The artifact has no entry point, so no blind flight was run (TIER_RUBRIC v2.1 §3). Run and
+recorded overnight on the operator's word; he had not read it when it was written. Full record:
+`dev/blind_panel/records/smoke_20261217_inkling_rig_dynamic.md`.
+
+**Why it ran.** The first arms (the 2026-12-16 entry above) ran under a 32,768-token default output limit that cut
+the file-writing turn nine times an arm. The operator: "We can always give it a proper contemplator league tier run
+later", and for it: "run inkling with the dynamic reasoning, draft off, and grinder time limit. If it still acts like
+a contemplator resume it as such."
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB). Main at `7adc4567` (the head swap merged), config
+`inkling-2-mini-26b-a3-cuda-nodraft` (the level follows each request, no drafter, 124,928 cells, the output limit at
+the window). Run `tier_20261217-032838`.
+
+**What happened.** 18 cycles at the two-hour wall (8.8 an hour: a contemplator), extended to 30 cycles, 225 minutes in
+all. Six modules written, all importing; no `engine.py`, no `main.py`: `python main.py` has no file to open. With the
+limit gone no attempt ended at a cap. Every failed attempt ended in the server's long-cycle guard, inside the model's
+reasoning: ten on `combat.py` and twelve on `conversation.py` before each got through once, 24 aborts in the arm,
+628,736 tokens generated inside them, 89 % of the wall in calls that returned nothing. The arm never reached the
+engine. Server side clean: no failed restore or put-back; the five level changes were whole installs.
+
+**Reading.** The 32,768 limit was hiding this failure, not causing it. The step that fails asks effort 75, the
+default head, in all three arms, so neither the head swap nor the wider limit changes what the model does there: on a
+larger file its reasoning falls into a repeating cycle. Charge to the model at that level on that step.
+
+**Standing.** Tier 3 on the rig, now on a proper contemplator arm without the limit. The variant's stub carries
+league contemplator (measured), run_date 2026-12-17, run_minutes 225 and the machine. Not tried: the file-writing
+step at a lower effort, a canned opening for the reasoning, another loop-guard threshold, the drafter on, the Mac.
