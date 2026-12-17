@@ -1,0 +1,13 @@
+# Inkling 2 Small with the ROUTING LEAN at 0.5. NOT exact: the router leans toward experts already in the cards'
+# slots. Measured 2026-12-17 at 17 slots (dev/moe_stream/inkling2_port/README.md; 2 x 512 tokens a text, one pass):
+# +0.9 +/- 0.7 % perplexity on code and +1.3 +/- 1.5 % on prose; 3.37 tok/s against 2.48 exact at the serving point.
+# Everything else as inkling-2-small. No ouro_env here: `extends` replaces nested maps.
+extends: inkling-2-small
+model:
+  name: "inkling-2-small-lean05"
+  moe_stream_lean: 0.5  # both the routing and the read-ahead's guess
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run

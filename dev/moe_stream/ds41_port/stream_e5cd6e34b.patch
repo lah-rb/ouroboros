@@ -1468,7 +1468,7 @@ index 88cc05630..27476b4d7 100644
  
  void llama_perf_context_reset(llama_context * ctx) {
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 948a02ce7..951933c9c 100644
+index 948a02ce7..3e25dbc9e 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -3,6 +3,7 @@
@@ -1566,13 +1566,17 @@ index 948a02ce7..951933c9c 100644
          cb(selection_probs, "ffn_moe_probs_biased", il);
      }
  
-@@ -2554,6 +2589,86 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2554,6 +2589,91 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
          moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
  
 +    // MoE expert streaming: make the selected experts cache-resident and remap the ids fed to the
 +    //   expert GEMMs to cache slots; the routing itself (weights, scales, biases) keeps the original ids
 +    llama_moe_stream_layer * msl = mstream ? mstream->layer(il) : nullptr;
++    if (mstream && msl == nullptr) {
++        // a layer that computes with another layer's weights (inkling2_loop's later passes) streams as that layer
++        msl = mstream->layer_of(gate_exps, up_exps, down_exps, gate_up_exps);
++    }
 +    if (msl && !msl->matches(gate_exps, up_exps, down_exps, gate_up_exps)) {
 +        msl = nullptr; // a different expert group of the same layer (e.g. grovemoe chexps), not streamed
 +    }
@@ -1581,9 +1585,10 @@ index 948a02ce7..951933c9c 100644
 +    }
 +    if (msl) {
 +        for (ggml_tensor * w : { up_exps, gate_exps, down_exps, gate_up_exps }) {
-+            if (w != nullptr && (get_weight_scale(w) != nullptr || get_input_scale(w) != nullptr)) {
-+                // the fused expert GEMM indexes these with the GEMM ids, which streaming remaps to slots
-+                GGML_ABORT("MoE expert streaming: %s has a separate weight or input scale, which streaming does not remap", w->name);
++            if (w != nullptr && (get_weight_scale(w) != msl->slot_scale(w) || get_input_scale(w) != nullptr)) {
++                // the fused expert GEMM indexes these with the GEMM ids, which streaming remaps to slots: a weight
++                //   scale must be the cache's own per-slot one (llama_moe_stream::create_scale_tensor)
++                GGML_ABORT("MoE expert streaming: %s has a weight or input scale that is not its cache's per-slot scale", w->name);
 +            }
 +        }
 +    }
@@ -1633,7 +1638,7 @@ index 948a02ce7..951933c9c 100644
 +                //   through pinned memory (ggml-cuda runs this flagged CONT as that exchange), so the graph stays on the cards
 +                out = ggml_cont(ctx0, both);
 +                out->op_params[0] = GGML_MOE_ROUTE_MAGIC;
-+                out->op_params[1] = il;
++                out->op_params[1] = msl->il;
 +                ggml_moe_route_mailbox * mb = msl->mgr->route_mb;
 +                memcpy(&out->op_params[2], &mb, sizeof(mb));
 +                ggml_format_name(out, "moe_route-%d", il);
@@ -1653,7 +1658,7 @@ index 948a02ce7..951933c9c 100644
      cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);
  
      if (weight_before_ffn) {
-@@ -2714,12 +2829,129 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2714,12 +2834,129 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
          return experts;
      };
  
@@ -1689,7 +1694,7 @@ index 948a02ce7..951933c9c 100644
 +                //   through the routing mailbox; src[1] keeps the previous wave's ordering token as a dependency
 +                ids_w = ggml_cont(ctx0, ids_cont);
 +                ids_w->op_params[0] = GGML_MOE_ROUTE_MAGIC_WAVE;
-+                ids_w->op_params[1] = il;
++                ids_w->op_params[1] = msl->il;
 +                ggml_moe_route_mailbox * mb = msl->mgr->route_mb;
 +                memcpy(&ids_w->op_params[2], &mb, sizeof(mb));
 +                llama_moe_stream_wave * ud = msl->wave_userdata(w, stream_wave_cap);
@@ -1789,7 +1794,7 @@ index 948a02ce7..951933c9c 100644
  
      if (down_exps_b) {
          experts = ggml_add_id(ctx0, experts, down_exps_b, selected_experts);
-@@ -2774,6 +3006,36 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2774,6 +3011,36 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      return moe_out;
  }
  
@@ -1985,7 +1990,7 @@ index e2db7395b..3e8dbce95 100644
      llama_fver  fver;
  
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 7b6e9ea11..0acf1dc13 100644
+index 7b6e9ea11..eb74066f6 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -7,6 +7,7 @@
@@ -2107,16 +2112,16 @@ index 7b6e9ea11..0acf1dc13 100644
 +// like select_weight_buft, but only consider each device's default buffer type: extra buffer
 +//   types (e.g. CPU weight repacking) may not support the partial writes that slot-wise expert
 +//   cache updates require
-+static ggml_backend_buffer_type_t llama_moe_stream_select_buft(const llama_hparams & hparams, ggml_tensor * meta, const buft_list_t * buft_list) {
++static ggml_backend_buffer_type_t llama_moe_stream_select_buft(const llama_hparams & hparams, ggml_tensor * meta, const ggml_tensor * scale_meta, const buft_list_t * buft_list) {
 +    for (const auto & [dev, buft] : *buft_list) {
 +        if (buft != ggml_backend_dev_buffer_type(dev)) {
 +            continue;
 +        }
-+        if (weight_buft_supported(hparams, meta, /*scale_meta =*/ nullptr, GGML_OP_MUL_MAT_ID, buft, dev)) {
++        if (weight_buft_supported(hparams, meta, scale_meta, GGML_OP_MUL_MAT_ID, buft, dev)) {
 +            return buft;
 +        }
 +    }
-+    return select_weight_buft(hparams, meta, /*scale_meta =*/ nullptr, GGML_OP_MUL_MAT_ID, buft_list);
++    return select_weight_buft(hparams, meta, scale_meta, GGML_OP_MUL_MAT_ID, buft_list);
 +}
 +
 +static bool llama_moe_stream_is_exps_name(const std::string & name) {
@@ -2218,7 +2223,7 @@ index 7b6e9ea11..0acf1dc13 100644
      if (llama_supports_gpu_offload()) {
          const int n_gpu = std::min(n_gpu_layers, n_layer_all);
  
-@@ -2510,6 +2653,39 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
+@@ -2510,6 +2653,69 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
          // blocks that are not model layers (e.g. the blocks of a head) go with the output
          buft_list_layer = (size_t) tn.bid < pimpl->dev_layer.size() ? pimpl->dev_layer.at(tn.bid).buft_list : pimpl->dev_output.buft_list;
      }
@@ -2246,19 +2251,49 @@ index 7b6e9ea11..0acf1dc13 100644
 +                hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
 +                tn, ne, flags | TENSOR_STREAMED);
 +
-+            ggml_backend_buffer_type_t buft = llama_moe_stream_select_buft(hparams, w->tensor, buft_list_layer);
++            // the weight's scale, if its type has one: the buffer-type probe builds the expert GEMM with it
++            const auto * w_scale = (flags & llama_model_loader::TENSOR_NO_SCALE) ? nullptr :
++                ml.get_weight(LLM_TN_IMPL(tn.arch, tn.tensor, "scale", tn.bid, tn.xid).str().c_str());
++
++            ggml_backend_buffer_type_t buft = llama_moe_stream_select_buft(hparams, w->tensor, w_scale ? w_scale->tensor : nullptr, buft_list_layer);
 +            if (buft == nullptr) {
 +                throw std::runtime_error(format("failed to find a buffer type for streamed tensor %s", name.c_str()));
 +            }
 +
-+            return pimpl->moe_stream->create_cache_tensor(tn.bid, buft, w->tensor, w->idx, w->offs);
++            ggml_tensor * cache = pimpl->moe_stream->create_cache_tensor(tn.bid, buft, w->tensor, w->idx, w->offs);
++
++            // a weight type with a separate scale (NVFP4, F8_E4M3): the GGUF holds one value per expert and the expert
++            //   GEMM reads it with the ids, which streaming remaps to slots, so the cache carries a per-slot scale
++            for (const char * suffix : { "scale", "input_scale" }) {
++                if (flags & llama_model_loader::TENSOR_NO_SCALE) {
++                    break;
++                }
++                const LLM_TN_IMPL tn_s(tn.arch, tn.tensor, suffix, tn.bid, tn.xid);
++                const std::string name_s = tn_s.str();
++                const auto * ws = ml.get_weight(name_s.c_str());
++                if (ws == nullptr) {
++                    continue;
++                }
++                if (strcmp(suffix, "scale") != 0 || ws->tensor->type != GGML_TYPE_F32 ||
++                        !ggml_is_vector(ws->tensor) || ws->tensor->ne[0] != (int64_t) hparams.n_expert) {
++                    throw std::runtime_error(format(
++                        "MoE expert streaming: %s is not a per-expert F32 weight scale, the only kind the expert cache carries", name_s.c_str()));
++                }
++                // register the skip, as for the weight
++                ml.create_tensor(
++                    hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
++                    tn_s, {ws->tensor->ne[0]}, TENSOR_STREAMED);
++                w_scales.scale[cache] = pimpl->moe_stream->create_scale_tensor(tn.bid, buft, cache, ws->idx, ws->offs);
++            }
++
++            return cache;
 +        }
 +    }
 +
      ggml_tensor * t = ml.create_tensor(
          hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
          tn, ne, flags);
-@@ -2919,6 +3095,16 @@ bool llama_model::has_tensor_overrides() const {
+@@ -2919,6 +3125,16 @@ bool llama_model::has_tensor_overrides() const {
      return pimpl->has_tensor_overrides;
  }
  
@@ -2275,7 +2310,7 @@ index 7b6e9ea11..0acf1dc13 100644
  const ggml_tensor * llama_model::get_tensor(const char * name) const {
      auto it = std::find_if(tensors_by_name.begin(), tensors_by_name.end(),
              [name](const std::pair<std::string, ggml_tensor *> & it) {
-@@ -3673,11 +3859,16 @@ llama_model_params llama_model_default_params() {
+@@ -3673,11 +3889,16 @@ llama_model_params llama_model_default_params() {
          /*.progress_callback           =*/ nullptr,
          /*.progress_callback_user_data =*/ nullptr,
          /*.kv_overrides                =*/ nullptr,
@@ -2292,7 +2327,7 @@ index 7b6e9ea11..0acf1dc13 100644
          /*.load_mtp                    =*/ false,
      };
  
-@@ -4176,7 +4367,8 @@ llama_model_base::llama_model_base(const struct llama_model_params & params) : l
+@@ -4176,7 +4397,8 @@ llama_model_base::llama_model_base(const struct llama_model_params & params) : l
      TENSOR_SKIP_IF_VIRTUAL(llama_model_loader::TENSOR_SKIP_IF_VIRTUAL),
      TENSOR_ALLOW_RESHAPE  (llama_model_loader::TENSOR_ALLOW_RESHAPE),
      TENSOR_READ_LAZY      (llama_model_loader::TENSOR_READ_LAZY),
@@ -2335,10 +2370,10 @@ index a1fb968b8..dc2b9fa3c 100644
      virtual ~llama_model_base() = default;
 diff --git a/src/llama-moe-stream.cpp b/src/llama-moe-stream.cpp
 new file mode 100644
-index 000000000..1c6cb6c2d
+index 000000000..3fba0bde5
 --- /dev/null
 +++ b/src/llama-moe-stream.cpp
-@@ -0,0 +1,2582 @@
+@@ -0,0 +1,2671 @@
 +#include "llama-moe-stream.h"
 +
 +#include "llama-impl.h"
@@ -2499,6 +2534,15 @@ index 000000000..1c6cb6c2d
 +    }
 +
 +    return n > 0 && n == weights.size();
++}
++
++const ggml_tensor * llama_moe_stream_layer::slot_scale(const ggml_tensor * cache) const {
++    for (const auto & w : weights) {
++        if (w.cache == cache) {
++            return w.scale;
++        }
++    }
++    return nullptr;
 +}
 +
 +// sizes the per-layer table and clamps the I/O thread count; workers are spawned lazily on first use
@@ -2758,7 +2802,7 @@ index 000000000..1c6cb6c2d
 +    }
 +    if (ctx == nullptr) {
 +        ggml_init_params params = {
-+            /*.mem_size   =*/ ggml_tensor_overhead()*(layers.size()*4 + 1),
++            /*.mem_size   =*/ ggml_tensor_overhead()*(layers.size()*8 + 1), // up to 3 weights a layer, each with a scale
 +            /*.mem_buffer =*/ NULL,
 +            /*.no_alloc   =*/ true,
 +        };
@@ -2806,6 +2850,34 @@ index 000000000..1c6cb6c2d
 +    return cache;
 +}
 +
++ggml_tensor * llama_moe_stream::create_scale_tensor(
++        int32_t il, ggml_backend_buffer_type_t buft, const ggml_tensor * cache,
++        uint16_t file_idx, size_t offs) {
++    GGML_ASSERT(il >= 0 && (size_t) il < layers.size() && layers[il]);
++
++    ggml_context * ctx = nullptr;
++    for (auto & [cur_buft, cur_ctx] : ctxs) {
++        if (cur_buft == buft) {
++            ctx = cur_ctx.get();
++            break;
++        }
++    }
++    GGML_ASSERT(ctx != nullptr); // the cache tensor's context
++
++    for (auto & w : layers[il]->weights) {
++        if (w.cache == cache) {
++            GGML_ASSERT(w.scale == nullptr);
++            w.scale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_slots);
++            ggml_format_name(w.scale, "%s.scale", cache->name);
++            w.scale_file_idx = file_idx;
++            w.scale_offs     = offs;
++            return w.scale;
++        }
++    }
++
++    GGML_ABORT("MoE expert streaming: %s is not a cache tensor of layer %d", cache->name, il);
++}
++
 +void llama_moe_stream::alloc_bufs(bool no_alloc) {
 +    for (auto & [buft, ctx_ptr] : ctxs) {
 +        ggml_context * ctx = ctx_ptr.get();
@@ -2830,6 +2902,21 @@ index 000000000..1c6cb6c2d
 +
 +        LLAMA_LOG_INFO("%s: %12s expert cache size = %8.2f MiB (%u slots per layer)\n",
 +                __func__, ggml_backend_buffer_name(buf), ggml_backend_buffer_get_size(buf) / 1024.0 / 1024.0, n_slots);
++    }
++
++    if (!no_alloc) {
++        // an empty slot's scale: a worker writes the real one with the slot's first expert
++        const std::vector<float> ones(n_slots, 1.0f);
++        for (auto & sl : layers) {
++            if (!sl) {
++                continue;
++            }
++            for (auto & w : sl->weights) {
++                if (w.scale != nullptr) {
++                    ggml_backend_tensor_set(w.scale, ones.data(), 0, ones.size()*sizeof(float));
++                }
++            }
++        }
 +    }
 +
 +    const char * pinned = std::getenv("LLAMA_MOE_STREAM_PINNED");
@@ -2897,6 +2984,34 @@ index 000000000..1c6cb6c2d
 +    }
 +    if (fadv_random && !use_direct_io) {
 +        LLAMA_LOG_INFO("%s: MoE expert streaming reads without read-ahead (POSIX_FADV_RANDOM on %zu files)\n", __func__, files.size());
++    }
++
++    // the per-expert scales of the streamed weights (create_scale_tensor): one F32 an expert, read once
++    size_t n_scaled = 0;
++    for (auto & sl : layers) {
++        if (!sl) {
++            continue;
++        }
++        for (auto & w : sl->weights) {
++            if (w.scale == nullptr) {
++                continue;
++            }
++            const size_t len = sl->n_expert*sizeof(float);
++            uint8_t * buf = (uint8_t *) moe_aligned_alloc(((len + 2*MOE_STREAM_DIRECT_ALIGN + MOE_STREAM_DIRECT_ALIGN - 1)/MOE_STREAM_DIRECT_ALIGN)*MOE_STREAM_DIRECT_ALIGN);
++            GGML_ASSERT(buf != nullptr);
++            const uint8_t * data = llama_moe_stream_pread(*files[w.scale_file_idx], buf, len, w.scale_offs, use_direct_io);
++            if (data == nullptr) {
++                moe_aligned_free(buf);
++                throw std::runtime_error(format("MoE expert streaming: failed to read the expert scales of %s", w.cache->name));
++            }
++            w.scale_host.resize(sl->n_expert);
++            memcpy(w.scale_host.data(), data, len);
++            moe_aligned_free(buf);
++            n_scaled++;
++        }
++    }
++    if (n_scaled > 0) {
++        LLAMA_LOG_INFO("%s: MoE expert streaming carries a per-slot scale for %zu weights (a type with a separate scale)\n", __func__, n_scaled);
 +    }
 +
 +    // one token drives ~one remap per streamed layer, so decaying every 64 tokens is
@@ -3837,6 +3952,15 @@ index 000000000..1c6cb6c2d
 +                t_upload += ggml_time_us() - t1;
 +            }
 +            t_load = t_read + t_upload;
++        }
++
++        if (ok) {
++            // a weight type with a separate scale: the slot takes its expert's value after the slab, before it is resident
++            for (const auto & wt : sl.weights) {
++                if (wt.scale != nullptr) {
++                    ggml_backend_tensor_set(wt.scale, &wt.scale_host[w.expert], (size_t) w.slot*sizeof(float), sizeof(float));
++                }
++            }
 +        }
 +
 +        lk.lock();
@@ -4923,10 +5047,10 @@ index 000000000..1c6cb6c2d
 +}
 diff --git a/src/llama-moe-stream.h b/src/llama-moe-stream.h
 new file mode 100644
-index 000000000..71876163c
+index 000000000..9526fd8b6
 --- /dev/null
 +++ b/src/llama-moe-stream.h
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,447 @@
 +#pragma once
 +
 +#include "llama-mmap.h"
@@ -4977,6 +5101,13 @@ index 000000000..71876163c
 +    uint16_t file_idx  = 0; // GGUF split file index
 +    size_t   offs      = 0; // file offset of the full exps tensor data
 +    size_t   nb_expert = 0; // bytes per expert slab
++
++    // a weight type with a separate scale (NVFP4, F8_E4M3; one value per expert): the slot carries its expert's
++    ggml_tensor * scale = nullptr; // {n_slots} F32, read by the expert GEMM with the slot ids
++
++    uint16_t           scale_file_idx = 0;
++    size_t             scale_offs     = 0; // file offset of the {n_expert} F32 scales
++    std::vector<float> scale_host;         // [n_expert], read in open_files
 +};
 +
 +struct llama_moe_stream_layer;
@@ -5036,6 +5167,9 @@ index 000000000..71876163c
 +    // (e.g. grovemoe evaluates a second, unstreamed expert group on the same layer index)
 +    bool matches(const ggml_tensor * gate, const ggml_tensor * up,
 +                 const ggml_tensor * down, const ggml_tensor * gate_up) const;
++
++    // the per-slot scale of one of this layer's cache tensors, nullptr for a weight type without a scale
++    const ggml_tensor * slot_scale(const ggml_tensor * cache) const;
 +};
 +
 +// one queued expert load
@@ -5077,9 +5211,27 @@ index 000000000..71876163c
 +        return il >= 0 && (size_t) il < layers.size() ? layers[il].get() : nullptr;
 +    }
 +
++    // the layer whose cache tensors these are: a layer that computes with another layer's weights
++    // (inkling2_loop's later passes) streams as the layer that owns them
++    llama_moe_stream_layer * layer_of(const ggml_tensor * gate, const ggml_tensor * up,
++                                      const ggml_tensor * down, const ggml_tensor * gate_up) const {
++        for (const auto & sl : layers) {
++            if (sl && sl->matches(gate, up, down, gate_up)) {
++                return sl.get();
++            }
++        }
++        return nullptr;
++    }
++
 +    // registers a streamed weight of layer il and returns its cache tensor
 +    ggml_tensor * create_cache_tensor(
 +            int32_t il, ggml_backend_buffer_type_t buft, const ggml_tensor * meta,
++            uint16_t file_idx, size_t offs);
++
++    // registers the per-expert scale of a streamed weight (its values at offs of file file_idx) and returns the
++    // cache tensor's per-slot scale, which lives in the cache tensor's buffer
++    ggml_tensor * create_scale_tensor(
++            int32_t il, ggml_backend_buffer_type_t buft, const ggml_tensor * cache,
 +            uint16_t file_idx, size_t offs);
 +
 +    // allocate the cache tensor buffers (after all create_cache_tensor calls)
@@ -5433,6 +5585,23 @@ index 1d8c8d705..dd45e52af 100644
              ggml_tensor * moe_out = build_moe_ffn(cur,
                      layer.ffn_gate_inp,
                      layer.ffn_up_exps,
+diff --git a/src/models/inkling2.cpp b/src/models/inkling2.cpp
+index 87cb21a3d..d4591609e 100644
+--- a/src/models/inkling2.cpp
++++ b/src/models/inkling2.cpp
+@@ -410,6 +410,12 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
+     if (messages) {
+         cur = control(cur, message(LOOP_CTRL_FFN), *loop, LOOP_CTRL_FFN);
+     }
++    if (model.arch == LLM_ARCH_INKLING2) {
++        // the streaming loader's routing lean and read-ahead (as mimo2): the next layer's router read on this layer's
++        //   FFN input. Not on the looped variant, whose next visit is not its next layer
++        build_moe_stream_hint(cur, il + 1 < n_layer ? model.layers[il + 1].ffn_norm : nullptr,
++                il + 1 < n_layer ? model.layers[il + 1].ffn_gate_inp : nullptr, il); // LLAMA_MOE_STREAM_PREFETCH
++    }
+     cur = build_norm(cur, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
+ 
+     cur = build_moe_ffn(cur,
 diff --git a/src/models/mimo2.cpp b/src/models/mimo2.cpp
 index 06f0adf00..b473ad123 100644
 --- a/src/models/mimo2.cpp

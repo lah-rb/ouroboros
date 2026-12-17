@@ -1,0 +1,127 @@
+# Inkling 2 Small (Thinking Machines Lab; arch inkling2, NOT the Mini's looped inkling2_loop; 594B parameters)
+# STREAMED from NVMe on the rig's two 3090s. Onboarding begun 2026-12-17 with reference.yaml's streamed-model
+# procedure (operator: "I think inkling 2 small would be worth testing. It has a similar intelligence index as GLM
+# 5.3, but with fewer actives and an arcitecture that seems very fast on this hardware if mini is any indication.").
+# The record, step by step, is dev/moe_stream/inkling2_port/README.md.
+#
+# Architecture: 48 layers x 384 experts (8 used), expert width 2304 with a fused gate/up tensor, hidden 4608; 40
+# sliding-window attention layers (window 1,024) and 8 full ones, plus a short-convolution recurrent state: a
+# hybrid, like the Mini. Always resident 7.35 GB; a token uses 8 x 48 = 384 expert slabs, 7.2 GB.
+#
+# Weights: unsloth UD-Q4_K_XL (sha256-verified; 354.2 GB in 9 parts). The ~4-bit rule (operator, 2026-12-06), and
+# here the build closest to the maker's own: the experts of layers 0-39 are the maker's NVFP4 passed through (GGML
+# type 40, 4.5 bits a weight, each with a per-expert scale), those of layers 40-47 Q5_K / Q6_K (the maker ships
+# these 8 layers in FP8), dense Q8_0. One slot (an expert in every layer) is 861 MiB. The experts stream straight
+# from the GGUF: no pack (the packer is for MXFP4).
+# On the stripe since 2026-12-17 11:14 (/mnt/stream/inkling-2-small, every part sha256-verified there; the download's
+# copy stays on /mnt/rockolmo2). GLM-5.3's stripe copy made the room (operator: "Remove the GLM stripe copy").
+#
+# Tree: ~/build/moe_stream_ds41/llama.cpp at da28b2a61 (bundle moe-stream-ds41). Two changes made for this model
+# (dev/moe_stream/inkling2_port/): a streamed weight with a separate scale carries a per-slot scale (the tree
+# refused NVFP4 experts before), and inkling2's builder calls the loader's hook (routing lean, read-ahead).
+#
+# LAYER SPLIT, because upstream refuses tensor split for the Inkling architectures: a layer's experts go up one
+# card's PCIe link, where MiMo's go up both. That link is the wall. Tree's tool, 192 tokens after a short prompt,
+# context 4,096, cold caches, 2026-12-17:
+#   slots (one drive)   16     20     24     32     40
+#   exact               2.88   3.07   3.30   3.72   4.01 tok/s     (the cards hold the expert asked for 51 % -> 69 %)
+#   24 slots, stripe: exact 3.66, read-ahead 3.74 (text identical to exact), lean 0.5 5.49, lean 1 8.04
+# A first look at tensor split and at alternating layers between the cards: the README (a multi-day port; no gain).
+#
+# THE SERVING POINT, llmvp.py --slot-sweep from the stripe, effort 75, 512 generated tokens after a 5,377-token prompt:
+#   17 slots at 114,688   boot 414 s   prompt read 26.4 tok/s   generation 2.48 tok/s exact, 3.37 at lean 0.5
+#   23,255 / 22,928 MiB after boot (845 MiB left on card 0, which also carries the desktop). A slot is 422 + 431.5 MiB,
+#   context 93.75 MiB per 1k a card. From one drive the same point (16 slots) read 15.8 and generated 2.21.
+# What a lean costs (dev/moe_stream/lean_quality.py --split layer, 17 slots, 2 x 512 tokens a text, one pass):
+#   lean 0.5   perplexity +0.9 +/- 0.7 % on code, +1.3 +/- 1.5 % on prose
+#   lean 1     perplexity +1.4 +/- 0.9 % on code, +3.3 +/- 1.9 % on prose   (pooled +1.8 %; MiMo-V2.6-Pro's lean 1: +1.6 %)
+# 512-token micro-batches: at 2,048 the compute buffer is 3.7 GiB a card and the context is not created beside 15 slots.
+#
+# FULL-SIZE ATTENTION CACHES (swa_full: true), which is what bounds the slots: 196,608 bytes of cache a token.
+# LLMVP refuses a model with recurrent state on a windowed cache for both things this config uses, the level head
+# swap and turn checkpoints (inference/backends/llama_cpp_backend.py, _refuse_a_head_swap_this_cache_cannot_take
+# and _refuse_spares_on_a_windowed_hybrid).
+#
+# Family inkling as is: this GGUF's template (27,995 characters) is not the Mini's banked one (6,868), but the two
+# render identically on 27 conversation x effort cases (three conversations, nine effort settings; 2026-12-17).
+# Sampling and effort points are the Mini's (the family's): temperature 1.0, top_p 1.0; efforts 0 / 10 / 50 / 75 /
+# 100, resting at 75 (the template's 0.9).
+
+app:
+  backend_timeout: 1800
+
+graphql:
+  max_tokens: 114688
+
+# The restricted profile, as on the Mini: recurrent state, so seats fork / append / clear whole sequences only.
+cache_strategy: hybrid_batched
+model:
+  name: "inkling-2-small"
+  family: "inkling"
+  path: /mnt/stream/inkling-2-small/Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf
+  n_ctx: 114688
+  model_max_context: 1048576
+  n_gpu_layers: -1
+  split_mode: layer  # upstream refuses tensor split for inkling2
+  tensor_split: [1.0, 1.0]
+  seed: -1
+  verbose: false
+  flash_attn_type: "on"
+  n_batch: 512
+  n_ubatch: 512
+  swa_full: true  # see the header: required by the head swap and the turn checkpoints on a hybrid
+  reasoning_head_swap: true
+  unreasoned_turns: as_decoded
+  ouro_bundle: moe-stream-ds41
+  moe_stream: true
+  moe_stream_slots: 17  # the most that fit at 114,688 (see the header); 18 would leave card 0 ~420 MiB under a desktop that swings 400
+  moe_stream_io_threads: 8
+  moe_stream_direct: true
+  ouro_env:
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
+    GGML_META_PARALLEL_SET: "1"  # acts under tensor split only; kept with the copied set
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "96"
+    LLAMA_MOE_STREAM_PREFETCH: "2"  # the read-ahead: +6 % here, text identical to exact
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    LLAMA_MOE_STREAM_HINT_ONECOPY: "1"
+    LLAMA_MOE_STREAM_HINT_TOPK: "1"
+    GGML_META_GRAPH_CACHE: "1"  # acts under tensor split only; kept with the copied set
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "1"
+    LLAMA_MOE_STREAM_WAVE_DEFER: "1"
+  flow_kv_cache: false
+  thinking_available: true
+  default_effort: 75
+  thinking: "per_request"
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  max_tokens_default: 114688
+  temperature_default: 1.0
+  top_p: 1.0
+  top_k: 0
+  min_p: 0.0
+  presence_penalty: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/inkling-2-small.tokens.bin"
+  token_limit: 32768
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run

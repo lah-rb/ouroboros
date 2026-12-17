@@ -8,7 +8,7 @@
 # Architecture: 75 trunk MoE layers (the tool counts 76 with the NextN block) x 256 experts (8 used) + 1 shared, expert width 2048, hidden 6144; MLA attention
 # (latent rank 512) with a DSA indexer (top-k 2,048; full on layers 0-2 and every 4th after, shared between).
 #
-# Weights: unsloth UD-Q4_K_XL (sha256-verified; 467.3 GB in 11 parts), on the stripe. The ~4-bit rule (operator,
+# Weights: unsloth UD-Q4_K_XL (sha256-verified; 467.3 GB in 11 parts), on /mnt/rockolmo2 (on the stripe until 2026-12-17). The ~4-bit rule (operator,
 # 2026-12-06). All standard tensor types: experts gate / up Q4_K and down Q5_K (415.6 GiB, 21.87 MiB a slot),
 # dense Q8_0 (19.6 GiB, resident on the cards). The experts stream straight from the GGUF: no pack.
 #
@@ -45,7 +45,7 @@ cache_strategy: batched
 model:
   name: "glm-5.3"
   family: "glm5"
-  path: /mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00001-of-00011.gguf
+  path: /mnt/rockolmo2/glm-5.3/UD-Q4_K_XL/GLM-5.3-UD-Q4_K_XL-00001-of-00011.gguf  # ONE drive since 2026-12-17: the stripe copy was removed on the operator's word, to make room for Inkling 2 Small. The figures in the header were measured from the stripe
   n_ctx: 114688
   model_max_context: 1048576
   n_gpu_layers: -1

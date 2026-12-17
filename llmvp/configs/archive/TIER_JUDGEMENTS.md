@@ -6085,3 +6085,46 @@ larger file its reasoning falls into a repeating cycle. Charge to the model at t
 **Standing.** Tier 3 on the rig, now on a proper contemplator arm without the limit. The variant's stub carries
 league contemplator (measured), run_date 2026-12-17, run_minutes 225 and the machine. Not tried: the file-writing
 step at a lower effort, a canned opening for the reasoning, another loop-guard threshold, the drafter on, the Mac.
+
+---
+
+## 2026-12-17 — PLACEMENT ARM (pending): Inkling 2 Small at routing lean 1, CONTEMPLATOR protocol (30 cycles), a 16 h wall (off-protocol) — pre-registered expectation
+
+The operator (2026-12-17): "I think inkling 2 small would be worth testing. It has a similar intelligence index as
+GLM 5.3, but with fewer actives and an arcitecture that seems very fast on this hardware if mini is any indication."
+Then, with its first speeds read: "Go ahead and pull flash and start small's tier arm." Config
+`inkling-2-small-lean1` (onboarding record: `dev/moe_stream/inkling2_port/README.md`), bare label,
+`--contemplator-wall 16h`, the default top phase.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB), the weights on the three-drive stripe.
+
+**What this arm is, and is not.**
+- **Its shape is MiMo-V2.6-Pro's first placement arm's** (2026-12-03): the contemplator protocol with its 30-cycle
+  cap, the default top phase, a wall past the protocol's four hours. The operator named neither the lean, the wall
+  nor the phase; these are the settings of the only streamed model placed so far, and mine to answer for.
+- **Off-protocol on the wall, and not comparable with any other arm on time.** The model generates about 2.5 tok/s
+  exact here and reads prompts at 26; a build turn of MiMo's length would not fit four hours.
+- **The lean is 1.** Measured the same day at the arm's 17 slots: +1.4 ± 0.9 % perplexity on code and +3.3 ± 1.9 %
+  on prose, +1.8 % pooled (MiMo-V2.6-Pro's lean 1: +1.6 %; Flash's: +2.0 %; GLM-5.3's +5 % was refused). The
+  reasoning text was not run.
+- **Its serving shape is its own:** layer split (upstream refuses tensor split for the architecture, so one PCIe
+  link carries a layer's experts), 17 slots, the full 114,688 context with full-size attention caches, the level
+  following each request (head swap), an unreasoned turn kept as decoded.
+- It runs the agent at the commit this section lands in, plus nothing: the tree is clean at launch.
+- No flight is planned before the smoke says the artifact starts.
+
+**Pre-registered (written before launch, never revised):**
+- **It ends its thinking where the Mini did not, ~60 %.** The Mini's two arms lost 13 and 24 long cycles to
+  reasoning that never closed. Small is the larger model of the same family; if the habit is the family's, this arm
+  ends as the Mini's did, with modules and no entry point.
+- **The file-writing turn finishes in one generation, ~45 %,** at 30–90k tokens, taking 2–6 h.
+- **Under 2 cycles an hour, ~85 %;** the 30-cycle cap is not reached inside the wall, ~75 %.
+- **The artifact starts and accepts a command at the end, ~40 %;** WON in the smoke by an intended route, ~20 %.
+- **Tier 3 by the smoke (no entry point), ~45 %.**
+- **Generation at lean 1 measures 4–5.5 tok/s over the arm, ~70 %** (not measured through LLMVP before launch;
+  3.37 at lean 0.5).
+- **Risks named:**
+  - 845 MiB free on card 0 after boot, against a desktop that swings ~400 MiB: an out-of-memory abort, ~10 %.
+  - The first long run of a hybrid's sessions (turn checkpoints, the level head swap) on the streaming bundle; the
+    scenario check covers them once each.
+  - A turn that outlives a client timeout at this speed.

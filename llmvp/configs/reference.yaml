@@ -432,6 +432,23 @@
 # • The graph-reuse check is per attention INPUT CLASS. The fix made for Flash's K-only input did not cover the
 #   DSA input; run reuse_probe.py (PROBE_CONFIG=<config>) on every new architecture.
 #
+# What Inkling 2 Small (arch inkling2) added (2026-12-17, dev/moe_stream/inkling2_port/):
+# • READ THE EXPERTS' TENSOR TYPE before the pull, not only the architecture. A type with a separate scale
+#   (NVFP4, F8_E4M3: a `.scale` tensor beside the weight, one value per expert) was refused by the streaming
+#   tree until 5845af244, which gives each slot its expert's scale. A build that passes the maker's own 4-bit
+#   weights through (unsloth's UD-Q4_K_XL here) is the one closest to the release.
+# • A model too big for a resident reference is gated on a SMALLER SIBLING with the same tensor types (the Mini's
+#   NVFP4 build, streamed against resident logits), and on itself by self-consistency: with one token a pass the
+#   text must not depend on the slot count. A looped sibling streams only since the same commit.
+# • The GGUF's template can be another file than a sibling's and still render the same: diff the RENDERINGS on
+#   a few conversations and effort settings before banking a second family.
+# • A hybrid (recurrent state beside a sliding-window cache) needs swa_full: true for the level head swap and for
+#   turn checkpoints (the backend refuses both on a windowed cache), so its cache is priced at full size: count
+#   that before the slots. And with the head swap the persona head is read once per effort point at boot.
+# • Larger micro-batches read prompts faster (step 46) but the compute buffer grows with them: 3.7 GiB a card at
+#   2,048 here, six slots. Price it before proposing it.
+# • dev/moe_stream/lean_quality.py takes --split layer for an architecture upstream refuses tensor split for.
+#
 # What the MAC added (2026-12-09, MiMo-V2.6-Pro on Metal, dev/moe_stream/mac_port/):
 # • The same tree streams on Metal (upstream e5cd6e34b + the patch; the port was one line). Build its bundle on
 #   the Mac under the box's bundle name; the CUDA-only paths (packed experts, skip-waves, pinned buffers, the

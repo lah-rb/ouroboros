@@ -36,8 +36,9 @@ ENV = {"LLAMA_MOE_STREAM_READ_CHUNK_KB": "128", "LLAMA_MOE_STREAM_READ_THREADS":
 
 
 # The model and slot count for every run: v2.6-Pro's by default, set by --model / --slots (2026-12-03: the same
-# measurement on v2.6-Flash, to check that a lean's cost tracks Pro's).
-CFG: dict = {"model": None, "slots": 17, "bin": None}
+# measurement on v2.6-Flash, to check that a lean's cost tracks Pro's). --split layer since 2026-12-17 (Inkling 2
+# Small: upstream refuses tensor split for its architecture).
+CFG: dict = {"model": None, "slots": 17, "bin": None, "split": "tensor"}
 
 
 def text_file(n_chars: int) -> Path:
@@ -56,7 +57,7 @@ def run(lean: float, text: Path, base: Path, chunks: int, out: Path, compare: bo
         tag += f"_la{lookahead}"
         extra_env = {**(extra_env or {}), "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": str(lookahead)}
     bin_dir = bin_dir or CFG["bin"] or M.BIN
-    args = [str(bin_dir / "llama-perplexity"), "-m", str(CFG["model"] or M.STRIPE), "-f", str(text), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
+    args = [str(bin_dir / "llama-perplexity"), "-m", str(CFG["model"] or M.STRIPE), "-f", str(text), "-ngl", "99", "-sm", CFG["split"], "-ts", "1,1",
             "-c", "512", "-b", "512", "-ub", "1", "-fa", "on", "--chunks", str(chunks), "--moe-stream-cache", f"{CFG['slots']}s",
             "--moe-stream-io-threads", "8", "--moe-stream-direct", "--no-warmup", "-lv", "4", "--kl-divergence-base", str(base)]  # fmt: skip
     if compare:
@@ -93,8 +94,10 @@ def main() -> None:
     ap.add_argument("--slots", type=int, default=17, help="expert slots a layer (Pro's runs used 17)")
     ap.add_argument("--bin-dir", type=Path, default=None,
                     help="the streaming tree's build/bin (default: the live MiMo tree's; DeepSeek-V4.1 needs ~/build/moe_stream_ds41)")
+    ap.add_argument("--split", choices=("tensor", "layer"), default="tensor",
+                    help="how the cards share the model (layer: an architecture upstream refuses tensor split for, e.g. inkling2)")
     a = ap.parse_args()
-    CFG.update(model=a.model, slots=a.slots, bin=a.bin_dir)
+    CFG.update(model=a.model, slots=a.slots, bin=a.bin_dir, split=a.split)
     extra = {"LLAMA_MOE_STREAM_PACKED": a.packed} if a.packed else {}
     if a.control:
         out = HERE / "results" / f"lean_quality_control_{time.strftime('%Y%m%d_%H%M%S')}"

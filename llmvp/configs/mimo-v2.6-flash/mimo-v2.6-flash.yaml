@@ -1,0 +1,91 @@
+# MiMo-V2.6-Flash-RL (Xiaomi; 309B MoE, ~15B active, arch mimo2) STREAMED from NVMe on the rig's two 3090s.
+# BROUGHT BACK 2026-12-17 for a tier placement (operator: "If I had realized that Mimo v2.6 flash's speed would be
+# stand alone for nvme streaming I would have had it run a tier placement on Ouroboros." ... "Go ahead and pull
+# flash"). The 2026-12-03 measurement-only record, made when the weights were deleted, is
+# configs/archive/mimo-v2.6-flash; this file is MiMo-V2.6-Pro's current config with Flash's weights, pack and slots.
+#
+# Weights: ggml-org/MiMo-V2.6-Flash-RL-GGUF, MXFP4, 167.4 GB in 2 parts, sha256-verified 2026-12-17, on
+# /mnt/rockolmo2 (one drive). The pack (format 3, 145 GB, made the same day) is on the stripe: with a pack every
+# expert load is the pack's, so the GGUF serves only the ~6.5 GB of dense weights at load (checked on Pro that day:
+# stream gate identical and as fast with its GGUF read from one drive).
+#
+# 47 MoE layers x 256 experts, 8 used; one slot 13.37 MB a layer (~300 MiB a card), 12.0 MiB per 1k context a card.
+# Measured 2026-12-03 on the October tree (dev/llama_bindings/RESULTS.md): 58 slots at 114,688 read 97.7 and
+# generate 13.05 tok/s exact; leans 0.5 / 1 / 2 generate 21.3 / 29.2 / 43.8 tok/s and cost +1.3 / +2.0 / +5.4 %
+# perplexity. NOT YET RE-READ on bundle moe-stream-ds41 (S3 gate, a sweep point and S7 come before its arm).
+#
+# Family mimo2, sampling and thinking as Pro's. HOLDS BOTH CARDS.
+app:
+  backend_timeout: 1800  # a 500-token reasoning answer takes minutes
+
+graphql:
+  max_tokens: 114688
+
+cache_strategy: windowed_batched
+model:
+  name: "mimo-v2.6-flash"
+  family: "mimo2"
+  path: /mnt/rockolmo2/mimo-v2.6-flash-rl/MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf  # read at load for the dense weights only: with a pack every expert load is the pack's
+  n_ctx: 114688
+  model_max_context: 1048576
+  n_gpu_layers: -1
+  split_mode: tensor
+  tensor_split: [1.0, 1.0]
+  seed: -1
+  verbose: false
+  flash_attn_type: "on"
+  n_batch: 512
+  n_ubatch: 512
+  swa_full: false
+  ouro_bundle: moe-stream-ds41
+  moe_stream: true
+  moe_stream_slots: 58  # 2026-12-03 sweep (the October tree): 32 -> 9.6, 48 -> 12.2, 58 -> 13.1 tok/s generation at 112k; to be re-read on this tree before its arm
+  moe_stream_io_threads: 8
+  moe_stream_direct: true
+  ouro_env:
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
+    GGML_META_PARALLEL_SET: "1"
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "96"
+    LLAMA_MOE_STREAM_PACKED: "/mnt/stream/mimo-v2.6-flash-rl-pack3"
+    LLAMA_MOE_STREAM_PREFETCH: "2"
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    LLAMA_MOE_STREAM_HINT_ONECOPY: "1"
+    LLAMA_MOE_STREAM_HINT_TOPK: "1"
+    GGML_META_GRAPH_CACHE: "1"
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "1"
+    LLAMA_MOE_STREAM_WAVE_DEFER: "1"
+  flow_kv_cache: false
+  thinking_available: true
+  thinking: "per_request"  # no effort (no default_effort -> 0) -> thinking off (<think></think>); 50-100 -> MiMo reasons
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  max_tokens_default: 114688
+  temperature_default: 0.6
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/mimo-v2.6-flash.tokens.bin"
+  token_limit: 16384
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run
