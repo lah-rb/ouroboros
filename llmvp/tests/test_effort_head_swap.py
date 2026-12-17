@@ -220,20 +220,32 @@ def test_splice_keys_on_the_line_and_skips_the_installed_one():
     assert seat.input_ids == [9, 100, 100, 100, 50, 51, 52, 53, 54, 55]
 
 
-def test_a_hybrid_never_splices_but_still_installs_at_turn_0():
-    """dev/effort_line/HYBRID_CHECK.md: a mid-session splice on a recurrent
-    model loses the body's state (§25(d): logits off by 4.8-8.3), so it is
-    refused and the session keeps its head; the turn-0 whole-sequence install
-    is exact and stays allowed."""
+def test_a_hybrid_never_takes_llama_cpps_splice_but_still_installs_at_turn_0():
+    """dev/effort_line/HYBRID_CHECK.md: llama.cpp's mid-session splice (front
+    seq_rm + whole seq_cp) on a recurrent model loses the body's state
+    (§25(d): logits off by 4.8-8.3), so it never reaches a restricted seat:
+    since 2026-12-15 the mid-session swap there is the engine's stale-body
+    splice (test_hybrid_head_swap.py runs it on a cell-level cache). The
+    turn-0 whole-sequence install is exact and stays allowed."""
+    from inference.batched_engine import HeadSplice
+
     b = _backend("harmony", default_effort=50)
     b._is_hybrid = True
     b._engine.profile = CacheProfile(restricted=True, recurrent=True)
+    stale: list = []
+
+    def splice_stale_body_sync(slot, head):
+        stale.append((slot.seq, head.seq))
+        return HeadSplice.SPLICED
+
+    b._engine.splice_stale_body_sync = splice_stale_body_sync
     seat = _seat(b, n_tokens=10)
-    assert b._splice_reasoning_head(seat, 100) is False
-    assert _line(b, seat) == "medium"
-    assert b._engine.ops == []
-    assert b._install_reasoning_head(seat, 100) is True  # turn 0: whole-seq fork
+    assert b._splice_reasoning_head(seat, 100) is True
     assert _line(b, seat) == "high"
+    assert stale == [(SEAT, _head(b, "high").seq)]
+    assert b._engine.ops == []  # no front seq_rm, no seq_cp from this path
+    assert b._install_reasoning_head(seat, 10) is True  # turn 0: whole-seq fork
+    assert _line(b, seat) == "low"
 
 
 # ── option (b): a gated family never installs a non-thinking head in a

@@ -521,6 +521,16 @@ class ModelConfig(_StrictSection):
     # family's native range (deepseek41) has no pinned head. Since 2026-12-04
     # a gate family keeps its non-thinking heads out of sessions (the gate
     # closes those turns; dev/effort_line/HEAD_SWAP.md §7).
+    # On the RESTRICTED profile (hybrid_batched) since 2026-12-15: a turn-0 or
+    # stateless install is a whole-sequence fork (exact), a mid-session swap
+    # the STALE-BODY splice (inference/batched_engine.py, HEAD SWAP ON THE
+    # RESTRICTED PROFILE: an approximation, measured in
+    # dev/effort_line/HYBRID_CHECK.md §3), each pinned level and the splice's
+    # scratch sequence a recurrent state in the context (the boot logs the
+    # band's cost). Refused at load where the level does not live in the head
+    # (Config._refuse_a_head_swap_with_nothing_to_swap) and, once the model is
+    # loaded, on a restricted cache without recurrent state or with a windowed
+    # attention cache (where the splice was never measured).
     reasoning_head_swap: bool = False
     # SHORT-WINDOW GRAFT PINS (2026-12-04, inference/head_graft.py; the
     # operator: "an economy play that should be supported where available").
@@ -1367,9 +1377,11 @@ class Config(_StrictSection):
     #                     ACCEPTED and corrupt the recurrent state silently, and
     #                     seq_add aborts the process on GDN. So the engine refuses
     #                     windowing, head splices and partial flow pins; sessions
-    #                     run FULL REPLAY (no resident cache); no snapshot, flow
-    #                     or reasoning band is allocated (each reserved sequence
-    #                     costs a whole recurrent state, 50-80 MB).
+    #                     run FULL REPLAY (no resident cache); no snapshot or
+    #                     flow band is allocated (each reserved sequence costs a
+    #                     whole recurrent state, 50-80 MB on the GDN qwens), and
+    #                     a reasoning band only with model.reasoning_head_swap
+    #                     (2026-12-15, a model whose level lives in its head).
     #   windowed_batched  the same restricted profile for a sliding-window model
     #                     on WINDOWED caches (swa_full: false, operator
     #                     2026-12-01): its whole-sequence ops are exact on a
@@ -1540,6 +1552,47 @@ class Config(_StrictSection):
                 self.cache_strategy,
             )
         return self
+
+    @model_validator(mode="after")
+    def _refuse_a_head_swap_with_nothing_to_swap(self) -> "Config":
+        """``model.reasoning_head_swap`` on the restricted profile only where
+        the model's thinking level lives in its cached head
+        (formats.effort.head_carries_level). Since 2026-12-15 the restricted
+        profile honours the key (the stale-body splice,
+        inference/batched_engine.py HEAD SWAP ON THE RESTRICTED PROFILE), and
+        there every pinned level costs a recurrent state a sequence: on a
+        family whose level lives in each turn's generation prompt (the GDN
+        qwens, dev/caching/HYBRID.md §6) the band would cost that and swap
+        nothing, so the load refuses it. (The full profile keeps its old
+        reading: the key does nothing where there is nothing to swap.)"""
+        if not (self.restricted_profile and self.model.reasoning_head_swap):
+            return self
+        from formats.effort import head_carries_level
+        from formats.registry import load_schema
+
+        try:
+            schema = load_schema(self.model.family)
+        except FileNotFoundError:
+            raise ValueError(
+                f"model.reasoning_head_swap: family {self.model.family!r} has no "
+                "format yaml, so where its thinking level lives cannot be read"
+            )
+        if head_carries_level(schema, self.model):
+            return self
+        why = (
+            "has no slot in the system head for an effort line"
+            if not schema.effort_slot
+            else "renders the same head at every effort point here (thinking: "
+            f"{self.model.thinking!r}, the points' lines)"
+        )
+        raise ValueError(
+            f"model.reasoning_head_swap is true on cache_strategy "
+            f"{self.cache_strategy}, but this model's thinking level does not live "
+            f"in its system head: family {self.model.family!r} {why}. The level is "
+            "each turn's generation prompt, which already follows every request; a "
+            "swap would pin a band of heads (a recurrent state each) and swap "
+            "nothing. Remove the key"
+        )
 
     def resolve_persona(self, name: Optional[str]) -> "PersonaConfig":
         """The persona's file/bin pair, with "default"/None falling through to

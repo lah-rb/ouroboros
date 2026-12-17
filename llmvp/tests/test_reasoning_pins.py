@@ -18,6 +18,7 @@ import pytest
 from conftest import schema_config
 from core.config import ModelConfig
 from inference.backends.llama_cpp_backend import LlamaCppBackend
+from inference.batched_engine import CacheProfile
 
 
 def make_backend(max_concurrent=1) -> LlamaCppBackend:
@@ -119,11 +120,16 @@ def test_head_swap_disabled_for_a_family_whose_head_has_no_slot():
         assert b._reasoning_head_swap is False, fam
 
 
-def test_head_swap_disabled_without_resident_or_flag():
-    assert _backend_with_family("harmony", resident=False)._reasoning_head_swap is False
-    assert (
-        _backend_with_family("harmony", head_swap=False)._reasoning_head_swap is False
-    )
+def test_head_swap_disabled_without_the_flag():
+    """Off without model.reasoning_head_swap, on either profile. Until
+    2026-12-15 the restricted profile (no resident cache) forced it off; it
+    now honours the flag (the stale-body splice), and the load refuses it on
+    a cache the splice was not measured on once the model says what it is
+    (test_hybrid_head_swap.py)."""
+    for resident in (True, False):
+        b = _backend_with_family("harmony", head_swap=False, resident=resident)
+        assert b._reasoning_head_swap is False
+    assert _backend_with_family("harmony", resident=False)._reasoning_head_swap
 
 
 def test_head_swap_policy_on_pins_nothing():
@@ -200,8 +206,10 @@ def test_ceiling_request_serves_the_family_top_point():
 
 class _FakeHeadEngine:
     """The batched engine's head surface: pinned heads + the two control
-    ops, recorded. splice_head_sync refuses unequal lengths like the real
-    one (head vs the seat's static_len)."""
+    ops, recorded, on the full profile. splice_head_sync refuses unequal
+    lengths like the real one (head vs the seat's static_len)."""
+
+    profile = CacheProfile()
 
     def __init__(self, backend, persona_len=4, reasoning_len=4):
         self._persona_heads = {
@@ -246,7 +254,10 @@ def test_batched_gated_session_never_installs_a_non_thinking_head():
     assert b._splice_reasoning_head(seat, 100) is True
     assert seat._reasoning_current == "high"
     assert b._splice_reasoning_head(seat, None) is True
-    assert seat._reasoning_current == "low"
+    # the default point's head is the persona's: recorded as None (the
+    # engine's convention, 2026-12-15), read back as its line
+    assert seat._reasoning_current is None
+    assert b._current_reasoning_line(seat) == "low"
     assert b._engine.ops == [("splice", 101), ("splice", 1)]
 
 

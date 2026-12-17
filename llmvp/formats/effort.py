@@ -277,3 +277,23 @@ def resolve_effort(
         line=line,
         native=native,
     )
+
+
+def head_carries_level(schema: Any, model_cfg: Any) -> bool:
+    """Whether this model's thinking level lives in its cached system head:
+    the family has a slot the line renders into (FormatSchema.effort_slot)
+    and its effort POINTS resolve to two or more distinct lines for this
+    model (its policy and effort_points applied). Where it does not, every
+    point renders the same head and the level lives in each turn's
+    generation prompt (the gate: the GDN qwens, dev/caching/HYBRID.md §6), so
+    a reasoning head swap has nothing to swap. A value inside a native range
+    is not a point and is never pinned (deepseek41). The one answer the
+    backend's head swap (llama_cpp_backend) and the config's load check
+    (core/config.py) both read."""
+    if not getattr(schema, "effort", None) or not schema.effort_slot:
+        return False
+    spec = effective_spec(schema, model_cfg)
+    lines = {
+        resolve_effort(schema, p.at, model_cfg=model_cfg).line for p in spec.points
+    }
+    return len(lines) > 1

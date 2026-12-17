@@ -150,7 +150,9 @@ async def main(repeats: int) -> None:
             seat = mgr._sessions[sid].instance
             for turn, effort in enumerate(efforts):
                 task = TASKS[(turn + rep) % len(TASKS)]
-                swaps0 = backend._h_reasoning_swaps
+                # installs + splices (2026-12-15: two counters, health's
+                # reasoning_head_installs / reasoning_head_splices)
+                swaps0 = backend._h_reasoning_installs + backend._h_reasoning_splices
                 t0 = time.time()
                 parts = []
                 async for chunk in mgr.session_turn(
@@ -165,7 +167,7 @@ async def main(repeats: int) -> None:
                     stand_down=None, stand_down_before=stand_down_before,
                     turn=turn, effort=effort,
                     thought=thought, thought_chars=chars, out_chars=len(out),
-                    swaps=backend._h_reasoning_swaps - swaps0,
+                    swaps=backend._h_reasoning_installs + backend._h_reasoning_splices - swaps0,
                     head_line=backend._reasoning_default_line if cur is None else cur,
                     secs=round(time.time() - t0, 1), expect=expect, out_head=out[:300],
                 )  # fmt: skip

@@ -24,9 +24,37 @@ Output flows through per-stream ``OutputBridge``s
 pure-async and never touch the context.
 
 Seq map: ``[0..W)`` working seats, ``[W..W+P)`` persona static heads,
-``[W+P..W+P+R)`` reasoning heads. Any seat serves any persona — a seat is
-prepared by forking the persona head (memory_seq_cp), so there is no
+``[W+P..W+P+R)`` reasoning heads, then the snapshot, flow and spare bands
+and the splice scratch (plan_seq_map). Any seat serves any persona — a seat
+is prepared by forking the persona head (memory_seq_cp), so there is no
 per-persona slot starvation.
+
+HEAD SWAP ON THE RESTRICTED PROFILE (2026-12-15, the stale-body splice;
+dev/effort_line/HYBRID_CHECK.md §3). With model.reasoning_head_swap a
+restricted context pins a reasoning band too (one recurrent state per
+pinned level) and ONE splice scratch sequence (``SeqMap.splice_scratch``).
+A seat that holds its head alone, or nothing, takes a level's head by a
+whole-sequence fork, which is exact. A seat that holds a body takes it by
+two copies llama.cpp accepts, assembled on the scratch and then moved onto
+the seat (_splice_stale_body): ``seq_cp(head -> scratch, whole)``, then
+``seq_cp(seat -> scratch, head_len, end)``, which on a hybrid memory gives
+the scratch the body's attention cells in that range and the SEAT's
+recurrent tail (llama.cpp's recurrent seq_cp ignores the range). The seat
+then holds [new head][body]: the body's attention cells and its recurrent
+state were computed under the old head, so they are STALE, the hybrid
+counterpart of the full profile's splice. It is an approximation:
+measured on Qwen3.5-0.8B (GDN, CPU) at the backend's noise floor from a
+~1,200-token body (1.4 logits at 74), and on Inkling 2 Mini (Mac, Metal)
+the new level took in 12 of 12 cases, the logits at about the two-copy
+assembly's own floor. A replay of the body under the new head (the
+session's restore after a context refresh or a failed KV check) is the
+exact route and is allowed to be more exact than the splice. llama.cpp's
+own splice (front seq_rm + whole seq_cp) stays refused here: on a hybrid
+it LOSES the body's recurrent state (pos_max after it is the head's end;
+§25(d): 4.8-8.3 logits off), and fork-b12625 refuses its next decode.
+The scratch is empty between control ops, which the decode thread runs one
+at a time, so one serves every seat and never meets a seat's spare (a turn
+checkpoint armed or taken later in the turn is untouched by it).
 
 TURN CHECKPOINTS (2026-12-14, ~/tmp/test_audit/apply/s-rollback_design.md
 §4.2-4.3). A session whose format family drops an earlier turn's reasoning
@@ -74,8 +102,11 @@ and append, N streams per step, per-seat state moves. A tail seq_rm is
 refused by the recurrent half (it returns False) and a partial seq_cp / a
 front seq_rm are ACCEPTED and corrupt the state silently, so in this profile
 every tail cut is verified against the cache and replaced by a refork or a
-scrub, and windowing, head splices and partial flow pins are refused before
-they reach llama.cpp. Speculative drafts are made only where the context
+scrub, and windowing, llama.cpp's head splice and partial flow pins are
+refused before they reach llama.cpp (the one ranged copy this profile makes
+is the stale-body splice's, onto a scratch that already holds the head
+below the range: HEAD SWAP ON THE RESTRICTED PROFILE). Speculative drafts
+are made only where the context
 keeps a ring of recurrent-state snapshots (llama.cpp n_rs_seq, the qwen35
 architectures; 2026-11-29): inside it a cut of the last decode's rows is
 accepted and exact (dev/rs_rollback_probe.py [removed 2026-12-13, last in 758bf24f]), and the engine still checks
@@ -166,6 +197,12 @@ class SeqMap:
     # restricted profile, a family that drops earlier reasoning, the primary).
     # Each id is one more recurrent state, or one more window, in the context.
     spare_seqs: range = range(0)
+    # The restricted profile's head-swap scratch (module doc, HEAD SWAP ON THE
+    # RESTRICTED PROFILE): one sequence, empty between control ops, on which
+    # the stale-body splice assembles [new head][body] before it moves onto
+    # the seat. None unless the backend plans a reasoning band there. One
+    # more recurrent state in the context.
+    splice_scratch: Optional[int] = None
 
 
 def plan_seq_map(
@@ -176,10 +213,12 @@ def plan_seq_map(
     flow_slots: int = 0,
     swa_reserve: int = 0,
     spares: bool = False,
+    splice_scratch: bool = False,
 ) -> SeqMap:
     """Lay out the seq bands: working seats, persona heads, reasoning heads,
     session snapshots, the flow band, the spare band (one spare per seat when
-    ``spares``) and the window-reserve ids, in that order.
+    ``spares``), the splice scratch (one sequence when ``splice_scratch``) and
+    the window-reserve ids, in that order.
 
     Pure function so the arithmetic is unit-testable without a model.
     "default" is always a persona (the legacy prompt/knowledge head).
@@ -204,13 +243,15 @@ def plan_seq_map(
     flow_base = snap_base + snapshots
     spare_base = flow_base + flow_slots
     n_spares = n_working if spares else 0
-    n_seq_max = spare_base + n_spares + swa_reserve
+    scratch = spare_base + n_spares if splice_scratch else None
+    n_seq_max = spare_base + n_spares + int(splice_scratch) + swa_reserve
     if n_seq_max > LLAMA_MAX_SEQ:
         raise ValueError(
             f"the batched context would need {n_seq_max} sequence ids "
             f"({n_working} seats, {len(names)} persona heads, "
             f"{len(reasoning_levels)} reasoning heads, {snapshots} snapshots, "
             f"{flow_slots} flow slots, {n_spares} turn-checkpoint spares, "
+            f"{int(splice_scratch)} splice scratch, "
             f"{swa_reserve} window-reserve ids); llama.cpp takes at most "
             f"{LLAMA_MAX_SEQ} (LLAMA_MAX_SEQ). Lower "
             "resources.max_concurrent_requests, session_snapshot_max or "
@@ -225,6 +266,7 @@ def plan_seq_map(
         flow_seqs=range(flow_base, flow_base + flow_slots),
         swa_reserve=swa_reserve,
         spare_seqs=range(spare_base, spare_base + n_spares),
+        splice_scratch=scratch,
     )
 
 
@@ -261,6 +303,10 @@ class PersonaHead:
     seq: int
     tokens: List[int]
     cell_debt: int = 0
+    # The effort line a REASONING head renders (the backend's pin key), which
+    # a seat forked from it is stamped with (SeqSlot._reasoning_current);
+    # None for a persona head, which renders the default point's line.
+    line: Optional[str] = None
 
     @property
     def n_tokens(self) -> int:
@@ -365,6 +411,10 @@ class TurnCheckpoint:
     static_len: int
     cell_debt: int
     has_media: bool
+    # The seat's reasoning-head line then (SeqSlot._reasoning_current). On the
+    # restricted profile the restore copies the whole sequence back, its head
+    # included, so the line comes back with it (2026-12-15).
+    reasoning_line: Optional[str] = None
 
 
 @dataclass
@@ -431,6 +481,15 @@ class SeqSlot:
     # True while the backend releases the seat (its clear in flight): the
     # reaper leaves such a seat alone (2026-12-04).
     _releasing: bool = False
+    # The line of the reasoning head the seat's session runs on (PersonaHead.
+    # line; None = the default point's, the persona head). Stamped by every op
+    # that forks or splices a head onto the seat (_install_head, the splices,
+    # a checkpoint restore on the restricted profile) and by the backend after
+    # a swap; read by the backend's swap decisions and by everything that
+    # rebuilds or verifies the seat (restore_session_static, session_kv_prefix,
+    # _purge_seat). Kept when a rebuild drops the cells of a session's seat
+    # (lose_cells): the session's replay is rebuilt on it.
+    _reasoning_current: Optional[str] = None
     _n_ctx: int = 0
     _needs_context_refresh: bool = False
     # Per-request telemetry contract (read by core/inference.py and
@@ -740,8 +799,9 @@ class CacheProfile:
 
     ``restricted``: the restricted memory profile (cache_strategy
     hybrid_batched / windowed_batched): whole-seq fork, append and clear
-    only -- no window slide, head splice or flow pin, and every tail cut
-    verified. ``recurrent``: the model carries recurrent state (a draft's
+    only -- no window slide, llama.cpp's head splice or flow pin (a head
+    swap is the stale-body splice, on recurrent state only), and every tail
+    cut verified. ``recurrent``: the model carries recurrent state (a draft's
     rejected rows can be cut only inside its rollback ring). ``swa_window``:
     the sliding window of windowed caches (swa_full off), else 0 (the rewind
     checks a cut against it). ``rs_ring``: the recurrent-state snapshots a
@@ -809,6 +869,35 @@ class _AdmitVerdict(Enum):
     ADMIT = "admit"
     QUEUE = "queue"  # no room now; retry when a stream retires
     IMPOSSIBLE = "impossible"  # cannot fit even against pinned-only occupancy
+
+
+class HeadSplice(Enum):
+    """What BatchedEngine.splice_stale_body_sync did to a seat (module doc,
+    HEAD SWAP ON THE RESTRICTED PROFILE)."""
+
+    #: [new head][body]: the body's cells and its recurrent state are the old
+    #: head's (stale). The seat's other bookkeeping is unchanged.
+    SPLICED = "spliced"
+    #: The seat held its head alone, or nothing (scrubbed, its cells lost): the
+    #: head was forked whole onto it, exactly as a new session's seat is.
+    INSTALLED = "installed"
+    #: Refused: the head's token count differs from the seat's head, so the
+    #: body's positions would not follow. The seat is untouched.
+    UNEQUAL = "unequal"
+    #: The assembly on the scratch did not end where the seat does: the copy
+    #: was refused or wrong. The scratch is cleared; the seat is untouched.
+    UNVERIFIED = "unverified"
+    #: The assembly verified but the seat did not after the move: the seat is
+    #: scrubbed (_scrub_seat), and its session replays its history.
+    SCRUBBED = "scrubbed"
+    #: No splice was possible: a draft's rejected rows were cut from the seat
+    #: inside the rollback ring and llama.cpp applies that cut only at the
+    #: seat's next decode (TURN CHECKPOINTS, "With a drafter"), so a copy of
+    #: the body would take its recurrent state from before the cut. The seat
+    #: was cleared (which drops the pending cut with its cells) and the head
+    #: forked whole onto it; its session replays its history under the new
+    #: head. Exact, at the price of one re-read of that history.
+    REPLAYED = "replayed"
 
 
 class BatchedEngine:
@@ -1222,8 +1311,14 @@ class BatchedEngine:
         persona's static head is resident. This is the irreducible floor — a
         request that cannot fit above it can never be admitted, however long it
         waits, so it is failed rather than queued forever.
+
+        The reasoning band's heads on the restricted profile are in it too
+        (_reasoning_band_cells): unlike the snapshot band, nothing ever purges
+        them. Left out until 2026-12-16, a turn that could not fit above a
+        long session and the band was queued behind nothing and failed as
+        retriable after the stall grace.
         """
-        held = self._head_cells()
+        held = self._head_cells() + self._reasoning_band_cells()
         for seat in self._seats:
             if seat.pinned:
                 held += max(int(seat.n_tokens), int(seat.static_len))
@@ -1263,7 +1358,26 @@ class BatchedEngine:
         held = 0
         for pin in self._flow_pins.values():
             held += int(getattr(pin, "n_tokens", 0) or 0)
-        return held + self._snapshot_band_net()
+        return held + self._snapshot_band_net() + self._reasoning_band_cells()
+
+    def _reasoning_band_cells(self) -> int:
+        """The reasoning band's heads on the restricted profile. There each
+        level's head is a WHOLE copy (a recurrent state cannot be grafted, so
+        it shares no cell with the persona head), held on its own sequence,
+        which no per-seat sum visits. Counted here unless
+        count_shared_head_once already counts every head once (_head_cells).
+        A seat that sits on a level's head books its fork too (static_len),
+        so this over-counts by one head for each such seat: on the safe side.
+
+        Uncounted until 2026-12-16: on Inkling 2 Mini admission promised a
+        session at 104,805 cells the 8,216 cells four pinned heads were
+        holding, and the turn was cut by KV pressure at 512 tokens."""
+        if not self.profile.restricted or self.options.count_shared_head_once:
+            return 0
+        return sum(
+            int(h.n_tokens) + int(getattr(h, "cell_debt", 0))
+            for h in self._reasoning_heads.values()
+        )
 
     def _snapshot_band_net(self) -> int:
         """Snapshot-band cells counted nowhere else. A pin shares cells two ways,
@@ -1473,6 +1587,7 @@ class BatchedEngine:
             f"cells (waited {_STALL_GRACE_S:.0f} s): it needs {len(req.prompt_tokens)} "
             f"+ {_MIN_ADMIT_BUDGET} cells; the {pool}-cell pool holds seats "
             f"{self._occupancy(exclude=req)}, snapshots {self._snapshot_band_net()}, "
+            f"reasoning band {self._reasoning_band_cells()}, "
             f"flow pins {flow}, slack {self._pool_slack}. End a session or purge "
             f"a snapshot, then retry."
         )
@@ -2536,17 +2651,22 @@ class BatchedEngine:
         # head's own images stay below every rollback, window and snapshot.
         slot.has_media = False
         slot.cell_debt = self._fork_debt(head)
-        # The reasoning-head tracker (None = the default point's head). Left
-        # stale, a seat's next session compared its splices against the LAST
-        # session's head: a splice to that line was skipped as "installed",
-        # and the turn ran on the default head (2026-12-04, with the head
-        # following the turn: the splice decision needs the true head). After
-        # a reasoning install the backend re-stamps the point's line.
-        slot._reasoning_current = None
+        # The reasoning-head tracker: the line the forked head renders (None =
+        # the default point's, a persona head). Left stale, a seat's next
+        # session compared its splices against the LAST session's head: a
+        # splice to that line was skipped as "installed", and the turn ran on
+        # the default head (2026-12-04, with the head following the turn: the
+        # splice decision needs the true head).
+        slot._reasoning_current = head.line
 
-    def prepare_seat(self, slot: SeqSlot, persona: str) -> None:
-        """Clear a seat's seq and fork the persona head onto it."""
-        head = self._persona_heads.get(persona)
+    def prepare_seat(
+        self, slot: SeqSlot, persona: str, head: Optional[PersonaHead] = None
+    ) -> None:
+        """Clear a seat's seq and fork the persona head onto it, or ``head``
+        (a reasoning level's, for a session restored onto the head it runs
+        on: the backend's restore_session_static)."""
+        if head is None:
+            head = self._persona_heads.get(persona)
         if head is None:
             raise KeyError(
                 f"unknown persona '{persona}' "
@@ -2882,7 +3002,12 @@ class BatchedEngine:
             seat.has_media = False
             seat.cell_debt = 0
             seat.shared_pins.clear()
-            seat._reasoning_current = None
+            if not seat.pinned:
+                # A session's seat keeps the line of the head it runs on: its
+                # replay is rebuilt on that head (the backend's
+                # restore_session_static), as it held it (2026-12-15). Any
+                # other seat gets a head again at its next prepare_seat.
+                seat._reasoning_current = None
         self._copied_seqs.clear()
         self._ring_cut_seqs.clear()
         if marked:
@@ -2926,9 +3051,99 @@ class BatchedEngine:
             self._seat_rm(slot.seq, 0, hlen)
             ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
             slot.input_ids[:hlen] = list(head.tokens)
+            slot._reasoning_current = head.line
             return True
 
         return self.control(_do).result(timeout=30)
+
+    def splice_stale_body_sync(self, slot: SeqSlot, head: PersonaHead) -> HeadSplice:
+        """Put ``head`` (a reasoning level's, or the persona's) under a seat
+        on the RESTRICTED profile, keeping what the seat holds above its head
+        (module doc, HEAD SWAP ON THE RESTRICTED PROFILE). Blocking (control
+        op), between a session's turns: the caller holds the backend's
+        generation_guard (the turn's outer guard). Returns what it did."""
+        return self.control(lambda: self._splice_stale_body(slot, head)).result(
+            timeout=30
+        )
+
+    def _splice_stale_body(self, slot: SeqSlot, head: PersonaHead) -> HeadSplice:
+        """splice_stale_body_sync's body (DECODE THREAD).
+
+        A seat with no body (its head alone, scrubbed, or its cells lost) is
+        prepared on ``head`` whole: exact, and what its session's replay
+        builds on. A seat with a body takes the two copies on the scratch
+        sequence, verified (the scratch must end where the seat does: the
+        hybrid's seq_pos_max is the smaller of its attention and recurrent
+        ends, so a body or a recurrent tail the copy did not bring shows
+        there), and only then moves onto the seat: cleared, the scratch
+        forked onto it whole (the "full seq state moved" op of
+        dev/caching/HYBRID.md §3, at the noise floor), the scratch cleared.
+        A seat's armed turn checkpoint goes first, as with every op that
+        replaces its cells (its spare holds the seat under the old head). A
+        seat whose last decode's rejected draft rows wait in the rollback ring
+        cannot be
+        copied (the copy would carry the state from before that cut, as a
+        checkpoint at admission would: _checkpoint_refusal); it is cleared
+        and takes the head whole instead (HeadSplice.REPLAYED), and its
+        session replays its history under it."""
+        if not (self.profile.restricted and self.profile.recurrent):
+            raise RuntimeError(
+                "the stale-body splice runs only on the restricted profile of a "
+                "model with recurrent state (the backend refuses the head swap "
+                "on any other restricted cache at load)"
+            )
+        scratch = self._seq_map.splice_scratch
+        if scratch is None:
+            raise RuntimeError(
+                "the stale-body splice needs the seq map's splice scratch, which "
+                "the backend plans with the reasoning band (reasoning_head_swap "
+                "on the restricted profile)"
+            )
+        occupant = self._occupant(slot)
+        if occupant is not None:
+            raise RuntimeError(
+                f"head splice on seq {slot.seq} while a stream holds the seat "
+                f"({getattr(occupant, 'stream_id', None) or 'queued'}): a swap "
+                "runs between a session's turns"
+            )
+        n, hlen = int(slot.n_tokens), head.n_tokens
+        static = int(slot.static_len)
+        if slot.cells_lost is not None or static <= 0 or n <= static:
+            self.prepare_seat(slot, slot.persona, head=head)
+            return HeadSplice.INSTALLED
+        if hlen != static:
+            return HeadSplice.UNEQUAL
+        if int(slot.seq) in self._ring_cut_seqs:
+            # Refresh, then the level: the whole-sequence clear in
+            # _install_head drops the pending cut with the cells.
+            self._install_head(slot, head)
+            return HeadSplice.REPLAYED
+        ctx = self._llama._ctx
+        ctx.memory_seq_rm(scratch, 0, -1)
+        ctx.memory_seq_cp(head.seq, scratch, -1, -1)
+        ctx.memory_seq_cp(slot.seq, scratch, hlen, -1)
+        if int(ctx.memory_seq_pos_max(scratch)) != n - 1:
+            ctx.memory_seq_rm(scratch, 0, -1)
+            return HeadSplice.UNVERIFIED
+        self._drop_checkpoint(slot)
+        self._seat_rm(slot.seq, 0, -1)
+        ctx.memory_seq_cp(scratch, slot.seq, -1, -1)
+        ctx.memory_seq_rm(scratch, 0, -1)
+        if int(ctx.memory_seq_pos_max(slot.seq)) != n - 1:
+            self._scrub_seat(slot, f"the head splice's move did not end at {n - 1}")
+            return HeadSplice.SCRUBBED
+        # Same token count, same persona's images (a level changes one line):
+        # the head's cell debt and the seat's other bookkeeping stand.
+        slot.input_ids[:hlen] = list(head.tokens)
+        slot._reasoning_current = head.line
+        return HeadSplice.SPLICED
+
+    def _installed_head(self, slot: SeqSlot) -> Optional[PersonaHead]:
+        """The pinned head the seat's session runs on: its reasoning line's
+        head, else (the default point's line, which is never pinned) its
+        persona's head. None when neither is pinned."""
+        head = self._reasoning_heads.get(slot._reasoning_current)
+        return head if head is not None else self._persona_heads.get(slot.persona)
 
     # -- memory profile ----------------------------------------------------------
 
@@ -3045,7 +3260,8 @@ class BatchedEngine:
             return
         if pos >= int(slot.n_tokens):
             return
-        head = self._persona_heads.get(slot.persona)
+        # the head the seat runs on, a reasoning level's included (2026-12-15)
+        head = self._installed_head(slot)
         if head is not None and pos == head.n_tokens == int(slot.static_len):
             self._install_head(slot, head)
             return
@@ -3123,6 +3339,7 @@ class BatchedEngine:
             static_len=int(slot.static_len),
             cell_debt=int(slot.cell_debt),
             has_media=bool(slot.has_media),
+            reasoning_line=slot._reasoning_current,
         )
         s.checkpointed = True
         self.h_checkpoint_captures += 1
@@ -3172,6 +3389,9 @@ class BatchedEngine:
         slot.static_len = ck.static_len
         slot.cell_debt = ck.cell_debt
         slot.has_media = ck.has_media
+        # The whole sequence came back, its head included (a tail cut, on the
+        # full profile, leaves the head the seat holds now).
+        slot._reasoning_current = ck.reasoning_line
         self.h_checkpoint_restores += 1
         return True
 

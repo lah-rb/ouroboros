@@ -222,6 +222,20 @@ class HealthStatus:
     checkpoint_copy_cuts: int = 0
     history_rollback_failures: int = 0
     history_raw_commits: int = 0
+    # The reasoning head swap (2026-12-15, the backend's
+    # REASONING_HEAD_HEALTH): a level's head installed whole (a session's turn
+    # 0, a stateless completion, a restricted seat that held no body), spliced
+    # under a session's body, and the turns that kept their head, by reason:
+    # a point that does not think on a gated family (option (b), the design),
+    # a head of another token length, no pinned head, a copy that did not
+    # verify (the restricted profile's splice).
+    reasoning_head_installs: int = 0
+    reasoning_head_splices: int = 0
+    reasoning_head_replays: int = 0
+    reasoning_head_kept_not_thinking: int = 0
+    reasoning_head_kept_unequal_length: int = 0
+    reasoning_head_kept_no_pin: int = 0
+    reasoning_head_kept_copy_failed: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now. Optional so a client written against a newer schema
     # degrades to the flat fields above rather than erroring.
@@ -1232,6 +1246,13 @@ class Query:
                     "checkpoint_copy_cuts",
                     "history_rollback_failures",
                     "history_raw_commits",
+                    "reasoning_head_installs",
+                    "reasoning_head_splices",
+                    "reasoning_head_replays",
+                    "reasoning_head_kept_not_thinking",
+                    "reasoning_head_kept_unequal_length",
+                    "reasoning_head_kept_no_pin",
+                    "reasoning_head_kept_copy_failed",
                 )
             },
             capacity=_health_capacity(status),

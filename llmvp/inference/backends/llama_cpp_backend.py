@@ -14,6 +14,7 @@ from core.config import drops_prior_reasoning, resolve_working_seats
 import os
 import time
 from collections import OrderedDict
+from enum import Enum
 from typing import (
     Any,
     AsyncGenerator,
@@ -45,7 +46,7 @@ from inference.llama_compat import (
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference import gguf_sizes
 from inference.load_options import ROPE_FIELDS, context_options, model_options
-from inference.batched_engine import CacheProfile, EngineOptions
+from inference.batched_engine import CacheProfile, EngineOptions, HeadSplice
 from core.errors import PromptTooLarge, RetryShortly, SeatBusy
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.generate_options import PRIVATE_LOOP_FIELDS, GenerateOptions
@@ -63,6 +64,39 @@ CHECKPOINT_HEALTH = (
     "checkpoint_drops",
     "checkpoint_draft_cuts",
     "checkpoint_copy_cuts",
+)
+
+
+class HeadKept(Enum):
+    """Why a session turn kept the head its seat holds instead of the head
+    its effort resolves to (the reasoning head swap; logged with it, and
+    counted in health as ``reasoning_head_kept_<value>``)."""
+
+    #: Option (b) of dev/effort_line/HEAD_SWAP.md: a gated family's point that
+    #: does not think (inkling's 0, gemma's off): the gate closes the turn.
+    NOT_THINKING = "not_thinking"
+    #: The point's head differs in token count from the seat's: a splice would
+    #: misplace the body (inkling's 0 point, 10 tokens against 12).
+    UNEQUAL_LENGTH = "unequal_length"
+    #: No head is pinned for the point's line (a re-pin that failed).
+    NO_PIN = "no_pin"
+    #: The restricted profile's copy did not verify: the seat was left as it
+    #: was, or scrubbed and replayed on the head it held
+    #: (BatchedEngine.splice_stale_body_sync).
+    COPY_FAILED = "copy_failed"
+
+
+#: The reasoning head swap's health keys (get_health_status): heads installed
+#: whole (a session's turn 0, a stateless completion, a restricted seat that
+#: held no body), heads spliced under a body, and the turns that kept their
+#: head, by reason (HeadKept).
+REASONING_HEAD_HEALTH = (
+    "reasoning_head_installs",
+    "reasoning_head_splices",
+    # a head taken whole by a seat cleared for it, its session's history
+    # replayed under it (HeadSplice.REPLAYED: a pending ring cut)
+    "reasoning_head_replays",
+    *(f"reasoning_head_kept_{why.value}" for why in HeadKept),
 )
 
 # The seq a head is evaluated on before it is copied onto its band seq
@@ -373,13 +407,16 @@ class LlamaCppBackend:
         # and that head thinks whenever the gate opens. Read by the edge
         # warning in _warn_thinking_lost.
         self._reasoning_quiet_lines: set = set()
-        _distinct_lines: set = set()
         _gated = False
-        _slot = False
+        _in_head = False
         if self._effort_schema is not None and getattr(
             self._effort_schema, "effort", None
         ):
-            from formats.effort import effective_spec, resolve_effort
+            from formats.effort import (
+                effective_spec,
+                head_carries_level,
+                resolve_effort,
+            )
 
             try:
                 self._reasoning_default_line = resolve_effort(
@@ -393,18 +430,17 @@ class LlamaCppBackend:
                         self._effort_schema, _pt.at, model_cfg=_model_cfg
                     )
                     _line = _res.line
-                    _distinct_lines.add(_line)
                     (_thinking if _res.think else _quiet).add(_line)
                     if _line != self._reasoning_default_line:
                         self._reasoning_pins.setdefault(_line, _pt.at)
                 self._reasoning_quiet_lines = _quiet - _thinking
                 _gated = bool(_spec.gated)
-                _slot = bool(self._effort_schema.effort_slot)
+                _in_head = head_carries_level(self._effort_schema, _model_cfg)
             except Exception as exc:  # noqa: BLE001 — a bad config: no head-swap
                 log.warning("effort points unresolvable (%s) — head-swap off", exc)
                 self._reasoning_pins = {}
                 self._reasoning_quiet_lines = set()
-                _distinct_lines = set()
+                _in_head = False
         # The pinned lines, in point order — the seq map's reasoning band keys.
         self._reasoning_pin_levels = list(self._reasoning_pins)
         # Head-swap needs the reasoning steer to live in the CACHED system head:
@@ -414,13 +450,13 @@ class LlamaCppBackend:
         # map" — which pinned identical heads for map families with no slot
         # (mimo2). The mid-session splice independently verifies equal head
         # length and refuses a mismatched swap, so a badly-padded line set
-        # degrades to "no swap".
-        self._reasoning_head_swap = (
-            self._resident_requested
-            and _model_cfg.reasoning_head_swap
-            and _slot
-            and len(_distinct_lines) > 1
-        )
+        # degrades to "no swap". (formats.effort.head_carries_level: the one
+        # answer, which the config's load check reads too.)
+        # Both profiles since 2026-12-15: the restricted one swaps by the
+        # stale-body splice (inference/batched_engine.py, HEAD SWAP ON THE
+        # RESTRICTED PROFILE), refused once the model is loaded on a cache it
+        # was not measured on (_settle_session_strategy).
+        self._reasoning_head_swap = bool(_model_cfg.reasoning_head_swap and _in_head)
         # GATE families (gemma, deepseek41, hy3, chatml, qwen38, ...): their
         # points disagree on `think` (EffortSpec.gated), so the PER-TURN
         # generation-prompt gate can close a turn whatever head sits above it.
@@ -457,7 +493,12 @@ class LlamaCppBackend:
         # pin summaries already logged at INFO, so a pool of N slots and every
         # refresh say which method built the heads once (later at debug).
         self._reasoning_pin_logged: set = set()
-        self._h_reasoning_swaps = 0
+        # The swap's counters (REASONING_HEAD_HEALTH): heads installed whole,
+        # heads spliced under a body, and turns that kept their head by reason.
+        self._h_reasoning_installs = 0
+        self._h_reasoning_splices = 0
+        self._h_reasoning_replays = 0
+        self._h_reasoning_kept: Dict[HeadKept, int] = {why: 0 for why in HeadKept}
         self._h_refresh_deferred = 0
         # One builder of the vision contexts at a time (_build_vision_pool).
         self._spawn_lock: asyncio.Lock = asyncio.Lock()
@@ -568,43 +609,85 @@ class LlamaCppBackend:
     # restore, a snapshot seeded into history but never prefilled), none of
     # which could all be tracked by remembering to set a flag.
 
+    def _session_head(self, instance: Any) -> Any:
+        """The pinned head the seat's session runs on: the head of the line it
+        tracks (_current_reasoning_line; after a head swap, the level's), the
+        seat's OWN persona head for the default line or for a line no head is
+        pinned for any more (a re-pin that failed after a rebuild). None when
+        neither is pinned."""
+        persona = self._engine._persona_heads.get(
+            getattr(instance, "persona", "default")
+        )
+        line = self._current_reasoning_line(instance)
+        if line == self._reasoning_default_line:
+            return persona
+        head = self._engine._reasoning_heads.get(line)
+        return head if head is not None else persona
+
     def session_base_len(self, instance: Any) -> int:
-        """KV length of the seat's pristine persona head (0 if none is pinned)."""
-        head = self._engine._persona_heads.get(getattr(instance, "persona", "default"))
+        """KV length of the head the seat's session runs on (_session_head;
+        its persona head unless a reasoning head was swapped in), 0 if none is
+        pinned."""
+        head = self._session_head(instance)
         return int(head.n_tokens) if head is not None else 0
 
     def session_kv_prefix(self, instance: Any, target: List[int]) -> Optional[int]:
-        """How much of ``target`` the seat already holds past its persona head:
-        the k for which the seat holds exactly [persona static] + target[:k],
-        so a turn appends target[k:] (a seat put back to its turn boundary by
+        """How much of ``target`` the seat already holds past its head: the k
+        for which the seat holds exactly [its head] + target[:k], so a turn
+        appends target[k:] (a seat put back to its turn boundary by
         SeqSlot.rollback_to holds a prefix of the next turn's history + turn).
-        None when it holds anything else (shorter than its head, ids that do
-        not cover its positions, or tokens that are not a prefix of
-        ``target``): the session restores the head (restore_session_static)
-        and prefills from 0. Reads the seat's bookkeeping only."""
+        Its head is the one its session runs on (_session_head: a level's head
+        after a swap, 2026-12-15), and the seat's first tokens must be that
+        head's. None when it holds anything else (shorter than its head,
+        another head, ids that do not cover its positions, or tokens that are
+        not a prefix of ``target``): the session restores the head
+        (restore_session_static) and prefills from 0. Reads the seat's
+        bookkeeping only."""
         ids = getattr(instance, "input_ids", None)
         if ids is None:
             return None
-        base = self.session_base_len(instance)
+        head = self._session_head(instance)
+        base = int(head.n_tokens) if head is not None else 0
         n = int(getattr(instance, "n_tokens", 0) or 0)
         k = n - base
         if k < 0 or k > len(target):
+            return None
+        if head is not None and list(ids[:base]) != list(head.tokens):
             return None
         if list(ids[base:n]) != list(target[:k]):
             return None
         return k
 
     def restore_session_static(self, instance: Any) -> None:
-        """Put the seat back on its OWN persona head (a user_sim seat restored
-        to the default persona's static would get the wrong SOUL on turn 0
-        and on every replay after a dirty turn).
+        """Put the seat back on the head its session runs on (_session_head):
+        its OWN persona head (a user_sim seat restored to the default
+        persona's static would get the wrong SOUL on turn 0 and on every
+        replay after a dirty turn), or the reasoning level's head a head swap
+        put under it (2026-12-15). The replay that follows rebuilds the
+        session's body under that head: the EXACT route, more exact than the
+        stale-body splice it may follow (inference/batched_engine.py, HEAD
+        SWAP ON THE RESTRICTED PROFILE).
 
         FULL REPLAY ON A SEAT (hybrid batched; a resident batched session
-        never restores): clear the seq and re-fork the persona head --
-        whole-seq ops, on the decode thread. Rewinding only the cursor
-        started the replay at 0 over the last turn's cells (seq 0 ended at
-        1,926: the engine's agreement check failed it)."""
+        never restores): clear the seq and re-fork the head -- whole-seq ops,
+        on the decode thread. Rewinding only the cursor started the replay at
+        0 over the last turn's cells (seq 0 ended at 1,926: the engine's
+        agreement check failed it)."""
         persona = getattr(instance, "persona", "default") or "default"
+        head = self._session_head(instance)
+        if head is not None and getattr(head, "line", None) is not None:
+            self._engine.control(
+                lambda: self._engine.prepare_seat(instance, persona, head=head)
+            ).result(timeout=30)
+            return
+        line = self._current_reasoning_line(instance)
+        if line != self._reasoning_default_line:
+            log.warning(
+                "🧠 seat seq %s: no head is pinned for its level's line %r any "
+                "more — restored on its persona head",
+                getattr(instance, "seq", "?"),
+                line,
+            )
         self._engine.control(
             lambda: self._engine.prepare_seat(instance, persona)
         ).result(timeout=30)
@@ -947,19 +1030,20 @@ class LlamaCppBackend:
             from inference.batched_engine import plan_seq_map
 
             persona_names = sorted(self.config.personas)
-            # The restricted profile: no snapshot, flow or reasoning band. Their
-            # features are resident-only (forced off for this profile) and every
-            # reserved seq costs a whole recurrent state (50-80 MB) in the context.
+            # The restricted profile: no snapshot or flow band. Their features
+            # are resident-only (forced off for this profile) and every
+            # reserved seq costs a whole recurrent state (50-80 MB on the GDN
+            # qwens) in the context. The reasoning band only with the head
+            # swap, which the config refuses where the level does not live in
+            # the head, and with it the stale-body splice's scratch (2026-12-15;
+            # their cost is logged at warmup, _log_reasoning_band).
             restricted = self.config.restricted_profile
             reserve = self._swa_reserve_ids(persona_names) if restricted else 0
+            levels = self._reasoning_pin_levels if self._reasoning_head_swap else []
             self._batched_map = plan_seq_map(
                 self._pool_size,
                 persona_names,
-                (
-                    self._reasoning_pin_levels
-                    if self._reasoning_head_swap and not restricted
-                    else []
-                ),
+                levels,
                 snapshots=0 if restricted else self._snapshot_max,
                 # The stateless flow cache (2026-07-30): band sized by
                 # flow_kv_cache_max iff the flag is on. The context is unified,
@@ -971,6 +1055,7 @@ class LlamaCppBackend:
                 ),
                 swa_reserve=reserve,
                 spares=self._turn_spares(),
+                splice_scratch=restricted and bool(levels),
             )
         return self._batched_map
 
@@ -1013,6 +1098,38 @@ class LlamaCppBackend:
                 "has not been run with a partial range"
             )
         return True
+
+    def _refuse_a_head_swap_this_cache_cannot_take(self) -> None:
+        """The head swap on the restricted profile (model.reasoning_head_swap)
+        swaps a session's head by the stale-body splice, whose ranged copy is
+        sound only where it was measured: recurrent state over a full-size
+        attention cache (Qwen3.5-0.8B, Inkling 2 Mini with swa_full;
+        dev/effort_line/HYBRID_CHECK.md §3). A restricted cache without
+        recurrent state (a sliding-window model on windowed caches), or a
+        windowed attention cache under recurrent state (a partial copy of a
+        window has not been run), is refused once the model is loaded, when
+        both are known. (2026-12-15)"""
+        if not self._reasoning_head_swap:
+            return
+        if not self._is_hybrid:
+            why = (
+                "this model has no recurrent state (a sliding-window model on "
+                "windowed caches)"
+            )
+        elif self._swa_window > 0:
+            why = (
+                f"its attention cache is windowed (window {self._swa_window}, "
+                "swa_full false), where the splice's ranged copy has not been run"
+            )
+        else:
+            return
+        raise RuntimeError(
+            f"{self.config.model.name}: model.reasoning_head_swap on the restricted "
+            f"profile ({self.config.cache_strategy}) swaps a session's head by the "
+            "stale-body splice, measured only on recurrent state over a full-size "
+            f"attention cache, and {why}. Remove the key, or set swa_full: true on "
+            "a hybrid"
+        )
 
     def _refuse_spares_on_a_windowed_hybrid(self) -> None:
         """A model with recurrent state whose attention cache is windowed
@@ -1250,7 +1367,11 @@ class LlamaCppBackend:
                     if toks:
                         _pin_on_band(ctx, SEQ_WORKING, seq)
                     reasoning_heads[line] = PersonaHead(
-                        name=f"effort@{at}", seq=seq, tokens=toks, cell_debt=debt
+                        name=f"effort@{at}",
+                        seq=seq,
+                        tokens=toks,
+                        cell_debt=debt,
+                        line=line,
                     )
                     built.append((f"effort@{at}", len(toks), how))
                 self._log_reasoning_pins(built, window, "batched band", started)
@@ -1517,6 +1638,8 @@ class LlamaCppBackend:
         ]
         if spares:
             self._log_turn_spares(primary, heads, seq_map.spare_seqs)
+        if seq_map.splice_scratch is not None:
+            self._log_reasoning_band(primary, heads, reasoning_heads, seq_map)
 
         gen_cfg = self.config.generation
         resources = self.config.resources
@@ -1596,13 +1719,8 @@ class LlamaCppBackend:
                 self._swa_window,
             )
             return
-        head = heads.get("default")
         try:
-            from ouro_llama import STATE_SEQ_PARTIAL
-
-            if head is None or not head.n_tokens or head.seq < 0:
-                raise ValueError("no pinned default head to measure on")
-            size = int(primary._ctx.state_seq_size(head.seq, STATE_SEQ_PARTIAL))
+            size = LlamaCppBackend._recurrent_state_size(primary, heads)
         except Exception as exc:  # noqa: BLE001 — a log line, never a failed load
             log.warning(
                 "🧷 turn checkpoints: %d spare sequence(s) (%s), one recurrent "
@@ -1620,6 +1738,71 @@ class LlamaCppBackend:
             ids,
             size / 2**20,
             n * size / 2**20,
+        )
+
+    @staticmethod
+    def _recurrent_state_size(primary: Any, heads: Dict[str, Any]) -> int:
+        """One sequence's recurrent state in bytes, MEASURED on the default
+        persona head's sequence (the recurrent part of a sequence's state is
+        the same size at any length). Raises when it cannot be read. Runs on
+        the thread that owns the context."""
+        from ouro_llama import STATE_SEQ_PARTIAL
+
+        head = heads.get("default")
+        if head is None or not head.n_tokens or head.seq < 0:
+            raise ValueError("no pinned default head to measure on")
+        return int(primary._ctx.state_seq_size(head.seq, STATE_SEQ_PARTIAL))
+
+    def _log_reasoning_band(
+        self,
+        primary: Any,
+        heads: Dict[str, Any],
+        reasoning_heads: Dict[str, Any],
+        seq_map: Any,
+    ) -> None:
+        """The boot line of the restricted profile's reasoning band (2026-12-15,
+        model.reasoning_head_swap): which ids, the heads pinned on them, and
+        what the band costs. Every id of the band, and the splice scratch, is
+        a sequence the context holds a recurrent state for (llama.cpp sizes
+        the recurrent memory by n_seq_max), measured as the spare band's is
+        (_recurrent_state_size); their attention cells are the heads' tokens
+        (the scratch holds none between control ops). Neither the memory
+        governor's priced check nor the KV preflight prices recurrent state;
+        the context allocates it, so the governor's measured check of a later
+        model sees it. A band whose heads did not pin (the pin failed:
+        no swap this boot) is said so."""
+        band = list(seq_map.reasoning_seqs.values())
+        n_states = len(band) + 1  # the band, and the scratch
+        ids = (
+            f"seqs {min(band)}-{max(band)} and scratch {seq_map.splice_scratch}"
+            if band
+            else f"scratch {seq_map.splice_scratch}"
+        )
+        pinned = (
+            ", ".join(f"{h.name} {h.n_tokens} tok" for h in reasoning_heads.values())
+            or "NONE pinned: no head swap this boot"
+        )
+        try:
+            size = LlamaCppBackend._recurrent_state_size(primary, heads)
+        except Exception as exc:  # noqa: BLE001 — a log line, never a failed load
+            log.warning(
+                "🧠 reasoning band (restricted profile): %d sequence(s) (%s), "
+                "one recurrent state each, size not measured (%s); heads: %s",
+                n_states,
+                ids,
+                exc,
+                pinned,
+            )
+            return
+        log.info(
+            "🧠 reasoning band (restricted profile): %d sequence(s) (%s), one "
+            "recurrent state each: %.1f MiB measured on the default head's "
+            "sequence, %.1f MiB for the band; heads: %s",
+            n_states,
+            ids,
+            size / 2**20,
+            n_states * size / 2**20,
+            pinned,
         )
 
     def _batched_band_occupancy(self) -> int:
@@ -2297,24 +2480,46 @@ class LlamaCppBackend:
         whose points all think (tekken's "none", harmony, muse) have no gate
         to close a turn, so their heads still swap freely. Stateless
         completions never ask this: they install the requested point's head,
-        off heads included (head and gate agree, as in the template)."""
+        off heads included (head and gate agree, as in the template).
+        Counted (HeadKept.NOT_THINKING)."""
         if not (self._reasoning_gated and not point.think):
             return False
-        log.info(
-            "🧠 reasoning head kept for %s: the gate closes this turn "
-            "(a gated family never installs a non-thinking head; head %r stays)",
-            point.describe(),
-            self._current_reasoning_line(inst),
+        self._keep_head(
+            inst,
+            point,
+            HeadKept.NOT_THINKING,
+            "the gate closes this turn (a gated family never installs a "
+            "non-thinking head)",
         )
         return True
+
+    def _keep_head(self, inst: Any, point: Any, why: HeadKept, detail: str) -> None:
+        """A session turn keeps the head its seat holds instead of ``point``'s
+        (HeadKept ``why``): counted (health's reasoning_head_kept_<why>),
+        logged with the reason (INFO for option (b), which is the design;
+        WARNING otherwise), and the one edge (b) leaves warned
+        (_warn_thinking_lost)."""
+        self._h_reasoning_kept[why] += 1
+        log.log(
+            logging.INFO if why is HeadKept.NOT_THINKING else logging.WARNING,
+            "🧠 reasoning head kept for %s: %s; head %r stays (%s #%d)",
+            point.describe(),
+            detail,
+            self._current_reasoning_line(inst),
+            why.value,
+            self._h_reasoning_kept[why],
+        )
+        if why is not HeadKept.NOT_THINKING:
+            self._warn_thinking_lost(inst, point, detail)
 
     def _warn_thinking_lost(self, inst: Any, point: Any, why: str) -> None:
         """The one edge (b) leaves (HEAD_SWAP.md §6): the turn's point thinks,
         but the head stays on a NON-thinking point's head because the swap
         to a thinking head could not happen (a refused splice, unequal head
-        lengths; a missing pin). Only a config whose default_effort rests on
-        a non-thinking point can get here — (b) never installs one. The turn
-        is not failed; the warning names what it loses."""
+        lengths; a missing pin; a copy that did not verify). Only a config
+        whose default_effort rests on a non-thinking point can get here --
+        (b) never installs one. The turn is not failed; the warning names
+        what it loses."""
         cur = self._current_reasoning_line(inst)
         if not point.think or cur not in self._reasoning_quiet_lines:
             return
@@ -2326,6 +2531,12 @@ class LlamaCppBackend:
             cur,
             why,
         )
+
+    def _stamp_line(self, inst: Any, line: str) -> None:
+        """Record on the seat the line of the head now under it, as the
+        engine records it (SeqSlot._reasoning_current: None for the default
+        point's line, whose head is the persona's)."""
+        inst._reasoning_current = None if line == self._reasoning_default_line else line
 
     def _head_for_line(self, seat: Any, line: str) -> Any:
         """The pinned head for a point's line: the seat's persona head for the
@@ -2341,8 +2552,11 @@ class LlamaCppBackend:
         seq — the reasoning HEAD-SWAP. Whole-seq replace, so it is sound only
         at request/turn START (nothing above the head yet); the session
         manager calls it at turn 0 (``session`` False is the stateless form:
-        option (b) is a session rule, see _session_keeps_head).
-        Returns True if a head was installed.
+        option (b) is a session rule, see _session_keeps_head). A whole-seq
+        fork is exact on both profiles (dev/effort_line/HYBRID_CHECK.md §1:
+        a hybrid's turn-0 install, 0.97-1.02 logits against a monolithic
+        prefill, inside its chunking noise). Returns True if a head was
+        installed.
 
         Until 2026-12-04 this returned False on every gate family (the
         stand-down, see __init__): baking the low head here at turn 0 had
@@ -2358,11 +2572,11 @@ class LlamaCppBackend:
         head = self._head_for_line(inst, line)
         if head is None:
             if session:
-                self._warn_thinking_lost(inst, point, "no pinned head (batched)")
+                self._keep_head(inst, point, HeadKept.NO_PIN, "no pinned head")
             return False
         self._engine.install_head_sync(inst, head)
-        inst._reasoning_current = line
-        self._h_reasoning_swaps += 1
+        self._stamp_line(inst, line)
+        self._h_reasoning_installs += 1
         log.info(
             "🧠 reasoning head-swap → %s (seat seq %d, %d tok, batched)",
             point.describe(),
@@ -2372,56 +2586,42 @@ class LlamaCppBackend:
         return True
 
     def _splice_reasoning_head(self, inst: Any, effort: Any) -> bool:
-        """Mid-session reasoning HEAD-SWAP SPLICE — replace ONLY the head span
-        [0, head_len) of the working seq with the head ``effort``'s resolved
-        point renders, leaving the session body above it intact. The per-turn
-        counterpart of _install_reasoning_head (whole-seq replace,
-        turn-0-only). Mechanism validated 2026-06 (alternating spike + 54-min
-        corewars full-agent run: 237 swaps, 0 corruption, 0.62 ms/swap), then
-        reverted; re-applied here as the adaptive router's actuator (Phase F).
+        """Mid-session reasoning HEAD-SWAP: put the head ``effort``'s resolved
+        point renders under the session's body. The per-turn counterpart of
+        _install_reasoning_head (whole-seq replace, turn-0-only). Returns True
+        if the seat now holds that head.
 
         Sound iff the current and target heads have the SAME token length (the
         line tokenizes identically), so the body positions stay aligned —
-        verified per call; a mismatch refuses the splice (turn proceeds on the
-        current head). Returns True if the splice happened.
+        verified per call; a mismatch keeps the current head
+        (HeadKept.UNEQUAL_LENGTH) and the turn runs on it.
 
         ``effort`` None is a turn without an effort: it resolves to the
         default point, so the head follows the turn back to the default
         (option (e), 2026-12-04 — the gate of such a turn already renders at
         default_effort; a no-op when the default head is installed). A
         gated family's non-thinking point keeps the current head (option
-        (b), _session_keeps_head). Until 2026-12-04 a gate family returned
-        False here unconditionally (the stand-down: "a low splice would strip
-        the activation token mid-session"); (b) is that guard, narrowed to
-        the non-thinking heads.
+        (b), _session_keeps_head).
 
-        NEVER ON A HYBRID (2026-12-04, dev/effort_line/HYBRID_CHECK.md): a
-        recurrent state integrates the whole sequence, so replacing the head
-        span under a live body does not leave the body "stale", it loses the
-        body's state (§25(d) measured logits off by 4.8-8.3, growing with the
-        history). The turn-0 install (a whole-sequence fork) stays exact and
-        is still allowed; changing level mid-session on a hybrid needs a
-        replay of the body, which this path does not do."""
+        THE MECHANISM, BY PROFILE (one decision above, one handler each):
+          * full profile: the attention splice, front seq_rm of the head span
+            + whole seq_cp of the pinned head (BatchedEngine.splice_head_sync;
+            validated 2026-06: alternating spike + 54-min corewars full-agent
+            run, 237 swaps, 0 corruption, 0.62 ms/swap). The body is the old
+            head's: stale.
+          * restricted profile (a hybrid, 2026-12-15): the STALE-BODY splice
+            (BatchedEngine.splice_stale_body_sync; inference/batched_engine.py
+            HEAD SWAP ON THE RESTRICTED PROFILE): [new head][body], the body's
+            attention cells and recurrent state the old head's. An
+            approximation, measured in dev/effort_line/HYBRID_CHECK.md §3 (on
+            Inkling 2 Mini the new level took in 12 of 12 cases). llama.cpp's
+            own splice stays refused there: it LOSES the body's recurrent
+            state (§25(d): 4.8-8.3 logits off). A seat that holds no body
+            takes the head whole (exact); a copy that does not verify leaves
+            the seat on the head it held (HeadKept.COPY_FAILED), scrubbed if
+            the move failed, and its session replays on that head."""
         point = self._resolve_head(effort)
         if point is None:
-            return False
-        if self._is_hybrid:
-            cur = (
-                getattr(inst, "_reasoning_current", None)
-                or self._reasoning_default_line
-            )
-            if point.line != cur:
-                if not getattr(self, "_hybrid_splice_warned", False):
-                    self._hybrid_splice_warned = True
-                    log.warning(
-                        "🧠 reasoning splice refused: hybrid/recurrent model — a "
-                        "mid-session head splice would lose the body's recurrent "
-                        "state; the session keeps its head (%s requested). "
-                        "Further refusals log at debug.",
-                        point.describe(),
-                    )
-                else:
-                    log.debug("hybrid: splice to %s refused", point.describe())
             return False
         if self._session_keeps_head(inst, point):
             return False
@@ -2431,22 +2631,63 @@ class LlamaCppBackend:
             return False
         head = self._head_for_line(inst, line)
         if head is None:
-            self._warn_thinking_lost(inst, point, "no pinned head (batched)")
+            self._keep_head(inst, point, HeadKept.NO_PIN, "no pinned head")
             return False
-        if not self._engine.splice_head_sync(inst, head):
-            self._warn_thinking_lost(
+        unequal = (
+            f"the seat refused the splice ({head.n_tokens}-token head vs its "
+            f"{getattr(inst, 'static_len', '?')}-token static)"
+        )
+        if self._engine.profile.restricted:
+            done = self._engine.splice_stale_body_sync(inst, head)
+        else:
+            spliced = self._engine.splice_head_sync(inst, head)
+            done = HeadSplice.SPLICED if spliced else HeadSplice.UNEQUAL
+        if done is HeadSplice.UNEQUAL:
+            self._keep_head(inst, point, HeadKept.UNEQUAL_LENGTH, unequal)
+            return False
+        if done in (HeadSplice.UNVERIFIED, HeadSplice.SCRUBBED):
+            self._keep_head(
                 inst,
                 point,
-                f"the seat refused the splice ({head.n_tokens}-token head vs "
-                f"its {getattr(inst, 'static_len', '?')}-token static)",
+                HeadKept.COPY_FAILED,
+                (
+                    "the splice's copy did not verify, the seat is as it was"
+                    if done is HeadSplice.UNVERIFIED
+                    else "the splice's move did not verify, the seat was "
+                    "scrubbed and its session replays on the head it held"
+                ),
             )
             return False
-        inst._reasoning_current = line
-        self._h_reasoning_swaps += 1
+        self._stamp_line(inst, line)
+        if done is HeadSplice.REPLAYED:
+            self._h_reasoning_replays += 1
+            log.info(
+                "🧠 reasoning head-swap → %s (seat seq %d cleared: a draft's "
+                "rejected rows waited in its rollback ring; the head forked "
+                "whole, the session replays its history under it)",
+                point.describe(),
+                inst.seq,
+            )
+            return True
+        if done is HeadSplice.INSTALLED:
+            self._h_reasoning_installs += 1
+            log.info(
+                "🧠 reasoning head-swap → %s (seat seq %d held no body: the head "
+                "forked whole)",
+                point.describe(),
+                inst.seq,
+            )
+            return True
+        self._h_reasoning_splices += 1
         log.info(
-            "🧠 reasoning head-splice → %s (seat seq %d, batched, body intact)",
+            "🧠 reasoning head-splice → %s (seat seq %d, batched, body %s)",
             point.describe(),
             inst.seq,
+            (
+                "kept stale: its cells and recurrent state are the old head's"
+                if self._engine.profile.restricted
+                else "intact"
+            ),
         )
         return True
 
@@ -2924,11 +3165,17 @@ class LlamaCppBackend:
             # strip and window are tail / middle surgery on recurrent state
             # (the profile never requests it, so _resident_active stays False).
             self._session_can_shift = False
-            self._reasoning_head_swap = False
+            self._refuse_a_head_swap_this_cache_cannot_take()
             log.info(
                 "🧬 hybrid batched: restricted memory profile (fork / append / "
-                "clear seats; sessions full-replay; no window, splice, flow pin, "
-                "snapshot band or reasoning band)"
+                "clear seats; sessions full-replay; no window, flow pin or "
+                "snapshot band; %s)",
+                (
+                    "reasoning band: a level's head installed whole, swapped "
+                    "under a session's body by the stale-body splice"
+                    if self._reasoning_head_swap
+                    else "no reasoning band"
+                ),
             )
 
         self._refuse_spares_on_a_windowed_hybrid()
@@ -4263,6 +4510,8 @@ class LlamaCppBackend:
         # pinned point head of equal length. Install head + swap prompt head
         # tokens together so the split stays exact; restore the persona head
         # afterward so the next request on this seat sees its contract intact.
+        # Both are whole-seq forks, exact on the restricted profile too (since
+        # 2026-12-15 its configs may set the swap).
         _effort = options.effort
         _restore_head = None
         if flow_hit and _effort is not None:
@@ -4292,7 +4541,7 @@ class LlamaCppBackend:
                     prompt_tokens[_level_head.n_tokens :]
                 )
                 _restore_head = _persona_head
-                self._h_reasoning_swaps += 1
+                self._h_reasoning_installs += 1
                 log.info(
                     "🧠 completion head-swap → %s (seat seq %d, batched)",
                     _level,
@@ -4505,6 +4754,13 @@ class LlamaCppBackend:
             # cost arm and the soak.
             for key in CHECKPOINT_HEALTH:
                 info[key] = int((engine_health or {}).get(key) or 0)
+        # The reasoning head swap (REASONING_HEAD_HEALTH), beside the turn
+        # checkpoints: what a session's swaps did, and why a turn kept its head.
+        info["reasoning_head_installs"] = self._h_reasoning_installs
+        info["reasoning_head_splices"] = self._h_reasoning_splices
+        info["reasoning_head_replays"] = self._h_reasoning_replays
+        for why, n in self._h_reasoning_kept.items():
+            info[f"reasoning_head_kept_{why.value}"] = n
         counters = self._session_counters
         if counters is not None:
             # The session layer's: turns whose seat could not be put back to
