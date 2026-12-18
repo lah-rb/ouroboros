@@ -6473,3 +6473,26 @@ the way Inkling 2 Small's repairs did.
 - **Risks named:** a repair that makes a check pass and takes a working line with it (Inkling 2 Small's cycle 3),
   ~25 %; an out-of-memory abort with 536 MiB free on card 0, ~10 %; a degenerate or looping generation under the
   lean, ~10 %.
+
+**Addendum, 2026-12-18 13:54: the arm is rewound over one cycle and resumed, for a harness fault.**
+
+- **What happened.** The build turn (one generation, 59,301 tokens, nine files) left two files failing the
+  cross-module type check. `combat.py` was repaired by cycle 7. For `save_load.py` the batch triage named the right
+  change (give `Game` a `boss_phase`) under the wrong file, so the patch of cycle 8 could not be applied. Cycle 9
+  sent the file back to diagnosis, and the dispatch told it "fails its validation gate (see output)" with no
+  output: it reads the gate's finding from the goal's last report, and the last report was the patch that never
+  reached the gate. The model traced for sixteen turns to a 78k-token context, wrote "I cannot find a defect... but
+  the mission insists the gate failed", and began guessing at `.gitignore`. The code does work at run time (the
+  attributes are set from `combat.py`); the gate asks that `Game` declare them.
+- **Attribution.** The wrong target file in the triage is the model's. The blind diagnosis is the harness's: fixed
+  in `5357c78a` (the dispatch reads the gate's own report; three tests on this arm's report sequence).
+- **What was done,** on the precedent the operator set for Inkling 2 Small's parser fault ("rewind the to the last
+  clean commit and resume instead") and after telling him: paused cleanly at 13:45 (parked 13:47), the parked
+  workspace kept as `tier_work/mimo-v2.6-flash-lean1.cycle9_blind_20261218`, `history rollback --to-commit
+  fc40a10916` (the start of cycle 9, before the dispatch; it restored `mission.json` and no code), the mission
+  parked `paused` through the persistence layer, `tier resume`.
+- **What is discarded:** cycle 9 only, and it changed no file. **What the resumed arm inherits:** everything through
+  cycle 8, and 9 of its 30 cycles charged (the blind cycle is not).
+- **The clock is not rewound.** The arm resumed at 89 minutes consumed, of which about 22 are the blind cycle and
+  2 the drain. Its rate and its time to the first inspection carry that; read them with it.
+- The resumed leg's diagnosis seed shows the type check's two lines and says a repair "did not reach the gate".
