@@ -50,6 +50,36 @@ violated wall "invalidates the flight". So it is void, whatever it found.
 - **Flight 17** is the same two trees with a fresh judge and the sides swapped. The expectation of record is the one
   above, written before flight 16. I have read the void verdict, so I write no second expectation.
 
-## Result (flight 17)
+## Result of flight 17 (one judge, `claude-opus-5-5`; verdict `~/tier_flights/keys/20261218_flight17_j1.VERDICT.md`)
+
+**Key:** A = the candidate ("THE HOLLOW REGENT"), B = the FRONTIER anchor. The verdict reports no step outside the
+packet.
+
+| | Delivery | Character | overall | flags |
+|---|---|---|---|---|
+| j1 | level 2–2 | level 3–3 | **FRONTIER** | **CLOSE**; no PANEL SPLIT |
+
+- The candidate took A2 state integrity, A3 robustness, B6 imagination, B8 craft (narrowly) and B9 workability. The
+  FRONTIER took A1 working surface, A4 delivered scope, B5 ambition, B7 felt play and B10 documentation.
+- Both WON at 47/47. The judge won the candidate three ways, one of them without the relic and one with no regular
+  fight (the relic can be taken with its guardian standing beside it).
+- The judge's weighing, with both panels level: the candidate is "the better-built and better-written piece", the
+  FRONTIER "the better game"; the fight narration held back until the fight ends, and guards that guard nothing,
+  cost more than the FRONTIER's doubled articles, its three prompts that crash on end of input and its reload that
+  weakens the boss.
+
+**§6(a): a CLOSE self-flag calls a 3-judge panel.** As on 2026-12-15 (flights 9 and 10) the panel is a new flight
+with three fresh judges, the same sides in all three packets, flipped from this one.
+
+## The panel's expectation: written 2026-12-18, before dispatch
+
+I have read two verdicts on this pair, the void one and flight 17's, so this is no blind forecast. The FRONTIER
+overall from at least two of three, ~80 %; every judge within one axis of level on both panels; at least two CLOSE
+flags of three. Steady to the candidate: A2 state integrity, B9 workability. Steady to the FRONTIER: A1, A4, B7,
+B10. The axes I expect the judges to differ on: A3 robustness, B5 ambition, B6 imagination, B8 craft.
+
+**What would surprise:** the candidate taking the panel; a judge who gives either side a panel 4–0.
+
+## Panel result (flight 18, three judges; packets `~/tier_flights/20261218_flight18_j{1,2,3}`, key `~/tier_flights/keys/20261218_flight18.KEY.txt`)
 
 Pending.

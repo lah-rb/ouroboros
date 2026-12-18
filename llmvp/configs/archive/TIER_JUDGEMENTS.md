@@ -6394,3 +6394,15 @@ into, and listing, its session's scratchpad directory, outside the packet; `FLIG
 violated wall. The void verdict is kept, marked, beside the keys. The canonical prompt now names that directory as
 outside the packet. Flight 17: the same two trees, a fresh judge, the sides swapped; the expectation above stands as
 the one of record, and I write no second one, having read the void verdict.
+
+**Addendum: flight 17 (the re-flight) is CLOSE, and the panel is dispatched as flight 18.** One judge, no step
+outside the packet: the FRONTIER overall with both panels LEVEL (Delivery 2–2, Character 3–3) and a CLOSE self-flag;
+both games WON at 47/47. The candidate took state integrity, robustness, imagination, craft and workability; the
+FRONTIER took working surface, delivered scope, ambition, felt play and documentation. The judge's weighing: the
+candidate "the better-built and better-written piece", the FRONTIER "the better game", on the fight narration that
+arrives after the fight and the guards that guard nothing. §6(a): three fresh judges, the sides flipped (the
+precedent of 2026-12-15, flights 9 and 10). The panel's expectation is in the record, written before dispatch and
+after I had read two verdicts on this pair.
+- Against the expectation of record (written before flight 16): the overall held, and so did the CLOSE flag I gave
+  ~30 %. I expected the FRONTIER 3–1 or 4–0 on Delivery and 4–2 on Character; the judge scored both level, giving
+  the candidate robustness and craft, which I had given the FRONTIER.
