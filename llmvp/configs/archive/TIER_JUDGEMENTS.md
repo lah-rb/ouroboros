@@ -6280,3 +6280,66 @@ configs, the records and the streaming tree's support for NVFP4 experts stay.
 
 **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
 
+---
+
+## 2026-12-18 — PLACEMENT ARM: MiMo-V2.6-Flash, exact, top phase structural, ended on its own at 83 minutes — RUNNABLE and WON in the smoke
+
+**Record:** `dev/blind_panel/records/smoke_20261218_mimo_flash_structural.md`. Batch
+`~/ouroboros-runs/tier_20261218-085857` arm01, config `mimo-v2.6-flash`, the agent at `d8551e0e`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What it did.** 83 minutes, 3 cycles (2.2 an hour, a contemplator). A design turn of 11,257 tokens; then ONE build
+turn of 53,982 tokens in 60 minutes, about two thirds of it reasoning, closed by the model, that wrote all eight
+declared files. No gate failed and no repair turn ran. An environment cycle wrote the README and the project files.
+69,678 tokens generated in 82.6 minutes of inference; no degenerate or truncated generation.
+
+**The smoke.** "THE HOLLOW REGENT" starts, saves and loads everything, restarts, and is WON on two routes (the short
+one with 2 of 4 monsters, and fighting all four). Its faults are cosmetic and robustness: a fight's narration is
+printed only when the fight ends, end of input or Ctrl-C inside a fight is a traceback, an equipped item leaves the
+pack, `examine` knows items only, room text is fixed.
+
+**Expectation outcome** (the pending section of the same date). Every numbered expectation held: one build
+generation of 53,982 tokens in an hour, the structural phase inside four hours, the artifact starting, WON (the
+branch I gave ~30 %), 2.2 cycles an hour; neither named risk happened. One statement of mine was wrong: I wrote that
+a structural top phase has "no environment step (no README, no pyproject)", and an environment cycle runs inside it.
+
+**The pause inside the arm, and a standing rule.** At minute 66 the operator wrote: "Always run models with at least
+the lean with not decernable difference from exact for future runs. [...] It might be worth a clean pause and pick
+back up under a lean to see its speed advantage working." The runner could only re-boot an arm's own config, so
+`tier resume --serve <variant>` was built (`d7671369`: the row's `served` list names every config that served an
+arm). The pause took effect at minute 82, after the build turn; the structural phase was already complete, so no
+lean could show anything. Asked, the operator chose to end the arm at structural. It was resumed under its own
+config and closed with no inference: every token of the artifact is the exact model's, and the row reads
+`served: [mimo-v2.6-flash]`.
+- The rule is recorded in `llmvp/configs/reference.yaml` S8. This arm is the last run of a streamed model on its
+  exact config. At lean 1 Flash generates 27.8 tok/s against 13.4 (+2.0 % perplexity); the build turn would have
+  taken about half an hour.
+
+**Tier.** Not placed by the smoke. The GUARDIAN flight is the next section.
+
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT (pending): MiMo-V2.6-Flash, exact, top phase structural, vs the GUARDIAN — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_structural_vs_guardian.md` (flight 15, one Opus
+judge, the candidate on side A, packet `~/tier_flights/20261218_flight15`, the key outside it).
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**What is flown.** The runner's own staged tree, nothing courtesy-fixed: eight files from one build turn, never
+through a functional check. The GUARDIAN went through every phase of its day's protocol.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the candidate, ~90 %.**
+- **Delivery: the candidate 4–0, ~65 %.** If an axis goes to the GUARDIAN it is robustness, for the traceback
+  inside a fight.
+- **Character: the candidate 5–1 or 6–0.** The axis at risk is craft, for the fight that narrates itself only
+  afterwards.
+- **Completability: the candidate WON, the GUARDIAN UNWINNABLE.**
+- **What would surprise:** the GUARDIAN taking either panel; a CLOSE flag (~10 %); a judge who does not find the
+  deferred narration.
+
+**What a win would mean.** §8: tier 1, and §9 makes it provisional (one artifact). It would be a placement of the
+exact model at a structural top phase, which is not the configuration the standing rule now asks for; a lean arm at
+the default top phase would be the like-for-like record beside MiMo-V2.6-Pro's.

@@ -611,6 +611,21 @@
 # turn at "high" needed ~100k tokens (4.6 h), which the protocol's 4 h
 # contemplator wall cannot hold. Longer walls are off-protocol and the batch
 # says so.
+# • RUNS USE A LEAN, NEVER THE EXACT CONFIG (operator, 2026-12-18: "Always run
+#   models with at least the lean with not decernable difference from exact
+#   for future runs."). A tier arm or any other run of a streamed model starts
+#   on a lean variant; exact is for the stream gate, a sweep's exact row and
+#   the lean-cost baseline. The floor is the model's own measured point from
+#   S6 (MiMo-V2.6-Pro: 0.5, level with exact within its errors); a higher lean
+#   the operator has accepted for the model is in order (Pro's lean 1). Where
+#   the cheap end is not shown free (v2.6-Flash: 0.5 reads +1.3 +/- 0.5 %), the
+#   floor is his call. MiMo-V2.6-Flash's structural arm of that day ran exact
+#   and is the last that did.
+# • An arm already running on the wrong variant: `ouroboros.py tier pause`
+#   (clean, at the cycle boundary; its drain window is 30 minutes, after which
+#   the agent is terminated, so not on a turn with longer than that to go),
+#   then `tier resume --serve <variant>`. The arm keeps its label, workspace
+#   and clock, and its row's `served` names every config that served it.
 # • Re-running an arm label `rm -rf`s its workspace: move the old one aside
 #   first.
 # • Watch a long silent turn with peek before calling it stuck.
