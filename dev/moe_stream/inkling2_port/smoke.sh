@@ -5,6 +5,7 @@
 # Layer split: upstream refuses tensor split for the Inkling architectures.
 #   smoke.sh [slots] [ctx] [n] [extra llama-completion args...]     RAM_GB=<loader RAM cache, default 96>
 #   UPLOAD_AHEAD=<guessed experts a layer uploaded ahead, default 1>; any other loader variable set outside is kept
+# The weights were deleted 2026-12-18 (the model is dropped): the default path below no longer exists, set I2S_MODEL.
 SLOTS=${1:-24}; CTX=${2:-4096}; N=${3:-64}; shift 3 2>/dev/null
 B=${MOE_STREAM_BIN:-/home/lah-rb/build/moe_stream_ds41/llama.cpp/build/bin}
 M=${I2S_MODEL:-/mnt/stream/inkling-2-small/Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf}

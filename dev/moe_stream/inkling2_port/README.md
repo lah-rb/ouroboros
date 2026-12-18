@@ -9,7 +9,8 @@ This is the record of the port and the first measurements, on the rig (two RTX 3
 - The model loads, streams and generates coherent text. Decode is exact: on Small itself the text does not depend on the slot count, and on the Mini's NVFP4 build streamed logits equal resident logits.
 - Speed is MiMo-V2.6-Pro's class, a little above it, and about 2.7× GLM-5.3's under the same split. It is not Flash's.
 - Serving point: 17 slots at a 114,688 context, prompt read 26 tok/s, generation 2.5 tok/s exact and 3.4 at lean 0.5.
-- Its tier arm runs lean 1, which costs about +1.8 % perplexity.
+- Its tier arm ran lean 1, which costs about +1.8 % perplexity: 4.98 tok/s generating and 35.7 reading over the arm.
+- **Dropped 2026-12-18, weights deleted** (S8, the end). Tier 1, provisional, from one stopped arm. The tree's NVFP4 support, the gate on the Mini's NVFP4 build and the configs stay.
 
 ## S1. What the headers say
 
@@ -36,6 +37,7 @@ Read over HTTP ranges before anything was downloaded (`~/tmp/inkling2_small_chec
 - Downloaded to `/mnt/rockolmo2/inkling-2-small/UD-Q4_K_XL/` (one drive). Since 11:14 also on the stripe, `/mnt/stream/inkling-2-small/`, every part verified there. GLM-5.3's stripe copy made the room (the operator: "Remove the GLM stripe copy"; its original stays on `/mnt/rockolmo2` and its config points there now).
 - The first speeds below are from the one drive; the stripe's are marked.
 - No pack: the packer is for MXFP4.
+- **Deleted 2026-12-18**, both copies, on the operator's word (S8). The Mini's NVFP4 build that the gate reads stays at `/mnt/rockolmo2/inkling-2-mini/`.
 
 ## S3. The tree: two changes
 
@@ -150,6 +152,12 @@ Settings and the expectations registered before launch: `llmvp/configs/archive/T
 - **The arm's first 308 minutes (13:12, `~/ouroboros-runs/tier_20261217-131221`) are discarded: a framework fault.** The model's design answer was valid JSON with seven modules. The agent's parser gave the fenced answer to its repair library, which split one long string, and two modules were stored. The build turn was asked for two files and four more that the model wrote were skipped. Stopped at 308 minutes; fixed in `f4ae851a` with a regression test on this arm's own answer. Its workspace is kept as `tier_work/inkling-2-small-lean1.arm1_20261217_parserfault`.
 - What those minutes did show: the design turn (25,039 tokens) and the build turn (34,974 tokens) both closed on their own at about 5.4 tok/s, with no degeneration event.
 - **Rewound and resumed** on the operator's word, not rerun: the workspace and mission state rolled back to the arm's last clean history commit (`51798e8d00`, cycle 0, before the design was parsed), then `tier extend --run tier_20261217-131221 --arm inkling-2-small-lean1`. The batch's elapsed time carries the 308 discarded minutes.
+- **The resumed arm.** The design was stored whole (7 modules, 12 interfaces, 18 state shapes). The build turn wrote all 8 files in one generation of 43,497 tokens. `combat.py` failed the type gate and was repaired in cycle 3.
+- **Stopped by the operator at 12-18 08:05**, cycle 18 of 30, 799 minutes of the arm's own time: goals 22 of 40 (structural 8/8, functional 14/32), 174,246 generated tokens at 4.98 tok/s, prompts read at 35.7 tok/s, no degeneration event.
+- **The smoke** (`dev/blind_panel/records/smoke_20261218_inkling2_small_pause.md`): the game runs and cannot be won. The cycle-3 repair replaced the monster's current health with its maximum in the damage line, so no monster loses health; the build turn's own line wins the game.
+- **Flight 13, against the FRONTIER: lost**, Delivery 1–3, Character 2–4, not close.
+- **Flight 14, against the GUARDIAN: won**, Delivery 4–0, Character 6–0. Tier 1 by the rubric's §8, provisional by §9 (one artifact).
+- **Dropped** (the operator, 2026-12-18): "That is probably too many misses to justify running its size and speed, so we can judge it against the guardian then delete the weights in favor of testing something else." Both copies of the weights were deleted after flight 14 was recorded. The paused batch and its workspaces are kept as they stand.
 
 ## What LLMVP requires of it
 
@@ -187,5 +195,8 @@ A cheaper idea of mine, tried the same day (scratch switch `LLAMA_LAYER_INTERLEA
 
 ## Open
 
-- Lean 1's speed at the serving point (not measured through LLMVP; the arm will show it).
-- The lean's cost on the reasoning text.
+Closed with the drop. For the record:
+
+- Lean 1's speed at the serving point was never measured by the sweep; over the arm it was 4.98 tok/s generating.
+- The lean's cost on the reasoning text was not measured.
+- Tensor split for the Inkling architectures stays unported (the look above; scratch worktree `~/build/ouro_trees/inkling-tensor`).

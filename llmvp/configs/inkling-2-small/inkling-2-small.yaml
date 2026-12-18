@@ -1,3 +1,11 @@
+# WEIGHTS DELETED 2026-12-18 (operator: "That is probably too many misses to justify running its size and speed,
+# so we can judge it against the guardian then delete the weights in favor of testing something else."). One tier
+# arm at lean 1, stopped by the operator at cycle 18 of 30: lost to the FRONTIER 1-3 / 2-4 (flight 13), beat the
+# GUARDIAN 4-0 / 6-0 (flight 14) -> tier 1, provisional (llmvp/configs/archive/TIER_JUDGEMENTS.md, 2026-12-18).
+# model.path no longer exists (both copies deleted: the stripe's and /mnt/rockolmo2's); this config and its lean
+# variants stay as the record of the onboarding. What stays in use: the streaming tree's per-slot scale for NVFP4
+# experts and the Mini's NVFP4 gate file (/mnt/rockolmo2/inkling-2-mini/).
+#
 # Inkling 2 Small (Thinking Machines Lab; arch inkling2, NOT the Mini's looped inkling2_loop; 594B parameters)
 # STREAMED from NVMe on the rig's two 3090s. Onboarding begun 2026-12-17 with reference.yaml's streamed-model
 # procedure (operator: "I think inkling 2 small would be worth testing. It has a similar intelligence index as GLM
@@ -124,4 +132,4 @@ resources:
 
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run
+  status: not_yet_run  # DROPPED 2026-12-18, weights deleted; the exact config never ran an arm (lean 1 did)

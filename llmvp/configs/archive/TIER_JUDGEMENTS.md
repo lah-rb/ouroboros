@@ -6255,3 +6255,28 @@ phase of structural." Config `mimo-v2.6-flash`, bare label, `--top-phase structu
 - **Risks named:** 536 MiB free on card 0 at the measured peak, under a desktop that swings ~400: an out-of-memory
   abort, ~10 %. A gate repair that trades a working line for a green check, as Inkling 2 Small's did yesterday.
 
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT: Inkling 2 Small lean 1 beats the GUARDIAN (Delivery 4–0 · Character 6–0, one judge, no CLOSE flag) → TIER 1 (provisional); the model is DROPPED and its weights deleted
+
+**Record:** `dev/blind_panel/records/flight_20261218_inkling2_small_lean1_pause_vs_guardian.md` (flight 14, one Opus
+judge, the candidate on side B). The same staged tree as flight 13: the arm the operator stopped at cycle 18 of 30
+after 799 minutes of its own time, nothing courtesy-fixed.
+
+**Result.** The candidate on every axis of both panels, "neither panel favours A on any axis". Both UNWINNABLE: the
+candidate on one seam (no monster loses health since a cycle-3 gate repair; 47/47), the GUARDIAN through absence
+(no win state; 41/47).
+
+**Tier.** §8: beat the Guardian, **tier 1**. §9 makes it **provisional**: a boundary placement owes a second
+artifact, and none will be made. The FRONTIER scorecard (flight 13): lost, Delivery 1–3, Character 2–4, "not close".
+
+**Expectation outcome** (the pending section above): the overall as written; I under-called the margin, 3–1 and 5–1
+against 4–0 and 6–0 (A1 and craft both went to the candidate).
+
+**Why it is dropped all the same** (the operator, 2026-12-18): "That is probably too many misses to justify running
+its size and speed." What it cost to run: 594B streamed at about 5 tok/s generating and 36 reading with lean 1, one
+PCIe link carrying its experts, 799 minutes for 18 cycles. The weights (both copies) are deleted the same day; the
+configs, the records and the streaming tree's support for NVFP4 experts stay.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+

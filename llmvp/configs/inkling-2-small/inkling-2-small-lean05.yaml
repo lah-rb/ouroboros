@@ -10,4 +10,4 @@ model:
 # config_league reads THIS file (it does not follow extends), so the stub is repeated here.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run
+  status: not_yet_run  # DROPPED 2026-12-18, weights deleted (see inkling-2-small.yaml); this variant never ran an arm
