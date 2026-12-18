@@ -6141,5 +6141,14 @@ shapes and design notes (`inkling-2-mini-26b-a3-cuda-swap`, 2026-12-16; its modu
 its tier-3 reading does not rest on them). Fixed with a regression test on this arm's own answer; the workspace is
 kept as `tier_work/inkling-2-small-lean1.arm1_20261217_parserfault`.
 
-**ARM 2, the rerun:** the same config, command and settings, at the commit that carries the fix. The expectations
-above stand as written; the first of them has one arm's evidence already, which I had when I launched the rerun.
+**REWOUND AND RESUMED, not rerun (the operator, 2026-12-17: "Let' just rewind the to the last clean commit and resume
+instead.").** The arm's workspace and mission state were rolled back to its last clean history commit, `51798e8d00`
+(cycle 0, after its research was saved, before the design answer was parsed): no architecture, no goals, 0 of 30
+cycles consumed. The mission was then parked as paused through the persistence layer, since no agent can apply a
+pause without the server, and the arm resumed with `tier extend --run tier_20261217-131221 --arm inkling-2-small-lean1`
+at the commit that carries the fix. The design turn is generated again: its first answer was good and is kept as the
+parser's regression fixture, but the flow restarts at research. Consequences for the record: the batch's elapsed time
+carries the 308 discarded minutes, so the arm's own time is the total less 308; an extended arm's first inspection is
+at the protocol's four hours, not sixteen, and I answer it `continue` unless the arm has gone wrong. The expectations
+above stand as written; the first of them has one arm's evidence already, which I had when the arm resumed. The
+faulted workspace is kept whole as `tier_work/inkling-2-small-lean1.arm1_20261217_parserfault`.

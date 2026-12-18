@@ -134,6 +134,23 @@ From the stripe, same tool and settings, 24 slots (`~/tmp/inkling2_small_check/i
 - The reasoning text was not run: the cards were needed for the scenario check and the arm.
 - The tier arm runs lean 1 (`inkling-2-small-lean1`).
 
+## S7. Scenarios through LLMVP
+
+`llmvp.py --parity --config inkling-2-small-lean1 --bundle moe-stream-ds41 --only --no-judge --max-tokens 700` (`~/tmp/inkling2_small_check/parity_20261217/`, 30 minutes, boot 360 s).
+
+- Stateless answers, a three-turn session, the rollback scenario (the runaway guard drops the turn and the seat is restored), snapshot, flow, the needle and the rebuild: all coherent.
+- The level follows the request: 0, 133 and 257 reasoning tokens at efforts 0, 50 and 100.
+- No decode failure, no cache pressure; 15 turn checkpoints captured and 15 restored.
+- A grammar-constrained answer is empty, as on MiMo and GLM-5.3. Concurrent requests do not match each other, as expected under a lean (the config serves one at a time).
+
+## S8. The tier arm
+
+Settings and the expectations registered before launch: `llmvp/configs/archive/TIER_JUDGEMENTS.md` (2026-12-17, PLACEMENT ARM). Command: `tier run --models inkling-2-small-lean1 --contemplator-wall 16h`.
+
+- **The arm's first 308 minutes (13:12, `~/ouroboros-runs/tier_20261217-131221`) are discarded: a framework fault.** The model's design answer was valid JSON with seven modules. The agent's parser gave the fenced answer to its repair library, which split one long string, and two modules were stored. The build turn was asked for two files and four more that the model wrote were skipped. Stopped at 308 minutes; fixed in `f4ae851a` with a regression test on this arm's own answer. Its workspace is kept as `tier_work/inkling-2-small-lean1.arm1_20261217_parserfault`.
+- What those minutes did show: the design turn (25,039 tokens) and the build turn (34,974 tokens) both closed on their own at about 5.4 tok/s, with no degeneration event.
+- **Rewound and resumed** on the operator's word, not rerun: the workspace and mission state rolled back to the arm's last clean history commit (`51798e8d00`, cycle 0, before the design was parsed), then `tier extend --run tier_20261217-131221 --arm inkling-2-small-lean1`. The batch's elapsed time carries the 308 discarded minutes.
+
 ## What LLMVP requires of it
 
 - **Full-size attention caches.** For a model with recurrent state on a windowed cache the backend refuses both the level head swap and turn checkpoints (`_refuse_a_head_swap_this_cache_cannot_take`, `_refuse_spares_on_a_windowed_hybrid`). So the cache is 196,608 bytes a token, and that bounds the slots at a given context.
