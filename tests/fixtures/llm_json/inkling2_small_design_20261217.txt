@@ -1,0 +1,206 @@
+```json
+{
+  "execution": {
+    "run_command": "python main.py",
+    "smoke_command": "echo quit | python main.py",
+    "import_scheme": "flat",
+    "init_files": false,
+    "working_directory": "project root"
+  },
+  "modules": [
+    {
+      "file": "models.py",
+      "responsibility": "Dataclasses and (de)serialization for the whole game. Defines Item, Monster, NPC, Room, Player, GameState. Item: id, name, description, kind ('weapon'|'armour'|'consumable'|'key'|'quest'|'trinket'), attack_bonus (int, default 0), defense_bonus (int, default 0), heal_amount (int, default 0). Monster: id, name, description, max_hp, attack, defense, hit_chance (int percent), dodge_chance (int percent), behaviour ('brute'|'evasive'|'regenerator'|'boss'), regen (int HP per turn, default 0). NPC: id, name, description, greeting (str), stages (list[str], one line per dialogue stage), topics (dict[str, str], topic keyword -> response line). Room: id, name, description, exits (dict direction->room_id), items (list[str] initial item ids), monsters (list[str] initial monster ids). Player: hp, max_hp, base_attack, base_defense, inventory (list[str] of item_ids), equipment (dict with exactly keys 'weapon' and 'armour', values item_id or None), location (room_id str). GameState: player (Player), room_items (dict room_id -> list[item_id]), room_monsters (dict room_id -> list[monster_id]), defeated_monsters (list[monster_id]), npc_stages (dict npc_id -> int), boss_phase (int, 1 or 2), world_flags (dict flag -> bool). GameState.to_dict() and GameState.from_dict(d) define the savegame.json schema exactly and are exact inverses. No game logic, no I/O, no printing.",
+      "defines": ["Item", "Monster", "NPC", "Room", "Player", "GameState"],
+      "imports_from": {}
+    },
+    {
+      "file": "world.py",
+      "responsibility": "Static world content for the demo adventure 'Emberfall' plus fresh-state construction. Defines module constants ITEMS, MONSTERS, NPCS, ROOMS and two functions. build_world() -> dict returns exactly {'rooms': ROOMS, 'items': ITEMS, 'monsters': MONSTERS, 'npcs': NPCS}. new_game_state(world: dict) -> GameState builds a fresh run: Player(hp=30, max_hp=30, base_attack=5, base_defense=1, inventory=[], equipment={'weapon': None, 'armour': None}, location='village_square'); room_items and room_monsters copied from each Room's initial items/monsters lists (every room_id present as a key, empty list if none); defeated_monsters=[]; npc_stages={'maren': 0, 'bram': 0}; boss_phase=1; world_flags={'gate_open': False}. ROOMS (10 rooms, connected): village_square 'Emberbrook Square' (start; exits N forest_path, E tavern, S old_bridge; NPC maren), tavern 'The Gilded Griffin' (exits W village_square, N tavern_cellar; NPC bram; item sunpetal_tonic), tavern_cellar 'Tavern Cellar' (exits S tavern; item emberbrand_blade), forest_path 'Whispering Forest Path' (exits S village_square, N ruins; monster gnarl; item travelers_charm), old_bridge 'Old Stone Bridge' (exits N village_square, E shrine; monster mire_lurker), shrine 'Mossy Shrine' (exits W old_bridge, N chapel; item wardens_plate), chapel 'Forgotten Chapel' (exits S shrine; item dawn_idol), ruins 'Sunken Ruins' (exits S forest_path, E cave_mouth; monster hollow_warden; item rusted_key), cave_mouth 'Cave Mouth' (exits W ruins, E boss_lair — the east exit is gated by world_flags['gate_open']; no items/monsters), boss_lair 'The Ashen Throne' (exits W cave_mouth; monster ash_king). ITEMS: emberbrand_blade 'Emberbrand Blade' (weapon, attack_bonus 4), wardens_plate \"Warden's Plate\" (armour, defense_bonus 3), sunpetal_tonic 'Sunpetal Tonic' (consumable, heal_amount 12), dawn_idol 'Dawn Idol' (quest, the boss-weakness item — a radiant idol), rusted_key 'Rusted Key' (key, opens the cave_mouth gate), travelers_charm \"Traveler's Charm\" (trinket, pure flavor, no bonus). MONSTERS: gnarl 'Gnarl the Gnoll' (brute: max_hp 14, attack 6, defense 1, hit_chance 55, dodge_chance 0, regen 0 — heavy but inaccurate), mire_lurker 'Mire Lurker' (evasive: max_hp 10, attack 4, defense 0, hit_chance 75, dodge_chance 35, regen 0), hollow_warden 'Hollow Warden' (regenerator: max_hp 18, attack 5, defense 2, hit_chance 75, dodge_chance 0, regen 3), ash_king 'The Ash King' (boss: max_hp 40, attack 7, defense 2, hit_chance 80, dodge_chance 0, regen 0; phase 2 at <=20 HP: attack 10, 25% chance of 'Cinder Wave' double damage). NPCS: maren 'Elder Maren' in village_square and bram 'Bram the Barkeep' in tavern — both have greeting, 3 stages of escalating lore, and topics dict with keys 'ash king', 'idol', 'gate', 'key'. Both NPCs' stage-2 line and their 'idol' topic explicitly hint that the Ash King is vulnerable to the Dawn Idol hidden in the Forgotten Chapel (e.g. Maren: 'Only the dawn's own light unmakes him — a radiant idol sleeps in the forgotten chapel, north past the shrine.'; Bram: 'Word is the old chapel holds a dawn idol. Carry it into the throne room and the cinder king withers.'). Bram's 'key' topic hints the Rusted Key lies in the Sunken Ruins behind the Hollow Warden.",
+      "defines": ["ITEMS", "MONSTERS", "NPCS", "ROOMS", "build_world", "new_game_state"],
+      "imports_from": {"models": ["Item", "Monster", "NPC", "Room", "Player", "GameState"]}
+    },
+    {
+      "file": "parser.py",
+      "responsibility": "Forgiving two-word-plus command parser. parse_command(raw: str) -> Command. Normalizes input: lowercase, strip punctuation, drop stopwords (the, a, an, to, about, at), collapse whitespace. Maps synonyms to canonical verbs and returns Command(verb, args, raw) where args is the remaining token list. Canonical verbs and accepted inputs: go (go/move/walk/n/s/e/w/north/south/east/west — direction becomes args[0], e.g. 'go north' -> verb 'go' args ['north']), take (take/get/grab/pick up), drop (drop/discard), use (use/drink/eat/quaff), examine (examine/inspect/read/x, and 'look at X' -> examine X), equip (equip/wear/wield), unequip (unequip/remove), inventory (inventory/i/inv), look (look/l — bare look only), status (status/stats/score), help (help/?/commands), talk (talk/speak — 'talk to maren' -> verb 'talk' args ['maren']), ask (ask — 'ask maren about idol' -> verb 'ask' args ['maren', 'idol']; topic is ' '.join(args[1:])), attack (attack/fight/hit/kill/strike), flee (flee/run/escape), save (save), load (load), quit (quit/exit). Unknown verbs return Command(verb='unknown', args=[], raw=raw) — never raises. Also defines HELP_TEXT: a multi-line string listing every command above with one-line usage and a short 'you can type things like: go north, take tonic, talk to maren, attack gnarl' example block; printed verbatim by the help command.",
+      "defines": ["Command", "parse_command", "HELP_TEXT"],
+      "imports_from": {}
+    },
+    {
+      "file": "saveload.py",
+      "responsibility": "JSON persistence for save/load. SAVE_PATH = 'savegame.json' (relative to working directory). save_game(state: GameState, path: str = SAVE_PATH) -> bool: writes state.to_dict() as indented JSON, returns True on success, False (with a printed error) on OSError. load_game(path: str = SAVE_PATH) -> GameState | None: reads the file, returns GameState.from_dict(data); returns None and prints a friendly message if the file is missing or corrupt — never raises.",
+      "defines": ["SAVE_PATH", "save_game", "load_game"],
+      "imports_from": {"models": ["GameState"]}
+    },
+    {
+      "file": "combat.py",
+      "responsibility": "Turn-based combat. run_combat(state: GameState, world: dict, monster_id: str) -> str — runs the fight loop until victory, defeat, or flee; returns 'victory' | 'defeat' | 'fled'. Player hit chance 85%, crit chance 10% (x1.5 damage, rounded down). Damage = max(1, attacker_attack + weapon attack_bonus - defender_defense). Player attack = state.player.base_attack + equipped weapon's attack_bonus; player defense = state.player.base_defense + equipped armour's defense_bonus (derived, never stored). Monster behaviours keyed off Monster.behaviour: 'brute' (gnarl) — uses its low 55% hit_chance with heavy damage; 'evasive' (mire_lurker) — dodges 35% of player attacks entirely ('The Mire Lurker melts into the murk — your blow misses.'); 'regenerator' (hollow_warden) — heals 3 HP at the end of each of its turns (up to max_hp); 'boss' (ash_king) — at <=50% HP (<=20) phase 2 begins: attack rises to 10, each attack has a 25% chance to be 'Cinder Wave' dealing double damage, and state.boss_phase is set to 2 (narrate the transformation once). In combat the player may type: attack (one exchange), use <item> (sunpetal_tonic heals 12 HP; dawn_idol deals 25 damage ignoring defense and stuns the Ash King for one full turn — against any other monster it deals 8 damage; other items print 'That has no effect here.'), flee (65% success — on success combat ends and the monster keeps its current HP; on failure the monster gets a free attack). Healing items are usable mid-fight. Every exchange is narrated with explicit numbers ('You strike the Gnoll for 6. The Gnoll hits you for 3.'). On victory: the monster_id is removed from state.room_monsters[current_room] and appended to state.defeated_monsters; if monster_id == 'ash_king' the caller treats the run as won. On defeat: state.player.hp = 0. Combat reads input() directly and prints to stdout.",
+      "defines": ["run_combat"],
+      "imports_from": {"models": ["GameState"]}
+    },
+    {
+      "file": "engine.py",
+      "responsibility": "GameEngine — the exploration loop and command dispatch. GameEngine(world: dict, state: GameState); run() -> str prints the current room, then loops: read input -> parse_command -> dispatch, until the player quits, wins, or dies; returns 'victory' | 'defeat' | 'quit'. Handles exactly these commands: go north/south/east/west (moves via Room.exits; entering boss_lair from cave_mouth requires world_flags['gate_open'], otherwise prints the sealed-gate message and stays put), look (re-prints room name, description, exits, items, monsters, NPCs), take <item> (moves item from room_items to inventory), drop <item> (moves item from inventory to room_items), use <item> (outside combat: sunpetal_tonic heals 12; dawn_idol prints a lore line ('It hums with stored dawn. Best saved for the Ash King.'); rusted_key used in cave_mouth sets world_flags['gate_open']=True and prints the gate grinding open; anything else prints a sensible failure), examine <target> (rooms, items in room/inventory, monsters, NPCs — side-effect free, never advances plot), equip <item> / unequip <slot> (weapon/armour only; recomputes derived stats implicitly — stats are always derived, never stored), inventory (lists carried items and equipment), status (shows HP, attack, defense, equipment, and current location at a glance), help (prints parser.HELP_TEXT verbatim), talk to <npc> (advances state.npc_stages[npc_id] by 1 up to len(stages)-1 and prints that stage's line; after the final stage, repeats a short reminder line), ask <npc> about <topic> (prints the NPC's topics[topic] line if present, else a 'they have nothing to say about that' line; topics: 'ash king', 'idol', 'gate', 'key' — both NPCs hint the Dawn Idol), attack <monster> (starts combat.run_combat; on 'victory' against ash_king returns 'victory'; on 'defeat' returns 'defeat'; otherwise re-prints the room), save (saveload.save_game — only outside combat), load (saveload.load_game — replaces self.state on success), quit (returns 'quit'). Unknown commands print a hint pointing at 'help'. Room entry prints name, description, exits, items present, monsters present, NPCs present. Item/monster/NPC matching is by case-insensitive substring against id and name.",
+      "defines": ["GameEngine"],
+      "imports_from": {"models": ["GameState"], "parser": ["parse_command", "HELP_TEXT"], "combat": ["run_combat"], "saveload": ["save_game", "load_game"]}
+    },
+    {
+      "file": "main.py",
+      "responsibility": "Entry point and framing screens. main(): title-screen loop — prints the EMBERFALL title banner and a menu: 1) New Game  2) Load Game  3) Quit (also accepts 'quit'). New Game -> world = build_world(); state = new_game_state(world); outcome = GameEngine(world, state).run(). Load Game -> load_game(); if None, print 'No saved game found.' and return to the title; otherwise run the engine on the loaded state. After run() returns: 'victory' -> victory screen (the Ash King falls, dawn breaks over Emberbrook; thanks for playing) with a prompt to play again or return to title; 'defeat' -> honest defeat screen ('You have fallen. The ash claims another...') with a prompt to restart (fresh New Game) or quit; 'quit' -> back to the title screen. Restart always starts a completely fresh state via new_game_state. if __name__ == '__main__': main().",
+      "defines": ["main"],
+      "imports_from": {"world": ["build_world", "new_game_state"], "engine": ["GameEngine"], "saveload": ["load_game"]}
+    }
+  ],
+  "interfaces": [
+    {
+      "caller": "main.py",
+      "callee": "world.py",
+      "symbol": "build_world",
+      "signature": "build_world() -> dict  # exactly {'rooms': {room_id: Room}, 'items': {item_id: Item}, 'monsters': {monster_id: Monster}, 'npcs': {npc_id: NPC}}"
+    },
+    {
+      "caller": "main.py",
+      "callee": "world.py",
+      "symbol": "new_game_state",
+      "signature": "new_game_state(world: dict) -> GameState"
+    },
+    {
+      "caller": "main.py",
+      "callee": "engine.py",
+      "symbol": "GameEngine.__init__",
+      "signature": "GameEngine(world: dict, state: GameState)"
+    },
+    {
+      "caller": "main.py",
+      "callee": "engine.py",
+      "symbol": "GameEngine.run",
+      "signature": "run() -> str  # returns 'victory' | 'defeat' | 'quit'"
+    },
+    {
+      "caller": "main.py",
+      "callee": "saveload.py",
+      "symbol": "load_game",
+      "signature": "load_game(path: str = 'savegame.json') -> GameState | None"
+    },
+    {
+      "caller": "engine.py",
+      "callee": "parser.py",
+      "symbol": "parse_command",
+      "signature": "parse_command(raw: str) -> Command  # Command(verb: str, args: list[str], raw: str)"
+    },
+    {
+      "caller": "engine.py",
+      "callee": "parser.py",
+      "symbol": "HELP_TEXT",
+      "signature": "HELP_TEXT: str  # printed verbatim by the help command"
+    },
+    {
+      "caller": "engine.py",
+      "callee": "combat.py",
+      "symbol": "run_combat",
+      "signature": "run_combat(state: GameState, world: dict, monster_id: str) -> str  # 'victory' | 'defeat' | 'fled'"
+    },
+    {
+      "caller": "engine.py",
+      "callee": "saveload.py",
+      "symbol": "save_game",
+      "signature": "save_game(state: GameState, path: str = 'savegame.json') -> bool"
+    },
+    {
+      "caller": "engine.py",
+      "callee": "saveload.py",
+      "symbol": "load_game",
+      "signature": "load_game(path: str = 'savegame.json') -> GameState | None"
+    }
+  ],
+  "data_shapes": [],
+  "state_shapes": [
+    {
+      "name": "Player.hp / Player.max_hp",
+      "owner": "models.py",
+      "consumed_by": "engine.py, combat.py, saveload.py",
+      "structure": "int; current and maximum hit points. max_hp fixed at 30 for a new game; hp changes in combat and via healing items. Reset to 30/30 by new_game_state()."
+    },
+    {
+      "name": "Player.base_attack / Player.base_defense",
+      "owner": "models.py",
+      "consumed_by": "engine.py, combat.py",
+      "structure": "int; base_attack=5, base_defense=1. Derived combat stats are NEVER stored: attack = base_attack + equipped weapon's attack_bonus; defense = base_defense + equipped armour's defense_bonus."
+    },
+    {
+      "name": "Player.inventory",
+      "owner": "models.py",
+      "consumed_by": "engine.py, combat.py, saveload.py",
+      "structure": "list of item_id strings — never Item objects. Order = acquisition order."
+    },
+    {
+      "name": "Player.equipment",
+      "owner": "models.py",
+      "consumed_by": "engine.py, combat.py, saveload.py",
+      "structure": "{\"weapon\": item_id|null, \"armour\": item_id|null} — exactly these two keys; values are item_id strings or null."
+    },
+    {
+      "name": "Player.location",
+      "owner": "models.py",
+      "consumed_by": "engine.py, saveload.py",
+      "structure": "room_id string, e.g. \"village_square\"."
+    },
+    {
+      "name": "GameState.room_items",
+      "owner": "models.py",
+      "consumed_by": "engine.py, saveload.py",
+      "structure": "{room_id: [item_id, ...]} — every room_id from the world appears as a key (empty list if cleared). Items move room -> inventory -> room on take/drop."
+    },
+    {
+      "name": "GameState.room_monsters",
+      "owner": "models.py",
+      "consumed_by": "engine.py, combat.py, saveload.py",
+      "structure": "{room_id: [monster_id, ...]} — monster_ids present and not yet defeated. On victory the monster_id is removed here and appended to defeated_monsters."
+    },
+    {
+      "name": "GameState.defeated_monsters",
+      "owner": "models.py",
+      "consumed_by": "engine.py, combat.py, saveload.py",
+      "structure": "list of monster_id strings, append-only."
+    },
+    {
+      "name": "GameState.npc_stages",
+      "owner": "models.py",
+      "consumed_by": "engine.py, saveload.py",
+      "structure": "{npc_id: int} — dialogue stage per NPC ('maren', 'bram'). 0 = not yet spoken; incremented by 'talk to' up to len(stages)-1. 'ask <npc> about <topic>' lines are available regardless of stage."
+    },
+    {
+      "name": "GameState.boss_phase",
+      "owner": "models.py",
+      "consumed_by": "combat.py, saveload.py",
+      "structure": "int, 1 or 2. Set to 2 when the Ash King drops to <=20 HP (<=50%). Persisted so a save/load round-trip preserves it."
+    },
+    {
+      "name": "GameState.world_flags",
+      "owner": "models.py",
+      "consumed_by": "engine.py, saveload.py",
+      "structure": "{flag_name: bool} — currently exactly {\"gate_open\": bool}. gate_open=True once the Rusted Key is used in cave_mouth; unlocks the east exit to boss_lair."
+    },
+    {
+      "name": "savegame.json (persisted)",
+      "owner": "models.py",
+      "consumed_by": "saveload.py",
+      "structure": "{\"player\": {\"hp\": int, \"max_hp\": int, \"base_attack\": int, \"base_defense\": int, \"inventory\": [item_id], \"equipment\": {\"weapon\": item_id|null, \"armour\": item_id|null}, \"location\": room_id}, \"room_items\": {room_id: [item_id]}, \"room_monsters\": {room_id: [monster_id]}, \"defeated_monsters\": [monster_id], \"npc_stages\": {npc_id: int}, \"boss_phase\": int, \"world_flags\": {flag: bool}} — exactly these top-level keys; to_dict() output is dumped verbatim and from_dict() is its exact inverse."
+    },
+    {
+      "name": "build_world() return / GameEngine.__init__ input",
+      "owner": "world.py",
+      "consumed_by": "main.py, engine.py, combat.py",
+      "structure": "{\"rooms\": {room_id: Room}, \"items\": {item_id: Item}, \"monsters\": {monster_id: Monster}, \"npcs\": {npc_id: NPC}} — exactly these four top-level keys, nothing else required."
+    },
+    {
+      "name": "GameState.to_dict() return / save_game input",
+      "owner": "models.py",
+      "consumed_by": "saveload.py",
+      "structure": "Same key set as savegame.json above — to_dict() output is dumped verbatim; from_dict() is its exact inverse."
+    }
+  ],
+  "creation_order": ["models.py", "parser.py", "world.py", "saveload.py", "combat.py", "engine.py", "main.py"],
+  "notes": "Flat layout, stdlib only, no data files — the world is code (world.py) so there is no code/data drift; save/load is the only file I/O and uses savegame.json in the working directory. Title screen -> New Game / Load Game / Quit frames the run; victory and defeat screens both offer restart, satisfying the 'finished product' bar. The Dawn Idol (chapel) is the boss weakness; both NPCs telegraph it via stage-2 dialogue and the 'idol' ask-topic, so a player who listens wins. Gating: the cave_mouth -> boss_lair exit requires the Rusted Key (ruins, behind the Hollow Warden), so the map opens in stages. Three regular monsters have distinct behaviours (gnarl = inaccurate brute, mire_lurker = 35% dodge, hollow_warden = 3 HP/turn regen); the Ash King gains phase 2 at <=20 HP (attack 10, 25% Cinder Wave). Derived stats are never stored — always base + equipment — so equip/unequip can never desync. Save is only offered outside combat; load replaces the whole GameState. Smoke test: 'echo quit | python main.py' prints the title and exits via the quit option."
+}
+```

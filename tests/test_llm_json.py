@@ -13,9 +13,15 @@ Coverage focus:
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from agent.llm_json import _isolate_first_json, decode_braced, parse_llm_json
+
+FIXTURES = Path(__file__).parent / "fixtures" / "llm_json"
 
 # ── parse_llm_json: one reply, one dict ───────────────────────────────
 
@@ -85,6 +91,110 @@ _PARSES = [
 @pytest.mark.parametrize("raw, expected", _PARSES)
 def test_parse_llm_json(raw, expected) -> None:
     assert parse_llm_json(raw) == expected
+
+
+# ── a reply that is valid JSON is read as written, never repaired ─────
+
+
+def test_a_valid_fenced_architecture_is_not_repaired() -> None:
+    """Inkling 2 Small's tier arm, 2026-12-17 (tier_20261217-131221, cycle 0).
+
+    The design answer is one fenced block of strictly valid JSON: seven
+    modules, ten interfaces, 20,454 characters. json_repair, given the fenced
+    text, does not take its strict path and its heuristics split the second
+    module's 3,233-character ``responsibility`` string at the commas inside
+    it: the result had 20 "modules" (two objects and 18 string fragments), a
+    top-level key named after a room, and no interfaces. The architecture
+    salvage then dropped the 18 fragments and stored two modules, the build
+    turn was asked for two files, and the four other files the model wrote in
+    that turn were skipped as undeclared.
+    """
+    raw = (FIXTURES / "inkling2_small_design_20261217.txt").read_text()
+    inner = re.fullmatch(r"```json\s*\n(.*)\n```\s*", raw.strip(), re.S).group(1)
+    written = json.loads(inner)  # the model's own document, strictly decoded
+
+    got = parse_llm_json(raw)
+
+    assert got == written
+    assert [m["file"] for m in got["modules"]] == [
+        "models.py",
+        "world.py",
+        "parser.py",
+        "saveload.py",
+        "combat.py",
+        "engine.py",
+        "main.py",
+    ]
+    assert len(got["interfaces"]) == 10
+
+
+_VALID = {
+    "execution": {"run_command": "python main.py"},
+    "modules": [
+        {
+            "file": "world.py",
+            "responsibility": "rooms: a 'b' (exits N c, E d — gated by flags['x']); {'k': False}.",
+        },
+        {"file": "main.py", "responsibility": 'prints "ok"\n'},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        "{}",
+        "```json\n{}\n```",
+        "```\n{}\n```\n",
+        "Here is the design.\n\n```json\n{}\n```\nIt has two modules.",
+        "The design:\n{}",
+    ],
+    ids=["bare", "fenced", "plain_fence", "prose_around_a_fence", "prose_before"],
+)
+def test_valid_json_decodes_to_exactly_what_was_written(wrap) -> None:
+    """Whatever stands around it, a strictly valid object comes back as
+    ``json.loads`` reads it: every string whole, trailing whitespace kept."""
+    text = json.dumps(_VALID, indent=2, ensure_ascii=False)
+    assert parse_llm_json(wrap.replace("{}", text)) == _VALID
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        # An empty object or an array met in the prose is not the answer, and
+        # does not stop the object after it from being found.
+        (
+            'Start from state = {} then. {"choice": "send_input", "text": "\\n"}',
+            {"choice": "send_input", "text": "\n"},
+        ),
+        (
+            'Options are [1, 2]. {"choice": "close", "reason": "done"}',
+            {"choice": "close", "reason": "done"},
+        ),
+        # A whole reply that IS an empty object, or an array, stays what it is
+        # (an array of objects gives its first, as before).
+        ("{}", {}),
+        ('```json\n[{"a": 1}, {"b": 2}]\n```', {"a": 1}),
+        ("[1, 2, 3]", [1, 2, 3]),
+    ],
+    ids=[
+        "empty_object_in_prose",
+        "array_in_prose",
+        "empty_reply",
+        "fenced_array",
+        "bare_array",
+    ],
+)
+def test_what_strict_decoding_leaves_to_the_repair_path(raw, expected) -> None:
+    assert parse_llm_json(raw) == expected
+
+
+def test_the_first_object_still_wins_when_only_a_later_one_is_valid() -> None:
+    """Strict decoding is tried on the FIRST object only. A first object that
+    needs repair (a trailing comma) is still the model's intended one; a valid
+    object after it does not displace it."""
+    raw = '{"choice": "trace", "symbol_ref": "first.py:foo",}\n{"choice": "close"}'
+    assert parse_llm_json(raw) == {"choice": "trace", "symbol_ref": "first.py:foo"}
 
 
 def test_fenced_json_preserves_trailing_newline_in_value() -> None:

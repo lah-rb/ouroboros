@@ -6128,3 +6128,18 @@ Then, with its first speeds read: "Go ahead and pull flash and start small's tie
   - The first long run of a hybrid's sessions (turn checkpoints, the level head swap) on the streaming bundle; the
     scenario check covers them once each.
   - A turn that outlives a client timeout at this speed.
+
+**ARM 1 DISCARDED, a framework fault (2026-12-17 18:26, `tier_20261217-131221`, stopped at 307 min in cycle 6).** The
+model's design answer was strictly valid JSON, seven modules and ten interfaces. The agent's JSON parser handed the
+fenced answer to its repair library, which split one long string at its commas, and since the 2026-12-12 guard audit
+(`70110211`, my change) the parser no longer re-read the object from its own source span unless the repaired keys
+matched. The architecture was stored with TWO modules and no interfaces. The build turn was therefore asked for two
+files; the model wrote six in one generation of 34,974 tokens, and four were skipped as undeclared. Nothing of this
+is the model's. What the arm did show before the stop: the design turn (25,039 tokens) and the build turn both closed
+on their own, at about 5.4 tok/s, with no degeneration event. The same fault had cost one earlier arm its state
+shapes and design notes (`inkling-2-mini-26b-a3-cuda-swap`, 2026-12-16; its modules and interfaces were whole, and
+its tier-3 reading does not rest on them). Fixed with a regression test on this arm's own answer; the workspace is
+kept as `tier_work/inkling-2-small-lean1.arm1_20261217_parserfault`.
+
+**ARM 2, the rerun:** the same config, command and settings, at the commit that carries the fix. The expectations
+above stand as written; the first of them has one arm's evidence already, which I had when I launched the rerun.

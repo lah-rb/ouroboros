@@ -89,6 +89,53 @@ async def test_parse_arch_all_modules_invalid_is_parse_failure(tmp_path):
     assert out.result["architecture_parsed"] is False
 
 
+@pytest.mark.asyncio
+async def test_a_valid_blueprint_is_stored_whole(tmp_path):
+    """Inkling 2 Small's design answer (tier_20261217-131221, cycle 0), as the
+    model wrote it: valid JSON in one fence. It was stored as TWO modules with
+    no interfaces (the parser repaired a document that needed none, and the
+    salvage above dropped the 18 fragments as "invalid modules"), so the build
+    turn was asked for two files and the entry point was never declared.
+    """
+    from pathlib import Path
+
+    from agent.actions.mission_actions import _get_sweep_files
+
+    raw = (
+        Path(__file__).parent / "fixtures/llm_json/inkling2_small_design_20261217.txt"
+    ).read_text()
+    mission = _mission(tmp_path, origin="greenfield")
+    out = await action_parse_and_store_architecture(
+        _si(mission, {"inference_response": raw})
+    )
+    assert out.result["architecture_parsed"] is True
+    arch = mission.architecture
+    assert [m.file for m in arch.modules] == [
+        "models.py",
+        "world.py",
+        "parser.py",
+        "saveload.py",
+        "combat.py",
+        "engine.py",
+        "main.py",
+    ]
+    assert len(arch.interfaces) == 10
+    # The file the run command opens is one the build turn is asked for.
+    assert arch.run_command == "python main.py"
+    assert "main.py" in _get_sweep_files(arch)
+    # The long string that was split is whole.
+    world = next(m for m in arch.modules if m.file == "world.py")
+    assert len(world.responsibility) == 3233
+    assert world.defines == [
+        "ITEMS",
+        "MONSTERS",
+        "NPCS",
+        "ROOMS",
+        "build_world",
+        "new_game_state",
+    ]
+
+
 # ── origin stamp: greenfield never infers brownfield ──────────────────
 
 

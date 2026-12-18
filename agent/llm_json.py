@@ -2,12 +2,17 @@
 extraction from model responses.
 
 Pipeline:
-  1. json_repair.loads() — robust against fences, stop tokens, harmony
-     format markers, and minor syntax errors. Handles all preprocessing
-     internally.
-  2. Source-span recovery whenever anything surrounds the object (prose
-     before it, a fence or a second object after it) — works around an
-     upstream quirk: json_repair then strips trailing whitespace from
+  0. Strict decoding first: a reply that IS valid JSON (the whole text, or
+     its first object inside a fence or after prose) is read as written.
+     json_repair is not a no-op on valid JSON it does not take whole: given
+     a fenced answer it applied its heuristics to a correct 20k-character
+     architecture and split one long string at its commas (Inkling 2
+     Small's tier arm, 2026-12-17: seven modules stored as two).
+  1. json_repair.loads() on what does not decode — robust against stop
+     tokens, harmony format markers, and minor syntax errors.
+  2. Source-span recovery whenever anything surrounds the repaired object
+     (prose before it, a fence or a second object after it) — works around
+     an upstream quirk: json_repair then strips trailing whitespace from
      string values (``"text": "\\n"`` comes back ``""``).
   3. Optional pydantic model validation for typed results.
 
@@ -135,6 +140,43 @@ def _recover_from_source(raw: str, data: dict | list) -> dict | list:
     return data
 
 
+_ONE_FENCE = re.compile(r"```[A-Za-z0-9_-]*[ \t]*\n(.*)\n[ \t]*```", re.S)
+
+
+def _strict_decode(raw: str) -> dict | list | None:
+    """``raw`` decoded as the JSON it already is, or None when it is not.
+
+    Tried in order, each with ``json.loads`` and no leniency:
+      * the whole text;
+      * the whole text inside its one code fence (the usual reply);
+      * the FIRST balanced ``{...}`` span, when it decodes to an object that
+        holds something: the object after a sentence of prose or ahead of a
+        second object (the model's first object is the intended one).
+    Only the first span is tried: when it needs repair it is still the one
+    the model meant, and a valid object after it must not displace it. An
+    empty first span (a ``{}`` in the prose) and an array met in the prose
+    decide nothing here: those replies go on to the repair path below.
+    """
+    candidates: list[tuple[str, bool]] = [(raw, True)]
+    fenced = _ONE_FENCE.fullmatch(raw)
+    if fenced:
+        candidates.append((fenced.group(1), True))
+    if not _is_json_array(raw):
+        first = _isolate_first_json(raw)
+        if first is not None:
+            candidates.append((first, False))
+    for candidate, whole in candidates:
+        try:
+            data = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(data, (dict, list)) and (
+            whole or (isinstance(data, dict) and data)
+        ):
+            return data
+    return None
+
+
 # ── Main entry point ──────────────────────────────────────────────────
 
 
@@ -152,7 +194,9 @@ def parse_llm_json(
 ) -> T | dict | list | None:
     """Parse JSON from LLM output, optionally into a pydantic model.
 
-    Handles the full range of LLM quirks via ``json_repair``:
+    A reply that is strictly valid JSON is decoded as written
+    (``_strict_decode``); only a reply that is not goes to ``json_repair``,
+    which handles the range of LLM quirks:
     - Markdown code fences (```json ... ```)
     - Thinking preamble before JSON
     - Trailing explanation after JSON
@@ -190,14 +234,18 @@ def parse_llm_json(
     if not raw:
         return None
 
-    # ── Phase 1: Try json_repair on the raw text ──
-    data = _try_parse(raw)
+    # ── Phase 0: valid JSON is read as written, never repaired ──
+    data = _strict_decode(raw)
 
-    # ── Phase 2: Source-span recovery ──
-    # A JSON array (raw starts with ``[``) legitimately contains multiple
-    # objects and is preserved as-is.
-    if data is not None and not _is_json_array(raw):
-        data = _recover_from_source(raw, data)
+    if data is None:
+        # ── Phase 1: Try json_repair on the raw text ──
+        data = _try_parse(raw)
+
+        # ── Phase 2: Source-span recovery ──
+        # A JSON array (raw starts with ``[``) legitimately contains multiple
+        # objects and is preserved as-is.
+        if data is not None and not _is_json_array(raw):
+            data = _recover_from_source(raw, data)
 
     # Final unwrap for the rare case where json_repair returns a
     # list of dicts but we couldn't isolate (e.g., model emitted
