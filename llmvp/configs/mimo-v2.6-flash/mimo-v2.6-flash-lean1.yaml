@@ -1,7 +1,7 @@
 # MiMo-V2.6-Flash with the ROUTING LEAN at 1. NOT exact: the router leans toward experts already in the cards'
 # slots. Measured 2026-12-03 at 58 slots (dev/llama_bindings/RESULTS.md): 29.2 tok/s against 14.0 exact, perplexity
-# +2.0 +/- 0.6 % (Pro's lean 1: +1.6 %). Everything else as mimo-v2.6-flash. No ouro_env here: `extends` replaces
-# nested maps.
+# +2.0 +/- 0.6 % (Pro's lean 1: +1.6 %). On bundle moe-stream-ds41 (2026-12-18): 27.79 tok/s against 13.37 exact.
+# Everything else as mimo-v2.6-flash. No ouro_env here: `extends` replaces nested maps.
 extends: mimo-v2.6-flash
 model:
   name: "mimo-v2.6-flash-lean1"

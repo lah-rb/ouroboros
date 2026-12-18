@@ -12,7 +12,11 @@
 # 47 MoE layers x 256 experts, 8 used; one slot 13.37 MB a layer (~300 MiB a card), 12.0 MiB per 1k context a card.
 # Measured 2026-12-03 on the October tree (dev/llama_bindings/RESULTS.md): 58 slots at 114,688 read 97.7 and
 # generate 13.05 tok/s exact; leans 0.5 / 1 / 2 generate 21.3 / 29.2 / 43.8 tok/s and cost +1.3 / +2.0 / +5.4 %
-# perplexity. NOT YET RE-READ on bundle moe-stream-ds41 (S3 gate, a sweep point and S7 come before its arm).
+# perplexity.
+# Re-read 2026-12-18 on bundle moe-stream-ds41 (~/tmp/mimo_flash_onboarding_20261218/): the stream gate IDENTICAL
+# (GGUF on one drive, pack on the stripe); 58 slots at 114,688, effort 75, 512 generated tokens: boot 43 s, read 98.2
+# and generate 13.37 tok/s exact, read 133.7 and generate 27.79 at lean 1; 23,587 / 22,994 MiB at the peak (536 MiB
+# left on card 0, which carries the desktop); the scenario check coherent with no decode failure.
 #
 # Family mimo2, sampling and thinking as Pro's. HOLDS BOTH CARDS.
 app:
