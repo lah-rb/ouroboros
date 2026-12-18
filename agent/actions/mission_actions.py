@@ -1902,6 +1902,30 @@ def _diagnosis_awaiting_its_fix(mission: Any, mode: str) -> bool:
     return False
 
 
+def _gate_report(goal: Any) -> Any:
+    """The newest of a goal's reports that carries the gate's own result: its
+    failed checks AND their output. None when no report does.
+
+    A repair that never reaches the gate (a patch that could not be applied,
+    an inference error) files a report with neither, after the one that has
+    them. A dispatch built from the LAST report alone then tells the next
+    step that a gate failed without telling it what the gate said: the
+    2026-07-16 rewrite loop on the serial path, and the blind diagnosis of
+    2026-12-18 on the diagnose-first path."""
+    for report in reversed(goal.reports or []):
+        if getattr(report, "checks_failed", None) and getattr(
+            report, "terminal_output", ""
+        ):
+            return report
+    return None
+
+
+def _no_gate_checks(error_output: str) -> str:
+    """What the diagnosis is told in place of the failed checks' names when no
+    report names them: where to look, and never an output that is not there."""
+    return "see output" if error_output else "the gate's output was not recorded"
+
+
 async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
     """Find the next incomplete structural goal and determine what it needs.
 
@@ -2411,12 +2435,28 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
                 # Diagnosis produced no actionable target — fall through
                 # to the generic file_ops fix directive below.
             elif getattr(last, "status", "") == "failed":
-                failed_checks = ", ".join(getattr(last, "checks_failed", []) or [])
-                error_output = getattr(last, "terminal_output", "") or ""
+                # The gate's own report, which a later repair that never
+                # reached the gate does not carry. Live 2026-12-18
+                # (MiMo-V2.6-Flash lean 1, cycle 9): the last report was a
+                # patch that could not be applied, so the diagnosis was told
+                # "fails its validation gate (see output)" with no output,
+                # and spent sixteen turns finding no defect in code whose
+                # failure was a type check it was never shown.
+                gate_report = _gate_report(goal) or last
+                failed_checks = ", ".join(
+                    getattr(gate_report, "checks_failed", []) or []
+                )
+                error_output = getattr(gate_report, "terminal_output", "") or ""
                 issue = (
                     f"{file_path} was just created but fails its validation "
-                    f"gate ({failed_checks or 'see output'})."
+                    f"gate ({failed_checks or _no_gate_checks(error_output)})."
                 )
+                if gate_report is not last:
+                    issue += (
+                        f" A repair attempted since then did not reach the "
+                        f"gate ({last_flow}: "
+                        f"{getattr(last, 'summary', '') or 'no details'})."
+                    )
                 diag_siblings = _related_goal_context(mission, goal, [file_path])
                 dispatch_config = _goal_dispatch(
                     goal,
@@ -2516,13 +2556,8 @@ async def action_structural_sweep_next(step_input: StepInput) -> StepOutput:
         # and without this the fix flow's "Validation errors to fix" prompt
         # section is empty (the 2026-07-16 bossgame loop rewrote engine.py
         # 360× knowing only "syntax, import, lint").
-        gate_output = ""
-        for rep in reversed(goal.reports or []):
-            if getattr(rep, "checks_failed", None) and getattr(
-                rep, "terminal_output", ""
-            ):
-                gate_output = str(rep.terminal_output)
-                break
+        gate_report = _gate_report(goal)
+        gate_output = str(gate_report.terminal_output) if gate_report else ""
         # A failed verify-only re-cert produced FRESH gate output moments ago
         # (and such goals have no reports to scan) — it wins over stale finds.
         if recert_gate_output:

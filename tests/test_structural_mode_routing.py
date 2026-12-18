@@ -454,6 +454,126 @@ async def test_serial_fix_dispatch_threads_gate_output(tmp_path):
     assert "circular import" in cfg["error_output"]
 
 
+TYPECHECK_OUTPUT = (
+    "[PASS] syntax: save_load.py\n[PASS] import: save_load.py\n"
+    "[FAIL] typecheck: save_load.py\n"
+    "  - Game.boss_phase — 'Game' has no attribute/method 'boss_phase' "
+    "(declared: __init__, cmd_save, current_room_id, defeated_monsters)"
+)
+
+
+def _goal_after_a_patch_that_did_not_apply(last_report: DirectiveReport) -> GoalRecord:
+    """The reports MiMo-V2.6-Flash's lean 1 arm had on save_load.py at cycle 9
+    (2026-12-18): the batch's gate failure, the batch triage, then a patch
+    that could not be applied and so never reached the gate."""
+    return GoalRecord(
+        description="save and load",
+        type="structural",
+        associated_files=["models.py"],
+        reports=[
+            DirectiveReport(
+                flow="build_structure",
+                status="failed",
+                summary="Created save_load.py in the batch generation; gate "
+                "failures: typecheck: save_load.py",
+                checks_failed=["typecheck: save_load.py"],
+                check_findings=[CheckFinding(kind="typecheck", file="models.py")],
+                terminal_output=TYPECHECK_OUTPUT,
+            ),
+            DirectiveReport(
+                flow="diagnose_batch",
+                status="success",
+                summary="save_load.py reads Game.boss_phase",
+                recommended_flow="file_ops",
+            ),
+            last_report,
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_batch_rediagnosis_after_a_failed_patch_is_shown_the_gate_output(
+    tmp_path,
+):
+    """The diagnose-first path's own case of the serial test above. The last
+    report is a patch that never reached the gate; the diagnosis it is sent
+    to must still be told which check failed and what it said. Before the
+    fix it was told "fails its validation gate (see output)" with an empty
+    output, and the model spent a cycle finding no defect."""
+    (tmp_path / "models.py").write_text("x = 1\n")
+    goal = _goal_after_a_patch_that_did_not_apply(
+        DirectiveReport(
+            flow="file_ops",
+            status="failed",
+            summary="file_ops completed with status: failed",
+        )
+    )
+    mission = _mission(tmp_path, "batch", goals=[goal])
+    out = await action_structural_sweep_next(_si(mission))
+    cfg = out.context_updates["dispatch_config"]
+    assert cfg["flow"] == "diagnose_issue"
+    assert "'Game' has no attribute/method 'boss_phase'" in cfg["error_output"]
+    assert "typecheck: save_load.py" in cfg["what_happened"]
+    assert "see output" not in cfg["what_happened"]
+    # and it is told a repair was tried and did not get as far as the gate
+    assert (
+        "did not reach the gate (file_ops: file_ops completed with status: failed)"
+        in cfg["what_happened"]
+    )
+    assert cfg["what_happened"] in cfg["flow_directive"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_gate_run_is_its_own_evidence(tmp_path):
+    """When the last report IS a gate result, it is the one read (the newest
+    wins over the batch's), and nothing is said about an attempt that did not
+    reach the gate."""
+    (tmp_path / "models.py").write_text("x = 1\n")
+    later = DirectiveReport(
+        flow="file_ops",
+        status="failed",
+        summary="patched; the gate still fails",
+        checks_failed=["typecheck: save_load.py"],
+        check_findings=[CheckFinding(kind="typecheck", file="models.py")],
+        terminal_output=(
+            "[FAIL] typecheck: save_load.py\n"
+            "  - Game.ending — 'Game' has no attribute/method 'ending'"
+        ),
+    )
+    mission = _mission(
+        tmp_path, "batch", goals=[_goal_after_a_patch_that_did_not_apply(later)]
+    )
+    out = await action_structural_sweep_next(_si(mission))
+    cfg = out.context_updates["dispatch_config"]
+    assert cfg["flow"] == "diagnose_issue"
+    assert "no attribute/method 'ending'" in cfg["error_output"]
+    assert "boss_phase" not in cfg["error_output"]
+    assert "typecheck: save_load.py" in cfg["what_happened"]
+    assert "did not reach the gate" not in cfg["what_happened"]
+
+
+@pytest.mark.asyncio
+async def test_a_diagnosis_with_no_gate_output_is_not_told_to_see_one(tmp_path):
+    """No report carries a gate result at all: the directive says so instead
+    of pointing at an output that is not there."""
+    (tmp_path / "models.py").write_text("x = 1\n")
+    goal = GoalRecord(
+        description="models",
+        type="structural",
+        associated_files=["models.py"],
+        reports=[
+            DirectiveReport(flow="file_ops", status="failed", summary="no gate ran")
+        ],
+    )
+    mission = _mission(tmp_path, "batch", goals=[goal])
+    out = await action_structural_sweep_next(_si(mission))
+    cfg = out.context_updates["dispatch_config"]
+    assert cfg["flow"] == "diagnose_issue"
+    assert cfg["error_output"] == ""
+    assert "see output" not in cfg["what_happened"]
+    assert "the gate's output was not recorded" in cfg["what_happened"]
+
+
 @pytest.mark.asyncio
 async def test_batch_diagnosis_project_ops_recommendation_is_honored(tmp_path):
     """2026-08-03 title-match root cause: a diagnosis that correctly said
