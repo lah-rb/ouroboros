@@ -6343,3 +6343,48 @@ through a functional check. The GUARDIAN went through every phase of its day's p
 **What a win would mean.** §8: tier 1, and §9 makes it provisional (one artifact). It would be a placement of the
 exact model at a structural top phase, which is not the configuration the standing rule now asks for; a lean arm at
 the default top phase would be the like-for-like record beside MiMo-V2.6-Pro's.
+
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT: MiMo-V2.6-Flash, exact, top phase structural, beats the GUARDIAN (Delivery 4–0 · Character 6–0, one judge, no CLOSE flag) → TIER 1 (provisional)
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_structural_vs_guardian.md` (flight 15, one Opus
+judge, the candidate on side A). The runner's staged tree, nothing courtesy-fixed: eight files from one build turn of
+the exact model, 83 minutes, never through a functional check.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** The candidate on every axis of both panels, no PANEL SPLIT, not CLOSE. The candidate WON (twice, the
+second time without the relic) at 47/47; the GUARDIAN UNWINNABLE at 41/47.
+
+**Tier.** §8: beat the Guardian, **tier 1**. §9: **provisional**, one artifact. What the placement is OF: the exact
+config at a structural top phase. Under the operator's rule of the same day (reference.yaml S8) Flash's runs use a
+lean from here on, so the like-for-like record beside MiMo-V2.6-Pro's would be a lean arm at the default top phase;
+whether to run it is his call.
+
+**Expectation outcome** (the pending section above): the overall, Delivery 4–0 and the completability as written;
+Character 6–0, the upper of the two named. The judge found the deferred narration, as expected, and did not give
+craft or robustness to the GUARDIAN for it.
+
+**What the smoke missed** (in the record): the game is won without the relic; four exits are not reciprocal.
+
+**Next by §6:** the FRONTIER flight for the scorecard.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT (pending): MiMo-V2.6-Flash, exact, top phase structural, vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_structural_vs_frontier.md` (flight 16, one Opus
+judge, the candidate on side B). §6: the scorecard flight a GUARDIAN winner flies; it moves no position and gates no
+tier.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the FRONTIER, ~70 %.**
+- **Delivery: the FRONTIER 3–1 or 4–0.** Robustness is the FRONTIER's; the axis the candidate can take is state
+  integrity.
+- **Character: the FRONTIER 4–2,** the candidate's two being imagination and workability; felt play and craft to
+  the FRONTIER for the fight that narrates itself afterwards.
+- **Completability: both WON. A CLOSE flag, ~30 %.**
+- **What would surprise:** the candidate taking the overall; a judge who does not count the deferred narration.

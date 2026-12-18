@@ -93,6 +93,6 @@ resources:
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
   status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
-  run_date: "2026-12-18"  # tier_20261218-085857 arm01, EXACT, top phase STRUCTURAL: 3 cycles, 8 files from one build turn, no gate failed; RUNNABLE and WON in the smoke (dev/blind_panel/records/smoke_20261218_mimo_flash_structural.md). GUARDIAN flight 15 pending. The last run on the exact config: runs use a lean since the operator's rule of that day (reference.yaml S8)
+  run_date: "2026-12-18"  # tier_20261218-085857 arm01, EXACT, top phase STRUCTURAL: 3 cycles, 8 files from one build turn, no gate failed; RUNNABLE and WON in the smoke (dev/blind_panel/records/smoke_20261218_mimo_flash_structural.md). GUARDIAN: won 4-0 / 6-0 (flight 15, one judge) -> TIER 1, PROVISIONAL (one artifact; the exact config at a structural top phase). The last run on the exact config: runs use a lean since the operator's rule of that day (reference.yaml S8)
   run_minutes: 83
   machine: "Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB)"  # as the runner wrote it into the batch
