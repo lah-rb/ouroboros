@@ -6388,3 +6388,9 @@ tier.
   the FRONTIER for the fight that narrates itself afterwards.
 - **Completability: both WON. A CLOSE flag, ~30 %.**
 - **What would surprise:** the candidate taking the overall; a judge who does not count the deferred narration.
+
+**Addendum, the same day: flight 16 is VOID and is re-flown as flight 17.** Its judge reported writing an empty file
+into, and listing, its session's scratchpad directory, outside the packet; `FLIGHT_PROMPT.md` voids a flight for a
+violated wall. The void verdict is kept, marked, beside the keys. The canonical prompt now names that directory as
+outside the packet. Flight 17: the same two trees, a fresh judge, the sides swapped; the expectation above stands as
+the one of record, and I write no second one, having read the void verdict.

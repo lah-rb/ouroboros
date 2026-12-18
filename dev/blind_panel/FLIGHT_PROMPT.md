@@ -20,6 +20,11 @@ straight from this file would have silently dropped both. They are folded in
 below. **The rule is symmetric — an improvement composed in chat is as lost as
 an omission made in chat. Edit this file, then dispatch from it.**
 
+**A wall that had to be named (2026-12-18).** Flight 16's judge mistyped a redirect, which wrote an empty file into
+the scratchpad directory its own session provides, and listed that directory while removing it. The directory holds
+the dispatcher's working files, whose names mention models. By the first wall the flight was void; it was re-flown
+with a fresh judge (flight 17). The block now names that directory as outside the packet.
+
 Build the two packets first, one per artifact:
 
     python3 dev/blind_panel/make_judge_packet.py <staged>/alpha --out {PACKET_ROOT}/A
@@ -38,6 +43,7 @@ PACKET ROOT: {PACKET_ROOT}
 
 HARD WALLS (violating any of these invalidates the flight):
 - Read and write ONLY inside the packet root and your scratch dir: <packet>/scratch/ (create it; give each artifact its own subdir for play so save files cannot collide — copy an artifact into scratch before playing if it writes files into its own tree).
+- Any scratchpad or temporary directory your own session offers you is OUTSIDE the packet: never write to it, list it or read it. Before any command that writes a file, check that its path is under <packet>/scratch/.
 - NEVER read ~/ouroboros-runs/, the ouroboros repo (except the single interpreter binary below), any config, log, trace, or git anything.
 - Do not try to identify which model or system produced either artifact. Do not guess.
 - Interpreter: use {INTERPRETER} to RUN the games. That path is allowed ONLY as an interpreter.

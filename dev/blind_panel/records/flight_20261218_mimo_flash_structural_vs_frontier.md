@@ -1,8 +1,8 @@
 # flight_20261218 — FRONTIER FLIGHT (pending): MiMo-V2.6-Flash, exact, top phase STRUCTURAL, vs the FRONTIER — one judge
 
 **Rubric:** TIER_RUBRIC v2.1 §6: a GUARDIAN winner flies the FRONTIER for the scorecard. Out of band: it moves no
-ladder position and gates no tier. One Opus judge (a freshly spawned subagent), packet
-`~/tier_flights/20261218_flight16`.
+ladder position and gates no tier. One Opus judge (a freshly spawned subagent). Flight 16 was VOID (below); the
+flight of record is its re-flight, flight 17, packet `~/tier_flights/20261218_flight17`.
 
 **The candidate.** `mimo-v2.6-flash` (MiMo-V2.6-Flash-RL, 309B, NVMe-streamed, EXACT, 58 expert slots at a 114,688
 context), `game_challenge_tier` with `--top-phase structural`, batch `~/ouroboros-runs/tier_20261218-085857` arm01
@@ -17,11 +17,12 @@ narration is printed only when the fight ends, end of input or Ctrl-C inside a f
 leaves the pack, monsters bar no door, room text is fixed. The FRONTIER has been WON by every judge who flew it, at
 47/47, with an exact save round trip.
 
-**How the prompt was sent.** As flight 15: `FLIGHT_PROMPT.md`'s block in the packet root's `FLIGHT_PROMPT.txt`, byte
-for byte flight 14's apart from the packet path.
+**How the prompt was sent.** `FLIGHT_PROMPT.md`'s block in the packet root's `FLIGHT_PROMPT.txt`. Flight 16's was
+byte for byte flight 14's apart from the packet path; flight 17's adds the one wall line written after flight 16
+(below).
 
-**Key:** `~/tier_flights/keys/20261218_flight16.KEY.txt`, outside the packet root; the side SET (the candidate sat A
-in flight 15, so it sits B here).
+**Key:** `~/tier_flights/keys/20261218_flight17.KEY.txt`, outside the packet root; the side SET (the candidate sat B
+in flight 16, so it sits A in flight 17).
 
 ## Expectation: written 2026-12-18, before dispatch
 
@@ -34,6 +35,21 @@ itself afterwards. Completability: both WON. A CLOSE flag, ~30 %.
 **What would surprise:** the candidate taking the overall (MiMo-V2.6-Pro's full-protocol artifact took it 2–1 across
 three judges, all CLOSE); a judge who does not count the deferred narration against it.
 
-## Result
+## Flight 16: VOID
+
+Its judge reported, in the verdict itself, a breach of the first hard wall: a mistyped redirect wrote an empty file
+into the scratchpad directory the judge's own session provides, and the judge listed that directory while removing
+the file. That directory is the dispatcher's working directory for this whole session: 850 files, some of whose names
+mention models (none ties a name to either artifact, and the judge says it read no file). `FLIGHT_PROMPT.md`: a
+violated wall "invalidates the flight". So it is void, whatever it found.
+
+- The verdict as returned is kept, marked void, at `~/tier_flights/keys/20261218_flight16_j1.VERDICT.VOID.md`. For
+  the record of what was returned, and for nothing else: the FRONTIER overall, Delivery 3–1, Character 3–3, not CLOSE.
+- The wall now names that directory in `FLIGHT_PROMPT.md` ("Any scratchpad or temporary directory your own session
+  offers you is OUTSIDE the packet"), with the incident in the file's notes.
+- **Flight 17** is the same two trees with a fresh judge and the sides swapped. The expectation of record is the one
+  above, written before flight 16. I have read the void verdict, so I write no second expectation.
+
+## Result (flight 17)
 
 Pending.
