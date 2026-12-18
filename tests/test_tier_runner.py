@@ -313,6 +313,64 @@ def _stub(config: str):
     return ArmResult(config, "completed")
 
 
+class TestAnArmServedByAVariant:
+    """`tier resume --serve`: a paused arm may go on under another config of
+    the same model (a routing lean), never under another model."""
+
+    @pytest.fixture
+    def configs(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(runner, "ROOT", tmp_path)
+        root = tmp_path / "llmvp" / "configs"
+        (root / "fam").mkdir(parents=True)
+        (root / "fam" / "m.yaml").write_text("tier:\n  league: both\n")
+        (root / "fam" / "m-lean05.yaml").write_text("extends: m\n")
+        (root / "fam" / "m-lean1.yaml").write_text("extends: m-lean05\n")
+        (root / "other.yaml").write_text("model:\n  name: other\n")
+        (root / "other-lean1.yaml").write_text("extends: other\n")
+        (root / "loop-a.yaml").write_text("extends: loop-b\n")
+        (root / "loop-b.yaml").write_text("extends: loop-a\n")
+        (root / "orphan.yaml").write_text("extends: gone\n")
+        return runner
+
+    def test_a_config_is_a_variant_of_where_its_extends_chain_ends(self, configs):
+        base = configs.llmvp_config_file("m")
+        assert base is not None
+        assert configs.config_base("m") == base
+        assert configs.config_base("m-lean05") == base
+        assert configs.config_base("m-lean1") == base
+        assert configs.config_base("other-lean1") == configs.llmvp_config_file("other")
+        # a chain that does not end, or names nothing, resolves to no model
+        assert configs.config_base("loop-a") is None
+        assert configs.config_base("orphan") is None
+        assert configs.config_base("missing") is None
+
+    @pytest.mark.parametrize(
+        "arm, serve",
+        [
+            ("m", "m-lean1"),
+            ("m-lean1", "m"),
+            ("m-lean05", "m-lean1"),
+            ("m", "m"),
+            ("m[c]", "m-lean05"),  # a labelled arm of a league:both model
+        ],
+    )
+    def test_variants_of_one_config_serve_each_others_arms(self, configs, arm, serve):
+        assert configs.serve_refusal(arm, serve) == ""
+
+    @pytest.mark.parametrize(
+        "arm, serve, why",
+        [
+            ("m", "other-lean1", "other-lean1 is not a variant of m"),
+            ("m", "other", "other is not a variant of m"),
+            ("m", "missing", "no llmvp config answers to 'missing'"),
+            ("m", "loop-a", "loop-a is not a variant of m"),
+            ("m", "orphan", "orphan is not a variant of m"),
+        ],
+    )
+    def test_anything_else_is_refused_with_the_reason(self, configs, arm, serve, why):
+        assert why in configs.serve_refusal(arm, serve)
+
+
 class TestDefaults:
     def test_server_comes_down_after_the_chain(self):
         # A batch is scheduled work, not a service window. Leaving ~75-98GB

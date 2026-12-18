@@ -314,14 +314,24 @@ class TestTheMachine:
         run = _run(base, ["a"])
         monkeypatch.setattr(TierRun, "_healthy", staticmethod(lambda: True))
         watch = ArmWatch(
-            config="a", league="grinder", wall="2h", started=0.0, machines=[RIG2]
+            config="a",
+            league="grinder",
+            wall="2h",
+            started=0.0,
+            machines=[RIG2],
+            served=["a", "a-lean1"],
         )
         work = tmp_path / "w"
         work.mkdir()
         run._heartbeat(1, watch, work, base / "s.log", base / "r.log", 7200)
-        assert f"machine        : {RIG2}\n" in (base / "HEARTBEAT.txt").read_text()
+        beat = (base / "HEARTBEAT.txt").read_text()
+        assert f"machine        : {RIG2}\n" in beat
+        assert "served_by      : a then a-lean1\n" in beat
         state = json.loads((base / "STATE.json").read_text())
         assert state["arm_machines"] == [RIG2]
+        assert state["arm_served"] == ["a", "a-lean1"]
+        # what `tier resume` continues with
+        assert state["top_phase"] == run.top_phase
 
         monkeypatch.setattr(tr, "ROOT", tmp_path)
         (tmp_path / "llmvp").mkdir()
@@ -644,18 +654,96 @@ class TestTheWorkerGetsTheArmBack:
             finished=False,
             paused=True,
             arms=["a", "b"],
+            top_phase="structural",
             paused_arm={"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 600.0},
             remaining_arms=["a", "b"],
         )
         work = self._workspace("a", "M1")
 
         cli.main("tier", "resume")
-        cli.worker()
+        cmd = cli.worker()
 
         assert cli.seen == [
             ("a", {"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 600.0})
         ]
         assert (work / "game.py").read_text() == "hours of work\n"
+        # The batch's own top phase, never the default: a structural batch
+        # resumed at "quality" runs its arm on into phases it was not set for.
+        assert cmd[cmd.index("--top-phase") + 1] == "structural"
+
+    def _paused(self, tmp_path, **kw):
+        base = tmp_path / "runs" / "tier_20261201-010101"
+        _state(
+            base,
+            pid=999_999_999,
+            finished=False,
+            paused=True,
+            arms=["a"],
+            paused_arm={"config": "a", "consumed_s": 2400.0, "prior_elapsed_s": 0.0},
+            remaining_arms=["a"],
+            **kw,
+        )
+        return base
+
+    def test_tier_resume_names_another_top_phase(self, cli, tmp_path):
+        self._paused(tmp_path, top_phase="structural")
+        self._workspace("a", "M1")
+        cli.main("tier", "resume", "--top-phase", "functional")
+        cmd = cli.worker()
+        assert cmd[cmd.index("--top-phase") + 1] == "functional"
+
+    def test_tier_resume_refuses_a_batch_that_records_no_top_phase(
+        self, cli, tmp_path, capsys
+    ):
+        """A batch paused before the state carried it: the resume asks for the
+        phase and starts nothing; given one, it goes."""
+        self._paused(tmp_path)
+        self._workspace("a", "M1")
+        with pytest.raises(SystemExit) as stop:
+            cli.main("tier", "resume")
+        assert stop.value.code == 1 and cli.spawned == []
+        assert "does not record its top phase" in capsys.readouterr().out
+
+        cli.main("tier", "resume", "--top-phase", "structural")
+        cmd = cli.worker()
+        assert cmd[cmd.index("--top-phase") + 1] == "structural"
+
+    def test_tier_resume_serve_hands_the_variant_to_the_worker(self, cli, tmp_path):
+        """`tier resume --serve`: the paused arm goes on in its workspace, and
+        the worker is told which config boots for it."""
+        self._paused(tmp_path, top_phase="structural")
+        (cli.configs / "a.yaml").write_text("tier:\n  league: contemplator\n")
+        (cli.configs / "a-lean1.yaml").write_text("extends: a\n")
+        work = self._workspace("a", "M1")
+
+        cli.main("tier", "resume", "--serve", "a-lean1")
+        cli.worker()
+
+        assert cli.seen == [
+            (
+                "a",
+                {
+                    "config": "a",
+                    "consumed_s": 2400.0,
+                    "prior_elapsed_s": 0.0,
+                    "serve": "a-lean1",
+                },
+            )
+        ]
+        assert (work / "game.py").read_text() == "hours of work\n"
+
+    def test_tier_resume_refuses_to_serve_an_arm_from_another_model(
+        self, cli, tmp_path, capsys
+    ):
+        self._paused(tmp_path, top_phase="structural")
+        (cli.configs / "a.yaml").write_text("tier:\n  league: contemplator\n")
+        (cli.configs / "b-lean1.yaml").write_text("extends: b\n")
+        (cli.configs / "b.yaml").write_text("tier:\n  league: contemplator\n")
+        self._workspace("a", "M1")
+        with pytest.raises(SystemExit) as stop:
+            cli.main("tier", "resume", "--serve", "b-lean1")
+        assert stop.value.code == 1 and cli.spawned == []
+        assert "b-lean1 is not a variant of a" in capsys.readouterr().out
 
     def test_tier_extend_resumes_the_short_arm_in_its_workspace(self, cli, tmp_path):
         base = tmp_path / "runs" / "tier_20261201-010101"

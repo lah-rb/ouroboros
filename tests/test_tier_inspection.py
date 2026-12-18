@@ -439,10 +439,12 @@ class TestTheRecord:
         machine=("rig: 2x NVIDIA GeForce RTX 3090 (24 GiB)", ""),
         prior=None,
         control=None,
+        serve=None,
     ):
         """One arm through _run_arm. ``machine`` is what the booted server
         reports (machine_label's pair); ``prior`` is the arm's row from its
-        earlier legs, which makes this leg a resume of its parked workspace."""
+        earlier legs, which makes this leg a resume of its parked workspace;
+        ``serve`` is what `tier resume --serve` named for it."""
         monkeypatch.setattr(runner, "TIER_WORK_ROOT", tmp_path / "tier_work")
         base = tmp_path / "tier_run"
         base.mkdir()
@@ -452,7 +454,10 @@ class TestTheRecord:
             run.results = [prior]
             (runner.TIER_WORK_ROOT / "slow[c]" / ".agent").mkdir(parents=True)
             resume = {"config": "slow[c]", "consumed_s": 600.0}
+            if serve:
+                resume["serve"] = serve
         argv_seen: list = []
+        self.booted = []
 
         class Proc:
             returncode = 0
@@ -474,6 +479,7 @@ class TestTheRecord:
         monkeypatch.setattr(runner, "llmvp_config_file", lambda cfg: tmp_path / cfg)
 
         def boot(cfg, slog):
+            self.booted.append(cfg)
             slog.write_text("up\n")
             return ""
 
@@ -584,6 +590,72 @@ class TestTheRecord:
         res, _ = self._run_arm(tmp_path, monkeypatch, None, [], prior=prior)
         assert res.machines == ["unknown", self.RIG2]
         assert "MACHINE CHANGED" in self.log
+
+    # ── what serves each leg (`tier resume --serve`, 2026-12-18) ──────
+
+    @pytest.mark.parametrize(
+        "control, status", [(None, "completed"), ("pause", "paused")]
+    )
+    def test_the_row_names_the_config_that_served_it(
+        self, tmp_path, monkeypatch, control, status
+    ):
+        """An arm run straight through: its own config, in both rows it can
+        write."""
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], control=control)
+        assert res.status == status
+        assert self.booted == ["slow"] and res.served == ["slow"]
+        assert "served by" not in self.log and "CONFIG CHANGED" not in self.log
+
+    def test_a_resume_under_a_variant_boots_it_and_keeps_both(
+        self, tmp_path, monkeypatch
+    ):
+        """The arm's first leg ran its own config (a row from before the
+        field names none, and nothing else could serve it then); the resume
+        names a variant. The server boots the variant and the record keeps
+        the two in the order run."""
+        prior = runner.ArmResult("slow[c]", "paused", minutes=10, machines=[self.RIG2])
+        res, _ = self._run_arm(
+            tmp_path, monkeypatch, None, [], prior=prior, serve="slow-lean1"
+        )
+        assert self.booted == ["slow-lean1"]
+        assert res.served == ["slow", "slow-lean1"]
+        assert "  served by: slow-lean1" in self.log
+        assert (
+            "!! SERVER CONFIG CHANGED — the arm's earlier legs were served by "
+            "slow; this leg is served by slow-lean1." in self.log
+        )
+
+    def test_a_later_leg_goes_on_under_what_served_the_last(
+        self, tmp_path, monkeypatch
+    ):
+        """Paused again and resumed (or extended) with nothing named: the arm
+        does not fall back to its own config behind the operator's back."""
+        prior = runner.ArmResult(
+            "slow[c]",
+            "paused",
+            minutes=10,
+            machines=[self.RIG2],
+            served=["slow", "slow-lean1"],
+        )
+        res, _ = self._run_arm(tmp_path, monkeypatch, None, [], prior=prior)
+        assert self.booted == ["slow-lean1"]
+        assert res.served == ["slow", "slow-lean1"]
+        assert "CONFIG CHANGED" not in self.log
+
+    def test_a_resume_can_name_the_arms_own_config_again(self, tmp_path, monkeypatch):
+        prior = runner.ArmResult(
+            "slow[c]",
+            "paused",
+            minutes=10,
+            machines=[self.RIG2],
+            served=["slow", "slow-lean1"],
+        )
+        res, _ = self._run_arm(
+            tmp_path, monkeypatch, None, [], prior=prior, serve="slow"
+        )
+        assert self.booted == ["slow"]
+        assert res.served == ["slow", "slow-lean1", "slow"]
+        assert "served by:" not in self.log and "CONFIG CHANGED" in self.log
 
     def test_an_old_wall_killed_row_is_kept_as_written(self, tmp_path):
         """STATE.json files of finished runs are records: a pre-2026-12-12 row

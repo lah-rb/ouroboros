@@ -1085,6 +1085,7 @@ def build_parser() -> argparse.ArgumentParser:
     tier_run.add_argument(
         "--resume-prior-elapsed-s", type=float, default=0.0, help=argparse.SUPPRESS
     )
+    tier_run.add_argument("--resume-serve", default=None, help=argparse.SUPPRESS)
 
     tier_sub.add_parser("status", help="Current arm, progress, and what has staged")
     # An arm past its wall runs on until it is answered (TIER_RUBRIC v2 §2);
@@ -1129,8 +1130,20 @@ def build_parser() -> argparse.ArgumentParser:
     tier_resume = tier_sub.add_parser(
         "resume", help="Pick a paused batch back up where it stopped"
     )
-    tier_resume.add_argument("--top-phase", default=DEFAULT_TOP_PHASE)
+    tier_resume.add_argument(
+        "--top-phase",
+        default=None,
+        help="Default: the top phase the batch was started with",
+    )
     tier_resume.add_argument("--budget-h", type=float, default=11.0)
+    tier_resume.add_argument(
+        "--serve",
+        default=None,
+        metavar="CONFIG",
+        help="Serve the paused arm from this llmvp config from here on: a "
+        "variant of the arm's own config (a routing lean, say). The record "
+        "names every config that served it, in the order run",
+    )
 
     tier_sub.add_parser(
         "skip", help="Abandon the current arm, stage what exists, continue"

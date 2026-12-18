@@ -66,6 +66,14 @@ first inspection) 80 minutes after the resume, not two hours after. Without that
 every pause would push the inspection back by the time already run, and arms
 would stop being comparable.
 
+It continues with the batch's own top phase (STATE.json records it; `tier
+resume --top-phase` names another), never a default. `tier resume --serve
+<config>` boots a VARIANT of the arm's config for it from there on: the same
+model under other serving settings, a routing lean say (serve_refusal). The
+arm keeps its label, workspace and clock; its row's ``served`` names every
+config that served it, in the order run, and a later leg goes on under the
+last one unless told otherwise.
+
 ── ABANDONING AN ARM DOES NOT FREE THE SERVER ───────────────────────
 Cancelling the agent leaves the generation decoding server-side, and uvicorn's
 graceful shutdown then WAITS on it — `Waiting for background tasks to complete`.
@@ -190,6 +198,48 @@ def config_league(config: str) -> str:
         except Exception:  # noqa: BLE001 — unreadable config = default league
             return "grinder"
     return "grinder"
+
+
+def config_base(config: str) -> Optional[Path]:
+    """The file a config's chain of ``extends`` ends at (the config's own
+    file when it extends nothing): the model it is a variant of. None when
+    a name in the chain does not resolve, or the chain does not end."""
+    import yaml as _yaml
+
+    seen: list[Path] = []
+    name = config
+    while True:
+        path = llmvp_config_file(name)
+        if path is None or path in seen:
+            return None
+        seen.append(path)
+        try:
+            doc = _yaml.safe_load(path.read_text()) or {}
+        except Exception:  # noqa: BLE001 — an unreadable config resolves nothing
+            return None
+        name = str((doc.get("extends") if isinstance(doc, dict) else "") or "")
+        if not name:
+            return path
+
+
+def serve_refusal(arm: str, serve: str) -> str:
+    """Why ``serve`` cannot serve ``arm``'s next leg; "" when it can.
+
+    `tier resume --serve` boots another llmvp config for a paused arm: the
+    same model under other serving settings (a routing lean, say). The two
+    must be variants of one config, so an arm is never picked up by a
+    different model under its own name."""
+    cfg, _ = arm_league(arm)
+    if llmvp_config_file(serve) is None:
+        return f"no llmvp config answers to {serve!r}"
+    ours, theirs = config_base(cfg), config_base(serve)
+    if ours is None or theirs is None or ours != theirs:
+        return (
+            f"{serve} is not a variant of {cfg}: the two must extend the same "
+            f"config ({cfg} -> {ours.stem if ours else 'unresolved'}, "
+            f"{serve} -> {theirs.stem if theirs else 'unresolved'})"
+        )
+    return ""
 
 
 def arm_league(arm: str) -> tuple[str, str]:
@@ -625,10 +675,12 @@ def machine_text(machines: list) -> str:
     return " then ".join(machines) or "-"
 
 
-def with_leg(earlier: list, machine: str) -> list:
-    """An arm's machines with this leg's added: once per change of machine, in
-    the order the legs ran."""
-    return list(earlier) if earlier and earlier[-1] == machine else [*earlier, machine]
+def with_leg(earlier: list, this_leg: str) -> list:
+    """An arm's machines (or the configs that served it) with this leg's
+    added: once per change, in the order the legs ran."""
+    return (
+        list(earlier) if earlier and earlier[-1] == this_leg else [*earlier, this_leg]
+    )
 
 
 CONTROL_WORDS = ("skip", "stop", "force-stop", "pause")
@@ -674,6 +726,13 @@ class ArmResult:
     ``MACHINE_UNKNOWN`` where the server could not say; empty only for a row
     whose arm never reached a server (or a row written before the field). A
     config's stub copies it as ``machine`` (TIER_RUBRIC v2 §2).
+
+    ``served`` (since 2026-12-18) is every llmvp config the arm's server ran,
+    once per change, in the order its legs ran: the arm's own config for an
+    arm run straight through, two entries for one picked back up under a
+    variant (`tier resume --serve`). Empty for a row whose arm never reached
+    a server, and for a row written before the field, whose legs all ran the
+    arm's own config: nothing else could serve an arm then.
     """
 
     config: str
@@ -709,6 +768,7 @@ class ArmResult:
     inspections: list = field(default_factory=list)
     judgements: list = field(default_factory=list)
     machines: list = field(default_factory=list)
+    served: list = field(default_factory=list)
 
 
 @dataclass
@@ -729,6 +789,8 @@ class ArmWatch:
     judgements: list = field(default_factory=list)
     # The machines the arm has run on, this leg's last (ArmResult.machines).
     machines: list = field(default_factory=list)
+    # The llmvp configs that have served it, this leg's last (ArmResult.served).
+    served: list = field(default_factory=list)
     # Jam evidence carried between inspections (inspection.tracks), and the
     # degeneration count at the last one.
     tracks: dict = field(default_factory=dict)
@@ -771,7 +833,8 @@ class TierRun:
     run_date: str = ""
     results: list[ArmResult] = field(default_factory=list)
     # Set when this run continues a paused one: {"config", "consumed_s",
-    # "prior_elapsed_s"} (an extension adds the snapshot's "mission_id").
+    # "prior_elapsed_s"} (an extension adds the snapshot's "mission_id"; a
+    # `tier resume --serve` adds "serve", the llmvp config this leg boots).
     # The first arm is then RESUMED (mission resume, remaining wall) rather than
     # created, and its working directory must survive.
     resume_from: Optional[dict] = None
@@ -905,6 +968,8 @@ class TierRun:
             # protocol" from "no field written by an older build".
             "contemplator_cycles": self.contemplator_cycles,
             "contemplator_wall": self.contemplator_wall,
+            # What `tier resume` continues with unless told otherwise.
+            "top_phase": self.top_phase,
             "run_date": self.run_date,
             "results": [r.__dict__ for r in self.results],
             **kw,
@@ -1482,9 +1547,33 @@ class TierRun:
         slog, rlog = self.base / f"{config}_server.log", self.base / f"{config}_run.log"
         self.log(f"\n─── ARM {idx}/{len(self.arms)}: {config} ───")
 
+        # A resumed or extended arm continues its row (the re-entry result
+        # replaces the earlier one).
+        prior = (
+            next((r for r in self.results if r.config == config), None)
+            if resume is not None
+            else None
+        )
+        # What serves this leg: the arm's own config, or what served its last
+        # leg, unless `tier resume --serve` names a variant. A row written
+        # before 2026-12-18 names none: its legs ran the arm's own config.
+        served_before = (prior.served or [cfg]) if prior is not None else []
+        serve = (resume or {}).get("serve") or (
+            served_before[-1] if served_before else cfg
+        )
+        served = with_leg(served_before, serve)
+        if serve != cfg:
+            self.log(f"  served by: {serve}")
+        if served_before and served_before[-1] != serve:
+            self.log(
+                f"  !! SERVER CONFIG CHANGED — the arm's earlier legs were served "
+                f"by {' then '.join(served_before)}; this leg is served by {serve}. "
+                f"The record keeps both, in the order run"
+            )
+
         if not self._stop_server():
             return ArmResult(config, "skipped", detail="server would not stop"), None
-        failed = self._boot_server(cfg, slog)
+        failed = self._boot_server(serve, slog)
         if failed:
             why = f"{failed}; see {slog.name}"
             self.log(f"  UNSUPPORTED — {why[:120]}")
@@ -1501,14 +1590,9 @@ class TierRun:
             )
         else:
             self.log(f"  machine: {machine}")
-        # A resumed or extended arm continues its row: its earlier legs'
-        # machines, and this leg's when it differs. A row written before
-        # 2026-12-15 names none, so its legs' machine is unknown.
-        prior = (
-            next((r for r in self.results if r.config == config), None)
-            if resume is not None
-            else None
-        )
+        # The row keeps its earlier legs' machines, and this leg's when it
+        # differs. A row written before 2026-12-15 names none, so its legs'
+        # machine is unknown.
         earlier = (prior.machines or [MACHINE_UNKNOWN]) if prior is not None else []
         machines = with_leg(earlier, machine)
         if earlier and earlier[-1] != machine:
@@ -1553,6 +1637,7 @@ class TierRun:
                         "create_failed",
                         detail=create.stderr[-300:],
                         machines=machines,
+                        served=served,
                     ),
                     None,
                 )
@@ -1587,6 +1672,7 @@ class TierRun:
             started=self.clock.time() - consumed,
             prior_elapsed_s=prior_elapsed,
             machines=machines,
+            served=served,
             clock=self.clock,
         )
         if prior is not None:
@@ -1664,6 +1750,7 @@ class TierRun:
                     inspections=watch.inspections,
                     judgements=watch.judgements,
                     machines=watch.machines,
+                    served=watch.served,
                 ),
                 control,
             )
@@ -1676,6 +1763,7 @@ class TierRun:
         res.inspections = watch.inspections
         res.judgements = watch.judgements
         res.machines = watch.machines
+        res.served = watch.served
         res.detail = _past_wall_record(watch, res.status)
         res.league = league
         res.cycles = cycles_consumed(work)
@@ -1818,6 +1906,7 @@ class TierRun:
             f"arm            : {idx}/{len(self.arms)}  {watch.config}\n"
             f"run_date       : {self.run_date or '-'}\n"
             f"machine        : {machine_text(watch.machines)}\n"
+            f"served_by      : {' then '.join(watch.served) or '-'}\n"
             f"elapsed_min    : {watch.arm_min(leg)}   (wall {watch.wall}; next "
             f"inspection at {watch.arm_min(due_s)}min)\n"
             f"authored_files : {len(files)}  "
@@ -1837,6 +1926,7 @@ class TierRun:
             degenerations=degen,
             arm_wall=watch.wall,
             arm_machines=watch.machines,
+            arm_served=watch.served,
             next_inspection_min=watch.arm_min(due_s),
             next_inspection_at=inspection.stamp(self.clock.time() + due_s - leg),
             inspection=latest,

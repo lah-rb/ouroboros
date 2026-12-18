@@ -211,8 +211,26 @@ def _resume(args) -> None:
     arm = data["paused_arm"]
     queue = data.get("remaining_arms") or [arm["config"]]
     consumed_min = int(arm["consumed_s"] / 60)
+    serve = getattr(args, "serve", None)
+    if serve and (why := tier_runner.serve_refusal(arm["config"], serve)):
+        print(f"cannot serve {arm['config']} from {serve}: {why}")
+        raise SystemExit(1)
+    # The batch's own top phase, unless this resume names another. Never a
+    # default: resuming a structural batch at the default phase would run its
+    # arm on into phases it was never set to reach.
+    top_phase = getattr(args, "top_phase", None) or data.get("top_phase")
+    if not top_phase:
+        print(
+            f"{base.name} does not record its top phase (it was paused by a "
+            f"build from before 2026-12-18): pass --top-phase; the first line "
+            f"of its batch.log names the one it ran with"
+        )
+        raise SystemExit(1)
     print(f"resuming {base.name}")
     print(f"  arm    : {arm['config']} ({consumed_min}min already spent)")
+    print(f"  phase  : up to {top_phase}")
+    if serve:
+        print(f"  served : by {serve} from here on (its earlier legs keep theirs)")
     print(f"  queue  : {', '.join(queue)}")
 
     # Continue INTO THE SAME run directory: one batch, one record, so the
@@ -224,7 +242,7 @@ def _resume(args) -> None:
         wall=data.get("wall", "2h"),
         extra=[
             "--top-phase",
-            getattr(args, "top_phase", None) or "quality",
+            top_phase,
             "--budget-h",
             str(getattr(args, "budget_h", None) or 11.0),
             *_contemplator_flags(
@@ -234,6 +252,7 @@ def _resume(args) -> None:
             str(arm["consumed_s"]),
             "--resume-prior-elapsed-s",
             str(arm.get("prior_elapsed_s", 0.0) or 0.0),
+            *(["--resume-serve", serve] if serve else []),
         ],
     )
     proc = _spawn_worker(cmd, base, "a")
@@ -294,6 +313,8 @@ def _run(args) -> None:
                     getattr(args, "resume_prior_elapsed_s", 0.0) or 0.0
                 ),
             }
+            if serve := getattr(args, "resume_serve", None):
+                resume["serve"] = serve
         elif getattr(args, "extend", False):
             # Extending a short arm: same re-entry mechanics as a resume, but
             # consumed_s is 0 ON PURPOSE. An arm that parked short was ended
