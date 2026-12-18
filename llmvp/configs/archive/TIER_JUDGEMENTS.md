@@ -6152,3 +6152,57 @@ carries the 308 discarded minutes, so the arm's own time is the total less 308; 
 at the protocol's four hours, not sixteen, and I answer it `continue` unless the arm has gone wrong. The expectations
 above stand as written; the first of them has one arm's evidence already, which I had when the arm resumed. The
 faulted workspace is kept whole as `tier_work/inkling-2-small-lean1.arm1_20261217_parserfault`.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT (pending): Inkling 2 Small lean 1, its arm PAUSED at cycle 18 of 30, vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+The operator (2026-12-18): "Go ahead and pause the run noting the time spent so far. Then have the artifact judged
+against the frontier artifact."
+
+**The time spent.** Paused 08:05, parked cleanly: **799 minutes of the arm's own time (13 h 19 min)**, 18 of 30 work
+cycles; the batch clock reads 1,107 minutes, 308 of them the discarded attempt. Goals 22 of 40 (structural 8 of 8,
+functional 14 of 32, the rest untested). 174,246 tokens generated at 4.98 tok/s, 435,781 prompt tokens read at 35.7;
+no degenerate and no truncated generation in 231. The build turn was one generation of 43,497 tokens that wrote all
+eight declared files. **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**The smoke** (`dev/blind_panel/records/smoke_20261218_inkling2_small_pause.md`): RUNNABLE, and unwinnable. The type
+check failed `combat.py` at cycle 3 and the repair made every monster's health read as its maximum; the build turn's
+own line wins the game. The sweep had not reached a combat goal at the pause. Flown as shipped.
+
+**Flight 13** (`dev/blind_panel/records/flight_20261218_inkling2_small_lean1_pause_vs_frontier.md`): one Opus judge,
+the candidate on side A. It places no tier: the arm is unfinished and has not flown the GUARDIAN.
+
+**Expectation, written before dispatch:** the FRONTIER overall; Delivery 4–0 or 3–1 (robustness the candidate's one
+likely axis); Character 4–2 or 5–1 (craft and workability its likeliest); the candidate UNWINNABLE. A surprise would
+be the candidate taking a panel, a CLOSE flag, or the judge missing that monsters cannot die.
+
+**What the pre-launch expectations of 2026-12-17 came to, so far:** it ended its thinking where the Mini did not
+(~60 %): YES, in every turn. The file-writing turn in one generation (~45 %): YES, 43,497 tokens in 140 minutes.
+Under 2 cycles an hour (~85 %): YES, 1.35. The artifact starts and accepts a command (~40 %): YES. WON in the smoke
+(~20 %): NO, by one repaired line. Tier 3 by the smoke (~45 %): NO, it runs. Generation at lean 1 of 4–5.5 tok/s
+(~70 %): YES, 4.98. The cap not reached inside the wall (~75 %): not tested, the arm was paused.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT: the FRONTIER beats Inkling 2 Small lean 1's paused arm (Delivery 3–1 · Character 4–2, one judge, no CLOSE flag) — no tier placed
+
+**Ladder unmoved.** Record: `dev/blind_panel/records/flight_20261218_inkling2_small_lean1_pause_vs_frontier.md`
+(flight 13, one Opus judge, the candidate on side A). The arm is unfinished (paused on the operator's word at cycle
+18 of 30, 799 minutes of its own time) and has not flown the GUARDIAN, so nothing is placed.
+
+**Result.** The FRONTIER overall, "not close". Delivery 3–1: the candidate took A3 robustness. Character 4–2: it took
+B6 imagination and B9 workability. The candidate UNWINNABLE, the FRONTIER WON; both 47/47.
+
+**What decided it** is the line the smoke found: since the cycle-3 repair of a failed type check, no monster loses
+health. The judge found it in play, quoted the repair's comment, and confirmed on a scratch copy that one line
+restores the fights and the second phase. The build turn's own line wins the game.
+
+**Expectation outcome** (the pending section above): overall, both tallies, the robustness axis and the UNWINNABLE
+class as written; imagination was not among the axes I named for the candidate, and craft went to the FRONTIER.
+
+**Standing.** `inkling-2-small-lean1`: contemplator by measurement (1.35 cycles an hour), no tier. The arm is
+resumable (`ouroboros.py tier resume`), with 12 cycles left and its combat goals next in its sweep. Open, the
+operator's: resume it and fly what it finishes; rule a courtesy restore of the one line; or leave this as the record.
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
