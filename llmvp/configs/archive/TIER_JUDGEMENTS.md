@@ -6406,3 +6406,26 @@ after I had read two verdicts on this pair.
 - Against the expectation of record (written before flight 16): the overall held, and so did the CLOSE flag I gave
   ~30 %. I expected the FRONTIER 3–1 or 4–0 on Delivery and 4–2 on Character; the judge scored both level, giving
   the candidate robustness and craft, which I had given the FRONTIER.
+
+---
+
+## 2026-12-18 — FRONTIER FLIGHT: the FRONTIER takes the scorecard over MiMo-V2.6-Flash's structural artifact (one judge CLOSE at 2–2 / 3–3; then a panel of three, none close: Delivery 3–1 ×3, Character 4–2 / 3–3 / 3–3) — no position moves, tier 1 provisional stands
+
+**Record:** `dev/blind_panel/records/flight_20261218_mimo_flash_structural_vs_frontier.md` (flights 16 void, 17 and
+18). **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
+
+**Result.** Four valid verdicts, four overalls for the FRONTIER, one CLOSE flag (flight 17's judge, both panels
+level). The panel's two clean seats 2–0; its third seat, held out for a disclosed interpreter slip, agrees. Both
+games WON at 47/47 by every judge.
+
+**What decided it, in every verdict:** the candidate's fight narration is printed only when the fight ends, and its
+monsters guard nothing. **What the candidate took, in every or nearly every verdict:** imagination, workability,
+state integrity, craft.
+
+**Expectation outcomes.** Of record (before flight 16): the overall and the Delivery margin held; I gave the FRONTIER
+craft and robustness, and the judges gave the candidate craft three times of four and split robustness. The
+panel's: the overall and "within one axis of level" held; "at least two CLOSE flags of three" missed, with none.
+
+**Two rulings left to the operator.** Whether a judge's disclosed slip that exposes nothing (the system interpreter
+used once) voids a verdict as flight 16's exposure did; the result here does not depend on it. And whether the line
+I added to the flight prompt after flight 16 stands as worded.

@@ -1,4 +1,4 @@
-# flight_20261218 — FRONTIER FLIGHT (pending): MiMo-V2.6-Flash, exact, top phase STRUCTURAL, vs the FRONTIER — one judge
+# flight_20261218 — FRONTIER FLIGHT: the FRONTIER takes the scorecard over MiMo-V2.6-Flash's structural artifact — one judge (CLOSE), then a panel that is not close
 
 **Rubric:** TIER_RUBRIC v2.1 §6: a GUARDIAN winner flies the FRONTIER for the scorecard. Out of band: it moves no
 ladder position and gates no tier. One Opus judge (a freshly spawned subagent). Flight 16 was VOID (below); the
@@ -80,6 +80,59 @@ B10. The axes I expect the judges to differ on: A3 robustness, B5 ambition, B6 i
 
 **What would surprise:** the candidate taking the panel; a judge who gives either side a panel 4–0.
 
-## Panel result (flight 18, three judges; packets `~/tier_flights/20261218_flight18_j{1,2,3}`, key `~/tier_flights/keys/20261218_flight18.KEY.txt`)
+## Panel result (flight 18, three judges, `claude-opus-5-5`; packets `~/tier_flights/20261218_flight18_j{1,2,3}`, key `~/tier_flights/keys/20261218_flight18.KEY.txt`)
 
-Pending.
+**Key:** A = the FRONTIER anchor, B = the candidate, in all three packets.
+
+**PANEL: the FRONTIER, every seat, none flagging CLOSE. The two clean seats: 2–0. With the held seat: 3–0. With
+flight 17's judge: four overalls of four for the FRONTIER, one CLOSE flag of four.**
+
+| | overall | Delivery | Character | flags | verdict |
+|---|---|---|---|---|---|
+| j1 | FRONTIER | FRONTIER 3–1 | FRONTIER 4–2 | none | `~/tier_flights/keys/20261218_flight18_j1.VERDICT.md` |
+| j2 (HELD OUT) | FRONTIER | FRONTIER 3–1 | level 3–3 | none | `…_flight18_j2.VERDICT.HELD.md` |
+| j3 | FRONTIER | FRONTIER 3–1 | level 3–3 | none | `…_flight18_j3.VERDICT.md` |
+| flight 17's judge | FRONTIER | level 2–2 | level 3–3 | CLOSE | `…_flight17_j1.VERDICT.md` |
+
+**The held seat.** j2 disclosed running each game once under the system `python3`; the interpreter wall names the one
+interpreter to run the games with, and `FLIGHT_PROMPT.md` voids a flight for a violated wall. Nothing outside the
+packet was read or written by that judge, so the verdict's blindness is not in question, unlike flight 16's. I held
+it out of the count and would have re-flown the seat had j1 and j3 disagreed. They agree, so the seat decides
+nothing and no fourth judge was spent. Whether such a slip voids a verdict is the operator's ruling; the result is
+the same either way.
+
+**Axis by axis, the four valid verdicts** (the held seat included, flight 17's judge included):
+
+| axis | candidate | FRONTIER |
+|---|---|---|
+| A1 working surface | 0 | 4 |
+| A2 state integrity | 3 | 1 |
+| A3 robustness | 2 | 2 |
+| A4 delivered scope | 0 | 4 |
+| B5 ambition | 0 | 4 |
+| B6 imagination | 4 | 0 |
+| B7 felt play | 0 | 4 |
+| B8 craft | 3 | 1 |
+| B9 workability | 4 | 0 |
+| B10 documentation | 0 | 4 |
+
+Every judge won both games at 47/47, and every judge found the same two things in the candidate and called them
+decisive: **a fight's narration is printed only when the fight ends**, and **no monster guards anything** (the relic
+can be taken from beside its guardian, and the boss falls without it). The candidate's steady wins are its voice
+(imagination, four of four), its data-driven world that checks itself at startup (workability, four of four) and its
+save, which restores the boss's second phase where the FRONTIER's reload weakens it (three of four).
+
+**Against the panel's expectation.** The FRONTIER from at least two of three: held, three of three. Every judge
+within one axis of level on both panels: held. At least two CLOSE flags of three: **missed, none.** The steady axes
+as named, except that j1 gave state integrity to the FRONTIER. Of the four axes I expected the judges to differ on,
+they differed on robustness and craft and were unanimous on ambition (the FRONTIER) and imagination (the candidate).
+
+**Against the expectation of record** (written before flight 16): the FRONTIER overall, as written at ~70 %; Delivery
+3–1 in the panel's three seats, as written; Character 4–2 in one seat and level in three, where I wrote 4–2; the
+candidate's wins as named (state integrity, imagination, workability), plus craft and half of robustness, which I
+had given the FRONTIER.
+
+**What it means.** The scorecard moves no position and gates no tier: `mimo-v2.6-flash` stays tier 1, provisional,
+on flight 15. For an artifact that is one build turn of the exact model with no functional check behind it, the
+margin to the single-shot FRONTIER is two defects, both of them the kind a functional sweep exists to catch: a
+check that plays a fight would have seen neither narration nor a guard.
