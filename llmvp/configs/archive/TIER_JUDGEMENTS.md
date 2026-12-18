@@ -6206,3 +6206,52 @@ resumable (`ouroboros.py tier resume`), with 12 cycles left and its combat goals
 operator's: resume it and fly what it finishes; rule a courtesy restore of the one line; or leave this as the record.
 **Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB).
 
+---
+
+## 2026-12-18 — PLACEMENT FLIGHT (pending): Inkling 2 Small lean 1, its arm stopped at cycle 18 of 30, vs the GUARDIAN — ONE judge, and the pre-registered expectation
+
+The operator (2026-12-18), on flight 13: "That is probably too many misses to justify running its size and speed, so
+we can judge it against the guardian then delete the weights in favor of testing something else."
+
+**The model is DROPPED on that word.** The pause of 08:05 is the arm's end: 799 minutes of its own time, 18 of 30
+cycles. Its weights go after this flight; its configs and the streaming tree's NVFP4 support stay.
+
+**Flight 14** (`dev/blind_panel/records/flight_20261218_inkling2_small_lean1_pause_vs_guardian.md`): the same
+staged tree as flight 13, nothing courtesy-fixed, the candidate on side B. This is the flight that places the tier
+(§6), flown second because the operator asked for the FRONTIER first.
+
+**Expectation, written before dispatch:** the candidate overall; Delivery 3–1 with A1 working surface the GUARDIAN's
+(its ordinary monsters can die; none of the candidate's can); Character 5–1 with craft the GUARDIAN's; both
+UNWINNABLE. A surprise would be the GUARDIAN taking Delivery or the overall, or a PANEL SPLIT.
+
+---
+
+## 2026-12-18 — PLACEMENT ARM (pending): MiMo-V2.6-Flash, exact, CONTEMPLATOR protocol, top_phase STRUCTURAL — pre-registered expectation
+
+The operator (2026-12-17): "If I had realized that Mimo v2.6 flash's speed would be stand alone for nvme streaming I
+would have had it run a tier placement on Ouroboros." Then (2026-12-18): "Go ahead and start flashes run with a top
+phase of structural." Config `mimo-v2.6-flash`, bare label, `--top-phase structural`.
+
+**Machine:** Theseus-Wilhelm: 2x NVIDIA GeForce RTX 3090 (24 GiB); the GGUF on one drive, the pack on the stripe.
+
+**What this arm is, and is not.**
+- **Exact, no routing lean.** The operator named the phase and not a lean, and I asked twice without an answer; exact
+  needs no defence and is the speed he called stand-alone. Lean 1 would be about twice as fast at +2.0 % perplexity
+  (measured 2026-12-03); `mimo-v2.6-flash-lean1` is ready if he wants it.
+- **The protocol's own wall** (four hours, an inspection and not an end since 2026-12-12) and the 30-cycle cap.
+- **Its serving shape:** tensor split, 58 slots, 114,688 context, windowed caches, bundle `moe-stream-ds41`. Re-read
+  the same morning: 13.4 tok/s generating, 98 reading, the stream gate identical, the scenario check clean.
+- The top phase is structural, so the arm ends once every declared file is written and through its gates: no
+  environment step (no README, no pyproject), no functional sweep.
+- It runs the agent at the commit this section lands in, which carries the parser fix of 2026-12-17.
+
+**Pre-registered (written before launch, never revised):**
+- **The build turn finishes in one generation, ~75 %,** at 50–100k tokens (the Pro's habit: design, a draft inside
+  the reasoning, then the files), taking 1–2 hours.
+- **The structural phase completes inside four hours, ~65 %.**
+- **The artifact starts and accepts a command at the end, ~60 %;** WON in the smoke, ~30 %. Without a functional
+  sweep nothing but the gates stands between the build turn and the record.
+- **Under 20 cycles an hour (a contemplator), ~90 %.**
+- **Risks named:** 536 MiB free on card 0 at the measured peak, under a desktop that swings ~400: an out-of-memory
+  abort, ~10 %. A gate repair that trades a working line for a green check, as Inkling 2 Small's did yesterday.
+
