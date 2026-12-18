@@ -83,6 +83,16 @@ def main() -> None:
         help="1: chunks of 32 blocks (step 25); 2: chunks of 8 in groups (step 26); 3: as 2, code tables by exponent, chunks bit by bit (step 31)",
     )
     a = ap.parse_args()
+    # Before anything is built or written: a path with no experts under it is refused here. Given the FIRST PART of a
+    # split (which holds the header and no expert), the run used to build the encoder, create the output directory,
+    # pack nothing and end in a ZeroDivisionError on its summary line (DeepSeek-V4.1-Flash-1214, 2026-12-18).
+    table = tensors(a.model)
+    if not table:
+        sys.exit(
+            f"{a.model}: no MXFP4 expert tensor found in it. --model takes the DIRECTORY that holds the model's "
+            f".gguf parts (every part is read), or one file that holds the experts itself; a split's first part "
+            f"alone holds none."
+        )
     BUILD.mkdir(parents=True, exist_ok=True)
     exe = BUILD / "moe_pack"
     subprocess.run(
@@ -99,7 +109,6 @@ def main() -> None:
         check=True,
     )
     a.out.mkdir(parents=True, exist_ok=True)
-    table = tensors(a.model)
     want = [int(x) for x in a.layers.split(",")] if a.layers else list(table)
     manifest = a.out / "manifest.json"
     done = (
